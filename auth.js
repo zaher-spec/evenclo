@@ -1,0 +1,224 @@
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+
+const COOKIE_NAME = 'evenclo_session';
+const TOKEN_TTL = '7d';
+
+// NOTE: this is intentionally a function, not a top-level const.
+// ESM import statements are fully resolved (and this module's top-level
+// code executed) BEFORE server.js gets to call dotenv's config() - so
+// reading process.env.JWT_SECRET at module-load time would always see
+// undefined here, even though it's correctly set in .env / Secret Manager.
+// Reading it lazily, at the moment a token is actually signed/verified,
+// guarantees config() has already run by then.
+function getJwtSecret() {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) {
+    throw new Error('JWT_SECRET env var is required');
+  }
+  return secret;
+}
+
+// ---------- password helpers ----------
+
+export async function hashPassword(plain) {
+  return bcrypt.hash(plain, 12);
+}
+
+export async function verifyPassword(plain, hash) {
+  if (!hash) return false;
+  return bcrypt.compare(plain, hash);
+}
+
+// ---------- token issue / cookie ----------
+
+export function issueToken(res, payload) {
+  // payload examples:
+  //   { type: 'employee', id, role }
+  //   { type: 'tenant_user', id, tenant_id, role }
+  const token = jwt.sign(payload, getJwtSecret(), { expiresIn: TOKEN_TTL });
+  res.cookie(COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+  return token;
+}
+
+export function clearToken(res) {
+  res.clearCookie(COOKIE_NAME);
+}
+
+function readToken(req) {
+  const token = req.cookies?.[COOKIE_NAME];
+  if (!token) return null;
+  try {
+    return jwt.verify(token, getJwtSecret());
+  } catch {
+    return null;
+  }
+}
+
+// ---------- route guards ----------
+
+export function requireEmployee(req, res, next) {
+  const payload = readToken(req);
+  if (!payload || payload.type !== 'employee') {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  req.employee = payload;
+  next();
+}
+
+export function requireTenantUser(req, res, next) {
+  const payload = readToken(req);
+  if (!payload || payload.type !== 'tenant_user') {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  req.user = payload; // { id, tenant_id, role, type }
+  next();
+}
+
+// ---------- subdomain -> event resolution ----------
+//
+// Maps a request's hostname to an event by matching the subdomain against
+// events.slug (globally unique). Falls back to EVENT_ID env var when no
+// subdomain match is found, so the existing bare run.app URL / root domain
+// keeps serving the original demo event without breaking.
+//
+// Attaches req.event = { id, tenant_id, title, slug, status, ... }
+//          req.tenant = { id, name, slug, plan, country }
+
+export function resolveEvent(pool, fallbackEventId) {
+  const BASE_DOMAIN = 'evenclo.com';
+
+  // Subdomains that are part of the platform itself, never event slugs.
+  // Without this, a request to e.g. dashboard.evenclo.com would be treated
+  // as slug="dashboard", fail to match any event, and 404 - exactly the
+  // same class of bug as the earlier *.run.app issue, just for a different
+  // hostname shape. Reserving these up front means adding e.g. a status
+  // page or docs subdomain later won't silently collide with event slugs.
+  const RESERVED_SUBDOMAINS = new Set([
+    'www',
+    'dashboard',
+    'app',
+    'admin',
+    'api',
+    'docs',
+    'status',
+    'mail',
+    'blog',
+  ]);
+
+  return async (req, res, next) => {
+    try {
+      const host = (req.hostname || '').toLowerCase();
+      // Only treat this as a tenant subdomain if it's literally
+      // "<slug>.evenclo.com" - i.e. ends with ".evenclo.com" and has
+      // exactly one label before it, and that label isn't reserved.
+      // This deliberately does NOT use a generic "3+ dot-separated parts"
+      // heuristic, since that incorrectly matches other multi-label hosts
+      // that aren't tenant subdomains at all - e.g. the Cloud Run default
+      // URL "evenclo-api-378401350547.me-west1.run.app" has 4 parts and
+      // would otherwise be misidentified as slug="evenclo-api-378401350547".
+      let slug = null;
+      if (host === BASE_DOMAIN) {
+        slug = null; // bare domain -> use fallback, not a tenant slug
+      } else if (host.endsWith(`.${BASE_DOMAIN}`)) {
+        const prefix = host.slice(0, -(`.${BASE_DOMAIN}`.length));
+        // prefix must be a single label (no further dots) AND not reserved
+        // to count as a tenant subdomain, e.g. "test-summit" not "foo.bar"
+        // and not "dashboard"/"www"/etc.
+        if (prefix && !prefix.includes('.') && !RESERVED_SUBDOMAINS.has(prefix)) {
+          slug = prefix;
+        }
+      }
+      // Anything else (reserved subdomain, run.app URL, localhost, bare IP,
+      // etc.) -> slug stays null and we fall through to the EVENT_ID
+      // fallback below. Note: reserved subdomains like dashboard.evenclo.com
+      // will hit this fallback too, which is harmless for /dashboard/api/*
+      // and /admin/api/* routes since those are mounted BEFORE resolveEvent
+      // runs in server.js and never read req.event at all.
+
+      if (slug) {
+        const { rows } = await pool.query(
+          `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
+                  t.plan AS t_plan, t.country AS t_country
+           FROM events e
+           JOIN tenants t ON t.id = e.tenant_id
+           WHERE e.slug = $1`,
+          [slug]
+        );
+        if (rows.length) {
+          const row = rows[0];
+          req.event = {
+            id: row.id,
+            tenant_id: row.tenant_id,
+            title: row.title,
+            slug: row.slug,
+            status: row.status,
+            starts_at: row.starts_at,
+            ends_at: row.ends_at,
+            timezone: row.timezone,
+            venue_name: row.venue_name,
+            venue_city: row.venue_city,
+          };
+          req.tenant = {
+            id: row.t_id,
+            name: row.t_name,
+            slug: row.t_slug,
+            plan: row.t_plan,
+            country: row.t_country,
+          };
+          req.isEventSubdomain = true; // matched a real <slug>.evenclo.com event
+          return next();
+        }
+        // Subdomain present but no matching event -> explicit 404, do NOT
+        // silently fall through to the demo event. A typo'd or unprovisioned
+        // subdomain should not leak the default tenant's data.
+        return res.status(404).json({ error: 'Event not found' });
+      }
+
+      // No subdomain (bare domain / run.app URL) -> fallback to env var
+      if (fallbackEventId) {
+        const { rows } = await pool.query(
+          `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
+                  t.plan AS t_plan, t.country AS t_country
+           FROM events e
+           JOIN tenants t ON t.id = e.tenant_id
+           WHERE e.id = $1`,
+          [fallbackEventId]
+        );
+        if (rows.length) {
+          const row = rows[0];
+          req.event = {
+            id: row.id,
+            tenant_id: row.tenant_id,
+            title: row.title,
+            slug: row.slug,
+            status: row.status,
+            starts_at: row.starts_at,
+            ends_at: row.ends_at,
+            timezone: row.timezone,
+            venue_name: row.venue_name,
+            venue_city: row.venue_city,
+          };
+          req.tenant = {
+            id: row.t_id,
+            name: row.t_name,
+            slug: row.t_slug,
+            plan: row.t_plan,
+            country: row.t_country,
+          };
+          req.isEventSubdomain = false; // served via EVENT_ID fallback, not a real event subdomain
+          return next();
+        }
+      }
+
+      return res.status(404).json({ error: 'Event not found' });
+    } catch (err) {
+      next(err);
+    }
+  };
+}

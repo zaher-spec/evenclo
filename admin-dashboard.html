@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>evenclo. — admin</title>
+<style>
+  :root {
+    --purple: #624185;
+    --purple-dark: #4a3166;
+    --orange: #FFA345;
+    --bg: #f7f6f9;
+    --surface: #ffffff;
+    --border: #e3e0ea;
+    --text: #1d1a24;
+    --text-muted: #6b6577;
+    --danger: #c0392b;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+  .hidden { display: none !important; }
+
+  /* ---------- login ---------- */
+  #login-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .login-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 40px;
+    width: 100%;
+    max-width: 360px;
+  }
+  .login-card h1 {
+    font-size: 20px;
+    margin: 0 0 4px;
+    color: var(--purple-dark);
+  }
+  .login-card p.sub {
+    margin: 0 0 24px;
+    color: var(--text-muted);
+    font-size: 13px;
+  }
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 4px;
+    margin-top: 14px;
+  }
+  input, select, textarea {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 14px;
+    font-family: inherit;
+    background: var(--surface);
+    color: var(--text);
+  }
+  input:focus, select:focus, textarea:focus {
+    outline: 2px solid var(--purple);
+    outline-offset: 1px;
+    border-color: var(--purple);
+  }
+  button {
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .btn-primary {
+    background: var(--purple);
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .btn-primary:hover { background: var(--purple-dark); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-secondary {
+    background: transparent;
+    color: var(--purple);
+    border: 1px solid var(--purple);
+    border-radius: 6px;
+    padding: 9px 14px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .btn-secondary:hover { background: #f1edf6; }
+  .btn-text {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 13px;
+    text-decoration: underline;
+    padding: 4px;
+  }
+  .error-msg {
+    background: #fdecea;
+    color: var(--danger);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 13px;
+    margin-top: 14px;
+  }
+
+  /* ---------- shell ---------- */
+  #app-shell { min-height: 100vh; }
+  header {
+    background: var(--purple);
+    color: #fff;
+    padding: 14px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header .brand { font-weight: 700; font-size: 15px; letter-spacing: 0.02em; }
+  header .who { font-size: 13px; opacity: 0.85; display: flex; align-items: center; gap: 12px; }
+  header .who button { background: none; border: 1px solid rgba(255,255,255,0.4); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12px; }
+  header .who button:hover { background: rgba(255,255,255,0.12); }
+
+  main { padding: 24px; max-width: 1100px; margin: 0 auto; }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  .panel-header h2 { font-size: 18px; margin: 0; }
+  .panel-header .crumb { font-size: 13px; color: var(--text-muted); margin-bottom: 4px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  th, td { text-align: left; padding: 10px 14px; font-size: 13px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; background: #faf9fb; }
+  tr:last-child td { border-bottom: none; }
+  tr.clickable { cursor: pointer; }
+  tr.clickable:hover { background: #faf8fc; }
+
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill-pro { background: #f1edf6; color: var(--purple); }
+  .pill-published { background: #e9f7ee; color: #1e7e3a; }
+  .pill-draft { background: #fdf3e7; color: #b3691b; }
+
+  .empty-state {
+    text-align: center;
+    padding: 48px 24px;
+    color: var(--text-muted);
+    background: var(--surface);
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+  }
+  .empty-state p { margin: 0 0 14px; font-size: 13px; }
+
+  .subdomain-link { color: var(--purple); font-size: 12px; text-decoration: none; }
+  .subdomain-link:hover { text-decoration: underline; }
+
+  /* ---------- modal ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 0;
+    background: rgba(29, 26, 36, 0.45);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+    z-index: 50;
+  }
+  .modal {
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 28px;
+    width: 100%;
+    max-width: 420px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal h3 { margin: 0 0 4px; font-size: 16px; }
+  .modal p.sub { margin: 0 0 18px; color: var(--text-muted); font-size: 13px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .field-row { display: flex; gap: 10px; }
+  .field-row > div { flex: 1; }
+
+  .section-title { font-size: 13px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 28px 0 10px; }
+  .section-title:first-of-type { margin-top: 0; }
+
+  .toast {
+    position: fixed; bottom: 20px; right: 20px;
+    background: var(--text); color: #fff;
+    padding: 11px 18px; border-radius: 6px; font-size: 13px;
+    z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<!-- ================= LOGIN ================= -->
+<div id="login-screen">
+  <div class="login-card">
+    <h1>evenclo. admin</h1>
+    <p class="sub">Internal tools — sign in with your employee account.</p>
+    <form id="login-form">
+      <label for="login-email">Email</label>
+      <input type="email" id="login-email" required autocomplete="username" />
+      <label for="login-password">Password</label>
+      <input type="password" id="login-password" required autocomplete="current-password" />
+      <button type="submit" class="btn-primary" style="width:100%; margin-top:20px;">Sign in</button>
+      <div id="login-error" class="error-msg hidden"></div>
+    </form>
+  </div>
+</div>
+
+<!-- ================= APP SHELL ================= -->
+<div id="app-shell" class="hidden">
+  <header>
+    <span class="brand">evenclo. admin</span>
+    <span class="who">
+      <span id="who-name"></span>
+      <button id="logout-btn">Sign out</button>
+    </span>
+  </header>
+
+  <main>
+    <!-- ---- tenant list view ---- -->
+    <div id="view-tenants">
+      <div class="panel-header">
+        <h2>Tenants</h2>
+        <button class="btn-primary" id="open-create-tenant">+ New tenant</button>
+      </div>
+      <div id="tenants-table-wrap"></div>
+    </div>
+
+    <!-- ---- tenant detail view ---- -->
+    <div id="view-tenant-detail" class="hidden">
+      <div class="panel-header" style="flex-direction:column; align-items:flex-start;">
+        <button class="btn-text" id="back-to-tenants" style="padding-left:0;">&larr; All tenants</button>
+        <div style="display:flex; justify-content:space-between; width:100%; align-items:center; margin-top:6px;">
+          <h2 id="tenant-detail-name"></h2>
+          <span id="tenant-detail-plan"></span>
+        </div>
+      </div>
+
+      <div class="section-title">Users</div>
+      <div id="users-table-wrap"></div>
+      <button class="btn-secondary" id="open-create-user" style="margin-top:10px;">+ Add user</button>
+
+      <div class="section-title">Events</div>
+      <div id="events-table-wrap"></div>
+      <button class="btn-secondary" id="open-create-event" style="margin-top:10px;">+ Add event</button>
+    </div>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const API = '/admin/api';
+let session = null; // { id, email, first_name, last_name, role }
+let tenants = [];
+let activeTenant = null; // { ...tenant, users: [], events: [] }
+
+// ---------- helpers ----------
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  setTimeout(() => t.classList.add('hidden'), 2800);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) {
+    throw new Error((data && data.error) || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function closeModal() {
+  const backdrop = document.querySelector('.modal-backdrop');
+  if (backdrop) backdrop.remove();
+}
+
+function openModal(html) {
+  closeModal();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `<div class="modal">${html}</div>`;
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  document.body.appendChild(backdrop);
+  return backdrop;
+}
+
+// ---------- auth ----------
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl = document.getElementById('login-error');
+  errEl.classList.add('hidden');
+  try {
+    session = await api('/login', { method: 'POST', body: { email, password } });
+    enterApp();
+  } catch (err) {
+    errEl.textContent = err.message === 'Invalid credentials'
+      ? "That email and password don't match our records."
+      : err.message;
+    errEl.classList.remove('hidden');
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  try { await api('/logout', { method: 'POST' }); } catch {}
+  session = null;
+  document.getElementById('app-shell').classList.add('hidden');
+  document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('login-form').reset();
+});
+
+function enterApp() {
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+  document.getElementById('who-name').textContent = `${session.first_name} ${session.last_name}`;
+  loadTenants();
+}
+
+// Try to resume an existing session on page load (cookie may still be valid)
+(async function tryResume() {
+  try {
+    session = await api('/me');
+    enterApp();
+  } catch {
+    // not logged in - show login screen (already visible by default)
+  }
+})();
+
+// ---------- tenant list ----------
+
+async function loadTenants() {
+  showView('tenants');
+  const wrap = document.getElementById('tenants-table-wrap');
+  wrap.innerHTML = '<div class="empty-state"><p>Loading tenants…</p></div>';
+  try {
+    tenants = await api('/tenants');
+    renderTenantsTable();
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty-state"><p>Couldn't load tenants: ${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+function renderTenantsTable() {
+  const wrap = document.getElementById('tenants-table-wrap');
+  if (!tenants.length) {
+    wrap.innerHTML = `<div class="empty-state">
+      <p>No tenants yet. Create the first one to get started.</p>
+      <button class="btn-primary" onclick="document.getElementById('open-create-tenant').click()">+ New tenant</button>
+    </div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Name</th><th>Slug</th><th>Plan</th><th>Country</th><th>Created</th></tr></thead>
+      <tbody>
+        ${tenants.map(t => `
+          <tr class="clickable" data-id="${escapeHtml(t.id)}">
+            <td>${escapeHtml(t.name)}</td>
+            <td>${escapeHtml(t.slug)}</td>
+            <td><span class="pill pill-pro">${escapeHtml(t.plan)}</span></td>
+            <td>${escapeHtml(t.country || '—')}</td>
+            <td>${new Date(t.created_at).toLocaleDateString()}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+  wrap.querySelectorAll('tr.clickable').forEach(row => {
+    row.addEventListener('click', () => openTenantDetail(row.dataset.id));
+  });
+}
+
+document.getElementById('open-create-tenant').addEventListener('click', () => {
+  const modal = openModal(`
+    <h3>New tenant</h3>
+    <p class="sub">This creates the organization. You'll add a user and events next.</p>
+    <form id="create-tenant-form">
+      <label for="t-name">Organization name</label>
+      <input id="t-name" required placeholder="e.g. Acme Conferences" />
+      <label for="t-slug">Slug</label>
+      <input id="t-slug" required placeholder="e.g. acme-conferences" pattern="[a-z0-9-]+" />
+      <div class="field-row">
+        <div>
+          <label for="t-plan">Plan</label>
+          <select id="t-plan">
+            <option value="pro">Pro</option>
+            <option value="starter">Starter</option>
+            <option value="enterprise">Enterprise</option>
+          </select>
+        </div>
+        <div>
+          <label for="t-country">Country</label>
+          <input id="t-country" placeholder="e.g. Egypt" />
+        </div>
+      </div>
+      <div id="create-tenant-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="cancel-create-tenant">Cancel</button>
+        <button type="submit" class="btn-primary">Create tenant</button>
+      </div>
+    </form>
+  `);
+  modal.querySelector('#cancel-create-tenant').addEventListener('click', closeModal);
+  modal.querySelector('#create-tenant-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = modal.querySelector('#create-tenant-error');
+    errEl.classList.add('hidden');
+    const body = {
+      name: modal.querySelector('#t-name').value.trim(),
+      slug: modal.querySelector('#t-slug').value.trim(),
+      plan: modal.querySelector('#t-plan').value,
+      country: modal.querySelector('#t-country').value.trim() || null,
+    };
+    try {
+      await api('/tenants', { method: 'POST', body });
+      closeModal();
+      showToast('Tenant created');
+      await loadTenants();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+});
+
+// ---------- tenant detail ----------
+
+async function openTenantDetail(tenantId) {
+  const tenant = tenants.find(t => t.id === tenantId);
+  if (!tenant) return;
+  showView('detail');
+  document.getElementById('tenant-detail-name').textContent = tenant.name;
+  document.getElementById('tenant-detail-plan').innerHTML = `<span class="pill pill-pro">${escapeHtml(tenant.plan)}</span>`;
+  document.getElementById('users-table-wrap').innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
+  document.getElementById('events-table-wrap').innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
+
+  activeTenant = { ...tenant, users: [], events: [] };
+
+  try {
+    const [users, events] = await Promise.all([
+      api(`/tenants/${tenantId}/users`),
+      api(`/tenants/${tenantId}/events`),
+    ]);
+    activeTenant.users = users;
+    activeTenant.events = events;
+    renderUsersTable();
+    renderEventsTable();
+  } catch (err) {
+    showToast(`Couldn't load tenant details: ${err.message}`);
+  }
+}
+
+function renderUsersTable() {
+  const wrap = document.getElementById('users-table-wrap');
+  if (!activeTenant.users.length) {
+    wrap.innerHTML = `<div class="empty-state"><p>No users yet. Add one so this tenant can sign in to their dashboard.</p></div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added</th></tr></thead>
+      <tbody>
+        ${activeTenant.users.map(u => `
+          <tr>
+            <td>${escapeHtml(u.first_name)} ${escapeHtml(u.last_name)}</td>
+            <td>${escapeHtml(u.email)}</td>
+            <td>${escapeHtml(u.role)}</td>
+            <td>${new Date(u.created_at).toLocaleDateString()}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+}
+
+function renderEventsTable() {
+  const wrap = document.getElementById('events-table-wrap');
+  if (!activeTenant.events.length) {
+    wrap.innerHTML = `<div class="empty-state"><p>No events yet. Create one — its subdomain goes live automatically.</p></div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Title</th><th>Subdomain</th><th>Status</th><th>Venue</th></tr></thead>
+      <tbody>
+        ${activeTenant.events.map(e => `
+          <tr>
+            <td>${escapeHtml(e.title)}</td>
+            <td><a class="subdomain-link" href="https://${escapeHtml(e.slug)}.evenclo.com" target="_blank" rel="noopener">${escapeHtml(e.slug)}.evenclo.com ↗</a></td>
+            <td><span class="pill ${e.status === 'published' ? 'pill-published' : 'pill-draft'}">${escapeHtml(e.status)}</span></td>
+            <td>${[e.venue_name, e.venue_city].filter(Boolean).map(escapeHtml).join(', ') || '—'}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+}
+
+document.getElementById('back-to-tenants').addEventListener('click', loadTenants);
+
+document.getElementById('open-create-user').addEventListener('click', () => {
+  const modal = openModal(`
+    <h3>Add user</h3>
+    <p class="sub">They'll use this to sign in to ${escapeHtml(activeTenant.name)}'s dashboard.</p>
+    <form id="create-user-form">
+      <div class="field-row">
+        <div><label for="u-first">First name</label><input id="u-first" required /></div>
+        <div><label for="u-last">Last name</label><input id="u-last" required /></div>
+      </div>
+      <label for="u-email">Email</label>
+      <input id="u-email" type="email" required />
+      <label for="u-password">Temporary password</label>
+      <input id="u-password" type="text" required minlength="8" placeholder="At least 8 characters" />
+      <label for="u-role">Role</label>
+      <select id="u-role">
+        <option value="owner">Owner</option>
+        <option value="staff">Staff</option>
+      </select>
+      <div id="create-user-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="cancel-create-user">Cancel</button>
+        <button type="submit" class="btn-primary">Add user</button>
+      </div>
+    </form>
+  `);
+  modal.querySelector('#cancel-create-user').addEventListener('click', closeModal);
+  modal.querySelector('#create-user-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = modal.querySelector('#create-user-error');
+    errEl.classList.add('hidden');
+    const body = {
+      first_name: modal.querySelector('#u-first').value.trim(),
+      last_name: modal.querySelector('#u-last').value.trim(),
+      email: modal.querySelector('#u-email').value.trim(),
+      password: modal.querySelector('#u-password').value,
+      role: modal.querySelector('#u-role').value,
+    };
+    try {
+      await api(`/tenants/${activeTenant.id}/users`, { method: 'POST', body });
+      closeModal();
+      showToast('User added');
+      await openTenantDetail(activeTenant.id);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+});
+
+document.getElementById('open-create-event').addEventListener('click', () => {
+  const modal = openModal(`
+    <h3>Add event</h3>
+    <p class="sub">The slug becomes the live subdomain immediately.</p>
+    <form id="create-event-form">
+      <label for="e-title">Event title</label>
+      <input id="e-title" required placeholder="e.g. Acme Summit 2026" />
+      <label for="e-slug">Slug (subdomain)</label>
+      <input id="e-slug" required pattern="[a-z0-9-]+" placeholder="e.g. acme-summit-2026" />
+      <label for="e-status">Status</label>
+      <select id="e-status">
+        <option value="draft">Draft</option>
+        <option value="published">Published</option>
+      </select>
+      <div class="field-row">
+        <div><label for="e-venue-name">Venue name</label><input id="e-venue-name" /></div>
+        <div><label for="e-venue-city">City</label><input id="e-venue-city" /></div>
+      </div>
+      <div id="create-event-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="cancel-create-event">Cancel</button>
+        <button type="submit" class="btn-primary">Create event</button>
+      </div>
+    </form>
+  `);
+  modal.querySelector('#cancel-create-event').addEventListener('click', closeModal);
+  modal.querySelector('#create-event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = modal.querySelector('#create-event-error');
+    errEl.classList.add('hidden');
+    const body = {
+      title: modal.querySelector('#e-title').value.trim(),
+      slug: modal.querySelector('#e-slug').value.trim(),
+      status: modal.querySelector('#e-status').value,
+      venue_name: modal.querySelector('#e-venue-name').value.trim() || null,
+      venue_city: modal.querySelector('#e-venue-city').value.trim() || null,
+    };
+    try {
+      await api(`/tenants/${activeTenant.id}/events`, { method: 'POST', body });
+      closeModal();
+      showToast('Event created — subdomain is live');
+      await openTenantDetail(activeTenant.id);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+});
+
+// ---------- view switching ----------
+
+function showView(name) {
+  document.getElementById('view-tenants').classList.toggle('hidden', name !== 'tenants');
+  document.getElementById('view-tenant-detail').classList.toggle('hidden', name !== 'detail');
+}
+</script>
+
+</body>
+</html>

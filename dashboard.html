@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>evenclo. — dashboard</title>
+<style>
+  :root {
+    --purple: #624185;
+    --purple-dark: #4a3166;
+    --orange: #FFA345;
+    --bg: #f7f6f9;
+    --surface: #ffffff;
+    --border: #e3e0ea;
+    --text: #1d1a24;
+    --text-muted: #6b6577;
+    --danger: #c0392b;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 14px;
+  }
+  .hidden { display: none !important; }
+
+  /* ---------- login ---------- */
+  #login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+  .login-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 40px; width: 100%; max-width: 360px; }
+  .login-card h1 { font-size: 20px; margin: 0 0 4px; color: var(--purple-dark); }
+  .login-card p.sub { margin: 0 0 24px; color: var(--text-muted); font-size: 13px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; margin-top: 14px; }
+  input, select, textarea {
+    width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px;
+    font-size: 14px; font-family: inherit; background: var(--surface); color: var(--text);
+  }
+  input:focus, select:focus, textarea:focus { outline: 2px solid var(--purple); outline-offset: 1px; border-color: var(--purple); }
+  button { font-family: inherit; cursor: pointer; }
+  .btn-primary { background: var(--purple); color: #fff; border: none; border-radius: 6px; padding: 10px 16px; font-size: 14px; font-weight: 600; }
+  .btn-primary:hover { background: var(--purple-dark); }
+  .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-secondary { background: transparent; color: var(--purple); border: 1px solid var(--purple); border-radius: 6px; padding: 9px 14px; font-size: 13px; font-weight: 600; }
+  .btn-secondary:hover { background: #f1edf6; }
+  .btn-danger { background: transparent; color: var(--danger); border: 1px solid #f0c9c4; border-radius: 6px; padding: 7px 12px; font-size: 12px; font-weight: 600; }
+  .btn-danger:hover { background: #fdecea; }
+  .btn-text { background: none; border: none; color: var(--text-muted); font-size: 13px; text-decoration: underline; padding: 4px; }
+  .error-msg { background: #fdecea; color: var(--danger); border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-top: 14px; }
+
+  /* ---------- shell ---------- */
+  #app-shell { min-height: 100vh; }
+  header { background: var(--purple); color: #fff; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
+  header .brand { font-weight: 700; font-size: 15px; letter-spacing: 0.02em; }
+  header .who { font-size: 13px; opacity: 0.85; display: flex; align-items: center; gap: 12px; }
+  header .who button { background: none; border: 1px solid rgba(255,255,255,0.4); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12px; }
+  header .who button:hover { background: rgba(255,255,255,0.12); }
+
+  main { padding: 24px; max-width: 1000px; margin: 0 auto; }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+  .panel-header h2 { font-size: 18px; margin: 0; }
+
+  .event-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px 20px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .event-card .info { flex: 1; min-width: 0; }
+  .event-card .title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .event-card .title-row h3 { margin: 0; font-size: 15px; }
+  .event-card .meta { font-size: 12px; color: var(--text-muted); }
+  .event-card .meta a { color: var(--purple); text-decoration: none; }
+  .event-card .meta a:hover { text-decoration: underline; }
+  .event-card .actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .pill-published { background: #e9f7ee; color: #1e7e3a; }
+  .pill-draft { background: #fdf3e7; color: #b3691b; }
+
+  .empty-state { text-align: center; padding: 48px 24px; color: var(--text-muted); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
+  .empty-state p { margin: 0 0 14px; font-size: 13px; }
+
+  /* ---------- modal ---------- */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(29, 26, 36, 0.45); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+  .modal { background: var(--surface); border-radius: var(--radius); padding: 28px; width: 100%; max-width: 420px; max-height: 90vh; overflow-y: auto; }
+  .modal h3 { margin: 0 0 4px; font-size: 16px; }
+  .modal p.sub { margin: 0 0 18px; color: var(--text-muted); font-size: 13px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .modal-actions.with-delete { justify-content: space-between; }
+  .field-row { display: flex; gap: 10px; }
+  .field-row > div { flex: 1; }
+
+  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text); color: #fff; padding: 11px 18px; border-radius: 6px; font-size: 13px; z-index: 100; }
+</style>
+</head>
+<body>
+
+<!-- ================= LOGIN ================= -->
+<div id="login-screen">
+  <div class="login-card">
+    <h1>evenclo. dashboard</h1>
+    <p class="sub">Manage your events.</p>
+    <form id="login-form">
+      <label for="login-email">Email</label>
+      <input type="email" id="login-email" required autocomplete="username" />
+      <label for="login-password">Password</label>
+      <input type="password" id="login-password" required autocomplete="current-password" />
+      <button type="submit" class="btn-primary" style="width:100%; margin-top:20px;">Sign in</button>
+      <div id="login-error" class="error-msg hidden"></div>
+    </form>
+  </div>
+</div>
+
+<!-- ================= APP SHELL ================= -->
+<div id="app-shell" class="hidden">
+  <header>
+    <span class="brand">evenclo. dashboard</span>
+    <span class="who">
+      <span id="who-name"></span>
+      <button id="logout-btn">Sign out</button>
+    </span>
+  </header>
+
+  <main>
+    <div class="panel-header">
+      <h2>Your events</h2>
+      <button class="btn-primary" id="open-create-event">+ New event</button>
+    </div>
+    <div id="events-wrap"></div>
+  </main>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script>
+const API = '/dashboard/api';
+let session = null; // { id, tenant_id, email, first_name, last_name, role }
+let events = [];
+
+// ---------- helpers ----------
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  setTimeout(() => t.classList.add('hidden'), 2800);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch(API + path, {
+    method: opts.method || 'GET',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  if (res.status === 204) return null;
+  let data = null;
+  try { data = await res.json(); } catch {}
+  if (!res.ok) {
+    throw new Error((data && data.error) || `Request failed (${res.status})`);
+  }
+  return data;
+}
+
+function escapeHtml(str) {
+  if (str == null) return '';
+  return String(str).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+function closeModal() {
+  const backdrop = document.querySelector('.modal-backdrop');
+  if (backdrop) backdrop.remove();
+}
+
+function openModal(html) {
+  closeModal();
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `<div class="modal">${html}</div>`;
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
+  document.body.appendChild(backdrop);
+  return backdrop;
+}
+
+// ---------- auth ----------
+
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  const errEl = document.getElementById('login-error');
+  errEl.classList.add('hidden');
+  try {
+    session = await api('/login', { method: 'POST', body: { email, password } });
+    enterApp();
+  } catch (err) {
+    errEl.textContent = err.message === 'Invalid credentials'
+      ? "That email and password don't match our records."
+      : err.message;
+    errEl.classList.remove('hidden');
+  }
+});
+
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  try { await api('/logout', { method: 'POST' }); } catch {}
+  session = null;
+  document.getElementById('app-shell').classList.add('hidden');
+  document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('login-form').reset();
+});
+
+function enterApp() {
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('app-shell').classList.remove('hidden');
+  document.getElementById('who-name').textContent = `${session.first_name} ${session.last_name}`;
+  loadEvents();
+}
+
+// Try to resume an existing session on page load
+(async function tryResume() {
+  try {
+    session = await api('/me');
+    enterApp();
+  } catch {
+    // not logged in - login screen already visible by default
+  }
+})();
+
+// ---------- events ----------
+
+async function loadEvents() {
+  const wrap = document.getElementById('events-wrap');
+  wrap.innerHTML = '<div class="empty-state"><p>Loading events…</p></div>';
+  try {
+    events = await api('/events');
+    renderEvents();
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty-state"><p>Couldn't load events: ${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+function renderEvents() {
+  const wrap = document.getElementById('events-wrap');
+  if (!events.length) {
+    wrap.innerHTML = `<div class="empty-state">
+      <p>No events yet. Create your first one — its page goes live immediately.</p>
+      <button class="btn-primary" onclick="document.getElementById('open-create-event').click()">+ New event</button>
+    </div>`;
+    return;
+  }
+  wrap.innerHTML = events.map(e => `
+    <div class="event-card" data-id="${escapeHtml(e.id)}">
+      <div class="info">
+        <div class="title-row">
+          <h3>${escapeHtml(e.title)}</h3>
+          <span class="pill ${e.status === 'published' ? 'pill-published' : 'pill-draft'}">${escapeHtml(e.status)}</span>
+        </div>
+        <div class="meta">
+          <a href="https://${escapeHtml(e.slug)}.evenclo.com" target="_blank" rel="noopener">${escapeHtml(e.slug)}.evenclo.com ↗</a>
+          ${e.venue_name || e.venue_city ? ' · ' + [e.venue_name, e.venue_city].filter(Boolean).map(escapeHtml).join(', ') : ''}
+        </div>
+      </div>
+      <div class="actions">
+        <button class="btn-secondary edit-btn">Edit</button>
+      </div>
+    </div>
+  `).join('');
+
+  wrap.querySelectorAll('.event-card').forEach(card => {
+    const id = card.dataset.id;
+    const ev = events.find(e => e.id === id);
+    card.querySelector('.edit-btn').addEventListener('click', () => openEditEventModal(ev));
+  });
+}
+
+document.getElementById('open-create-event').addEventListener('click', () => {
+  const modal = openModal(`
+    <h3>New event</h3>
+    <p class="sub">The slug becomes your live page immediately: yourslug.evenclo.com</p>
+    <form id="create-event-form">
+      <label for="ce-title">Event title</label>
+      <input id="ce-title" required placeholder="e.g. Summit 2026" />
+      <label for="ce-slug">Slug (subdomain)</label>
+      <input id="ce-slug" required pattern="[a-z0-9-]+" placeholder="e.g. summit-2026" />
+      <label for="ce-status">Status</label>
+      <select id="ce-status">
+        <option value="draft">Draft</option>
+        <option value="published">Published</option>
+      </select>
+      <div class="field-row">
+        <div><label for="ce-venue-name">Venue name</label><input id="ce-venue-name" /></div>
+        <div><label for="ce-venue-city">City</label><input id="ce-venue-city" /></div>
+      </div>
+      <div id="create-event-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="cancel-create-event">Cancel</button>
+        <button type="submit" class="btn-primary">Create event</button>
+      </div>
+    </form>
+  `);
+  modal.querySelector('#cancel-create-event').addEventListener('click', closeModal);
+  modal.querySelector('#create-event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = modal.querySelector('#create-event-error');
+    errEl.classList.add('hidden');
+    const body = {
+      title: modal.querySelector('#ce-title').value.trim(),
+      slug: modal.querySelector('#ce-slug').value.trim(),
+      status: modal.querySelector('#ce-status').value,
+      venue_name: modal.querySelector('#ce-venue-name').value.trim() || null,
+      venue_city: modal.querySelector('#ce-venue-city').value.trim() || null,
+    };
+    try {
+      await api('/events', { method: 'POST', body });
+      closeModal();
+      showToast('Event created — your page is live');
+      await loadEvents();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+});
+
+function openEditEventModal(ev) {
+  const modal = openModal(`
+    <h3>Edit event</h3>
+    <p class="sub">${escapeHtml(ev.slug)}.evenclo.com — the address can't be changed here.</p>
+    <form id="edit-event-form">
+      <label for="ee-title">Event title</label>
+      <input id="ee-title" required value="${escapeHtml(ev.title)}" />
+      <label for="ee-status">Status</label>
+      <select id="ee-status">
+        <option value="draft" ${ev.status === 'draft' ? 'selected' : ''}>Draft</option>
+        <option value="published" ${ev.status === 'published' ? 'selected' : ''}>Published</option>
+      </select>
+      <div class="field-row">
+        <div><label for="ee-venue-name">Venue name</label><input id="ee-venue-name" value="${escapeHtml(ev.venue_name || '')}" /></div>
+        <div><label for="ee-venue-city">City</label><input id="ee-venue-city" value="${escapeHtml(ev.venue_city || '')}" /></div>
+      </div>
+      <div id="edit-event-error" class="error-msg hidden"></div>
+      <div class="modal-actions with-delete">
+        <button type="button" class="btn-danger" id="delete-event-btn">Delete event</button>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn-secondary" id="cancel-edit-event">Cancel</button>
+          <button type="submit" class="btn-primary">Save changes</button>
+        </div>
+      </div>
+    </form>
+  `);
+  modal.querySelector('#cancel-edit-event').addEventListener('click', closeModal);
+
+  modal.querySelector('#delete-event-btn').addEventListener('click', async () => {
+    if (!confirm(`Delete "${ev.title}"? This can't be undone, and ${ev.slug}.evenclo.com will stop working.`)) return;
+    try {
+      await api(`/events/${ev.id}`, { method: 'DELETE' });
+      closeModal();
+      showToast('Event deleted');
+      await loadEvents();
+    } catch (err) {
+      showToast(`Couldn't delete: ${err.message}`);
+    }
+  });
+
+  modal.querySelector('#edit-event-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = modal.querySelector('#edit-event-error');
+    errEl.classList.add('hidden');
+    const body = {
+      title: modal.querySelector('#ee-title').value.trim(),
+      status: modal.querySelector('#ee-status').value,
+      venue_name: modal.querySelector('#ee-venue-name').value.trim() || null,
+      venue_city: modal.querySelector('#ee-venue-city').value.trim() || null,
+    };
+    try {
+      await api(`/events/${ev.id}`, { method: 'PATCH', body });
+      closeModal();
+      showToast('Changes saved');
+      await loadEvents();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+}
+</script>
+
+</body>
+</html>

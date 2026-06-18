@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>evenclo. Admin</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --black:  #111111;
+    --gray-1: #f5f5f5;
+    --gray-2: #e8e8e8;
+    --gray-3: #999999;
+    --gray-4: #555555;
+    --white:  #ffffff;
+    --red:    #c0392b;
+    --radius: 6px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 14px;
+    color: var(--black);
+    background: var(--white);
+    min-height: 100vh;
+  }
+
+  /* ── Login screen ── */
+  #login-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  .login-box {
+    width: 100%;
+    max-width: 340px;
+  }
+
+  .login-box .logo {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 32px;
+    display: block;
+  }
+
+  .login-box .logo span { font-weight: 300; }
+
+  .login-box h1 {
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    margin-bottom: 6px;
+  }
+
+  .login-box p {
+    font-size: 13px;
+    color: var(--gray-3);
+    margin-bottom: 24px;
+  }
+
+  /* ── Shared form elements ── */
+  label {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--gray-4);
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  textarea,
+  select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--gray-2);
+    border-radius: var(--radius);
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--black);
+    background: var(--white);
+    transition: border-color 0.15s;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  input:focus, textarea:focus, select:focus {
+    outline: none;
+    border-color: var(--black);
+  }
+
+  textarea { resize: vertical; min-height: 72px; }
+
+  .field { margin-bottom: 16px; }
+
+  .select-wrap { position: relative; }
+  .select-wrap::after {
+    content: '';
+    position: absolute;
+    right: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid var(--gray-3);
+    pointer-events: none;
+  }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 14px;
+    border-radius: var(--radius);
+    font-size: 13px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    border: 1px solid transparent;
+    transition: opacity 0.15s, background 0.15s;
+    text-decoration: none;
+  }
+
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-primary {
+    background: var(--black);
+    color: var(--white);
+    border-color: var(--black);
+  }
+
+  .btn-primary:hover:not(:disabled) { opacity: 0.75; }
+
+  .btn-secondary {
+    background: var(--white);
+    color: var(--black);
+    border-color: var(--gray-2);
+  }
+
+  .btn-secondary:hover:not(:disabled) { background: var(--gray-1); }
+
+  .btn-danger {
+    background: var(--white);
+    color: var(--red);
+    border-color: var(--gray-2);
+  }
+
+  .btn-danger:hover:not(:disabled) { background: #fdf2f2; border-color: #e8b4b0; }
+
+  .btn-sm { padding: 4px 10px; font-size: 12px; }
+
+  /* ── Error / notice ── */
+  .notice {
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    margin-top: 10px;
+    display: none;
+  }
+
+  .notice-error { background: #fdf2f2; color: var(--red); }
+  .notice-success { background: #f0faf4; color: #1a7a45; }
+
+  /* ── App shell ── */
+  #app { display: none; flex-direction: column; min-height: 100vh; }
+
+  header {
+    border-bottom: 1px solid var(--gray-2);
+    padding: 0 24px;
+    height: 52px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-shrink: 0;
+  }
+
+  .logo {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+    color: var(--black);
+  }
+
+  .logo span { font-weight: 300; }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .header-right span {
+    font-size: 12px;
+    color: var(--gray-3);
+  }
+
+  /* ── Tabs ── */
+  .tabs {
+    border-bottom: 1px solid var(--gray-2);
+    padding: 0 24px;
+    display: flex;
+    gap: 0;
+    flex-shrink: 0;
+  }
+
+  .tab {
+    padding: 14px 16px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--gray-3);
+    cursor: pointer;
+    border-bottom: 2px solid transparent;
+    margin-bottom: -1px;
+    transition: color 0.15s;
+    background: none;
+    border-top: none;
+    border-left: none;
+    border-right: none;
+    font-family: inherit;
+  }
+
+  .tab:hover { color: var(--black); }
+  .tab.active { color: var(--black); border-bottom-color: var(--black); }
+
+  /* ── Content area ── */
+  .content {
+    flex: 1;
+    padding: 32px 24px;
+    max-width: 900px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 24px;
+  }
+
+  .panel-header h2 {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  /* ── Fields panel ── */
+  .fields-list {
+    border: 1px solid var(--gray-2);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 32px;
+  }
+
+  .field-row {
+    display: grid;
+    grid-template-columns: 1fr 90px 60px 80px;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--gray-2);
+    background: var(--white);
+    transition: background 0.1s;
+  }
+
+  .field-row:last-child { border-bottom: none; }
+  .field-row:hover { background: var(--gray-1); }
+
+  .field-row-label { font-size: 13px; font-weight: 500; }
+
+  .field-row-type {
+    font-size: 12px;
+    color: var(--gray-3);
+    text-transform: lowercase;
+  }
+
+  .field-row-req {
+    font-size: 12px;
+    color: var(--gray-3);
+  }
+
+  .field-row-actions {
+    display: flex;
+    gap: 6px;
+    justify-content: flex-end;
+  }
+
+  .fields-empty {
+    padding: 32px;
+    text-align: center;
+    color: var(--gray-3);
+    font-size: 13px;
+  }
+
+  /* Add/edit field form */
+  .add-field-form {
+    border: 1px solid var(--gray-2);
+    border-radius: var(--radius);
+    padding: 20px;
+  }
+
+  .add-field-form h3 {
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--gray-4);
+  }
+
+  .form-row {
+    display: grid;
+    grid-template-columns: 1fr 140px;
+    gap: 12px;
+    align-items: end;
+  }
+
+  .form-row-3 {
+    display: grid;
+    grid-template-columns: 1fr 140px 100px;
+    gap: 12px;
+    align-items: end;
+  }
+
+  .checkbox-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 8px;
+  }
+
+  .checkbox-inline input { width: 15px; height: 15px; accent-color: var(--black); }
+  .checkbox-inline label {
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--black);
+    margin: 0;
+  }
+
+  .form-actions { display: flex; gap: 8px; margin-top: 16px; }
+
+  /* ── Registrants panel ── */
+  .reg-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  .reg-toolbar input[type="text"] {
+    max-width: 240px;
+  }
+
+  .reg-count {
+    font-size: 12px;
+    color: var(--gray-3);
+    margin-left: auto;
+  }
+
+  .table-wrap {
+    border: 1px solid var(--gray-2);
+    border-radius: var(--radius);
+    overflow-x: auto;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  th {
+    text-align: left;
+    padding: 10px 14px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--gray-3);
+    border-bottom: 1px solid var(--gray-2);
+    background: var(--gray-1);
+    white-space: nowrap;
+  }
+
+  td {
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--gray-2);
+    vertical-align: middle;
+  }
+
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: var(--gray-1); }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 20px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+
+  .badge-confirmed { background: #e8f5ee; color: #1a7a45; }
+  .badge-waitlist  { background: #fef3e2; color: #9a6000; }
+  .badge-cancelled { background: #fdf2f2; color: var(--red); }
+
+  .td-actions { display: flex; gap: 6px; }
+
+  .table-empty {
+    padding: 40px;
+    text-align: center;
+    color: var(--gray-3);
+  }
+
+  /* ── Modal ── */
+  .modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.35);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+
+  .modal-backdrop.open { display: flex; }
+
+  .modal {
+    background: var(--white);
+    border-radius: 8px;
+    width: 100%;
+    max-width: 480px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  .modal-header {
+    padding: 20px 20px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+  }
+
+  .modal-header h3 {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  .modal-close {
+    background: none;
+    border: none;
+    font-size: 20px;
+    color: var(--gray-3);
+    cursor: pointer;
+    line-height: 1;
+    padding: 0 4px;
+  }
+
+  .modal-close:hover { color: var(--black); }
+
+  .modal-body { padding: 0 20px 20px; }
+
+  .modal-footer {
+    padding: 16px 20px;
+    border-top: 1px solid var(--gray-2);
+    display: flex;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+
+  /* ── Misc ── */
+  .text-muted { color: var(--gray-3); }
+
+  @media (max-width: 600px) {
+    .form-row, .form-row-3 { grid-template-columns: 1fr; }
+    .field-row { grid-template-columns: 1fr 80px; }
+    .field-row-type, .field-row-req { display: none; }
+    .content { padding: 20px 16px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══ Login screen ══════════════════════════════════════ -->
+<div id="login-screen">
+  <div class="login-box">
+    <span class="logo">evenclo<span>.</span></span>
+    <h1>Admin panel</h1>
+    <p>Enter your password to continue.</p>
+
+    <div class="field">
+      <label for="login-password">Password</label>
+      <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password">
+    </div>
+
+    <button class="btn btn-primary" id="login-btn" style="width:100%">Sign in</button>
+    <div class="notice notice-error" id="login-error">Wrong password. Try again.</div>
+  </div>
+</div>
+
+<!-- ══ App shell ═════════════════════════════════════════ -->
+<div id="app">
+  <header>
+    <a href="/" class="logo">evenclo<span>.</span></a>
+    <div class="header-right">
+      <span>Summit 2026 &nbsp;·&nbsp; Admin</span>
+      <button class="btn btn-secondary btn-sm" id="logout-btn">Sign out</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="fields">Form fields</button>
+    <button class="tab" data-tab="registrants">Registrants</button>
+    <button class="tab" data-tab="add">Add registrant</button>
+  </div>
+
+  <div class="content">
+
+    <!-- ── Tab: Form fields ── -->
+    <div class="panel active" id="panel-fields">
+      <div class="panel-header">
+        <h2>Registration form fields</h2>
+      </div>
+
+      <div class="fields-list" id="fields-list">
+        <div class="fields-empty">Loading…</div>
+      </div>
+
+      <div class="add-field-form">
+        <h3 id="field-form-title">Add field</h3>
+
+        <div class="form-row">
+          <div class="field">
+            <label for="f-label">Label</label>
+            <input type="text" id="f-label" placeholder="e.g. Organization">
+          </div>
+          <div class="field">
+            <label for="f-type">Type</label>
+            <div class="select-wrap">
+              <select id="f-type">
+                <option value="text">Text</option>
+                <option value="textarea">Textarea</option>
+                <option value="select">Select</option>
+                <option value="checkbox">Checkbox</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="field" id="options-field" style="display:none">
+          <label for="f-options">Options <span style="font-weight:400;text-transform:none;letter-spacing:0">(comma-separated)</span></label>
+          <input type="text" id="f-options" placeholder="In-person, Virtual, Online">
+        </div>
+
+        <div class="checkbox-inline">
+          <input type="checkbox" id="f-required">
+          <label for="f-required">Required field</label>
+        </div>
+
+        <div class="form-actions">
+          <button class="btn btn-primary" id="save-field-btn">Add field</button>
+          <button class="btn btn-secondary" id="cancel-field-btn" style="display:none">Cancel</button>
+          <span class="notice notice-error" id="field-error"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Tab: Registrants ── -->
+    <div class="panel" id="panel-registrants">
+      <div class="panel-header">
+        <h2>Registrants</h2>
+      </div>
+
+      <div class="reg-toolbar">
+        <input type="text" id="search-input" placeholder="Search name or email…" style="max-width:240px">
+        <span class="reg-count" id="reg-count"></span>
+      </div>
+
+      <div class="table-wrap">
+        <table id="reg-table">
+          <thead>
+            <tr id="table-head">
+              <th>Name</th>
+              <th>Email</th>
+              <th>Ticket</th>
+              <th>Status</th>
+              <th>Registered</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="reg-tbody">
+            <tr><td colspan="6" class="table-empty">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ── Tab: Add registrant ── -->
+    <div class="panel" id="panel-add">
+      <div class="panel-header">
+        <h2>Add registrant</h2>
+      </div>
+
+      <div style="max-width:480px">
+        <div class="field">
+          <label for="a-name">Full name</label>
+          <input type="text" id="a-name">
+        </div>
+        <div class="field">
+          <label for="a-email">Email</label>
+          <input type="email" id="a-email">
+        </div>
+        <div class="field">
+          <label for="a-ticket">Ticket type</label>
+          <div class="select-wrap">
+            <select id="a-ticket">
+              <option value="general">General</option>
+              <option value="vip">VIP</option>
+              <option value="speaker">Speaker</option>
+              <option value="staff">Staff</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="add-dynamic-fields"></div>
+
+        <div class="form-actions" style="margin-top:8px">
+          <button class="btn btn-primary" id="add-reg-btn">Add registrant</button>
+          <span class="notice notice-error" id="add-error"></span>
+          <span class="notice notice-success" id="add-success"></span>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══ Edit registrant modal ════════════════════════════ -->
+<div class="modal-backdrop" id="edit-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>Edit registrant</h3>
+      <button class="modal-close" id="modal-close">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-id">
+      <div class="field">
+        <label for="edit-name">Full name</label>
+        <input type="text" id="edit-name">
+      </div>
+      <div class="field">
+        <label for="edit-email">Email</label>
+        <input type="email" id="edit-email">
+      </div>
+      <div class="field">
+        <label for="edit-ticket">Ticket type</label>
+        <div class="select-wrap">
+          <select id="edit-ticket">
+            <option value="general">General</option>
+            <option value="vip">VIP</option>
+            <option value="speaker">Speaker</option>
+            <option value="staff">Staff</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label for="edit-status">Status</label>
+        <div class="select-wrap">
+          <select id="edit-status">
+            <option value="confirmed">Confirmed</option>
+            <option value="waitlist">Waitlist</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+      </div>
+      <div id="edit-dynamic-fields"></div>
+      <div class="notice notice-error" id="edit-error"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" id="modal-cancel">Cancel</button>
+      <button class="btn btn-primary" id="modal-save">Save changes</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const API = '';
+  let adminPassword = '';
+  let allFields     = [];
+  let allRegistrants = [];
+
+  // ── Helpers ───────────────────────────────────────────
+  function authHeaders() {
+    return {
+      'Content-Type': 'application/json',
+      'x-admin-password': adminPassword
+    };
+  }
+
+  function showNotice(el, msg, type = 'error') {
+    el.textContent = msg;
+    el.className = `notice notice-${type}`;
+    el.style.display = 'block';
+    if (type === 'success') setTimeout(() => el.style.display = 'none', 3000);
+  }
+
+  function formatDate(iso) {
+    return new Date(iso).toLocaleDateString('en-GB', {
+      day: '2-digit', month: 'short', year: 'numeric'
+    });
+  }
+
+  // ── Login ─────────────────────────────────────────────
+  async function tryLogin() {
+    const pw  = document.getElementById('login-password').value;
+    const btn = document.getElementById('login-btn');
+    const err = document.getElementById('login-error');
+    if (!pw) return;
+
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    err.style.display = 'none';
+
+    try {
+      const res = await fetch(`${API}/api/auth`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        adminPassword = pw;
+        document.getElementById('login-screen').style.display = 'none';
+        document.getElementById('app').style.display = 'flex';
+        loadFields();
+        loadRegistrants();
+      } else {
+        err.style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = 'Sign in';
+      }
+    } catch {
+      err.textContent = 'Could not reach the server.';
+      err.style.display = 'block';
+      btn.disabled = false;
+      btn.textContent = 'Sign in';
+    }
+  }
+
+  document.getElementById('login-btn').addEventListener('click', tryLogin);
+  document.getElementById('login-password').addEventListener('keydown', e => {
+    if (e.key === 'Enter') tryLogin();
+  });
+
+  document.getElementById('logout-btn').addEventListener('click', () => {
+    adminPassword = '';
+    document.getElementById('app').style.display = 'none';
+    document.getElementById('login-screen').style.display = 'flex';
+    document.getElementById('login-password').value = '';
+  });
+
+  // ── Tabs ──────────────────────────────────────────────
+  document.querySelectorAll('.tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(`panel-${tab.dataset.tab}`).classList.add('active');
+      if (tab.dataset.tab === 'add') renderAddDynamicFields();
+    });
+  });
+
+  // ════════════════════════════════════════════════════
+  // FIELDS
+  // ════════════════════════════════════════════════════
+  async function loadFields() {
+    try {
+      const res = await fetch(`${API}/api/fields`);
+      allFields = await res.json();
+      renderFieldsList();
+    } catch {
+      document.getElementById('fields-list').innerHTML =
+        '<div class="fields-empty">Could not load fields.</div>';
+    }
+  }
+
+  function renderFieldsList() {
+    const list = document.getElementById('fields-list');
+    if (!allFields.length) {
+      list.innerHTML = '<div class="fields-empty">No fields yet. Add one below.</div>';
+      return;
+    }
+    list.innerHTML = allFields.map(f => `
+      <div class="field-row">
+        <span class="field-row-label">${f.label}</span>
+        <span class="field-row-type">${f.field_type}</span>
+        <span class="field-row-req">${f.required ? 'Required' : ''}</span>
+        <div class="field-row-actions">
+          <button class="btn btn-secondary btn-sm" onclick="startEditField('${f.id}')">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteField('${f.id}')">Delete</button>
+        </div>
+      </div>`).join('');
+  }
+
+  // Show/hide options input when type = select
+  document.getElementById('f-type').addEventListener('change', function() {
+    document.getElementById('options-field').style.display =
+      this.value === 'select' ? 'block' : 'none';
+  });
+
+  let editingFieldId = null;
+
+  function startEditField(id) {
+    const f = allFields.find(f => f.id === id);
+    if (!f) return;
+    editingFieldId = id;
+    document.getElementById('f-label').value    = f.label;
+    document.getElementById('f-type').value     = f.field_type;
+    document.getElementById('f-required').checked = f.required;
+    document.getElementById('options-field').style.display =
+      f.field_type === 'select' ? 'block' : 'none';
+    document.getElementById('f-options').value  =
+      f.options ? f.options.join(', ') : '';
+    document.getElementById('field-form-title').textContent = 'Edit field';
+    document.getElementById('save-field-btn').textContent   = 'Save changes';
+    document.getElementById('cancel-field-btn').style.display = 'inline-flex';
+    document.getElementById('f-label').focus();
+  }
+
+  function cancelFieldEdit() {
+    editingFieldId = null;
+    document.getElementById('f-label').value    = '';
+    document.getElementById('f-type').value     = 'text';
+    document.getElementById('f-required').checked = false;
+    document.getElementById('f-options').value  = '';
+    document.getElementById('options-field').style.display = 'none';
+    document.getElementById('field-form-title').textContent = 'Add field';
+    document.getElementById('save-field-btn').textContent   = 'Add field';
+    document.getElementById('cancel-field-btn').style.display = 'none';
+    document.getElementById('field-error').style.display = 'none';
+  }
+
+  document.getElementById('cancel-field-btn').addEventListener('click', cancelFieldEdit);
+
+  document.getElementById('save-field-btn').addEventListener('click', async () => {
+    const label     = document.getElementById('f-label').value.trim();
+    const field_type = document.getElementById('f-type').value;
+    const required  = document.getElementById('f-required').checked;
+    const optRaw    = document.getElementById('f-options').value.trim();
+    const errEl     = document.getElementById('field-error');
+
+    if (!label) {
+      showNotice(errEl, 'Label is required.');
+      return;
+    }
+
+    const options = field_type === 'select' && optRaw
+      ? optRaw.split(',').map(o => o.trim()).filter(Boolean)
+      : null;
+
+    const body = { label, field_type, required, options };
+    const url  = editingFieldId
+      ? `${API}/api/fields/${editingFieldId}`
+      : `${API}/api/fields`;
+    const method = editingFieldId ? 'PATCH' : 'POST';
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: authHeaders(),
+        body: JSON.stringify(body)
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      errEl.style.display = 'none';
+      cancelFieldEdit();
+      await loadFields();
+    } catch (err) {
+      showNotice(errEl, err.message);
+    }
+  });
+
+  async function deleteField(id) {
+    if (!confirm('Delete this field? Existing responses will also be removed.')) return;
+    try {
+      await fetch(`${API}/api/fields/${id}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      await loadFields();
+    } catch {
+      alert('Could not delete field.');
+    }
+  }
+
+  // ════════════════════════════════════════════════════
+  // REGISTRANTS
+  // ════════════════════════════════════════════════════
+  async function loadRegistrants() {
+    try {
+      const res = await fetch(`${API}/api/registrants`, {
+        headers: authHeaders()
+      });
+      allRegistrants = await res.json();
+      renderRegistrantsTable(allRegistrants);
+    } catch {
+      document.getElementById('reg-tbody').innerHTML =
+        '<tr><td colspan="99" class="table-empty">Could not load registrants.</td></tr>';
+    }
+  }
+
+  function renderRegistrantsTable(rows) {
+    const tbody   = document.getElementById('reg-tbody');
+    const countEl = document.getElementById('reg-count');
+    countEl.textContent = `${rows.length} registrant${rows.length !== 1 ? 's' : ''}`;
+
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td colspan="99" class="table-empty">No registrants yet.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(r => {
+      const badge = `<span class="badge badge-${r.status}">${r.status}</span>`;
+      return `
+        <tr>
+          <td>${r.full_name}</td>
+          <td class="text-muted">${r.email}</td>
+          <td>${r.ticket_type}</td>
+          <td>${badge}</td>
+          <td class="text-muted">${formatDate(r.registered_at)}</td>
+          <td>
+            <div class="td-actions">
+              <button class="btn btn-secondary btn-sm" onclick="openEditModal('${r.id}')">Edit</button>
+              <button class="btn btn-danger btn-sm" onclick="deleteRegistrant('${r.id}')">Delete</button>
+            </div>
+          </td>
+        </tr>`;
+    }).join('');
+  }
+
+  // Search
+  document.getElementById('search-input').addEventListener('input', function() {
+    const q = this.value.toLowerCase();
+    const filtered = allRegistrants.filter(r =>
+      r.full_name.toLowerCase().includes(q) ||
+      r.email.toLowerCase().includes(q)
+    );
+    renderRegistrantsTable(filtered);
+  });
+
+  async function deleteRegistrant(id) {
+    if (!confirm('Delete this registrant? This cannot be undone.')) return;
+    try {
+      await fetch(`${API}/api/registrants/${id}`, {
+        method: 'DELETE',
+        headers: authHeaders()
+      });
+      await loadRegistrants();
+    } catch {
+      alert('Could not delete registrant.');
+    }
+  }
+
+  // ── Edit modal ────────────────────────────────────────
+  function openEditModal(id) {
+    const r = allRegistrants.find(r => r.id === id);
+    if (!r) return;
+
+    document.getElementById('edit-id').value     = r.id;
+    document.getElementById('edit-name').value   = r.full_name;
+    document.getElementById('edit-email').value  = r.email;
+    document.getElementById('edit-ticket').value = r.ticket_type;
+    document.getElementById('edit-status').value = r.status;
+    document.getElementById('edit-error').style.display = 'none';
+
+    // Render dynamic fields pre-filled
+    const container = document.getElementById('edit-dynamic-fields');
+    container.innerHTML = '';
+    allFields.forEach(f => {
+      const existing = (r.responses || []).find(rr => rr.field_id === f.id);
+      const val = existing ? existing.value : '';
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      wrap.dataset.fieldId = f.id;
+
+      if (f.field_type === 'checkbox') {
+        wrap.innerHTML = `
+          <div class="checkbox-inline">
+            <input type="checkbox" id="ef_${f.id}" ${val === 'true' ? 'checked' : ''}>
+            <label for="ef_${f.id}">${f.label}</label>
+          </div>`;
+      } else if (f.field_type === 'textarea') {
+        wrap.innerHTML = `
+          <label>${f.label}</label>
+          <textarea id="ef_${f.id}">${val}</textarea>`;
+      } else if (f.field_type === 'select') {
+        const opts = (f.options || [])
+          .map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('');
+        wrap.innerHTML = `
+          <label>${f.label}</label>
+          <div class="select-wrap">
+            <select id="ef_${f.id}"><option value="">—</option>${opts}</select>
+          </div>`;
+      } else {
+        wrap.innerHTML = `
+          <label>${f.label}</label>
+          <input type="text" id="ef_${f.id}" value="${val}">`;
+      }
+      container.appendChild(wrap);
+    });
+
+    document.getElementById('edit-modal').classList.add('open');
+  }
+
+  function closeModal() {
+    document.getElementById('edit-modal').classList.remove('open');
+  }
+
+  document.getElementById('modal-close').addEventListener('click', closeModal);
+  document.getElementById('modal-cancel').addEventListener('click', closeModal);
+  document.getElementById('edit-modal').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal();
+  });
+
+  document.getElementById('modal-save').addEventListener('click', async () => {
+    const id      = document.getElementById('edit-id').value;
+    const errEl   = document.getElementById('edit-error');
+    errEl.style.display = 'none';
+
+    const responses = [];
+    document.querySelectorAll('#edit-dynamic-fields .field').forEach(wrap => {
+      const field_id = wrap.dataset.fieldId;
+      const input    = wrap.querySelector('input, textarea, select');
+      if (!input || !field_id) return;
+      const value = input.type === 'checkbox'
+        ? (input.checked ? 'true' : '')
+        : input.value.trim();
+      responses.push({ field_id, value });
+    });
+
+    try {
+      const res = await fetch(`${API}/api/registrants/${id}`, {
+        method: 'PATCH',
+        headers: authHeaders(),
+        body: JSON.stringify({
+          full_name:   document.getElementById('edit-name').value.trim(),
+          email:       document.getElementById('edit-email').value.trim(),
+          ticket_type: document.getElementById('edit-ticket').value,
+          status:      document.getElementById('edit-status').value,
+          responses
+        })
+      });
+      if (!res.ok) throw new Error((await res.json()).error);
+      closeModal();
+      await loadRegistrants();
+    } catch (err) {
+      showNotice(errEl, err.message);
+    }
+  });
+
+  // ════════════════════════════════════════════════════
+  // ADD REGISTRANT
+  // ════════════════════════════════════════════════════
+  function renderAddDynamicFields() {
+    const container = document.getElementById('add-dynamic-fields');
+    container.innerHTML = '';
+    allFields.forEach(f => {
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      wrap.dataset.fieldId = f.id;
+      const req = f.required ? ' *' : '';
+
+      if (f.field_type === 'checkbox') {
+        wrap.innerHTML = `
+          <div class="checkbox-inline">
+            <input type="checkbox" id="af_${f.id}">
+            <label for="af_${f.id}">${f.label}${req}</label>
+          </div>`;
+      } else if (f.field_type === 'textarea') {
+        wrap.innerHTML = `<label>${f.label}${req}</label><textarea id="af_${f.id}"></textarea>`;
+      } else if (f.field_type === 'select') {
+        const opts = (f.options || []).map(o => `<option>${o}</option>`).join('');
+        wrap.innerHTML = `
+          <label>${f.label}${req}</label>
+          <div class="select-wrap">
+            <select id="af_${f.id}"><option value="">Select…</option>${opts}</select>
+          </div>`;
+      } else {
+        wrap.innerHTML = `<label>${f.label}${req}</label><input type="text" id="af_${f.id}">`;
+      }
+      container.appendChild(wrap);
+    });
+  }
+
+  document.getElementById('add-reg-btn').addEventListener('click', async () => {
+    const name    = document.getElementById('a-name').value.trim();
+    const email   = document.getElementById('a-email').value.trim();
+    const ticket  = document.getElementById('a-ticket').value;
+    const errEl   = document.getElementById('add-error');
+    const succEl  = document.getElementById('add-success');
+
+    errEl.style.display  = 'none';
+    succEl.style.display = 'none';
+
+    if (!name || !email) {
+      showNotice(errEl, 'Name and email are required.');
+      return;
+    }
+
+    const responses = [];
+    document.querySelectorAll('#add-dynamic-fields .field').forEach(wrap => {
+      const field_id = wrap.dataset.fieldId;
+      const input    = wrap.querySelector('input, textarea, select');
+      if (!input || !field_id) return;
+      const value = input.type === 'checkbox'
+        ? (input.checked ? 'true' : '')
+        : input.value.trim();
+      if (value) responses.push({ field_id, value });
+    });
+
+    try {
+      const res = await fetch(`${API}/api/registrants`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ full_name: name, email, ticket_type: ticket, responses })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+
+      showNotice(succEl, `${name} added successfully.`, 'success');
+      document.getElementById('a-name').value  = '';
+      document.getElementById('a-email').value = '';
+      document.getElementById('a-ticket').value = 'general';
+      renderAddDynamicFields();
+      await loadRegistrants();
+    } catch (err) {
+      showNotice(errEl, err.message);
+    }
+  });
+</script>
+</body>
+</html>
