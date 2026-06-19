@@ -1,0 +1,41 @@
+steps:
+  # Build the container image, tagged with the git tag that triggered this build
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'build'
+      - '-t'
+      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$TAG_NAME'
+      - '-t'
+      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
+      - '.'
+
+  # Push both tags to Artifact Registry
+  - name: 'gcr.io/cloud-builders/docker'
+    args:
+      - 'push'
+      - '--all-tags'
+      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api'
+
+  # Deploy the newly built image to Cloud Run, preserving the same
+  # secrets/env-vars/Cloud SQL connection/ingress settings used in the
+  # manual deploy command throughout today's session.
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'deploy'
+      - 'evenclo-api'
+      - '--image=me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$TAG_NAME'
+      - '--region=me-west1'
+      - '--add-cloudsql-instances=evenclo-app:me-west1:evenclo-db'
+      - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest'
+      - '--set-env-vars=EVENT_ID=36f3c384-904e-4976-b40b-8228406460d6'
+      - '--allow-unauthenticated'
+      - '--ingress=internal-and-cloud-load-balancing'
+
+images:
+  - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$TAG_NAME'
+  - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
+
+options:
+  logging: CLOUD_LOGGING_ONLY
