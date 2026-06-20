@@ -6,3 +6,12 @@ dump.sql
 cookies.txt
 tenant-cookies.txt
 prod-cookies.txt
+cloud-sql-proxy.exe
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.webp
+Manage
+gcloud
+git

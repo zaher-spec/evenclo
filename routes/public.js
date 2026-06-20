@@ -1,5 +1,6 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
+import { sendConfirmationEmail } from '../email.js';
 
 // requireAdmin here is kept as the legacy single-shared-password check for
 // backward compatibility with the existing admin panel that talks to these
@@ -134,6 +135,25 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
       }
       await client.query('COMMIT');
       res.status(201).json(reg);
+
+      // Fire the confirmation email AFTER responding - the person doesn't
+      // wait on an email round-trip to get their registration confirmed,
+      // and an email failure here can never affect the already-committed
+      // registration or the response already sent.
+      sendConfirmationEmail({
+        toEmail: reg.email,
+        toName: reg.full_name,
+        qrCodeValue: reg.qr_code,
+        eventTitle: req.event.title,
+        eventVenue: [req.event.venue_name, req.event.venue_city].filter(Boolean).join(', '),
+        eventDate: req.event.starts_at
+          ? new Date(req.event.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+          : null,
+      }).then((result) => {
+        if (!result.ok) {
+          console.error(`Confirmation email failed for registrant ${reg.id}:`, result.error);
+        }
+      });
     } catch (err) {
       await client.query('ROLLBACK');
       if (err.code === '23505') {

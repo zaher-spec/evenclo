@@ -163,6 +163,10 @@ export function resolveEvent(pool, fallbackEventId) {
             timezone: row.timezone,
             venue_name: row.venue_name,
             venue_city: row.venue_city,
+            landing_page: row.landing_page,
+            logo_url: row.logo_url,
+            primary_color: row.primary_color,
+            accent_color: row.accent_color,
           };
           req.tenant = {
             id: row.t_id,
@@ -203,6 +207,10 @@ export function resolveEvent(pool, fallbackEventId) {
             timezone: row.timezone,
             venue_name: row.venue_name,
             venue_city: row.venue_city,
+            landing_page: row.landing_page,
+            logo_url: row.logo_url,
+            primary_color: row.primary_color,
+            accent_color: row.accent_color,
           };
           req.tenant = {
             id: row.t_id,

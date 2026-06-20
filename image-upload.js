@@ -1,0 +1,64 @@
+import { Storage } from '@google-cloud/storage';
+import { randomUUID } from 'crypto';
+import path from 'path';
+
+const BUCKET_NAME = 'evenclo-event-assets';
+
+// No explicit credentials passed - relies on Application Default
+// Credentials, which Cloud Run provides automatically via the service
+// account. Locally, this means `gcloud auth application-default login`
+// must have been run (same credential the Cloud SQL proxy uses).
+const storage = new Storage();
+const bucket = storage.bucket(BUCKET_NAME);
+
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/svg+xml',
+]);
+
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB
+
+export function validateImageFile(file) {
+  if (!file) {
+    return { ok: false, error: 'No file provided' };
+  }
+  if (!ALLOWED_MIME_TYPES.has(file.mimetype)) {
+    return { ok: false, error: `Unsupported file type: ${file.mimetype}. Allowed: JPEG, PNG, WebP, SVG.` };
+  }
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    return { ok: false, error: `File too large (${Math.round(file.size / 1024)}KB). Max size is 5MB.` };
+  }
+  return { ok: true };
+}
+
+/**
+ * Uploads a single image buffer to GCS under events/{eventId}/{uuid}.{ext}
+ * and returns its public URL. The bucket itself is already configured for
+ * public read access at the IAM level (allUsers: objectViewer), so no
+ * per-object makePublic() call is needed here - every object uploaded is
+ * automatically publicly readable via its storage.googleapis.com URL.
+ */
+export async function uploadEventImage(eventId, file) {
+  const ext = path.extname(file.originalname) || guessExtension(file.mimetype);
+  const objectName = `events/${eventId}/${randomUUID()}${ext}`;
+  const blob = bucket.file(objectName);
+
+  await blob.save(file.buffer, {
+    contentType: file.mimetype,
+    resumable: false, // small files (<=5MB), simple upload is fine and faster
+  });
+
+  return `https://storage.googleapis.com/${BUCKET_NAME}/${objectName}`;
+}
+
+function guessExtension(mimetype) {
+  const map = {
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/svg+xml': '.svg',
+  };
+  return map[mimetype] || '';
+}

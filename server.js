@@ -5,14 +5,16 @@ import express from 'express';
 import pg from 'pg';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 import { resolveEvent } from './auth.js';
 import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
+import pagesRoutes from './routes/pages.js';
 import publicRoutes from './routes/public.js';
+import { renderLandingPage } from './landing-template.js';
+import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -24,11 +26,6 @@ const pool  = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 // without interruption while the multi-tenant layer is built on top.
 const FALLBACK_EVENT_ID = process.env.EVENT_ID;
 const ADMIN_PASSWORD    = process.env.ADMIN_PASSWORD || 'evenclo-demo';
-
-const placeholderTemplate = fs.readFileSync(
-  path.join(__dirname, 'templates', 'event-placeholder.html'),
-  'utf8'
-);
 
 app.use(cors({ credentials: true, origin: true }));
 app.use(express.json());
@@ -72,25 +69,56 @@ app.use('/admin/api', adminRoutes(pool));
 // dashboard URL (e.g. dashboard.evenclo.com) rather than their event's
 // own subdomain. Revisit if that assumption changes.
 app.use('/dashboard/api', tenantRoutes(pool));
+app.use('/dashboard/api', pagesRoutes(pool));
 
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
 app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 
-// Serve the placeholder landing page at the root of an event's subdomain.
-// Static assets (dashboard HTML/JS/CSS files) still served after this for
-// every other path, so this only intercepts the bare "/" path - AND only
-// when the request actually came in on a real event subdomain. Without the
-// req.isEventSubdomain check, a non-event hostname reaching this point
-// would silently fall through to the EVENT_ID fallback and render the demo
-// event's placeholder page instead of reaching express.static below.
-app.get('/', (req, res, next) => {
+// Serve the event's public page(s). Two systems coexist:
+//   - NEW: event_pages/event_sections (structured, multi-page) - used if
+//     the event has at least one row in event_pages.
+//   - LEGACY: the events.landing_page JSONB blob - used as a fallback for
+//     any event not yet migrated to the new system. No event is force-
+//     migrated; this check happens on every request.
+// Both only apply on a real event subdomain (req.isEventSubdomain) - same
+// guard as before, for the same reason (prevents dashboard.evenclo.com/
+// or other non-event hosts from falling through to event-rendering logic).
+
+app.get('/', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
-  const html = placeholderTemplate
-    .replace(/{{EVENT_TITLE}}/g, req.event.title)
-    .replace(/{{EVENT_VENUE}}/g, [req.event.venue_name, req.event.venue_city].filter(Boolean).join(', ') || 'Details coming soon');
-  res.send(html);
+  try {
+    if (await hasSectionPages(pool, req.event.id)) {
+      const result = await loadPage(pool, req.event.id, ''); // '' = homepage slug
+      if (!result) {
+        // Event has pages, but none marked as the homepage slug - treat
+        // as a real 404 rather than silently falling back to the legacy
+        // renderer, since that would show stale/wrong content.
+        return res.status(404).send('Page not found');
+      }
+      return res.send(renderPage(result.page, result.sections, req.event));
+    }
+    // No rows in event_pages at all - this event hasn't been migrated,
+    // use the legacy single-blob renderer.
+    res.send(renderLandingPage(req.event.landing_page, req.event));
+  } catch (err) { next(err); }
+});
+
+// Non-homepage CMS pages, e.g. summit.evenclo.com/speakers. Only reachable
+// for events using the new section system - legacy events have no concept
+// of additional pages, so this 404s for them rather than guessing.
+app.get('/:pageSlug', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  // Avoid swallowing static asset requests (e.g. /favicon.ico,
+  // /some-script.js) - only treat this as a CMS page lookup if there's no
+  // file extension in the path, since real CMS page slugs won't have one.
+  if (req.params.pageSlug.includes('.')) return next();
+  try {
+    const result = await loadPage(pool, req.event.id, req.params.pageSlug);
+    if (!result) return next(); // fall through to express.static / 404
+    res.send(renderPage(result.page, result.sections, req.event));
+  } catch (err) { next(err); }
 });
 
 app.use(express.static('.'));
