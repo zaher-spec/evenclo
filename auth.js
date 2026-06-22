@@ -230,3 +230,17 @@ export function resolveEvent(pool, fallbackEventId) {
     }
   };
 }
+
+export function requireAdminOrEmployee(ADMIN_PASSWORD) {
+  return async (req, res, next) => {
+    const payload = readToken(req);
+    if (payload && payload.type === 'employee') {
+      req.employee = payload;
+      return next();
+    }
+    if (req.headers['x-admin-password'] === ADMIN_PASSWORD) {
+      return next();
+    }
+    res.status(401).json({ error: 'Unauthorized' });
+  };
+}

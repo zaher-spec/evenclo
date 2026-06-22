@@ -502,7 +502,12 @@
   <div class="login-box">
     <span class="logo">evenclo<span>.</span></span>
     <h1>Admin panel</h1>
-    <p>Enter your password to continue.</p>
+    <p>Enter your email and password to continue.</p>
+
+    <div class="field">
+      <label for="login-email">Email</label>
+      <input type="email" id="login-email" placeholder="email@example.com" autocomplete="username">
+    </div>
 
     <div class="field">
       <label for="login-password">Password</label>
@@ -701,16 +706,17 @@
 
 <script>
   const API = '';
-  let adminPassword = '';
   let allFields     = [];
   let allRegistrants = [];
 
   // ── Helpers ───────────────────────────────────────────
-  function authHeaders() {
-    return {
-      'Content-Type': 'application/json',
-      'x-admin-password': adminPassword
-    };
+  function apiHeaders(method) {
+    const headers = { 'Content-Type': 'application/json' };
+    // For GET, HEAD, OPTIONS we don't need Content-Type
+    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
+      return { credentials: 'include' };
+    }
+    return { headers, credentials: 'include' };
   }
 
   function showNotice(el, msg, type = 'error') {
@@ -728,29 +734,31 @@
 
   // ── Login ─────────────────────────────────────────────
   async function tryLogin() {
-    const pw  = document.getElementById('login-password').value;
-    const btn = document.getElementById('login-btn');
-    const err = document.getElementById('login-error');
-    if (!pw) return;
+    const email = document.getElementById('login-email').value.trim();
+    const pw    = document.getElementById('login-password').value;
+    const btn   = document.getElementById('login-btn');
+    const err   = document.getElementById('login-error');
+    if (!email || !pw) return showNotice(err, 'Email and password are required.');
 
     btn.disabled = true;
     btn.textContent = 'Signing in…';
     err.style.display = 'none';
 
     try {
-      const res = await fetch(`${API}/api/auth`, {
+      const res = await fetch(`${API}/dashboard/api/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pw })
+        credentials: 'include',
+        body: JSON.stringify({ email, password: pw })
       });
       const data = await res.json();
       if (data.ok) {
-        adminPassword = pw;
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('app').style.display = 'flex';
         loadFields();
         loadRegistrants();
       } else {
+        err.textContent = data.error || 'Invalid credentials';
         err.style.display = 'block';
         btn.disabled = false;
         btn.textContent = 'Sign in';
@@ -769,9 +777,9 @@
   });
 
   document.getElementById('logout-btn').addEventListener('click', () => {
-    adminPassword = '';
     document.getElementById('app').style.display = 'none';
     document.getElementById('login-screen').style.display = 'flex';
+    document.getElementById('login-email').value = '';
     document.getElementById('login-password').value = '';
   });
 
@@ -791,7 +799,7 @@
   // ════════════════════════════════════════════════════
   async function loadFields() {
     try {
-      const res = await fetch(`${API}/api/fields`);
+      const res = await fetch(`${API}/api/fields`, apiHeaders('GET'));
       allFields = await res.json();
       renderFieldsList();
     } catch {
@@ -883,7 +891,7 @@
     try {
       const res = await fetch(url, {
         method,
-        headers: authHeaders(),
+        ...apiHeaders(method),
         body: JSON.stringify(body)
       });
       if (!res.ok) throw new Error((await res.json()).error);
@@ -900,7 +908,7 @@
     try {
       await fetch(`${API}/api/fields/${id}`, {
         method: 'DELETE',
-        headers: authHeaders()
+        ...apiHeaders('DELETE')
       });
       await loadFields();
     } catch {
@@ -913,9 +921,7 @@
   // ════════════════════════════════════════════════════
   async function loadRegistrants() {
     try {
-      const res = await fetch(`${API}/api/registrants`, {
-        headers: authHeaders()
-      });
+      const res = await fetch(`${API}/api/registrants`, apiHeaders('GET'));
       allRegistrants = await res.json();
       renderRegistrantsTable(allRegistrants);
     } catch {
@@ -968,7 +974,7 @@
     try {
       await fetch(`${API}/api/registrants/${id}`, {
         method: 'DELETE',
-        headers: authHeaders()
+        ...apiHeaders('DELETE')
       });
       await loadRegistrants();
     } catch {
@@ -1056,7 +1062,7 @@
     try {
       const res = await fetch(`${API}/api/registrants/${id}`, {
         method: 'PATCH',
-        headers: authHeaders(),
+        ...apiHeaders('PATCH'),
         body: JSON.stringify({
           full_name:   document.getElementById('edit-name').value.trim(),
           email:       document.getElementById('edit-email').value.trim(),
@@ -1136,7 +1142,7 @@
     try {
       const res = await fetch(`${API}/api/registrants`, {
         method: 'POST',
-        headers: authHeaders(),
+        ...apiHeaders('POST'),
         body: JSON.stringify({ full_name: name, email, ticket_type: ticket, responses })
       });
       const data = await res.json();

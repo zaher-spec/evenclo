@@ -1,6 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { sendConfirmationEmail } from '../email.js';
+import { requireAdminOrEmployee } from '../auth.js';
 
 // requireAdmin here is kept as the legacy single-shared-password check for
 // backward compatibility with the existing admin panel that talks to these
@@ -15,7 +16,7 @@ function requireAdmin(ADMIN_PASSWORD) {
 
 export default function publicRoutes(pool, ADMIN_PASSWORD) {
   const router = express.Router();
-  const adminGuard = requireAdmin(ADMIN_PASSWORD);
+  const adminOrEmployeeGuard = requireAdminOrEmployee(ADMIN_PASSWORD);
 
   router.post('/auth', (req, res) => {
     if (req.body.password === ADMIN_PASSWORD) {
@@ -37,7 +38,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.post('/fields', adminGuard, async (req, res, next) => {
+  router.post('/fields', adminOrEmployeeGuard, async (req, res, next) => {
     try {
       const { label, field_type, required, options } = req.body;
       if (!label) return res.status(400).json({ error: 'label is required' });
@@ -55,7 +56,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.patch('/fields/:id', adminGuard, async (req, res, next) => {
+  router.patch('/fields/:id', adminOrEmployeeGuard, async (req, res, next) => {
     try {
       const { label, field_type, required, options } = req.body;
       const { rows } = await pool.query(
@@ -72,7 +73,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.delete('/fields/:id', adminGuard, async (req, res, next) => {
+  router.delete('/fields/:id', adminOrEmployeeGuard, async (req, res, next) => {
     try {
       await pool.query(
         `DELETE FROM event_registration_fields WHERE id = $1 AND event_id = $2`,
@@ -82,7 +83,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.get('/registrants', adminGuard, async (req, res, next) => {
+  router.get('/registrants', adminOrEmployeeGuard, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT
@@ -109,7 +110,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.post('/registrants', async (req, res, next) => {
+  router.post('/registrants', adminOrEmployeeGuard, async (req, res, next) => {
     const { email, full_name, ticket_type, responses } = req.body;
     if (!email || !full_name) {
       return res.status(400).json({ error: 'email and full_name are required' });
@@ -165,7 +166,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     }
   });
 
-  router.patch('/registrants/:id', adminGuard, async (req, res, next) => {
+  router.patch('/registrants/:id', adminOrEmployeeGuard, async (req, res, next) => {
     const { full_name, email, ticket_type, status, responses } = req.body;
     const client = await pool.connect();
     try {
@@ -202,7 +203,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     }
   });
 
-  router.delete('/registrants/:id', adminGuard, async (req, res, next) => {
+  router.delete('/registrants/:id', adminOrEmployeeGuard, async (req, res, next) => {
     try {
       await pool.query(
         `DELETE FROM registrants WHERE id = $1 AND event_id = $2`,
