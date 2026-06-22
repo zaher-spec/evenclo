@@ -234,8 +234,10 @@ export function resolveEvent(pool, fallbackEventId) {
 export function requireAdminOrEmployee(ADMIN_PASSWORD) {
   return async (req, res, next) => {
     const payload = readToken(req);
-    if (payload && payload.type === 'employee') {
-      req.employee = payload;
+    if (payload && (payload.type === 'employee' || payload.type === 'tenant_user')) {
+      // Attach the payload as req.user for convenience; some code may expect req.employee
+      if (payload.type === 'employee') req.employee = payload;
+      else req.user = payload;
       return next();
     }
     if (req.headers['x-admin-password'] === ADMIN_PASSWORD) {
