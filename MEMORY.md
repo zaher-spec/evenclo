@@ -1,0 +1,1 @@
+- [CLAUDE.md updated with caveman compression](./CLAUDE.md) — file compressed per caveman rules
