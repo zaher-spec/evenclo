@@ -769,7 +769,7 @@
         body: JSON.stringify({ email, password: pw })
       });
       const data = await res.json();
-      if (data.ok) {
+      if (!data.error) {
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('app').style.display = 'flex';
 
