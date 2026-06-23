@@ -32,22 +32,52 @@ export async function verifyPassword(plain, hash) {
 
 // ---------- token issue / cookie ----------
 
-export function issueToken(res, payload) {
+export function issueToken(res, payload, req) {
   // payload examples:
   //   { type: 'employee', id, role }
   //   { type: 'tenant_user', id, tenant_id, role }
   const token = jwt.sign(payload, getJwtSecret(), { expiresIn: TOKEN_TTL });
-  res.cookie(COOKIE_NAME, token, {
+  const cookieOpts = {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     maxAge: 7 * 24 * 60 * 60 * 1000,
-  });
+  };
+  if (req) {
+    const host = req.hostname.split(':')[0]; // remove port if present
+    const lowerHost = host.toLowerCase();
+    // Avoid setting domain for localhost or IPs
+    if (
+      !['localhost', '127.0.0.1'].includes(lowerHost) &&
+      lowerHost.endsWith('.evenclo.com')
+    ) {
+      // Set domain to .evenclo.com so subdomains share the cookie
+      cookieOpts.domain = '.evenclo.com';
+    }
+  }
+  res.cookie(COOKIE_NAME, token, cookieOpts);
   return token;
 }
 
-export function clearToken(res) {
-  res.clearCookie(COOKIE_NAME);
+export function clearToken(res, req) {
+  const cookieOpts = {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+  };
+  if (req) {
+    const host = req.hostname.split(':')[0]; // remove port if present
+    const lowerHost = host.toLowerCase();
+    // Avoid setting domain for localhost or IPs
+    if (
+      !['localhost', '127.0.0.1'].includes(lowerHost) &&
+      lowerHost.endsWith('.evenclo.com')
+    ) {
+      // Set domain to .evenclo.com so subdomains share the cookie
+      cookieOpts.domain = '.evenclo.com';
+    }
+  }
+  res.clearCookie(COOKIE_NAME, cookieOpts);
 }
 
 function readToken(req) {

@@ -20,7 +20,7 @@ export default function adminRoutes(pool) {
       const ok = employee && await verifyPassword(password, employee.password_hash);
       if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
 
-      issueToken(res, { type: 'employee', id: employee.id, role: employee.role });
+      issueToken(res, { type: 'employee', id: employee.id, role: employee.role }, req);
       res.json({
         id: employee.id,
         email: employee.email,
@@ -32,7 +32,7 @@ export default function adminRoutes(pool) {
   });
 
   router.post('/logout', requireEmployee, (req, res) => {
-    clearToken(res);
+    clearToken(res, req);
     res.status(204).end();
   });
 

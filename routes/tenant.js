@@ -52,7 +52,7 @@ export default function tenantRoutes(pool) {
         id: user.id,
         tenant_id: user.tenant_id,
         role: user.role,
-      });
+      }, req);
       res.json({
         id: user.id,
         tenant_id: user.tenant_id,
@@ -65,7 +65,7 @@ export default function tenantRoutes(pool) {
   });
 
   router.post('/logout', requireTenantUser, (req, res) => {
-    clearToken(res);
+    clearToken(res, req);
     res.status(204).end();
   });
 
