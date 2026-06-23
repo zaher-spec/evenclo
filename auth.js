@@ -90,6 +90,20 @@ function readToken(req) {
   }
 }
 
+// Check if user is a tenant user with access to the current event's tenant
+export function requireTenantUserForEvent(req, res, next) {
+  const payload = readToken(req);
+  if (!payload || payload.type !== 'tenant_user') {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  // Check if the tenant user's tenant matches the event's tenant
+  if (!req.event || payload.tenant_id !== req.event.tenant_id) {
+    return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
+  }
+  req.user = payload; // { id, tenant_id, role, type }
+  next();
+}
+
 // ---------- route guards ----------
 
 export function requireEmployee(req, res, next) {

@@ -522,9 +522,9 @@
 <!-- ══ App shell ═════════════════════════════════════════ -->
 <div id="app">
   <header>
-    <a href="/" class="logo">evenclo<span>.</span></a>
+    <a href="https://dashboard.evenclo.com/" class="logo">evenclo<span>.</span></a>
     <div class="header-right">
-      <span>Summit 2026 &nbsp;·&nbsp; Admin</span>
+      <span id="header-title">Admin</span>
       <button class="btn btn-secondary btn-sm" id="logout-btn">Sign out</button>
     </div>
   </header>
@@ -705,7 +705,24 @@
 </div>
 
 <script>
+  // Detect if we're on an event subdomain (e.g., eventslug.evenclo.com) or dashboard subdomain
+  const host = window.location.hostname.toLowerCase();
+  const isEventSubdomain = host.endsWith('.evenclo.com') &&
+                          !['dashboard', 'www', 'app', 'admin', 'api', 'docs', 'status', 'mail', 'blog'].includes(host.split('.')[0]);
+
+  // Set API base: for both event and dashboard subdomains, use relative path to same origin (/api/*)
+  // The backend resolveEvent middleware will handle subdomain detection
   const API = '';
+
+  // Extract event information from hostname if on event subdomain
+  let eventName = 'Admin';
+  let eventSlug = null;
+  if (isEventSubdomain) {
+    const subdomain = host.split('.')[0];
+    eventSlug = subdomain;
+    // We'll fetch the actual event name after login and update the UI
+  }
+
   let allFields     = [];
   let allRegistrants = [];
 
@@ -755,6 +772,26 @@
       if (data.ok) {
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('app').style.display = 'flex';
+
+        // If we're on an event subdomain, fetch event details to update UI
+        if (isEventSubdomain && eventSlug) {
+          try {
+            const eventRes = await fetch(`${API}/api/event`, {
+              credentials: 'include'
+            });
+            if (eventRes.ok) {
+              const event = await eventRes.json();
+              eventName = event.title;
+              // Update header text
+              document.querySelector('.header-right span').textContent = `${eventName} · Admin`;
+              // Update logo link to go to dashboard
+              document.querySelector('.header .logo').href = 'https://dashboard.evenclo.com/';
+            }
+          } catch (e) {
+            console.warn('Could not fetch event details for header update:', e);
+          }
+        }
+
         loadFields();
         loadRegistrants();
       } else {
@@ -1158,6 +1195,46 @@
       showNotice(errEl, err.message);
     }
   });
+
+  // Update header with event info when on event subdomain
+  async function updateHeaderFromEvent() {
+    if (!isEventSubdomain || !eventSlug) return;
+
+    try {
+      const eventRes = await fetch(`${API}/api/event`, {
+        credentials: 'include'
+      });
+      if (eventRes.ok) {
+        const event = await eventRes.json();
+        eventName = event.title;
+        // Update header text
+        const headerSpan = document.querySelector('.header-right span');
+        if (headerSpan) {
+          headerSpan.textContent = `${eventName} · Admin`;
+        }
+        // Update logo link to go to dashboard
+        const logoLink = document.querySelector('.header .logo');
+        if (logoLink) {
+          logoLink.href = 'https://dashboard.evenclo.com/';
+        }
+      }
+    } catch (e) {
+      console.warn('Could not fetch event details for header update:', e);
+    }
+  }
+
+  // Initialize app state
+  function init() {
+    // Check if we're already logged in (app is visible)
+    const app = document.getElementById('app');
+    if (app && app.style.display === 'flex') {
+      // User appears to be logged in, update header if needed
+      updateHeaderFromEvent();
+    }
+  }
+
+  // Initialize when DOM is loaded
+  document.addEventListener('DOMContentLoaded', init);
 </script>
 </body>
 </html>

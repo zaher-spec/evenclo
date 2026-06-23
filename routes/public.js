@@ -1,7 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { sendConfirmationEmail } from '../email.js';
-import { requireAdminOrEmployee } from '../auth.js';
+import { requireAdminOrEmployee, requireTenantUserForEvent } from '../auth.js';
 
 // requireAdmin here is kept as the legacy single-shared-password check for
 // backward compatibility with the existing admin panel that talks to these
@@ -14,9 +14,40 @@ function requireAdmin(ADMIN_PASSWORD) {
   };
 }
 
+// Middleware that allows either admin/employee OR tenant user for their own event
+function requireEventAccess(ADMIN_PASSWORD) {
+  return async (req, res, next) => {
+    // First check if user is employee or has admin password
+    const adminOrEmployee = requireAdminOrEmployee(ADMIN_PASSWORD);
+    try {
+      await new Promise((resolve, reject) => {
+        adminOrEmployee(req, res, (err) => {
+          if (err) reject(err);
+          else resolve();
+        });
+      });
+      // If we get here, user is employee or admin password worked
+      return next();
+    } catch (err) {
+      // Not an employee, check if they're a tenant user accessing their own event
+      try {
+        await new Promise((resolve, reject) => {
+          requireTenantUserForEvent(req, res, (err) => {
+            if (err) reject(err);
+            else resolve();
+          });
+        });
+      } catch (err) {
+        // Neither employee nor authorized tenant user
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+    }
+  };
+}
+
 export default function publicRoutes(pool, ADMIN_PASSWORD) {
   const router = express.Router();
-  const adminOrEmployeeGuard = requireAdminOrEmployee(ADMIN_PASSWORD);
+  const eventAccessGuard = requireEventAccess(ADMIN_PASSWORD);
 
   router.post('/auth', (req, res) => {
     if (req.body.password === ADMIN_PASSWORD) {
@@ -38,7 +69,18 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.post('/fields', adminOrEmployeeGuard, async (req, res, next) => {
+  // Get current event info (for UI display)
+  router.get('/event', eventAccessGuard, async (req, res, next) => {
+    try {
+      res.json({
+        id: req.event.id,
+        title: req.event.title,
+        slug: req.event.slug
+      });
+    } catch (err) { next(err); }
+  });
+
+  router.post('/fields', eventAccessGuard, async (req, res, next) => {
     try {
       const { label, field_type, required, options } = req.body;
       if (!label) return res.status(400).json({ error: 'label is required' });
@@ -56,7 +98,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.patch('/fields/:id', adminOrEmployeeGuard, async (req, res, next) => {
+  router.patch('/fields/:id', eventAccessGuard, async (req, res, next) => {
     try {
       const { label, field_type, required, options } = req.body;
       const { rows } = await pool.query(
@@ -73,7 +115,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.delete('/fields/:id', adminOrEmployeeGuard, async (req, res, next) => {
+  router.delete('/fields/:id', eventAccessGuard, async (req, res, next) => {
     try {
       await pool.query(
         `DELETE FROM event_registration_fields WHERE id = $1 AND event_id = $2`,
@@ -83,7 +125,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.get('/registrants', adminOrEmployeeGuard, async (req, res, next) => {
+  router.get('/registrants', eventAccessGuard, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT
@@ -110,7 +152,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     } catch (err) { next(err); }
   });
 
-  router.post('/registrants', adminOrEmployeeGuard, async (req, res, next) => {
+  router.post('/registrants', eventAccessGuard, async (req, res, next) => {
     const { email, full_name, ticket_type, responses } = req.body;
     if (!email || !full_name) {
       return res.status(400).json({ error: 'email and full_name are required' });
@@ -166,7 +208,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     }
   });
 
-  router.patch('/registrants/:id', adminOrEmployeeGuard, async (req, res, next) => {
+  router.patch('/registrants/:id', eventAccessGuard, async (req, res, next) => {
     const { full_name, email, ticket_type, status, responses } = req.body;
     const client = await pool.connect();
     try {
@@ -203,7 +245,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
     }
   });
 
-  router.delete('/registrants/:id', adminOrEmployeeGuard, async (req, res, next) => {
+  router.delete('/registrants/:id', eventAccessGuard, async (req, res, next) => {
     try {
       await pool.query(
         `DELETE FROM registrants WHERE id = $1 AND event_id = $2`,
