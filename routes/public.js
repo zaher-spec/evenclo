@@ -1,7 +1,6 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { sendConfirmationEmail } from '../email.js';
-import { requireAdminOrEmployee, requireTenantUserForEvent } from '../auth.js';
 
 // requireAdmin here is kept as the legacy single-shared-password check for
 // backward compatibility with the existing admin panel that talks to these
@@ -17,31 +16,26 @@ function requireAdmin(ADMIN_PASSWORD) {
 // Middleware that allows either admin/employee OR tenant user for their own event
 function requireEventAccess(ADMIN_PASSWORD) {
   return async (req, res, next) => {
-    // First check if user is employee or has admin password
-    const adminOrEmployee = requireAdminOrEmployee(ADMIN_PASSWORD);
-    try {
-      await new Promise((resolve, reject) => {
-        adminOrEmployee(req, res, (err) => {
-          if (err) reject(err);
-          else resolve();
-        });
-      });
-      // If we get here, user is employee or admin password worked
+    const { readToken } = require('../auth.js');
+    const payload = readToken(req);
+    // Check for employee
+    if (payload && payload.type === 'employee') {
+      req.employee = payload;
       return next();
-    } catch (err) {
-      // Not an employee, check if they're a tenant user accessing their own event
-      try {
-        await new Promise((resolve, reject) => {
-          requireTenantUserForEvent(req, res, (err) => {
-            if (err) reject(err);
-            else resolve();
-          });
-        });
-      } catch (err) {
-        // Neither employee nor authorized tenant user
-        return res.status(401).json({ error: 'Unauthorized' });
-      }
     }
+    // Check for admin password (legacy)
+    if (req.headers['x-admin-password'] === ADMIN_PASSWORD) {
+      return next();
+    }
+    // Fallback to tenant user check
+    if (!payload || payload.type !== 'tenant_user') {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    if (!req.event || payload.tenant_id !== req.event.tenant_id) {
+      return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
+    }
+    req.user = payload;
+    next();
   };
 }
 
