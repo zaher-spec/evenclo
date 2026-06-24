@@ -11,6 +11,7 @@ const TOKEN_TTL = '7d';
 // undefined here, even though it's correctly set in .env / Secret Manager.
 // Reading it lazily, at the moment a token is actually signed/verified,
 // guarantees config() has already run by then.
+// Exported for use in routes/public.js
 function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
@@ -81,7 +82,7 @@ export function clearToken(res, req) {
   res.clearCookie(COOKIE_NAME, cookieOpts);
 }
 
-function readToken(req) {
+export function readToken(req) {
   const token = req.cookies?.[COOKIE_NAME];
   if (!token) return null;
   try {
