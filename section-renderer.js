@@ -1711,6 +1711,34 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 }
 `;
 
+const COUNTDOWN_SCRIPT = `
+(function() {
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function tick(el, target) {
+    var diff = Math.max(0, Math.floor((target - Date.now()) / 1000));
+    if (diff === 0) {
+      var label = el.getAttribute('data-live-label');
+      el.querySelector('.evc-countdown-label').textContent = label;
+      el.querySelector('.evc-countdown-timer').style.display = 'none';
+      return;
+    }
+    var d = Math.floor(diff / 86400);
+    var h = Math.floor((diff % 86400) / 3600);
+    var m = Math.floor((diff % 3600) / 60);
+    var s = diff % 60;
+    el.querySelector('[data-unit="days"]').textContent = d;
+    el.querySelector('[data-unit="hours"]').textContent = pad(h);
+    el.querySelector('[data-unit="minutes"]').textContent = pad(m);
+    el.querySelector('[data-unit="seconds"]').textContent = pad(s);
+    setTimeout(function() { tick(el, target); }, 1000);
+  }
+  document.querySelectorAll('.evc-countdown[data-starts-at]').forEach(function(el) {
+    var target = new Date(el.getAttribute('data-starts-at')).getTime();
+    tick(el, target);
+  });
+})();
+`;
+
 export function renderPageHtml(page, event, sections) {
   const primaryColor = escapeCss(event.primary_color, '#6c47ff');
   const accentColor = escapeCss(event.accent_color, '#00d4ff');
