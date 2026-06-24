@@ -15,7 +15,7 @@ function requireAdmin(ADMIN_PASSWORD) {
 
 // Middleware that allows either admin/employee OR tenant user for their own event
 function requireEventAccess(ADMIN_PASSWORD) {
-  return async (req, res, next) => {
+  return (req, res, next) => {
     const { readToken } = require('../auth.js');
     const payload = readToken(req);
     // Check for employee
