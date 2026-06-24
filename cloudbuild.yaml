@@ -1,10 +1,10 @@
 steps:
-  # Build the container image, tagged with the git tag that triggered this build
+  # Build the container image, tagged with the short SHA of the commit
   - name: 'gcr.io/cloud-builders/docker'
     args:
       - 'build'
       - '-t'
-      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$TAG_NAME'
+      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
       - '-t'
       - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
       - '.'
@@ -25,7 +25,7 @@ steps:
       - 'run'
       - 'deploy'
       - 'evenclo-api'
-      - '--image=me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$TAG_NAME'
+      - '--image=me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
       - '--region=me-west1'
       - '--add-cloudsql-instances=evenclo-app:me-west1:evenclo-db'
       - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest'
@@ -34,7 +34,7 @@ steps:
       - '--ingress=internal-and-cloud-load-balancing'
 
 images:
-  - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$TAG_NAME'
+  - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
   - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
 
 options:
