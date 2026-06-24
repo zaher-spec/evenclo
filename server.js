@@ -129,7 +129,7 @@ app.use((err, req, res, next) => {
 });
 
 const PORT = process.env.PORT || 3000;
-console.log('Starting server...');
+console.log('Starting server...' + new Date().toISOString());
 app.listen(PORT, () => {
   console.log(`evenclo. running on http://localhost:${PORT}`);
 });
