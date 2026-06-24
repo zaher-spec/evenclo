@@ -483,13 +483,12 @@ function renderFaqAccordion(content, event) {
 }
 
 function renderFooter(content, event) {
-  const links = (content.links || [])
-    .map(l => `<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`)
-    .join('');
+  const linkItems = (content.links || [])
+    .map(l => `<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`);
   const socialLinks = (content.social_links || [])
     .map(social => `
       <a href="${escapeAttr(social.url)}" class="evc-social-link" aria-label="${escapeHtml(social.platform || 'social')}">
-        ${social.icon || social.platform[0].toUpperCase()}
+        ${social.icon || (social.platform ? social.platform[0].toUpperCase() : '?')}
       </a>`).join('');
 
   return `<footer class="evc-section evc-footer">
@@ -501,15 +500,15 @@ function renderFooter(content, event) {
     <nav class="evc-footer-nav">
       <div class="evc-footer-nav-column">
         <h3>${escapeHtml(content.nav_heading_1 || 'Company')}</h3>
-        ${links.slice(0, 3).map(link => link).join('')}
+        ${linkItems.slice(0, 3).join('')}
       </div>
       <div class="evc-footer-nav-column">
         <h3>${escapeHtml(content.nav_heading_2 || 'Resources')}</h3>
-        ${links.slice(3, 6).map(link => link).join('')}
+        ${linkItems.slice(3, 6).join('')}
       </div>
       <div class="evc-footer-nav-column">
         <h3>${escapeHtml(content.nav_heading_3 || 'Help')}</h3>
-        ${links.slice(6, 9).map(link => link).join('')}
+        ${linkItems.slice(6, 9).join('')}
       </div>
     </nav>
     <div class="evc-footer-social">
