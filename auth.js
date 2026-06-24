@@ -157,6 +157,50 @@ export function resolveEvent(pool, fallbackEventId) {
 
   return async (req, res, next) => {
     try {
+      // 1. X-Event-ID header override
+      const headerEventId = req.headers['x-event-id'];
+      if (headerEventId) {
+        const { rows } = await pool.query(
+          `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
+                  t.plan AS t_plan, t.country AS t_country
+           FROM events e
+           JOIN tenants t ON t.id = e.tenant_id
+           WHERE e.id = $1`,
+          [headerEventId]
+        );
+        if (rows.length) {
+          const row = rows[0];
+          req.event = {
+            id: row.id,
+            tenant_id: row.tenant_id,
+            title: row.title,
+            slug: row.slug,
+            status: row.status,
+            starts_at: row.starts_at,
+            ends_at: row.ends_at,
+            timezone: row.timezone,
+            venue_name: row.venue_name,
+            venue_city: row.venue_city,
+            landing_page: row.landing_page,
+            logo_url: row.logo_url,
+            primary_color: row.primary_color,
+            accent_color: row.accent_color,
+          };
+          req.tenant = {
+            id: row.t_id,
+            name: row.t_name,
+            slug: row.t_slug,
+            plan: row.t_plan,
+            country: row.t_country,
+          };
+          req.isEventSubdomain = false; // not a subdomain, but we have event via header
+          return next();
+        }
+        // If header event not found, fall through to subdomain resolution
+      }
+
+      // 2. Subdomain resolution (existing logic)
+      let slug = null;
       const host = (req.hostname || '').toLowerCase();
       // Only treat this as a tenant subdomain if it's literally
       // "<slug>.evenclo.com" - i.e. ends with ".evenclo.com" and has
@@ -166,7 +210,6 @@ export function resolveEvent(pool, fallbackEventId) {
       // that aren't tenant subdomains at all - e.g. the Cloud Run default
       // URL "evenclo-api-378401350547.me-west1.run.app" has 4 parts and
       // would otherwise be misidentified as slug="evenclo-api-378401350547".
-      let slug = null;
       if (host === BASE_DOMAIN) {
         slug = null; // bare domain -> use fallback, not a tenant slug
       } else if (host.endsWith(`.${BASE_DOMAIN}`)) {
@@ -228,7 +271,7 @@ export function resolveEvent(pool, fallbackEventId) {
         return res.status(404).json({ error: 'Event not found' });
       }
 
-      // No subdomain (bare domain / run.app URL) -> fallback to env var
+      // 3. No subdomain (bare domain / run.app URL) -> fallback to env var
       if (fallbackEventId) {
         const { rows } = await pool.query(
           `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,

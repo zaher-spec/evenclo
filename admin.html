@@ -717,6 +717,7 @@
   // Extract event information from hostname if on event subdomain
   let eventName = 'Admin';
   let eventSlug = null;
+  let eventId = null;
   if (isEventSubdomain) {
     const subdomain = host.split('.')[0];
     eventSlug = subdomain;
@@ -729,9 +730,8 @@
   // ── Helpers ───────────────────────────────────────────
   function apiHeaders(method) {
     const headers = { 'Content-Type': 'application/json' };
-    // For GET, HEAD, OPTIONS we don't need Content-Type
-    if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
-      return { credentials: 'include' };
+    if (eventId) {
+      headers['X-Event-ID'] = eventId;
     }
     return { headers, credentials: 'include' };
   }
@@ -782,6 +782,7 @@
             if (eventRes.ok) {
               const event = await eventRes.json();
               eventName = event.title;
+              eventId = event.id;
               // Update header text
               document.querySelector('.header-right span').textContent = `${eventName} · Admin`;
               // Update logo link to go to dashboard
