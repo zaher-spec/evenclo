@@ -1762,6 +1762,39 @@ ${overrideJs ? `<script>${overrideJs}</script>` : ''}
 </html>`;
 }
 
+// Convenience wrapper so server.js can call renderPage(page, sections, event)
+// with the same argument order it already uses.
+export function renderPage(page, sections, event) {
+  return renderPageHtml(page, event, sections);
+}
+
+// Fetches a page by event + slug and its ordered sections in one go.
+// Returns { page, sections } or null if no matching page found.
+// slug '' matches the homepage (is_homepage = true).
+export async function loadPage(pool, eventId, slug) {
+  let pageRow;
+  if (slug === '') {
+    const { rows } = await pool.query(
+      `SELECT * FROM event_pages WHERE event_id = $1 AND is_homepage = true LIMIT 1`,
+      [eventId]
+    );
+    pageRow = rows[0];
+  } else {
+    const { rows } = await pool.query(
+      `SELECT * FROM event_pages WHERE event_id = $1 AND slug = $2 LIMIT 1`,
+      [eventId, slug]
+    );
+    pageRow = rows[0];
+  }
+  if (!pageRow) return null;
+
+  const { rows: sections } = await pool.query(
+    `SELECT * FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`,
+    [pageRow.id]
+  );
+  return { page: pageRow, sections };
+}
+
 // Returns true if this event has any structured pages (event_pages rows),
 // which determines whether the public renderer uses renderPageHtml or the
 // legacy landing-template.js blob renderer.
