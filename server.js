@@ -1,6 +1,10 @@
 import { config } from 'dotenv';
 config(); // must run before any local module that reads process.env at import time (auth.js, etc.)
 
+console.log('=== Server starting ===');
+console.log('Node version:', process.version);
+console.log('ENVIRONMENT (non-secret keys):', Object.keys(process.env).filter(k => !['DATABASE_URL','JWT_SECRET','ADMIN_PASSWORD','MANDRILL_API_KEY'].includes(k)).join(', '));
+
 import express from 'express';
 import pg from 'pg';
 import cors from 'cors';
@@ -22,6 +26,7 @@ const app = express();
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 // Test database connection on startup (non-failing, non-blocking)
+console.log('Testing database connection...');
 pool.query('SELECT NOW()', (err, res) => {
   if (err) {
     console.error('Database connection failed on startup:', err);
@@ -124,8 +129,6 @@ app.use((err, req, res, next) => {
 // Process-level error handlers to prevent silent crashes
 process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection at:', promise, 'reason:', reason);
-  // Application specific logging, throwing an error here will let the process crash
-  // but we leave it running as the request might have been handled.
 });
 process.on('uncaughtException', (err) => {
   console.error('Uncaught Exception thrown:', err);
@@ -134,6 +137,7 @@ process.on('uncaughtException', (err) => {
 
 const PORT = process.env.PORT || 3000;
 console.log('Starting server...' + new Date().toISOString());
+console.log('Configured PORT:', PORT);
 
 const server = app.listen(PORT, '0.0.0.0', () => {
   console.log(`evenclo. running on http://0.0.0.0:${PORT}`);
