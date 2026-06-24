@@ -135,8 +135,8 @@ process.on('uncaughtException', (err) => {
 const PORT = process.env.PORT || 3000;
 console.log('Starting server...' + new Date().toISOString());
 
-const server = app.listen(PORT, () => {
-  console.log(`evenclo. running on http://localhost:${PORT}`);
+const server = app.listen(PORT, '0.0.0.0', () => {
+  console.log(`evenclo. running on http://0.0.0.0:${PORT}`);
 });
 
 server.on('error', (err) => {
