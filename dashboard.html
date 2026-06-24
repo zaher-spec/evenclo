@@ -725,9 +725,114 @@ const SECTION_FIELD_SCHEMAS = {
     ],
     note: 'The actual form fields (name, email, custom questions) are managed in the Form Builder, not here \u2014 this only controls this section\u2019s heading and confirmation message.',
   },
+  navbar: {
+    label: 'Navigation Bar',
+    fields: [
+      { key: 'nav_links', label: 'Navigation links', type: 'list', itemLabel: 'Link',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'page_slug', label: 'Page slug (e.g. "speakers")', type: 'text' },
+        ] },
+      { key: 'cta_button_label', label: 'CTA button label', type: 'text' },
+      { key: 'cta_button_url', label: 'CTA button link', type: 'url' },
+    ],
+  },
+  about_event: {
+    label: 'About the Event',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'description', label: 'Description', type: 'textarea' },
+      { key: 'visual_style', label: 'Visual style', type: 'text',
+        // Note: Using text instead of select for simplicity in this implementation
+        // In a full implementation, this would be a select with options: image, video, gradient
+      },
+      { key: 'background_image_url', label: 'Background image URL (for image style)', type: 'url' },
+      { key: 'video_url', label: 'Video URL (for video style)', type: 'url' },
+      { key: 'highlights', label: 'Highlights', type: 'list', itemLabel: 'Highlight',
+        itemFields: [
+          { key: 'title', label: 'Title', type: 'text' },
+          { key: 'description', label: 'Description', type: 'textarea' },
+          { key: 'icon', label: 'Icon (emoji or HTML)', type: 'text' },
+        ] },
+    ],
+  },
+  stats_social_proof: {
+    label: 'Stats & Social Proof',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'stats', label: 'Statistics', type: 'list', itemLabel: 'Stat',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'value', label: 'Value (e.g. "2,400")', type: 'text' },
+        ] },
+    ],
+  },
+  schedule_agenda: {
+    label: 'Schedule & Agenda',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'days', label: 'Days', type: 'list', itemLabel: 'Day',
+        itemFields: [
+          { key: 'label', label: 'Day label (e.g. "Day 1")', type: 'text' },
+          { key: 'sessions', label: 'Sessions', type: 'list', itemLabel: 'Session',
+            itemFields: [
+              { key: 'time', label: 'Time', type: 'text' },
+              { key: 'title', label: 'Session title', type: 'text' },
+              { key: 'speaker', label: 'Speaker name', type: 'text' },
+              { key: 'description', label: 'Description', type: 'textarea' },
+              { key: 'track', label: 'Track', type: 'text' },
+            ] },
+        ] },
+    ],
+  },
+  workshops_services: {
+    label: 'Workshops & Services',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
+      { key: 'workshops', label: 'Workshops', type: 'list', itemLabel: 'Workshop',
+        itemFields: [
+          { key: 'icon', label: 'Icon (emoji or HTML)', type: 'text' },
+          { key: 'title', label: 'Workshop title', type: 'text' },
+          { key: 'description', label: 'Description', type: 'textarea' },
+          { key: 'duration', label: 'Duration (e.g. "2 hours")', type: 'text' },
+          { key: 'capacity', label: 'Capacity (e.g. "20 seats")', type: 'text' },
+          { key: 'cta_label', label: 'CTA button label', type: 'text' },
+          { key: 'cta_url', label: 'CTA button link', type: 'url' },
+        ] },
+    ],
+  },
+  venue_location: {
+    label: 'Venue & Location',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'google_maps_url', label: 'Google Maps embed URL (optional)', type: 'url' },
+    ],
+    note: 'If Google Maps URL is not provided, will use the event\'s venue name and city.',
+  },
+  registration_cta: {
+    label: 'Registration Call-to-Action',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
+      { key: 'cta_label', label: 'Button label', type: 'text' },
+      { key: 'cta_url', label: 'Button link', type: 'url' },
+    ],
+  },
+  faq_accordion: {
+    label: 'FAQ Accordion',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'faqs', label: 'Frequently Asked Questions', type: 'list', itemLabel: 'FAQ',
+        itemFields: [
+          { key: 'question', label: 'Question', type: 'text' },
+          { key: 'answer', label: 'Answer', type: 'textarea' },
+        ] },
+    ],
+  },
 };
 
-const SECTION_TYPE_ORDER = ['header', 'countdown', 'hero', 'cta', 'sponsors', 'speakers', 'exhibitors', 'registration_form', 'custom', 'footer'];
+const SECTION_TYPE_ORDER = ['navbar', 'hero', 'about_event', 'stats_social_proof', 'speakers', 'schedule_agenda', 'workshops_services', 'sponsors', 'venue_location', 'registration_cta', 'faq_accordion', 'footer'];
 
 // Entry point from the event card's "Edit page" button. Checks whether
 // this event has been migrated to the new page system (has any rows in
@@ -1250,6 +1355,206 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
             <p style="font-size:12px; color:#999; margin:8px 0 16px;">(Your configured form fields will appear here)</p>
             <button type="submit" class="evc-btn evc-btn-primary" disabled>Register</button>
           </form>
+        </section>`;
+      case 'navbar':
+        return `<header class="evc-section evc-navbar">
+          <div class="evc-navbar-container">
+            <div class="evc-navbar-brand">
+              ${ev.logo_url ? `<img src="${escapeHtml(ev.logo_url)}" alt="${escapeHtml(ev.title)}" class="evc-logo" />` : `<span class="evc-logo-text">${escapeHtml(ev.title)}</span>`}
+            </div>
+            <nav class="evc-navbar-menu">
+              ${(c.nav_links || []).map(link => `<a href="${escapeHtml(link.page_slug || '')}" class="evc-nav-link">${escapeHtml(link.label)}</a>`).join('')}
+            </nav>
+            <div class="evc-navbar-cta">
+              ${c.cta_button_label ? `<a href="${escapeHtml(c.cta_button_url || '#register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(c.cta_button_label)}</a>` : ''}
+              <button class="evc-navbar-toggle" aria-label="Toggle navigation">
+                <span></span><span></span><span></span>
+              </button>
+            </div>
+          </div>
+        </header>`;
+      case 'about_event':
+        const description = c.description || ev.description || 'Join us for an unforgettable experience';
+        const highlights = (c.highlights || []).map(highlight => `
+          <div class="evc-about-highlight">
+            <div class="evc-highlight-icon">${highlight.icon || '🎯'}</div>
+            <div class="evc-highlight-text">
+              <h3>${escapeHtml(highlight.title || 'Key Feature')}</h3>
+              <p>${escapeHtml(highlight.description || '')}</p>
+            </div>
+          </div>`).join('');
+
+        let visualContent = '<div class="evc-about-visual evc-about-blob"></div>'; // Default gradient blob
+
+        if (c.visual_style === 'image' && c.background_image_url) {
+          visualContent = `<div class="evc-about-visual evc-about-image" style="background-image: url('${escapeHtml(c.background_image_url)}')"></div>`;
+        } else if (c.visual_style === 'video' && c.video_url) {
+          visualContent = `<div class="evc-about-visual evc-about-video">
+            <video muted loop playsinline>
+              <source src="${escapeHtml(c.video_url)}" type="video/mp4">
+            </video>
+          </div>`;
+        }
+
+        return `<section class="evc-section evc-about-event">
+          <div class="evc-about-container">
+            <div class="evc-about-content">
+              <h2>${escapeHtml(c.heading || 'About the Event')}</h2>
+              <p class="evc-about-description">${escapeHtml(description)}</p>
+              ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
+            </div>
+            <div class="evc-about-visual-wrapper">
+              ${visualContent}
+            </div>
+          </div>
+        </section>`;
+      case 'stats_social_proof':
+        const stats = (c.stats || []).map(stat => `
+          <div class="evc-stat-item" data-value="${stat.value || 0}">
+            <div class="evc-stat-number">0</div>
+            <div class="evc-stat-label">${escapeHtml(stat.label || '')}</div>
+          </div>`).join('');
+
+        return `<section class="evc-section evc-stats">
+          <div class="evc-stats-container">
+            <h2>${escapeHtml(c.heading || 'Event Stats')}</h2>
+            <div class="evc-stats-grid">
+              ${stats}
+            </div>
+          </div>
+        </section>`;
+      case 'schedule_agenda':
+        const days = (c.days || []).map((day, index) => ({
+          index: index + 1,
+          label: day.label || `Day ${index + 1}`,
+          sessions: day.sessions || []
+        }));
+
+        const tabsHtml = days.map(day => `
+          <button class="evc-agenda-tab${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">${escapeHtml(day.label)}</button>`).join('');
+
+        const daysHtml = days.map(day => `
+          <div class="evc-agenda-day${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">
+            ${day.sessions.map((session, sessionIndex) => `
+              <div class="evc-agenda-session">
+                <div class="evc-session-time">${escapeHtml(session.time || '')}</div>
+                <div class="evc-session-content">
+                  <h3 class="evc-session-title">${escapeHtml(session.title || '')}</h3>
+                  ${session.speaker ? `<p class="evc-session-speaker">${escapeHtml(session.speaker)}</p>` : ''}
+                  ${session.description ? `<p class="evc-session-description">${escapeHtml(session.description)}</p>` : ''}
+                  ${session.track ? `<span class="evc-session-track">${escapeHtml(session.track)}</span>` : ''}
+                </div>
+              </div>`).join('')}
+          </div>`).join('');
+
+        return `<section class="evc-section evc-schedule-agenda">
+          <div class="evc-agenda-container">
+            <h2>${escapeHtml(c.heading || 'Schedule & Agenda')}</h2>
+            <div class="evc-agenda-tabs">
+              ${tabsHtml}
+            </div>
+            <div class="evc-agenda-days">
+              ${daysHtml}
+            </div>
+          </div>
+        </section>`;
+      case 'workshops_services':
+        const workshops = (c.workshops || []).map(workshop => `
+          <div class="evc-workshop-card">
+            ${workshop.icon ? `<div class="evc-workshop-icon">${workshop.icon}</div>` : '<div class="evc-workshop-icon">🎓</div>'}
+            <div class="evc-workshop-content">
+              <h3>${escapeHtml(workshop.title || 'Workshop Title')}</h3>
+              <p>${escapeHtml(workshop.description || 'Workshop description')}</p>
+              <div class="evc-workshop-meta">
+                <span class="evc-workshop-duration">${escapeHtml(workshop.duration || '1 hour')}</span>
+                <span class="evc-workshop-capacity">${escapeHtml(workshop.capacity || '20 spots')}</span>
+              </div>
+              ${workshop.cta_label ? `<a href="${escapeHtml(workshop.cta_url || '#')}" class="evc-btn evc-btn-outline evc-workshop-cta">${escapeHtml(workshop.cta_label)}</a>` : ''}
+            </div>
+          </div>`).join('');
+
+        return `<section class="evc-section evc-workshops-services">
+          <div class="evc-workshops-container">
+            <h2>${escapeHtml(c.heading || 'Workshops & Services')}</h2>
+            <p>${escapeHtml(c.subtitle || 'Enhance your experience with our specialized workshops')}</p>
+            <div class="evc-workshops-grid">
+              ${workshops}
+            </div>
+          </div>
+        </section>`;
+      case 'venue_location':
+        const venueName = escapeHtml(ev.venue_name || c.venue_name || 'Venue TBD');
+        const venueCity = escapeHtml(ev.venue_city || c.venue_city || 'City TBD');
+        const venueAddress = escapeHtml(ev.venue_address || c.venue_address || 'Address TBD');
+        const amenities = (c.amenities || []).map(amenity => `
+          <div class="evc-amenity-item">
+            <div class="evc-amenity-icon">${amenity.icon || '✓'}</div>
+            <div class="evc-amenity-text">${escapeHtml(amenity.text || '')}</div>
+          </div>`).join('');
+
+        // Google Maps iframe - using placeholder URL as per constraints
+        const mapUrl = c.google_maps_url ||
+          `https://www.google.com/maps/embed/v1/place?key=YOUR_API_KEY&q=${encodeURIComponent(venueName + ', ' + venueCity)}`;
+
+        return `<section class="evc-section evc-venue-location">
+          <div class="evc-location-container">
+            <div class="evc-location-info">
+              <h2>${escapeHtml(c.heading || 'Event Location')}</h2>
+              <div class="evc-venue-details">
+                <h3>${venueName}</h3>
+                <p class="evc-venue-address">${venueAddress}</p>
+                <p class="evc-venue-city">${venueCity}</p>
+                ${amenities ? `<div class="evc-venue-amenities">${amenities}</div>` : ''}
+              </div>
+            </div>
+            <div class="evc-location-map">
+              <iframe
+                src="${escapeHtml(mapUrl)}"
+                width="100%"
+                height="400"
+                style="border:0; border-radius: 12px;"
+                allowfullscreen=""
+                loading="lazy">
+              </iframe>
+            </div>
+          </div>
+        </section>`;
+      case 'registration_cta':
+        return `<section class="evc-section evc-registration-cta">
+          <div class="evc-cta-container">
+            <h2>${escapeHtml(c.heading || 'Secure Your Spot')}</h2>
+            <p>${escapeHtml(c.subtitle || 'Limited seats available - register now!')}</p>
+            <a href="${escapeHtml(c.cta_url || '#register')}" class="evc-btn evc-btn-primary evc-cta-button">
+              ${escapeHtml(c.cta_label || 'Register Now')}
+            </a>
+            <div class="evc-cta-trust-signals">
+              <span>Free cancellation</span>
+              <span>Instant confirmation</span>
+              <span>QR ticket delivered by email</span>
+            </div>
+          </div>
+        </section>`;
+      case 'faq_accordion':
+        const faqs = (c.faqs || []).map((faq, index) => `
+          <div class="evc-faq-item">
+            <div class="evc-faq-question" data-index="${index}">
+              <h3>${escapeHtml(faq.question || '')}</h3>
+              <button class="evc-faq-toggle" aria-expanded="false">
+                <span class="evc-toggle-icon">+</span>
+              </button>
+            </div>
+            <div class="evc-faq-answer">
+              <p>${escapeHtml(faq.answer || '')}</p>
+            </div>
+          </div>`).join('');
+
+        return `<section class="evc-section evc-faq-accordion">
+          <div class="evc-faq-container">
+            <h2>${escapeHtml(c.heading || 'Frequently Asked Questions')}</h2>
+            <div class="evc-faq-list">
+              ${faqs}
+            </div>
+          </div>
         </section>`;
       default:
         return '';

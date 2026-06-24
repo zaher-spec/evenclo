@@ -3,6 +3,7 @@ import { requireTenantUser } from '../auth.js';
 
 const VALID_SECTION_TYPES = new Set([
   'header', 'countdown', 'hero', 'cta', 'sponsors', 'speakers', 'exhibitors', 'custom', 'footer',
+  'navbar', 'about_event', 'stats_social_proof', 'schedule_agenda', 'workshops_services', 'venue_location', 'registration_cta', 'faq_accordion',
 ]);
 
 export default function pagesRoutes(pool) {
