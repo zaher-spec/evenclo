@@ -1,6 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { sendConfirmationEmail } from '../email.js';
+import { readToken } from '../auth.js';
 
 // requireAdmin here is kept as the legacy single-shared-password check for
 // backward compatibility with the existing admin panel that talks to these
@@ -16,7 +17,6 @@ function requireAdmin(ADMIN_PASSWORD) {
 // Middleware that allows either admin/employee OR tenant user for their own event
 function requireEventAccess(ADMIN_PASSWORD) {
   return (req, res, next) => {
-    const { readToken } = require('../auth.js');
     const payload = readToken(req);
     // Check for employee
     if (payload && payload.type === 'employee') {
