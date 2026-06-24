@@ -38,6 +38,7 @@ export function issueToken(res, payload, req) {
   //   { type: 'tenant_user', id, tenant_id, role }
   const token = jwt.sign(payload, getJwtSecret(), { expiresIn: TOKEN_TTL });
   const cookieOpts = {
+    path: '/',
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
