@@ -1227,10 +1227,219 @@ export function renderLandingPage(landingPage, event) {
         </iframe>` :
         '<div class="map-placeholder">Location details coming soon</div>';
 
-    // Process highlights data || ''}</script>
-  </body>
-</html>
-`;
+    // Process highlights data
+    const highlightsHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design :
+        `{{#EVENT_HIGHLIGHTS}}
+        <div class="highlight-card">
+            <div class="highlight-icon">{{ICON}}</div>
+            <h3 class="highlight-title">{{TITLE}}</h3>
+            <p class="highlight-description">{{DESCRIPTION}}</p>
+        </div>
+        {{/EVENT_HIGHLIGHTS}}`;
+
+    // Process speakers data
+    const speakersHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design :
+        `{{#EVENT_SPEAKERS}}
+        <div class="speaker-card">
+            <div class="speaker-image" style="background-image: url('{{IMAGE_URL}}');"></div>
+            <h3 class="speaker-name">{{NAME}}</h3>
+            <p class="speaker-title">{{TITLE}}</p>
+            <p class="speaker-company">{{COMPANY}}</p>
+            <div class="speaker-social">
+                {{#SOCIAL_LINKS}}
+                <a href="{{URL}}" target="_blank" class="social-link">{{ICON}}</a>
+                {{/SOCIAL_LINKS}}
+            </div>
+        </div>
+        {{/EVENT_SPEAKERS}}`;
+
+    // Process sponsors data
+    const sponsorsHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design :
+        `{{#EVENT_SPONSORS}}
+        <div class="sponsor-logo">
+            <img src="{{LOGO_URL}}" alt="{{NAME}}">
+        </div>
+        {{/EVENT_SPONSORS}}`;
+
+    // Process days data for agenda
+    const daysHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design :
+        `{{#EVENT_DAYS}}
+        <div class="agenda-day{{#if @first}} active{{/if}}" data-day="{{DAY_INDEX}}">
+            <div class="agenda-time">{{TIME}}</div>
+            <h3 class="agenda-session-title">{{SESSION_TITLE}}</h3>
+            <p class="agenda-session-description">{{SESSION_DESCRIPTION}}</p>
+            <p class="agenda-speaker"><strong>Speaker:</strong> {{SPEAKER_NAME}}</p>
+            {{#if SPEAKER_BIO}}
+            <p class="agenda-speaker-bio">{{SPEAKER_BIO}}</p>
+            {{/if}}
+        </div>
+        {{/EVENT_DAYS}}`;
+
+    // Process tabs for agenda
+    const tabsHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design :
+        `{{#EVENT_DAYS}}
+        <button class="agenda-tab{{#if @first}} active{{/if}}" data-day="{{DAY_INDEX}}">Day {{DAY_INDEX}}</button>
+        {{/EVENT_DAYS}}`;
+
+    // Process registration form - use the default form from our template
+    const registrationFormHtml = `
+        <h2 class="section-title">Register Now</h2>
+        <p class="registration-subtitle">Join hundreds of professionals at this premier event</p>
+        <form id="reg-form" class="registration-form">
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="full_name">Full Name</label>
+                    <input type="text" id="full_name" name="full_name" required>
+                </div>
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" name="email" required>
+                </div>
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="company">Company/Organization</label>
+                    <input type="text" id="company" name="company">
+                </div>
+                <div class="form-group">
+                    <label for="title">Job Title</label>
+                    <input type="text" id="title" name="title">
+                </div>
+            </div>
+            <div id="dynamic-fields"></div>
+            <button type="submit" id="submit-btn" class="registration-cta">Complete Registration</button>
+            <p id="form-error" class="form-error"></p>
+        </form>
+        <div id="success" class="registration-success">
+            <h3>Registration Successful!</h3>
+            <p>Thank you for registering. Check your email for confirmation and event details.</p>
+        </div>
+    `;
+
+    // Process additional sections from landing page if using unlayer design
+    const additionalSectionsHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design : '';
+
+    // Return the complete HTML document with all values substituted
+    return `
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+        <meta charset="UTF-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>${escapeHtml(event.title)}</title>
+        <style>
+        ${landingPage && landingPage.unlayer_design ? '' : DEFAULT_CSS}
+        </style>
+    </head>
+    <body>
+        <!-- Hero Section with Background Video/Image -->
+        <section class="hero" id="hero">
+            <div class="hero-overlay"></div>
+            <div class="hero-content">
+                <div class="hero-badge">Registration Open</div>
+                <h1 class="hero-title">${escapeHtml(event.title)}</h1>
+                <p class="hero-tagline">${escapeHtml(eventTagline)}</p>
+                <div class="hero-details">
+                    <div class="detail-item">
+                        <span class="detail-icon">📅</span>
+                        <span class="detail-text">${escapeHtml(eventDate)} ${escapeHtml(eventTime)}</span>
+                    </div>
+                    <div class="detail-item">
+                        <span class="detail-icon">📍</span>
+                        <span class="detail-text">${escapeHtml(eventLocation)}</span>
+                    </div>
+                </div>
+                <button class="hero-cta" id="register-btn">Register Now</button>
+            </div>
+        </section>
+
+        <!-- Event Highlights Section -->
+        <section class="highlights" id="highlights">
+            <div class="container">
+                <h2 class="section-title">Event Highlights</h2>
+                <div class="highlights-grid">
+                    ${highlightsHtml}
+                </div>
+            </div>
+        </section>
+
+        <!-- Agenda Section -->
+        <section class="agenda" id="agenda">
+            <div class="container">
+                <h2 class="section-title">Agenda & Sessions</h2>
+                <div class="agenda-tabs">
+                    ${tabsHtml}
+                </div>
+                <div class="agenda-content">
+                    ${daysHtml}
+                </div>
+            </div>
+        </section>
+
+        <!-- Speakers Section -->
+        <section class="speakers" id="speakers">
+            <div class="container">
+                <h2 class="section-title">Featured Speakers</h2>
+                <div class="speakers-grid">
+                    ${speakersHtml}
+                </div>
+            </div>
+        </section>
+
+        <!-- Sponsors Section -->
+        <section class="sponsors" id="sponsors">
+            <div class="container">
+                <h2 class="section-title">Our Sponsors</h2>
+                <div class="sponsors-logos">
+                    ${sponsorsHtml}
+                </div>
+            </div>
+        </section>
+
+        <!-- Location/Map Section -->
+        <section class="location" id="location">
+            <div class="container">
+                <h2 class="section-title">Event Location</h2>
+                <div class="map-container">
+                    ${eventMapIframe}
+                </div>
+                <div class="location-details">
+                    <h3>${escapeHtml(event.venue_name || '')}</h3>
+                    <p class="location-address">${escapeHtml(event.venue_city || '')}</p>
+                    <p class="location-details-text">${escapeHtml(event.venue_address || '')}</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Registration Form Section -->
+        <section class="registration" id="registration">
+            <div class="container">
+                ${registrationFormHtml}
+            </div>
+        </section>
+
+        ${additionalSectionsHtml}
+
+        <!-- Footer -->
+        <footer class="footer">
+            <div class="container">
+                <div class="footer-content">
+                    <div class="footer-logo">Powered by evenclo.</div>
+                    <div class="footer-links">
+                        <a href="#">Privacy Policy</a>
+                        <a href="#">Terms of Service</a>
+                        <a href="#">Contact Us</a>
+                    </div>
+                </div>
+            </div>
+        </footer>
+        <script>
+        ${landingPage && landingPage.unlayer_design ? '' : DEFAULT_JS}
+        </script>
+    </body>
+    </html>
+    `;
+}
 
 function escapeCss(value, fallback) {
   // Hex colors only contain #0-9a-fA-F, but defensively strip anything
@@ -1246,4 +1455,3 @@ function escapeHtml(str) {
     '&': '&', '<': '<', '>': '>', '"': '"', "'": '''
   }[c]));
 }
-`;
