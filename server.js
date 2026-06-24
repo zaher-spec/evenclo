@@ -21,13 +21,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app   = express();
 const pool  = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Test database connection on startup
+// Test database connection on startup (non-failing)
+// eslint-disable-next-line no-unused-vars
 pool.query('SELECT NOW()', (err, res) => {
   if (err) {
-    console.error('Database connection failed:', err);
-    process.exit(1);
+    console.error('Database connection failed on startup:', err);
+  } else {
+    console.log('Database connected successfully');
   }
-  console.log('Database connected successfully');
 });
 
 // Fallback event for requests with no matching subdomain (bare domain,
@@ -94,7 +95,6 @@ app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 // Both only apply on a real event subdomain (req.isEventSubdomain) - same
 // guard as before, for the same reason (prevents dashboard.evenclo.com/
 // or other non-event hosts from falling through to event-rendering logic).
-
 app.get('/', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
