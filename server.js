@@ -21,6 +21,15 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app   = express();
 const pool  = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
+// Test database connection on startup
+pool.query('SELECT NOW()', (err, res) => {
+  if (err) {
+    console.error('Database connection failed:', err);
+    process.exit(1);
+  }
+  console.log('Database connected successfully');
+});
+
 // Fallback event for requests with no matching subdomain (bare domain,
 // the *.run.app URL, localhost) - keeps the existing live event working
 // without interruption while the multi-tenant layer is built on top.
@@ -130,6 +139,12 @@ app.use((err, req, res, next) => {
 
 const PORT = process.env.PORT || 3000;
 console.log('Starting server...' + new Date().toISOString());
-app.listen(PORT, () => {
+
+const server = app.listen(PORT, () => {
   console.log(`evenclo. running on http://localhost:${PORT}`);
+});
+
+server.on('error', (err) => {
+  console.error('Server failed to start:', err);
+  process.exit(1);
 });
