@@ -934,7 +934,7 @@ function initAgendaTabs() {
 
             // Show selected agenda day
             const dayIndex = this.getAttribute('data-day');
-            const selectedContent = document.querySelector(`.agenda-day[data-day="${dayIndex}"]`);
+            const selectedContent = document.querySelector('.agenda-day[data-day="' + dayIndex + '"]');
             if (selectedContent) {
                 selectedContent.classList.add('active');
                 // Trigger animation after a slight delay
@@ -1063,27 +1063,29 @@ function loadDynamicFields() {
                 let inputHtml = '';
                 switch (field.field_type) {
                     case 'text':
-                        inputHtml = `<label>${escapeHtml(field.label)}</label><input type="text" ${field.required ? 'required' : ''} placeholder="">`;
+                        inputHtml = \`<label>\${escapeHtml(field.label)}</label><input type="text" \${field.required ? 'required' : ''} placeholder="">\`;
                         break;
                     case 'textarea':
-                        inputHtml = `<label>${escapeHtml(field.label)}</label><textarea ${field.required ? 'required' : ''} rows="4" placeholder=""></textarea>`;
+                        inputHtml = \`<label>\${escapeHtml(field.label)}</label><textarea \${field.required ? 'required' : ''} rows="4" placeholder=""></textarea>\`;
                         break;
-                    case 'select':
-                        const options = (field.options || []).map(o => `<option value="${escapeHtml(o)}">${escapeHtml(o)}</option>`).join('');
-                        inputHtml = `<label>${escapeHtml(field.label)}</label><select ${field.required ? 'required' : ''}><option value="">Select...</option>${options}</select>`;
+                    case 'select': {
+                        const options = (field.options || []).map(o => \`<option value="\${escapeHtml(o)}">\${escapeHtml(o)}</option>\`).join('');
+                        inputHtml = \`<label>\${escapeHtml(field.label)}</label><select \${field.required ? 'required' : ''}><option value="">Select...</option>\${options}</select>\`;
                         break;
+                    }
                     case 'checkbox':
-                        inputHtml = `<label><input type="checkbox" ${field.required ? 'required' : ''}> ${escapeHtml(field.label)}</label>`;
+                        inputHtml = \`<label><input type="checkbox" \${field.required ? 'required' : ''}> \${escapeHtml(field.label)}</label>\`;
                         break;
-                    case 'radio':
-                        const options = (field.options || []).map(o => `<label><input type="radio" name="field_${field.id}" ${field.required ? 'required' : ''} value="${escapeHtml(o)}"> ${escapeHtml(o)}</label>`).join('');
-                        inputHtml = `<label>${escapeHtml(field.label)}</label><div class="radio-group">${options}</div>`;
+                    case 'radio': {
+                        const options = (field.options || []).map(o => \`<label><input type="radio" name="field_\${field.id}" \${field.required ? 'required' : ''} value="\${escapeHtml(o)}"> \${escapeHtml(o)}</label>\`).join('');
+                        inputHtml = \`<label>\${escapeHtml(field.label)}</label><div class="radio-group">\${options}</div>\`;
                         break;
+                    }
                     case 'date':
-                        inputHtml = `<label>${escapeHtml(field.label)}</label><input type="date" ${field.required ? 'required' : ''}>`;
+                        inputHtml = \`<label>\${escapeHtml(field.label)}</label><input type="date" \${field.required ? 'required' : ''}>\`;
                         break;
                     default:
-                        inputHtml = `<label>${escapeHtml(field.label)}</label><input type="text" ${field.required ? 'required' : ''} placeholder="">`;
+                        inputHtml = \`<label>\${escapeHtml(field.label)}</label><input type="text" \${field.required ? 'required' : ''} placeholder="">\`;
                 }
 
                 wrap.innerHTML = inputHtml;
@@ -1452,6 +1454,6 @@ function escapeCss(value, fallback) {
 function escapeHtml(str) {
   if (str == null) return '';
   return String(str).replace(/[&<>"']/g, (c) => ({
-    '&': '&', '<': '<', '>': '>', '"': '"', "'": '''
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 }

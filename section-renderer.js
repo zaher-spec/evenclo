@@ -6,9 +6,14 @@
 
 function escapeHtml(str) {
   if (str == null) return '';
-  return String(str).replace(/[&<>"']/g, (c) => ({
-    '&': '&', '<': '<', '>': '>', '"': '"', "'": "'"
-  }[c]));
+  const map = {
+    '&': '&',
+    '<': '<',
+    '>': '>',
+    '"': '"',
+    "'": '&#39;'
+  };
+  return String(str).replace(/[&<>"']/g, c => map[c]);
 }
 
 function escapeAttr(str) {
@@ -233,7 +238,7 @@ function renderRegistrationForm(content) {
   });
 })();
 </script>`;
-}
+}/*
 
 function renderFooter(content) {
   const links = (content.links || [])
@@ -243,7 +248,7 @@ function renderFooter(content) {
   <span>${escapeHtml(content.text || 'Powered by evenclo.')}</span>
   <nav class="evc-footer-links">${links}</nav>
 </footer>`;
-}
+}*/
 
 // NEW SECTION RENDERERS FOR THE REDESIGNED LANDING PAGE TEMPLATE
 
@@ -477,7 +482,7 @@ function renderFaqAccordion(content, event) {
 </section>`;
 }
 
-function renderFooter(content) {
+function renderFooter(content, event) {
   const links = (content.links || [])
     .map(l => `<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`)
     .join('');
@@ -485,8 +490,7 @@ function renderFooter(content) {
     .map(social => `
       <a href="${escapeAttr(social.url)}" class="evc-social-link" aria-label="${escapeHtml(social.platform || 'social')}">
         ${social.icon || social.platform[0].toUpperCase()}
-      </a>` +
-            `}</a>`).join('');
+      </a>`).join('');
 
   return `<footer class="evc-section evc-footer">
   <div class="evc-footer-container">
@@ -520,6 +524,7 @@ function renderFooter(content) {
 }
 
 // UPDATED SECTION_RENDERERS with new sections
+// renderFooter above takes (content, event) - event used for logo/title/copyright
 const SECTION_RENDERERS = {
   header: renderHeader,
   countdown: renderCountdown,
@@ -1707,12 +1712,26 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
 }
 `;
 
-// Base styles every structured section relies on - the actual color
-// values come from the --event-primary / --event-accent custom
-// properties injected per-event, not hardcoded here.
-const BASE_SECTION_CSS = BASE_SECTION_CSS
-  .replace('PRIMARY_PLACEHOLDER', primaryColor)
-  .replace('ACCENT_PLACEHOLDER', accentColor);
+export function renderPageHtml(page, event, sections) {
+  const primaryColor = escapeCss(event.primary_color, '#6c47ff');
+  const accentColor = escapeCss(event.accent_color, '#00d4ff');
+
+  const sectionsHtml = sections.map(section => {
+    if (section.override_html != null) return section.override_html;
+    const renderer = SECTION_RENDERERS[section.type];
+    if (!renderer) return `<!-- unknown section type: ${escapeHtml(section.type)} -->`;
+    const content = typeof section.content === 'string'
+      ? JSON.parse(section.content)
+      : (section.content || {});
+    return renderer(content, event);
+  }).join('\n');
+
+  // Base styles every structured section relies on - the actual color
+  // values come from the --event-primary / --event-accent custom
+  // properties injected per-event, not hardcoded here.
+  const baseCss = BASE_SECTION_CSS
+    .replace('PRIMARY_PLACEHOLDER', primaryColor)
+    .replace('ACCENT_PLACEHOLDER', accentColor);
 
 // Collect per-section CSS/JS overrides (only present when that section
 // is in override mode) and hoist them into the page-level style/script
@@ -1741,4 +1760,73 @@ ${needsCountdownScript ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
 ${overrideJs ? `<script>${overrideJs}</script>` : ''}
 </body>
 </html>`;
+}
+
+// Returns true if this event has any structured pages (event_pages rows),
+// which determines whether the public renderer uses renderPageHtml or the
+// legacy landing-template.js blob renderer.
+export async function hasSectionPages(pool, eventId) {
+  const { rows } = await pool.query(
+    `SELECT 1 FROM event_pages WHERE event_id = $1 LIMIT 1`,
+    [eventId]
+  );
+  return rows.length > 0;
+}
+
+// Seeds the default two-page template (Home + Register) for a newly
+// created event, inserting pages and sections in the same transaction
+// the caller opened. client must be a pg PoolClient with an active BEGIN.
+export async function seedDefaultTemplate(client, eventId) {
+  // --- Home page ---
+  const { rows: homeRows } = await client.query(
+    `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
+     VALUES ($1, '', 'Home', true, 0)
+     RETURNING id`,
+    [eventId]
+  );
+  const homePageId = homeRows[0].id;
+
+  const homeSections = [
+    { type: 'navbar',       sort_order: 0, content: { cta_button_label: 'Register', cta_button_url: '#register' } },
+    { type: 'hero',         sort_order: 1, content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register' } },
+    { type: 'about_event',  sort_order: 2, content: { heading: 'About the Event', highlights: [] } },
+    { type: 'countdown',    sort_order: 3, content: { label: 'Event starts in', live_label: 'Event is live!' } },
+    { type: 'speakers',     sort_order: 4, content: { heading: 'Speakers', people: [] } },
+    { type: 'schedule_agenda', sort_order: 5, content: { heading: 'Schedule', days: [] } },
+    { type: 'sponsors',     sort_order: 6, content: { heading: 'Our Sponsors', tiers: [] } },
+    { type: 'venue_location', sort_order: 7, content: { heading: 'Event Location' } },
+    { type: 'registration_cta', sort_order: 8, content: { heading: 'Secure Your Spot', cta_label: 'Register Now', cta_url: '/register' } },
+    { type: 'footer',       sort_order: 9, content: { links: [], social_links: [] } },
+  ];
+
+  for (const s of homeSections) {
+    await client.query(
+      `INSERT INTO event_sections (page_id, type, sort_order, content)
+       VALUES ($1, $2, $3, $4)`,
+      [homePageId, s.type, s.sort_order, JSON.stringify(s.content)]
+    );
+  }
+
+  // --- Register page ---
+  const { rows: regRows } = await client.query(
+    `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
+     VALUES ($1, 'register', 'Register', false, 1)
+     RETURNING id`,
+    [eventId]
+  );
+  const regPageId = regRows[0].id;
+
+  const regSections = [
+    { type: 'navbar',            sort_order: 0, content: {} },
+    { type: 'registration_form', sort_order: 1, content: { heading: 'Register', success_message: "You're registered! Check your email for your confirmation and QR ticket." } },
+    { type: 'footer',            sort_order: 2, content: { links: [], social_links: [] } },
+  ];
+
+  for (const s of regSections) {
+    await client.query(
+      `INSERT INTO event_sections (page_id, type, sort_order, content)
+       VALUES ($1, $2, $3, $4)`,
+      [regPageId, s.type, s.sort_order, JSON.stringify(s.content)]
+    );
+  }
 }
