@@ -1,3 +1,4 @@
+# Trigger build on push to main branch
 steps:
   # Build the container image, tagged with the short SHA of the commit
   - name: 'gcr.io/cloud-builders/docker'
