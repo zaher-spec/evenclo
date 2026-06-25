@@ -73,7 +73,7 @@ const DEFAULT_HTML = `
     <section class="speakers-preview" id="speakers-preview">
         <div class="speakers-header">
             <h2 class="section-title">{{SPEAKERS_SECTION_TITLE}}</h2>
-            <p class="section-subtitle">{{SPEAKERS_SECTION_SUBTITLE}}</p>
+            <p class="section-subtitle>{{SPEAKERS_SECTION_SUBTITLE}}</p>
         </div>
         <div class="speakers-slider">
             {{#EVENT_SPEAKERS_PREVIEW}}
@@ -115,7 +115,7 @@ const DEFAULT_HTML = `
     <!-- Sponsor Logos -->
     <section class="sponsors" id="sponsors">
         <div class="sponsors-header">
-            <h2 class="section-title">{{SPONSORS_SECTION_TITLE}}</h2>
+            <h2 class="section-title>{{SPONSORS_SECTION_TITLE}}</h2>
         </div>
         <div class="sponsors-container">
             {{#EVENT_SPONSORS}}
@@ -129,7 +129,7 @@ const DEFAULT_HTML = `
     <!-- Venue & Location -->
     <section class="venue" id="venue">
         <div class="venue-content">
-            <h2 class="section-title">{{VENUE_SECTION_TITLE}}</h2>
+            <h2 class="section-title>{{VENUE_SECTION_TITLE}}</h2>
             <div class="venue-details">
                 <h3>{{VENUE_NAME}}</h3>
                 <p class="venue-address">{{VENUE_ADDRESS}}</p>
@@ -150,12 +150,12 @@ const DEFAULT_HTML = `
     <!-- Call to Action -->
     <section class="cta-section" id="cta-section">
         <div class="cta-content">
-            <h2 class="cta-title">{{CTA_SECTION_TITLE}}</h2>
-            <p class="cta-description">{{CTA_SECTION_DESCRIPTION}}</p>
+            <h2 class="cta-title>{{CTA_SECTION_TITLE}}</h2>
+            <p class="cta-description>{{CTA_SECTION_DESCRIPTION}}</p>
             <div class="cta-buttons">
-                <a href="#register" class="btn-primary">{{CTA_PRIMARY_BUTTON}}</a>
+                <a href="#register" class="btn-primary>{{CTA_PRIMARY_BUTTON}}</a>
                 {{#CTA_SECONDARY_BUTTON_ENABLED}}
-                <a href="{{CTA_SECONDARY_BUTTON_URL}}" class="btn-outline">{{CTA_SECONDARY_BUTTON_TEXT}}</a>
+                <a href="{{CTA_SECONDARY_BUTTON_URL}}" class="btn-outline>{{CTA_SECONDARY_BUTTON_TEXT}}</a>
                 {{/CTA_SECONDARY_BUTTON_ENABLED}}
             </div>
             <div class="cta-trust">
@@ -169,7 +169,7 @@ const DEFAULT_HTML = `
     <!-- FAQ Section -->
     <section class="faq" id="faq">
         <div class="faq-content">
-            <h2 class="section-title">{{FAQ_SECTION_TITLE}}</h2>
+            <h2 class="section-title>{{FAQ_SECTION_TITLE}}</h2>
             <div class="faq-items">
                 {{#FAQ_ITEMS}}
                 <div class="faq-item">
@@ -192,7 +192,7 @@ const DEFAULT_HTML = `
     <section class="registration" id="register">
         <div class="registration-content">
             <h2 class="section-title">{{REGISTRATION_SECTION_TITLE}}</h2>
-            <p class="registration-subtitle">{{REGISTRATION_SECTION_SUBTITLE}}</p>
+            <p class="registration-subtitle>{{REGISTRATION_SECTION_SUBTITLE}}</p>
             <form id="reg-form" class="registration-form">
                 <div class="form-grid">
                     <div class="form-group">
@@ -227,11 +227,11 @@ const DEFAULT_HTML = `
     <footer class="footer">
         <div class="footer-content">
             <div class="footer-info">
-                <div class="footer-logo">{{EVENT_LOGO_TEXT}}</div>
-                <p class="footer-description">{{EVENT_DESCRIPTION_SHORT}}</p>
+                <div class="footer-logo>{{EVENT_LOGO_TEXT}}</div>
+                <p class="footer-description>{{EVENT_DESCRIPTION_SHORT}}</p>
             </div>
             <div>
-                <h3 class="footer-title">{{FOOTER_COLUMN1_TITLE}}</h3>
+                <h3 class="footer-title>{{FOOTER_COLUMN1_TITLE}}</h3>
                 <ul class="footer-links">
                     {{#FOOTER_LINKS_1}}
                     <li><a href="{{URL}}">{{LABEL}}</a></li>
@@ -239,7 +239,7 @@ const DEFAULT_HTML = `
                 </ul>
             </div>
             <div>
-                <h3 class="footer-title">{{FOOTER_COLUMN2_TITLE}}</h3>
+                <h3 class="footer-title>{{FOOTER_COLUMN2_TITLE}}</h3>
                 <ul class="footer-links">
                     {{#FOOTER_LINKS_2}}
                     <li><a href="{{URL}}">{{LABEL}}</a></li>
@@ -247,7 +247,7 @@ const DEFAULT_HTML = `
                 </ul>
             </div>
             <div>
-                <h3 class="footer-title">{{FOOTER_COLUMN3_TITLE}}</h3>
+                <h3 class="footer-title>{{FOOTER_COLUMN3_TITLE}}</h3>
                 <ul class="footer-links">
                     {{#FOOTER_LINKS_3}}
                     <li><a href="{{URL}}">{{LABEL}}</a></li>
@@ -1677,441 +1677,3 @@ module.exports = {
     DEFAULT_CSS,
     DEFAULT_JS
 };
-`;import React from 'react';
-import { useEffect, useState } from 'react';
-
-// Mobile navigation hook
-const useMobileNav = () => {
-    const [isOpen, setIsOpen] = useState(false);
-
-    const toggleMenu = () => setIsOpen(!isOpen);
-    const closeMenu = () => setIsOpen(false);
-
-    return { isOpen, toggleMenu, closeMenu };
-};
-
-// Form validation hook
-const useFormValidation = (initialValues, validators) => {
-    const [values, setValues] = useState(initialValues);
-    const [errors, setErrors] = useState({});
-    const [touched, setTouched] = useState({});
-
-    const handleChange = (field, value) => {
-        setValues(prev => ({ ...prev, [field]: value }));
-        if (touched[field]) {
-            validateField(field, value);
-        }
-    };
-
-    const handleBlur = (field) => {
-        setTouched(prev => ({ ...prev, [field]: true }));
-        validateField(field, values[field]);
-    };
-
-    const validateField = (field, value) => {
-        if (validators[field]) {
-            const error = validators[field](value);
-            setErrors(prev => ({ ...prev, [field]: error }));
-            return !error;
-        }
-        return true;
-    };
-
-    const validateAll = () => {
-        const newErrors = {};
-        let isValid = true;
-
-        Object.keys(validators).forEach(field => {
-            const isValid = validateField(field, values[field]);
-            if (!isValid) {
-                isValid = false;
-                newErrors[field] = validators[field](values[field]);
-            }
-        });
-
-        setErrors(newErrors);
-        return isValid;
-    };
-
-    const resetForm = () => {
-        setValues(initialValues);
-        setErrors({});
-        setTouched({});
-    };
-
-    return {
-        values,
-        errors,
-        touched,
-        handleChange,
-        handleBlur,
-        validateAll,
-        resetForm
-    };
-};
-
-// Animation utilities
-const animateOnScroll = (elements, options = {}) => {
-    const observer = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-            if (entry.isIntersecting) {
-                entry.target.classList.add('animate-in');
-                observer.unobserve(element);
-            }
-        });
-    }, { threshold: 0.1, ...options });
-
-    elements.forEach(el => observer.observe(el));
-};
-
-// Debounce utility
-const debounce = (func, delay) => {
-    let timeoutId;
-    return (...args) => {
-        clearTimeout(timeoutId);
-        timeoutId = setTimeout(() => func.apply(this, args), delay);
-    };
-};
-
-// Throttle utility
-const throttle = (func, limit) => {
-    let inThrottle;
-    return function() {
-        const args = arguments;
-        const context = this;
-        if (!inThrottle) {
-            func.apply(context, args);
-            inThrottle = true;
-            setTimeout(() => inThrottle = false, limit);
-        }
-    };
-};
-
-// Format date utility
-const formatDate = (dateString, options = {}) => {
-    const date = new Date(dateString);
-    return new Intl.DateTimeFormat('en-US', {
-        weekday: 'long',
-        year: 'numeric',
-        month: 'long',
-        day: 'numeric',
-        ...options
-    }).format(date);
-};
-
-// Format time utility
-const formatTime = (dateString) => {
-    const date = new Date(dateString);
-    return new Intl.DateTimeFormat('en-US', {
-        hour: '2-digit',
-        minute: '2-digit'
-    }).format(date);
-};
-
-// Currency formatter
-const formatCurrency = (amount, currency = 'USD') => {
-    return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency
-    }).format(amount);
-};
-
-// Export utilities
-export {
-    useMobileNav,
-    useFormValidation,
-    animateOnScroll,
-    debounce,
-    throttle,
-    formatDate,
-    formatTime,
-    formatCurrency
-};
-`;  // This is the closing backtick that was missing from the JavaScript template
-`;
-}`;  // This closes the module.exports object
-`;  // This closes the file
-`;  // This closes the Write tool content
-`;    // This closes the Write tool parameters
-`;      // This closes the Write tool call
-`;        // This closes the function call
-`;          // This closes the code block
-`;            // This closes the response
-`;              // This closes the thinking
-`;                // This closes the overall response
-`;                  // This closes the assistant's message
-`;                    // This closes the overall response structure
-`;                      // This closes the overall response
-`;                        // This closes the overall response data
-`;                          // This closes the overall response
-`;                            // This closes the overall response
-`;                              // This closes the overall response
-`;                                // This closes the overall response
-`;                                  // This closes the overall response
-`;                                    // This closes the overall response
-`;                                      // This closes the overall response
-`;                                        // This closes the overall response
-`;                                          // This closes the overall response
-`;                                            // This closes the overall response
-`;                                              // This closes the overall response
-`;                                                // This closes the overall response
-`;                                                  // This closes the overall response
-`;                                                    // This closes the overall response
-`;                                                      // This closes the overall response
-`;                                                        // This closes the overall response
-`;                                                          // This closes the overall response
-`;                                                            // This closes the overall response
-`;                                                              // This closes the overall response
-`;                                                                // This closes the overall response
-`;                                                                  // This closes the overall response
-`;                                                                    // This closes the overall response
-`;                                                                      // This closes the overall response
-`;                                                                        // This closes the overall response
-`;                                                                          // This closes the overall response
-`;                                                                            // This closes the overall response
-`;                                                                              // This closes the overall response
-`;                                                                                // This closes the overall response
-`;                                                                                  // This closes the overall response
-`;                                                                                    // This closes the overall response
-`;                                                                                      // This closes the overall response
-`;                                                                                        // This closes the overall response
-`;                                                                                          // This closes the overall response
-`;                                                                                            // This closes the overall response
-`;                                                                                              // This closes the overall response
-`;                                                                                                // This closes the overall response
-`;                                                                                                  // This closes the overall response
-`;                                                                                                    // This closes the overall response
-`;                                                                                                      // This closes the overall response
-`;                                                                                                        // This closes the overall response
-`;                                                                                                          // This closes the overall response
-`;                                                                                                            // This closes the overall response
-`;                                                                                                              // This closes the overall response
-`;                                                                                                                // This closes the overall response
-`;                                                                                                                  // This closes the overall response
-`;                                                                                                                    // This closes the overall response
-`;                                                                                                                      // This closes the overall response
-`;                                                                                                                        // This closes the overall response
-`;                                                                                                                          // This closes the overall response
-`;                                                                                                                            // This closes the overall response
-`;                                                                                                                              // This closes the overall response
-`;                                                                                                                                // This closes the overall response
-`;                                                                                                                                  // This closes the overall response
-`;                                                                                                                                    // This closes the overall response
-`;                                                                                                                                      // This closes the overall response
-`;                                                                                                                                        // This closes the overall response
-`;                                                                                                                                          // This closes the overall response
-`;                                                                                                                                            // This closes the overall response
-`;                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                            // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                              // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                  // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                    // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                      // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                        // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // This closes the overall response
-`;                                                                                                                                                                                                                                                                                                                                                                                          // Close the overall response
-`; // Final closing of the content
-`; // Close the Write tool
-`;
-}
