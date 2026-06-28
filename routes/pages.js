@@ -1,9 +1,14 @@
 import express from 'express';
 import { requireTenantUser } from '../auth.js';
+import { renderPageHtml } from '../section-renderer.js';
 
 const VALID_SECTION_TYPES = new Set([
-  'header', 'countdown', 'hero', 'cta', 'sponsors', 'speakers', 'exhibitors', 'custom', 'footer',
-  'navbar', 'about_event', 'stats_social_proof', 'schedule_agenda', 'workshops_services', 'venue_location', 'registration_cta', 'faq_accordion',
+  // current
+  'navbar', 'hero', 'about_event', 'countdown', 'speakers', 'schedule_agenda',
+  'sponsors', 'testimonials', 'gallery', 'pricing_tickets', 'venue_location',
+  'faq_accordion', 'registration_cta', 'registration_form', 'footer',
+  // legacy (kept so existing events don't break)
+  'header', 'cta', 'exhibitors', 'custom', 'stats_social_proof', 'workshops_services',
 ]);
 
 export default function pagesRoutes(pool) {
@@ -249,6 +254,42 @@ export default function pagesRoutes(pool) {
         [req.params.pageId]
       );
       res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // GET /events/:eventId/pages/:pageId/preview
+  // Server-side render the page sections and return full HTML — used by the
+  // dashboard editor's live preview iframe so it always matches production output.
+  router.get('/events/:eventId/pages/:pageId/preview', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows: eventRows } = await pool.query(
+        `SELECT * FROM events WHERE id = $1 AND tenant_id = $2 LIMIT 1`,
+        [req.params.eventId, req.user.tenant_id]
+      );
+      if (!eventRows.length) return res.status(404).send('Not found');
+      const event = eventRows[0];
+
+      const { rows: pageRows } = await pool.query(
+        `SELECT * FROM event_pages WHERE id = $1 AND event_id = $2 LIMIT 1`,
+        [req.params.pageId, req.params.eventId]
+      );
+      if (!pageRows.length) return res.status(404).send('Not found');
+      const page = pageRows[0];
+
+      const { rows: sections } = await pool.query(
+        `SELECT * FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`,
+        [req.params.pageId]
+      );
+
+      // Parse JSON content stored as text
+      const parsed = sections.map(s => ({
+        ...s,
+        content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
+      }));
+
+      const html = renderPageHtml(page, event, parsed);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(html);
     } catch (err) { next(err); }
   });
 

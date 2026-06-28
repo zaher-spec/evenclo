@@ -145,6 +145,205 @@
   .empty-section-pane { color: var(--text-muted); text-align: center; padding: 60px 20px; font-size: 13px; }
 
   .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text); color: #fff; padding: 11px 18px; border-radius: 6px; font-size: 13px; z-index: 100; }
+
+  /* ── Section Page Editor (spe) ─────────────────────────── */
+  .spe-modal .modal-box {
+    width: 100vw; max-width: 100vw;
+    height: 100vh; max-height: 100vh;
+    border-radius: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .spe-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .spe-header-left { display: flex; align-items: center; gap: 14px; }
+  .spe-header-right { display: flex; align-items: center; gap: 10px; }
+  .spe-live-link { font-size: 12px; color: var(--primary); text-decoration: none; opacity: 0.8; }
+  .spe-live-link:hover { opacity: 1; }
+
+  .spe-view-toggle { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .spe-view-btn {
+    background: none; border: none; padding: 6px 14px;
+    font-size: 13px; font-family: inherit; cursor: pointer;
+    color: var(--text-muted);
+  }
+  .spe-view-btn.active { background: var(--primary); color: #fff; }
+
+  .spe-page-tabs {
+    display: flex; gap: 2px; flex-wrap: wrap;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .spe-tab {
+    background: none; border: 1px solid transparent;
+    border-radius: 5px; padding: 5px 14px;
+    font-size: 12.5px; font-family: inherit; cursor: pointer;
+    color: var(--text-muted);
+    transition: all 0.15s;
+  }
+  .spe-tab:hover { background: var(--border); color: var(--text); }
+  .spe-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+  .spe-tab-add { opacity: 0.6; }
+  .spe-tab-add:hover { opacity: 1; }
+
+  .spe-body {
+    display: grid;
+    grid-template-columns: 220px 340px 1fr;
+    flex: 1;
+    overflow: hidden;
+  }
+  .spe-body.hidden { display: none !important; }
+
+  /* left: section list */
+  .spe-sections-col {
+    display: flex; flex-direction: column;
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .spe-sections-list { flex: 1; overflow-y: auto; padding: 8px; }
+  .spe-add-row { padding: 10px 10px 14px; border-top: 1px solid var(--border); }
+  .spe-add-row select { width: 100%; margin-bottom: 0; }
+
+  .spe-section-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    margin-bottom: 3px;
+    color: var(--text);
+    transition: background 0.1s;
+  }
+  .spe-section-row:hover { background: var(--surface); }
+  .spe-section-row.active { background: var(--primary); color: #fff; }
+  .spe-section-row.active .spe-icon-btn { color: rgba(255,255,255,0.7); }
+  .spe-section-row.active .spe-icon-btn:hover { color: #fff; }
+  .spe-section-type-label { font-size: 12.5px; font-weight: 500; flex: 1; }
+  .spe-badge-code {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+    background: #ffa345; color: #1a1a1a;
+    padding: 2px 6px; border-radius: 4px; margin-right: 4px;
+  }
+  .spe-section-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
+  .spe-section-row:hover .spe-section-actions { opacity: 1; }
+  .spe-section-row.active .spe-section-actions { opacity: 1; }
+  .spe-icon-btn {
+    background: none; border: none; cursor: pointer; font-size: 13px;
+    color: var(--text-muted); padding: 3px 5px; border-radius: 3px;
+    transition: color 0.1s, background 0.1s;
+  }
+  .spe-icon-btn:hover { background: rgba(255,255,255,.1); }
+  .spe-icon-del:hover { color: #ff5e5e !important; }
+  .spe-empty-list { font-size: 12px; color: var(--text-muted); padding: 16px 10px; }
+
+  /* middle: form */
+  .spe-form-col {
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+  }
+  .spe-form-inner { padding: 16px; }
+  .spe-form-top {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .spe-override-toggle {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+    color: var(--text-muted);
+    user-select: none;
+  }
+  .spe-override-toggle input { margin: 0; }
+  .spe-note { margin-bottom: 12px; font-size: 12px; }
+  .spe-form-actions { margin-top: 20px; }
+  .spe-empty {
+    color: var(--text-muted); font-size: 13px;
+    display: flex; align-items: center; justify-content: center;
+    height: 100%; padding: 40px;
+    text-align: center;
+  }
+
+  /* structured form fields */
+  .spe-field { margin-bottom: 12px; }
+  .spe-field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
+  .spe-field input, .spe-field textarea { width: 100%; }
+
+  .spe-list-field { margin-bottom: 14px; }
+  .spe-list-label { display: block; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+  .spe-list-container { display: flex; flex-direction: column; gap: 6px; }
+  .spe-list-item {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 10px 8px 10px;
+    margin-bottom: 4px;
+  }
+  .spe-list-item .spe-list-item { background: var(--bg); margin-top: 6px; }
+  .spe-remove-item {
+    position: absolute; top: 6px; right: 6px;
+    background: none; border: none; cursor: pointer;
+    font-size: 13px; color: var(--text-muted); line-height: 1;
+    padding: 2px 4px; border-radius: 3px;
+  }
+  .spe-remove-item:hover { color: #ff5e5e; background: rgba(255,94,94,.1); }
+  .spe-add-item { margin-top: 6px; }
+
+  .code-area {
+    font-family: 'SF Mono', Consolas, Monaco, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+    background: #0d0d14;
+    color: #d4d0e8;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    width: 100%;
+    resize: vertical;
+    padding: 10px;
+  }
+
+  /* right: live preview */
+  .spe-preview-col {
+    display: flex; flex-direction: column;
+    background: #f0eef5;
+    overflow: hidden;
+  }
+  .spe-preview-label {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+    color: #888; padding: 8px 16px;
+    background: #e8e5f0; border-bottom: 1px solid #d8d4e8;
+    flex-shrink: 0;
+  }
+  #spe-preview-frame {
+    flex: 1; width: 100%; border: none;
+    background: #fff;
+  }
+
+  /* branding panel */
+  .branding-panel .modal-box { max-width: 560px; }
+  .branding-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin-bottom: 20px; }
+  .branding-field { display: flex; flex-direction: column; gap: 5px; }
+  .branding-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  .color-input-row { display: flex; align-items: center; gap: 8px; }
+  .color-input-row input[type="color"] {
+    width: 36px; height: 36px; padding: 2px; border: 1px solid var(--border);
+    border-radius: 6px; background: var(--surface); cursor: pointer; flex-shrink: 0;
+  }
+  .color-input-row input[type="text"] { flex: 1; }
+  .branding-field input[type="text"] { width: 100%; }
+
+  .btn-sm { padding: 6px 14px; font-size: 12.5px; }
 </style>
 </head>
 <body>
@@ -521,336 +720,353 @@ function openEditEventModal(ev) {
   });
 }
 
-// ---------- landing page editor ----------
 
-async function openLandingPageEditor(ev) {
-  let content;
-  try {
-    content = await api(`/events/${ev.id}/landing-page`);
-  } catch (err) {
-    showToast(`Couldn't load page content: ${err.message}`);
-    return;
-  }
+// ==================== PAGE EDITOR ====================
+// Two modes accessed from the same "Edit Page" button:
+//   1. SECTION EDITOR (default) — structured form per section + live preview
+//   2. CUSTOM CODE TOGGLE — per-section HTML/CSS/JS override
+// The legacy whole-page raw editor is removed; section-level overrides
+// are the custom-code escape hatch.
 
-  // Local working copy - only sent to the server when Save is clicked.
-  const draft = { html: content.html || '', css: content.css || '', js: content.js || '' };
-  let activeTab = 'html';
+const SECTION_LABELS = {
+  navbar:           'Navbar',
+  hero:             'Hero',
+  about_event:      'About Event',
+  countdown:        'Countdown',
+  speakers:         'Speakers',
+  schedule_agenda:  'Schedule / Agenda',
+  sponsors:         'Sponsors',
+  testimonials:     'Testimonials',
+  gallery:          'Gallery',
+  pricing_tickets:  'Tickets & Pricing',
+  venue_location:   'Venue & Location',
+  faq_accordion:    'FAQ',
+  registration_cta: 'Registration CTA',
+  registration_form:'Registration Form',
+  footer:           'Footer',
+};
 
-  const modal = openModal(`
-    <div class="page-editor-header">
-      <h3>Edit page — ${escapeHtml(ev.title)}</h3>
-      <button type="button" class="btn-text" id="close-page-editor">Close</button>
-    </div>
-    <p class="sub" style="margin-bottom:14px;">Changes here affect ${escapeHtml(ev.slug)}.evenclo.com directly. Preview updates as you type; nothing goes live until you save.</p>
-    <div class="editor-tabs">
-      <button type="button" class="editor-tab active" data-tab="html">HTML</button>
-      <button type="button" class="editor-tab" data-tab="css">CSS</button>
-      <button type="button" class="editor-tab" data-tab="js">JavaScript</button>
-    </div>
-    <div class="editor-body">
-      <div class="editor-pane">
-        <textarea id="code-area" spellcheck="false"></textarea>
-      </div>
-      <div class="preview-pane">
-        <div class="preview-label">Live preview</div>
-        <iframe id="preview-frame" title="Page preview"></iframe>
-      </div>
-    </div>
-    <div id="page-editor-error" class="error-msg hidden"></div>
-    <div class="modal-actions">
-      <button type="button" class="btn-secondary" id="cancel-page-editor">Cancel</button>
-      <button type="button" class="btn-primary" id="save-page-editor">Save</button>
-    </div>
-  `, 'page-editor');
-
-  const codeArea = modal.querySelector('#code-area');
-  const previewFrame = modal.querySelector('#preview-frame');
-  const errEl = modal.querySelector('#page-editor-error');
-
-  function renderPreview() {
-    const doc = `<!DOCTYPE html><html><head><style>${draft.css}</style></head><body>${draft.html
-      .replace(/\{\{EVENT_TITLE\}\}/g, ev.title)
-      .replace(/\{\{EVENT_VENUE\}\}/g, [ev.venue_name, ev.venue_city].filter(Boolean).join(', ') || 'Details coming soon')}<script>${draft.js}<\/script></body></html>`;
-    previewFrame.srcdoc = doc;
-  }
-
-  function switchTab(tab) {
-    activeTab = tab;
-    modal.querySelectorAll('.editor-tab').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.tab === tab);
-    });
-    codeArea.value = draft[tab];
-  }
-
-  modal.querySelectorAll('.editor-tab').forEach(btn => {
-    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
-  });
-
-  codeArea.addEventListener('input', () => {
-    draft[activeTab] = codeArea.value;
-    renderPreview();
-  });
-
-  modal.querySelector('#close-page-editor').addEventListener('click', closeModal);
-  modal.querySelector('#cancel-page-editor').addEventListener('click', closeModal);
-
-  modal.querySelector('#save-page-editor').addEventListener('click', async () => {
-    errEl.classList.add('hidden');
-    try {
-      await api(`/events/${ev.id}/landing-page`, {
-        method: 'PATCH',
-        body: { html: draft.html, css: draft.css, js: draft.js, mode: 'advanced' },
-      });
-      closeModal();
-      showToast('Page saved and live');
-    } catch (err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
-  });
-
-  switchTab('html');
-  renderPreview();
-}
-
-// ==================== SECTION-BASED PAGE EDITOR ====================
-
-// Declarative field schema per section type - drives the generic form
-// renderer below instead of hand-writing 9 near-duplicate forms. Each
-// field is either a simple input (text/textarea/url) or a repeatable list
-// of sub-fields (type: 'list').
 const SECTION_FIELD_SCHEMAS = {
-  header: {
-    label: 'Header',
+  navbar: {
     fields: [
-      { key: 'nav_links', label: 'Navigation links', type: 'list', itemLabel: 'Link',
+      { key: 'cta_button_label', label: 'CTA button label', type: 'text' },
+      { key: 'cta_button_url',   label: 'CTA button URL',   type: 'url' },
+      { key: 'nav_links', label: 'Nav links', type: 'list', itemLabel: 'Link',
         itemFields: [
-          { key: 'label', label: 'Label', type: 'text' },
-          { key: 'page_slug', label: 'Page slug (e.g. "speakers")', type: 'text' },
-        ] },
+          { key: 'label',     label: 'Label',     type: 'text' },
+          { key: 'page_slug', label: 'Page slug', type: 'text' },
+        ]},
+    ],
+  },
+  hero: {
+    fields: [
+      { key: 'badge_text',           label: 'Badge text (optional)',       type: 'text' },
+      { key: 'title',                label: 'Title (blank = event title)',  type: 'text' },
+      { key: 'subtitle',             label: 'Subtitle',                    type: 'textarea' },
+      { key: 'cta_label',            label: 'Primary CTA label',           type: 'text' },
+      { key: 'cta_url',              label: 'Primary CTA URL',             type: 'url' },
+      { key: 'cta2_label',           label: 'Secondary CTA label',         type: 'text' },
+      { key: 'cta2_url',             label: 'Secondary CTA URL',           type: 'url' },
+      { key: 'background_image_url', label: 'Background image URL',        type: 'url' },
+      { key: 'video_url',            label: 'Background video URL (MP4)',  type: 'url' },
+    ],
+    note: 'Video takes priority over image if both are set.',
+  },
+  about_event: {
+    fields: [
+      { key: 'label',       label: 'Section label (above heading)',       type: 'text' },
+      { key: 'heading',     label: 'Heading',                             type: 'text' },
+      { key: 'description', label: 'Description',                         type: 'textarea' },
+      { key: 'visual_style', label: 'Visual style (blob / image / video)', type: 'text' },
+      { key: 'background_image_url', label: 'Image URL (if style=image)', type: 'url' },
+      { key: 'video_url',   label: 'Video URL (if style=video)',          type: 'url' },
+      { key: 'highlights', label: 'Highlights', type: 'list', itemLabel: 'Highlight',
+        itemFields: [
+          { key: 'icon',        label: 'Icon / emoji', type: 'text' },
+          { key: 'title',       label: 'Title',        type: 'text' },
+          { key: 'description', label: 'Description',  type: 'textarea' },
+        ]},
     ],
   },
   countdown: {
-    label: 'Countdown',
     fields: [
-      { key: 'label', label: 'Label (before event starts)', type: 'text' },
-      { key: 'live_label', label: 'Label (once event is live)', type: 'text' },
+      { key: 'label',      label: 'Label (counting down)',  type: 'text' },
+      { key: 'live_label', label: 'Label (when live)',      type: 'text' },
     ],
-    note: 'Counts down to this event\u2019s start date, set on the event itself.',
-  },
-  hero: {
-    label: 'Hero',
-    fields: [
-      { key: 'title', label: 'Title (defaults to event title if blank)', type: 'text' },
-      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
-      { key: 'background_image_url', label: 'Background image URL', type: 'url' },
-      { key: 'cta_label', label: 'Button label', type: 'text' },
-      { key: 'cta_url', label: 'Button link', type: 'url' },
-    ],
-  },
-  cta: {
-    label: 'Call to action',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'body', label: 'Body text', type: 'textarea' },
-      { key: 'button_label', label: 'Button label', type: 'text' },
-      { key: 'button_url', label: 'Button link', type: 'url' },
-    ],
-  },
-  sponsors: {
-    label: 'Sponsors',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'tiers', label: 'Tiers', type: 'list', itemLabel: 'Tier',
-        itemFields: [
-          { key: 'tier_name', label: 'Tier name (e.g. "Platinum")', type: 'text' },
-          { key: 'logos', label: 'Logos', type: 'list', itemLabel: 'Logo',
-            itemFields: [
-              { key: 'name', label: 'Sponsor name', type: 'text' },
-              { key: 'logo_url', label: 'Logo image URL', type: 'url' },
-              { key: 'link_url', label: 'Link URL', type: 'url' },
-            ] },
-        ] },
-    ],
+    note: 'Counts down to the event start date set on the event itself.',
   },
   speakers: {
-    label: 'Speakers',
     fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'label',   label: 'Section label', type: 'text' },
+      { key: 'heading', label: 'Heading',        type: 'text' },
       { key: 'people', label: 'Speakers', type: 'list', itemLabel: 'Speaker',
         itemFields: [
-          { key: 'name', label: 'Name', type: 'text' },
-          { key: 'title', label: 'Title / role', type: 'text' },
-          { key: 'photo_url', label: 'Photo URL', type: 'url' },
-          { key: 'bio', label: 'Bio', type: 'textarea' },
-        ] },
-    ],
-  },
-  exhibitors: {
-    label: 'Exhibitors',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'booths', label: 'Exhibitors', type: 'list', itemLabel: 'Exhibitor',
-        itemFields: [
-          { key: 'name', label: 'Name', type: 'text' },
-          { key: 'logo_url', label: 'Logo URL', type: 'url' },
-          { key: 'description', label: 'Description', type: 'textarea' },
-          { key: 'link_url', label: 'Link URL', type: 'url' },
-        ] },
-    ],
-  },
-  custom: {
-    label: 'Custom',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'body', label: 'Body', type: 'textarea' },
-    ],
-  },
-  footer: {
-    label: 'Footer',
-    fields: [
-      { key: 'text', label: 'Footer text', type: 'text' },
-      { key: 'links', label: 'Links', type: 'list', itemLabel: 'Link',
-        itemFields: [
-          { key: 'label', label: 'Label', type: 'text' },
-          { key: 'url', label: 'URL', type: 'url' },
-        ] },
-    ],
-  },
-  registration_form: {
-    label: 'Registration Form',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'success_message', label: 'Message shown after registering', type: 'textarea' },
-    ],
-    note: 'The actual form fields (name, email, custom questions) are managed in the Form Builder, not here \u2014 this only controls this section\u2019s heading and confirmation message.',
-  },
-  navbar: {
-    label: 'Navigation Bar',
-    fields: [
-      { key: 'nav_links', label: 'Navigation links', type: 'list', itemLabel: 'Link',
-        itemFields: [
-          { key: 'label', label: 'Label', type: 'text' },
-          { key: 'page_slug', label: 'Page slug (e.g. "speakers")', type: 'text' },
-        ] },
-      { key: 'cta_button_label', label: 'CTA button label', type: 'text' },
-      { key: 'cta_button_url', label: 'CTA button link', type: 'url' },
-    ],
-  },
-  about_event: {
-    label: 'About the Event',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'description', label: 'Description', type: 'textarea' },
-      { key: 'visual_style', label: 'Visual style', type: 'text',
-        // Note: Using text instead of select for simplicity in this implementation
-        // In a full implementation, this would be a select with options: image, video, gradient
-      },
-      { key: 'background_image_url', label: 'Background image URL (for image style)', type: 'url' },
-      { key: 'video_url', label: 'Video URL (for video style)', type: 'url' },
-      { key: 'highlights', label: 'Highlights', type: 'list', itemLabel: 'Highlight',
-        itemFields: [
-          { key: 'title', label: 'Title', type: 'text' },
-          { key: 'description', label: 'Description', type: 'textarea' },
-          { key: 'icon', label: 'Icon (emoji or HTML)', type: 'text' },
-        ] },
-    ],
-  },
-  stats_social_proof: {
-    label: 'Stats & Social Proof',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'stats', label: 'Statistics', type: 'list', itemLabel: 'Stat',
-        itemFields: [
-          { key: 'label', label: 'Label', type: 'text' },
-          { key: 'value', label: 'Value (e.g. "2,400")', type: 'text' },
-        ] },
+          { key: 'name',      label: 'Name',         type: 'text' },
+          { key: 'title',     label: 'Role / title', type: 'text' },
+          { key: 'company',   label: 'Company',      type: 'text' },
+          { key: 'photo_url', label: 'Photo URL',    type: 'url' },
+          { key: 'bio',       label: 'Bio',          type: 'textarea' },
+        ]},
     ],
   },
   schedule_agenda: {
-    label: 'Schedule & Agenda',
     fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'label',   label: 'Section label', type: 'text' },
+      { key: 'heading', label: 'Heading',        type: 'text' },
       { key: 'days', label: 'Days', type: 'list', itemLabel: 'Day',
         itemFields: [
-          { key: 'label', label: 'Day label (e.g. "Day 1")', type: 'text' },
+          { key: 'label', label: 'Day label (e.g. Day 1)', type: 'text' },
           { key: 'sessions', label: 'Sessions', type: 'list', itemLabel: 'Session',
             itemFields: [
-              { key: 'time', label: 'Time', type: 'text' },
-              { key: 'title', label: 'Session title', type: 'text' },
-              { key: 'speaker', label: 'Speaker name', type: 'text' },
+              { key: 'time',        label: 'Time',        type: 'text' },
+              { key: 'title',       label: 'Title',       type: 'text' },
+              { key: 'speaker',     label: 'Speaker',     type: 'text' },
+              { key: 'track',       label: 'Track',       type: 'text' },
               { key: 'description', label: 'Description', type: 'textarea' },
-              { key: 'track', label: 'Track', type: 'text' },
-            ] },
-        ] },
+            ]},
+        ]},
     ],
   },
-  workshops_services: {
-    label: 'Workshops & Services',
+  sponsors: {
     fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
-      { key: 'workshops', label: 'Workshops', type: 'list', itemLabel: 'Workshop',
+      { key: 'label',   label: 'Section label', type: 'text' },
+      { key: 'heading', label: 'Heading',        type: 'text' },
+      { key: 'tiers', label: 'Tiers', type: 'list', itemLabel: 'Tier',
         itemFields: [
-          { key: 'icon', label: 'Icon (emoji or HTML)', type: 'text' },
-          { key: 'title', label: 'Workshop title', type: 'text' },
-          { key: 'description', label: 'Description', type: 'textarea' },
-          { key: 'duration', label: 'Duration (e.g. "2 hours")', type: 'text' },
-          { key: 'capacity', label: 'Capacity (e.g. "20 seats")', type: 'text' },
-          { key: 'cta_label', label: 'CTA button label', type: 'text' },
-          { key: 'cta_url', label: 'CTA button link', type: 'url' },
-        ] },
+          { key: 'tier_name', label: 'Tier name (e.g. Platinum)', type: 'text' },
+          { key: 'logos', label: 'Logos', type: 'list', itemLabel: 'Logo',
+            itemFields: [
+              { key: 'name',     label: 'Sponsor name', type: 'text' },
+              { key: 'logo_url', label: 'Logo URL',     type: 'url' },
+              { key: 'link_url', label: 'Link URL',     type: 'url' },
+            ]},
+        ]},
+    ],
+  },
+  testimonials: {
+    fields: [
+      { key: 'label',   label: 'Section label', type: 'text' },
+      { key: 'heading', label: 'Heading',        type: 'text' },
+      { key: 'items', label: 'Testimonials', type: 'list', itemLabel: 'Testimonial',
+        itemFields: [
+          { key: 'quote',     label: 'Quote',    type: 'textarea' },
+          { key: 'name',      label: 'Name',     type: 'text' },
+          { key: 'role',      label: 'Role',     type: 'text' },
+          { key: 'photo_url', label: 'Photo URL',type: 'url' },
+          { key: 'rating',    label: 'Stars (1-5)', type: 'text' },
+        ]},
+    ],
+  },
+  gallery: {
+    fields: [
+      { key: 'label',   label: 'Section label', type: 'text' },
+      { key: 'heading', label: 'Heading',        type: 'text' },
+      { key: 'images', label: 'Images', type: 'list', itemLabel: 'Image',
+        itemFields: [
+          { key: 'url',     label: 'Image URL',                type: 'url' },
+          { key: 'caption', label: 'Caption (optional)',        type: 'text' },
+          { key: 'span',    label: 'Width (normal / wide)',     type: 'text' },
+        ]},
+    ],
+  },
+  pricing_tickets: {
+    fields: [
+      { key: 'label',    label: 'Section label', type: 'text' },
+      { key: 'heading',  label: 'Heading',        type: 'text' },
+      { key: 'subtitle', label: 'Subtitle',       type: 'text' },
+      { key: 'tiers', label: 'Ticket tiers', type: 'list', itemLabel: 'Tier',
+        itemFields: [
+          { key: 'name',        label: 'Tier name',          type: 'text' },
+          { key: 'price',       label: 'Price (number)',      type: 'text' },
+          { key: 'currency',    label: 'Currency symbol',     type: 'text' },
+          { key: 'description', label: 'Short description',   type: 'textarea' },
+          { key: 'featured',    label: '"true" for highlight',type: 'text' },
+          { key: 'cta_label',   label: 'Button label',        type: 'text' },
+          { key: 'cta_url',     label: 'Button URL',          type: 'url' },
+          { key: 'features', label: 'Features (one per item)', type: 'list', itemLabel: 'Feature',
+            itemFields: [{ key: 'value', label: 'Feature text', type: 'text' }]},
+        ]},
     ],
   },
   venue_location: {
-    label: 'Venue & Location',
     fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'google_maps_url', label: 'Google Maps embed URL (optional)', type: 'url' },
+      { key: 'label',                  label: 'Section label',                 type: 'text' },
+      { key: 'heading',                label: 'Heading',                       type: 'text' },
+      { key: 'venue_name',             label: 'Venue name (overrides event)',   type: 'text' },
+      { key: 'venue_address',          label: 'Address',                       type: 'text' },
+      { key: 'venue_city',             label: 'City',                          type: 'text' },
+      { key: 'google_maps_embed_url',  label: 'Google Maps embed URL',         type: 'url' },
+      { key: 'directions_url',         label: 'Directions link (optional)',     type: 'url' },
+      { key: 'amenities', label: 'Amenities', type: 'list', itemLabel: 'Amenity',
+        itemFields: [
+          { key: 'icon', label: 'Icon / emoji', type: 'text' },
+          { key: 'text', label: 'Text',          type: 'text' },
+        ]},
     ],
-    note: 'If Google Maps URL is not provided, will use the event\'s venue name and city.',
-  },
-  registration_cta: {
-    label: 'Registration Call-to-Action',
-    fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
-      { key: 'cta_label', label: 'Button label', type: 'text' },
-      { key: 'cta_url', label: 'Button link', type: 'url' },
-    ],
+    note: 'For the map embed URL: in Google Maps, click Share → Embed a map → copy only the src="..." value.',
   },
   faq_accordion: {
-    label: 'FAQ Accordion',
     fields: [
-      { key: 'heading', label: 'Heading', type: 'text' },
-      { key: 'faqs', label: 'Frequently Asked Questions', type: 'list', itemLabel: 'FAQ',
+      { key: 'label',   label: 'Section label', type: 'text' },
+      { key: 'heading', label: 'Heading',        type: 'text' },
+      { key: 'faqs', label: 'FAQs', type: 'list', itemLabel: 'Question',
         itemFields: [
           { key: 'question', label: 'Question', type: 'text' },
-          { key: 'answer', label: 'Answer', type: 'textarea' },
-        ] },
+          { key: 'answer',   label: 'Answer',   type: 'textarea' },
+        ]},
+    ],
+  },
+  registration_cta: {
+    fields: [
+      { key: 'heading',   label: 'Heading',       type: 'text' },
+      { key: 'subtitle',  label: 'Subtitle',      type: 'text' },
+      { key: 'cta_label', label: 'Button label',  type: 'text' },
+      { key: 'cta_url',   label: 'Button URL',    type: 'url' },
+      { key: 'trust_signals', label: 'Trust signals', type: 'list', itemLabel: 'Signal',
+        itemFields: [{ key: 'value', label: 'Text', type: 'text' }]},
+    ],
+  },
+  registration_form: {
+    fields: [
+      { key: 'heading',         label: 'Heading',           type: 'text' },
+      { key: 'success_message', label: 'Success message',   type: 'textarea' },
+    ],
+    note: 'Form fields are configured separately via the Form Fields editor on each event.',
+  },
+  footer: {
+    fields: [
+      { key: 'tagline',      label: 'Tagline',              type: 'text' },
+      { key: 'col1_heading', label: 'Column 1 heading',     type: 'text' },
+      { key: 'col2_heading', label: 'Column 2 heading',     type: 'text' },
+      { key: 'links', label: 'Links (first 4 → col 1, next 4 → col 2)', type: 'list', itemLabel: 'Link',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'url',   label: 'URL',   type: 'url' },
+        ]},
+      { key: 'social_links', label: 'Social links', type: 'list', itemLabel: 'Social',
+        itemFields: [
+          { key: 'platform', label: 'Platform name',   type: 'text' },
+          { key: 'url',      label: 'URL',             type: 'url' },
+          { key: 'icon',     label: 'Icon / letter',   type: 'text' },
+        ]},
     ],
   },
 };
 
-const SECTION_TYPE_ORDER = ['navbar', 'hero', 'about_event', 'stats_social_proof', 'speakers', 'schedule_agenda', 'workshops_services', 'sponsors', 'venue_location', 'registration_cta', 'faq_accordion', 'footer'];
+const ADDABLE_SECTION_TYPES = Object.keys(SECTION_LABELS);
 
-// Entry point from the event card's "Edit page" button. Checks whether
-// this event has been migrated to the new page system (has any rows in
-// event_pages) and routes to the appropriate editor - legacy events with
-// no pages yet keep using the original whole-page HTML/CSS/JS modal.
+// ---------- branding panel helper ----------
+
+function openBrandingPanel(ev, onSaved) {
+  const modal = openModal(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
+      <h3 style="margin:0;">Design & Branding</h3>
+      <button type="button" class="btn-text" id="close-branding">✕ Close</button>
+    </div>
+    <p class="sub" style="margin-bottom:20px;">Changes apply site-wide to <strong>${escapeHtml(ev.slug)}.evenclo.com</strong>.</p>
+
+    <div class="branding-grid">
+      <div class="branding-field">
+        <label for="bp-primary">Primary color</label>
+        <div class="color-input-row">
+          <input type="color" id="bp-primary-swatch" value="${escapeHtml(ev.primary_color||'#6c47ff')}" />
+          <input type="text" id="bp-primary" value="${escapeHtml(ev.primary_color||'#6c47ff')}" placeholder="#6c47ff" />
+        </div>
+      </div>
+      <div class="branding-field">
+        <label for="bp-accent">Accent color</label>
+        <div class="color-input-row">
+          <input type="color" id="bp-accent-swatch" value="${escapeHtml(ev.accent_color||'#ffa345')}" />
+          <input type="text" id="bp-accent" value="${escapeHtml(ev.accent_color||'#ffa345')}" placeholder="#ffa345" />
+        </div>
+      </div>
+      <div class="branding-field">
+        <label for="bp-bg">Background color</label>
+        <div class="color-input-row">
+          <input type="color" id="bp-bg-swatch" value="${escapeHtml(ev.bg_color||'#0f0a1a')}" />
+          <input type="text" id="bp-bg" value="${escapeHtml(ev.bg_color||'#0f0a1a')}" placeholder="#0f0a1a" />
+        </div>
+      </div>
+      <div class="branding-field">
+        <label for="bp-surface">Surface color</label>
+        <div class="color-input-row">
+          <input type="color" id="bp-surface-swatch" value="${escapeHtml(ev.surface_color||'#1a1030')}" />
+          <input type="text" id="bp-surface" value="${escapeHtml(ev.surface_color||'#1a1030')}" placeholder="#1a1030" />
+        </div>
+      </div>
+      <div class="branding-field">
+        <label for="bp-text">Text color</label>
+        <div class="color-input-row">
+          <input type="color" id="bp-text-swatch" value="${escapeHtml(ev.text_color||'#ffffff')}" />
+          <input type="text" id="bp-text" value="${escapeHtml(ev.text_color||'#ffffff')}" placeholder="#ffffff" />
+        </div>
+      </div>
+      <div class="branding-field">
+        <label for="bp-font">Font family (Google Fonts name)</label>
+        <input type="text" id="bp-font" value="${escapeHtml(ev.font_family||'Inter')}" placeholder="Inter" />
+        <p class="sub" style="margin-top:4px;">E.g. Inter · Poppins · Raleway · Montserrat · Plus Jakarta Sans</p>
+      </div>
+    </div>
+
+    <div id="branding-error" class="error-msg hidden"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn-secondary" id="cancel-branding">Cancel</button>
+      <button type="button" class="btn-primary" id="save-branding">Save branding</button>
+    </div>
+  `, 'branding-panel');
+
+  // Sync colour pickers ↔ text inputs
+  ['primary','accent','bg','surface','text'].forEach(key => {
+    const swatch = modal.querySelector(`#bp-${key}-swatch`);
+    const text   = modal.querySelector(`#bp-${key}`);
+    if (!swatch || !text) return;
+    swatch.addEventListener('input', () => { text.value = swatch.value; });
+    text.addEventListener('input', () => {
+      if (/^#[0-9a-fA-F]{6}$/.test(text.value)) swatch.value = text.value;
+    });
+  });
+
+  modal.querySelector('#close-branding').addEventListener('click', closeModal);
+  modal.querySelector('#cancel-branding').addEventListener('click', closeModal);
+
+  modal.querySelector('#save-branding').addEventListener('click', async () => {
+    const errEl = modal.querySelector('#branding-error');
+    errEl.classList.add('hidden');
+    const body = {
+      primary_color: modal.querySelector('#bp-primary').value.trim(),
+      accent_color:  modal.querySelector('#bp-accent').value.trim(),
+      bg_color:      modal.querySelector('#bp-bg').value.trim(),
+      surface_color: modal.querySelector('#bp-surface').value.trim(),
+      text_color:    modal.querySelector('#bp-text').value.trim(),
+      font_family:   modal.querySelector('#bp-font').value.trim(),
+    };
+    try {
+      const updated = await api(`/events/${ev.id}`, { method: 'PATCH', body });
+      Object.assign(ev, updated);
+      closeModal();
+      showToast('Branding saved');
+      if (onSaved) onSaved();
+    } catch(err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+}
+
+// ---------- router: opens the right editor ----------
+
 async function openPageEditorRouter(ev) {
   let pages;
   try {
     pages = await api(`/events/${ev.id}/pages`);
-  } catch (err) {
-    showToast(`Couldn't load page info: ${err.message}`);
+  } catch(err) {
+    showToast(`Couldn't load pages: ${err.message}`);
     return;
-  }
-  if (!pages.length) {
-    return openLandingPageEditor(ev); // legacy whole-page editor, unchanged
   }
   openSectionPageEditor(ev, pages);
 }
+
+// ---------- main section-based editor ----------
 
 async function openSectionPageEditor(ev, pages) {
   let activePage = pages.find(p => p.is_homepage) || pages[0];
@@ -858,724 +1074,396 @@ async function openSectionPageEditor(ev, pages) {
   let activeSectionId = null;
 
   const modal = openModal(`
-    <div class="page-editor-header">
-      <h3>Edit page — ${escapeHtml(ev.title)}</h3>
-      <div style="display:flex; align-items:center; gap:10px;">
-        <div class="editor-tabs" id="view-toggle">
-          <button type="button" class="editor-tab active" data-view="edit">Edit</button>
-          <button type="button" class="editor-tab" data-view="preview">Preview</button>
+    <div class="spe-header">
+      <div class="spe-header-left">
+        <h3 style="margin:0;font-size:16px;">${escapeHtml(ev.title)}</h3>
+        <a href="https://${escapeHtml(ev.slug)}.evenclo.com" target="_blank" rel="noopener noreferrer" class="spe-live-link">↗ View live</a>
+      </div>
+      <div class="spe-header-right">
+        <button type="button" class="btn-secondary btn-sm" id="spe-branding-btn">🎨 Design</button>
+        <div class="spe-view-toggle">
+          <button type="button" class="spe-view-btn active" data-view="edit">Edit</button>
+          <button type="button" class="spe-view-btn" data-view="preview">Preview</button>
         </div>
-        <button type="button" class="btn-text" id="close-section-editor">Close</button>
+        <button type="button" class="btn-text" id="spe-close">✕</button>
       </div>
     </div>
-    <div class="editor-tabs" id="page-tabs"></div>
-    <div class="section-editor-body" id="edit-view">
-      <div class="section-list-pane">
-        <div id="section-list"></div>
-        <div class="add-section-row">
-          <select id="add-section-type">
-            ${SECTION_TYPE_ORDER.map(t => `<option value="${t}">${SECTION_FIELD_SCHEMAS[t].label}</option>`).join('')}
+    <div class="spe-page-tabs" id="spe-page-tabs"></div>
+    <div class="spe-body" id="spe-edit-view">
+      <div class="spe-sections-col">
+        <div class="spe-sections-list" id="spe-sections-list"></div>
+        <div class="spe-add-row">
+          <select id="spe-add-type">
+            ${ADDABLE_SECTION_TYPES.map(t=>`<option value="${t}">${SECTION_LABELS[t]||t}</option>`).join('')}
           </select>
-          <button type="button" class="btn-secondary" id="add-section-btn" style="margin-top:6px; width:100%;">+ Add section</button>
+          <button type="button" class="btn-primary btn-sm" id="spe-add-btn" style="margin-top:8px;width:100%;">+ Add Section</button>
         </div>
       </div>
-      <div class="section-form-pane" id="section-form-pane">
-        <div class="empty-section-pane">Select a section to edit, or add a new one.</div>
+      <div class="spe-form-col" id="spe-form-col">
+        <div class="spe-empty">← Select a section to edit it</div>
+      </div>
+      <div class="spe-preview-col" id="spe-preview-col">
+        <div class="spe-preview-label">Live preview</div>
+        <iframe id="spe-preview-frame" title="Page preview"></iframe>
       </div>
     </div>
-    <div class="section-editor-body hidden" id="preview-view" style="flex-direction:column;">
-      <iframe id="section-preview-frame" title="Page preview" style="flex:1; width:100%; border:1px solid var(--border); border-radius:6px; background:#fff;"></iframe>
+    <div class="spe-body hidden" id="spe-preview-view">
+      <iframe id="spe-fullpreview-frame" title="Full page preview" style="flex:1;width:100%;border:1px solid var(--border);border-radius:8px;background:#fff;"></iframe>
     </div>
-  `, 'page-editor');
+  `, 'spe-modal');
 
-  modal.querySelector('#close-section-editor').addEventListener('click', closeModal);
+  modal.querySelector('#spe-close').addEventListener('click', closeModal);
 
-  modal.querySelectorAll('#view-toggle .editor-tab').forEach(btn => {
+  // branding panel
+  modal.querySelector('#spe-branding-btn').addEventListener('click', () => {
+    openBrandingPanel(ev, () => renderSectionPreview());
+  });
+
+  // view toggle (Edit / Preview full-page)
+  modal.querySelectorAll('.spe-view-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      modal.querySelectorAll('#view-toggle .editor-tab').forEach(b => b.classList.remove('active'));
+      modal.querySelectorAll('.spe-view-btn').forEach(b=>b.classList.remove('active'));
       btn.classList.add('active');
       const isPreview = btn.dataset.view === 'preview';
-      modal.querySelector('#edit-view').classList.toggle('hidden', isPreview);
-      modal.querySelector('#preview-view').classList.toggle('hidden', !isPreview);
-      if (isPreview) renderClientPreview();
+      modal.querySelector('#spe-edit-view').classList.toggle('hidden', isPreview);
+      modal.querySelector('#spe-preview-view').classList.toggle('hidden', !isPreview);
+      if (isPreview) renderFullPreview();
     });
   });
 
+  // page tabs
   function renderPageTabs() {
-    const wrap = modal.querySelector('#page-tabs');
-    wrap.innerHTML = pages.map(p => `
-      <button type="button" class="editor-tab ${p.id === activePage.id ? 'active' : ''}" data-page-id="${p.id}">
-        ${escapeHtml(p.title)}${p.is_homepage ? '' : ` <span style="opacity:0.5">/${escapeHtml(p.slug)}</span>`}
-      </button>
-    `).join('') + `<button type="button" class="editor-tab" id="add-page-btn" style="opacity:0.7;">+ Page</button>`;
+    const wrap = modal.querySelector('#spe-page-tabs');
+    wrap.innerHTML = pages.map(p =>
+      `<button type="button" class="spe-tab${p.id === activePage.id ? ' active' : ''}" data-page-id="${p.id}">
+        ${escapeHtml(p.title)}${!p.is_homepage ? ` <span style="opacity:.5">/${escapeHtml(p.slug)}</span>` : ''}
+       </button>`
+    ).join('') + `<button type="button" class="spe-tab spe-tab-add" id="spe-add-page">+ Page</button>`;
 
     wrap.querySelectorAll('[data-page-id]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        activePage = pages.find(p => p.id === btn.dataset.pageId);
+        activePage = pages.find(p=>p.id===btn.dataset.pageId);
         activeSectionId = null;
         await loadSections();
       });
     });
-    wrap.querySelector('#add-page-btn').addEventListener('click', () => openAddPageForm());
+    wrap.querySelector('#spe-add-page').addEventListener('click', openAddPageForm);
   }
 
   function openAddPageForm() {
-    const formPane = modal.querySelector('#section-form-pane');
-    formPane.innerHTML = `
-      <h4 style="margin-top:0;">New page</h4>
-      <label for="np-title">Page title</label>
-      <input id="np-title" placeholder="e.g. Speakers" />
-      <label for="np-slug">URL path (e.g. "speakers" \u2192 yourevent.evenclo.com/speakers)</label>
-      <input id="np-slug" pattern="[a-z0-9-]*" placeholder="speakers" />
-      <div id="np-error" class="error-msg hidden"></div>
-      <div class="modal-actions">
-        <button type="button" class="btn-primary" id="np-save">Create page</button>
-      </div>
-    `;
-    modal.querySelector('#np-save').addEventListener('click', async () => {
-      const errEl = modal.querySelector('#np-error');
+    const col = modal.querySelector('#spe-form-col');
+    col.innerHTML = `
+      <div class="spe-form-inner">
+        <h4>New page</h4>
+        <label>Title</label>
+        <input id="np-title" placeholder="e.g. Speakers" />
+        <label>URL slug</label>
+        <input id="np-slug" placeholder="speakers" />
+        <p class="sub">Will be accessible at <strong>${escapeHtml(ev.slug)}.evenclo.com/<em>slug</em></strong></p>
+        <div id="np-err" class="error-msg hidden"></div>
+        <div class="modal-actions" style="margin-top:16px;">
+          <button type="button" class="btn-primary" id="np-save">Create page</button>
+        </div>
+      </div>`;
+    col.querySelector('#np-save').addEventListener('click', async () => {
+      const errEl = col.querySelector('#np-err');
       errEl.classList.add('hidden');
-      const title = modal.querySelector('#np-title').value.trim();
-      const slug = modal.querySelector('#np-slug').value.trim();
-      if (!title || !slug) {
-        errEl.textContent = 'Both title and URL path are required.';
-        errEl.classList.remove('hidden');
-        return;
-      }
+      const title = col.querySelector('#np-title').value.trim();
+      const slug  = col.querySelector('#np-slug').value.trim();
+      if (!title||!slug) { errEl.textContent='Both fields required.'; errEl.classList.remove('hidden'); return; }
       try {
-        const newPage = await api(`/events/${ev.id}/pages`, { method: 'POST', body: { title, slug } });
+        const newPage = await api(`/events/${ev.id}/pages`, {method:'POST',body:{title,slug}});
         pages.push(newPage);
         activePage = newPage;
         activeSectionId = null;
         renderPageTabs();
         await loadSections();
         showToast('Page created');
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.classList.remove('hidden');
-      }
+      } catch(err) { errEl.textContent=err.message; errEl.classList.remove('hidden'); }
     });
   }
 
   async function loadSections() {
     renderPageTabs();
-    try {
-      sections = await api(`/pages/${activePage.id}/sections`);
-    } catch (err) {
-      showToast(`Couldn't load sections: ${err.message}`);
-      sections = [];
-    }
+    try { sections = await api(`/pages/${activePage.id}/sections`); }
+    catch(err) { showToast(`Couldn't load sections: ${err.message}`); sections=[]; }
     renderSectionList();
-    modal.querySelector('#section-form-pane').innerHTML = `<div class="empty-section-pane">Select a section to edit, or add a new one.</div>`;
+    modal.querySelector('#spe-form-col').innerHTML = `<div class="spe-empty">← Select a section to edit it</div>`;
+    renderSectionPreview();
   }
 
+  // section list (left column)
   function renderSectionList() {
-    const wrap = modal.querySelector('#section-list');
+    const wrap = modal.querySelector('#spe-sections-list');
     if (!sections.length) {
-      wrap.innerHTML = `<p style="font-size:12px; color:var(--text-muted);">No sections yet on this page.</p>`;
+      wrap.innerHTML = `<p class="spe-empty-list">No sections yet. Add one below.</p>`;
       return;
     }
     wrap.innerHTML = sections.map(s => `
-      <div class="section-card ${s.id === activeSectionId ? 'active' : ''}" data-section-id="${s.id}">
-        <span><span class="type-badge">${SECTION_FIELD_SCHEMAS[s.type]?.label || s.type}</span></span>
-        <span class="section-card-actions">
-          <button type="button" class="icon-btn move-up-btn" title="Move up">&uarr;</button>
-          <button type="button" class="icon-btn move-down-btn" title="Move down">&darr;</button>
-          <button type="button" class="icon-btn delete-section-btn" title="Delete">&times;</button>
-        </span>
-      </div>
-    `).join('');
+      <div class="spe-section-row${s.id===activeSectionId?' active':''}" data-id="${s.id}">
+        <span class="spe-section-type-label">${SECTION_LABELS[s.type]||s.type}</span>
+        ${s.override_html!=null ? '<span class="spe-badge-code">code</span>' : ''}
+        <div class="spe-section-actions">
+          <button type="button" class="spe-icon-btn" data-action="up" title="Move up">↑</button>
+          <button type="button" class="spe-icon-btn" data-action="down" title="Move down">↓</button>
+          <button type="button" class="spe-icon-btn spe-icon-del" data-action="del" title="Delete">✕</button>
+        </div>
+      </div>`).join('');
 
-    wrap.querySelectorAll('.section-card').forEach(card => {
-      const sectionId = card.dataset.sectionId;
-      card.addEventListener('click', (e) => {
-        if (e.target.closest('.icon-btn')) return; // icon clicks handled separately below
-        activeSectionId = sectionId;
+    wrap.querySelectorAll('.spe-section-row').forEach(row => {
+      const id = row.dataset.id;
+      row.addEventListener('click', e => {
+        if (e.target.closest('.spe-icon-btn')) return;
+        activeSectionId = id;
         renderSectionList();
-        renderSectionForm(sections.find(s => s.id === sectionId));
+        renderSectionForm(sections.find(s=>s.id===id));
       });
-      card.querySelector('.delete-section-btn').addEventListener('click', async (e) => {
+      row.querySelector('[data-action="up"]').addEventListener('click', e => { e.stopPropagation(); moveSection(id,-1); });
+      row.querySelector('[data-action="down"]').addEventListener('click', e => { e.stopPropagation(); moveSection(id,1); });
+      row.querySelector('[data-action="del"]').addEventListener('click', async e => {
         e.stopPropagation();
         if (!confirm('Delete this section?')) return;
         try {
-          await api(`/sections/${sectionId}`, { method: 'DELETE' });
-          if (activeSectionId === sectionId) activeSectionId = null;
+          await api(`/sections/${id}`, {method:'DELETE'});
+          if (activeSectionId===id) { activeSectionId=null; modal.querySelector('#spe-form-col').innerHTML=`<div class="spe-empty">← Select a section to edit it</div>`; }
           await loadSections();
-        } catch (err) { showToast(`Couldn't delete: ${err.message}`); }
-      });
-      card.querySelector('.move-up-btn').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await moveSection(sectionId, -1);
-      });
-      card.querySelector('.move-down-btn').addEventListener('click', async (e) => {
-        e.stopPropagation();
-        await moveSection(sectionId, 1);
+        } catch(err) { showToast(`Couldn't delete: ${err.message}`); }
       });
     });
   }
 
-  async function moveSection(sectionId, direction) {
-    const idx = sections.findIndex(s => s.id === sectionId);
-    const swapIdx = idx + direction;
-    if (swapIdx < 0 || swapIdx >= sections.length) return;
-    // Swap sort_order between the two sections and persist both via the
-    // bulk reorder endpoint, then reload to reflect the new server state.
-    const order = sections.map((s, i) => ({ id: s.id, sort_order: i }));
-    [order[idx].sort_order, order[swapIdx].sort_order] = [order[swapIdx].sort_order, order[idx].sort_order];
+  async function moveSection(sectionId, dir) {
+    const idx = sections.findIndex(s=>s.id===sectionId);
+    const swap = idx+dir;
+    if (swap<0||swap>=sections.length) return;
+    const order = sections.map((s,i)=>({id:s.id,sort_order:i}));
+    [order[idx].sort_order, order[swap].sort_order] = [order[swap].sort_order, order[idx].sort_order];
     try {
-      await api(`/pages/${activePage.id}/sections/reorder`, { method: 'PATCH', body: { order } });
+      await api(`/pages/${activePage.id}/sections/reorder`, {method:'PATCH',body:{order}});
       await loadSections();
-    } catch (err) { showToast(`Couldn't reorder: ${err.message}`); }
+    } catch(err) { showToast(`Couldn't reorder: ${err.message}`); }
   }
 
-  modal.querySelector('#add-section-btn').addEventListener('click', async () => {
-    const type = modal.querySelector('#add-section-type').value;
+  modal.querySelector('#spe-add-btn').addEventListener('click', async () => {
+    const type = modal.querySelector('#spe-add-type').value;
     try {
-      const newSection = await api(`/pages/${activePage.id}/sections`, {
-        method: 'POST',
-        body: { type, content: {} },
-      });
-      sections.push(newSection);
-      activeSectionId = newSection.id;
+      const ns = await api(`/pages/${activePage.id}/sections`, {method:'POST',body:{type,content:{}}});
+      sections.push(ns);
+      activeSectionId = ns.id;
       renderSectionList();
-      renderSectionForm(newSection);
-    } catch (err) { showToast(`Couldn't add section: ${err.message}`); }
+      renderSectionForm(ns);
+      renderSectionPreview();
+    } catch(err) { showToast(`Couldn't add section: ${err.message}`); }
   });
 
-  // ---------- per-section form rendering ----------
-
+  // section form (middle column)
   function renderSectionForm(section) {
     const schema = SECTION_FIELD_SCHEMAS[section.type];
-    const formPane = modal.querySelector('#section-form-pane');
     const isOverride = section.override_html != null;
+    const col = modal.querySelector('#spe-form-col');
 
-    formPane.innerHTML = `
-      <h4 style="margin-top:0;">${schema?.label || section.type}</h4>
-      ${schema?.note ? `<p class="sub" style="margin-top:-8px;">${escapeHtml(schema.note)}</p>` : ''}
-      <label class="override-toggle">
-        <input type="checkbox" id="override-toggle" ${isOverride ? 'checked' : ''} />
-        Use custom HTML/CSS/JS for this section instead
-      </label>
-      <div id="structured-form"></div>
-      <div id="override-form" class="hidden"></div>
-      <div id="section-form-error" class="error-msg hidden"></div>
-      <div class="modal-actions">
-        <button type="button" class="btn-primary" id="save-section-btn">Save section</button>
-      </div>
-    `;
+    col.innerHTML = `
+      <div class="spe-form-inner">
+        <div class="spe-form-top">
+          <h4 style="margin:0;">${SECTION_LABELS[section.type]||section.type}</h4>
+          <label class="spe-override-toggle" title="Replace this section entirely with your own HTML/CSS/JS">
+            <input type="checkbox" id="spe-override-cb" ${isOverride?'checked':''} />
+            Custom code
+          </label>
+        </div>
+        ${schema?.note ? `<p class="sub spe-note">${escapeHtml(schema.note)}</p>` : ''}
+        <div id="spe-structured-form"></div>
+        <div id="spe-override-form" class="${isOverride?'':'hidden'}"></div>
+        <div id="spe-form-err" class="error-msg hidden"></div>
+        <div class="spe-form-actions">
+          <button type="button" class="btn-primary" id="spe-save-section">Save section</button>
+        </div>
+      </div>`;
 
-    function showStructured() {
-      formPane.querySelector('#structured-form').classList.remove('hidden');
-      formPane.querySelector('#override-form').classList.add('hidden');
-    }
-    function showOverride() {
-      formPane.querySelector('#structured-form').classList.add('hidden');
-      formPane.querySelector('#override-form').classList.remove('hidden');
-    }
+    const structuredDiv = col.querySelector('#spe-structured-form');
+    const overrideDiv   = col.querySelector('#spe-override-form');
 
-    renderStructuredForm(formPane.querySelector('#structured-form'), schema, section.content || {});
-    renderOverrideForm(formPane.querySelector('#override-form'), section);
+    renderStructuredForm(structuredDiv, schema, section.content||{});
+    renderOverrideForm(overrideDiv, section);
 
-    if (isOverride) showOverride(); else showStructured();
+    if (isOverride) structuredDiv.classList.add('hidden');
 
-    formPane.querySelector('#override-toggle').addEventListener('change', (e) => {
-      if (e.target.checked) showOverride(); else showStructured();
+    col.querySelector('#spe-override-cb').addEventListener('change', e => {
+      structuredDiv.classList.toggle('hidden', e.target.checked);
+      overrideDiv.classList.toggle('hidden', !e.target.checked);
     });
 
-    formPane.querySelector('#save-section-btn').addEventListener('click', async () => {
-      const errEl = formPane.querySelector('#section-form-error');
+    col.querySelector('#spe-save-section').addEventListener('click', async () => {
+      const errEl = col.querySelector('#spe-form-err');
       errEl.classList.add('hidden');
-      const useOverride = formPane.querySelector('#override-toggle').checked;
+      const useOverride = col.querySelector('#spe-override-cb').checked;
       let body;
       if (useOverride) {
         body = {
-          override_html: formPane.querySelector('#override-html-input').value,
-          override_css: formPane.querySelector('#override-css-input').value,
-          override_js: formPane.querySelector('#override-js-input').value,
+          override_html: col.querySelector('#ov-html').value,
+          override_css:  col.querySelector('#ov-css').value,
+          override_js:   col.querySelector('#ov-js').value,
         };
       } else {
         body = {
-          content: collectStructuredFormData(formPane.querySelector('#structured-form'), schema),
-          override_html: null,
-          override_css: null,
-          override_js: null,
+          content: collectStructuredForm(structuredDiv, schema),
+          override_html: null, override_css: null, override_js: null,
         };
       }
       try {
-        const updated = await api(`/sections/${section.id}`, { method: 'PATCH', body });
-        const idx = sections.findIndex(s => s.id === section.id);
-        sections[idx] = updated;
-        showToast('Section saved');
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.classList.remove('hidden');
-      }
+        const updated = await api(`/sections/${section.id}`, {method:'PATCH',body});
+        sections[sections.findIndex(s=>s.id===section.id)] = updated;
+        showToast('Saved');
+        renderSectionPreview();
+      } catch(err) { errEl.textContent=err.message; errEl.classList.remove('hidden'); }
     });
   }
 
   function renderOverrideForm(container, section) {
     container.innerHTML = `
-      <label for="override-html-input">HTML</label>
-      <textarea id="override-html-input" rows="6" style="font-family:'SF Mono',Consolas,Monaco,monospace; font-size:12.5px;">${escapeHtml(section.override_html || '')}</textarea>
-      <label for="override-css-input">CSS</label>
-      <textarea id="override-css-input" rows="4" style="font-family:'SF Mono',Consolas,Monaco,monospace; font-size:12.5px;">${escapeHtml(section.override_css || '')}</textarea>
-      <label for="override-js-input">JavaScript</label>
-      <textarea id="override-js-input" rows="4" style="font-family:'SF Mono',Consolas,Monaco,monospace; font-size:12.5px;">${escapeHtml(section.override_js || '')}</textarea>
-    `;
+      <label>HTML</label>
+      <textarea id="ov-html" class="code-area" rows="7">${escapeHtml(section.override_html||'')}</textarea>
+      <label>CSS</label>
+      <textarea id="ov-css" class="code-area" rows="4">${escapeHtml(section.override_css||'')}</textarea>
+      <label>JavaScript</label>
+      <textarea id="ov-js" class="code-area" rows="4">${escapeHtml(section.override_js||'')}</textarea>`;
   }
 
-  // ---------- generic structured-field form renderer ----------
-  // Renders inputs from a schema's field list. List-type fields render as
-  // repeatable groups of their itemFields, with add/remove controls.
-  // Field values are read back out by collectStructuredFormData() using
-  // the same schema, via data-field-key attributes rather than relying on
-  // generated input IDs (which would collide for repeated list items).
-
+  // structured form helpers
   function renderStructuredForm(container, schema, content) {
-    if (!schema) { container.innerHTML = '<p class="sub">Unknown section type.</p>'; return; }
-    container.innerHTML = schema.fields.map(field => renderField(field, content[field.key])).join('');
-    // Wire up "+ Add" buttons for every list field, including nested ones.
+    if (!schema) { container.innerHTML='<p class="sub">No editable fields for this section type.</p>'; return; }
+    container.innerHTML = schema.fields.map(f=>renderField(f, content[f.key])).join('');
+    wireListButtons(container);
+  }
+
+  function wireListButtons(container) {
     container.querySelectorAll('[data-add-list]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const listEl = container.querySelector(`[data-list-key="${btn.dataset.addList}"]`);
-        const itemFields = JSON.parse(btn.dataset.itemFields);
+      // remove old listener by cloning
+      const fresh = btn.cloneNode(true);
+      btn.parentNode.replaceChild(fresh, btn);
+      fresh.addEventListener('click', () => {
+        const listEl = container.querySelector(`[data-list-key="${fresh.dataset.addList}"]`);
+        const itemFields = JSON.parse(fresh.dataset.itemFields);
         const div = document.createElement('div');
-        div.className = 'repeat-list-item';
-        div.innerHTML = renderListItemFields(itemFields, {});
+        div.className = 'spe-list-item';
+        div.innerHTML = renderItemFields(itemFields, {});
         listEl.appendChild(div);
-        wireRemoveButtons(container);
+        wireRemoveButtons(listEl);
+        wireListButtons(listEl); // nested add buttons
       });
     });
     wireRemoveButtons(container);
   }
 
   function wireRemoveButtons(container) {
-    container.querySelectorAll('.remove-item-btn').forEach(btn => {
-      btn.onclick = () => btn.closest('.repeat-list-item').remove();
+    container.querySelectorAll('.spe-remove-item').forEach(btn => {
+      const fresh = btn.cloneNode(true);
+      btn.parentNode.replaceChild(fresh, btn);
+      fresh.addEventListener('click', () => fresh.closest('.spe-list-item').remove());
     });
   }
 
   function renderField(field, value) {
-    if (field.type === 'list') {
+    if (field.type==='list') {
       const items = Array.isArray(value) ? value : [];
-      return `
-        <label>${escapeHtml(field.label)}</label>
-        <div data-list-key="${field.key}">
-          ${items.map(item => `<div class="repeat-list-item">${renderListItemFields(field.itemFields, item)}</div>`).join('')}
+      return `<div class="spe-list-field">
+        <label class="spe-list-label">${escapeHtml(field.label)}</label>
+        <div data-list-key="${field.key}" class="spe-list-container">
+          ${items.map(item=>`<div class="spe-list-item">${renderItemFields(field.itemFields, item)}</div>`).join('')}
         </div>
-        <button type="button" class="btn-secondary repeat-add-btn" data-add-list="${field.key}" data-item-fields='${JSON.stringify(field.itemFields)}'>+ Add ${escapeHtml(field.itemLabel || 'item')}</button>
-      `;
+        <button type="button" class="btn-secondary btn-sm spe-add-item" data-add-list="${field.key}" data-item-fields='${JSON.stringify(field.itemFields)}'>+ Add ${escapeHtml(field.itemLabel||'item')}</button>
+      </div>`;
     }
-    if (field.type === 'textarea') {
-      return `<label>${escapeHtml(field.label)}</label><textarea data-field-key="${field.key}" rows="3">${escapeHtml(value || '')}</textarea>`;
+    if (field.type==='textarea') {
+      return `<div class="spe-field"><label>${escapeHtml(field.label)}</label><textarea data-field-key="${field.key}" rows="3">${escapeHtml(String(value||''))}</textarea></div>`;
     }
-    // text / url - same input type, url just gets a placeholder hint
-    return `<label>${escapeHtml(field.label)}</label><input type="text" data-field-key="${field.key}" value="${escapeHtml(value || '')}" ${field.type === 'url' ? 'placeholder="https://..."' : ''} />`;
+    return `<div class="spe-field"><label>${escapeHtml(field.label)}</label><input type="text" data-field-key="${field.key}" value="${escapeHtml(String(value||''))}" ${field.type==='url'?'placeholder="https://..."':''} /></div>`;
   }
 
-  function renderListItemFields(itemFields, item) {
-    const inner = itemFields.map(f => {
-      if (f.type === 'list') {
-        const items = Array.isArray(item[f.key]) ? item[f.key] : [];
-        return `
-          <label>${escapeHtml(f.label)}</label>
-          <div data-list-key="${f.key}">
-            ${items.map(sub => `<div class="repeat-list-item">${renderListItemFields(f.itemFields, sub)}</div>`).join('')}
-          </div>
-          <button type="button" class="btn-secondary repeat-add-btn" data-add-list="${f.key}" data-item-fields='${JSON.stringify(f.itemFields)}'>+ Add ${escapeHtml(f.itemLabel || 'item')}</button>
-        `;
-      }
-      if (f.type === 'textarea') {
-        return `<label>${escapeHtml(f.label)}</label><textarea data-field-key="${f.key}" rows="2">${escapeHtml(item[f.key] || '')}</textarea>`;
-      }
-      return `<label>${escapeHtml(f.label)}</label><input type="text" data-field-key="${f.key}" value="${escapeHtml(item[f.key] || '')}" />`;
-    }).join('');
-    return `<button type="button" class="remove-item-btn" title="Remove">&times;</button>${inner}`;
+  function renderItemFields(itemFields, item) {
+    return `<button type="button" class="spe-remove-item" title="Remove">✕</button>` +
+      itemFields.map(f => {
+        const v = item[f.key];
+        if (f.type==='list') {
+          const sub = Array.isArray(v)?v:[];
+          return `<div class="spe-list-field">
+            <label class="spe-list-label">${escapeHtml(f.label)}</label>
+            <div data-list-key="${f.key}" class="spe-list-container">
+              ${sub.map(s=>`<div class="spe-list-item">${renderItemFields(f.itemFields,s)}</div>`).join('')}
+            </div>
+            <button type="button" class="btn-secondary btn-sm spe-add-item" data-add-list="${f.key}" data-item-fields='${JSON.stringify(f.itemFields)}'>+ Add ${escapeHtml(f.itemLabel||'item')}</button>
+          </div>`;
+        }
+        if (f.type==='textarea') return `<div class="spe-field"><label>${escapeHtml(f.label)}</label><textarea data-field-key="${f.key}" rows="2">${escapeHtml(String(v||''))}</textarea></div>`;
+        return `<div class="spe-field"><label>${escapeHtml(f.label)}</label><input type="text" data-field-key="${f.key}" value="${escapeHtml(String(v||''))}" /></div>`;
+      }).join('');
   }
 
-  // Reads the rendered form's DOM back into a plain content object,
-  // matching the schema shape exactly (mirrors renderField/renderStructuredForm).
-  function collectStructuredFormData(container, schema) {
+  function collectStructuredForm(container, schema) {
+    if (!schema) return {};
     const result = {};
     for (const field of schema.fields) {
-      result[field.key] = collectFieldValue(container, field);
+      result[field.key] = collectField(container, field);
     }
     return result;
   }
 
-  function collectFieldValue(scope, field) {
-    if (field.type === 'list') {
+  function collectField(scope, field) {
+    if (field.type==='list') {
       const listEl = scope.querySelector(`[data-list-key="${field.key}"]`);
       if (!listEl) return [];
       return Array.from(listEl.children).map(itemEl => {
         const obj = {};
-        for (const subField of field.itemFields) {
-          obj[subField.key] = collectFieldValue(itemEl, subField);
-        }
+        for (const sf of field.itemFields) obj[sf.key] = collectField(itemEl, sf);
         return obj;
       });
     }
-    // For simple fields, find the input/textarea that's a DIRECT field of
-    // this scope - using a query that stops at nested .repeat-list-item
-    // boundaries would be more robust, but since each item's own fields
-    // are queried from that item's own element as scope (see above), a
-    // plain querySelector on data-field-key is safe here: nested list
-    // items are only ever searched from their own itemEl scope, not from
-    // an ancestor scope that could also match a deeper-nested duplicate.
     const el = scope.querySelector(`[data-field-key="${field.key}"]`);
-    return el ? el.value.trim() : '';
+    if (!el) return '';
+    // For pricing_tickets features, the schema uses { key: 'value' } items;
+    // collect returns the raw string; the renderer uses t.features as string array.
+    // Unwrap single-key objects automatically.
+    return el.value.trim();
   }
 
-  // ---------- client-side preview rendering ----------
-  // A JS port of section-renderer.js's templates, used to render the
-  // preview iframe instantly without a server round-trip per keystroke.
-  // Deliberately mirrors the same CSS class names (evc-*) as the real
-  // server-side renderer so the preview visually matches what actually
-  // ships - if the server templates change, this should be updated to
-  // match (see section-renderer.js as the source of truth).
+  // right column: live section preview
+  function renderSectionPreview() {
+    const frame = modal.querySelector('#spe-preview-frame');
+    if (!frame) return;
+    // Fetch live render from server to stay in sync with section-renderer.js
+    // — avoids duplicating all rendering logic in JS.
+    buildPreviewDoc().then(html => { frame.srcdoc = html; });
+  }
 
-  const PREVIEW_BASE_CSS = `
-:root { --event-primary: ${ev.primary_color || '#624185'}; --event-accent: ${ev.accent_color || '#FFA345'}; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1d1a24; }
-.evc-section { padding: 48px 24px; max-width: 960px; margin: 0 auto; }
-.evc-btn { display: inline-block; padding: 10px 24px; border-radius: 8px; font-weight: 700; text-decoration: none; }
-.evc-btn-primary { background: var(--event-accent); color: #1a1a1a; }
-.evc-header { background: var(--event-primary); padding: 16px 24px; max-width: none; }
-.evc-header-inner { max-width: 960px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
-.evc-logo { height: 36px; }
-.evc-logo-text { color: #fff; font-weight: 700; font-size: 18px; }
-.evc-nav { display: flex; gap: 20px; }
-.evc-nav-link { color: #fff; text-decoration: none; font-size: 14px; opacity: 0.9; }
-.evc-countdown { text-align: center; padding: 32px 24px; }
-.evc-countdown-label { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b6577; margin-bottom: 12px; }
-.evc-countdown-timer { display: flex; justify-content: center; gap: 20px; }
-.evc-countdown-unit { display: flex; flex-direction: column; align-items: center; }
-.evc-countdown-value { font-size: 32px; font-weight: 700; color: var(--event-primary); }
-.evc-countdown-unit-label { font-size: 11px; text-transform: uppercase; color: #6b6577; }
-.evc-hero { text-align: center; padding: 80px 24px; background-size: cover; background-position: center; }
-.evc-hero-title { font-size: 40px; font-weight: 700; margin: 0 0 12px; }
-.evc-hero-subtitle { font-size: 18px; color: #6b6577; margin: 0 0 24px; }
-.evc-cta { text-align: center; }
-.evc-cta h2 { font-size: 28px; margin: 0 0 12px; }
-.evc-sponsors h2, .evc-speakers h2, .evc-exhibitors h2 { text-align: center; font-size: 26px; margin: 0 0 32px; }
-.evc-sponsor-tier { margin-bottom: 32px; text-align: center; }
-.evc-sponsor-tier-name { font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b6577; margin-bottom: 16px; }
-.evc-sponsor-logos { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
-.evc-sponsor-logo img { height: 48px; }
-.evc-speaker-grid, .evc-exhibitor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; }
-.evc-speaker-card { text-align: center; }
-.evc-speaker-photo { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; margin: 0 auto 12px; }
-.evc-speaker-photo-placeholder { background: #f0eef4; }
-.evc-speaker-name { font-size: 16px; margin: 0 0 4px; }
-.evc-speaker-title { font-size: 13px; color: #6b6577; margin: 0 0 8px; }
-.evc-exhibitor-card { display: block; text-decoration: none; color: inherit; border: 1px solid #e3e0ea; border-radius: 10px; padding: 20px; text-align: center; }
-.evc-exhibitor-logo { height: 40px; margin-bottom: 12px; }
-.evc-footer { background: #f7f6f9; text-align: center; padding: 32px 24px; max-width: none; }
-.evc-footer-links { display: flex; justify-content: center; gap: 16px; margin-top: 8px; }
-.evc-footer-links a { color: #6b6577; font-size: 12px; text-decoration: none; }
-.evc-registration { max-width: 480px; }
-.evc-registration-heading { text-align: center; font-size: 26px; margin: 0 0 24px; }
-.evc-reg-form { text-align: left; }
-.evc-field { margin-bottom: 16px; }
-.evc-field label { display: block; font-size: 13px; margin-bottom: 4px; color: #6b6577; }
-.evc-field input, .evc-field select { width: 100%; padding: 9px 12px; border-radius: 6px; border: 1px solid #e3e0ea; font-size: 14px; font-family: inherit; }
-`;
+  function renderFullPreview() {
+    const frame = modal.querySelector('#spe-fullpreview-frame');
+    if (!frame) return;
+    buildPreviewDoc().then(html => { frame.srcdoc = html; });
+  }
 
-  function previewRenderSection(section) {
-    if (section.override_html != null) return section.override_html;
-    const c = section.content || {};
-    switch (section.type) {
-      case 'header':
-        return `<header class="evc-section evc-header"><div class="evc-header-inner">
-          ${ev.logo_url ? `<img src="${escapeHtml(ev.logo_url)}" class="evc-logo" />` : `<span class="evc-logo-text">${escapeHtml(ev.title)}</span>`}
-          <nav class="evc-nav">${(c.nav_links || []).map(l => `<a href="#" class="evc-nav-link">${escapeHtml(l.label)}</a>`).join('')}</nav>
-        </div></header>`;
-      case 'countdown':
-        if (!ev.starts_at) return '';
-        return `<section class="evc-section evc-countdown">
-          <span class="evc-countdown-label">${escapeHtml(c.label || 'Event starts in')}</span>
-          <div class="evc-countdown-timer">
-            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">days</span></div>
-            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">hrs</span></div>
-            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">min</span></div>
-            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">sec</span></div>
-          </div></section>`;
-      case 'hero':
-        return `<section class="evc-section evc-hero">
-          <h1 class="evc-hero-title">${escapeHtml(c.title || ev.title)}</h1>
-          ${c.subtitle ? `<p class="evc-hero-subtitle">${escapeHtml(c.subtitle)}</p>` : ''}
-          ${c.cta_label ? `<a href="#" class="evc-btn evc-btn-primary">${escapeHtml(c.cta_label)}</a>` : ''}
-        </section>`;
-      case 'cta':
-        return `<section class="evc-section evc-cta">
-          ${c.heading ? `<h2>${escapeHtml(c.heading)}</h2>` : ''}
-          ${c.body ? `<p>${escapeHtml(c.body)}</p>` : ''}
-          ${c.button_label ? `<a href="#" class="evc-btn evc-btn-primary">${escapeHtml(c.button_label)}</a>` : ''}
-        </section>`;
-      case 'sponsors':
-        return `<section class="evc-section evc-sponsors"><h2>${escapeHtml(c.heading || 'Our Sponsors')}</h2>
-          ${(c.tiers || []).map(tier => `<div class="evc-sponsor-tier"><h3 class="evc-sponsor-tier-name">${escapeHtml(tier.tier_name)}</h3>
-            <div class="evc-sponsor-logos">${(tier.logos || []).map(l => `<div class="evc-sponsor-logo"><img src="${escapeHtml(l.logo_url)}" alt="${escapeHtml(l.name)}" /></div>`).join('')}</div></div>`).join('')}
-        </section>`;
-      case 'speakers':
-        return `<section class="evc-section evc-speakers"><h2>${escapeHtml(c.heading || 'Speakers')}</h2>
-          <div class="evc-speaker-grid">${(c.people || []).map(p => `<div class="evc-speaker-card">
-            ${p.photo_url ? `<img src="${escapeHtml(p.photo_url)}" class="evc-speaker-photo" />` : '<div class="evc-speaker-photo evc-speaker-photo-placeholder"></div>'}
-            <h3 class="evc-speaker-name">${escapeHtml(p.name)}</h3>
-            ${p.title ? `<p class="evc-speaker-title">${escapeHtml(p.title)}</p>` : ''}
-          </div>`).join('')}</div>
-        </section>`;
-      case 'exhibitors':
-        return `<section class="evc-section evc-exhibitors"><h2>${escapeHtml(c.heading || 'Exhibitors')}</h2>
-          <div class="evc-exhibitor-grid">${(c.booths || []).map(b => `<div class="evc-exhibitor-card">
-            ${b.logo_url ? `<img src="${escapeHtml(b.logo_url)}" class="evc-exhibitor-logo" />` : ''}
-            <h3>${escapeHtml(b.name)}</h3>
-            ${b.description ? `<p>${escapeHtml(b.description)}</p>` : ''}
-          </div>`).join('')}</div>
-        </section>`;
-      case 'custom':
-        return `<section class="evc-section evc-custom">
-          ${c.heading ? `<h2>${escapeHtml(c.heading)}</h2>` : ''}
-          ${c.body ? `<div>${escapeHtml(c.body)}</div>` : ''}
-        </section>`;
-      case 'footer':
-        return `<footer class="evc-section evc-footer"><span>${escapeHtml(c.text || 'Powered by evenclo.')}</span>
-          <nav class="evc-footer-links">${(c.links || []).map(l => `<a href="#">${escapeHtml(l.label)}</a>`).join('')}</nav>
-        </footer>`;
-      case 'registration_form':
-        // Static placeholder, not a live fetch from /api/fields - this is
-        // a preview-only approximation. The real, live form (with actual
-        // configured fields) only renders on the published page itself.
-        return `<section class="evc-section evc-registration">
-          <h2 class="evc-registration-heading">${escapeHtml(c.heading || 'Register')}</h2>
-          <form class="evc-reg-form" onsubmit="return false;">
-            <div class="evc-field"><label>Full name</label><input type="text" disabled /></div>
-            <div class="evc-field"><label>Email</label><input type="email" disabled /></div>
-            <p style="font-size:12px; color:#999; margin:8px 0 16px;">(Your configured form fields will appear here)</p>
-            <button type="submit" class="evc-btn evc-btn-primary" disabled>Register</button>
-          </form>
-        </section>`;
-      case 'navbar':
-        return `<header class="evc-section evc-navbar">
-          <div class="evc-navbar-container">
-            <div class="evc-navbar-brand">
-              ${ev.logo_url ? `<img src="${escapeHtml(ev.logo_url)}" alt="${escapeHtml(ev.title)}" class="evc-logo" />` : `<span class="evc-logo-text">${escapeHtml(ev.title)}</span>`}
-            </div>
-            <nav class="evc-navbar-menu">
-              ${(c.nav_links || []).map(link => `<a href="${escapeHtml(link.page_slug || '')}" class="evc-nav-link">${escapeHtml(link.label)}</a>`).join('')}
-            </nav>
-            <div class="evc-navbar-cta">
-              ${c.cta_button_label ? `<a href="${escapeHtml(c.cta_button_url || '#register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(c.cta_button_label)}</a>` : ''}
-              <button class="evc-navbar-toggle" aria-label="Toggle navigation">
-                <span></span><span></span><span></span>
-              </button>
-            </div>
-          </div>
-        </header>`;
-      case 'about_event':
-        const description = c.description || ev.description || 'Join us for an unforgettable experience';
-        const highlights = (c.highlights || []).map(highlight => `
-          <div class="evc-about-highlight">
-            <div class="evc-highlight-icon">${highlight.icon || '🎯'}</div>
-            <div class="evc-highlight-text">
-              <h3>${escapeHtml(highlight.title || 'Key Feature')}</h3>
-              <p>${escapeHtml(highlight.description || '')}</p>
-            </div>
-          </div>`).join('');
-
-        let visualContent = '<div class="evc-about-visual evc-about-blob"></div>'; // Default gradient blob
-
-        if (c.visual_style === 'image' && c.background_image_url) {
-          visualContent = `<div class="evc-about-visual evc-about-image" style="background-image: url('${escapeHtml(c.background_image_url)}')"></div>`;
-        } else if (c.visual_style === 'video' && c.video_url) {
-          visualContent = `<div class="evc-about-visual evc-about-video">
-            <video muted loop playsinline>
-              <source src="${escapeHtml(c.video_url)}" type="video/mp4">
-            </video>
-          </div>`;
-        }
-
-        return `<section class="evc-section evc-about-event">
-          <div class="evc-about-container">
-            <div class="evc-about-content">
-              <h2>${escapeHtml(c.heading || 'About the Event')}</h2>
-              <p class="evc-about-description">${escapeHtml(description)}</p>
-              ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
-            </div>
-            <div class="evc-about-visual-wrapper">
-              ${visualContent}
-            </div>
-          </div>
-        </section>`;
-      case 'stats_social_proof':
-        const stats = (c.stats || []).map(stat => `
-          <div class="evc-stat-item" data-value="${stat.value || 0}">
-            <div class="evc-stat-number">0</div>
-            <div class="evc-stat-label">${escapeHtml(stat.label || '')}</div>
-          </div>`).join('');
-
-        return `<section class="evc-section evc-stats">
-          <div class="evc-stats-container">
-            <h2>${escapeHtml(c.heading || 'Event Stats')}</h2>
-            <div class="evc-stats-grid">
-              ${stats}
-            </div>
-          </div>
-        </section>`;
-      case 'schedule_agenda':
-        const days = (c.days || []).map((day, index) => ({
-          index: index + 1,
-          label: day.label || `Day ${index + 1}`,
-          sessions: day.sessions || []
-        }));
-
-        const tabsHtml = days.map(day => `
-          <button class="evc-agenda-tab${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">${escapeHtml(day.label)}</button>`).join('');
-
-        const daysHtml = days.map(day => `
-          <div class="evc-agenda-day${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">
-            ${day.sessions.map((session, sessionIndex) => `
-              <div class="evc-agenda-session">
-                <div class="evc-session-time">${escapeHtml(session.time || '')}</div>
-                <div class="evc-session-content">
-                  <h3 class="evc-session-title">${escapeHtml(session.title || '')}</h3>
-                  ${session.speaker ? `<p class="evc-session-speaker">${escapeHtml(session.speaker)}</p>` : ''}
-                  ${session.description ? `<p class="evc-session-description">${escapeHtml(session.description)}</p>` : ''}
-                  ${session.track ? `<span class="evc-session-track">${escapeHtml(session.track)}</span>` : ''}
-                </div>
-              </div>`).join('')}
-          </div>`).join('');
-
-        return `<section class="evc-section evc-schedule-agenda">
-          <div class="evc-agenda-container">
-            <h2>${escapeHtml(c.heading || 'Schedule & Agenda')}</h2>
-            <div class="evc-agenda-tabs">
-              ${tabsHtml}
-            </div>
-            <div class="evc-agenda-days">
-              ${daysHtml}
-            </div>
-          </div>
-        </section>`;
-      case 'workshops_services':
-        const workshops = (c.workshops || []).map(workshop => `
-          <div class="evc-workshop-card">
-            ${workshop.icon ? `<div class="evc-workshop-icon">${workshop.icon}</div>` : '<div class="evc-workshop-icon">🎓</div>'}
-            <div class="evc-workshop-content">
-              <h3>${escapeHtml(workshop.title || 'Workshop Title')}</h3>
-              <p>${escapeHtml(workshop.description || 'Workshop description')}</p>
-              <div class="evc-workshop-meta">
-                <span class="evc-workshop-duration">${escapeHtml(workshop.duration || '1 hour')}</span>
-                <span class="evc-workshop-capacity">${escapeHtml(workshop.capacity || '20 spots')}</span>
-              </div>
-              ${workshop.cta_label ? `<a href="${escapeHtml(workshop.cta_url || '#')}" class="evc-btn evc-btn-outline evc-workshop-cta">${escapeHtml(workshop.cta_label)}</a>` : ''}
-            </div>
-          </div>`).join('');
-
-        return `<section class="evc-section evc-workshops-services">
-          <div class="evc-workshops-container">
-            <h2>${escapeHtml(c.heading || 'Workshops & Services')}</h2>
-            <p>${escapeHtml(c.subtitle || 'Enhance your experience with our specialized workshops')}</p>
-            <div class="evc-workshops-grid">
-              ${workshops}
-            </div>
-          </div>
-        </section>`;
-      case 'venue_location':
-        const venueName = escapeHtml(ev.venue_name || c.venue_name || 'Venue TBD');
-        const venueCity = escapeHtml(ev.venue_city || c.venue_city || 'City TBD');
-        const venueAddress = escapeHtml(ev.venue_address || c.venue_address || 'Address TBD');
-        const amenities = (c.amenities || []).map(amenity => `
-          <div class="evc-amenity-item">
-            <div class="evc-amenity-icon">${amenity.icon || '✓'}</div>
-            <div class="evc-amenity-text">${escapeHtml(amenity.text || '')}</div>
-          </div>`).join('');
-
-        // Google Maps iframe - using placeholder URL as per constraints
-        const mapUrl = c.google_maps_url ||
-          `https://www.google.com/maps/embed/v1/place?key=YOUR_API_KEY&q=${encodeURIComponent(venueName + ', ' + venueCity)}`;
-
-        return `<section class="evc-section evc-venue-location">
-          <div class="evc-location-container">
-            <div class="evc-location-info">
-              <h2>${escapeHtml(c.heading || 'Event Location')}</h2>
-              <div class="evc-venue-details">
-                <h3>${venueName}</h3>
-                <p class="evc-venue-address">${venueAddress}</p>
-                <p class="evc-venue-city">${venueCity}</p>
-                ${amenities ? `<div class="evc-venue-amenities">${amenities}</div>` : ''}
-              </div>
-            </div>
-            <div class="evc-location-map">
-              <iframe
-                src="${escapeHtml(mapUrl)}"
-                width="100%"
-                height="400"
-                style="border:0; border-radius: 12px;"
-                allowfullscreen=""
-                loading="lazy">
-              </iframe>
-            </div>
-          </div>
-        </section>`;
-      case 'registration_cta':
-        return `<section class="evc-section evc-registration-cta">
-          <div class="evc-cta-container">
-            <h2>${escapeHtml(c.heading || 'Secure Your Spot')}</h2>
-            <p>${escapeHtml(c.subtitle || 'Limited seats available - register now!')}</p>
-            <a href="${escapeHtml(c.cta_url || '#register')}" class="evc-btn evc-btn-primary evc-cta-button">
-              ${escapeHtml(c.cta_label || 'Register Now')}
-            </a>
-            <div class="evc-cta-trust-signals">
-              <span>Free cancellation</span>
-              <span>Instant confirmation</span>
-              <span>QR ticket delivered by email</span>
-            </div>
-          </div>
-        </section>`;
-      case 'faq_accordion':
-        const faqs = (c.faqs || []).map((faq, index) => `
-          <div class="evc-faq-item">
-            <div class="evc-faq-question" data-index="${index}">
-              <h3>${escapeHtml(faq.question || '')}</h3>
-              <button class="evc-faq-toggle" aria-expanded="false">
-                <span class="evc-toggle-icon">+</span>
-              </button>
-            </div>
-            <div class="evc-faq-answer">
-              <p>${escapeHtml(faq.answer || '')}</p>
-            </div>
-          </div>`).join('');
-
-        return `<section class="evc-section evc-faq-accordion">
-          <div class="evc-faq-container">
-            <h2>${escapeHtml(c.heading || 'Frequently Asked Questions')}</h2>
-            <div class="evc-faq-list">
-              ${faqs}
-            </div>
-          </div>
-        </section>`;
-      default:
-        return '';
+  async function buildPreviewDoc() {
+    // Use the server's /dashboard/api/preview endpoint to render the current
+    // page sections server-side, so the preview always matches production output.
+    try {
+      const html = await api(`/events/${ev.id}/pages/${activePage.id}/preview`);
+      return html;
+    } catch(_) {
+      // Fallback: simple placeholder if preview endpoint not yet available
+      return `<!DOCTYPE html><html><head>
+        <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>body{margin:0;background:#0f0a1a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;gap:12px;}</style>
+        </head><body>
+        <p style="opacity:.5;font-size:13px;">${sections.length} section(s) — save and visit the live URL to preview.</p>
+        <a href="https://${escapeHtml(ev.slug)}.evenclo.com" target="_blank" style="color:#ffa345;font-size:14px;">↗ Open live page</a>
+        </body></html>`;
     }
   }
 
-  function renderClientPreview() {
-    const frame = modal.querySelector('#section-preview-frame');
-    const body = sections.map(previewRenderSection).join('\n');
-    frame.srcdoc = `<!DOCTYPE html><html><head><style>${PREVIEW_BASE_CSS}</style></head><body>${body}</body></html>`;
-  }
-
-  // Initial render - without this, the modal opens with empty page tabs
-  // and an empty section list, since renderPageTabs/loadSections are only
-  // otherwise invoked from later event handlers (page switch, add page,
-  // etc.), never on first open.
   loadSections();
 }
 
-</script>
 
+</script>
 
 </body>
 </html>

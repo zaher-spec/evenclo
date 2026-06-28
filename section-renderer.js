@@ -1,1803 +1,1263 @@
-// Server-side rendering for the structured, section-based landing page
-// system (event_pages / event_sections tables). Kept separate from
-// landing-template.js, which remains the legacy single-blob renderer for
-// events not yet migrated to this system - see hasSectionPages() below for
-// how callers decide which renderer to use.
+// section-renderer.js
+// Server-side renderer for the structured event landing page system.
+// Exports: renderPage, renderPageHtml, loadPage, hasSectionPages, seedDefaultTemplate
+
+// ---------- helpers ----------
 
 function escapeHtml(str) {
   if (str == null) return '';
-  const map = {
-    '&': '&',
-    '<': '<',
-    '>': '>',
-    '"': '"',
-    "'": '&#39;'
-  };
-  return String(str).replace(/[&<>"']/g, c => map[c]);
+  return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-
-function escapeAttr(str) {
-  // For use inside HTML attribute values specifically (href, src) - same
-  // escaping as escapeHtml covers this safely, kept as a separate name
-  // for readability at call sites.
-  return escapeHtml(str);
-}
-
+function escapeAttr(str) { return escapeHtml(str); }
 function escapeCss(value, fallback) {
   const cleaned = String(value || '').replace(/[^#0-9a-fA-F]/g, '');
   return cleaned || fallback;
 }
+function escapeCssFont(value, fallback) {
+  // Allow letters, digits, spaces, commas, dashes, plus signs for Google Fonts
+  const cleaned = String(value || '').replace(/[^a-zA-Z0-9 ,+\-_]/g, '');
+  return cleaned || fallback;
+}
 
-// ---------- per-section-type renderers ----------
-// Each function receives (content, event) and returns an HTML string for
-// just that section's body. event is passed through because a few types
-// (header's logo, countdown's dates) read event-level fields rather than
-// their own section content - see the spec for why.
+// ---------- per-section renderers ----------
 
-function renderHeader(content, event) {
-  const navLinks = (content.nav_links || [])
-    .map(link => `<a href="/${escapeAttr(link.page_slug || '')}" class="evc-nav-link">${escapeHtml(link.label)}</a>`)
-    .join('');
+function renderNavbar(content, event) {
   const logo = event.logo_url
     ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-logo" />`
     : `<span class="evc-logo-text">${escapeHtml(event.title)}</span>`;
-  return `<header class="evc-section evc-header">
-  <div class="evc-header-inner">
-    ${logo}
-    <nav class="evc-nav">${navLinks}</nav>
+  const navLinks = (content.nav_links || [])
+    .map(l => `<a href="/${escapeAttr(l.page_slug || '')}" class="evc-nav-link">${escapeHtml(l.label)}</a>`)
+    .join('');
+  const cta = content.cta_button_label
+    ? `<a href="${escapeAttr(content.cta_button_url || '/register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(content.cta_button_label)}</a>`
+    : '';
+  return `<header class="evc-navbar" role="banner">
+  <div class="evc-navbar-inner">
+    <a href="/" class="evc-navbar-brand">${logo}</a>
+    <nav class="evc-navbar-menu" aria-label="Main navigation">${navLinks}</nav>
+    <div class="evc-navbar-actions">
+      ${cta}
+      <button class="evc-hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="evc-mobile-menu">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </div>
+  <div class="evc-mobile-menu" id="evc-mobile-menu" aria-hidden="true">
+    ${navLinks}
+    ${cta}
   </div>
 </header>`;
 }
 
-function renderCountdown(content, event) {
-  const label = escapeHtml(content.label || 'Event starts in');
-  const liveLabel = escapeHtml(content.live_label || 'Event is live');
-  const startsAt = event.starts_at ? new Date(event.starts_at).toISOString() : null;
-
-  if (!startsAt) {
-    // No start date set - nothing meaningful to count down to. Render
-    // nothing rather than a countdown to an undefined date.
-    return '';
+function renderHero(content, event) {
+  const hasVideo = !!content.video_url;
+  const hasImage = !!content.background_image_url;
+  const bgStyle = hasImage && !hasVideo
+    ? ` style="--evc-hero-bg:url('${escapeAttr(content.background_image_url)}')"` : '';
+  const videoHtml = hasVideo
+    ? `<video class="evc-hero-video" autoplay muted loop playsinline>
+        <source src="${escapeAttr(content.video_url)}" type="video/mp4">
+       </video>` : '';
+  const badge = content.badge_text
+    ? `<span class="evc-hero-badge">${escapeHtml(content.badge_text)}</span>` : '';
+  const meta = [];
+  if (event.starts_at) {
+    const d = new Date(event.starts_at);
+    meta.push(`<span class="evc-hero-meta-item">📅 ${d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}</span>`);
   }
-
-  // Unique id so multiple countdown sections on a page (unlikely, but not
-  // prevented by the schema) don't collide.
-  const elId = `evc-countdown-${Math.random().toString(36).slice(2, 9)}`;
-
-  return `<section class="evc-section evc-countdown" id="${elId}" data-starts-at="${escapeAttr(startsAt)}" data-label="${escapeAttr(label)}" data-live-label="${escapeAttr(liveLabel)}">
-  <span class="evc-countdown-label">${label}</span>
-  <div class="evc-countdown-timer">
-    <div class="evc-countdown-unit"><span class="evc-countdown-value" data-unit="days">--</span><span class="evc-countdown-unit-label">days</span></div>
-    <div class="evc-countdown-unit"><span class="evc-countdown-value" data-unit="hours">--</span><span class="evc-countdown-unit-label">hrs</span></div>
-    <div class="evc-countdown-unit"><span class="evc-countdown-value" data-unit="minutes">--</span><span class="evc-countdown-unit-label">min</span></div>
-    <div class="evc-countdown-unit"><span class="evc-countdown-value" data-unit="seconds">--</span><span class="evc-countdown-unit-label">sec</span></div>
+  if (event.venue_city) meta.push(`<span class="evc-hero-meta-item">📍 ${escapeHtml([event.venue_name, event.venue_city].filter(Boolean).join(', '))}</span>`);
+  const cta1 = content.cta_label
+    ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg">${escapeHtml(content.cta_label)}</a>` : '';
+  const cta2 = content.cta2_label
+    ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-btn evc-btn-ghost evc-btn-lg">${escapeHtml(content.cta2_label)}</a>` : '';
+  return `<section class="evc-hero${hasVideo ? ' evc-hero--video' : ''}"${bgStyle} aria-label="Hero">
+  ${videoHtml}
+  <div class="evc-hero-overlay"></div>
+  <div class="evc-hero-content">
+    ${badge}
+    <h1 class="evc-hero-title">${escapeHtml(content.title || event.title)}</h1>
+    ${content.subtitle ? `<p class="evc-hero-subtitle">${escapeHtml(content.subtitle)}</p>` : ''}
+    ${meta.length ? `<div class="evc-hero-meta">${meta.join('')}</div>` : ''}
+    ${cta1 || cta2 ? `<div class="evc-hero-ctas">${cta1}${cta2}</div>` : ''}
   </div>
 </section>`;
 }
 
-function renderHero(content, event) {
-  const bg = content.background_image_url
-    ? ` style="background-image:url('${escapeAttr(content.background_image_url)}')"`
-    : '';
-  const cta = content.cta_label
-    ? `<a href="${escapeAttr(content.cta_url || '#')}" class="evc-btn evc-btn-primary">${escapeHtml(content.cta_label)}</a>`
-    : '';
-  return `<section class="evc-section evc-hero"${bg}>
-  <h1 class="evc-hero-title">${escapeHtml(content.title || event.title)}</h1>
-  ${content.subtitle ? `<p class="evc-hero-subtitle">${escapeHtml(content.subtitle)}</p>` : ''}
-  ${cta}
+function renderAboutEvent(content, event) {
+  const highlights = (content.highlights || []).map(h => `
+    <div class="evc-about-highlight">
+      <div class="evc-highlight-icon">${escapeHtml(h.icon || '✦')}</div>
+      <div>
+        <h3 class="evc-highlight-title">${escapeHtml(h.title || '')}</h3>
+        <p class="evc-highlight-desc">${escapeHtml(h.description || '')}</p>
+      </div>
+    </div>`).join('');
+  let visual = `<div class="evc-about-blob" aria-hidden="true"></div>`;
+  if (content.visual_style === 'image' && content.background_image_url) {
+    visual = `<div class="evc-about-img" style="background-image:url('${escapeAttr(content.background_image_url)}')" role="img" aria-label="${escapeAttr(content.heading || 'About')}"></div>`;
+  } else if (content.visual_style === 'video' && content.video_url) {
+    visual = `<div class="evc-about-video-wrap"><video autoplay muted loop playsinline><source src="${escapeAttr(content.video_url)}" type="video/mp4"></video></div>`;
+  }
+  return `<section class="evc-about" id="about">
+  <div class="evc-container evc-about-grid">
+    <div class="evc-about-text">
+      <p class="evc-label">${escapeHtml(content.label || 'About the Event')}</p>
+      <h2>${escapeHtml(content.heading || 'Why Attend?')}</h2>
+      <p class="evc-about-desc">${escapeHtml(content.description || event.description || '')}</p>
+      ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
+    </div>
+    <div class="evc-about-visual">${visual}</div>
+  </div>
 </section>`;
 }
 
-function renderCta(content) {
-  return `<section class="evc-section evc-cta">
-  ${content.heading ? `<h2>${escapeHtml(content.heading)}</h2>` : ''}
-  ${content.body ? `<p>${escapeHtml(content.body)}</p>` : ''}
-  ${content.button_label ? `<a href="${escapeAttr(content.button_url || '#')}" class="evc-btn evc-btn-primary">${escapeHtml(content.button_label)}</a>` : ''}
+function renderCountdown(content, event) {
+  const startsAt = event.starts_at ? new Date(event.starts_at).toISOString() : null;
+  if (!startsAt) return '';
+  const id = `evc-cd-${Math.random().toString(36).slice(2,8)}`;
+  return `<section class="evc-countdown" id="${id}" data-starts-at="${escapeAttr(startsAt)}" data-live-label="${escapeAttr(content.live_label || 'The event is live!')}">
+  <div class="evc-container evc-countdown-inner">
+    <p class="evc-countdown-label">${escapeHtml(content.label || 'Event starts in')}</p>
+    <div class="evc-countdown-units">
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="days">--</span><span class="evc-cd-lbl">Days</span></div>
+      <span class="evc-cd-sep">:</span>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="hours">--</span><span class="evc-cd-lbl">Hours</span></div>
+      <span class="evc-cd-sep">:</span>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="minutes">--</span><span class="evc-cd-lbl">Minutes</span></div>
+      <span class="evc-cd-sep">:</span>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="seconds">--</span><span class="evc-cd-lbl">Seconds</span></div>
+    </div>
+  </div>
+</section>`;
+}
+
+function renderSpeakers(content) {
+  const people = (content.people || []).map(p => `
+    <div class="evc-speaker-card">
+      <div class="evc-speaker-img-wrap">
+        ${p.photo_url
+          ? `<img src="${escapeAttr(p.photo_url)}" alt="${escapeAttr(p.name)}" class="evc-speaker-img" loading="lazy" />`
+          : `<div class="evc-speaker-img evc-speaker-placeholder" aria-hidden="true"></div>`}
+      </div>
+      <div class="evc-speaker-info">
+        <h3 class="evc-speaker-name">${escapeHtml(p.name)}</h3>
+        ${p.title ? `<p class="evc-speaker-role">${escapeHtml(p.title)}</p>` : ''}
+        ${p.company ? `<p class="evc-speaker-company">${escapeHtml(p.company)}</p>` : ''}
+        ${p.bio ? `<p class="evc-speaker-bio">${escapeHtml(p.bio)}</p>` : ''}
+        ${(p.social_links || []).length ? `<div class="evc-speaker-socials">${(p.social_links||[]).map(s=>`<a href="${escapeAttr(s.url)}" class="evc-social-link" aria-label="${escapeHtml(s.platform)}">${escapeHtml(s.platform||'↗')}</a>`).join('')}</div>` : ''}
+      </div>
+    </div>`).join('');
+  return `<section class="evc-speakers" id="speakers">
+  <div class="evc-container">
+    <p class="evc-label">${escapeHtml(content.label || 'Meet the Speakers')}</p>
+    <h2>${escapeHtml(content.heading || 'Speakers')}</h2>
+    <div class="evc-speakers-grid">${people}</div>
+  </div>
+</section>`;
+}
+
+function renderScheduleAgenda(content) {
+  const days = (content.days || []);
+  const tabsHtml = days.map((day, i) =>
+    `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${escapeHtml(day.label || `Day ${i+1}`)}</button>`
+  ).join('');
+  const daysHtml = days.map((day, i) => `
+    <div class="evc-tab-panel${i===0?' evc-active':''}" data-day="${i}">
+      ${(day.sessions||[]).map(s=>`
+        <div class="evc-session">
+          <div class="evc-session-time">${escapeHtml(s.time||'')}</div>
+          <div class="evc-session-body">
+            ${s.track ? `<span class="evc-session-track">${escapeHtml(s.track)}</span>` : ''}
+            <h3 class="evc-session-title">${escapeHtml(s.title||'')}</h3>
+            ${s.speaker ? `<p class="evc-session-speaker">${escapeHtml(s.speaker)}</p>` : ''}
+            ${s.description ? `<p class="evc-session-desc">${escapeHtml(s.description)}</p>` : ''}
+          </div>
+        </div>`).join('')}
+    </div>`).join('');
+  return `<section class="evc-schedule" id="schedule">
+  <div class="evc-container">
+    <p class="evc-label">${escapeHtml(content.label || 'Program')}</p>
+    <h2>${escapeHtml(content.heading || 'Schedule & Agenda')}</h2>
+    <div class="evc-tabs-nav">${tabsHtml}</div>
+    <div class="evc-tabs-body">${daysHtml}</div>
+  </div>
 </section>`;
 }
 
 function renderSponsors(content) {
   const tiers = (content.tiers || []).map(tier => `
     <div class="evc-sponsor-tier">
-      <h3 class="evc-sponsor-tier-name">${escapeHtml(tier.tier_name)}</h3>
+      <p class="evc-sponsor-tier-name">${escapeHtml(tier.tier_name || '')}</p>
       <div class="evc-sponsor-logos">
-        ${(tier.logos || []).map(logo => `
-          <a href="${escapeAttr(logo.link_url || '#')}" class="evc-sponsor-logo">
-            <img src="${escapeAttr(logo.logo_url)}" alt="${escapeAttr(logo.name)}" />
+        ${(tier.logos||[]).map(l=>`
+          <a href="${escapeAttr(l.link_url||'#')}" class="evc-sponsor-logo-wrap" target="_blank" rel="noopener noreferrer">
+            <img src="${escapeAttr(l.logo_url)}" alt="${escapeAttr(l.name)}" loading="lazy" />
           </a>`).join('')}
       </div>
     </div>`).join('');
-  return `<section class="evc-section evc-sponsors">
-  <h2>${escapeHtml(content.heading || 'Our Sponsors')}</h2>
-  ${tiers}
-</section>`;
-}
-
-function renderSpeakers(content) {
-  const people = (content.people || []).map(person => `
-    <div class="evc-speaker-card">
-      ${person.photo_url ? `<img src="${escapeAttr(person.photo_url)}" alt="${escapeAttr(person.name)}" class="evc-speaker-photo" />` : '<div class="evc-speaker-photo evc-speaker-photo-placeholder"></div>'}
-      <h3 class="evc-speaker-name">${escapeHtml(person.name)}</h3>
-      ${person.title ? `<p class="evc-speaker-title">${escapeHtml(person.title)}</p>` : ''}
-      ${person.bio ? `<p class="evc-speaker-bio">${escapeHtml(person.bio)}</p>` : ''}
-      <div class="evc-speaker-socials">
-        ${(person.social_links || []).map(s => `<a href="${escapeAttr(s.url)}" class="evc-speaker-social">${escapeHtml(s.platform)}</a>`).join('')}
-      </div>
-    </div>`).join('');
-  return `<section class="evc-section evc-speakers">
-  <h2>${escapeHtml(content.heading || 'Speakers')}</h2>
-  <div class="evc-speaker-grid">${people}</div>
-</section>`;
-}
-
-function renderExhibitors(content) {
-  const booths = (content.booths || []).map(booth => `
-    <a href="${escapeAttr(booth.link_url || '#')}" class="evc-exhibitor-card">
-      ${booth.logo_url ? `<img src="${escapeAttr(booth.logo_url)}" alt="${escapeAttr(booth.name)}" class="evc-exhibitor-logo" />` : ''}
-      <h3>${escapeHtml(booth.name)}</h3>
-      ${booth.description ? `<p>${escapeHtml(booth.description)}</p>` : ''}
-    </a>`).join('');
-  return `<section class="evc-section evc-exhibitors">
-  <h2>${escapeHtml(content.heading || 'Exhibitors')}</h2>
-  <div class="evc-exhibitor-grid">${booths}</div>
-</section>`;
-}
-
-function renderCustom(content) {
-  return `<section class="evc-section evc-custom">
-  ${content.heading ? `<h2>${escapeHtml(content.heading)}</h2>` : ''}
-  ${content.body ? `<div class="evc-custom-body">${escapeHtml(content.body)}</div>` : ''}
-</section>`;
-}
-
-function renderRegistrationForm(content) {
-  const heading = escapeHtml(content.heading || 'Register');
-  const successMessage = escapeHtml(content.success_message || "You're registered. Check your email for confirmation.");
-  const formId = `evc-reg-${Math.random().toString(36).slice(2, 9)}`;
-
-  return `<section class="evc-section evc-registration" id="${formId}">
-  <h2 class="evc-registration-heading">${heading}</h2>
-  <form class="evc-reg-form">
-    <div class="evc-field">
-      <label>Full name</label>
-      <input type="text" name="full_name" required>
-    </div>
-    <div class="evc-field">
-      <label>Email</label>
-      <input type="email" name="email" required>
-    </div>
-    <div class="evc-dynamic-fields"></div>
-    <button type="submit" class="evc-btn evc-btn-primary evc-reg-submit">Register</button>
-    <p class="evc-reg-error"></p>
-  </form>
-  <div class="evc-reg-success">
-    <p>${successMessage}</p>
-  </div>
-</section>
-<script>
-(function() {
-  var root = document.getElementById('${formId}');
-  var form = root.querySelector('.evc-reg-form');
-  var dynamicFields = root.querySelector('.evc-dynamic-fields');
-  var errorEl = root.querySelector('.evc-reg-error');
-  var successEl = root.querySelector('.evc-reg-success');
-
-  // Field DEFINITIONS always come live from /api/fields - never from this
-  // section's own content, per the requirement that registration fields
-  // are only ever editable via the separate form builder.
-  fetch('/api/fields').then(function(r) { return r.json(); }).then(function(fields) {
-    fields.forEach(function(field) {
-      var wrap = document.createElement('div');
-      wrap.className = 'evc-field';
-      wrap.dataset.fieldId = field.id;
-      if (field.field_type === 'select') {
-        var options = (field.options || []).map(function(o) { return '<option value="' + o + '">' + o + '</option>'; }).join('');
-        wrap.innerHTML = '<label>' + field.label + '</label><select' + (field.required ? ' required' : '') + '><option value="">Select…</option>' + options + '</select>';
-      } else if (field.field_type === 'checkbox') {
-        wrap.innerHTML = '<label><input type="checkbox"' + (field.required ? ' required' : '') + '> ' + field.label + '</label>';
-      } else {
-        wrap.innerHTML = '<label>' + field.label + '</label><input type="text"' + (field.required ? ' required' : '') + '>';
-      }
-      dynamicFields.appendChild(wrap);
-    });
-  });
-
-  form.addEventListener('submit', function(e) {
-    e.preventDefault();
-    errorEl.style.display = 'none';
-    var btn = form.querySelector('.evc-reg-submit');
-    btn.disabled = true;
-
-    var fullName = form.querySelector('[name="full_name"]').value.trim();
-    var email = form.querySelector('[name="email"]').value.trim();
-    var responses = [];
-    dynamicFields.querySelectorAll('.evc-field').forEach(function(wrap) {
-      var fieldId = wrap.dataset.fieldId;
-      var input = wrap.querySelector('input, select');
-      if (!input) return;
-      var value = input.type === 'checkbox' ? (input.checked ? 'true' : '') : input.value.trim();
-      if (value) responses.push({ field_id: fieldId, value: value });
-    });
-
-    fetch('/api/registrants', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ full_name: fullName, email: email, responses: responses }),
-    }).then(function(res) {
-      return res.json().then(function(data) { return { ok: res.ok, data: data }; });
-    }).then(function(result) {
-      if (!result.ok) throw new Error(result.data.error || 'Registration failed');
-      form.style.display = 'none';
-      successEl.style.display = 'block';
-    }).catch(function(err) {
-      errorEl.textContent = err.message;
-      errorEl.style.display = 'block';
-      btn.disabled = false;
-    });
-  });
-})();
-</script>`;
-}/*
-
-function renderFooter(content) {
-  const links = (content.links || [])
-    .map(l => `<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`)
-    .join('');
-  return `<footer class="evc-section evc-footer">
-  <span>${escapeHtml(content.text || 'Powered by evenclo.')}</span>
-  <nav class="evc-footer-links">${links}</nav>
-</footer>`;
-}*/
-
-// NEW SECTION RENDERERS FOR THE REDESIGNED LANDING PAGE TEMPLATE
-
-function renderNavbar(content, event) {
-  const navLinks = (content.nav_links || [])
-    .map(link => `<a href="/${escapeAttr(link.page_slug || '')}" class="evc-nav-link">${escapeHtml(link.label)}</a>`)
-    .join('');
-  const logo = event.logo_url
-    ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-logo" />`
-    : `<span class="evc-logo-text">${escapeHtml(event.title)}</span>`;
-  const ctaButton = content.cta_button_label
-    ? `<a href="${escapeAttr(content.cta_button_url || '#register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(content.cta_button_label)}</a>`
-    : '';
-
-  return `<header class="evc-section evc-navbar">
-  <div class="evc-navbar-container">
-    <div class="evc-navbar-brand">${logo}</div>
-    <nav class="evc-navbar-menu">
-      ${navLinks}
-    </nav>
-    <div class="evc-navbar-cta">
-      ${ctaButton}
-      <button class="evc-navbar-toggle" aria-label="Toggle navigation">
-        <span></span>
-        <span></span>
-        <span></span>
-      </button>
-    </div>
-  </div>
-</header>`;
-}
-
-function renderAboutEvent(content, event) {
-  const description = content.description || event.description || 'Join us for an unforgettable experience';
-  const highlights = (content.highlights || []).map(highlight => `
-    <div class="evc-about-highlight">
-      <div class="evc-highlight-icon">${highlight.icon || '🎯'}</div>
-      <div class="evc-highlight-text">
-        <h3>${escapeHtml(highlight.title || 'Key Feature')}</h3>
-        <p>${escapeHtml(highlight.description || '')}</p>
-      </div>
-    </div>`).join('');
-
-  const visualStyle = content.visual_style || 'gradient';
-  let visualContent = '';
-
-  if (visualStyle === 'image' && content.background_image_url) {
-    visualContent = `<div class="evc-about-visual evc-about-image" style="background-image: url('${escapeAttr(content.background_image_url)}')"></div>`;
-  } else if (visualStyle === 'video' && content.video_url) {
-    visualContent = `<div class="evc-about-visual evc-about-video">
-      <video muted loop playsinline>
-        <source src="${escapeAttr(content.video_url)}" type="video/mp4">
-      </video>
-    </div>`;
-  } else {
-    // Default gradient blob
-    visualContent = `<div class="evc-about-visual evc-about-blob"></div>`;
-  }
-
-  return `<section class="evc-section evc-about-event">
-  <div class="evc-about-container">
-    <div class="evc-about-content">
-      <h2>${escapeHtml(content.heading || 'About the Event')}</h2>
-      <p class="evc-about-description">${escapeHtml(description)}</p>
-      ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
-    </div>
-    <div class="evc-about-visual-wrapper">
-      ${visualContent}
-    </div>
+  return `<section class="evc-sponsors" id="sponsors">
+  <div class="evc-container">
+    <p class="evc-label">${escapeHtml(content.label || 'Supported By')}</p>
+    <h2>${escapeHtml(content.heading || 'Our Sponsors')}</h2>
+    ${tiers}
   </div>
 </section>`;
 }
 
-function renderStatsSocialProof(content, event) {
-  const stats = (content.stats || []).map((stat, index) => `
-    <div class="evc-stat-item" data-value="${stat.value || 0}">
-      <div class="evc-stat-number">0</div>
-      <div class="evc-stat-label">${escapeHtml(stat.label || '')}</div>
-    </div>`).join('');
-
-  return `<section class="evc-section evc-stats">
-  <div class="evc-stats-container">
-    <h2>${escapeHtml(content.heading || 'Event Stats')}</h2>
-    <div class="evc-stats-grid">
-      ${stats}
-    </div>
-  </div>
-</section>`;
-}
-
-function renderScheduleAgenda(content, event) {
-  const days = (content.days || []).map((day, index) => ({
-    index: index + 1,
-    label: day.label || `Day ${index + 1}`,
-    sessions: day.sessions || []
-  }));
-
-  const tabsHtml = days.map(day => `
-    <button class="evc-agenda-tab${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">${escapeHtml(day.label)}</button>`).join('');
-
-  const daysHtml = days.map(day => `
-    <div class="evc-agenda-day${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">
-      ${day.sessions.map((session, sessionIndex) => `
-        <div class="evc-agenda-session">
-          <div class="evc-session-time">${escapeHtml(session.time || '')}</div>
-          <div class="evc-session-content">
-            <h3 class="evc-session-title">${escapeHtml(session.title || '')}</h3>
-            ${session.speaker ? `<p class="evc-session-speaker">${escapeHtml(session.speaker)}</p>` : ''}
-            ${session.description ? `<p class="evc-session-description">${escapeHtml(session.description)}</p>` : ''}
-            ${session.track ? `<span class="evc-session-track">${escapeHtml(session.track)}</span>` : ''}
-          </div>
-        </div>`).join('')}
-    </div>`).join('');
-
-  return `<section class="evc-section evc-schedule-agenda">
-  <div class="evc-agenda-container">
-    <h2>${escapeHtml(content.heading || 'Schedule & Agenda')}</h2>
-    <div class="evc-agenda-tabs">
-      ${tabsHtml}
-    </div>
-    <div class="evc-agenda-days">
-      ${daysHtml}
-    </div>
-  </div>
-</section>`;
-}
-
-function renderWorkshopsServices(content, event) {
-  const workshops = (content.workshops || []).map(workshop => `
-    <div class="evc-workshop-card">
-      ${workshop.icon ? `<div class="evc-workshop-icon">${workshop.icon}</div>` : '<div class="evc-workshop-icon">🎓</div>'}
-      <div class="evc-workshop-content">
-        <h3>${escapeHtml(workshop.title || 'Workshop Title')}</h3>
-        <p>${escapeHtml(workshop.description || 'Workshop description')}</p>
-        <div class="evc-workshop-meta">
-          <span class="evc-workshop-duration">${escapeHtml(workshop.duration || '1 hour')}</span>
-          <span class="evc-workshop-capacity">${escapeHtml(workshop.capacity || '20 spots')}</span>
+function renderTestimonials(content) {
+  const items = (content.items || []).map(t => `
+    <div class="evc-testimonial-card">
+      <div class="evc-testimonial-stars">${'★'.repeat(Math.min(5, t.rating||5))}</div>
+      <blockquote class="evc-testimonial-quote">${escapeHtml(t.quote || '')}</blockquote>
+      <div class="evc-testimonial-author">
+        ${t.photo_url ? `<img src="${escapeAttr(t.photo_url)}" alt="${escapeAttr(t.name)}" class="evc-testimonial-avatar" loading="lazy" />` : ''}
+        <div>
+          <p class="evc-testimonial-name">${escapeHtml(t.name||'')}</p>
+          ${t.role ? `<p class="evc-testimonial-role">${escapeHtml(t.role)}</p>` : ''}
         </div>
-        ${workshop.cta_label ? `<a href="${escapeAttr(workshop.cta_url || '#')}" class="evc-btn evc-btn-outline evc-workshop-cta">${escapeHtml(workshop.cta_label)}</a>` : ''}
       </div>
     </div>`).join('');
+  return `<section class="evc-testimonials" id="testimonials">
+  <div class="evc-container">
+    <p class="evc-label">${escapeHtml(content.label || 'What Attendees Say')}</p>
+    <h2>${escapeHtml(content.heading || 'Testimonials')}</h2>
+    <div class="evc-testimonials-grid">${items}</div>
+  </div>
+</section>`;
+}
 
-  return `<section class="evc-section evc-workshops-services">
-  <div class="evc-workshops-container">
-    <h2>${escapeHtml(content.heading || 'Workshops & Services')}</h2>
-    <p>${escapeHtml(content.subtitle || 'Enhance your experience with our specialized workshops')}</p>
-    <div class="evc-workshops-grid">
-      ${workshops}
-    </div>
+function renderGallery(content) {
+  const images = (content.images || []).map((img, i) => `
+    <div class="evc-gallery-item${img.span === 'wide' ? ' evc-gallery-wide' : ''}">
+      <img src="${escapeAttr(img.url)}" alt="${escapeAttr(img.caption || `Photo ${i+1}`)}" loading="lazy" />
+      ${img.caption ? `<p class="evc-gallery-caption">${escapeHtml(img.caption)}</p>` : ''}
+    </div>`).join('');
+  return `<section class="evc-gallery" id="gallery">
+  <div class="evc-container">
+    <p class="evc-label">${escapeHtml(content.label || 'Gallery')}</p>
+    <h2>${escapeHtml(content.heading || 'Event Highlights')}</h2>
+    <div class="evc-gallery-grid">${images}</div>
+  </div>
+</section>`;
+}
+
+function renderPricingTickets(content, event) {
+  const tiers = (content.tiers || []).map(t => `
+    <div class="evc-ticket-card${t.featured ? ' evc-ticket-featured' : ''}">
+      ${t.featured ? `<div class="evc-ticket-badge">Most Popular</div>` : ''}
+      <h3 class="evc-ticket-name">${escapeHtml(t.name || '')}</h3>
+      <div class="evc-ticket-price">
+        ${t.price ? `<span class="evc-ticket-amount">${escapeHtml(t.currency||'$')}${escapeHtml(t.price)}</span>` : `<span class="evc-ticket-amount">Free</span>`}
+        ${t.period ? `<span class="evc-ticket-period">/ ${escapeHtml(t.period)}</span>` : ''}
+      </div>
+      ${t.description ? `<p class="evc-ticket-desc">${escapeHtml(t.description)}</p>` : ''}
+      <ul class="evc-ticket-features">
+        ${(t.features||[]).map(f=>`<li class="evc-ticket-feature"><span class="evc-tick">✓</span>${escapeHtml(f)}</li>`).join('')}
+      </ul>
+      <a href="${escapeAttr(t.cta_url || '/register')}" class="evc-btn ${t.featured ? 'evc-btn-primary' : 'evc-btn-outline'} evc-ticket-cta">${escapeHtml(t.cta_label || 'Get Ticket')}</a>
+    </div>`).join('');
+  return `<section class="evc-pricing" id="tickets">
+  <div class="evc-container">
+    <p class="evc-label">${escapeHtml(content.label || 'Registration')}</p>
+    <h2>${escapeHtml(content.heading || 'Tickets & Pricing')}</h2>
+    ${content.subtitle ? `<p class="evc-pricing-sub">${escapeHtml(content.subtitle)}</p>` : ''}
+    <div class="evc-pricing-grid">${tiers}</div>
   </div>
 </section>`;
 }
 
 function renderVenueLocation(content, event) {
-  const venueName = escapeHtml(event.venue_name || content.venue_name || 'Venue TBD');
-  const venueCity = escapeHtml(event.venue_city || content.venue_city || 'City TBD');
-  const venueAddress = escapeHtml(event.venue_address || content.venue_address || 'Address TBD');
-  const amenities = (content.amenities || []).map(amenity => `
-    <div class="evc-amenity-item">
-      <div class="evc-amenity-icon">${amenity.icon || '✓'}</div>
-      <div class="evc-amenity-text">${escapeHtml(amenity.text || '')}</div>
+  const name = event.venue_name || content.venue_name || '';
+  const city = event.venue_city || content.venue_city || '';
+  const address = event.venue_address || content.venue_address || '';
+  const amenities = (content.amenities || []).map(a => `
+    <div class="evc-amenity">
+      <span class="evc-amenity-icon">${escapeHtml(a.icon||'✓')}</span>
+      <span>${escapeHtml(a.text||'')}</span>
     </div>`).join('');
-
-  // Google Maps iframe - using placeholder URL as per constraints
-  const mapUrl = content.google_maps_url ||
-    `https://www.google.com/maps/embed/v1/place?key=YOUR_API_KEY&q=${encodeURIComponent(venueName + ', ' + venueCity)}`;
-
-  return `<section class="evc-section evc-venue-location">
-  <div class="evc-location-container">
-    <div class="evc-location-info">
-      <h2>${escapeHtml(content.heading || 'Event Location')}</h2>
-      <div class="evc-venue-details">
-        <h3>${venueName}</h3>
-        <p class="evc-venue-address">${venueAddress}</p>
-        <p class="evc-venue-city">${venueCity}</p>
-        ${amenities ? `<div class="evc-venue-amenities">${amenities}</div>` : ''}
-      </div>
+  // Prefer an embed URL the tenant explicitly set; otherwise fall back to
+  // a text-based search query in the embed API (no API key needed for this form).
+  const query = encodeURIComponent([name, address, city].filter(Boolean).join(', '));
+  const mapSrc = content.google_maps_embed_url ||
+    `https://maps.google.com/maps?q=${query}&output=embed`;
+  return `<section class="evc-venue" id="venue">
+  <div class="evc-container evc-venue-grid">
+    <div class="evc-venue-info">
+      <p class="evc-label">${escapeHtml(content.label || 'Location')}</p>
+      <h2>${escapeHtml(content.heading || 'Event Venue')}</h2>
+      ${name ? `<h3 class="evc-venue-name">${escapeHtml(name)}</h3>` : ''}
+      ${address ? `<p class="evc-venue-address">${escapeHtml(address)}</p>` : ''}
+      ${city ? `<p class="evc-venue-city">${escapeHtml(city)}</p>` : ''}
+      ${amenities ? `<div class="evc-amenities">${amenities}</div>` : ''}
+      ${content.directions_url ? `<a href="${escapeAttr(content.directions_url)}" class="evc-btn evc-btn-outline" target="_blank" rel="noopener noreferrer">Get Directions ↗</a>` : ''}
     </div>
-    <div class="evc-location-map">
+    <div class="evc-venue-map">
       <iframe
-        src="${escapeAttr(mapUrl)}"
-        width="100%"
-        height="400"
-        style="border:0; border-radius: 12px;"
-        allowfullscreen=""
-        loading="lazy">
+        src="${escapeAttr(mapSrc)}"
+        title="Event venue map"
+        width="100%" height="420"
+        style="border:0;border-radius:12px;"
+        allowfullscreen loading="lazy"
+        referrerpolicy="no-referrer-when-downgrade">
       </iframe>
     </div>
   </div>
 </section>`;
 }
 
-function renderRegistrationCta(content, event) {
-  return `<section class="evc-section evc-registration-cta">
-  <div class="evc-cta-container">
-    <h2>${escapeHtml(content.heading || 'Secure Your Spot')}</h2>
-    <p>${escapeHtml(content.subtitle || 'Limited seats available - register now!')}</p>
-    <a href="${escapeAttr(content.cta_url || '#register')}" class="evc-btn evc-btn-primary evc-cta-button">
-      ${escapeHtml(content.cta_label || 'Register Now')}
-    </a>
-    <div class="evc-cta-trust-signals">
-      <span>Free cancellation</span>
-      <span>Instant confirmation</span>
-      <span>QR ticket delivered by email</span>
-    </div>
-  </div>
-</section>`;
-}
-
-function renderFaqAccordion(content, event) {
-  const faqs = (content.faqs || []).map((faq, index) => `
+function renderFaqAccordion(content) {
+  const faqs = (content.faqs || []).map((faq, i) => `
     <div class="evc-faq-item">
-      <div class="evc-faq-question" data-index="${index}">
-        <h3>${escapeHtml(faq.question || '')}</h3>
-        <button class="evc-faq-toggle" aria-expanded="false">
-          <span class="evc-toggle-icon">+</span>
-        </button>
-      </div>
-      <div class="evc-faq-answer">
+      <button class="evc-faq-q" type="button" aria-expanded="false" aria-controls="evc-faq-a-${i}">
+        <span>${escapeHtml(faq.question || '')}</span>
+        <span class="evc-faq-icon" aria-hidden="true">+</span>
+      </button>
+      <div class="evc-faq-a" id="evc-faq-a-${i}" hidden>
         <p>${escapeHtml(faq.answer || '')}</p>
       </div>
     </div>`).join('');
+  return `<section class="evc-faq" id="faq">
+  <div class="evc-container evc-faq-inner">
+    <div class="evc-faq-header">
+      <p class="evc-label">${escapeHtml(content.label || 'FAQ')}</p>
+      <h2>${escapeHtml(content.heading || 'Frequently Asked Questions')}</h2>
+    </div>
+    <div class="evc-faq-list">${faqs}</div>
+  </div>
+</section>`;
+}
 
-  return `<section class="evc-section evc-faq-accordion">
-  <div class="evc-faq-container">
-    <h2>${escapeHtml(content.heading || 'Frequently Asked Questions')}</h2>
-    <div class="evc-faq-list">
-      ${faqs}
+function renderRegistrationCta(content) {
+  const signals = (content.trust_signals || ['Free cancellation','Instant confirmation','QR ticket by email']);
+  return `<section class="evc-reg-cta" id="register-cta">
+  <div class="evc-reg-cta-bg" aria-hidden="true"></div>
+  <div class="evc-container evc-reg-cta-inner">
+    <h2>${escapeHtml(content.heading || 'Secure Your Spot')}</h2>
+    <p class="evc-reg-cta-sub">${escapeHtml(content.subtitle || 'Limited seats available — register now.')}</p>
+    <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg">${escapeHtml(content.cta_label || 'Register Now')}</a>
+    <div class="evc-trust-signals">
+      ${signals.map(s=>`<span class="evc-trust-signal"><span class="evc-tick">✓</span>${escapeHtml(s)}</span>`).join('')}
     </div>
   </div>
 </section>`;
 }
 
-function renderFooter(content, event) {
-  const linkItems = (content.links || [])
-    .map(l => `<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`);
-  const socialLinks = (content.social_links || [])
-    .map(social => `
-      <a href="${escapeAttr(social.url)}" class="evc-social-link" aria-label="${escapeHtml(social.platform || 'social')}">
-        ${social.icon || (social.platform ? social.platform[0].toUpperCase() : '?')}
-      </a>`).join('');
+function renderRegistrationForm(content) {
+  const heading = escapeHtml(content.heading || 'Register');
+  const success = escapeHtml(content.success_message || "You're registered! Check your email for your QR ticket.");
+  const id = `evc-rf-${Math.random().toString(36).slice(2,8)}`;
+  return `<section class="evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    <h2 class="evc-reg-heading">${heading}</h2>
+    <form class="evc-reg-form" novalidate>
+      <div class="evc-field">
+        <label for="${id}-name">Full name <span aria-hidden="true">*</span></label>
+        <input id="${id}-name" type="text" name="full_name" required autocomplete="name" />
+      </div>
+      <div class="evc-field">
+        <label for="${id}-email">Email <span aria-hidden="true">*</span></label>
+        <input id="${id}-email" type="email" name="email" required autocomplete="email" />
+      </div>
+      <div class="evc-dynamic-fields"></div>
+      <button type="submit" class="evc-btn evc-btn-primary evc-btn-block">Register</button>
+      <p class="evc-reg-error" role="alert" style="display:none;"></p>
+    </form>
+    <div class="evc-reg-success" style="display:none;">
+      <div class="evc-success-icon" aria-hidden="true">✓</div>
+      <p>${success}</p>
+    </div>
+  </div>
+</section>
+<script>
+(function(){
+  var root=document.getElementById('${id}');
+  var form=root.querySelector('.evc-reg-form');
+  var dynFields=root.querySelector('.evc-dynamic-fields');
+  var errEl=root.querySelector('.evc-reg-error');
+  var successEl=root.querySelector('.evc-reg-success');
+  fetch('/api/fields').then(function(r){return r.json();}).then(function(fields){
+    fields.forEach(function(field){
+      var wrap=document.createElement('div');
+      wrap.className='evc-field';
+      wrap.dataset.fieldId=field.id;
+      var lbl='<label>'+field.label+(field.required?' <span aria-hidden="true">*</span>':'')+'</label>';
+      if(field.field_type==='select'){
+        var opts=(field.options||[]).map(function(o){return'<option value="'+o+'">'+o+'</option>';}).join('');
+        wrap.innerHTML=lbl+'<select'+(field.required?' required':'')+'><option value="">Select…</option>'+opts+'</select>';
+      }else if(field.field_type==='checkbox'){
+        wrap.innerHTML='<label><input type="checkbox"'+(field.required?' required':'')+'> '+field.label+'</label>';
+      }else if(field.field_type==='textarea'){
+        wrap.innerHTML=lbl+'<textarea rows="3"'+(field.required?' required':'')+'></textarea>';
+      }else{
+        wrap.innerHTML=lbl+'<input type="text"'+(field.required?' required':'')+'>';
+      }
+      dynFields.appendChild(wrap);
+    });
+  });
+  form.addEventListener('submit',function(e){
+    e.preventDefault();
+    errEl.style.display='none';
+    var btn=form.querySelector('[type="submit"]');
+    btn.disabled=true; btn.textContent='Registering…';
+    var fullName=form.querySelector('[name="full_name"]').value.trim();
+    var email=form.querySelector('[name="email"]').value.trim();
+    var responses=[];
+    dynFields.querySelectorAll('.evc-field').forEach(function(wrap){
+      var fid=wrap.dataset.fieldId;
+      var input=wrap.querySelector('input,select,textarea');
+      if(!input)return;
+      var val=input.type==='checkbox'?(input.checked?'true':''):input.value.trim();
+      if(val) responses.push({field_id:fid,value:val});
+    });
+    fetch('/api/registrants',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({full_name:fullName,email:email,responses:responses})
+    }).then(function(r){return r.json().then(function(d){return{ok:r.ok,data:d};});})
+    .then(function(result){
+      if(!result.ok)throw new Error(result.data.error||'Registration failed');
+      form.style.display='none';
+      successEl.style.display='block';
+    }).catch(function(err){
+      errEl.textContent=err.message;
+      errEl.style.display='block';
+      btn.disabled=false; btn.textContent='Register';
+    });
+  });
+})();
+</script>`;
+}
 
-  return `<footer class="evc-section evc-footer">
-  <div class="evc-footer-container">
+function renderFooter(content, event) {
+  const logo = event.logo_url
+    ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-footer-logo" />`
+    : `<span class="evc-footer-logo-text">${escapeHtml(event.title)}</span>`;
+  const links = (content.links || []);
+  const col1 = links.slice(0, 4).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`).join('');
+  const col2 = links.slice(4, 8).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`).join('');
+  const socials = (content.social_links || []).map(s =>
+    `<a href="${escapeAttr(s.url)}" class="evc-social" aria-label="${escapeHtml(s.platform||'')}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.icon||s.platform||'')}</a>`
+  ).join('');
+  return `<footer class="evc-footer">
+  <div class="evc-container evc-footer-inner">
     <div class="evc-footer-brand">
-      ${event.logo_url ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-footer-logo" />` : `<span class="evc-footer-logo-text">${escapeHtml(event.title)}</span>`}
-      <p>${escapeHtml(event.description || 'Powered by evenclo.')}</p>
+      ${logo}
+      ${content.tagline ? `<p class="evc-footer-tagline">${escapeHtml(content.tagline)}</p>` : ''}
+      ${socials ? `<div class="evc-footer-socials">${socials}</div>` : ''}
     </div>
-    <nav class="evc-footer-nav">
-      <div class="evc-footer-nav-column">
-        <h3>${escapeHtml(content.nav_heading_1 || 'Company')}</h3>
-        ${linkItems.slice(0, 3).join('')}
-      </div>
-      <div class="evc-footer-nav-column">
-        <h3>${escapeHtml(content.nav_heading_2 || 'Resources')}</h3>
-        ${linkItems.slice(3, 6).join('')}
-      </div>
-      <div class="evc-footer-nav-column">
-        <h3>${escapeHtml(content.nav_heading_3 || 'Help')}</h3>
-        ${linkItems.slice(6, 9).join('')}
-      </div>
-    </nav>
-    <div class="evc-footer-social">
-      ${socialLinks}
-    </div>
-    <div class="evc-footer-bottom">
-      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(event.title || 'Event')}. All rights reserved.</span>
-      <span class="evc-powered-by">Powered by <a href="https://evenclo.com">evenclo</a></span>
+    ${col1 ? `<div class="evc-footer-col"><h4>${escapeHtml(content.col1_heading||'Event')}</h4>${col1}</div>` : ''}
+    ${col2 ? `<div class="evc-footer-col"><h4>${escapeHtml(content.col2_heading||'Info')}</h4>${col2}</div>` : ''}
+  </div>
+  <div class="evc-footer-bottom">
+    <div class="evc-container evc-footer-bottom-inner">
+      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(event.title||'Event')}. All rights reserved.</span>
+      <span class="evc-powered">Powered by <a href="https://evenclo.com" target="_blank" rel="noopener noreferrer">evenclo</a></span>
     </div>
   </div>
 </footer>`;
 }
 
-// UPDATED SECTION_RENDERERS with new sections
-// renderFooter above takes (content, event) - event used for logo/title/copyright
+// ---------- section renderer map ----------
+
 const SECTION_RENDERERS = {
-  header: renderHeader,
-  countdown: renderCountdown,
-  hero: renderHero,
-  cta: renderCta,
-  sponsors: renderSponsors,
-  speakers: renderSpeakers,
-  exhibitors: renderExhibitors,
-  custom: renderCustom,
-  footer: renderFooter,
-  registration_form: renderRegistrationForm,
-  // NEW SECTIONS
-  navbar: renderNavbar,
-  about_event: renderAboutEvent,
-  stats_social_proof: renderStatsSocialProof,
-  schedule_agenda: renderScheduleAgenda,
-  workshops_services: renderWorkshopsServices,
-  venue_location: renderVenueLocation,
-  registration_cta: renderRegistrationCta,
-  faq_accordion: renderFaqAccordion,
+  navbar:             renderNavbar,
+  hero:               renderHero,
+  about_event:        renderAboutEvent,
+  countdown:          renderCountdown,
+  speakers:           renderSpeakers,
+  schedule_agenda:    renderScheduleAgenda,
+  sponsors:           renderSponsors,
+  testimonials:       renderTestimonials,
+  gallery:            renderGallery,
+  pricing_tickets:    renderPricingTickets,
+  venue_location:     renderVenueLocation,
+  faq_accordion:      renderFaqAccordion,
+  registration_cta:   renderRegistrationCta,
+  registration_form:  renderRegistrationForm,
+  footer:             renderFooter,
+  // legacy
+  header:             renderNavbar,
+  cta:                renderRegistrationCta,
+  exhibitors:         (c) => renderSponsors({...c, heading: c.heading||'Exhibitors', label:'Exhibitors'}),
+  custom:             (c) => `<section class="evc-section evc-custom"><div class="evc-container">${c.heading?`<h2>${escapeHtml(c.heading)}</h2>`:''}<div>${escapeHtml(c.body||'')}</div></div></section>`,
+  stats_social_proof: renderTestimonials,
+  workshops_services: (c) => renderPricingTickets({...c, heading: c.heading||'Workshops', tiers:(c.workshops||[]).map(w=>({name:w.title,description:w.description,cta_label:w.cta_label,cta_url:w.cta_url,features:[w.duration,w.capacity].filter(Boolean)}))}),
 };
 
-// Base styles every structured section relies on - the actual color
-// values come from the --event-primary / --event-accent custom
-// properties injected per-event, not hardcoded here.
-const BASE_SECTION_CSS = `
-:root { --event-primary: PRIMARY_PLACEHOLDER; --event-accent: ACCENT_PLACEHOLDER; }
-* { box-sizing: border-box; }
-body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1d1a24; }
-.evc-section { padding: 48px 24px; max-width: 960px; margin: 0 auto; position: relative; overflow: hidden; }
-.evc-btn { display: inline-block; padding: 10px 24px; border-radius: 8px; font-weight: 700; text-decoration: none; }
-.evc-btn-primary { background: var(--event-accent); color: #1a1a1a; }
-.evc-btn-outline { border: 2px solid var(--event-accent); color: var(--event-accent); background: transparent; }
-.evc-btn-outline:hover { background: var(--event-accent); color: #1a1a1a; }
+// ---------- CSS ----------
 
-/* Navbar Styles */
+const BASE_CSS = `
+@import url('https://fonts.googleapis.com/css2?family=FONT_PLACEHOLDER:wght@400;500;600;700;800;900&display=swap');
+
+:root {
+  --ev-primary:   PRIMARY_PLACEHOLDER;
+  --ev-accent:    ACCENT_PLACEHOLDER;
+  --ev-bg:        BG_PLACEHOLDER;
+  --ev-surface:   SURFACE_PLACEHOLDER;
+  --ev-text:      TEXT_PLACEHOLDER;
+  --ev-text-muted: rgba(255,255,255,0.55);
+  --ev-border:    rgba(255,255,255,0.10);
+  --ev-radius:    12px;
+  --ev-radius-lg: 20px;
+  --ev-shadow:    0 4px 24px rgba(0,0,0,0.35);
+  --ev-font:      'FONT_PLACEHOLDER', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+*,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: var(--ev-font);
+  background: var(--ev-bg);
+  color: var(--ev-text);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+
+[dir="rtl"] { direction: rtl; }
+[dir="rtl"] .evc-about-grid,
+[dir="rtl"] .evc-venue-grid { direction: rtl; }
+
+/* ── Layout ─────────────────────────────────────────────── */
+.evc-container {
+  width: 100%;
+  max-width: 1140px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+/* ── Typography ─────────────────────────────────────────── */
+h1,h2,h3,h4 { font-weight: 800; line-height: 1.15; color: var(--ev-text); }
+h1 { font-size: clamp(2rem, 5vw, 3.75rem); }
+h2 { font-size: clamp(1.5rem, 3.5vw, 2.5rem); margin-bottom: 1rem; }
+h3 { font-size: 1.125rem; }
+p  { color: var(--ev-text-muted); }
+
+.evc-label {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ev-accent);
+  margin-bottom: 0.5rem;
+}
+
+/* ── Buttons ────────────────────────────────────────────── */
+.evc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 28px;
+  border-radius: 50px;
+  font-family: var(--ev-font);
+  font-weight: 700;
+  font-size: 0.9375rem;
+  text-decoration: none;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  white-space: nowrap;
+}
+.evc-btn:hover { transform: translateY(-2px); }
+.evc-btn-lg { padding: 14px 36px; font-size: 1rem; }
+.evc-btn-block { width: 100%; }
+.evc-btn-primary {
+  background: var(--ev-accent);
+  color: #0a0515;
+  box-shadow: 0 4px 20px color-mix(in srgb, var(--ev-accent) 45%, transparent);
+}
+.evc-btn-primary:hover {
+  box-shadow: 0 8px 32px color-mix(in srgb, var(--ev-accent) 55%, transparent);
+}
+.evc-btn-ghost {
+  background: rgba(255,255,255,0.08);
+  color: var(--ev-text);
+  border-color: var(--ev-border);
+  backdrop-filter: blur(8px);
+}
+.evc-btn-ghost:hover { background: rgba(255,255,255,0.14); }
+.evc-btn-outline {
+  background: transparent;
+  color: var(--ev-accent);
+  border-color: var(--ev-accent);
+}
+.evc-btn-outline:hover { background: var(--ev-accent); color: #0a0515; }
+
+/* ── Navbar ─────────────────────────────────────────────── */
 .evc-navbar {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
+  inset-block-start: 0;
+  inset-inline: 0;
   z-index: 1000;
-  background: rgba(15, 10, 26, 0.8);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  transition: background 0.3s ease;
+  background: rgba(10,5,21,0.7);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border-bottom: 1px solid var(--ev-border);
+  transition: background 0.3s;
 }
-.evc-navbar.scrolled {
-  background: rgba(15, 10, 26, 0.95);
-}
-.evc-navbar-container {
+.evc-navbar.is-scrolled { background: rgba(10,5,21,0.95); }
+
+.evc-navbar-inner {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 24px;
-  max-width: 960px;
-  margin: 0 auto;
-}
-.evc-navbar-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.evc-logo {
-  height: 36px;
-}
-.evc-logo-text {
-  color: #fff;
-  font-weight: 700;
-  font-size: 18px;
-}
-.evc-navbar-menu {
-  display: flex;
+  height: 64px;
+  padding-inline: 24px;
+  max-width: 1140px;
+  margin-inline: auto;
   gap: 24px;
 }
-.evc-nav-link {
-  color: #fff;
-  text-decoration: none;
-  font-weight: 500;
-  font-size: 14px;
-  opacity: 0.9;
-  transition: opacity 0.2s ease;
-}
-.evc-nav-link:hover {
-  opacity: 1;
-}
-.evc-navbar-cta {
+.evc-navbar-brand { display: flex; align-items: center; text-decoration: none; flex-shrink: 0; }
+.evc-logo { height: 36px; width: auto; }
+.evc-logo-text { font-size: 1.125rem; font-weight: 800; color: var(--ev-text); }
+
+.evc-navbar-menu {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
+  margin-inline-start: auto;
 }
-.evc-navbar-toggle {
+.evc-nav-link {
+  padding: 6px 14px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  color: var(--ev-text-muted);
+  text-decoration: none;
+  transition: color 0.15s, background 0.15s;
+}
+.evc-nav-link:hover { color: var(--ev-text); background: rgba(255,255,255,0.06); }
+
+.evc-navbar-actions { display: flex; align-items: center; gap: 12px; }
+.evc-nav-cta { padding: 8px 20px; font-size: 0.875rem; }
+
+.evc-hamburger {
   display: none;
   flex-direction: column;
   justify-content: space-between;
   width: 24px;
-  height: 18px;
-  background: transparent;
+  height: 17px;
+  background: none;
   border: none;
   cursor: pointer;
   padding: 0;
 }
-.evc-navbar-toggle span {
-  display: block;
-  height: 2px;
-  background: #fff;
-  border-radius: 2px;
-  transition: all 0.3s ease;
-}
-.evc-navbar-toggle.active span:nth-child(1) {
-  transform: rotate(45deg) translate(5px, 5px);
-}
-.evc-navbar-toggle.active span:nth-child(2) {
-  opacity: 0;
-}
-.evc-navbar-toggle.active span:nth-child(3) {
-  transform: rotate(-45deg) translate(5px, -5px);
-}
+.evc-hamburger span { display: block; height: 2px; background: var(--ev-text); border-radius: 2px; transition: all 0.25s; }
+.evc-hamburger.is-open span:nth-child(1) { transform: rotate(45deg) translate(5px,5px); }
+.evc-hamburger.is-open span:nth-child(2) { opacity: 0; }
+.evc-hamburger.is-open span:nth-child(3) { transform: rotate(-45deg) translate(5px,-5px); }
 
-/* Hero Styles */
+.evc-mobile-menu {
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 24px 20px;
+  border-top: 1px solid var(--ev-border);
+}
+.evc-mobile-menu.is-open { display: flex; }
+.evc-mobile-menu .evc-nav-link { padding: 10px 12px; font-size: 1rem; }
+.evc-mobile-menu .evc-btn { margin-top: 8px; width: 100%; justify-content: center; }
+
+/* ── Hero ───────────────────────────────────────────────── */
 .evc-hero {
+  position: relative;
+  min-height: 100svh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   text-align: center;
-  padding: 80px 24px;
+  overflow: hidden;
+  background-color: var(--ev-bg);
+  background-image: var(--evc-hero-bg);
   background-size: cover;
   background-position: center;
-  position: relative;
-  overflow: hidden;
+  padding-block: 120px 80px;
+  padding-inline: 24px;
 }
-.evc-hero::before {
-  content: '';
+.evc-hero-video {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(135deg, var(--color-primary-dark) 0%, var(--color-primary) 50%, #8b5cf6 100%);
-  opacity: 0.8;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
 }
-.evc-hero-content {
-  position: relative;
-  z-index: 2;
-  color: white;
+.evc-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(160deg, rgba(10,5,21,0.85) 0%, rgba(10,5,21,0.6) 60%, rgba(10,5,21,0.8) 100%);
+  z-index: 1;
+}
+.evc-hero-content { position: relative; z-index: 2; max-width: 780px; margin-inline: auto; }
+
+.evc-hero-badge {
+  display: inline-block;
+  background: color-mix(in srgb, var(--ev-accent) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--ev-accent) 40%, transparent);
+  color: var(--ev-accent);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 5px 14px;
+  border-radius: 50px;
+  margin-bottom: 20px;
 }
 .evc-hero-title {
-  font-size: 40px;
-  font-weight: 700;
-  margin: 0 0 12px;
-  line-height: 1.2;
+  font-size: clamp(2.25rem, 6vw, 4.25rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: var(--ev-text);
+  margin-bottom: 16px;
 }
 .evc-hero-subtitle {
-  font-size: 18px;
-  color: #6b6577;
-  margin: 0 0 24px;
+  font-size: clamp(1rem, 2.5vw, 1.3125rem);
+  color: var(--ev-text-muted);
   max-width: 600px;
-  margin-left: auto;
-  margin-right: auto;
-}
-.evc-hero-cta {
-  display: inline-flex;
-  gap: 16px;
-  margin-top: 24px;
-}
-.evc-btn-primary {
-  background: var(--event-accent);
-  color: #1a1a1a;
-  border: none;
-  padding: 12px 24px;
-  border-radius: 50px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(255, 163, 69, 0.4);
-}
-.evc-btn-primary:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 6px 20px rgba(255, 163, 69, 0.6);
-}
-.evc-btn-outline {
-  border: 2px solid rgba(255, 255, 255, 0.5);
-  color: white;
-  background: transparent;
-  padding: 12px 24px;
-  border-radius: 50px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-.evc-btn-outline:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-}
-
-/* Hero Particle Effect */
-.evc-hero-particles {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-  overflow: hidden;
-}
-.evc-hero-particle {
-  position: absolute;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 50%;
-  pointer-events: none;
-}
-
-/* Countdown Styles */
-.evc-countdown {
-  text-align: center;
-  padding: 32px 24px;
-}
-.evc-countdown-label {
-  display: block;
-  font-size: 13px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #6b6577;
-  margin-bottom: 12px;
-}
-.evc-countdown-timer {
-  display: flex;
-  justify-content: center;
-  gap: 20px;
-}
-.evc-countdown-unit {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-.evc-countdown-value {
-  font-size: 32px;
-  font-weight: 700;
-  color: var(--event-primary);
-}
-.evc-countdown-unit-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  color: #6b6577;
-}
-
-/* About Event Styles */
-.evc-about-event {
-  position: relative;
-  overflow: hidden;
-}
-.evc-about-container {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 48px;
-  align-items: center;
-}
-.evc-about-content {
-  max-width: 500px;
-}
-.evc-about-heading {
-  font-size: 28px;
-  font-weight: 700;
+  margin-inline: auto;
   margin-bottom: 24px;
 }
-.evc-about-description {
-  font-size: 16px;
-  line-height: 1.6;
-  color: #6b6577;
+.evc-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
   margin-bottom: 32px;
 }
-.evc-about-highlights {
-  display: grid;
-  gap: 24px;
-}
-.evc-about-highlight {
+.evc-hero-meta-item {
   display: flex;
-  align-items: flex-start;
-  gap: 16px;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--ev-text-muted);
 }
-.evc-highlight-icon {
-  font-size: 24px;
-  flex-shrink: 0;
-}
-.evc-highlight-text h3 {
-  font-size: 18px;
-  font-weight: 600;
-  margin-bottom: 8px;
-}
-.evc-highlight-text p {
-  font-size: 14px;
-  line-height: 1.5;
-  color: #6b6577;
-}
-.evc-about-visual-wrapper {
-  position: relative;
-  width: 100%;
-  height: 400px;
-  border-radius: 20px;
-  overflow: hidden;
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-}
-.evc-about-visual {
-  width: 100%;
-  height: 100%;
-  background-size: cover;
-  background-position: center;
-  transition: transform 0.5s ease;
-}
-.evc-about-visual:hover {
-  transform: scale(1.05);
-}
-.evc-about-blob {
-  width: 100%;
-  height: 100%;
-  background: linear-gradient(45deg, transparent 30%, rgba(98, 65, 133, 0.3) 50%, transparent 70%);
-  position: relative;
-  overflow: hidden;
-}
-.evc-about-blob::before,
-.evc-about-blob::after {
-  content: '';
-  position: absolute;
-  width: 200px;
-  height: 200px;
-  background: radial-gradient(circle, rgba(98, 65, 133, 0.2) 0%, transparent 70%);
-  border-radius: 50%;
-  animation: float 6s ease-in-out infinite;
-}
-.evc-about-blob::before {
-  top: -50px;
-  left: -50px;
-  animation-delay: 0s;
-}
-.evc-about-blob::after {
-  bottom: -50px;
-  right: -50px;
-  animation-delay: 3s;
-}
-@keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-20px); }
+.evc-hero-ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+
+/* ── Sections (shared) ──────────────────────────────────── */
+.evc-about, .evc-countdown, .evc-speakers, .evc-schedule,
+.evc-sponsors, .evc-testimonials, .evc-gallery, .evc-pricing,
+.evc-venue, .evc-faq, .evc-reg-cta, .evc-reg-form-section, .evc-footer {
+  padding-block: 96px;
 }
 
-/* Stats Styles */
-.evc-stats {
-  position: relative;
-  overflow: hidden;
-}
-.evc-stats::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(180deg, #0f0a1a 0%, #1a0f2e 100%);
-  opacity: 0.9;
-}
-.evc-stats-container {
-  position: relative;
-  z-index: 2;
-  color: white;
-  text-align: center;
-}
-.evc-stats-heading {
-  font-size: 28px;
-  font-weight: 700;
-  margin-bottom: 40px;
-  color: white;
-}
-.evc-stats-grid {
+/* ── About ──────────────────────────────────────────────── */
+.evc-about-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 32px;
-  max-width: 800px;
-  margin: 0 auto;
+  grid-template-columns: 1fr 1fr;
+  gap: 64px;
+  align-items: center;
 }
-.evc-stat-item {
-  text-align: center;
-  padding: 24px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 16px;
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  transition: all 0.3s ease;
+.evc-about-text h2 { margin-bottom: 16px; }
+.evc-about-desc { font-size: 1.0625rem; line-height: 1.75; margin-bottom: 32px; }
+.evc-about-highlights { display: flex; flex-direction: column; gap: 20px; }
+.evc-about-highlight { display: flex; align-items: flex-start; gap: 16px; }
+.evc-highlight-icon { font-size: 1.5rem; line-height: 1; flex-shrink: 0; margin-top: 2px; }
+.evc-highlight-title { font-size: 1rem; font-weight: 700; color: var(--ev-text); margin-bottom: 4px; }
+.evc-highlight-desc { font-size: 0.9rem; }
+
+.evc-about-visual { position: relative; }
+.evc-about-blob {
+  aspect-ratio: 1;
+  border-radius: 40% 60% 55% 45% / 50% 40% 60% 50%;
+  background: linear-gradient(135deg, var(--ev-primary), var(--ev-accent));
+  opacity: 0.35;
+  filter: blur(40px);
+  animation: blobmorph 8s ease-in-out infinite;
 }
-.evc-stat-item:hover {
-  transform: translateY(-8px);
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
+@keyframes blobmorph {
+  0%,100% { border-radius: 40% 60% 55% 45% / 50% 40% 60% 50%; }
+  50%      { border-radius: 60% 40% 45% 55% / 40% 60% 50% 60%; }
 }
-.evc-stat-number {
-  font-size: 48px;
-  font-weight: 800;
+.evc-about-img {
+  aspect-ratio: 4/3;
+  border-radius: var(--ev-radius-lg);
+  background-size: cover;
+  background-position: center;
+}
+.evc-about-video-wrap { border-radius: var(--ev-radius-lg); overflow: hidden; }
+.evc-about-video-wrap video { width: 100%; display: block; }
+
+/* ── Countdown ──────────────────────────────────────────── */
+.evc-countdown {
+  background: var(--ev-surface);
+  border-block: 1px solid var(--ev-border);
+  padding-block: 64px;
+}
+.evc-countdown-inner { text-align: center; }
+.evc-countdown-label {
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--ev-accent);
+  margin-bottom: 24px;
+}
+.evc-countdown-units { display: flex; justify-content: center; align-items: center; gap: 0; flex-wrap: wrap; }
+.evc-cd-unit { text-align: center; padding: 0 24px; }
+.evc-cd-val {
+  display: block;
+  font-size: clamp(2.5rem, 8vw, 5rem);
+  font-weight: 900;
+  color: var(--ev-text);
   line-height: 1;
-  margin-bottom: 8px;
-  color: white;
   font-variant-numeric: tabular-nums;
 }
-.evc-stat-label {
-  font-size: 16px;
-  font-weight: 500;
-  opacity: 0.9;
-}
+.evc-cd-lbl { display: block; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ev-text-muted); margin-top: 8px; }
+.evc-cd-sep { font-size: clamp(2rem, 6vw, 3.5rem); font-weight: 900; color: var(--ev-accent); opacity: 0.5; padding-bottom: 20px; }
 
-/* Speakers Styles */
-.evc-speakers {
-  position: relative;
-  overflow: hidden;
-}
-.evc-speakers-heading {
-  font-size: 28px;
-  font-weight: 700;
-  text-align: center;
-  margin-bottom: 40px;
-  position: relative;
-}
-.evc-speakers-heading::after {
-  content: '';
-  position: absolute;
-  bottom: -8px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 60px;
-  height: 4px;
-  background: var(--event-accent);
-  border-radius: 2px;
-}
-.evc-speaker-grid {
+/* ── Speakers ───────────────────────────────────────────── */
+.evc-speakers { background: var(--ev-surface); }
+.evc-speakers h2, .evc-schedule h2, .evc-sponsors h2,
+.evc-testimonials h2, .evc-gallery h2, .evc-pricing h2,
+.evc-faq h2 { margin-bottom: 48px; }
+.evc-speakers-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 24px;
-  margin-top: 0;
 }
 .evc-speaker-card {
-  background: white;
-  border-radius: 16px;
+  background: var(--ev-bg);
+  border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius-lg);
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-  transition: transform 0.3s ease, box-shadow 0.3s ease;
-  position: relative;
-  overflow: hidden;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
-.evc-speaker-card:hover {
-  transform: translateY(-8px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
-}
-.evc-speaker-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 4px;
-  background: linear-gradient(90deg, transparent, var(--event-accent), transparent);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-.evc-speaker-card:hover::before {
-  opacity: 1;
-}
-.evc-speaker-photo {
-  width: 100%;
-  height: 200px;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-}
-.evc-speaker-photo-placeholder {
-  background: #f0eef4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.evc-speaker-name {
-  font-size: 1.4rem;
-  margin: 20px 15px 8px;
-  color: var(--event-primary);
-}
-.evc-speaker-title {
-  font-size: 1.1rem;
-  color: #6b6577;
-  margin: 0 15px 8px;
-}
-.evc-speaker-company {
-  font-size: 0.9rem;
-  color: #888;
-  margin: 0 15px 12px;
-}
-.evc-speaker-socials {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  margin: 0 15px 20px;
-}
-.evc-social-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  background: #eee;
-  border-radius: 50%;
-  color: #333;
-  font-size: 1.2rem;
-  transition: all 0.3s ease;
-}
-.evc-social-link:hover {
-  background: var(--event-accent);
-  color: white;
-  transform: rotate(360deg);
-}
+.evc-speaker-card:hover { transform: translateY(-4px); box-shadow: var(--ev-shadow); }
+.evc-speaker-img-wrap { aspect-ratio: 1; overflow: hidden; }
+.evc-speaker-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.evc-speaker-placeholder { background: linear-gradient(135deg, var(--ev-surface), var(--ev-primary)); }
+.evc-speaker-info { padding: 20px; }
+.evc-speaker-name { font-size: 1.0625rem; font-weight: 700; color: var(--ev-text); margin-bottom: 4px; }
+.evc-speaker-role { font-size: 0.875rem; color: var(--ev-accent); margin-bottom: 2px; }
+.evc-speaker-company { font-size: 0.8125rem; color: var(--ev-text-muted); margin-bottom: 10px; }
+.evc-speaker-bio { font-size: 0.875rem; line-height: 1.6; margin-bottom: 12px; }
+.evc-speaker-socials { display: flex; gap: 8px; flex-wrap: wrap; }
+.evc-social-link { font-size: 0.8125rem; color: var(--ev-accent); text-decoration: none; padding: 3px 8px; border: 1px solid var(--ev-border); border-radius: 4px; }
 
-/* Schedule Styles */
-.evc-schedule-agenda {
-  position: relative;
-  overflow: hidden;
-}
-.evc-schedule-heading {
-  font-size: 28px;
-  font-weight: 700;
-  text-align: center;
-  margin-bottom: 40px;
-  position: relative;
-}
-.evc-schedule-heading::after {
-  content: '';
-  position: absolute;
-  bottom: -8px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 60px;
-  height: 4px;
-  background: var(--event-accent);
-  border-radius: 2px;
-}
-.evc-agenda-container {
-  max-width: 900px;
-  margin: 0 auto;
-}
-.evc-agenda-tabs {
-  display: flex;
-  justify-content: center;
-  gap: 12px;
-  margin-bottom: 32px;
-  flex-wrap: wrap;
-}
-.evc-agenda-tab {
+/* ── Schedule ───────────────────────────────────────────── */
+.evc-tabs-nav { display: flex; gap: 4px; margin-bottom: 32px; flex-wrap: wrap; }
+.evc-tab-btn {
+  padding: 9px 24px;
+  border-radius: 50px;
+  font-family: var(--ev-font);
+  font-size: 0.875rem;
+  font-weight: 600;
   background: transparent;
-  border: 2px solid rgba(255, 255, 255, 0.2);
-  color: rgba(255, 255, 255, 0.7);
-  padding: 12px 24px;
-  border-radius: 50px;
+  border: 1px solid var(--ev-border);
+  color: var(--ev-text-muted);
   cursor: pointer;
-  font-weight: 600;
-  transition: all 0.3s ease;
-  font-size: 14px;
+  transition: all 0.15s;
 }
-.evc-agenda-tab:hover, .evc-agenda-tab.evc-active {
-  background: var(--event-accent);
-  color: #1a1a1a;
-  border-color: var(--event-accent);
-}
-.evc-agenda-day {
-  display: none;
-  animation: fadeIn 0.5s ease;
-}
-.evc-agenda-day.evc-active {
-  display: block;
-}
-.evc-agenda-session {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 12px;
+.evc-tab-btn.evc-active { background: var(--ev-primary); border-color: var(--ev-primary); color: var(--ev-text); }
+.evc-tab-panel { display: none; flex-direction: column; gap: 12px; }
+.evc-tab-panel.evc-active { display: flex; }
+.evc-session {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 20px;
   padding: 20px;
-  margin-bottom: 16px;
-  border-left: 3px solid transparent;
-  transition: all 0.3s ease;
-}
-.evc-agenda-session:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-left-color: var(--event-accent);
-  transform: translateX(4px);
-}
-.evc-session-time {
-  display: inline-block;
-  background: var(--event-accent);
-  color: white;
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  margin-bottom: 12px;
-}
-.evc-session-title {
-  font-size: 1.4rem;
-  margin-bottom: 8px;
-  color: white;
-}
-.evc-session-speaker {
-  font-size: 1rem;
-  opacity: 0.8;
-  margin-bottom: 8px;
-}
-.evc-session-description {
-  font-size: 0.9rem;
-  line-height: 1.5;
-  opacity: 0.9;
-}
-.evc-session-track {
-  display: inline-block;
-  background: rgba(255, 255, 255, 0.1);
-  color: white;
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-size: 0.8rem;
-  font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* Workshops Styles */
-.evc-workshops-services {
-  position: relative;
-  overflow: hidden;
-}
-.evc-workshops-heading {
-  font-size: 28px;
-  font-weight: 700;
-  text-align: center;
-  margin-bottom: 24px;
-}
-.evc-workshops-subtitle {
-  font-size: 16px;
-  text-align: center;
-  color: #6b6577;
-  margin-bottom: 40px;
-  max-width: 600px;
-  margin-left: auto;
-  margin-right: auto;
-}
-.evc-workshops-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 24px;
-}
-.evc-workshop-card {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 16px;
-  padding: 24px;
-  backdrop-filter: blur(10px);
-  transition: all 0.3s ease;
-  position: relative;
-  overflow: hidden;
-}
-.evc-workshop-card:hover {
-  transform: translateY(-8px);
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-}
-.evc-workshop-card::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, transparent, var(--event-accent), transparent);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-.evc-workshop-card:hover::before {
-  opacity: 1;
-}
-.evc-workshop-icon {
-  font-size: 24px;
-  margin-bottom: 16px;
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-}
-.evc-workshop-content h3 {
-  font-size: 1.4rem;
-  color: white;
-  margin-bottom: 12px;
-}
-.evc-workshop-content p {
-  font-size: 1rem;
-  line-height: 1.5;
-  color: rgba(255, 255, 255, 0.7);
-  margin-bottom: 16px;
-}
-.evc-workshop-meta {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.9rem;
-  opacity: 0.8;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.evc-workshop-duration,
-.evc-workshop-capacity {
-  background: rgba(255, 255, 255, 0.1);
-  padding: 4px 8px;
-  border-radius: 12px;
-}
-.evc-workshop-cta {
-  display: inline-block;
-  margin-top: 16px;
-  padding: 10px 20px;
-  background: var(--event-accent);
-  color: #1a1a1a;
-  border: none;
-  border-radius: 50px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.3s ease;
-}
-.evc-workshop-cta:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(255, 163, 69, 0.3);
-}
-
-/* Sponsors Styles */
-.evc-sponsors {
-  position: relative;
-  overflow: hidden;
-}
-.evc-sponsors h2 {
-  font-size: 26px;
-  margin: 0 0 32px;
-  text-align: center;
-}
-.evc-sponsor-tier {
-  margin-bottom: 32px;
-  text-align: center;
-}
-.evc-sponsor-tier-name {
-  font-size: 14px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: #6b6577;
-  margin-bottom: 16px;
-}
-.evc-sponsor-logos {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 24px;
-}
-.evc-sponsor-logo {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 120px;
-  height: 80px;
-  background: white;
-  border-radius: 12px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  transition: transform 0.3s ease;
-}
-.evc-sponsor-logo:hover {
-  transform: translateY(-5px);
-}
-.evc-sponsor-logo img {
-  max-height: 48px;
-  max-width: 100%;
-  object-fit: contain;
-  filter: grayscale(70%);
-  opacity: 0.7;
-  transition: all 0.3s ease;
-}
-.evc-sponsor-logo img:hover {
-  filter: grayscale(0%);
-  opacity: 1;
-}
-
-/* Venue Location Styles */
-.evc-venue-location {
-  position: relative;
-  overflow: hidden;
-}
-.evc-location-container {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 48px;
+  background: var(--ev-surface);
+  border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius);
   align-items: start;
 }
-.evc-location-info {
-  max-width: 400px;
-}
-.evc-venue-details h3 {
-  font-size: 1.8rem;
-  margin-bottom: 12px;
-  color: var(--event-primary);
-}
-.evc-venue-address,
-.evc-venue-city {
-  font-size: 1.1rem;
-  color: #6b6577;
-  margin-bottom: 8px;
-}
-.evc-venue-amenities {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin-top: 16px;
-}
-.amenity {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: rgba(255, 255, 255, 0.05);
-  padding: 8px 12px;
-  border-radius: 20px;
-  backdrop-filter: blur(8px);
-}
-.evc-amenity-icon {
-  font-size: 16px;
-  flex-shrink: 0;
-}
-.evc-amenity-text {
-  font-size: 0.9rem;
-}
-.evc-location-map {
-  border-radius: 16px;
-  overflow: hidden;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-}
-.evc-location-map iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-}
+.evc-session-time { font-size: 0.875rem; font-weight: 700; color: var(--ev-accent); padding-top: 3px; }
+.evc-session-track { display: inline-block; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ev-accent); background: color-mix(in srgb, var(--ev-accent) 12%, transparent); padding: 2px 10px; border-radius: 50px; margin-bottom: 6px; }
+.evc-session-title { font-size: 1rem; font-weight: 700; color: var(--ev-text); margin-bottom: 4px; }
+.evc-session-speaker { font-size: 0.875rem; color: var(--ev-text-muted); margin-bottom: 4px; }
+.evc-session-desc { font-size: 0.875rem; }
 
-/* Registration CTA Styles */
-.evc-registration-cta {
-  position: relative;
-  overflow: hidden;
+/* ── Sponsors ───────────────────────────────────────────── */
+.evc-sponsor-tier { margin-bottom: 48px; }
+.evc-sponsor-tier-name { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ev-text-muted); text-align: center; margin-bottom: 24px; }
+.evc-sponsor-logos { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 24px; }
+.evc-sponsor-logo-wrap {
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px 24px;
+  background: var(--ev-surface);
+  border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius);
+  transition: border-color 0.2s, transform 0.2s;
 }
-.evc-registration-cta::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: linear-gradient(135deg, var(--color-accent) 0%, var(--color-primary) 100%);
-}
-.evc-cta-container {
-  position: relative;
-  z-index: 2;
-  text-align: center;
-  color: white;
-  padding: 48px 24px;
-}
-.evc-cta-heading {
-  font-size: 28px;
-  font-weight: 700;
-  margin-bottom: 16px;
-}
-.evc-cta-subtitle {
-  font-size: 16px;
-  opacity: 0.9;
-  margin-bottom: 24px;
-  max-width: 500px;
-  margin-left: auto;
-  margin-right: auto;
-}
-.evc-cta-button {
-  display: inline-block;
-  background: white;
-  color: var(--event-primary);
-  border: none;
-  padding: 14px 32px;
-  border-radius: 50px;
-  font-weight: 700;
-  font-size: 1.1rem;
-  cursor: pointer;
-  transition: all 0.3s ease;
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
-  position: relative;
-  overflow: hidden;
-}
-.evc-cta-button::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.1);
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-.evc-cta-button:hover::before {
-  opacity: 0.1;
-}
-.evc-cta-button:active {
-  transform: scale(0.95);
-}
-.evc-cta-trust-signals {
-  display: flex;
-  justify-content: center;
-  gap: 24px;
-  margin-top: 24px;
-  flex-wrap: wrap;
-}
-.evc-cta-trust-signals span {
-  font-size: 0.9rem;
-  opacity: 0.8;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.evc-cta-trust-signals span::before {
-  content: '•';
-  font-size: 0.8rem;
-}
+.evc-sponsor-logo-wrap:hover { border-color: var(--ev-accent); transform: scale(1.04); }
+.evc-sponsor-logo-wrap img { height: 40px; width: auto; filter: brightness(0) invert(1); opacity: 0.75; transition: opacity 0.2s; }
+.evc-sponsor-logo-wrap:hover img { opacity: 1; }
 
-/* FAQ Styles */
-.evc-faq-accordion {
-  position: relative;
-  overflow: hidden;
-}
-.evc-faq-heading {
-  font-size: 28px;
-  font-weight: 700;
-  text-align: center;
-  margin-bottom: 24px;
-}
-.evc-faq-list {
-  max-width: 600px;
-  margin: 0 auto;
-}
-.evc-faq-item {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  transition: background 0.2s ease;
-}
-.evc-faq-item:hover {
-  background: rgba(255, 255, 255, 0.02);
-}
-.evc-faq-question {
-  padding: 20px 24px;
-  cursor: pointer;
+/* ── Testimonials ───────────────────────────────────────── */
+.evc-testimonials { background: var(--ev-surface); }
+.evc-testimonials-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px; }
+.evc-testimonial-card {
+  background: var(--ev-bg);
+  border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius-lg);
+  padding: 28px;
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 16px;
 }
-.evc-faq-question h3 {
-  font-size: 1.2rem;
-  margin: 0;
-  color: white;
-  flex-grow: 1;
-}
-.evc-faq-toggle {
-  background: transparent;
-  border: none;
-  color: rgba(255, 255, 255, 0.5);
-  font-size: 1.2rem;
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-.evc-faq-toggle[aria-expanded="true"] {
-  transform: rotate(180deg);
-  color: var(--event-accent);
-}
-.evc-faq-answer {
-  max-height: 0;
-  overflow: hidden;
-  transition: max-height 0.3s ease, opacity 0.3s ease;
-  opacity: 0;
-  padding: 0 24px 20px;
-}
-.evc-faq-answer[aria-hidden="false"] {
-  max-height: 200px;
-  opacity: 1;
-  padding: 0 24px 20px;
-}
-.evc-faq-answer p {
-  color: rgba(255, 255, 255, 0.7);
-  line-height: 1.6;
-  margin: 0;
-}
+.evc-testimonial-stars { color: var(--ev-accent); letter-spacing: 2px; }
+.evc-testimonial-quote { font-size: 1rem; font-style: italic; color: var(--ev-text-muted); line-height: 1.7; flex: 1; }
+.evc-testimonial-author { display: flex; align-items: center; gap: 12px; }
+.evc-testimonial-avatar { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.evc-testimonial-name { font-size: 0.9375rem; font-weight: 700; color: var(--ev-text); }
+.evc-testimonial-role { font-size: 0.8125rem; color: var(--ev-text-muted); }
 
-/* Footer Styles - Updated to match new spec */
-.evc-footer {
-  position: relative;
-  overflow: hidden;
-  background: var(--color-bg);
-  color: var(--color-text-primary);
-  padding: 48px 0 24px;
-}
-.evc-footer-container {
-  max-width: 960px;
-  margin: 0 auto;
+/* ── Gallery ────────────────────────────────────────────── */
+.evc-gallery-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 32px;
-  text-align: start;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: 240px;
+  gap: 12px;
 }
-@media (max-width: 768px) {
-  .evc-footer-container {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    text-align: center;
-  }
+.evc-gallery-item { position: relative; border-radius: var(--ev-radius); overflow: hidden; background: var(--ev-surface); }
+.evc-gallery-wide { grid-column: span 2; }
+.evc-gallery-item img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.4s ease; }
+.evc-gallery-item:hover img { transform: scale(1.05); }
+.evc-gallery-caption { position: absolute; bottom: 0; inset-inline: 0; padding: 10px 14px; font-size: 0.8125rem; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,0.7)); }
+
+/* ── Pricing / Tickets ──────────────────────────────────── */
+.evc-pricing-sub { text-align: center; margin-bottom: 48px; font-size: 1.0625rem; }
+.evc-pricing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.evc-ticket-card {
+  position: relative;
+  background: var(--ev-surface);
+  border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius-lg);
+  padding: 32px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  transition: transform 0.2s, box-shadow 0.2s;
 }
-.evc-footer-brand {
-  text-align: start;
+.evc-ticket-card:hover { transform: translateY(-4px); box-shadow: var(--ev-shadow); }
+.evc-ticket-featured {
+  border-color: var(--ev-accent);
+  background: color-mix(in srgb, var(--ev-accent) 5%, var(--ev-surface));
 }
-@media (max-width: 768px) {
-  .evc-footer-brand {
-    text-align: center;
-  }
+.evc-ticket-badge {
+  position: absolute;
+  top: -1px;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  background: var(--ev-accent);
+  color: #0a0515;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 16px;
+  border-radius: 0 0 8px 8px;
 }
-.evc-footer-logo {
-  height: 32px;
-  margin-bottom: 16px;
+.evc-ticket-name { font-size: 1.125rem; font-weight: 700; color: var(--ev-text); margin-top: 12px; }
+.evc-ticket-price { display: flex; align-items: baseline; gap: 4px; }
+.evc-ticket-amount { font-size: 2.25rem; font-weight: 900; color: var(--ev-text); }
+.evc-ticket-period { font-size: 0.9rem; color: var(--ev-text-muted); }
+.evc-ticket-desc { font-size: 0.9375rem; flex: 1; }
+.evc-ticket-features { list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.evc-ticket-feature { display: flex; align-items: flex-start; gap: 10px; font-size: 0.9rem; }
+.evc-tick { color: var(--ev-accent); font-weight: 900; flex-shrink: 0; }
+.evc-ticket-cta { margin-top: auto; }
+
+/* ── Venue ──────────────────────────────────────────────── */
+.evc-venue-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.2fr;
+  gap: 64px;
+  align-items: start;
 }
-.evc-footer-logo-text {
-  font-size: 1.2rem;
-  font-weight: 600;
+.evc-venue-info h2 { margin-bottom: 24px; }
+.evc-venue-name { font-size: 1.25rem; font-weight: 700; color: var(--ev-text); margin-bottom: 6px; }
+.evc-venue-address, .evc-venue-city { font-size: 1rem; color: var(--ev-text-muted); }
+.evc-amenities { display: flex; flex-direction: column; gap: 10px; margin: 24px 0; }
+.evc-amenity { display: flex; align-items: center; gap: 12px; font-size: 0.9375rem; color: var(--ev-text-muted); }
+.evc-amenity-icon { font-size: 1.125rem; color: var(--ev-accent); flex-shrink: 0; }
+.evc-venue-map iframe { border-radius: var(--ev-radius-lg); display: block; width: 100%; height: 420px; }
+
+/* ── FAQ ────────────────────────────────────────────────── */
+.evc-faq-inner {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 64px;
+  align-items: start;
 }
-.evc-footer-brand p {
-  font-size: 0.9rem;
-  opacity: 0.7;
-  line-height: 1.5;
-  margin-top: 8px;
-}
-.evc-footer-nav h3 {
+.evc-faq-list { display: flex; flex-direction: column; }
+.evc-faq-item { border-bottom: 1px solid var(--ev-border); }
+.evc-faq-q {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  background: none;
+  border: none;
+  color: var(--ev-text);
+  font-family: var(--ev-font);
   font-size: 1rem;
   font-weight: 600;
-  margin-bottom: 16px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+  text-align: start;
+  padding: 20px 0;
+  cursor: pointer;
+  transition: color 0.15s;
 }
-.evc-footer-nav a {
-  display: block;
-  color: var(--color-text-secondary);
-  text-decoration: none;
-  margin-bottom: 8px;
-  font-size: 0.9rem;
-  transition: color 0.2s ease;
+.evc-faq-q:hover { color: var(--ev-accent); }
+.evc-faq-q[aria-expanded="true"] .evc-faq-icon { transform: rotate(45deg); color: var(--ev-accent); }
+.evc-faq-icon { font-size: 1.5rem; line-height: 1; flex-shrink: 0; transition: transform 0.25s; }
+.evc-faq-a { overflow: hidden; }
+.evc-faq-a p { padding-bottom: 20px; font-size: 0.9375rem; line-height: 1.7; }
+
+/* ── Registration CTA ───────────────────────────────────── */
+.evc-reg-cta {
+  position: relative;
+  overflow: hidden;
+  text-align: center;
+  padding-block: 120px;
 }
-.evc-footer-nav a:hover {
-  color: var(--color-text-primary);
+.evc-reg-cta-bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--ev-primary) 60%, transparent) 0%, transparent 70%);
+  pointer-events: none;
 }
-.evc-footer-social {
+.evc-reg-cta-inner { position: relative; z-index: 1; }
+.evc-reg-cta h2 { margin-bottom: 16px; font-size: clamp(1.75rem, 4vw, 3rem); }
+.evc-reg-cta-sub { font-size: 1.0625rem; margin-bottom: 40px; }
+.evc-trust-signals {
   display: flex;
-  gap: 16px;
-  justify-content: center;
-}
-.evc-social-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 50%;
-  color: var(--color-text-primary);
-  font-size: 1.1rem;
-  transition: all 0.3s ease;
-}
-.evc-social-link:hover {
-  background: rgba(255, 255, 255, 0.15);
-  transform: translateY(-2px);
-}
-.evc-footer-bottom {
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  font-size: 0.85rem;
-  opacity: 0.6;
+  justify-content: center;
+  gap: 20px;
+  margin-top: 28px;
 }
-@media (max-width: 480px) {
-  .evc-footer-bottom {
-    flex-direction: column;
-    text-align: center;
-  }
+.evc-trust-signal { display: flex; align-items: center; gap: 6px; font-size: 0.875rem; color: var(--ev-text-muted); }
+
+/* ── Registration Form ──────────────────────────────────── */
+.evc-reg-form-section { background: var(--ev-surface); }
+.evc-reg-form-inner { max-width: 520px; }
+.evc-reg-heading { margin-bottom: 32px; }
+.evc-reg-form { display: flex; flex-direction: column; gap: 16px; }
+.evc-field { display: flex; flex-direction: column; gap: 6px; }
+.evc-field label { font-size: 0.875rem; font-weight: 600; color: var(--ev-text); }
+.evc-field span { color: var(--ev-accent); }
+.evc-field input,
+.evc-field select,
+.evc-field textarea {
+  background: var(--ev-bg);
+  border: 1px solid var(--ev-border);
+  border-radius: 8px;
+  color: var(--ev-text);
+  font-family: var(--ev-font);
+  font-size: 1rem;
+  padding: 11px 14px;
+  transition: border-color 0.15s;
+  width: 100%;
 }
-.evc-powered-by a {
-  color: var(--color-text-primary);
-  text-decoration: none;
-  font-weight: 500;
-}
-.evc-powered-by a:hover {
-  text-decoration: underline;
+.evc-field input:focus,
+.evc-field select:focus,
+.evc-field textarea:focus { outline: none; border-color: var(--ev-accent); }
+.evc-reg-error { color: #ff5e7e; font-size: 0.875rem; margin-top: 4px; }
+.evc-reg-success { text-align: center; padding: 40px 0; }
+.evc-success-icon {
+  width: 64px; height: 64px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--ev-accent) 15%, transparent);
+  color: var(--ev-accent);
+  font-size: 1.75rem;
+  line-height: 64px;
+  text-align: center;
+  margin: 0 auto 16px;
 }
 
-/* ANIMATIONS */
-@keyframes fadeIn {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(30px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes pulse {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-  100% { transform: scale(1); }
-}
-@keyframes breathe {
-  0% { transform: scale(1); }
-  50% { transform: scale(1.04); }
-  100% { transform: scale(1); }
-}
-@keyframes countUp {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes staggerFadeUp {
-  from { opacity: 0; transform: translateY(20px); }
-  to { opacity: 1; transform: translateY(0); }
+/* ── Footer ─────────────────────────────────────────────── */
+.evc-footer { background: color-mix(in srgb, var(--ev-bg) 60%, #000); border-top: 1px solid var(--ev-border); padding-block: 72px 0; }
+.evc-footer-inner { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 48px; padding-bottom: 56px; }
+.evc-footer-logo { height: 32px; width: auto; }
+.evc-footer-logo-text { font-size: 1.125rem; font-weight: 800; color: var(--ev-text); }
+.evc-footer-tagline { font-size: 0.9375rem; margin-top: 12px; }
+.evc-footer-socials { display: flex; gap: 12px; margin-top: 20px; }
+.evc-social { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--ev-surface); border: 1px solid var(--ev-border); color: var(--ev-text-muted); text-decoration: none; font-size: 0.8125rem; font-weight: 700; transition: all 0.15s; }
+.evc-social:hover { background: var(--ev-accent); color: #0a0515; border-color: var(--ev-accent); }
+.evc-footer-col h4 { font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ev-text-muted); margin-bottom: 16px; }
+.evc-footer-col a { display: block; font-size: 0.9375rem; color: var(--ev-text-muted); text-decoration: none; margin-bottom: 10px; transition: color 0.15s; }
+.evc-footer-col a:hover { color: var(--ev-text); }
+.evc-footer-bottom { border-top: 1px solid var(--ev-border); padding-block: 20px; }
+.evc-footer-bottom-inner { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 0.8125rem; color: var(--ev-text-muted); }
+.evc-powered a { color: var(--ev-text-muted); text-decoration: none; }
+.evc-powered a:hover { color: var(--ev-accent); }
+
+/* ── Responsive ─────────────────────────────────────────── */
+@media (max-width: 900px) {
+  .evc-about-grid { grid-template-columns: 1fr; }
+  .evc-about-visual { order: -1; }
+  .evc-venue-grid { grid-template-columns: 1fr; }
+  .evc-faq-inner { grid-template-columns: 1fr; gap: 32px; }
+  .evc-footer-inner { grid-template-columns: 1fr 1fr; }
+  .evc-footer-brand { grid-column: 1 / -1; }
+  .evc-gallery-grid { grid-template-columns: 1fr 1fr; }
+  .evc-gallery-wide { grid-column: span 2; }
 }
 
-/* RESPONSIVE DESIGN */
-@media (max-width: 768px) {
-  .evc-hero-title {
-    font-size: 2.5rem;
-  }
-  .evc-hero-subtitle {
-    font-size: 1.2rem;
-  }
-  .evc-section-title {
-    font-size: 2rem;
-  }
-  .evc-about-container {
-    grid-template-columns: 1fr;
-  }
-  .evc-location-container {
-    grid-template-columns: 1fr;
-  }
-  .evc-navbar-menu {
-    position: fixed;
-    top: 70px;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: rgba(15, 10, 26, 0.95);
-    backdrop-filter: blur(12px);
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 24px;
-    transform: translateX(100%);
-    transition: transform 0.3s ease;
-    z-index: 999;
-  }
-  .evc-navbar-menu.open {
-    transform: translateX(0);
-  }
-  .evc-navbar-toggle {
-    display: flex;
-  }
-}
+@media (max-width: 640px) {
+  .evc-navbar-menu { display: none; }
+  .evc-navbar-actions .evc-nav-cta { display: none; }
+  .evc-hamburger { display: flex; }
 
-/* PREFERS-REDUCED-MOTION */
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
-  .evc-hero-particle {
-    animation: none !important;
-    transition: none !important;
-  }
+  .evc-speakers-grid { grid-template-columns: 1fr; }
+  .evc-testimonials-grid { grid-template-columns: 1fr; }
+  .evc-pricing-grid { grid-template-columns: 1fr; }
+  .evc-gallery-grid { grid-template-columns: 1fr; }
+  .evc-gallery-wide { grid-column: span 1; }
+  .evc-footer-inner { grid-template-columns: 1fr; }
+  .evc-cd-unit { padding: 0 12px; }
+  .evc-session { grid-template-columns: 80px 1fr; gap: 12px; }
+  .evc-footer-bottom-inner { flex-direction: column; text-align: center; }
 }
 `;
+
+// ---------- interactive scripts ----------
+
+const NAVBAR_SCRIPT = `
+(function(){
+  var nb = document.querySelector('.evc-navbar');
+  var hb = document.querySelector('.evc-hamburger');
+  var mm = document.querySelector('.evc-mobile-menu');
+  if (!nb) return;
+  window.addEventListener('scroll', function(){
+    nb.classList.toggle('is-scrolled', window.scrollY > 10);
+  }, {passive:true});
+  if (hb && mm) {
+    hb.addEventListener('click', function(){
+      var open = mm.classList.toggle('is-open');
+      hb.classList.toggle('is-open', open);
+      hb.setAttribute('aria-expanded', String(open));
+      mm.setAttribute('aria-hidden', String(!open));
+    });
+  }
+})();`;
 
 const COUNTDOWN_SCRIPT = `
-(function() {
-  function pad(n) { return String(n).padStart(2, '0'); }
-  function tick(el, target) {
-    var diff = Math.max(0, Math.floor((target - Date.now()) / 1000));
-    if (diff === 0) {
-      var label = el.getAttribute('data-live-label');
-      el.querySelector('.evc-countdown-label').textContent = label;
-      el.querySelector('.evc-countdown-timer').style.display = 'none';
-      return;
+(function(){
+  document.querySelectorAll('[data-starts-at]').forEach(function(el){
+    var target = new Date(el.dataset.startsAt).getTime();
+    var liveLabel = el.dataset.liveLabel || 'The event is live!';
+    function tick() {
+      var now = Date.now(), diff = target - now;
+      if (diff <= 0) {
+        el.querySelector('.evc-countdown-units').innerHTML = '<p style="font-size:1.5rem;font-weight:700;color:var(--ev-accent)">' + liveLabel + '</p>';
+        return;
+      }
+      var d=Math.floor(diff/86400000),
+          h=Math.floor((diff%86400000)/3600000),
+          m=Math.floor((diff%3600000)/60000),
+          s=Math.floor((diff%60000)/1000);
+      function fmt(n){return String(n).padStart(2,'0');}
+      el.querySelector('[data-unit="days"]').textContent = fmt(d);
+      el.querySelector('[data-unit="hours"]').textContent = fmt(h);
+      el.querySelector('[data-unit="minutes"]').textContent = fmt(m);
+      el.querySelector('[data-unit="seconds"]').textContent = fmt(s);
     }
-    var d = Math.floor(diff / 86400);
-    var h = Math.floor((diff % 86400) / 3600);
-    var m = Math.floor((diff % 3600) / 60);
-    var s = diff % 60;
-    el.querySelector('[data-unit="days"]').textContent = d;
-    el.querySelector('[data-unit="hours"]').textContent = pad(h);
-    el.querySelector('[data-unit="minutes"]').textContent = pad(m);
-    el.querySelector('[data-unit="seconds"]').textContent = pad(s);
-    setTimeout(function() { tick(el, target); }, 1000);
-  }
-  document.querySelectorAll('.evc-countdown[data-starts-at]').forEach(function(el) {
-    var target = new Date(el.getAttribute('data-starts-at')).getTime();
-    tick(el, target);
+    tick();
+    setInterval(tick, 1000);
   });
-})();
-`;
+})();`;
+
+const SCHEDULE_SCRIPT = `
+(function(){
+  document.querySelectorAll('.evc-tabs-nav').forEach(function(nav){
+    var body = nav.nextElementSibling;
+    nav.querySelectorAll('.evc-tab-btn').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var day = btn.dataset.day;
+        nav.querySelectorAll('.evc-tab-btn').forEach(function(b){ b.classList.remove('evc-active'); });
+        body.querySelectorAll('.evc-tab-panel').forEach(function(p){ p.classList.remove('evc-active'); });
+        btn.classList.add('evc-active');
+        body.querySelector('[data-day="'+day+'"]').classList.add('evc-active');
+      });
+    });
+  });
+})();`;
+
+const FAQ_SCRIPT = `
+(function(){
+  document.querySelectorAll('.evc-faq-q').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var expanded = btn.getAttribute('aria-expanded') === 'true';
+      btn.setAttribute('aria-expanded', String(!expanded));
+      var answer = document.getElementById(btn.getAttribute('aria-controls'));
+      if (answer) answer.hidden = expanded;
+    });
+  });
+})();`;
+
+// ---------- page renderer ----------
 
 export function renderPageHtml(page, event, sections) {
   const primaryColor = escapeCss(event.primary_color, '#6c47ff');
-  const accentColor = escapeCss(event.accent_color, '#00d4ff');
+  const accentColor  = escapeCss(event.accent_color,  '#ffa345');
+  const bgColor      = escapeCss(event.bg_color,      '#0f0a1a');
+  const surfaceColor = escapeCss(event.surface_color, '#1a1030');
+  const textColor    = escapeCss(event.text_color,    '#ffffff');
+  const fontFamily   = escapeCssFont(event.font_family, 'Inter');
+  // Sanitise font family for Google Fonts URL (replace spaces with +)
+  const fontParam    = fontFamily.replace(/ /g, '+');
 
   const sectionsHtml = sections.map(section => {
-    if (section.override_html != null) return section.override_html;
+    if (section.override_html != null) {
+      return `${section.override_html}`;
+    }
     const renderer = SECTION_RENDERERS[section.type];
     if (!renderer) return `<!-- unknown section type: ${escapeHtml(section.type)} -->`;
     const content = typeof section.content === 'string'
       ? JSON.parse(section.content)
       : (section.content || {});
-    return renderer(content, event);
+    const sectionCss = section.override_css ? `<style>${section.override_css}</style>` : '';
+    const sectionJs  = section.override_js  ? `<script>${section.override_js}</script>` : '';
+    return `${sectionCss}${renderer(content, event)}${sectionJs}`;
   }).join('\n');
 
-  // Base styles every structured section relies on - the actual color
-  // values come from the --event-primary / --event-accent custom
-  // properties injected per-event, not hardcoded here.
-  const baseCss = BASE_SECTION_CSS
-    .replace('PRIMARY_PLACEHOLDER', primaryColor)
-    .replace('ACCENT_PLACEHOLDER', accentColor);
+  const css = BASE_CSS
+    .replace(/PRIMARY_PLACEHOLDER/g, primaryColor)
+    .replace(/ACCENT_PLACEHOLDER/g,  accentColor)
+    .replace(/BG_PLACEHOLDER/g,      bgColor)
+    .replace(/SURFACE_PLACEHOLDER/g, surfaceColor)
+    .replace(/TEXT_PLACEHOLDER/g,    textColor)
+    .replace(/FONT_PLACEHOLDER/g,    fontFamily)
+    .replace(/font_param_placeholder/g, fontParam);
 
-// Collect per-section CSS/JS overrides (only present when that section
-// is in override mode) and hoist them into the page-level style/script
-// tags, after the base structured CSS so overrides can win on specificity.
-const overrideCss = sections.filter(s => s.override_css).map(s => s.override_css).join('\n');
-const overrideJs = sections.filter(s => s.override_js).map(s => s.override_js).join('\n');
+  const needsCountdown = sections.some(s => s.type === 'countdown' && !s.override_html && event.starts_at);
+  const needsSchedule  = sections.some(s => s.type === 'schedule_agenda' && !s.override_html);
+  const needsFaq       = sections.some(s => s.type === 'faq_accordion' && !s.override_html);
+  const dir = event.rtl ? 'rtl' : 'ltr';
 
-const needsCountdownScript = sections.some(
-  s => s.type === 'countdown' && s.override_html == null && event.starts_at
-);
+  // Google Fonts import
+  const googleFontsUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFamily)}:wght@400;500;600;700;800;900&display=swap`;
 
-return `<!DOCTYPE html>
-<html lang="en">
+  return `<!DOCTYPE html>
+<html lang="${escapeAttr(event.locale || 'en')}" dir="${dir}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${escapeHtml(page.title)} — ${escapeHtml(event.title)}</title>
-<style>
-${baseCss}
-${overrideCss}
-</style>
+${event.description ? `<meta name="description" content="${escapeAttr(event.description)}" />` : ''}
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="${escapeAttr(googleFontsUrl)}" rel="stylesheet" />
+<style>${css.replace(/FONT_PLACEHOLDER/g, fontFamily)}</style>
 </head>
 <body>
 ${sectionsHtml}
-${needsCountdownScript ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
-${overrideJs ? `<script>${overrideJs}</script>` : ''}
+<script>${NAVBAR_SCRIPT}</script>
+${needsCountdown ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
+${needsSchedule  ? `<script>${SCHEDULE_SCRIPT}</script>`  : ''}
+${needsFaq       ? `<script>${FAQ_SCRIPT}</script>`       : ''}
 </body>
 </html>`;
 }
 
-// Convenience wrapper so server.js can call renderPage(page, sections, event)
-// with the same argument order it already uses.
 export function renderPage(page, sections, event) {
   return renderPageHtml(page, event, sections);
 }
 
-// Fetches a page by event + slug and its ordered sections in one go.
-// Returns { page, sections } or null if no matching page found.
-// slug '' matches the homepage (is_homepage = true).
 export async function loadPage(pool, eventId, slug) {
   let pageRow;
   if (slug === '') {
@@ -1814,7 +1274,6 @@ export async function loadPage(pool, eventId, slug) {
     pageRow = rows[0];
   }
   if (!pageRow) return null;
-
   const { rows: sections } = await pool.query(
     `SELECT * FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`,
     [pageRow.id]
@@ -1822,9 +1281,6 @@ export async function loadPage(pool, eventId, slug) {
   return { page: pageRow, sections };
 }
 
-// Returns true if this event has any structured pages (event_pages rows),
-// which determines whether the public renderer uses renderPageHtml or the
-// legacy landing-template.js blob renderer.
 export async function hasSectionPages(pool, eventId) {
   const { rows } = await pool.query(
     `SELECT 1 FROM event_pages WHERE event_id = $1 LIMIT 1`,
@@ -1833,59 +1289,55 @@ export async function hasSectionPages(pool, eventId) {
   return rows.length > 0;
 }
 
-// Seeds the default two-page template (Home + Register) for a newly
-// created event, inserting pages and sections in the same transaction
-// the caller opened. client must be a pg PoolClient with an active BEGIN.
 export async function seedDefaultTemplate(client, eventId) {
-  // --- Home page ---
+  // Home page
   const { rows: homeRows } = await client.query(
     `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
-     VALUES ($1, '', 'Home', true, 0)
-     RETURNING id`,
+     VALUES ($1, '', 'Home', true, 0) RETURNING id`,
     [eventId]
   );
   const homePageId = homeRows[0].id;
 
   const homeSections = [
-    { type: 'navbar',       sort_order: 0, content: { cta_button_label: 'Register', cta_button_url: '#register' } },
-    { type: 'hero',         sort_order: 1, content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register' } },
-    { type: 'about_event',  sort_order: 2, content: { heading: 'About the Event', highlights: [] } },
-    { type: 'countdown',    sort_order: 3, content: { label: 'Event starts in', live_label: 'Event is live!' } },
-    { type: 'speakers',     sort_order: 4, content: { heading: 'Speakers', people: [] } },
-    { type: 'schedule_agenda', sort_order: 5, content: { heading: 'Schedule', days: [] } },
-    { type: 'sponsors',     sort_order: 6, content: { heading: 'Our Sponsors', tiers: [] } },
-    { type: 'venue_location', sort_order: 7, content: { heading: 'Event Location' } },
-    { type: 'registration_cta', sort_order: 8, content: { heading: 'Secure Your Spot', cta_label: 'Register Now', cta_url: '/register' } },
-    { type: 'footer',       sort_order: 9, content: { links: [], social_links: [] } },
+    { type: 'navbar',           sort_order: 0,  content: { cta_button_label: 'Register Now', cta_button_url: '/register', nav_links: [] } },
+    { type: 'hero',             sort_order: 1,  content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register', cta2_label: 'View Schedule', cta2_url: '#schedule', badge_text: 'Join us' } },
+    { type: 'countdown',        sort_order: 2,  content: { label: 'Event starts in', live_label: 'The event is live!' } },
+    { type: 'about_event',      sort_order: 3,  content: { heading: 'Why Attend?', highlights: [] } },
+    { type: 'speakers',         sort_order: 4,  content: { heading: 'Speakers', people: [] } },
+    { type: 'schedule_agenda',  sort_order: 5,  content: { heading: 'Schedule', days: [] } },
+    { type: 'pricing_tickets',  sort_order: 6,  content: { heading: 'Tickets & Pricing', tiers: [] } },
+    { type: 'sponsors',         sort_order: 7,  content: { heading: 'Our Sponsors', tiers: [] } },
+    { type: 'testimonials',     sort_order: 8,  content: { heading: 'What Attendees Say', items: [] } },
+    { type: 'venue_location',   sort_order: 9,  content: { heading: 'Event Location' } },
+    { type: 'faq_accordion',    sort_order: 10, content: { heading: 'Frequently Asked Questions', faqs: [] } },
+    { type: 'registration_cta', sort_order: 11, content: { heading: 'Secure Your Spot', cta_label: 'Register Now', cta_url: '/register' } },
+    { type: 'footer',           sort_order: 12, content: { links: [], social_links: [] } },
   ];
 
   for (const s of homeSections) {
     await client.query(
-      `INSERT INTO event_sections (page_id, type, sort_order, content)
-       VALUES ($1, $2, $3, $4)`,
+      `INSERT INTO event_sections (page_id, type, sort_order, content) VALUES ($1, $2, $3, $4)`,
       [homePageId, s.type, s.sort_order, JSON.stringify(s.content)]
     );
   }
 
-  // --- Register page ---
+  // Register page
   const { rows: regRows } = await client.query(
     `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
-     VALUES ($1, 'register', 'Register', false, 1)
-     RETURNING id`,
+     VALUES ($1, 'register', 'Register', false, 1) RETURNING id`,
     [eventId]
   );
   const regPageId = regRows[0].id;
 
   const regSections = [
-    { type: 'navbar',            sort_order: 0, content: {} },
-    { type: 'registration_form', sort_order: 1, content: { heading: 'Register', success_message: "You're registered! Check your email for your confirmation and QR ticket." } },
+    { type: 'navbar',            sort_order: 0, content: { nav_links: [] } },
+    { type: 'registration_form', sort_order: 1, content: { heading: 'Register for the Event', success_message: "You're registered! Check your email for your QR ticket." } },
     { type: 'footer',            sort_order: 2, content: { links: [], social_links: [] } },
   ];
 
   for (const s of regSections) {
     await client.query(
-      `INSERT INTO event_sections (page_id, type, sort_order, content)
-       VALUES ($1, $2, $3, $4)`,
+      `INSERT INTO event_sections (page_id, type, sort_order, content) VALUES ($1, $2, $3, $4)`,
       [regPageId, s.type, s.sort_order, JSON.stringify(s.content)]
     );
   }

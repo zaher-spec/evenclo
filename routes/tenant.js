@@ -93,7 +93,7 @@ export default function tenantRoutes(pool) {
   });
 
   router.post('/events', requireTenantUser, async (req, res, next) => {
-    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, primary_color, accent_color } = req.body;
+    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family } = req.body;
     if (!title || !slug) {
       return res.status(400).json({ error: 'title and slug are required' });
     }
@@ -102,12 +102,15 @@ export default function tenantRoutes(pool) {
       await client.query('BEGIN');
       const { rows } = await client.query(
         `INSERT INTO events
-           (tenant_id, title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, landing_page, primary_color, accent_color)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+           (tenant_id, title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, landing_page, primary_color, accent_color, bg_color, surface_color, text_color, font_family)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          RETURNING *`,
         [req.user.tenant_id, title, slug, status || 'draft', starts_at || null,
          ends_at || null, timezone || 'UTC', venue_name || null, venue_city || null,
-         JSON.stringify(defaultLandingPage()), primary_color || '#624185', accent_color || '#FFA345']
+         venue_address || null, JSON.stringify(defaultLandingPage()),
+         primary_color || '#6c47ff', accent_color || '#ffa345',
+         bg_color || '#0f0a1a', surface_color || '#1a1030',
+         text_color || '#ffffff', font_family || 'Inter']
       );
       const event = rows[0];
 
@@ -138,7 +141,7 @@ export default function tenantRoutes(pool) {
       // as explicit `null` when a user clears that field - COALESCE($n,
       // existing_value) would have silently ignored that null and kept the
       // old value, making "clear this field" impossible from the UI.
-      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'logo_url', 'primary_color', 'accent_color'];
+      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family'];
       const setClauses = [];
       const values = [];
       let i = 1;
