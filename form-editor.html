@@ -1,0 +1,1048 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Form Editor — evenclo</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:      #0d0a18;
+  --surface: #161228;
+  --border:  rgba(255,255,255,.08);
+  --text:    #e2dff0;
+  --muted:   rgba(255,255,255,.4);
+  --primary: #6c47ff;
+  --accent:  #ffa345;
+  --radius:  8px;
+  --font:    -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+body { font-family: var(--font); background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; font-size: 13px; }
+
+/* ── top bar ── */
+.topbar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--bg); border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.topbar-left  { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 8px; }
+.event-title  { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.back-link    { font-size: 12px; color: var(--muted); text-decoration: none; }
+.back-link:hover { color: var(--text); }
+.mode-toggle  { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.mode-btn     { background: none; border: none; padding: 5px 13px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--muted); }
+.mode-btn.active { background: var(--primary); color: #fff; }
+
+/* ── tabs ── */
+.tabs { display: flex; gap: 2px; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
+.tab  { background: none; border: 1px solid transparent; border-radius: 5px; padding: 4px 14px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--muted); }
+.tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+/* ── body ── */
+.body { display: grid; grid-template-columns: 220px 340px 1fr; flex: 1; overflow: hidden; }
+.body.preview-only { grid-template-columns: 1fr; }
+
+/* ── left column — field list ── */
+.fields-col { display: flex; flex-direction: column; border-right: 1px solid var(--border); overflow: hidden; }
+.fields-scroll { flex: 1; overflow-y: auto; padding: 6px; }
+.add-type-row  { padding: 8px 8px 12px; border-top: 1px solid var(--border); }
+.add-type-row select { width: 100%; margin-bottom: 6px; }
+
+.field-row { display: flex; align-items: center; gap: 5px; padding: 7px 8px 7px 4px; border-radius: 6px; cursor: pointer; margin-bottom: 2px; transition: background .1s; }
+.field-row:hover { background: var(--surface); }
+.field-row.active { background: var(--primary); color: #fff; }
+.drag-handle { cursor: grab; color: var(--muted); font-size: 14px; padding: 2px 2px 2px 2px; opacity: .4; }
+.drag-handle:active { cursor: grabbing; }
+.field-row.active .drag-handle { opacity: .7; }
+.field-row.sortable-ghost { opacity: .3; background: var(--primary) !important; }
+.field-name { flex: 1; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.field-type-badge { font-size: 10px; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 3px; color: var(--muted); flex-shrink: 0; }
+.field-row.active .field-type-badge { background: rgba(255,255,255,.2); color: #fff; }
+.field-del { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 12px; padding: 2px 4px; border-radius: 3px; opacity: 0; }
+.field-row:hover .field-del, .field-row.active .field-del { opacity: 1; }
+.field-del:hover { color: #ff5e5e !important; }
+.built-in-lock { font-size: 11px; opacity: .4; }
+.empty-fields { font-size: 12px; color: var(--muted); padding: 16px 8px; text-align: center; }
+
+/* ── middle column — settings drawer ── */
+.settings-col { overflow-y: auto; border-right: 1px solid var(--border); }
+.settings-inner { padding: 14px; }
+.settings-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.settings-title { font-size: 14px; font-weight: 700; }
+.save-status { font-size: 11px; }
+.save-status.saving { color: var(--primary); }
+.save-status.saved  { color: #4caf50; }
+.save-status.error  { color: #ff5e5e; }
+.settings-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--muted); text-align: center; padding: 40px; }
+
+/* form controls */
+.field-group { margin-bottom: 14px; }
+.field-label { display: block; font-size: 11.5px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+input[type=text], input[type=number], input[type=url], textarea, select {
+  width: 100%; background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font-family: var(--font); font-size: 12.5px; padding: 7px 10px;
+}
+input:focus, textarea:focus, select:focus { outline: none; border-color: var(--primary); }
+textarea { resize: vertical; min-height: 60px; }
+.toggle-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; }
+.toggle-label { font-size: 12.5px; color: var(--text); }
+.toggle { position: relative; width: 32px; height: 18px; }
+.toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+.toggle-track { position: absolute; inset: 0; background: var(--border); border-radius: 18px; transition: background .2s; }
+.toggle input:checked + .toggle-track { background: var(--primary); }
+.toggle-thumb { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; background: #fff; border-radius: 50%; transition: transform .2s; pointer-events: none; }
+.toggle input:checked ~ .toggle-thumb { transform: translateX(14px); }
+
+.options-list { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+.option-item  { display: flex; align-items: center; gap: 5px; }
+.option-item input { flex: 1; }
+.option-del   { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 13px; padding: 2px 4px; }
+.option-del:hover { color: #ff5e5e; }
+
+/* logic rules */
+.logic-section { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
+.logic-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.logic-title { font-size: 12px; font-weight: 700; color: var(--text); }
+.rule-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px; margin-bottom: 8px; position: relative; }
+.rule-del { position: absolute; top: 6px; right: 6px; background: none; border: none; cursor: pointer; color: var(--muted); font-size: 12px; padding: 2px 4px; }
+.rule-del:hover { color: #ff5e5e; }
+.rule-row { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.rule-row select { flex: 1; min-width: 80px; }
+.rule-action-row { display: flex; gap: 5px; flex-wrap: wrap; }
+.rule-action-row select { flex: 1; }
+.match-toggle { display: flex; gap: 4px; margin-bottom: 6px; }
+.match-btn { background: none; border: 1px solid var(--border); border-radius: 4px; padding: 2px 10px; font-size: 11px; font-family: inherit; cursor: pointer; color: var(--muted); }
+.match-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.add-condition-btn { font-size: 11.5px; color: var(--primary); background: none; border: none; cursor: pointer; padding: 2px 0; }
+
+/* buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 16px; border-radius: 50px; font-family: var(--font); font-size: 12.5px; font-weight: 600; border: 1px solid transparent; cursor: pointer; transition: all .15s; }
+.btn-primary  { background: var(--primary); color: #fff; border-color: var(--primary); }
+.btn-secondary{ background: var(--surface); color: var(--text); border-color: var(--border); }
+.btn-xs       { padding: 3px 10px; font-size: 11.5px; }
+.btn-sm       { padding: 5px 12px; font-size: 12px; }
+.btn-block    { width: 100%; }
+.btn:hover    { filter: brightness(1.1); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ── right column — preview ── */
+.preview-col { display: flex; flex-direction: column; background: #1a1a2a; overflow: hidden; }
+.preview-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: #141420; border-bottom: 1px solid rgba(255,255,255,.05); flex-shrink: 0; }
+.preview-label   { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #555; }
+.preview-devices { display: flex; gap: 4px; }
+.dev-btn { background: none; border: 1px solid rgba(255,255,255,.1); border-radius: 4px; padding: 3px 8px; font-size: 11px; color: #555; cursor: pointer; }
+.dev-btn.active { border-color: var(--primary); color: var(--primary); }
+.preview-frame-wrap { flex: 1; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 12px; }
+#preview-frame { border: none; background: #fff; border-radius: 8px; height: 100%; min-height: 600px; }
+#preview-frame.desktop { width: 100%; }
+#preview-frame.tablet  { width: 768px; }
+#preview-frame.mobile  { width: 390px; }
+
+/* ── attendee types tab ── */
+.type-grid { display: flex; flex-direction: column; gap: 8px; padding: 14px; }
+.type-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+.type-card-header { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.type-color-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+.type-card-name { font-size: 13.5px; font-weight: 700; flex: 1; }
+.type-card-actions { display: flex; gap: 4px; }
+.type-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.type-add-form { background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 14px; }
+.type-add-form h4 { font-size: 13px; font-weight: 700; margin-bottom: 10px; }
+
+/* ── form settings tab ── */
+.form-settings { padding: 14px; }
+.form-settings h4 { font-size: 13.5px; font-weight: 700; margin-bottom: 14px; }
+.settings-section { margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+.settings-section h5 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin-bottom: 10px; }
+
+/* ── steps tab ── */
+.steps-wrap { padding: 14px; }
+.step-row { display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin-bottom: 6px; }
+.step-row .drag-handle { color: var(--muted); }
+.step-title-edit { flex: 1; background: none; border: none; color: var(--text); font-family: var(--font); font-size: 13px; padding: 0; }
+.step-title-edit:focus { outline: none; }
+.step-del { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 13px; }
+.step-del:hover { color: #ff5e5e; }
+
+.error-msg { color: #ff5e5e; font-size: 12px; margin-top: 6px; display: none; }
+.error-msg.show { display: block; }
+.sub { font-size: 11.5px; color: var(--muted); }
+.divider { height: 1px; background: var(--border); margin: 12px 0; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="topbar-left">
+    <a href="/dashboard.html" class="back-link">← Dashboard</a>
+    <span class="event-title" id="topbar-event-title">Loading…</span>
+  </div>
+  <div class="topbar-right">
+    <a id="topbar-preview-link" href="#" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" style="text-decoration:none;">↗ View form</a>
+    <div class="mode-toggle">
+      <button class="mode-btn active" data-mode="edit">Edit</button>
+      <button class="mode-btn" data-mode="preview">Preview</button>
+    </div>
+  </div>
+</div>
+
+<div class="tabs" id="tabs">
+  <button class="tab active" data-tab="fields">Fields</button>
+  <button class="tab" data-tab="types">Attendee types</button>
+  <button class="tab" data-tab="steps">Steps</button>
+  <button class="tab" data-tab="settings">Form settings</button>
+</div>
+
+<!-- EDIT VIEW -->
+<div class="body" id="edit-view">
+
+  <!-- LEFT: field list -->
+  <div class="fields-col" id="fields-col">
+    <div class="fields-scroll" id="fields-list">
+      <p class="empty-fields">Loading fields…</p>
+    </div>
+    <div class="add-type-row">
+      <select id="add-field-type">
+        <option value="text">Text</option>
+        <option value="textarea">Long text</option>
+        <option value="email">Email</option>
+        <option value="phone">Phone</option>
+        <option value="url">URL</option>
+        <option value="number">Number</option>
+        <option value="rating">Rating (stars)</option>
+        <option value="select">Dropdown</option>
+        <option value="multiselect">Multi-select</option>
+        <option value="checkbox">Checkbox group</option>
+        <option value="radio">Radio buttons</option>
+        <option value="date">Date</option>
+        <option value="daterange">Date range</option>
+        <option value="time">Time</option>
+        <option value="file">File upload</option>
+        <option value="country">Country</option>
+        <option value="consent">Consent / Legal</option>
+        <option value="heading">Section heading</option>
+        <option value="matrix">Matrix / Grid</option>
+        <option value="hidden">Hidden field</option>
+      </select>
+      <button class="btn btn-primary btn-block btn-sm" id="add-field-btn">+ Add field</button>
+    </div>
+  </div>
+
+  <!-- MIDDLE: settings drawer -->
+  <div class="settings-col" id="settings-col">
+    <div class="settings-empty">← Select a field to edit it</div>
+  </div>
+
+  <!-- RIGHT: preview -->
+  <div class="preview-col" id="preview-col">
+    <div class="preview-toolbar">
+      <span class="preview-label">Preview</span>
+      <div class="preview-devices">
+        <button class="dev-btn active" data-device="desktop">Desktop</button>
+        <button class="dev-btn" data-device="tablet">Tablet</button>
+        <button class="dev-btn" data-device="mobile">Mobile</button>
+      </div>
+    </div>
+    <div class="preview-frame-wrap">
+      <iframe id="preview-frame" class="desktop" title="Form preview"></iframe>
+    </div>
+  </div>
+</div>
+
+<!-- ATTENDEE TYPES TAB PANEL -->
+<div id="types-panel" style="display:none;flex:1;overflow-y:auto;">
+  <div class="type-grid" id="types-grid">Loading…</div>
+</div>
+
+<!-- STEPS TAB PANEL -->
+<div id="steps-panel" style="display:none;flex:1;overflow-y:auto;">
+  <div class="steps-wrap">
+    <p class="sub" style="margin-bottom:12px;">Steps only apply in multi-step form mode. Drag to reorder. Assign fields to steps in the field settings.</p>
+    <div id="steps-list"></div>
+    <button class="btn btn-secondary btn-sm" id="add-step-btn" style="margin-top:6px;">+ Add step</button>
+  </div>
+</div>
+
+<!-- FORM SETTINGS TAB PANEL -->
+<div id="settings-panel" style="display:none;flex:1;overflow-y:auto;">
+  <div class="form-settings">
+    <h4>Form settings</h4>
+
+    <div class="settings-section">
+      <h5>Layout mode</h5>
+      <div class="toggle-row">
+        <span class="toggle-label">Multi-step form</span>
+        <label class="toggle">
+          <input type="checkbox" id="setting-multistep" />
+          <span class="toggle-track"></span>
+          <span class="toggle-thumb"></span>
+        </label>
+      </div>
+      <p class="sub" style="margin-top:4px;">When enabled, fields are grouped into named steps with a progress bar. Requires at least one step.</p>
+    </div>
+
+    <div class="settings-section">
+      <h5>Submit button</h5>
+      <div class="field-group">
+        <label class="field-label">Button label</label>
+        <input type="text" id="setting-submit-label" placeholder="Register" />
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h5>After submission</h5>
+      <div class="field-group">
+        <label class="field-label">Success message</label>
+        <textarea id="setting-success-msg" rows="2" placeholder="You're registered! Check your email for your QR ticket."></textarea>
+      </div>
+      <div class="field-group">
+        <label class="field-label">Redirect URL (optional — overrides success message)</label>
+        <input type="url" id="setting-success-url" placeholder="https://…" />
+      </div>
+    </div>
+
+    <button class="btn btn-primary btn-sm" id="save-settings-btn">Save settings</button>
+    <p class="error-msg" id="settings-err"></p>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// evenclo Form Editor
+// Reads eventId from ?event= URL param.
+// All API calls go to /dashboard/api/events/:id/…
+// ============================================================
+
+const params   = new URLSearchParams(location.search);
+const EVENT_ID = params.get('event');
+if (!EVENT_ID) { document.body.innerHTML = '<p style="padding:40px;color:#ff5e5e;">No event ID in URL. Add ?event=UUID</p>'; }
+
+let ev       = null;
+let fields   = [];
+let types    = [];
+let steps    = [];
+let formSettings = {};
+let activeFieldId = null;
+let previewDevice = 'desktop';
+let previewDebounce = null;
+let sortableFields = null;
+
+// ── utilities ──────────────────────────────────────────────
+
+function esc(s) { if(s==null)return''; return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+async function apiFetch(path, opts={}) {
+  const res = await fetch('/dashboard/api' + path, {
+    ...opts,
+    credentials: 'include',
+    headers: { 'Content-Type':'application/json', ...(opts.headers||{}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+  });
+  const data = await res.json().catch(()=>({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+function showToast(msg, isErr=false) {
+  const t = document.createElement('div');
+  t.style.cssText = `position:fixed;bottom:20px;right:20px;background:${isErr?'#ff5e5e':'#4caf50'};color:#fff;padding:10px 16px;border-radius:6px;font-size:12.5px;z-index:9999;`;
+  t.textContent = msg;
+  document.body.appendChild(t);
+  setTimeout(()=>t.remove(), 2500);
+}
+
+const FIELD_TYPE_LABELS = {
+  text:'Text', textarea:'Long text', email:'Email', phone:'Phone', url:'URL',
+  number:'Number', rating:'Rating', select:'Dropdown', multiselect:'Multi-select',
+  checkbox:'Checkbox', radio:'Radio', date:'Date', daterange:'Date range', time:'Time',
+  file:'File upload', country:'Country', consent:'Consent', heading:'Heading',
+  matrix:'Matrix', hidden:'Hidden',
+};
+
+const OP_LABELS = {
+  equals:'equals', not_equals:'≠', contains:'contains', not_contains:'not contains',
+  is_empty:'is empty', is_not_empty:'is not empty', greater_than:'>', less_than:'<',
+  is_one_of:'is one of', is_not_one_of:'not one of',
+};
+const ACTION_LABELS = { show:'Show', hide:'Hide', require:'Make required', unrequire:'Make optional', skip_step:'Skip step', disqualify:'Disqualify' };
+
+// ── init ───────────────────────────────────────────────────
+
+async function init() {
+  try {
+    const [evData, fieldsData, typesData, stepsData] = await Promise.all([
+      apiFetch(`/events/${EVENT_ID}/form`),
+      apiFetch(`/events/${EVENT_ID}/fields`),
+      apiFetch(`/events/${EVENT_ID}/attendee-types`),
+      apiFetch(`/events/${EVENT_ID}/form-steps`),
+    ]);
+
+    ev = evData;
+    fields = fieldsData;
+    types = typesData;
+    steps = stepsData;
+    formSettings = {
+      form_mode: ev.form_mode,
+      form_submit_label: ev.form_submit_label,
+      form_success_url: ev.form_success_url,
+      form_success_msg: ev.form_success_msg,
+    };
+
+    document.getElementById('topbar-event-title').textContent = 'Form — ' + (ev.event_id || EVENT_ID).slice(0,8) + '…';
+    document.getElementById('topbar-preview-link').href = `/dashboard/api/events/${EVENT_ID}/form/preview`;
+
+    renderFieldList();
+    renderTypesPanel();
+    renderStepsPanel();
+    renderSettingsPanel();
+    schedulePreviewRefresh();
+    initSortable();
+  } catch(err) {
+    showToast('Load failed: ' + err.message, true);
+  }
+}
+
+// ── tabs ───────────────────────────────────────────────────
+
+const TABS = { fields: 'edit-view', types: 'types-panel', steps: 'steps-panel', settings: 'settings-panel' };
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    const activeTab = tab.dataset.tab;
+    document.getElementById('edit-view').style.display    = activeTab==='fields' ? '' : 'none';
+    document.getElementById('types-panel').style.display  = activeTab==='types'  ? 'flex' : 'none';
+    document.getElementById('steps-panel').style.display  = activeTab==='steps'  ? 'flex' : 'none';
+    document.getElementById('settings-panel').style.display = activeTab==='settings' ? 'flex' : 'none';
+  });
+});
+
+// ── mode toggle (edit / preview full) ──────────────────────
+
+document.querySelectorAll('.mode-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const isPreview = btn.dataset.mode === 'preview';
+    document.getElementById('edit-view').className = isPreview ? 'body preview-only' : 'body';
+    document.getElementById('fields-col').style.display   = isPreview ? 'none' : '';
+    document.getElementById('settings-col').style.display = isPreview ? 'none' : '';
+    if (isPreview) schedulePreviewRefresh();
+  });
+});
+
+// ── device toggle ──────────────────────────────────────────
+
+document.querySelectorAll('.dev-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.dev-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    previewDevice = btn.dataset.device;
+    const frame = document.getElementById('preview-frame');
+    frame.className = previewDevice;
+  });
+});
+
+// ── SortableJS ─────────────────────────────────────────────
+
+function loadSortable() {
+  if (window.Sortable) return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js';
+    s.onload = res; s.onerror = rej;
+    document.head.appendChild(s);
+  });
+}
+
+async function initSortable() {
+  await loadSortable();
+  const listEl = document.getElementById('fields-list');
+  if (sortableFields) sortableFields.destroy();
+  sortableFields = new Sortable(listEl, {
+    handle: '.drag-handle', animation: 150,
+    ghostClass: 'sortable-ghost',
+    filter: '.empty-fields',
+    onEnd: async () => {
+      const rows = [...listEl.querySelectorAll('.field-row')];
+      const order = rows.map((r,i) => ({ id: r.dataset.fieldId, sort_order: i }));
+      try {
+        await apiFetch(`/events/${EVENT_ID}/fields/reorder`, { method:'PATCH', body:{ order } });
+        fields.sort((a,b) => {
+          const ia = order.findIndex(o=>o.id===a.id);
+          const ib = order.findIndex(o=>o.id===b.id);
+          return ia-ib;
+        });
+        schedulePreviewRefresh();
+      } catch(err) { showToast('Reorder failed: '+err.message, true); renderFieldList(); }
+    },
+  });
+}
+
+// ── field list ─────────────────────────────────────────────
+
+function renderFieldList() {
+  const wrap = document.getElementById('fields-list');
+  if (!fields.length) { wrap.innerHTML = '<p class="empty-fields">No fields yet. Add one below.</p>'; return; }
+  wrap.innerHTML = fields.map(f => `
+    <div class="field-row${f.id===activeFieldId?' active':''}" data-field-id="${esc(f.id)}">
+      <span class="drag-handle" title="Drag to reorder">⠿</span>
+      <span class="field-name">${esc(f.label)}</span>
+      <span class="field-type-badge">${esc(FIELD_TYPE_LABELS[f.field_type]||f.field_type)}</span>
+      ${f.is_built_in
+        ? `<span class="built-in-lock" title="Built-in field">🔒</span>`
+        : `<button class="field-del" data-del="${esc(f.id)}" title="Delete">✕</button>`}
+    </div>`).join('');
+
+  wrap.querySelectorAll('.field-row').forEach(row => {
+    row.addEventListener('click', e => {
+      if (e.target.closest('.field-del,.drag-handle')) return;
+      activeFieldId = row.dataset.fieldId;
+      renderFieldList();
+      renderFieldSettings(fields.find(f=>f.id===activeFieldId));
+    });
+    const delBtn = row.querySelector('.field-del');
+    if (delBtn) delBtn.addEventListener('click', async e => {
+      e.stopPropagation();
+      if (!confirm('Delete this field?')) return;
+      try {
+        await apiFetch(`/events/${EVENT_ID}/fields/${delBtn.dataset.del}`, {method:'DELETE'});
+        fields = fields.filter(f=>f.id!==delBtn.dataset.del);
+        if (activeFieldId === delBtn.dataset.del) {
+          activeFieldId = null;
+          document.getElementById('settings-col').innerHTML = '<div class="settings-empty">← Select a field to edit it</div>';
+        }
+        renderFieldList();
+        schedulePreviewRefresh();
+      } catch(err) { showToast(err.message, true); }
+    });
+  });
+}
+
+document.getElementById('add-field-btn').addEventListener('click', async () => {
+  const type = document.getElementById('add-field-type').value;
+  const label = FIELD_TYPE_LABELS[type] || type;
+  try {
+    const newField = await apiFetch(`/events/${EVENT_ID}/fields`, {
+      method:'POST',
+      body:{ label, field_type: type, required: false },
+    });
+    fields.push(newField);
+    activeFieldId = newField.id;
+    renderFieldList();
+    renderFieldSettings(newField);
+    schedulePreviewRefresh();
+    initSortable();
+  } catch(err) { showToast('Add failed: '+err.message, true); }
+});
+
+// ── field settings drawer ──────────────────────────────────
+
+function renderFieldSettings(field) {
+  const col = document.getElementById('settings-col');
+  const hasOptions = ['select','multiselect','checkbox','radio'].includes(field.field_type);
+  const hasValidation = ['text','textarea','number','rating','multiselect','checkbox','file'].includes(field.field_type);
+  const opts = Array.isArray(field.options) ? field.options : [];
+  const rules = Array.isArray(field.logic_rules) ? field.logic_rules : [];
+
+  col.innerHTML = `
+    <div class="settings-inner">
+      <div class="settings-top">
+        <h4 class="settings-title">${esc(FIELD_TYPE_LABELS[field.field_type]||field.field_type)}</h4>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span class="save-status" id="field-save-status"></span>
+          <button class="btn btn-primary btn-xs" id="field-save-btn">Save</button>
+        </div>
+      </div>
+
+      <!-- core fields -->
+      <div class="field-group">
+        <label class="field-label">Label</label>
+        <input type="text" id="fs-label" value="${esc(field.label)}" ${field.is_built_in&&field.field_type==='email'?'readonly':''} />
+      </div>
+      ${field.field_type !== 'heading' && field.field_type !== 'hidden' ? `
+      <div class="field-group">
+        <label class="field-label">Placeholder</label>
+        <input type="text" id="fs-placeholder" value="${esc(field.placeholder||'')}" />
+      </div>` : ''}
+      <div class="field-group">
+        <label class="field-label">${field.field_type==='consent'?'Consent text (shown above checkbox)':'Helper text (shown below label)'}</label>
+        <textarea id="fs-helper" rows="2">${esc(field.helper_text||'')}</textarea>
+      </div>
+      ${field.field_type !== 'heading' ? `
+      <div class="toggle-row">
+        <span class="toggle-label">Required</span>
+        <label class="toggle">
+          <input type="checkbox" id="fs-required" ${field.required?'checked':''} ${field.is_built_in?'disabled':''} />
+          <span class="toggle-track"></span><span class="toggle-thumb"></span>
+        </label>
+      </div>` : ''}
+
+      <!-- options -->
+      ${hasOptions ? `
+      <div class="divider"></div>
+      <div class="field-group">
+        <label class="field-label">Options</label>
+        <div class="options-list" id="options-list">
+          ${opts.map((o,i)=>`
+            <div class="option-item" data-opt-idx="${i}">
+              <input type="text" class="opt-label" placeholder="Option label" value="${esc(o.label||'')}"/>
+              <input type="text" class="opt-val"   placeholder="Value"        value="${esc(o.value||'')}" style="width:90px;"/>
+              <button class="option-del" data-opt-del="${i}">✕</button>
+            </div>`).join('')}
+        </div>
+        <button class="btn btn-secondary btn-xs" id="add-option-btn" style="margin-top:6px;">+ Add option</button>
+      </div>` : ''}
+
+      <!-- validation -->
+      ${hasValidation ? renderValidationSection(field) : ''}
+
+      <!-- step assignment (only in multi-step mode) -->
+      ${formSettings.form_mode === 'multi' && steps.length ? `
+      <div class="divider"></div>
+      <div class="field-group">
+        <label class="field-label">Assign to step</label>
+        <select id="fs-step">
+          <option value="">— No step (unassigned) —</option>
+          ${steps.map(s=>`<option value="${esc(s.id)}"${field.step_id===s.id?' selected':''}>${esc(s.title)}</option>`).join('')}
+        </select>
+      </div>` : ''}
+
+      <!-- attendee type restriction -->
+      ${types.length > 1 ? `
+      <div class="divider"></div>
+      <div class="field-group">
+        <label class="field-label">Show only for attendee types (leave empty = show for all)</label>
+        <div id="type-restrict-list" style="display:flex;flex-direction:column;gap:5px;margin-top:4px;">
+          ${types.map(t=>`
+            <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+              <input type="checkbox" value="${esc(t.id)}"
+                ${(field.attendee_type_ids||[]).includes(t.id)?'checked':''}
+              /> ${esc(t.name)}
+            </label>`).join('')}
+        </div>
+      </div>` : ''}
+
+      <!-- conditional logic -->
+      <div class="logic-section">
+        <div class="logic-header">
+          <span class="logic-title">Conditional logic</span>
+          <button class="btn btn-secondary btn-xs" id="add-rule-btn">+ Add rule</button>
+        </div>
+        <div id="rules-list">
+          ${rules.map((r,ri) => renderRuleCard(r, ri, field)).join('')}
+        </div>
+      </div>
+    </div>`;
+
+  wireSettingsDrawer(field);
+}
+
+function renderValidationSection(field) {
+  const v = field.validation || {};
+  const ft = field.field_type;
+  let html = `<div class="divider"></div><div class="field-group"><label class="field-label">Validation</label>`;
+  if (['text','textarea'].includes(ft)) {
+    html += `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
+        <div><label class="field-label">Min length</label><input type="number" id="val-min" value="${esc(v.min||'')}" placeholder="—" /></div>
+        <div><label class="field-label">Max length</label><input type="number" id="val-max" value="${esc(v.max||'')}" placeholder="—" /></div>
+      </div>`;
+  }
+  if (['number','rating'].includes(ft)) {
+    html += `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
+        <div><label class="field-label">Min</label><input type="number" id="val-min" value="${esc(v.min??'')}" /></div>
+        <div><label class="field-label">Max</label><input type="number" id="val-max" value="${esc(v.max??'')||ft==='rating'?'5':''}" /></div>
+      </div>`;
+  }
+  if (['multiselect','checkbox'].includes(ft)) {
+    html += `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;">
+        <div><label class="field-label">Min selections</label><input type="number" id="val-min-sel" value="${esc(v.min_selections||'')}" /></div>
+        <div><label class="field-label">Max selections</label><input type="number" id="val-max-sel" value="${esc(v.max_selections||'')}" /></div>
+      </div>`;
+  }
+  if (ft === 'file') {
+    html += `
+      <div style="margin-top:4px;">
+        <label class="field-label">Allowed types (comma-separated, e.g. .pdf,image/*)</label>
+        <input type="text" id="val-allowed-types" value="${esc((v.allowed_types||[]).join(','))}" placeholder=".pdf,.jpg,.png" />
+        <label class="field-label" style="margin-top:6px;">Max size (MB)</label>
+        <input type="number" id="val-max-size" value="${esc(v.max_size_mb||10)}" />
+      </div>`;
+  }
+  html += `</div>`;
+  return html;
+}
+
+function renderRuleCard(rule, ri, field) {
+  const conditions = rule.conditions || [];
+  const match = rule.match || 'all';
+  return `
+    <div class="rule-card" data-rule-idx="${ri}">
+      <button class="rule-del" data-rule-del="${ri}">✕</button>
+      <div class="match-toggle">
+        <button class="match-btn${match==='all'?' active':''}" data-match="all">ALL</button>
+        <button class="match-btn${match==='any'?' active':''}" data-match="any">ANY</button>
+        <span class="sub" style="margin-left:4px;">condition(s) must pass</span>
+      </div>
+      <div class="conditions-list" data-rule-idx="${ri}">
+        ${conditions.map((c,ci)=>renderConditionRow(c,ri,ci)).join('')}
+      </div>
+      <button class="add-condition-btn" data-rule-idx="${ri}">+ Add condition</button>
+      <div class="rule-action-row" style="margin-top:8px;">
+        <select class="rule-action-sel" data-rule-idx="${ri}">
+          ${Object.entries(ACTION_LABELS).map(([v,l])=>`<option value="${v}"${rule.action===v?' selected':''}>${l}</option>`).join('')}
+        </select>
+        <select class="rule-target-sel" data-rule-idx="${ri}">
+          ${field.id !== 'this' ? `<option value="${esc(field.id)}"${(!rule.target_id||rule.target_id===field.id)?' selected':''}>This field</option>` : ''}
+          ${fields.filter(f=>f.id!==field.id).map(f=>`<option value="${esc(f.id)}"${rule.target_id===f.id?' selected':''}>${esc(f.label)}</option>`).join('')}
+        </select>
+      </div>
+    </div>`;
+}
+
+function renderConditionRow(cond, ri, ci) {
+  return `
+    <div class="rule-row" data-rule-idx="${ri}" data-cond-idx="${ci}">
+      <select class="cond-field-sel">
+        ${fields.map(f=>`<option value="${esc(f.id)}"${cond.field_id===f.id?' selected':''}>${esc(f.label)}</option>`).join('')}
+      </select>
+      <select class="cond-op-sel">
+        ${Object.entries(OP_LABELS).map(([v,l])=>`<option value="${v}"${cond.op===v?' selected':''}>${l}</option>`).join('')}
+      </select>
+      <input type="text" class="cond-val-inp" value="${esc(cond.value||'')}" placeholder="value" style="min-width:60px;flex:1;" />
+    </div>`;
+}
+
+function wireSettingsDrawer(field) {
+  const col = document.getElementById('settings-col');
+
+  // Options management
+  const optsList = col.querySelector('#options-list');
+  if (optsList) {
+    col.querySelector('#add-option-btn')?.addEventListener('click', () => {
+      const div = document.createElement('div');
+      div.className = 'option-item';
+      const idx = optsList.children.length;
+      div.dataset.optIdx = idx;
+      div.innerHTML = `<input type="text" class="opt-label" placeholder="Option label" /><input type="text" class="opt-val" placeholder="Value" style="width:90px;"/><button class="option-del">✕</button>`;
+      optsList.appendChild(div);
+      div.querySelector('.option-del').addEventListener('click', ()=>div.remove());
+    });
+    optsList.querySelectorAll('.option-del').forEach(btn=>btn.addEventListener('click',()=>btn.closest('.option-item').remove()));
+  }
+
+  // Rules
+  const rulesList = col.querySelector('#rules-list');
+  col.querySelector('#add-rule-btn')?.addEventListener('click', () => {
+    const ri = rulesList.children.length;
+    const newRule = { conditions:[{field_id: fields[0]?.id||'', op:'equals', value:''}], match:'all', action:'show', target_id: field.id };
+    const div = document.createElement('div');
+    div.innerHTML = renderRuleCard(newRule, ri, field);
+    rulesList.appendChild(div.firstElementChild);
+    wireRuleCardEvents(rulesList.lastElementChild, ri, field);
+  });
+  col.querySelectorAll('.rule-card').forEach((card,ri) => wireRuleCardEvents(card, ri, field));
+
+  // Save
+  col.querySelector('#field-save-btn').addEventListener('click', () => saveField(field));
+
+  // Auto-save on input change (debounced)
+  col.addEventListener('input', () => { clearTimeout(col._saveDeb); col._saveDeb = setTimeout(() => saveField(field, true), 800); });
+  col.addEventListener('change', () => { clearTimeout(col._saveDeb); col._saveDeb = setTimeout(() => saveField(field, true), 800); });
+}
+
+function wireRuleCardEvents(card, ri, field) {
+  card.querySelector('.rule-del')?.addEventListener('click', () => { card.remove(); saveField(field, true); });
+  card.querySelectorAll('.match-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      card.querySelectorAll('.match-btn').forEach(b=>b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+  card.querySelector('.add-condition-btn')?.addEventListener('click', () => {
+    const condList = card.querySelector('.conditions-list');
+    const ci = condList.children.length;
+    const div = document.createElement('div');
+    div.innerHTML = renderConditionRow({field_id:fields[0]?.id||'',op:'equals',value:''}, ri, ci);
+    condList.appendChild(div.firstElementChild);
+  });
+}
+
+function collectFieldSettings(field) {
+  const col = document.getElementById('settings-col');
+  const get = id => col.querySelector('#'+id);
+
+  const label = get('fs-label')?.value?.trim() || field.label;
+  const placeholder = get('fs-placeholder')?.value?.trim() || null;
+  const helper_text = get('fs-helper')?.value?.trim() || null;
+  const required    = get('fs-required')?.checked ?? field.required;
+  const step_id     = get('fs-step')?.value || null;
+
+  // Options
+  let options = null;
+  const optsList = col.querySelector('#options-list');
+  if (optsList) {
+    options = [...optsList.querySelectorAll('.option-item')].map(item => ({
+      label: item.querySelector('.opt-label')?.value?.trim() || '',
+      value: item.querySelector('.opt-val')?.value?.trim()  || item.querySelector('.opt-label')?.value?.trim() || '',
+    })).filter(o => o.label);
+  }
+
+  // Validation
+  let validation = null;
+  const ft = field.field_type;
+  if (['text','textarea','number','rating','multiselect','checkbox','file'].includes(ft)) {
+    validation = {};
+    const vmin = get('val-min');  if (vmin?.value) validation.min = parseFloat(vmin.value);
+    const vmax = get('val-max');  if (vmax?.value) validation.max = parseFloat(vmax.value);
+    const vmis = get('val-min-sel'); if (vmis?.value) validation.min_selections = parseInt(vmis.value);
+    const vmas = get('val-max-sel'); if (vmas?.value) validation.max_selections = parseInt(vmas.value);
+    const vat  = get('val-allowed-types'); if (vat?.value) validation.allowed_types = vat.value.split(',').map(s=>s.trim());
+    const vsz  = get('val-max-size'); if (vsz?.value) validation.max_size_mb = parseInt(vsz.value);
+    if (!Object.keys(validation).length) validation = null;
+  }
+
+  // Attendee type restriction
+  let attendee_type_ids = null;
+  const typeChecks = [...col.querySelectorAll('#type-restrict-list input:checked')];
+  if (typeChecks.length) attendee_type_ids = typeChecks.map(i=>i.value);
+
+  // Logic rules
+  const logic_rules = [...col.querySelectorAll('.rule-card')].map(card => {
+    const match = card.querySelector('.match-btn.active')?.dataset.match || 'all';
+    const action = card.querySelector('.rule-action-sel')?.value || 'show';
+    const target_id = card.querySelector('.rule-target-sel')?.value || field.id;
+    const conditions = [...card.querySelectorAll('.rule-row')].map(row => ({
+      field_id: row.querySelector('.cond-field-sel')?.value || '',
+      op:       row.querySelector('.cond-op-sel')?.value    || 'equals',
+      value:    row.querySelector('.cond-val-inp')?.value?.trim() || '',
+    })).filter(c => c.field_id);
+    return { conditions, match, action, target_id };
+  });
+
+  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id };
+}
+
+async function saveField(field, silent = false) {
+  const statusEl = document.getElementById('field-save-status');
+  if (statusEl) { statusEl.textContent = 'Saving…'; statusEl.className = 'save-status saving'; }
+  const body = collectFieldSettings(field);
+  try {
+    const updated = await apiFetch(`/events/${EVENT_ID}/fields/${field.id}`, { method:'PATCH', body });
+    Object.assign(field, updated);
+    fields[fields.findIndex(f=>f.id===field.id)] = field;
+    if (statusEl) { statusEl.textContent = 'Saved'; statusEl.className = 'save-status saved'; setTimeout(()=>{statusEl.textContent='';},2000); }
+    renderFieldList();
+    schedulePreviewRefresh();
+    if (!silent) showToast('Field saved');
+  } catch(err) {
+    if (statusEl) { statusEl.textContent = 'Error'; statusEl.className = 'save-status error'; }
+    if (!silent) showToast(err.message, true);
+  }
+}
+
+// ── attendee types ──────────────────────────────────────────
+
+function renderTypesPanel() {
+  const grid = document.getElementById('types-grid');
+  grid.innerHTML = `
+    ${types.map(t=>`
+      <div class="type-card" data-type-id="${esc(t.id)}">
+        <div class="type-card-header">
+          <span class="type-color-dot" style="background:${esc(t.color||'#6c47ff')};"></span>
+          <span class="type-card-name">${esc(t.name)}</span>
+          <div class="type-card-actions">
+            <button class="btn btn-xs btn-secondary type-save-btn">Save</button>
+            <button class="btn btn-xs btn-secondary type-del-btn">Delete</button>
+          </div>
+        </div>
+        <div class="type-fields">
+          <div class="field-group">
+            <label class="field-label">Name</label>
+            <input type="text" class="type-name-inp" value="${esc(t.name)}" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Color</label>
+            <input type="color" class="type-color-inp" value="${esc(t.color||'#6c47ff')}" style="width:100%;height:32px;padding:2px;" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Price ($, blank=free)</label>
+            <input type="number" class="type-price-inp" value="${esc(t.price??'')}" placeholder="Free" min="0" step="0.01" />
+          </div>
+          <div class="field-group">
+            <label class="field-label">Capacity (blank=unlimited)</label>
+            <input type="number" class="type-cap-inp" value="${esc(t.capacity??'')}" placeholder="∞" min="1" />
+          </div>
+          <div class="field-group" style="grid-column:1/-1;">
+            <label class="field-label">Description</label>
+            <input type="text" class="type-desc-inp" value="${esc(t.description||'')}" placeholder="Shown on form" />
+          </div>
+          <div class="field-group" style="grid-column:1/-1;">
+            <div class="toggle-row" style="padding:0;">
+              <span class="toggle-label">Requires manual approval</span>
+              <label class="toggle">
+                <input type="checkbox" class="type-approval-inp" ${t.requires_approval?'checked':''} />
+                <span class="toggle-track"></span><span class="toggle-thumb"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>`).join('')}
+    <div class="type-add-form">
+      <h4>+ New attendee type</h4>
+      <div class="type-fields">
+        <div class="field-group"><label class="field-label">Name</label><input type="text" id="new-type-name" placeholder="General" /></div>
+        <div class="field-group"><label class="field-label">Color</label><input type="color" id="new-type-color" value="#6c47ff" style="width:100%;height:32px;padding:2px;" /></div>
+        <div class="field-group"><label class="field-label">Price</label><input type="number" id="new-type-price" placeholder="Free" min="0" step="0.01" /></div>
+        <div class="field-group"><label class="field-label">Capacity</label><input type="number" id="new-type-cap" placeholder="∞" min="1" /></div>
+      </div>
+      <button class="btn btn-primary btn-sm" id="create-type-btn" style="margin-top:8px;">Create type</button>
+      <p class="error-msg" id="new-type-err"></p>
+    </div>`;
+
+  // wire existing type save/delete
+  grid.querySelectorAll('.type-card[data-type-id]').forEach(card => {
+    const typeId = card.dataset.typeId;
+    const type   = types.find(t=>t.id===typeId);
+
+    card.querySelector('.type-save-btn').addEventListener('click', async () => {
+      try {
+        const body = {
+          name:              card.querySelector('.type-name-inp').value.trim(),
+          color:             card.querySelector('.type-color-inp').value,
+          price:             card.querySelector('.type-price-inp').value || null,
+          capacity:          card.querySelector('.type-cap-inp').value || null,
+          description:       card.querySelector('.type-desc-inp').value.trim() || null,
+          requires_approval: card.querySelector('.type-approval-inp').checked,
+        };
+        const updated = await apiFetch(`/events/${EVENT_ID}/attendee-types/${typeId}`, {method:'PATCH',body});
+        Object.assign(type, updated);
+        showToast('Type saved');
+        renderTypesPanel();
+        schedulePreviewRefresh();
+      } catch(err) { showToast(err.message, true); }
+    });
+
+    card.querySelector('.type-del-btn').addEventListener('click', async () => {
+      if (!confirm(`Delete "${type.name}"? This cannot be undone.`)) return;
+      try {
+        await apiFetch(`/events/${EVENT_ID}/attendee-types/${typeId}`, {method:'DELETE'});
+        types = types.filter(t=>t.id!==typeId);
+        renderTypesPanel();
+        schedulePreviewRefresh();
+      } catch(err) { showToast(err.message, true); }
+    });
+  });
+
+  // create
+  grid.querySelector('#create-type-btn').addEventListener('click', async () => {
+    const errEl = grid.querySelector('#new-type-err');
+    errEl.classList.remove('show');
+    const name = grid.querySelector('#new-type-name').value.trim();
+    if (!name) { errEl.textContent='Name is required'; errEl.classList.add('show'); return; }
+    try {
+      const t = await apiFetch(`/events/${EVENT_ID}/attendee-types`, { method:'POST', body:{
+        name,
+        color: grid.querySelector('#new-type-color').value,
+        price: grid.querySelector('#new-type-price').value || null,
+        capacity: grid.querySelector('#new-type-cap').value || null,
+      }});
+      types.push(t);
+      renderTypesPanel();
+      schedulePreviewRefresh();
+    } catch(err) { errEl.textContent=err.message; errEl.classList.add('show'); }
+  });
+}
+
+// ── steps panel ────────────────────────────────────────────
+
+function renderStepsPanel() {
+  const list = document.getElementById('steps-list');
+  list.innerHTML = steps.length ? steps.map(s=>`
+    <div class="step-row" data-step-id="${esc(s.id)}">
+      <span class="drag-handle">⠿</span>
+      <input class="step-title-edit" type="text" value="${esc(s.title)}" data-step-id="${esc(s.id)}" />
+      <button class="step-del" data-step-del="${esc(s.id)}">✕</button>
+    </div>`).join('') : '<p class="sub">No steps yet.</p>';
+
+  list.querySelectorAll('.step-title-edit').forEach(inp => {
+    inp.addEventListener('change', async () => {
+      try {
+        const updated = await apiFetch(`/events/${EVENT_ID}/form-steps/${inp.dataset.stepId}`, {method:'PATCH',body:{title:inp.value.trim()}});
+        const s = steps.find(s=>s.id===inp.dataset.stepId);
+        if (s) s.title = updated.title;
+      } catch(err) { showToast(err.message, true); }
+    });
+  });
+  list.querySelectorAll('.step-del').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('Delete this step? Fields in it will be unassigned.')) return;
+      try {
+        await apiFetch(`/events/${EVENT_ID}/form-steps/${btn.dataset.stepDel}`, {method:'DELETE'});
+        steps = steps.filter(s=>s.id!==btn.dataset.stepDel);
+        renderStepsPanel();
+        schedulePreviewRefresh();
+      } catch(err) { showToast(err.message, true); }
+    });
+  });
+}
+
+document.getElementById('add-step-btn').addEventListener('click', async () => {
+  const title = prompt('Step title:', `Step ${steps.length+1}`);
+  if (!title) return;
+  try {
+    const s = await apiFetch(`/events/${EVENT_ID}/form-steps`, {method:'POST',body:{title}});
+    steps.push(s);
+    renderStepsPanel();
+  } catch(err) { showToast(err.message, true); }
+});
+
+// ── form settings panel ────────────────────────────────────
+
+function renderSettingsPanel() {
+  document.getElementById('setting-multistep').checked = formSettings.form_mode === 'multi';
+  document.getElementById('setting-submit-label').value = formSettings.form_submit_label || '';
+  document.getElementById('setting-success-msg').value  = formSettings.form_success_msg  || '';
+  document.getElementById('setting-success-url').value  = formSettings.form_success_url  || '';
+}
+
+document.getElementById('save-settings-btn').addEventListener('click', async () => {
+  const errEl = document.getElementById('settings-err');
+  errEl.classList.remove('show');
+  const body = {
+    form_mode:          document.getElementById('setting-multistep').checked ? 'multi' : 'single',
+    form_submit_label:  document.getElementById('setting-submit-label').value.trim() || 'Register',
+    form_success_msg:   document.getElementById('setting-success-msg').value.trim() || null,
+    form_success_url:   document.getElementById('setting-success-url').value.trim() || null,
+  };
+  try {
+    await apiFetch(`/events/${EVENT_ID}/form`, {method:'PATCH', body});
+    Object.assign(formSettings, body);
+    showToast('Settings saved');
+    schedulePreviewRefresh();
+  } catch(err) { errEl.textContent=err.message; errEl.classList.add('show'); }
+});
+
+// ── live preview ───────────────────────────────────────────
+
+function schedulePreviewRefresh() {
+  clearTimeout(previewDebounce);
+  previewDebounce = setTimeout(refreshPreview, 500);
+}
+
+async function refreshPreview() {
+  const frame = document.getElementById('preview-frame');
+  if (!frame) return;
+  try {
+    const res = await fetch(`/dashboard/api/events/${EVENT_ID}/form/preview`, { credentials:'include' });
+    if (!res.ok) return;
+    frame.srcdoc = await res.text();
+  } catch(_) {}
+}
+
+// ── boot ──────────────────────────────────────────────────
+init();
+</script>
+</body>
+</html>

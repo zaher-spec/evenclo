@@ -1,0 +1,502 @@
+// routes/forms.js
+// Tenant-facing form editor API.
+// Mounted at /dashboard/api by server.js.
+// All routes require requireTenantUser (JWT tenant_user).
+
+import express from 'express';
+import { requireTenantUser } from '../auth.js';
+import { renderFormHtml } from '../form-renderer.js';
+
+export default function formsRoutes(pool) {
+  const router = express.Router();
+
+  // ── helpers ──────────────────────────────────────────────
+
+  async function assertEventOwner(eventId, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`,
+      [eventId, tenantId]
+    );
+    return rows[0] || null;
+  }
+
+  // ==================== FORM SETTINGS ====================
+
+  // GET /events/:eventId/form — get form-level settings + attendee types + steps + field count
+  router.get('/events/:eventId/form', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const { rows: types } = await pool.query(
+        `SELECT * FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`,
+        [ev.id]
+      );
+      const { rows: steps } = await pool.query(
+        `SELECT * FROM event_form_steps WHERE event_id = $1 ORDER BY sort_order`,
+        [ev.id]
+      );
+      const { rows: fieldCount } = await pool.query(
+        `SELECT COUNT(*) FROM event_registration_fields WHERE event_id = $1`,
+        [ev.id]
+      );
+
+      res.json({
+        event_id: ev.id,
+        form_mode: ev.form_mode || 'single',
+        form_submit_label: ev.form_submit_label || 'Register',
+        form_success_url: ev.form_success_url || null,
+        form_success_msg: ev.form_success_msg || null,
+        attendee_types: types,
+        steps,
+        field_count: parseInt(fieldCount[0].count, 10),
+      });
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/form — update form settings
+  router.patch('/events/:eventId/form', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const { form_mode, form_submit_label, form_success_url, form_success_msg } = req.body;
+      const sets = [];
+      const vals = [];
+      let i = 1;
+      if (form_mode          !== undefined) { sets.push(`form_mode = $${i++}`);          vals.push(form_mode); }
+      if (form_submit_label  !== undefined) { sets.push(`form_submit_label = $${i++}`);  vals.push(form_submit_label); }
+      if (form_success_url   !== undefined) { sets.push(`form_success_url = $${i++}`);   vals.push(form_success_url); }
+      if (form_success_msg   !== undefined) { sets.push(`form_success_msg = $${i++}`);   vals.push(form_success_msg); }
+      if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+      vals.push(ev.id);
+      await pool.query(`UPDATE events SET ${sets.join(',')} WHERE id = $${i}`, vals);
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // ==================== ATTENDEE TYPES ====================
+
+  // GET /events/:eventId/attendee-types
+  router.get('/events/:eventId/attendee-types', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT * FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`,
+        [ev.id]
+      );
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // POST /events/:eventId/attendee-types
+  router.post('/events/:eventId/attendee-types', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { name, description, color, price, early_price, early_cutoff, capacity, requires_approval, is_default } = req.body;
+      if (!name) return res.status(400).json({ error: 'name is required' });
+
+      // Only one type can be default
+      if (is_default) {
+        await pool.query(
+          `UPDATE event_attendee_types SET is_default = false WHERE event_id = $1`,
+          [ev.id]
+        );
+      }
+
+      const { rows: maxRow } = await pool.query(
+        `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM event_attendee_types WHERE event_id = $1`,
+        [ev.id]
+      );
+      const { rows } = await pool.query(
+        `INSERT INTO event_attendee_types
+           (event_id, name, description, color, price, early_price, early_cutoff, capacity, requires_approval, is_default, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+        [ev.id, name, description||null, color||'#6c47ff',
+         price ?? null, early_price ?? null, early_cutoff ?? null,
+         capacity ?? null, !!requires_approval, !!is_default, maxRow[0].n]
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/attendee-types/:typeId
+  router.patch('/events/:eventId/attendee-types/:typeId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const allowed = ['name','description','color','price','early_price','early_cutoff',
+                       'capacity','requires_approval','is_default','sort_order'];
+      const sets = []; const vals = []; let i = 1;
+      for (const k of allowed) {
+        if (req.body[k] !== undefined) { sets.push(`${k} = $${i++}`); vals.push(req.body[k]); }
+      }
+      if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+
+      if (req.body.is_default) {
+        await pool.query(`UPDATE event_attendee_types SET is_default = false WHERE event_id = $1`, [ev.id]);
+      }
+
+      vals.push(req.params.typeId, ev.id);
+      const { rows } = await pool.query(
+        `UPDATE event_attendee_types SET ${sets.join(',')} WHERE id = $${i++} AND event_id = $${i} RETURNING *`,
+        vals
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Attendee type not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // DELETE /events/:eventId/attendee-types/:typeId
+  router.delete('/events/:eventId/attendee-types/:typeId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      // Prevent delete if registrants reference this type
+      const { rows: usageRows } = await pool.query(
+        `SELECT COUNT(*) FROM registrants WHERE attendee_type_id = $1`,
+        [req.params.typeId]
+      );
+      if (parseInt(usageRows[0].count, 10) > 0) {
+        return res.status(409).json({ error: 'Cannot delete type: registrants exist for this type' });
+      }
+      await pool.query(
+        `DELETE FROM event_attendee_types WHERE id = $1 AND event_id = $2`,
+        [req.params.typeId, ev.id]
+      );
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/attendee-types/reorder
+  router.patch('/events/:eventId/attendee-types/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body; // [{id, sort_order}]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order } of order) {
+          await client.query(
+            `UPDATE event_attendee_types SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
+            [sort_order, id, ev.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // ==================== FORM STEPS ====================
+
+  // GET /events/:eventId/form-steps
+  router.get('/events/:eventId/form-steps', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT * FROM event_form_steps WHERE event_id = $1 ORDER BY sort_order`,
+        [ev.id]
+      );
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // POST /events/:eventId/form-steps
+  router.post('/events/:eventId/form-steps', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { title } = req.body;
+      if (!title) return res.status(400).json({ error: 'title is required' });
+      const { rows: maxRow } = await pool.query(
+        `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM event_form_steps WHERE event_id = $1`,
+        [ev.id]
+      );
+      const { rows } = await pool.query(
+        `INSERT INTO event_form_steps (event_id, title, sort_order) VALUES ($1,$2,$3) RETURNING *`,
+        [ev.id, title, maxRow[0].n]
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/form-steps/:stepId
+  router.patch('/events/:eventId/form-steps/:stepId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { title, sort_order } = req.body;
+      const sets = []; const vals = []; let i = 1;
+      if (title      !== undefined) { sets.push(`title = $${i++}`);      vals.push(title); }
+      if (sort_order !== undefined) { sets.push(`sort_order = $${i++}`); vals.push(sort_order); }
+      if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+      vals.push(req.params.stepId, ev.id);
+      const { rows } = await pool.query(
+        `UPDATE event_form_steps SET ${sets.join(',')} WHERE id=$${i++} AND event_id=$${i} RETURNING *`,
+        vals
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Step not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // DELETE /events/:eventId/form-steps/:stepId
+  router.delete('/events/:eventId/form-steps/:stepId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      // Unlink fields from this step (they stay, just become stepless)
+      await pool.query(
+        `UPDATE event_registration_fields SET step_id = NULL WHERE step_id = $1 AND event_id = $2`,
+        [req.params.stepId, ev.id]
+      );
+      await pool.query(`DELETE FROM event_form_steps WHERE id = $1 AND event_id = $2`, [req.params.stepId, ev.id]);
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/form-steps/reorder
+  router.patch('/events/:eventId/form-steps/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order } of order) {
+          await client.query(
+            `UPDATE event_form_steps SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
+            [sort_order, id, ev.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // ==================== FIELDS ====================
+
+  // GET /events/:eventId/fields — all fields for this event
+  router.get('/events/:eventId/fields', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`,
+        [ev.id]
+      );
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // POST /events/:eventId/fields
+  router.post('/events/:eventId/fields', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const {
+        label, field_type, required, placeholder, helper_text,
+        options, validation, logic_rules, visible_options,
+        attendee_type_ids, step_id,
+      } = req.body;
+
+      if (!label) return res.status(400).json({ error: 'label is required' });
+
+      // Validate step_id belongs to this event
+      if (step_id) {
+        const { rows: stepCheck } = await pool.query(
+          `SELECT id FROM event_form_steps WHERE id=$1 AND event_id=$2`,
+          [step_id, ev.id]
+        );
+        if (!stepCheck.length) return res.status(400).json({ error: 'step_id not found for this event' });
+      }
+
+      const { rows: maxRow } = await pool.query(
+        `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM event_registration_fields WHERE event_id=$1`,
+        [ev.id]
+      );
+
+      const { rows } = await pool.query(
+        `INSERT INTO event_registration_fields
+           (event_id, step_id, label, field_type, required, placeholder, helper_text,
+            options, validation, logic_rules, visible_options, attendee_type_ids, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [
+          ev.id, step_id ?? null, label, field_type || 'text', !!required,
+          placeholder ?? null, helper_text ?? null,
+          options      != null ? JSON.stringify(options)       : null,
+          validation   != null ? JSON.stringify(validation)    : null,
+          JSON.stringify(logic_rules   ?? []),
+          JSON.stringify(visible_options ?? []),
+          attendee_type_ids?.length ? attendee_type_ids : null,
+          maxRow[0].n,
+        ]
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/fields/:fieldId
+  router.patch('/events/:eventId/fields/:fieldId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      // Prevent editing built-in fields' type
+      const { rows: existing } = await pool.query(
+        `SELECT * FROM event_registration_fields WHERE id=$1 AND event_id=$2`,
+        [req.params.fieldId, ev.id]
+      );
+      if (!existing.length) return res.status(404).json({ error: 'Field not found' });
+      if (existing[0].is_built_in && req.body.field_type && req.body.field_type !== existing[0].field_type) {
+        return res.status(400).json({ error: 'Cannot change field_type of a built-in field' });
+      }
+
+      const allowed = ['label','field_type','required','placeholder','helper_text',
+                       'options','validation','logic_rules','visible_options',
+                       'attendee_type_ids','step_id','sort_order'];
+      const jsonFields = new Set(['options','validation','logic_rules','visible_options']);
+      const sets = []; const vals = []; let i = 1;
+
+      for (const k of allowed) {
+        if (req.body[k] !== undefined) {
+          sets.push(`${k} = $${i++}`);
+          vals.push(jsonFields.has(k) ? JSON.stringify(req.body[k]) : req.body[k]);
+        }
+      }
+      if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+
+      vals.push(req.params.fieldId, ev.id);
+      const { rows } = await pool.query(
+        `UPDATE event_registration_fields SET ${sets.join(',')} WHERE id=$${i++} AND event_id=$${i} RETURNING *`,
+        vals
+      );
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // DELETE /events/:eventId/fields/:fieldId
+  router.delete('/events/:eventId/fields/:fieldId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT is_built_in FROM event_registration_fields WHERE id=$1 AND event_id=$2`,
+        [req.params.fieldId, ev.id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Field not found' });
+      if (rows[0].is_built_in) return res.status(400).json({ error: 'Cannot delete built-in field' });
+      await pool.query(
+        `DELETE FROM event_registration_fields WHERE id=$1 AND event_id=$2`,
+        [req.params.fieldId, ev.id]
+      );
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /events/:eventId/fields/reorder
+  router.patch('/events/:eventId/fields/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body; // [{id, sort_order, step_id?}]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order, step_id } of order) {
+          await client.query(
+            `UPDATE event_registration_fields SET sort_order=$1, step_id=$2 WHERE id=$3 AND event_id=$4`,
+            [sort_order, step_id ?? null, id, ev.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // ==================== FORM PREVIEW ====================
+
+  // GET /events/:eventId/form/preview — server-rendered form HTML for iframe
+  router.get('/events/:eventId/form/preview', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const { rows: types } = await pool.query(
+        `SELECT * FROM event_attendee_types WHERE event_id=$1 ORDER BY sort_order`, [ev.id]
+      );
+      const { rows: steps } = await pool.query(
+        `SELECT * FROM event_form_steps WHERE event_id=$1 ORDER BY sort_order`, [ev.id]
+      );
+      const { rows: fields } = await pool.query(
+        `SELECT * FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [ev.id]
+      );
+
+      const html = renderFormHtml({ event: ev, types, steps, fields, preview: true });
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(html);
+    } catch (err) { next(err); }
+  });
+
+  // ==================== PROMO CODES ====================
+
+  // GET /events/:eventId/promo-codes
+  router.get('/events/:eventId/promo-codes', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT * FROM event_promo_codes WHERE event_id=$1 ORDER BY created_at DESC`, [ev.id]
+      );
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // POST /events/:eventId/promo-codes
+  router.post('/events/:eventId/promo-codes', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { code, discount_type, discount_value, usage_limit, expires_at, attendee_type_ids } = req.body;
+      if (!code || !discount_value) return res.status(400).json({ error: 'code and discount_value required' });
+      const { rows } = await pool.query(
+        `INSERT INTO event_promo_codes (event_id,code,discount_type,discount_value,usage_limit,expires_at,attendee_type_ids)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [ev.id, code.toUpperCase(), discount_type||'percent', discount_value,
+         usage_limit??null, expires_at??null, attendee_type_ids?.length?attendee_type_ids:null]
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'Code already exists for this event' });
+      next(err);
+    }
+  });
+
+  // DELETE /events/:eventId/promo-codes/:codeId
+  router.delete('/events/:eventId/promo-codes/:codeId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      await pool.query(
+        `DELETE FROM event_promo_codes WHERE id=$1 AND event_id=$2`,
+        [req.params.codeId, ev.id]
+      );
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  return router;
+}

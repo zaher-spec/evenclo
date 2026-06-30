@@ -1,0 +1,787 @@
+// form-renderer.js
+// Server-side renderer for the registration form.
+// Used by:
+//   - /dashboard/api/events/:id/form/preview  (editor live preview)
+//   - section-renderer.js renderRegistrationForm()  (public page)
+//   - POST /registrants server-side logic evaluation
+//
+// No external dependencies.
+
+// ── safety helpers ────────────────────────────────────────
+
+function esc(str) {
+  if (str == null) return '';
+  return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function escAttr(str) { return esc(str); }
+
+// ── logic evaluator (runs both server + client-side) ─────
+
+/**
+ * Evaluate whether a single condition passes.
+ * @param {object} cond  - {field_id, op, value}
+ * @param {object} vals  - current form values keyed by field_id
+ */
+function evalCondition(cond, vals) {
+  const actual = vals[cond.field_id];
+  const target = cond.value;
+  const actualStr = actual == null ? '' : String(actual).toLowerCase();
+  const targetStr = target == null ? '' : String(target).toLowerCase();
+
+  switch (cond.op) {
+    case 'equals':         return actualStr === targetStr;
+    case 'not_equals':     return actualStr !== targetStr;
+    case 'contains':       return actualStr.includes(targetStr);
+    case 'not_contains':   return !actualStr.includes(targetStr);
+    case 'is_empty':       return !actual || actual === '';
+    case 'is_not_empty':   return !!(actual && actual !== '');
+    case 'greater_than':   return parseFloat(actual) > parseFloat(target);
+    case 'less_than':      return parseFloat(actual) < parseFloat(target);
+    case 'is_one_of': {
+      const targets = Array.isArray(target) ? target.map(t => String(t).toLowerCase()) : [targetStr];
+      // actual can be a JSON array (multiselect) or a plain string
+      let actuals;
+      try { actuals = JSON.parse(actual); } catch (_) { actuals = [actual]; }
+      if (!Array.isArray(actuals)) actuals = [actuals];
+      return actuals.some(a => targets.includes(String(a).toLowerCase()));
+    }
+    case 'is_not_one_of': {
+      const targets = Array.isArray(target) ? target.map(t => String(t).toLowerCase()) : [targetStr];
+      let actuals;
+      try { actuals = JSON.parse(actual); } catch (_) { actuals = [actual]; }
+      if (!Array.isArray(actuals)) actuals = [actuals];
+      return !actuals.some(a => targets.includes(String(a).toLowerCase()));
+    }
+    default: return true;
+  }
+}
+
+/**
+ * Evaluate a rule group.
+ * @param {object[]} conditions
+ * @param {'all'|'any'} match
+ * @param {object} vals
+ */
+function evalRuleGroup(conditions, match, vals) {
+  if (!conditions?.length) return true;
+  if (match === 'any') return conditions.some(c => evalCondition(c, vals));
+  return conditions.every(c => evalCondition(c, vals));
+}
+
+/**
+ * Given all fields and current values, return the set of visible field ids
+ * and which fields are required.
+ *
+ * @param {object[]} fields  - DB field rows
+ * @param {object}   vals    - {field_id: value}
+ * @param {string}   attendeeTypeId
+ * @returns {{ visibleIds: Set<string>, requiredIds: Set<string> }}
+ */
+export function evaluateLogic(fields, vals, attendeeTypeId) {
+  const visibleIds  = new Set();
+  const requiredIds = new Set();
+
+  for (const field of fields) {
+    // Attendee-type filter
+    if (field.attendee_type_ids?.length && attendeeTypeId) {
+      if (!field.attendee_type_ids.includes(attendeeTypeId)) continue;
+    }
+
+    // Default state: visible, required as configured
+    let visible  = true;
+    let required = field.required;
+
+    const rules = Array.isArray(field.logic_rules) ? field.logic_rules : [];
+    for (const rule of rules) {
+      const passes = evalRuleGroup(rule.conditions, rule.match || 'all', vals);
+      if (!passes) continue;
+      switch (rule.action) {
+        case 'hide':      visible  = false; break;
+        case 'show':      visible  = true;  break;
+        case 'require':   required = true;  break;
+        case 'unrequire': required = false; break;
+      }
+    }
+
+    if (visible) {
+      visibleIds.add(field.id);
+      if (required) requiredIds.add(field.id);
+    }
+  }
+
+  return { visibleIds, requiredIds };
+}
+
+/**
+ * Server-side submission validation.
+ * Returns { ok: true } or { ok: false, errors: {field_id: message} }
+ */
+export function validateSubmission(fields, rawValues, attendeeTypeId) {
+  const { visibleIds, requiredIds } = evaluateLogic(fields, rawValues, attendeeTypeId);
+  const errors = {};
+
+  for (const field of fields) {
+    if (!visibleIds.has(field.id)) continue;  // hidden — skip entirely
+    const val = rawValues[field.id];
+    const isEmpty = val == null || val === '' || (Array.isArray(val) && !val.length);
+
+    if (requiredIds.has(field.id) && isEmpty) {
+      errors[field.id] = `${field.label} is required`;
+      continue;
+    }
+    if (isEmpty) continue;
+
+    const v = field.validation || {};
+    // min/max length for text fields
+    if (v.min && String(val).length < v.min) {
+      errors[field.id] = `${field.label} must be at least ${v.min} characters`;
+    }
+    if (v.max && String(val).length > v.max) {
+      errors[field.id] = `${field.label} must be at most ${v.max} characters`;
+    }
+    // number min/max
+    if (field.field_type === 'number' || field.field_type === 'rating') {
+      const n = parseFloat(val);
+      if (v.min != null && n < v.min) errors[field.id] = `${field.label} must be ≥ ${v.min}`;
+      if (v.max != null && n > v.max) errors[field.id] = `${field.label} must be ≤ ${v.max}`;
+    }
+    // multiselect min/max
+    if (field.field_type === 'multiselect' || field.field_type === 'checkbox') {
+      let arr;
+      try { arr = JSON.parse(val); } catch (_) { arr = [val]; }
+      if (!Array.isArray(arr)) arr = [arr];
+      if (v.min_selections && arr.length < v.min_selections) {
+        errors[field.id] = `Select at least ${v.min_selections} option(s)`;
+      }
+      if (v.max_selections && arr.length > v.max_selections) {
+        errors[field.id] = `Select at most ${v.max_selections} option(s)`;
+      }
+    }
+    // email
+    if (field.field_type === 'email' && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      errors[field.id] = 'Please enter a valid email address';
+    }
+    // url
+    if (field.field_type === 'url' && val) {
+      try { new URL(val); } catch (_) { errors[field.id] = 'Please enter a valid URL (include https://)'; }
+    }
+  }
+
+  return Object.keys(errors).length ? { ok: false, errors } : { ok: true };
+}
+
+// ── field HTML renderers ──────────────────────────────────
+
+function renderFieldHtml(field, value = '', opts = {}) {
+  const { preview = false } = opts;
+  const id = `f_${field.id.replace(/-/g,'_')}`;
+  const name = field.id;
+  const reqAttr = field.required ? ' required' : '';
+  const ph = field.placeholder ? ` placeholder="${escAttr(field.placeholder)}"` : '';
+  const valAttr = value ? ` value="${escAttr(value)}"` : '';
+
+  let input = '';
+
+  switch (field.field_type) {
+    case 'text':
+    case 'email':
+    case 'phone':
+    case 'url':
+      input = `<input type="${field.field_type === 'phone' ? 'tel' : field.field_type}" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} autocomplete="${field.field_type === 'email' ? 'email' : 'off'}" />`;
+      break;
+
+    case 'textarea':
+      input = `<textarea id="${id}" name="${name}" rows="4"${ph}${reqAttr}>${esc(value)}</textarea>`;
+      break;
+
+    case 'number':
+      const vn = field.validation || {};
+      input = `<input type="number" id="${id}" name="${name}"${valAttr}${ph}${reqAttr}${vn.min!=null?` min="${escAttr(vn.min)}"`:''} ${vn.max!=null?`max="${escAttr(vn.max)}"`:''} ${vn.step!=null?`step="${escAttr(vn.step)}"`:''} />`;
+      break;
+
+    case 'rating': {
+      const max = field.validation?.max || 5;
+      const stars = Array.from({length: max}, (_, i) => i + 1).map(n => `
+        <label class="erf-star-label" title="${n} star${n>1?'s':''}">
+          <input type="radio" name="${name}" value="${n}"${value===String(n)?' checked':''} />
+          <span>★</span>
+        </label>`).join('');
+      input = `<div class="erf-rating" role="group" aria-label="${escAttr(field.label)}">${stars}</div>`;
+      break;
+    }
+
+    case 'select': {
+      const opts2 = Array.isArray(field.options) ? field.options : [];
+      const optHtml = opts2.map(o => `<option value="${escAttr(o.value)}"${value===o.value?' selected':''}>${esc(o.label)}</option>`).join('');
+      input = `<select id="${id}" name="${name}"${reqAttr}><option value="">Select…</option>${optHtml}</select>`;
+      break;
+    }
+
+    case 'multiselect': {
+      const opts3 = Array.isArray(field.options) ? field.options : [];
+      let selVals;
+      try { selVals = JSON.parse(value); } catch (_) { selVals = value ? [value] : []; }
+      const optHtml = opts3.map(o =>
+        `<label class="erf-option"><input type="checkbox" name="${name}" value="${escAttr(o.value)}"${selVals.includes(o.value)?' checked':''} /> ${esc(o.label)}</label>`
+      ).join('');
+      input = `<div class="erf-option-group" role="group">${optHtml}</div>`;
+      break;
+    }
+
+    case 'checkbox': {
+      const opts4 = Array.isArray(field.options) ? field.options : [];
+      if (opts4.length === 0) {
+        // Single checkbox (consent-style)
+        input = `<label class="erf-option erf-single-check"><input type="checkbox" name="${name}" value="true"${value==='true'?' checked':''} /> ${esc(field.label)}</label>`;
+        return wrapField(field, input, id, { hideLabel: true });
+      }
+      let selVals4;
+      try { selVals4 = JSON.parse(value); } catch (_) { selVals4 = value ? [value] : []; }
+      const optHtml4 = opts4.map(o =>
+        `<label class="erf-option"><input type="checkbox" name="${name}" value="${escAttr(o.value)}"${selVals4.includes(o.value)?' checked':''} /> ${esc(o.label)}</label>`
+      ).join('');
+      input = `<div class="erf-option-group" role="group">${optHtml4}</div>`;
+      break;
+    }
+
+    case 'radio': {
+      const opts5 = Array.isArray(field.options) ? field.options : [];
+      const optHtml5 = opts5.map(o =>
+        `<label class="erf-option"><input type="radio" name="${name}" value="${escAttr(o.value)}"${value===o.value?' checked':''} /> ${esc(o.label)}</label>`
+      ).join('');
+      input = `<div class="erf-option-group" role="radiogroup">${optHtml5}</div>`;
+      break;
+    }
+
+    case 'date':
+      input = `<input type="date" id="${id}" name="${name}"${valAttr}${reqAttr} />`;
+      break;
+
+    case 'daterange':
+      input = `
+        <div class="erf-date-range">
+          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">From</label><input type="date" name="${name}_from" id="${id}_from"${reqAttr} /></div>
+          <span class="erf-date-sep">→</span>
+          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">To</label><input type="date" name="${name}_to" id="${id}_to"${reqAttr} /></div>
+        </div>`;
+      break;
+
+    case 'time':
+      input = `<input type="time" id="${id}" name="${name}"${valAttr}${reqAttr} />`;
+      break;
+
+    case 'file':
+      input = `<input type="file" id="${id}" name="${name}"${reqAttr} accept="${escAttr((field.validation?.allowed_types || []).join(',') || 'image/*,.pdf')}" />`;
+      break;
+
+    case 'country': {
+      // Abbreviated list — full list loaded client-side from /public/countries.json
+      input = `<select id="${id}" name="${name}"${reqAttr} class="erf-country-select" data-country-field="true"><option value="">Select country…</option></select>`;
+      break;
+    }
+
+    case 'consent': {
+      const body = field.helper_text || 'I agree to the terms and conditions.';
+      input = `
+        <div class="erf-consent">
+          <div class="erf-consent-body">${body}</div>
+          <label class="erf-option erf-consent-check">
+            <input type="checkbox" name="${name}" value="true"${value==='true'?' checked':''}${reqAttr} />
+            I agree
+          </label>
+        </div>`;
+      return wrapField(field, input, id, { hideLabel: false });
+    }
+
+    case 'heading':
+      return `<div class="erf-heading-block"><h3 class="erf-heading">${esc(field.label)}</h3>${field.helper_text ? `<p class="erf-heading-sub">${esc(field.helper_text)}</p>` : ''}</div>`;
+
+    case 'matrix': {
+      const rows2  = Array.isArray(field.options?.rows)    ? field.options.rows    : [];
+      const cols   = Array.isArray(field.options?.columns) ? field.options.columns : [];
+      let values2 = {};
+      try { values2 = JSON.parse(value || '{}'); } catch (_) {}
+      const head = `<tr><th></th>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`;
+      const body2 = rows2.map(r => `
+        <tr>
+          <td>${esc(r)}</td>
+          ${cols.map(c => `<td><input type="radio" name="${name}[${escAttr(r)}]" value="${escAttr(c)}"${values2[r]===c?' checked':''} /></td>`).join('')}
+        </tr>`).join('');
+      input = `<table class="erf-matrix"><thead>${head}</thead><tbody>${body2}</tbody></table>`;
+      break;
+    }
+
+    case 'hidden':
+      return `<input type="hidden" name="${name}" value="${escAttr(value)}" />`;
+
+    default:
+      input = `<input type="text" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} />`;
+  }
+
+  return wrapField(field, input, id);
+}
+
+function wrapField(field, inputHtml, id, { hideLabel = false } = {}) {
+  const req = field.required ? `<span class="erf-req" aria-hidden="true">*</span>` : '';
+  const label = hideLabel ? '' : `<label class="erf-label" for="${id}">${esc(field.label)}${req}</label>`;
+  const helper = field.helper_text && field.field_type !== 'consent'
+    ? `<p class="erf-helper">${esc(field.helper_text)}</p>` : '';
+  return `<div class="erf-field" data-field-id="${escAttr(field.id)}" data-field-type="${escAttr(field.field_type)}">${label}${helper}${inputHtml}<p class="erf-error" role="alert" aria-live="polite"></p></div>`;
+}
+
+// ── full form HTML renderer ───────────────────────────────
+
+const FORM_CSS = `
+:root {
+  --erf-primary: PRIMARY;
+  --erf-accent:  ACCENT;
+  --erf-bg:      BG;
+  --erf-surface: SURFACE;
+  --erf-text:    TEXT;
+  --erf-muted:   rgba(255,255,255,0.5);
+  --erf-border:  rgba(255,255,255,0.12);
+  --erf-radius:  8px;
+  --erf-font:    FONT;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: var(--erf-font); background: var(--erf-bg); color: var(--erf-text); line-height: 1.6; padding: 0; }
+.erf-wrap { max-width: 580px; margin: 0 auto; padding: 32px 20px 60px; }
+.erf-title { font-size: 22px; font-weight: 800; margin-bottom: 24px; }
+.erf-progress { display: flex; gap: 0; margin-bottom: 28px; }
+.erf-progress-step { flex: 1; text-align: center; }
+.erf-progress-step-inner { font-size: 11.5px; color: var(--erf-muted); padding-bottom: 8px; border-bottom: 2px solid var(--erf-border); }
+.erf-progress-step.active .erf-progress-step-inner { color: var(--erf-accent); border-color: var(--erf-accent); font-weight: 700; }
+.erf-progress-step.done   .erf-progress-step-inner { border-color: var(--erf-primary); color: var(--erf-primary); }
+.erf-step { display: none; }
+.erf-step.active { display: block; }
+.erf-step-title { font-size: 15px; font-weight: 700; color: var(--erf-text); margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--erf-border); }
+.erf-field { margin-bottom: 16px; }
+.erf-label { display: block; font-size: 13px; font-weight: 600; color: var(--erf-text); margin-bottom: 5px; }
+.erf-req { color: var(--erf-accent); margin-left: 2px; }
+.erf-helper { font-size: 12px; color: var(--erf-muted); margin-bottom: 5px; line-height: 1.5; }
+input[type=text], input[type=email], input[type=tel], input[type=url],
+input[type=number], input[type=date], input[type=time],
+select, textarea {
+  width: 100%; background: var(--erf-surface); border: 1px solid var(--erf-border);
+  border-radius: var(--erf-radius); color: var(--erf-text); font-family: var(--erf-font);
+  font-size: 14px; padding: 10px 12px; transition: border-color .15s; appearance: none;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--erf-accent); }
+select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23888' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; padding-right: 32px; }
+textarea { resize: vertical; min-height: 90px; }
+input[type=date]::-webkit-calendar-picker-indicator { filter: invert(0.6); cursor: pointer; }
+input[type=file] { padding: 8px; cursor: pointer; }
+.erf-option-group { display: flex; flex-direction: column; gap: 8px; }
+.erf-option { display: flex; align-items: flex-start; gap: 9px; font-size: 14px; cursor: pointer; }
+.erf-option input { margin-top: 2px; accent-color: var(--erf-accent); flex-shrink: 0; width: 16px; height: 16px; }
+.erf-single-check { font-size: 14px; }
+.erf-date-range { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.erf-date-range > div { flex: 1; min-width: 130px; }
+.erf-date-sep { color: var(--erf-muted); flex-shrink: 0; }
+.erf-rating { display: flex; gap: 4px; flex-direction: row-reverse; justify-content: flex-end; }
+.erf-star-label input { display: none; }
+.erf-star-label span { font-size: 28px; color: var(--erf-border); cursor: pointer; transition: color .1s; }
+.erf-rating:hover .erf-star-label span,
+.erf-star-label:hover ~ .erf-star-label span { color: var(--erf-accent); }
+.erf-rating input:checked ~ .erf-star-label span { color: var(--erf-accent); }
+.erf-matrix { width: 100%; border-collapse: collapse; font-size: 13px; }
+.erf-matrix th, .erf-matrix td { padding: 8px 10px; text-align: center; border: 1px solid var(--erf-border); }
+.erf-matrix th { background: var(--erf-surface); font-weight: 600; color: var(--erf-muted); }
+.erf-matrix td:first-child { text-align: left; color: var(--erf-text); }
+.erf-matrix input[type=radio] { accent-color: var(--erf-accent); width: 16px; height: 16px; }
+.erf-consent { background: var(--erf-surface); border: 1px solid var(--erf-border); border-radius: var(--erf-radius); padding: 14px; }
+.erf-consent-body { font-size: 13px; color: var(--erf-muted); margin-bottom: 10px; line-height: 1.6; }
+.erf-consent-check { font-size: 14px; }
+.erf-heading-block { margin-bottom: 20px; margin-top: 8px; }
+.erf-heading { font-size: 17px; font-weight: 700; color: var(--erf-text); margin-bottom: 4px; }
+.erf-heading-sub { font-size: 13px; color: var(--erf-muted); }
+.erf-error { font-size: 12px; color: #ff5e7e; margin-top: 4px; display: none; }
+.erf-field.has-error input, .erf-field.has-error select, .erf-field.has-error textarea { border-color: #ff5e7e; }
+.erf-field.has-error .erf-error { display: block; }
+.erf-nav { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; gap: 10px; }
+.erf-btn { display: inline-flex; align-items: center; justify-content: center; padding: 11px 28px; border-radius: 50px; font-family: var(--erf-font); font-weight: 700; font-size: 14px; border: 2px solid transparent; cursor: pointer; transition: transform .15s, box-shadow .15s; text-decoration: none; white-space: nowrap; }
+.erf-btn:hover { transform: translateY(-1px); }
+.erf-btn-primary { background: var(--erf-accent); color: #0a0515; box-shadow: 0 4px 16px color-mix(in srgb, var(--erf-accent) 40%, transparent); }
+.erf-btn-secondary { background: var(--erf-surface); color: var(--erf-text); border-color: var(--erf-border); }
+.erf-btn-block { width: 100%; }
+.erf-btn:disabled { opacity: .5; cursor: not-allowed; transform: none; }
+.erf-global-error { color: #ff5e7e; font-size: 13px; margin-top: 12px; display: none; }
+.erf-success { text-align: center; padding: 48px 0; display: none; }
+.erf-success-icon { width: 60px; height: 60px; border-radius: 50%; background: color-mix(in srgb, var(--erf-accent) 15%, transparent); color: var(--erf-accent); font-size: 26px; line-height: 60px; margin: 0 auto 16px; }
+.erf-success h2 { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
+.erf-success p { font-size: 14px; color: var(--erf-muted); }
+.erf-type-selector { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 24px; }
+.erf-type-card { background: var(--erf-surface); border: 2px solid var(--erf-border); border-radius: 10px; padding: 14px 16px; cursor: pointer; text-align: center; transition: border-color .15s, transform .15s; }
+.erf-type-card:hover { border-color: var(--erf-accent); transform: translateY(-2px); }
+.erf-type-card.selected { border-color: var(--erf-accent); background: color-mix(in srgb, var(--erf-accent) 8%, var(--erf-surface)); }
+.erf-type-card-name { font-size: 14px; font-weight: 700; color: var(--erf-text); margin-bottom: 3px; }
+.erf-type-card-desc { font-size: 12px; color: var(--erf-muted); }
+.erf-type-card-price { font-size: 13px; font-weight: 700; color: var(--erf-accent); margin-top: 4px; }
+@media (max-width: 480px) {
+  .erf-wrap { padding: 20px 16px 48px; }
+  .erf-type-selector { grid-template-columns: 1fr 1fr; }
+}
+`;
+
+export function renderFormHtml({ event, types, steps, fields, preview = false }) {
+  const primary  = event.primary_color  || '#6c47ff';
+  const accent   = event.accent_color   || '#ffa345';
+  const bg       = event.bg_color       || '#0f0a1a';
+  const surface  = event.surface_color  || '#1a1030';
+  const text     = event.text_color     || '#ffffff';
+  const font     = event.font_family    || 'Inter';
+  const isMulti  = event.form_mode === 'multi' && steps.length > 0;
+  const formId   = `erf_${Math.random().toString(36).slice(2,8)}`;
+  const successMsg = esc(event.form_success_msg || "You're registered! Check your email for your QR ticket.");
+  const submitLabel = esc(event.form_submit_label || 'Register');
+  const gfUrl    = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
+
+  const css = FORM_CSS
+    .replace('PRIMARY', primary).replace('ACCENT', accent)
+    .replace('BG', bg).replace('SURFACE', surface)
+    .replace('TEXT', text).replace('FONT', `'${font}', sans-serif`);
+
+  // ---- attendee type selector ----
+  const typeSelector = types.length > 1 ? `
+    <div id="${formId}_type_section">
+      <div class="erf-step-title">Select your registration type</div>
+      <div class="erf-type-selector" id="${formId}_types">
+        ${types.map(t => `
+          <div class="erf-type-card" data-type-id="${escAttr(t.id)}" data-type-name="${escAttr(t.name)}" role="button" tabindex="0">
+            <div class="erf-type-card-name">${esc(t.name)}</div>
+            ${t.description ? `<div class="erf-type-card-desc">${esc(t.description)}</div>` : ''}
+            <div class="erf-type-card-price">${t.price != null ? `$${t.price}` : 'Free'}</div>
+          </div>`).join('')}
+      </div>
+    </div>` : '';
+
+  // ---- fields grouped by step ----
+  let formBody = '';
+  if (isMulti) {
+    const progress = `
+      <div class="erf-progress" id="${formId}_progress">
+        ${steps.map((s, i) => `
+          <div class="erf-progress-step${i===0?' active':''}" data-step-idx="${i}">
+            <div class="erf-progress-step-inner">${esc(s.title)}</div>
+          </div>`).join('')}
+      </div>`;
+
+    const stepDivs = steps.map((s, i) => {
+      const stepFields = fields.filter(f => f.step_id === s.id);
+      const fieldsHtml = stepFields.map(f => renderFieldHtml(f, '', { preview })).join('');
+      return `
+        <div class="erf-step${i===0?' active':''}" data-step-idx="${i}" id="${formId}_step_${i}">
+          <div class="erf-step-title">${esc(s.title)}</div>
+          ${fieldsHtml || '<p style="color:var(--erf-muted);font-size:13px;">No fields in this step yet.</p>'}
+        </div>`;
+    }).join('');
+
+    // Fields not assigned to any step go at the end
+    const unassigned = fields.filter(f => !f.step_id && f.field_type !== 'hidden');
+    const unassignedHtml = unassigned.length ? `
+      <div class="erf-step" data-step-idx="${steps.length}" id="${formId}_step_${steps.length}">
+        <div class="erf-step-title">Additional information</div>
+        ${unassigned.map(f => renderFieldHtml(f, '', { preview })).join('')}
+      </div>` : '';
+
+    formBody = `${progress}${stepDivs}${unassignedHtml}
+      <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
+      <div class="erf-nav" id="${formId}_nav">
+        <button type="button" class="erf-btn erf-btn-secondary" id="${formId}_back" style="display:none;">← Back</button>
+        <button type="button" class="erf-btn erf-btn-primary" id="${formId}_next">Next →</button>
+        <button type="submit" class="erf-btn erf-btn-primary" id="${formId}_submit" style="display:none;">${submitLabel}</button>
+      </div>`;
+  } else {
+    // Single page
+    const builtIns = `
+      <div class="erf-field">
+        <label class="erf-label" for="${formId}_name">Full name <span class="erf-req" aria-hidden="true">*</span></label>
+        <input type="text" id="${formId}_name" name="full_name" required autocomplete="name" />
+        <p class="erf-error" role="alert"></p>
+      </div>
+      <div class="erf-field">
+        <label class="erf-label" for="${formId}_email">Email <span class="erf-req" aria-hidden="true">*</span></label>
+        <input type="email" id="${formId}_email" name="email" required autocomplete="email" />
+        <p class="erf-error" role="alert"></p>
+      </div>`;
+    const customHtml = fields
+      .filter(f => !f.is_built_in)
+      .map(f => renderFieldHtml(f, '', { preview }))
+      .join('');
+    const hiddenHtml = fields
+      .filter(f => f.field_type === 'hidden')
+      .map(f => renderFieldHtml(f, '', { preview }))
+      .join('');
+    formBody = `${builtIns}${customHtml}${hiddenHtml}
+      <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
+      <button type="submit" class="erf-btn erf-btn-primary erf-btn-block" id="${formId}_submit">${submitLabel}</button>`;
+  }
+
+  // ---- client-side JS (logic engine + form behaviour) ----
+  const clientJs = buildClientJs({ formId, fields, types, isMulti, steps, preview });
+
+  return `<!DOCTYPE html>
+<html lang="${escAttr(event.locale||'en')}" dir="${event.rtl?'rtl':'ltr'}">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Register — ${esc(event.title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="${escAttr(gfUrl)}" rel="stylesheet" />
+<style>${css}</style>
+</head>
+<body>
+<div class="erf-wrap">
+  <h1 class="erf-title">${esc(event.title)}</h1>
+  ${typeSelector}
+  <form id="${formId}" novalidate style="${types.length > 1 ? 'display:none;' : ''}">
+    ${formBody}
+    <p class="erf-global-error" id="${formId}_global_err"></p>
+  </form>
+  <div class="erf-success" id="${formId}_success">
+    <div class="erf-success-icon" aria-hidden="true">✓</div>
+    <h2>You're registered!</h2>
+    <p>${successMsg}</p>
+  </div>
+</div>
+<script>
+${clientJs}
+</script>
+</body>
+</html>`;
+}
+
+function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
+  // Serialize field rules for client-side evaluation
+  const fieldData = fields.map(f => ({
+    id: f.id,
+    field_type: f.field_type,
+    required: f.required,
+    attendee_type_ids: f.attendee_type_ids,
+    logic_rules: f.logic_rules || [],
+    visible_options: f.visible_options || [],
+  }));
+
+  return `
+(function() {
+  var FIELDS = ${JSON.stringify(fieldData)};
+  var TYPES  = ${JSON.stringify(types.map(t => ({id:t.id, name:t.name})))};
+  var IS_MULTI = ${isMulti};
+  var STEPS = ${JSON.stringify((steps||[]).map(s=>({id:s.id, title:s.title})))};
+  var PREVIEW = ${preview};
+  var formId = ${JSON.stringify(formId)};
+  var currentStep = 0;
+  var totalSteps  = IS_MULTI ? STEPS.length : 0;
+  var selectedTypeId = ${types.length === 1 ? JSON.stringify(types[0]?.id || null) : 'null'};
+
+  // ---- helpers ----
+  function qs(sel, root) { return (root||document).querySelector(sel); }
+  function qsa(sel, root) { return [...(root||document).querySelectorAll(sel)]; }
+  function fieldEl(fieldId) { return qs('[data-field-id="'+fieldId+'"]'); }
+  function getVal(fieldId) {
+    var el = fieldEl(fieldId);
+    if (!el) return '';
+    var ft = el.dataset.fieldType;
+    if (ft === 'checkbox' || ft === 'multiselect') {
+      var checked = qsa('input[type=checkbox]:checked', el).map(function(i){return i.value;});
+      return JSON.stringify(checked);
+    }
+    if (ft === 'radio') {
+      var r = qs('input[type=radio]:checked', el);
+      return r ? r.value : '';
+    }
+    if (ft === 'rating') {
+      var rr = qs('input[type=radio]:checked', el);
+      return rr ? rr.value : '';
+    }
+    var inp = qs('input,select,textarea', el);
+    return inp ? inp.value : '';
+  }
+  function getAllVals() {
+    var vals = {};
+    if (selectedTypeId) vals['__attendee_type'] = selectedTypeId;
+    FIELDS.forEach(function(f) { vals[f.id] = getVal(f.id); });
+    return vals;
+  }
+
+  // ---- logic evaluation (mirrors server-side evaluateLogic) ----
+  function evalCond(cond, vals) {
+    var actual = vals[cond.field_id] || '';
+    var target = cond.value;
+    var aStr = String(actual).toLowerCase();
+    var tStr = String(target||'').toLowerCase();
+    switch (cond.op) {
+      case 'equals':       return aStr === tStr;
+      case 'not_equals':   return aStr !== tStr;
+      case 'contains':     return aStr.includes(tStr);
+      case 'not_contains': return !aStr.includes(tStr);
+      case 'is_empty':     return !actual || actual === '';
+      case 'is_not_empty': return !!(actual && actual !== '');
+      case 'greater_than': return parseFloat(actual) > parseFloat(target);
+      case 'less_than':    return parseFloat(actual) < parseFloat(target);
+      case 'is_one_of': {
+        var targets = Array.isArray(target) ? target.map(function(t){return String(t).toLowerCase();}) : [tStr];
+        var actuals; try { actuals = JSON.parse(actual); } catch(_) { actuals = [actual]; }
+        if (!Array.isArray(actuals)) actuals = [actuals];
+        return actuals.some(function(a){return targets.indexOf(String(a).toLowerCase())>-1;});
+      }
+      case 'is_not_one_of': {
+        var targets2 = Array.isArray(target) ? target.map(function(t){return String(t).toLowerCase();}) : [tStr];
+        var actuals2; try { actuals2 = JSON.parse(actual); } catch(_) { actuals2 = [actual]; }
+        if (!Array.isArray(actuals2)) actuals2 = [actuals2];
+        return !actuals2.some(function(a){return targets2.indexOf(String(a).toLowerCase())>-1;});
+      }
+      default: return true;
+    }
+  }
+  function evalGroup(conds, match, vals) {
+    if (!conds||!conds.length) return true;
+    if (match === 'any') return conds.some(function(c){return evalCond(c,vals);});
+    return conds.every(function(c){return evalCond(c,vals);});
+  }
+  function applyLogic() {
+    var vals = getAllVals();
+    FIELDS.forEach(function(f) {
+      var el = fieldEl(f.id);
+      if (!el) return;
+      // attendee type filter
+      if (f.attendee_type_ids && f.attendee_type_ids.length && selectedTypeId) {
+        if (f.attendee_type_ids.indexOf(selectedTypeId) === -1) {
+          el.style.display = 'none'; return;
+        }
+      }
+      var visible = true;
+      var rules = Array.isArray(f.logic_rules) ? f.logic_rules : [];
+      rules.forEach(function(rule) {
+        var passes = evalGroup(rule.conditions, rule.match||'all', vals);
+        if (!passes) return;
+        if (rule.action === 'hide') visible = false;
+        if (rule.action === 'show') visible = true;
+      });
+      el.style.display = visible ? '' : 'none';
+      // option visibility
+      if (f.visible_options && f.visible_options.length) {
+        var optEls = el.querySelectorAll('[data-option-val]');
+        optEls.forEach(function(optEl) {
+          var optVal = optEl.dataset.optionVal;
+          var rule = f.visible_options.find(function(r){return r.option_value===optVal;});
+          if (!rule) return;
+          var show = evalGroup(rule.conditions, rule.match||'all', vals);
+          optEl.style.display = show ? '' : 'none';
+        });
+      }
+    });
+  }
+
+  // ---- attendee type selection ----
+  var typeSection = qs('#' + formId + '_type_section');
+  var formEl = qs('#' + formId);
+  var typeHidden = qs('#' + formId + '_type_hidden');
+  if (typeSection) {
+    qsa('.erf-type-card', typeSection).forEach(function(card) {
+      card.addEventListener('click', function() {
+        qsa('.erf-type-card', typeSection).forEach(function(c){c.classList.remove('selected');});
+        card.classList.add('selected');
+        selectedTypeId = card.dataset.typeId;
+        if (typeHidden) typeHidden.value = selectedTypeId;
+        typeSection.style.display = 'none';
+        if (formEl) formEl.style.display = '';
+        applyLogic();
+      });
+      card.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' ') card.click(); });
+    });
+  } else {
+    if (typeHidden && selectedTypeId) typeHidden.value = selectedTypeId;
+  }
+
+  // ---- multi-step navigation ----
+  function showStep(idx) {
+    qsa('.erf-step').forEach(function(s){s.classList.remove('active');});
+    var s = qs('#' + formId + '_step_' + idx);
+    if (s) s.classList.add('active');
+    qsa('.erf-progress-step').forEach(function(p,i){
+      p.classList.toggle('active', i===idx);
+      p.classList.toggle('done', i<idx);
+    });
+    var backBtn  = qs('#' + formId + '_back');
+    var nextBtn  = qs('#' + formId + '_next');
+    var subBtn   = qs('#' + formId + '_submit');
+    var isLast = idx >= totalSteps - 1;
+    if (backBtn)  backBtn.style.display  = idx === 0 ? 'none' : '';
+    if (nextBtn)  nextBtn.style.display  = isLast ? 'none' : '';
+    if (subBtn)   subBtn.style.display   = isLast ? '' : 'none';
+    currentStep = idx;
+  }
+  var nextBtn = qs('#' + formId + '_next');
+  var backBtn = qs('#' + formId + '_back');
+  if (nextBtn) nextBtn.addEventListener('click', function() {
+    if (currentStep < totalSteps - 1) showStep(currentStep + 1);
+  });
+  if (backBtn) backBtn.addEventListener('click', function() {
+    if (currentStep > 0) showStep(currentStep - 1);
+  });
+
+  // ---- live logic on field change ----
+  if (formEl) {
+    formEl.addEventListener('input',  applyLogic);
+    formEl.addEventListener('change', applyLogic);
+  }
+
+  // ---- form submission ----
+  if (formEl && !PREVIEW) {
+    formEl.addEventListener('submit', function(e) {
+      e.preventDefault();
+      var errEl = qs('#' + formId + '_global_err');
+      if (errEl) { errEl.style.display='none'; }
+      var submitBtn = qs('#' + formId + '_submit');
+      if (submitBtn) { submitBtn.disabled=true; submitBtn.textContent='Submitting…'; }
+
+      var vals = getAllVals();
+      var full_name = (qs('[name=full_name]', formEl)||{}).value||'';
+      var email     = (qs('[name=email]', formEl)||{}).value||'';
+      var responses = FIELDS.filter(function(f){
+        return f.field_type!=='heading' && f.field_type!=='hidden';
+      }).map(function(f){
+        return { field_id: f.id, value: vals[f.id]||'' };
+      }).filter(function(r){ return r.value!==''; });
+
+      fetch(window.location.pathname.replace(/\\/register.*/, '') + '/api/registrants', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          full_name: full_name,
+          email: email,
+          attendee_type_id: selectedTypeId,
+          responses: responses,
+        }),
+      }).then(function(r){ return r.json().then(function(d){return {ok:r.ok,data:d};}); })
+      .then(function(result) {
+        if (!result.ok) throw new Error(result.data.error || 'Registration failed');
+        formEl.style.display = 'none';
+        if (typeSection) typeSection.style.display = 'none';
+        var successEl = qs('#' + formId + '_success');
+        if (successEl) successEl.style.display = 'block';
+      }).catch(function(err) {
+        if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
+        if (submitBtn) { submitBtn.disabled=false; submitBtn.textContent = ${JSON.stringify(fields[0]?.form_submit_label || 'Register')}; }
+      });
+    });
+  }
+
+  // ---- country field population ----
+  qsa('.erf-country-select').forEach(function(sel) {
+    fetch('/public/countries.json').then(function(r){return r.json();}).then(function(countries){
+      countries.forEach(function(c) {
+        var opt = document.createElement('option');
+        opt.value = c.code; opt.textContent = c.name;
+        sel.appendChild(opt);
+      });
+    }).catch(function(){});
+  });
+
+  // initial logic pass
+  applyLogic();
+})();
+`;
+}
