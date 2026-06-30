@@ -1202,17 +1202,44 @@ export function renderPageHtml(page, event, sections) {
   const fontParam    = fontFamily.replace(/ /g, '+');
 
   const sectionsHtml = sections.map(section => {
+    // Hidden sections are skipped entirely on the public page
+    if (section.visible === false) return '';
+
     if (section.override_html != null) {
       return `${section.override_html}`;
     }
+
     const renderer = SECTION_RENDERERS[section.type];
     if (!renderer) return `<!-- unknown section type: ${escapeHtml(section.type)} -->`;
     const content = typeof section.content === 'string'
       ? JSON.parse(section.content)
       : (section.content || {});
+
+    // Per-section background override — wraps section in a div with inline bg
+    const bg = section.bg_override
+      ? (typeof section.bg_override === 'string' ? JSON.parse(section.bg_override) : section.bg_override)
+      : null;
+
+    let bgStyle = '';
+    if (bg?.type === 'color' && bg.value) {
+      bgStyle = `background-color:${escapeAttr(bg.value)};`;
+    } else if (bg?.type === 'image' && bg.value) {
+      const overlay = typeof bg.overlay === 'number' ? bg.overlay : 0.4;
+      bgStyle = `position:relative;background-image:url('${escapeAttr(bg.value)}');background-size:cover;background-position:center;`;
+    }
+
     const sectionCss = section.override_css ? `<style>${section.override_css}</style>` : '';
     const sectionJs  = section.override_js  ? `<script>${section.override_js}</script>` : '';
-    return `${sectionCss}${renderer(content, event)}${sectionJs}`;
+    const rendered   = renderer(content, event);
+
+    if (bg?.type === 'image' && bg.value) {
+      const overlay = typeof bg.overlay === 'number' ? bg.overlay : 0.4;
+      return `${sectionCss}<div style="${bgStyle}"><div style="position:absolute;inset:0;background:rgba(0,0,0,${overlay});pointer-events:none;z-index:0;"></div><div style="position:relative;z-index:1;">${rendered}</div></div>${sectionJs}`;
+    }
+    if (bgStyle) {
+      return `${sectionCss}<div style="${bgStyle}">${rendered}</div>${sectionJs}`;
+    }
+    return `${sectionCss}${rendered}${sectionJs}`;
   }).join('\n');
 
   const css = BASE_CSS
@@ -1229,6 +1256,11 @@ export function renderPageHtml(page, event, sections) {
   const needsFaq       = sections.some(s => s.type === 'faq_accordion' && !s.override_html);
   const dir = event.rtl ? 'rtl' : 'ltr';
 
+  // SEO — page-level overrides fall back to event-level values
+  const metaTitle       = page.meta_title       || `${page.title} — ${event.title}`;
+  const metaDescription = page.meta_description || event.description || '';
+  const ogImage         = page.og_image_url     || event.logo_url    || '';
+
   // Google Fonts import
   const googleFontsUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFamily)}:wght@400;500;600;700;800;900&display=swap`;
 
@@ -1237,8 +1269,13 @@ export function renderPageHtml(page, event, sections) {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>${escapeHtml(page.title)} — ${escapeHtml(event.title)}</title>
-${event.description ? `<meta name="description" content="${escapeAttr(event.description)}" />` : ''}
+<title>${escapeHtml(metaTitle)}</title>
+${metaDescription ? `<meta name="description" content="${escapeAttr(metaDescription)}" />` : ''}
+<meta property="og:title"       content="${escapeAttr(metaTitle)}" />
+${metaDescription ? `<meta property="og:description" content="${escapeAttr(metaDescription)}" />` : ''}
+${ogImage         ? `<meta property="og:image"       content="${escapeAttr(ogImage)}" />` : ''}
+<meta property="og:type" content="website" />
+<meta name="twitter:card" content="summary_large_image" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escapeAttr(googleFontsUrl)}" rel="stylesheet" />

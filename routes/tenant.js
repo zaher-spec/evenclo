@@ -210,6 +210,188 @@ export default function tenantRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // ---------- media library ----------
+  // Images are scoped per-tenant (shared across all tenant events).
+  // Each upload is also tagged with the event_id it was uploaded from
+  // so the library can show "uploaded from Event X" metadata.
+
+  // GET /media — list all media for this tenant (optional ?event_id filter)
+  router.get('/media', requireTenantUser, async (req, res, next) => {
+    try {
+      const { event_id } = req.query;
+      let query = `SELECT * FROM tenant_media WHERE tenant_id = $1`;
+      const params = [req.user.tenant_id];
+      if (event_id) { query += ` AND event_id = $2`; params.push(event_id); }
+      query += ` ORDER BY uploaded_at DESC LIMIT 200`;
+      const { rows } = await pool.query(query, params);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // POST /media — upload a new image, optionally tagged to an event
+  router.post('/media', requireTenantUser, upload.single('image'), handleUploadErrors, async (req, res, next) => {
+    try {
+      const { event_id, label } = req.body;
+
+      // If event_id provided, verify it belongs to this tenant
+      if (event_id) {
+        const { rows } = await pool.query(
+          `SELECT id FROM events WHERE id = $1 AND tenant_id = $2`,
+          [event_id, req.user.tenant_id]
+        );
+        if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+      }
+
+      const validation = validateImageFile(req.file);
+      if (!validation.ok) return res.status(400).json({ error: validation.error });
+
+      // Upload to GCS under tenant/{tenantId}/{uuid}.ext so images are
+      // accessible across events but still namespaced per tenant.
+      const ext = path.extname(req.file.originalname) || guessExt(req.file.mimetype);
+      const { randomUUID } = await import('crypto');
+      const objectName = `tenants/${req.user.tenant_id}/${randomUUID()}${ext}`;
+      const { Storage } = await import('@google-cloud/storage');
+      const storage = new Storage();
+      const blob = storage.bucket('evenclo-event-assets').file(objectName);
+      await blob.save(req.file.buffer, { contentType: req.file.mimetype, resumable: false });
+      const url = `https://storage.googleapis.com/evenclo-event-assets/${objectName}`;
+
+      const { rows } = await pool.query(
+        `INSERT INTO tenant_media (tenant_id, event_id, url, filename, mimetype, size_bytes, label)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+        [req.user.tenant_id, event_id || null, url, req.file.originalname, req.file.mimetype, req.file.size, label || null]
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /media/:id — rename label
+  router.patch('/media/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { label } = req.body;
+      const { rows } = await pool.query(
+        `UPDATE tenant_media SET label = $1 WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+        [label, req.params.id, req.user.tenant_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // DELETE /media/:id
+  router.delete('/media/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `DELETE FROM tenant_media WHERE id = $1 AND tenant_id = $2 RETURNING url`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      // Best-effort GCS delete — don't fail the request if GCS errors
+      try {
+        const objectName = rows[0].url.replace('https://storage.googleapis.com/evenclo-event-assets/', '');
+        const { Storage } = await import('@google-cloud/storage');
+        await new Storage().bucket('evenclo-event-assets').file(objectName).delete();
+      } catch (_) {}
+      res.json({ deleted: true });
+    } catch (err) { next(err); }
+  });
+
+  function guessExt(mime) {
+    return { 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/svg+xml':'.svg' }[mime] || '';
+  }
+
+  // ---------- event clone ----------
+  // Copies pages, sections, branding, and registration fields from one event
+  // to a new event (title/slug provided by client). The source event must
+  // belong to the same tenant.
+
+  router.post('/events/:id/clone', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const { title, slug } = req.body;
+      if (!title || !slug) return res.status(400).json({ error: 'title and slug are required' });
+
+      // Load source event
+      const { rows: srcRows } = await pool.query(
+        `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!srcRows.length) return res.status(404).json({ error: 'Source event not found' });
+      const src = srcRows[0];
+
+      await client.query('BEGIN');
+
+      // Create new event copying all branding/config columns, clearing dates
+      const { rows: newEvRows } = await client.query(
+        `INSERT INTO events
+           (tenant_id, title, slug, status, timezone, venue_name, venue_city, venue_address,
+            landing_page, logo_url, description, locale, rtl,
+            primary_color, accent_color, bg_color, surface_color, text_color, font_family)
+         VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         RETURNING *`,
+        [
+          req.user.tenant_id, title, slug, src.timezone,
+          src.venue_name, src.venue_city, src.venue_address,
+          src.landing_page || '{}', src.logo_url, src.description,
+          src.locale || 'en', src.rtl || false,
+          src.primary_color, src.accent_color, src.bg_color,
+          src.surface_color, src.text_color, src.font_family,
+        ]
+      );
+      const newEvent = newEvRows[0];
+
+      // Clone pages and sections
+      const { rows: srcPages } = await client.query(
+        `SELECT * FROM event_pages WHERE event_id = $1 ORDER BY sort_order`,
+        [src.id]
+      );
+      for (const page of srcPages) {
+        const { rows: newPageRows } = await client.query(
+          `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
+           VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+          [newEvent.id, page.slug, page.title, page.is_homepage, page.sort_order]
+        );
+        const newPageId = newPageRows[0].id;
+
+        const { rows: srcSections } = await client.query(
+          `SELECT * FROM event_sections WHERE page_id = $1 ORDER BY sort_order`,
+          [page.id]
+        );
+        for (const sec of srcSections) {
+          await client.query(
+            `INSERT INTO event_sections
+               (page_id, type, sort_order, content, override_html, override_css, override_js, visible)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            [newPageId, sec.type, sec.sort_order, sec.content,
+             sec.override_html, sec.override_css, sec.override_js, sec.visible]
+          );
+        }
+      }
+
+      // Clone registration fields
+      const { rows: srcFields } = await client.query(
+        `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`,
+        [src.id]
+      );
+      for (const f of srcFields) {
+        await client.query(
+          `INSERT INTO event_registration_fields (event_id, label, field_type, required, options, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6)`,
+          [newEvent.id, f.label, f.field_type, f.required, f.options, f.sort_order]
+        );
+      }
+
+      await client.query('COMMIT');
+      res.status(201).json(newEvent);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      if (err.code === '23505') return res.status(409).json({ error: 'Slug already in use for this tenant' });
+      next(err);
+    } finally {
+      client.release();
+    }
+  });
+
   // ---------- landing page editor ----------
 
   router.get('/events/:id/landing-page', requireTenantUser, async (req, res, next) => {

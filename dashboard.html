@@ -144,206 +144,323 @@
   .override-toggle input { width: auto; }
   .empty-section-pane { color: var(--text-muted); text-align: center; padding: 60px 20px; font-size: 13px; }
 
-  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text); color: #fff; padding: 11px 18px; border-radius: 6px; font-size: 13px; z-index: 100; }
+  .toast { position: fixed; bottom: 20px; right: 20px; background: var(--text); color: #fff; padding: 11px 18px; border-radius: 6px; font-size: 13px; z-index: 100; animation: toastIn .2s ease; }
+  @keyframes toastIn { from { transform: translateY(8px); opacity:0; } to { transform: translateY(0); opacity:1; } }
 
-  /* ── Section Page Editor (spe) ─────────────────────────── */
+  /* ── Section Page Editor ───────────────────────────────── */
   .spe-modal .modal-box {
-    width: 100vw; max-width: 100vw;
-    height: 100vh; max-height: 100vh;
-    border-radius: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
+    width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh;
+    border-radius: 0; padding: 0; overflow: hidden;
+    display: flex; flex-direction: column;
   }
 
   .spe-header {
     display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 20px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg);
-    flex-shrink: 0;
+    padding: 10px 16px; border-bottom: 1px solid var(--border);
+    background: var(--bg); flex-shrink: 0; gap: 12px;
   }
-  .spe-header-left { display: flex; align-items: center; gap: 14px; }
-  .spe-header-right { display: flex; align-items: center; gap: 10px; }
-  .spe-live-link { font-size: 12px; color: var(--primary); text-decoration: none; opacity: 0.8; }
+  .spe-header-left  { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .spe-header-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .spe-event-title  { font-size: 14px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spe-live-link    { font-size: 12px; color: var(--primary); text-decoration: none; opacity: .75; }
   .spe-live-link:hover { opacity: 1; }
 
   .spe-view-toggle { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-  .spe-view-btn {
-    background: none; border: none; padding: 6px 14px;
-    font-size: 13px; font-family: inherit; cursor: pointer;
-    color: var(--text-muted);
-  }
+  .spe-view-btn { background: none; border: none; padding: 5px 13px; font-size: 12.5px; font-family: inherit; cursor: pointer; color: var(--text-muted); }
   .spe-view-btn.active { background: var(--primary); color: #fff; }
 
   .spe-page-tabs {
-    display: flex; gap: 2px; flex-wrap: wrap;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--border);
-    background: var(--surface);
-    flex-shrink: 0;
+    display: flex; gap: 2px; flex-wrap: wrap; align-items: center;
+    padding: 6px 14px; border-bottom: 1px solid var(--border);
+    background: var(--surface); flex-shrink: 0;
   }
-  .spe-tab {
-    background: none; border: 1px solid transparent;
-    border-radius: 5px; padding: 5px 14px;
-    font-size: 12.5px; font-family: inherit; cursor: pointer;
-    color: var(--text-muted);
-    transition: all 0.15s;
-  }
-  .spe-tab:hover { background: var(--border); color: var(--text); }
+  .spe-tab { background: none; border: 1px solid transparent; border-radius: 5px; padding: 4px 12px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--text-muted); transition: all .12s; }
+  .spe-tab:hover { background: rgba(255,255,255,.05); color: var(--text); }
   .spe-tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
-  .spe-tab-add { opacity: 0.6; }
+  .spe-tab-add { opacity: .5; font-size: 12px; }
   .spe-tab-add:hover { opacity: 1; }
 
-  .spe-body {
-    display: grid;
-    grid-template-columns: 220px 340px 1fr;
-    flex: 1;
-    overflow: hidden;
-  }
+  /* 3-col body */
+  .spe-body { display: grid; grid-template-columns: 210px 340px 1fr; flex: 1; overflow: hidden; }
   .spe-body.hidden { display: none !important; }
 
-  /* left: section list */
-  .spe-sections-col {
-    display: flex; flex-direction: column;
-    border-right: 1px solid var(--border);
-    overflow: hidden;
-  }
-  .spe-sections-list { flex: 1; overflow-y: auto; padding: 8px; }
-  .spe-add-row { padding: 10px 10px 14px; border-top: 1px solid var(--border); }
-  .spe-add-row select { width: 100%; margin-bottom: 0; }
+  /* LEFT col — section list */
+  .spe-sections-col { display: flex; flex-direction: column; border-right: 1px solid var(--border); overflow: hidden; }
+  .spe-sections-list { flex: 1; overflow-y: auto; padding: 6px; }
+  .spe-add-section-row { padding: 8px 8px 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+  .spe-add-section-row select { width: 100%; }
 
   .spe-section-row {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 9px 10px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 13px;
-    margin-bottom: 3px;
-    color: var(--text);
-    transition: background 0.1s;
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px 8px 8px 4px; border-radius: 6px; cursor: pointer;
+    font-size: 12.5px; color: var(--text); transition: background .1s;
+    margin-bottom: 2px; user-select: none;
   }
   .spe-section-row:hover { background: var(--surface); }
   .spe-section-row.active { background: var(--primary); color: #fff; }
-  .spe-section-row.active .spe-icon-btn { color: rgba(255,255,255,0.7); }
-  .spe-section-row.active .spe-icon-btn:hover { color: #fff; }
-  .spe-section-type-label { font-size: 12.5px; font-weight: 500; flex: 1; }
-  .spe-badge-code {
-    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
-    background: #ffa345; color: #1a1a1a;
-    padding: 2px 6px; border-radius: 4px; margin-right: 4px;
-  }
-  .spe-section-actions { display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
-  .spe-section-row:hover .spe-section-actions { opacity: 1; }
+  .spe-section-row.active .spe-icon-btn { color: rgba(255,255,255,.7); }
+
+  .spe-drag-handle { cursor: grab; color: var(--text-muted); font-size: 14px; padding: 2px 2px 2px 4px; opacity: .4; }
+  .spe-drag-handle:active { cursor: grabbing; }
+  .spe-section-row.active .spe-drag-handle { opacity: .7; }
+  .spe-section-row.sortable-ghost { opacity: .4; background: var(--primary) !important; }
+  .spe-section-row.sortable-chosen { box-shadow: 0 2px 12px rgba(0,0,0,.3); }
+
+  .spe-section-type-label { flex: 1; font-size: 12.5px; font-weight: 500; }
+  .spe-section-badges { display: flex; gap: 3px; align-items: center; }
+  .spe-badge { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 1px 5px; border-radius: 3px; }
+  .spe-badge-code   { background: #ffa345; color: #1a0a00; }
+  .spe-badge-hidden { background: #555; color: #ddd; }
+
+  .spe-section-actions { display: flex; gap: 2px; opacity: 0; transition: opacity .15s; }
+  .spe-section-row:hover .spe-section-actions,
   .spe-section-row.active .spe-section-actions { opacity: 1; }
-  .spe-icon-btn {
-    background: none; border: none; cursor: pointer; font-size: 13px;
-    color: var(--text-muted); padding: 3px 5px; border-radius: 3px;
-    transition: color 0.1s, background 0.1s;
-  }
-  .spe-icon-btn:hover { background: rgba(255,255,255,.1); }
-  .spe-icon-del:hover { color: #ff5e5e !important; }
-  .spe-empty-list { font-size: 12px; color: var(--text-muted); padding: 16px 10px; }
 
-  /* middle: form */
-  .spe-form-col {
-    overflow-y: auto;
-    border-right: 1px solid var(--border);
-  }
-  .spe-form-inner { padding: 16px; }
-  .spe-form-top {
-    display: flex; align-items: center; justify-content: space-between;
-    margin-bottom: 14px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  .spe-override-toggle {
-    display: flex; align-items: center; gap: 6px;
-    font-size: 12px; font-weight: 600; cursor: pointer;
-    color: var(--text-muted);
-    user-select: none;
-  }
-  .spe-override-toggle input { margin: 0; }
-  .spe-note { margin-bottom: 12px; font-size: 12px; }
-  .spe-form-actions { margin-top: 20px; }
-  .spe-empty {
-    color: var(--text-muted); font-size: 13px;
-    display: flex; align-items: center; justify-content: center;
-    height: 100%; padding: 40px;
-    text-align: center;
-  }
+  .spe-icon-btn { background: none; border: none; cursor: pointer; font-size: 13px; color: var(--text-muted); padding: 3px 4px; border-radius: 3px; line-height: 1; }
+  .spe-icon-btn:hover { background: rgba(255,255,255,.1); color: var(--text); }
+  .spe-icon-btn.danger:hover { color: #ff5e5e !important; }
 
-  /* structured form fields */
-  .spe-field { margin-bottom: 12px; }
-  .spe-field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; }
-  .spe-field input, .spe-field textarea { width: 100%; }
+  .spe-empty-list { font-size: 12px; color: var(--text-muted); padding: 16px 10px; text-align: center; }
 
-  .spe-list-field { margin-bottom: 14px; }
-  .spe-list-label { display: block; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
-  .spe-list-container { display: flex; flex-direction: column; gap: 6px; }
-  .spe-list-item {
-    position: relative;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 10px 10px 8px 10px;
-    margin-bottom: 4px;
-  }
-  .spe-list-item .spe-list-item { background: var(--bg); margin-top: 6px; }
-  .spe-remove-item {
-    position: absolute; top: 6px; right: 6px;
-    background: none; border: none; cursor: pointer;
-    font-size: 13px; color: var(--text-muted); line-height: 1;
-    padding: 2px 4px; border-radius: 3px;
-  }
+  /* MIDDLE col — form */
+  .spe-form-col { overflow-y: auto; border-right: 1px solid var(--border); }
+  .spe-form-inner { padding: 14px; }
+  .spe-form-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); gap: 8px; }
+  .spe-form-title { font-size: 14px; font-weight: 600; margin: 0; }
+  .spe-form-actions { display: flex; gap: 6px; align-items: center; }
+  .spe-save-status { font-size: 11px; color: var(--text-muted); }
+  .spe-save-status.saving { color: var(--primary); }
+  .spe-save-status.saved  { color: #4caf50; }
+  .spe-save-status.error  { color: #ff5e5e; }
+
+  .spe-override-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; padding: 6px 10px; background: var(--surface); border-radius: 6px; border: 1px solid var(--border); }
+  .spe-override-label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+  .spe-toggle-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+  .spe-toggle { position: relative; width: 30px; height: 16px; }
+  .spe-toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .spe-toggle-track { position: absolute; inset: 0; background: var(--border); border-radius: 16px; transition: background .2s; }
+  .spe-toggle input:checked + .spe-toggle-track { background: var(--primary); }
+  .spe-toggle-thumb { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; background: #fff; border-radius: 50%; transition: transform .2s; pointer-events: none; }
+  .spe-toggle input:checked ~ .spe-toggle-thumb { transform: translateX(14px); }
+
+  .spe-note { font-size: 11.5px; color: var(--text-muted); margin-bottom: 10px; padding: 6px 8px; background: var(--surface); border-radius: 5px; border-left: 2px solid var(--primary); }
+
+  .spe-empty { color: var(--text-muted); font-size: 13px; display: flex; align-items: center; justify-content: center; height: 100%; padding: 40px; text-align: center; }
+
+  /* structured form */
+  .spe-field { margin-bottom: 10px; }
+  .spe-field label { display: block; font-size: 11.5px; font-weight: 600; color: var(--text-muted); margin-bottom: 3px; }
+  .spe-field input, .spe-field textarea, .spe-field select { width: 100%; }
+
+  /* image field with upload */
+  .spe-image-field { display: flex; flex-direction: column; gap: 4px; }
+  .spe-image-input-row { display: flex; gap: 4px; align-items: center; }
+  .spe-image-input-row input { flex: 1; }
+  .spe-img-preview { width: 100%; max-height: 80px; object-fit: cover; border-radius: 5px; border: 1px solid var(--border); display: none; margin-top: 4px; }
+  .spe-img-preview.visible { display: block; }
+  .btn-upload { font-size: 11px; padding: 5px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 5px; cursor: pointer; color: var(--text-muted); white-space: nowrap; }
+  .btn-upload:hover { color: var(--text); border-color: var(--primary); }
+
+  /* list fields */
+  .spe-list-field { margin-bottom: 12px; }
+  .spe-list-label { display: block; font-size: 12px; font-weight: 700; color: var(--text); margin-bottom: 5px; }
+  .spe-list-container { display: flex; flex-direction: column; gap: 5px; }
+  .spe-list-item { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 9px 9px 7px; }
+  .spe-list-item .spe-list-item { background: var(--bg); margin-top: 5px; }
+  .spe-remove-item { position: absolute; top: 5px; right: 5px; background: none; border: none; cursor: pointer; font-size: 12px; color: var(--text-muted); padding: 2px 4px; border-radius: 3px; }
   .spe-remove-item:hover { color: #ff5e5e; background: rgba(255,94,94,.1); }
-  .spe-add-item { margin-top: 6px; }
+  .spe-add-item { margin-top: 5px; font-size: 11.5px; }
 
-  .code-area {
-    font-family: 'SF Mono', Consolas, Monaco, monospace;
-    font-size: 12px;
-    line-height: 1.5;
-    background: #0d0d14;
-    color: #d4d0e8;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    width: 100%;
-    resize: vertical;
-    padding: 10px;
-  }
+  .code-area { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; line-height: 1.5; background: #0d0d14; color: #d4d0e8; border: 1px solid var(--border); border-radius: 6px; width: 100%; resize: vertical; padding: 8px; }
 
-  /* right: live preview */
-  .spe-preview-col {
-    display: flex; flex-direction: column;
-    background: #f0eef5;
-    overflow: hidden;
-  }
-  .spe-preview-label {
-    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
-    color: #888; padding: 8px 16px;
-    background: #e8e5f0; border-bottom: 1px solid #d8d4e8;
-    flex-shrink: 0;
-  }
-  #spe-preview-frame {
-    flex: 1; width: 100%; border: none;
-    background: #fff;
-  }
+  /* RIGHT col — live preview */
+  .spe-preview-col { display: flex; flex-direction: column; background: #1a1a2a; overflow: hidden; }
+  .spe-preview-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: #141420; border-bottom: 1px solid rgba(255,255,255,.06); flex-shrink: 0; }
+  .spe-preview-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #666; }
+  .spe-preview-devices { display: flex; gap: 4px; }
+  .spe-device-btn { background: none; border: 1px solid rgba(255,255,255,.1); border-radius: 4px; padding: 3px 8px; font-size: 11px; color: #666; cursor: pointer; }
+  .spe-device-btn.active { border-color: var(--primary); color: var(--primary); }
+  .spe-preview-frame-wrap { flex: 1; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 12px; }
+  #spe-preview-frame { border: none; background: #fff; border-radius: 8px; transition: width .3s ease; height: 100%; min-height: 600px; }
+  #spe-preview-frame.desktop { width: 100%; }
+  #spe-preview-frame.tablet  { width: 768px; }
+  #spe-preview-frame.mobile  { width: 390px; }
+
+  /* full preview */
+  #spe-fullpreview-frame { flex: 1; width: 100%; border: none; }
 
   /* branding panel */
-  .branding-panel .modal-box { max-width: 560px; }
-  .branding-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 20px; margin-bottom: 20px; }
-  .branding-field { display: flex; flex-direction: column; gap: 5px; }
+  .branding-panel .modal-box { max-width: 540px; }
+  .branding-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin-bottom: 18px; }
+  .branding-field { display: flex; flex-direction: column; gap: 4px; }
   .branding-field label { font-size: 12px; font-weight: 600; color: var(--text-muted); }
-  .color-input-row { display: flex; align-items: center; gap: 8px; }
-  .color-input-row input[type="color"] {
-    width: 36px; height: 36px; padding: 2px; border: 1px solid var(--border);
-    border-radius: 6px; background: var(--surface); cursor: pointer; flex-shrink: 0;
-  }
+  .color-input-row { display: flex; align-items: center; gap: 6px; }
+  .color-input-row input[type="color"] { width: 34px; height: 34px; padding: 2px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); cursor: pointer; flex-shrink: 0; }
   .color-input-row input[type="text"] { flex: 1; }
   .branding-field input[type="text"] { width: 100%; }
 
-  .btn-sm { padding: 6px 14px; font-size: 12.5px; }
+  /* media library modal */
+  .media-modal .modal-box { max-width: 820px; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; }
+  .media-library { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+  .media-toolbar { display: flex; align-items: center; gap: 8px; padding: 10px 0 12px; flex-shrink: 0; }
+  .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; overflow-y: auto; flex: 1; padding-right: 4px; }
+  .media-item { position: relative; aspect-ratio: 1; border-radius: 6px; overflow: hidden; border: 2px solid transparent; cursor: pointer; background: var(--surface); }
+  .media-item:hover { border-color: var(--primary); }
+  .media-item.selected { border-color: var(--primary); }
+  .media-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .media-item-del { position: absolute; top: 3px; right: 3px; background: rgba(0,0,0,.6); border: none; border-radius: 3px; color: #fff; font-size: 11px; padding: 2px 5px; cursor: pointer; opacity: 0; transition: opacity .15s; }
+  .media-item:hover .media-item-del { opacity: 1; }
+  .media-empty { color: var(--text-muted); font-size: 13px; text-align: center; padding: 40px; }
+  .media-upload-zone { border: 2px dashed var(--border); border-radius: 8px; padding: 20px; text-align: center; font-size: 13px; color: var(--text-muted); cursor: pointer; margin-bottom: 12px; transition: border-color .15s; }
+  .media-upload-zone:hover, .media-upload-zone.drag-over { border-color: var(--primary); color: var(--primary); }
+
+  /* clone modal */
+  .clone-modal .modal-box { max-width: 440px; }
+
+  /* unsaved indicator */
+  .spe-unsaved-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ffa345; margin-left: 4px; vertical-align: middle; }
+
+  .btn-sm { padding: 5px 12px; font-size: 12px; }
+  .btn-xs { padding: 3px 9px; font-size: 11.5px; }
+
+  /* ── Rich text toolbar ─────────────────────────────────── */
+  .rte-wrap { display: flex; flex-direction: column; gap: 0; }
+  .rte-toolbar {
+    display: flex; gap: 2px; padding: 4px 6px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-bottom: none; border-radius: 5px 5px 0 0; flex-wrap: wrap;
+  }
+  .rte-btn {
+    background: none; border: none; cursor: pointer;
+    padding: 3px 7px; border-radius: 4px; font-size: 13px;
+    color: var(--text-muted); font-family: inherit; line-height: 1;
+    transition: background .1s, color .1s;
+  }
+  .rte-btn:hover { background: rgba(255,255,255,.1); color: var(--text); }
+  .rte-btn.active { background: var(--primary); color: #fff; }
+  .rte-sep { width: 1px; background: var(--border); margin: 3px 2px; align-self: stretch; }
+  .rte-area {
+    border: 1px solid var(--border); border-radius: 0 0 5px 5px;
+    min-height: 80px; padding: 8px 10px; outline: none;
+    font-family: inherit; font-size: 13px; color: var(--text);
+    background: var(--bg); line-height: 1.6;
+    white-space: pre-wrap; overflow-wrap: break-word;
+  }
+  .rte-area:focus { border-color: var(--primary); }
+  .rte-area a { color: var(--primary); }
+  .rte-area ul, .rte-area ol { padding-left: 20px; }
+
+  /* ── Section preset button ─────────────────────────────── */
+  .spe-preset-btn { font-size: 11px; color: var(--text-muted); background: none; border: 1px dashed var(--border); border-radius: 5px; padding: 4px 10px; cursor: pointer; width: 100%; margin-bottom: 10px; }
+  .spe-preset-btn:hover { border-color: var(--primary); color: var(--primary); }
+
+  /* preset picker modal */
+  .preset-modal .modal-box { max-width: 560px; }
+  .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+  .preset-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .preset-card:hover { border-color: var(--primary); transform: translateY(-2px); }
+  .preset-card h5 { font-size: 13px; font-weight: 700; color: var(--text); margin: 0 0 4px; }
+  .preset-card p  { font-size: 11.5px; color: var(--text-muted); margin: 0; }
+
+  /* ── Google Fonts picker ───────────────────────────────── */
+  .fonts-modal .modal-box { max-width: 560px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
+  .fonts-search { flex-shrink: 0; padding: 0 0 10px; }
+  .fonts-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .font-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 7px; cursor: pointer; transition: border-color .15s; }
+  .font-item:hover { border-color: var(--primary); }
+  .font-item.active { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
+  .font-name { font-size: 14px; font-weight: 500; color: var(--text); }
+  .font-preview { font-size: 17px; color: var(--text-muted); }
+  .font-category { font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .05em; }
+  .fonts-search-other { padding: 10px 0 0; border-top: 1px solid var(--border); margin-top: 6px; display: flex; gap: 6px; }
+
+  /* ── Section background panel ──────────────────────────── */
+  .bg-panel { padding: 0 0 12px; border-bottom: 1px solid var(--border); margin-bottom: 12px; }
+  .bg-panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .bg-panel-label { font-size: 12px; font-weight: 700; color: var(--text-muted); }
+  .bg-type-row { display: flex; gap: 4px; margin-bottom: 8px; }
+  .bg-type-btn { background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 4px 12px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--text-muted); }
+  .bg-type-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .bg-overlay-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+  .bg-overlay-row label { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
+  .bg-overlay-row input[type=range] { flex: 1; }
+
+  /* ── Page SEO gear ─────────────────────────────────────── */
+  .spe-page-tab-wrap { display: flex; align-items: center; gap: 2px; }
+  .spe-gear-btn { background: none; border: none; font-size: 13px; cursor: pointer; color: var(--text-muted); padding: 2px 4px; border-radius: 4px; line-height: 1; opacity: 0; transition: opacity .15s; }
+  .spe-page-tab-wrap:hover .spe-gear-btn { opacity: 1; }
+  .seo-modal .modal-box { max-width: 480px; }
+
+  /* ── Monaco editor container ───────────────────────────── */
+  .monaco-section-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .monaco-pane-label { font-size: 11.5px; font-weight: 600; color: var(--text-muted); display: flex; align-items: center; justify-content: space-between; }
+  .monaco-container { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; min-height: 160px; }
+  .monaco-container.focused { border-color: var(--primary); }
+
+  /* ── CSS variables cheatsheet ──────────────────────────── */
+  .vars-cheatsheet {
+    background: #0d0d18;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    margin-bottom: 8px;
+    overflow: hidden;
+  }
+  .vars-cheatsheet-header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 7px 10px; cursor: pointer;
+    border-bottom: 1px solid transparent;
+    transition: border-color .15s;
+  }
+  .vars-cheatsheet-header:hover { background: rgba(255,255,255,.03); }
+  .vars-cheatsheet.open .vars-cheatsheet-header { border-bottom-color: var(--border); }
+  .vars-cheatsheet-title { font-size: 11.5px; font-weight: 700; color: var(--text-muted); letter-spacing: .04em; text-transform: uppercase; }
+  .vars-cheatsheet-actions { display: flex; gap: 6px; align-items: center; }
+  .vars-cheatsheet-body { display: none; padding: 8px 10px; }
+  .vars-cheatsheet.open .vars-cheatsheet-body { display: block; }
+  .vars-cheatsheet-detached {
+    position: fixed; top: 60px; right: 20px; z-index: 2000;
+    width: 280px; max-height: 70vh; overflow-y: auto;
+    background: #0d0d18; border: 1px solid var(--primary);
+    border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    padding: 12px;
+  }
+  .vars-cheatsheet-detached h4 { font-size: 12px; color: var(--text-muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .06em; }
+  .var-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; cursor: pointer; border-radius: 4px; padding: 3px 4px; transition: background .1s; }
+  .var-row:hover { background: rgba(255,255,255,.06); }
+  .var-swatch { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; border: 1px solid rgba(255,255,255,.15); }
+  .var-name { font-family: 'SF Mono', Consolas, monospace; font-size: 11px; color: #9d9ac0; flex: 1; }
+  .var-value { font-size: 10.5px; color: var(--text-muted); }
+  .var-copied { font-size: 10px; color: #4caf50; }
+
+  /* ── Diff viewer ───────────────────────────────────────── */
+  .diff-modal .modal-box { max-width: 900px; width: 95vw; max-height: 90vh; display: flex; flex-direction: column; overflow: hidden; }
+  .diff-header { display: flex; align-items: center; justify-content: space-between; padding: 0 0 12px; border-bottom: 1px solid var(--border); margin-bottom: 12px; flex-shrink: 0; }
+  .diff-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; flex: 1; overflow: hidden; min-height: 0; }
+  .diff-col { display: flex; flex-direction: column; overflow: hidden; }
+  .diff-col-label { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 6px; padding: 4px 8px; border-radius: 4px; }
+  .diff-col-label.current { background: rgba(108,71,255,.15); color: #9d7fff; }
+  .diff-col-label.revision { background: rgba(255,163,69,.15); color: #ffa345; }
+  .diff-body { flex: 1; overflow-y: auto; background: #0d0d18; border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-family: 'SF Mono', Consolas, monospace; font-size: 12px; line-height: 1.6; color: #c8c5e0; }
+  .diff-field-block { margin-bottom: 12px; }
+  .diff-field-name { font-size: 10.5px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .diff-field-val { white-space: pre-wrap; word-break: break-word; }
+  .diff-field-val.changed { background: rgba(255,163,69,.1); border-left: 3px solid #ffa345; padding-left: 6px; border-radius: 0 4px 4px 0; }
+  .diff-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; flex-shrink: 0; }
+
+  /* ── Import/Export panel ───────────────────────────────── */
+  .impex-modal .modal-box { max-width: 520px; }
+  .impex-tabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .impex-tab { background: none; border: none; border-bottom: 2px solid transparent; padding: 8px 16px; font-size: 13px; font-family: inherit; cursor: pointer; color: var(--text-muted); margin-bottom: -1px; }
+  .impex-tab.active { border-bottom-color: var(--primary); color: var(--text); }
+  .impex-section { display: none; }
+  .impex-section.active { display: block; }
+  .impex-option { display: flex; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+  .impex-option input[type=checkbox] { margin: 0; }
+  .impex-drop { border: 2px dashed var(--border); border-radius: 8px; padding: 28px; text-align: center; font-size: 13px; color: var(--text-muted); cursor: pointer; transition: border-color .15s; }
+  .impex-drop:hover, .impex-drop.drag-over { border-color: var(--primary); color: var(--primary); }
+  .impex-result { margin-top: 10px; font-size: 13px; padding: 8px 10px; border-radius: 6px; display: none; }
+  .impex-result.ok    { background: rgba(76,175,80,.12); color: #4caf50; display: block; }
+  .impex-result.error { background: rgba(255,94,94,.12);  color: #ff5e5e; display: block; }
 </style>
 </head>
 <body>
@@ -721,448 +838,399 @@ function openEditEventModal(ev) {
 }
 
 
-// ==================== PAGE EDITOR ====================
-// Two modes accessed from the same "Edit Page" button:
-//   1. SECTION EDITOR (default) — structured form per section + live preview
-//   2. CUSTOM CODE TOGGLE — per-section HTML/CSS/JS override
-// The legacy whole-page raw editor is removed; section-level overrides
-// are the custom-code escape hatch.
+// ===================== PAGE EDITOR — PHASE 1 =====================
+// Features: SortableJS drag-to-reorder, live preview auto-refresh,
+// section visibility toggle, per-section save status, unsaved-changes
+// warning, media library (tenant-scoped), image field upload,
+// event clone, revision history restore.
 
+// SortableJS loaded from CDN (injected at modal open time, once)
+let _sortableLoaded = false;
+function loadSortable() {
+  if (_sortableLoaded) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.2/Sortable.min.js';
+    s.onload = () => { _sortableLoaded = true; resolve(); };
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+// ---- section label / schema constants ----
 const SECTION_LABELS = {
-  navbar:           'Navbar',
-  hero:             'Hero',
-  about_event:      'About Event',
-  countdown:        'Countdown',
-  speakers:         'Speakers',
-  schedule_agenda:  'Schedule / Agenda',
-  sponsors:         'Sponsors',
-  testimonials:     'Testimonials',
-  gallery:          'Gallery',
-  pricing_tickets:  'Tickets & Pricing',
-  venue_location:   'Venue & Location',
-  faq_accordion:    'FAQ',
-  registration_cta: 'Registration CTA',
-  registration_form:'Registration Form',
-  footer:           'Footer',
+  navbar:'Navbar', hero:'Hero', about_event:'About Event',
+  countdown:'Countdown', speakers:'Speakers', schedule_agenda:'Schedule / Agenda',
+  sponsors:'Sponsors', testimonials:'Testimonials', gallery:'Gallery',
+  pricing_tickets:'Tickets & Pricing', venue_location:'Venue & Location',
+  faq_accordion:'FAQ', registration_cta:'Registration CTA',
+  registration_form:'Registration Form', footer:'Footer',
 };
 
-const SECTION_FIELD_SCHEMAS = {
-  navbar: {
-    fields: [
-      { key: 'cta_button_label', label: 'CTA button label', type: 'text' },
-      { key: 'cta_button_url',   label: 'CTA button URL',   type: 'url' },
-      { key: 'nav_links', label: 'Nav links', type: 'list', itemLabel: 'Link',
-        itemFields: [
-          { key: 'label',     label: 'Label',     type: 'text' },
-          { key: 'page_slug', label: 'Page slug', type: 'text' },
-        ]},
-    ],
-  },
-  hero: {
-    fields: [
-      { key: 'badge_text',           label: 'Badge text (optional)',       type: 'text' },
-      { key: 'title',                label: 'Title (blank = event title)',  type: 'text' },
-      { key: 'subtitle',             label: 'Subtitle',                    type: 'textarea' },
-      { key: 'cta_label',            label: 'Primary CTA label',           type: 'text' },
-      { key: 'cta_url',              label: 'Primary CTA URL',             type: 'url' },
-      { key: 'cta2_label',           label: 'Secondary CTA label',         type: 'text' },
-      { key: 'cta2_url',             label: 'Secondary CTA URL',           type: 'url' },
-      { key: 'background_image_url', label: 'Background image URL',        type: 'url' },
-      { key: 'video_url',            label: 'Background video URL (MP4)',  type: 'url' },
-    ],
-    note: 'Video takes priority over image if both are set.',
-  },
-  about_event: {
-    fields: [
-      { key: 'label',       label: 'Section label (above heading)',       type: 'text' },
-      { key: 'heading',     label: 'Heading',                             type: 'text' },
-      { key: 'description', label: 'Description',                         type: 'textarea' },
-      { key: 'visual_style', label: 'Visual style (blob / image / video)', type: 'text' },
-      { key: 'background_image_url', label: 'Image URL (if style=image)', type: 'url' },
-      { key: 'video_url',   label: 'Video URL (if style=video)',          type: 'url' },
-      { key: 'highlights', label: 'Highlights', type: 'list', itemLabel: 'Highlight',
-        itemFields: [
-          { key: 'icon',        label: 'Icon / emoji', type: 'text' },
-          { key: 'title',       label: 'Title',        type: 'text' },
-          { key: 'description', label: 'Description',  type: 'textarea' },
-        ]},
-    ],
-  },
-  countdown: {
-    fields: [
-      { key: 'label',      label: 'Label (counting down)',  type: 'text' },
-      { key: 'live_label', label: 'Label (when live)',      type: 'text' },
-    ],
-    note: 'Counts down to the event start date set on the event itself.',
-  },
-  speakers: {
-    fields: [
-      { key: 'label',   label: 'Section label', type: 'text' },
-      { key: 'heading', label: 'Heading',        type: 'text' },
-      { key: 'people', label: 'Speakers', type: 'list', itemLabel: 'Speaker',
-        itemFields: [
-          { key: 'name',      label: 'Name',         type: 'text' },
-          { key: 'title',     label: 'Role / title', type: 'text' },
-          { key: 'company',   label: 'Company',      type: 'text' },
-          { key: 'photo_url', label: 'Photo URL',    type: 'url' },
-          { key: 'bio',       label: 'Bio',          type: 'textarea' },
-        ]},
-    ],
-  },
-  schedule_agenda: {
-    fields: [
-      { key: 'label',   label: 'Section label', type: 'text' },
-      { key: 'heading', label: 'Heading',        type: 'text' },
-      { key: 'days', label: 'Days', type: 'list', itemLabel: 'Day',
-        itemFields: [
-          { key: 'label', label: 'Day label (e.g. Day 1)', type: 'text' },
-          { key: 'sessions', label: 'Sessions', type: 'list', itemLabel: 'Session',
-            itemFields: [
-              { key: 'time',        label: 'Time',        type: 'text' },
-              { key: 'title',       label: 'Title',       type: 'text' },
-              { key: 'speaker',     label: 'Speaker',     type: 'text' },
-              { key: 'track',       label: 'Track',       type: 'text' },
-              { key: 'description', label: 'Description', type: 'textarea' },
-            ]},
-        ]},
-    ],
-  },
-  sponsors: {
-    fields: [
-      { key: 'label',   label: 'Section label', type: 'text' },
-      { key: 'heading', label: 'Heading',        type: 'text' },
-      { key: 'tiers', label: 'Tiers', type: 'list', itemLabel: 'Tier',
-        itemFields: [
-          { key: 'tier_name', label: 'Tier name (e.g. Platinum)', type: 'text' },
-          { key: 'logos', label: 'Logos', type: 'list', itemLabel: 'Logo',
-            itemFields: [
-              { key: 'name',     label: 'Sponsor name', type: 'text' },
-              { key: 'logo_url', label: 'Logo URL',     type: 'url' },
-              { key: 'link_url', label: 'Link URL',     type: 'url' },
-            ]},
-        ]},
-    ],
-  },
-  testimonials: {
-    fields: [
-      { key: 'label',   label: 'Section label', type: 'text' },
-      { key: 'heading', label: 'Heading',        type: 'text' },
-      { key: 'items', label: 'Testimonials', type: 'list', itemLabel: 'Testimonial',
-        itemFields: [
-          { key: 'quote',     label: 'Quote',    type: 'textarea' },
-          { key: 'name',      label: 'Name',     type: 'text' },
-          { key: 'role',      label: 'Role',     type: 'text' },
-          { key: 'photo_url', label: 'Photo URL',type: 'url' },
-          { key: 'rating',    label: 'Stars (1-5)', type: 'text' },
-        ]},
-    ],
-  },
-  gallery: {
-    fields: [
-      { key: 'label',   label: 'Section label', type: 'text' },
-      { key: 'heading', label: 'Heading',        type: 'text' },
-      { key: 'images', label: 'Images', type: 'list', itemLabel: 'Image',
-        itemFields: [
-          { key: 'url',     label: 'Image URL',                type: 'url' },
-          { key: 'caption', label: 'Caption (optional)',        type: 'text' },
-          { key: 'span',    label: 'Width (normal / wide)',     type: 'text' },
-        ]},
-    ],
-  },
-  pricing_tickets: {
-    fields: [
-      { key: 'label',    label: 'Section label', type: 'text' },
-      { key: 'heading',  label: 'Heading',        type: 'text' },
-      { key: 'subtitle', label: 'Subtitle',       type: 'text' },
-      { key: 'tiers', label: 'Ticket tiers', type: 'list', itemLabel: 'Tier',
-        itemFields: [
-          { key: 'name',        label: 'Tier name',          type: 'text' },
-          { key: 'price',       label: 'Price (number)',      type: 'text' },
-          { key: 'currency',    label: 'Currency symbol',     type: 'text' },
-          { key: 'description', label: 'Short description',   type: 'textarea' },
-          { key: 'featured',    label: '"true" for highlight',type: 'text' },
-          { key: 'cta_label',   label: 'Button label',        type: 'text' },
-          { key: 'cta_url',     label: 'Button URL',          type: 'url' },
-          { key: 'features', label: 'Features (one per item)', type: 'list', itemLabel: 'Feature',
-            itemFields: [{ key: 'value', label: 'Feature text', type: 'text' }]},
-        ]},
-    ],
-  },
-  venue_location: {
-    fields: [
-      { key: 'label',                  label: 'Section label',                 type: 'text' },
-      { key: 'heading',                label: 'Heading',                       type: 'text' },
-      { key: 'venue_name',             label: 'Venue name (overrides event)',   type: 'text' },
-      { key: 'venue_address',          label: 'Address',                       type: 'text' },
-      { key: 'venue_city',             label: 'City',                          type: 'text' },
-      { key: 'google_maps_embed_url',  label: 'Google Maps embed URL',         type: 'url' },
-      { key: 'directions_url',         label: 'Directions link (optional)',     type: 'url' },
-      { key: 'amenities', label: 'Amenities', type: 'list', itemLabel: 'Amenity',
-        itemFields: [
-          { key: 'icon', label: 'Icon / emoji', type: 'text' },
-          { key: 'text', label: 'Text',          type: 'text' },
-        ]},
-    ],
-    note: 'For the map embed URL: in Google Maps, click Share → Embed a map → copy only the src="..." value.',
-  },
-  faq_accordion: {
-    fields: [
-      { key: 'label',   label: 'Section label', type: 'text' },
-      { key: 'heading', label: 'Heading',        type: 'text' },
-      { key: 'faqs', label: 'FAQs', type: 'list', itemLabel: 'Question',
-        itemFields: [
-          { key: 'question', label: 'Question', type: 'text' },
-          { key: 'answer',   label: 'Answer',   type: 'textarea' },
-        ]},
-    ],
-  },
-  registration_cta: {
-    fields: [
-      { key: 'heading',   label: 'Heading',       type: 'text' },
-      { key: 'subtitle',  label: 'Subtitle',      type: 'text' },
-      { key: 'cta_label', label: 'Button label',  type: 'text' },
-      { key: 'cta_url',   label: 'Button URL',    type: 'url' },
-      { key: 'trust_signals', label: 'Trust signals', type: 'list', itemLabel: 'Signal',
-        itemFields: [{ key: 'value', label: 'Text', type: 'text' }]},
-    ],
-  },
-  registration_form: {
-    fields: [
-      { key: 'heading',         label: 'Heading',           type: 'text' },
-      { key: 'success_message', label: 'Success message',   type: 'textarea' },
-    ],
-    note: 'Form fields are configured separately via the Form Fields editor on each event.',
-  },
-  footer: {
-    fields: [
-      { key: 'tagline',      label: 'Tagline',              type: 'text' },
-      { key: 'col1_heading', label: 'Column 1 heading',     type: 'text' },
-      { key: 'col2_heading', label: 'Column 2 heading',     type: 'text' },
-      { key: 'links', label: 'Links (first 4 → col 1, next 4 → col 2)', type: 'list', itemLabel: 'Link',
-        itemFields: [
-          { key: 'label', label: 'Label', type: 'text' },
-          { key: 'url',   label: 'URL',   type: 'url' },
-        ]},
-      { key: 'social_links', label: 'Social links', type: 'list', itemLabel: 'Social',
-        itemFields: [
-          { key: 'platform', label: 'Platform name',   type: 'text' },
-          { key: 'url',      label: 'URL',             type: 'url' },
-          { key: 'icon',     label: 'Icon / letter',   type: 'text' },
-        ]},
-    ],
-  },
+const IMAGE_KEYS = new Set(['photo_url','logo_url','background_image_url','image_url','url','video_url']);
+
+const SECTION_SCHEMAS = {
+  navbar:           { fields:[{key:'cta_button_label',label:'CTA label',type:'text'},{key:'cta_button_url',label:'CTA URL',type:'url'},{key:'nav_links',label:'Nav links',type:'list',itemLabel:'Link',itemFields:[{key:'label',label:'Label',type:'text'},{key:'page_slug',label:'Page slug',type:'text'}]}]},
+  hero:             { note:'Video overrides image if both are set.', fields:[{key:'badge_text',label:'Badge text',type:'text'},{key:'title',label:'Title',type:'text'},{key:'subtitle',label:'Subtitle',type:'textarea'},{key:'cta_label',label:'Primary CTA label',type:'text'},{key:'cta_url',label:'Primary CTA URL',type:'url'},{key:'cta2_label',label:'Secondary CTA label',type:'text'},{key:'cta2_url',label:'Secondary CTA URL',type:'url'},{key:'background_image_url',label:'Background image',type:'image'},{key:'video_url',label:'Background video (MP4)',type:'url'}]},
+  about_event:      { fields:[{key:'label',label:'Label above heading',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'description',label:'Description',type:'textarea'},{key:'visual_style',label:'Visual style (blob/image/video)',type:'text'},{key:'background_image_url',label:'Image (if style=image)',type:'image'},{key:'video_url',label:'Video URL (if style=video)',type:'url'},{key:'highlights',label:'Highlights',type:'list',itemLabel:'Highlight',itemFields:[{key:'icon',label:'Icon/emoji',type:'text'},{key:'title',label:'Title',type:'text'},{key:'description',label:'Description',type:'textarea'}]}]},
+  countdown:        { note:'Counts down to the event start date.', fields:[{key:'label',label:'Counting-down label',type:'text'},{key:'live_label',label:'When live label',type:'text'}]},
+  speakers:         { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'people',label:'Speakers',type:'list',itemLabel:'Speaker',itemFields:[{key:'name',label:'Name',type:'text'},{key:'title',label:'Role/title',type:'text'},{key:'company',label:'Company',type:'text'},{key:'photo_url',label:'Photo',type:'image'},{key:'bio',label:'Bio',type:'textarea'}]}]},
+  schedule_agenda:  { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'days',label:'Days',type:'list',itemLabel:'Day',itemFields:[{key:'label',label:'Day label',type:'text'},{key:'sessions',label:'Sessions',type:'list',itemLabel:'Session',itemFields:[{key:'time',label:'Time',type:'text'},{key:'title',label:'Title',type:'text'},{key:'speaker',label:'Speaker',type:'text'},{key:'track',label:'Track',type:'text'},{key:'description',label:'Description',type:'textarea'}]}]}]},
+  sponsors:         { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'tiers',label:'Tiers',type:'list',itemLabel:'Tier',itemFields:[{key:'tier_name',label:'Tier name',type:'text'},{key:'logos',label:'Logos',type:'list',itemLabel:'Logo',itemFields:[{key:'name',label:'Name',type:'text'},{key:'logo_url',label:'Logo',type:'image'},{key:'link_url',label:'Link URL',type:'url'}]}]}]},
+  testimonials:     { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'items',label:'Testimonials',type:'list',itemLabel:'Testimonial',itemFields:[{key:'quote',label:'Quote',type:'textarea'},{key:'name',label:'Name',type:'text'},{key:'role',label:'Role',type:'text'},{key:'photo_url',label:'Photo',type:'image'},{key:'rating',label:'Stars (1–5)',type:'text'}]}]},
+  gallery:          { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'images',label:'Images',type:'list',itemLabel:'Image',itemFields:[{key:'url',label:'Image',type:'image'},{key:'caption',label:'Caption',type:'text'},{key:'span',label:'Width (normal/wide)',type:'text'}]}]},
+  pricing_tickets:  { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'subtitle',label:'Subtitle',type:'text'},{key:'tiers',label:'Ticket tiers',type:'list',itemLabel:'Tier',itemFields:[{key:'name',label:'Tier name',type:'text'},{key:'price',label:'Price',type:'text'},{key:'currency',label:'Currency symbol',type:'text'},{key:'description',label:'Description',type:'textarea'},{key:'featured',label:'"true" to highlight',type:'text'},{key:'cta_label',label:'Button label',type:'text'},{key:'cta_url',label:'Button URL',type:'url'},{key:'features',label:'Features',type:'list',itemLabel:'Feature',itemFields:[{key:'value',label:'Feature text',type:'text'}]}]}]},
+  venue_location:   { note:'For map embed URL: Google Maps → Share → Embed a map → copy the src value.', fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'venue_name',label:'Venue name',type:'text'},{key:'venue_address',label:'Address',type:'text'},{key:'venue_city',label:'City',type:'text'},{key:'google_maps_embed_url',label:'Google Maps embed URL',type:'url'},{key:'directions_url',label:'Directions link',type:'url'},{key:'amenities',label:'Amenities',type:'list',itemLabel:'Amenity',itemFields:[{key:'icon',label:'Icon/emoji',type:'text'},{key:'text',label:'Text',type:'text'}]}]},
+  faq_accordion:    { fields:[{key:'label',label:'Section label',type:'text'},{key:'heading',label:'Heading',type:'text'},{key:'faqs',label:'FAQs',type:'list',itemLabel:'Question',itemFields:[{key:'question',label:'Question',type:'text'},{key:'answer',label:'Answer',type:'textarea'}]}]},
+  registration_cta: { fields:[{key:'heading',label:'Heading',type:'text'},{key:'subtitle',label:'Subtitle',type:'text'},{key:'cta_label',label:'Button label',type:'text'},{key:'cta_url',label:'Button URL',type:'url'},{key:'trust_signals',label:'Trust signals',type:'list',itemLabel:'Signal',itemFields:[{key:'value',label:'Text',type:'text'}]}]},
+  registration_form:{ note:'Form fields are configured in the Form Fields editor.', fields:[{key:'heading',label:'Heading',type:'text'},{key:'success_message',label:'Success message',type:'textarea'}]},
+  footer:           { fields:[{key:'tagline',label:'Tagline',type:'text'},{key:'col1_heading',label:'Col 1 heading',type:'text'},{key:'col2_heading',label:'Col 2 heading',type:'text'},{key:'links',label:'Links (first 4→col1, next 4→col2)',type:'list',itemLabel:'Link',itemFields:[{key:'label',label:'Label',type:'text'},{key:'url',label:'URL',type:'url'}]},{key:'social_links',label:'Social links',type:'list',itemLabel:'Social',itemFields:[{key:'platform',label:'Platform',type:'text'},{key:'url',label:'URL',type:'url'},{key:'icon',label:'Icon/letter',type:'text'}]}]},
 };
 
-const ADDABLE_SECTION_TYPES = Object.keys(SECTION_LABELS);
+// ---- router ----
+async function openPageEditorRouter(ev) {
+  let pages;
+  try { pages = await api(`/events/${ev.id}/pages`); }
+  catch(err) { showToast(`Couldn't load pages: ${err.message}`); return; }
+  await loadSortable();
+  openSectionPageEditor(ev, pages);
+}
 
-// ---------- branding panel helper ----------
+// ---- clone event dialog ----
+function openCloneDialog(ev) {
+  const modal = openModal(`
+    <h3 style="margin:0 0 16px">Duplicate event</h3>
+    <p class="sub" style="margin-bottom:16px;">Creates a new draft copying all pages, sections, branding, and form fields from <strong>${escapeHtml(ev.title)}</strong>. Dates are cleared.</p>
+    <label>New event title</label>
+    <input id="clone-title" type="text" placeholder="${escapeHtml(ev.title)} (copy)" />
+    <label>URL slug</label>
+    <input id="clone-slug" type="text" placeholder="${escapeHtml(ev.slug)}-copy" />
+    <div id="clone-err" class="error-msg hidden" style="margin-top:8px;"></div>
+    <div class="modal-actions" style="margin-top:16px;">
+      <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" id="clone-save-btn">Duplicate</button>
+    </div>
+  `, 'clone-modal');
+  modal.querySelector('#clone-save-btn').addEventListener('click', async () => {
+    const errEl = modal.querySelector('#clone-err');
+    errEl.classList.add('hidden');
+    const title = modal.querySelector('#clone-title').value.trim() || `${ev.title} (copy)`;
+    const slug  = modal.querySelector('#clone-slug').value.trim()  || `${ev.slug}-copy`;
+    try {
+      const newEv = await api(`/events/${ev.id}/clone`, {method:'POST', body:{title,slug}});
+      closeModal();
+      showToast(`Duplicated as "${newEv.title}"`);
+      loadEvents(); // refresh event list
+    } catch(err) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+  });
+}
 
+// ---- branding panel ----
 function openBrandingPanel(ev, onSaved) {
   const modal = openModal(`
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;">
-      <h3 style="margin:0;">Design & Branding</h3>
-      <button type="button" class="btn-text" id="close-branding">✕ Close</button>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <h3 style="margin:0;">Design & branding</h3>
+      <button class="btn-text" onclick="closeModal()">✕</button>
     </div>
-    <p class="sub" style="margin-bottom:20px;">Changes apply site-wide to <strong>${escapeHtml(ev.slug)}.evenclo.com</strong>.</p>
-
+    <p class="sub" style="margin-bottom:16px;">Applies site-wide to <strong>${escapeHtml(ev.slug)}.evenclo.com</strong>.</p>
     <div class="branding-grid">
-      <div class="branding-field">
-        <label for="bp-primary">Primary color</label>
-        <div class="color-input-row">
-          <input type="color" id="bp-primary-swatch" value="${escapeHtml(ev.primary_color||'#6c47ff')}" />
-          <input type="text" id="bp-primary" value="${escapeHtml(ev.primary_color||'#6c47ff')}" placeholder="#6c47ff" />
-        </div>
-      </div>
-      <div class="branding-field">
-        <label for="bp-accent">Accent color</label>
-        <div class="color-input-row">
-          <input type="color" id="bp-accent-swatch" value="${escapeHtml(ev.accent_color||'#ffa345')}" />
-          <input type="text" id="bp-accent" value="${escapeHtml(ev.accent_color||'#ffa345')}" placeholder="#ffa345" />
-        </div>
-      </div>
-      <div class="branding-field">
-        <label for="bp-bg">Background color</label>
-        <div class="color-input-row">
-          <input type="color" id="bp-bg-swatch" value="${escapeHtml(ev.bg_color||'#0f0a1a')}" />
-          <input type="text" id="bp-bg" value="${escapeHtml(ev.bg_color||'#0f0a1a')}" placeholder="#0f0a1a" />
-        </div>
-      </div>
-      <div class="branding-field">
-        <label for="bp-surface">Surface color</label>
-        <div class="color-input-row">
-          <input type="color" id="bp-surface-swatch" value="${escapeHtml(ev.surface_color||'#1a1030')}" />
-          <input type="text" id="bp-surface" value="${escapeHtml(ev.surface_color||'#1a1030')}" placeholder="#1a1030" />
-        </div>
-      </div>
-      <div class="branding-field">
-        <label for="bp-text">Text color</label>
-        <div class="color-input-row">
-          <input type="color" id="bp-text-swatch" value="${escapeHtml(ev.text_color||'#ffffff')}" />
-          <input type="text" id="bp-text" value="${escapeHtml(ev.text_color||'#ffffff')}" placeholder="#ffffff" />
-        </div>
-      </div>
-      <div class="branding-field">
-        <label for="bp-font">Font family (Google Fonts name)</label>
-        <input type="text" id="bp-font" value="${escapeHtml(ev.font_family||'Inter')}" placeholder="Inter" />
-        <p class="sub" style="margin-top:4px;">E.g. Inter · Poppins · Raleway · Montserrat · Plus Jakarta Sans</p>
+      ${['primary_color:Primary color:#6c47ff','accent_color:Accent color:#ffa345',
+         'bg_color:Background:#0f0a1a','surface_color:Surface:#1a1030','text_color:Text:#ffffff']
+        .map(spec => {
+          const [key,lbl,def] = spec.split(':');
+          const val = ev[key] || def;
+          return `<div class="branding-field">
+            <label>${lbl}</label>
+            <div class="color-input-row">
+              <input type="color" id="bp-${key}-sw" value="${escapeHtml(val)}" />
+              <input type="text"  id="bp-${key}"    value="${escapeHtml(val)}" placeholder="${def}" />
+            </div>
+          </div>`;
+        }).join('')}
+      <div class="branding-field" style="grid-column:1/-1;">
+        <label>Font family (Google Fonts name)</label>
+        <input type="text" id="bp-font_family" value="${escapeHtml(ev.font_family||'Inter')}" placeholder="Inter" />
+        <p class="sub" style="margin-top:3px;font-size:11px;">Try: Inter · Poppins · Raleway · Montserrat · Plus Jakarta Sans</p>
       </div>
     </div>
-
-    <div id="branding-error" class="error-msg hidden"></div>
+    <div id="bp-err" class="error-msg hidden"></div>
     <div class="modal-actions">
-      <button type="button" class="btn-secondary" id="cancel-branding">Cancel</button>
-      <button type="button" class="btn-primary" id="save-branding">Save branding</button>
+      <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" id="bp-save">Save branding</button>
     </div>
   `, 'branding-panel');
 
-  // Sync colour pickers ↔ text inputs
-  ['primary','accent','bg','surface','text'].forEach(key => {
-    const swatch = modal.querySelector(`#bp-${key}-swatch`);
-    const text   = modal.querySelector(`#bp-${key}`);
-    if (!swatch || !text) return;
-    swatch.addEventListener('input', () => { text.value = swatch.value; });
-    text.addEventListener('input', () => {
-      if (/^#[0-9a-fA-F]{6}$/.test(text.value)) swatch.value = text.value;
-    });
+  ['primary_color','accent_color','bg_color','surface_color','text_color'].forEach(k => {
+    const sw = modal.querySelector(`#bp-${k}-sw`);
+    const tx = modal.querySelector(`#bp-${k}`);
+    sw.addEventListener('input', () => { tx.value = sw.value; });
+    tx.addEventListener('input', () => { if (/^#[0-9a-fA-F]{6}$/.test(tx.value)) sw.value = tx.value; });
   });
 
-  modal.querySelector('#close-branding').addEventListener('click', closeModal);
-  modal.querySelector('#cancel-branding').addEventListener('click', closeModal);
-
-  modal.querySelector('#save-branding').addEventListener('click', async () => {
-    const errEl = modal.querySelector('#branding-error');
+  modal.querySelector('#bp-save').addEventListener('click', async () => {
+    const errEl = modal.querySelector('#bp-err');
     errEl.classList.add('hidden');
     const body = {
-      primary_color: modal.querySelector('#bp-primary').value.trim(),
-      accent_color:  modal.querySelector('#bp-accent').value.trim(),
-      bg_color:      modal.querySelector('#bp-bg').value.trim(),
-      surface_color: modal.querySelector('#bp-surface').value.trim(),
-      text_color:    modal.querySelector('#bp-text').value.trim(),
-      font_family:   modal.querySelector('#bp-font').value.trim(),
+      primary_color: modal.querySelector('#bp-primary_color').value.trim(),
+      accent_color:  modal.querySelector('#bp-accent_color').value.trim(),
+      bg_color:      modal.querySelector('#bp-bg_color').value.trim(),
+      surface_color: modal.querySelector('#bp-surface_color').value.trim(),
+      text_color:    modal.querySelector('#bp-text_color').value.trim(),
+      font_family:   modal.querySelector('#bp-font_family').value.trim(),
     };
     try {
-      const updated = await api(`/events/${ev.id}`, { method: 'PATCH', body });
+      const updated = await api(`/events/${ev.id}`, {method:'PATCH', body});
       Object.assign(ev, updated);
       closeModal();
       showToast('Branding saved');
       if (onSaved) onSaved();
-    } catch(err) {
-      errEl.textContent = err.message;
-      errEl.classList.remove('hidden');
-    }
+    } catch(err) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
   });
 }
 
-// ---------- router: opens the right editor ----------
+// ---- media library ----
+let _mediaCache = null; // tenant-level cache, cleared on upload/delete
+async function openMediaLibrary(ev, onSelect) {
+  const modal = openModal(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <h3 style="margin:0;">Media library</h3>
+      <button class="btn-text" onclick="closeModal()">✕</button>
+    </div>
+    <div class="media-library">
+      <div class="media-upload-zone" id="media-drop-zone">
+        <span id="media-drop-label">Drag images here or <u>click to upload</u></span>
+        <input type="file" id="media-file-input" accept="image/*" multiple style="display:none" />
+      </div>
+      <div class="media-toolbar">
+        <input type="text" id="media-search" placeholder="Search by name…" style="flex:1;" />
+        <span id="media-count" class="sub" style="font-size:12px;white-space:nowrap;"></span>
+      </div>
+      <div class="media-grid" id="media-grid"><div class="media-empty">Loading…</div></div>
+    </div>
+    <div class="modal-actions" style="margin-top:10px;">
+      <button class="btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary" id="media-select-btn" disabled>Insert image</button>
+    </div>
+  `, 'media-modal');
 
-async function openPageEditorRouter(ev) {
-  let pages;
-  try {
-    pages = await api(`/events/${ev.id}/pages`);
-  } catch(err) {
-    showToast(`Couldn't load pages: ${err.message}`);
-    return;
+  let selected = null;
+  let allMedia = [];
+
+  function renderGrid(items) {
+    const grid = modal.querySelector('#media-grid');
+    modal.querySelector('#media-count').textContent = `${items.length} image${items.length!==1?'s':''}`;
+    if (!items.length) { grid.innerHTML = '<div class="media-empty">No images yet. Upload some above.</div>'; return; }
+    grid.innerHTML = items.map(m => `
+      <div class="media-item${m.id===selected?.id?' selected':''}" data-id="${m.id}" title="${escapeHtml(m.filename)}">
+        <img src="${escapeHtml(m.url)}" loading="lazy" alt="${escapeHtml(m.label||m.filename)}" />
+        <button class="media-item-del" data-del-id="${m.id}" title="Delete">✕</button>
+      </div>`).join('');
+    grid.querySelectorAll('.media-item').forEach(el => {
+      el.addEventListener('click', e => {
+        if (e.target.closest('[data-del-id]')) return;
+        selected = allMedia.find(m => m.id === el.dataset.id) || null;
+        grid.querySelectorAll('.media-item').forEach(i => i.classList.remove('selected'));
+        if (selected) el.classList.add('selected');
+        modal.querySelector('#media-select-btn').disabled = !selected;
+      });
+    });
+    grid.querySelectorAll('[data-del-id]').forEach(btn => {
+      btn.addEventListener('click', async e => {
+        e.stopPropagation();
+        if (!confirm('Delete this image?')) return;
+        await api(`/media/${btn.dataset.delId}`, {method:'DELETE'});
+        _mediaCache = null;
+        allMedia = allMedia.filter(m => m.id !== btn.dataset.delId);
+        if (selected?.id === btn.dataset.delId) { selected = null; modal.querySelector('#media-select-btn').disabled = true; }
+        renderGrid(filterMedia(modal.querySelector('#media-search').value));
+      });
+    });
   }
-  openSectionPageEditor(ev, pages);
+
+  function filterMedia(q) {
+    if (!q) return allMedia;
+    const lq = q.toLowerCase();
+    return allMedia.filter(m => (m.filename||'').toLowerCase().includes(lq) || (m.label||'').toLowerCase().includes(lq));
+  }
+
+  modal.querySelector('#media-search').addEventListener('input', e => renderGrid(filterMedia(e.target.value)));
+
+  async function loadMedia() {
+    if (!_mediaCache) _mediaCache = api('/media');
+    try { allMedia = await _mediaCache; } catch(_) { allMedia = []; }
+    renderGrid(filterMedia(modal.querySelector('#media-search').value));
+  }
+
+  async function uploadFiles(files) {
+    modal.querySelector('#media-drop-label').textContent = `Uploading ${files.length} file(s)…`;
+    for (const file of files) {
+      try {
+        const fd = new FormData();
+        fd.append('image', file);
+        if (ev?.id) fd.append('event_id', ev.id);
+        const res = await fetch('/dashboard/api/media', {method:'POST', credentials:'include', body:fd});
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Upload failed');
+        allMedia.unshift(data);
+        _mediaCache = null;
+      } catch(err) { showToast(`Upload failed: ${err.message}`); }
+    }
+    modal.querySelector('#media-drop-label').innerHTML = 'Drag images here or <u>click to upload</u>';
+    renderGrid(filterMedia(modal.querySelector('#media-search').value));
+  }
+
+  const dropZone = modal.querySelector('#media-drop-zone');
+  const fileInput = modal.querySelector('#media-file-input');
+  dropZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => uploadFiles([...fileInput.files]));
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); uploadFiles([...e.dataTransfer.files]); });
+
+  modal.querySelector('#media-select-btn').addEventListener('click', () => {
+    if (selected) { closeModal(); onSelect(selected.url); }
+  });
+
+  await loadMedia();
 }
 
-// ---------- main section-based editor ----------
-
+// ---- main editor ----
 async function openSectionPageEditor(ev, pages) {
   let activePage = pages.find(p => p.is_homepage) || pages[0];
   let sections = [];
   let activeSectionId = null;
+  let isDirty = false;
+  let previewDevice = 'desktop';
+  let previewDebounce = null;
+  let sortableInstance = null;
+
+  function markDirty()  { isDirty = true;  updateDirtyIndicator(); }
+  function markClean()  { isDirty = false; updateDirtyIndicator(); }
+  function updateDirtyIndicator() {
+    const dot = document.getElementById('spe-dirty-dot');
+    if (dot) dot.style.display = isDirty ? 'inline-block' : 'none';
+  }
 
   const modal = openModal(`
     <div class="spe-header">
       <div class="spe-header-left">
-        <h3 style="margin:0;font-size:16px;">${escapeHtml(ev.title)}</h3>
-        <a href="https://${escapeHtml(ev.slug)}.evenclo.com" target="_blank" rel="noopener noreferrer" class="spe-live-link">↗ View live</a>
+        <span class="spe-event-title">${escapeHtml(ev.title)}</span>
+        <a href="https://${escapeHtml(ev.slug)}.evenclo.com" target="_blank" rel="noopener" class="spe-live-link">↗ Live</a>
+        <span id="spe-dirty-dot" class="spe-unsaved-dot" style="display:none;" title="Unsaved changes"></span>
       </div>
       <div class="spe-header-right">
-        <button type="button" class="btn-secondary btn-sm" id="spe-branding-btn">🎨 Design</button>
+        <button class="btn-secondary btn-sm" id="spe-clone-btn">Duplicate event</button>
+        <button class="btn-secondary btn-sm" id="spe-branding-btn">🎨 Design</button>
         <div class="spe-view-toggle">
-          <button type="button" class="spe-view-btn active" data-view="edit">Edit</button>
-          <button type="button" class="spe-view-btn" data-view="preview">Preview</button>
+          <button class="spe-view-btn active" data-view="edit">Edit</button>
+          <button class="spe-view-btn" data-view="preview">Preview</button>
         </div>
-        <button type="button" class="btn-text" id="spe-close">✕</button>
+        <button class="btn-text" id="spe-close">✕</button>
       </div>
     </div>
     <div class="spe-page-tabs" id="spe-page-tabs"></div>
     <div class="spe-body" id="spe-edit-view">
       <div class="spe-sections-col">
         <div class="spe-sections-list" id="spe-sections-list"></div>
-        <div class="spe-add-row">
+        <div class="spe-add-section-row">
           <select id="spe-add-type">
-            ${ADDABLE_SECTION_TYPES.map(t=>`<option value="${t}">${SECTION_LABELS[t]||t}</option>`).join('')}
+            ${Object.keys(SECTION_LABELS).map(t=>`<option value="${t}">${SECTION_LABELS[t]}</option>`).join('')}
           </select>
-          <button type="button" class="btn-primary btn-sm" id="spe-add-btn" style="margin-top:8px;width:100%;">+ Add Section</button>
+          <button class="btn-primary btn-sm" id="spe-add-btn">+ Add section</button>
         </div>
       </div>
       <div class="spe-form-col" id="spe-form-col">
-        <div class="spe-empty">← Select a section to edit it</div>
+        <div class="spe-empty">← Select a section to edit</div>
       </div>
-      <div class="spe-preview-col" id="spe-preview-col">
-        <div class="spe-preview-label">Live preview</div>
-        <iframe id="spe-preview-frame" title="Page preview"></iframe>
+      <div class="spe-preview-col">
+        <div class="spe-preview-toolbar">
+          <span class="spe-preview-label">Preview</span>
+          <div class="spe-preview-devices">
+            <button class="spe-device-btn active" data-device="desktop">Desktop</button>
+            <button class="spe-device-btn" data-device="tablet">Tablet</button>
+            <button class="spe-device-btn" data-device="mobile">Mobile</button>
+          </div>
+        </div>
+        <div class="spe-preview-frame-wrap">
+          <iframe id="spe-preview-frame" class="desktop" title="Page preview"></iframe>
+        </div>
       </div>
     </div>
     <div class="spe-body hidden" id="spe-preview-view">
-      <iframe id="spe-fullpreview-frame" title="Full page preview" style="flex:1;width:100%;border:1px solid var(--border);border-radius:8px;background:#fff;"></iframe>
+      <iframe id="spe-fullpreview-frame" title="Full page preview" style="flex:1;width:100%;border:none;"></iframe>
     </div>
   `, 'spe-modal');
 
-  modal.querySelector('#spe-close').addEventListener('click', closeModal);
-
-  // branding panel
-  modal.querySelector('#spe-branding-btn').addEventListener('click', () => {
-    openBrandingPanel(ev, () => renderSectionPreview());
+  // close guard
+  modal.querySelector('#spe-close').addEventListener('click', () => {
+    if (isDirty && !confirm('You have unsaved changes. Close anyway?')) return;
+    closeModal();
   });
 
-  // view toggle (Edit / Preview full-page)
+  // device toggle
+  modal.querySelectorAll('.spe-device-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      modal.querySelectorAll('.spe-device-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      previewDevice = btn.dataset.device;
+      const frame = modal.querySelector('#spe-preview-frame');
+      frame.className = previewDevice;
+    });
+  });
+
+  // view toggle
   modal.querySelectorAll('.spe-view-btn').forEach(btn => {
     btn.addEventListener('click', () => {
-      modal.querySelectorAll('.spe-view-btn').forEach(b=>b.classList.remove('active'));
+      modal.querySelectorAll('.spe-view-btn').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       const isPreview = btn.dataset.view === 'preview';
       modal.querySelector('#spe-edit-view').classList.toggle('hidden', isPreview);
       modal.querySelector('#spe-preview-view').classList.toggle('hidden', !isPreview);
-      if (isPreview) renderFullPreview();
+      if (isPreview) refreshFullPreview();
     });
   });
+
+  // branding
+  modal.querySelector('#spe-branding-btn').addEventListener('click', () => {
+    openBrandingPanel(ev, () => schedulePreviewRefresh());
+  });
+
+  // clone
+  modal.querySelector('#spe-clone-btn').addEventListener('click', () => openCloneDialog(ev));
 
   // page tabs
   function renderPageTabs() {
     const wrap = modal.querySelector('#spe-page-tabs');
     wrap.innerHTML = pages.map(p =>
-      `<button type="button" class="spe-tab${p.id === activePage.id ? ' active' : ''}" data-page-id="${p.id}">
-        ${escapeHtml(p.title)}${!p.is_homepage ? ` <span style="opacity:.5">/${escapeHtml(p.slug)}</span>` : ''}
+      `<button class="spe-tab${p.id===activePage.id?' active':''}" data-page-id="${p.id}">
+        ${escapeHtml(p.title)}${!p.is_homepage?` <span style="opacity:.4">/${escapeHtml(p.slug)}</span>`:''}
        </button>`
-    ).join('') + `<button type="button" class="spe-tab spe-tab-add" id="spe-add-page">+ Page</button>`;
+    ).join('') + `<button class="spe-tab spe-tab-add" id="spe-add-page">+ Add page</button>`;
 
     wrap.querySelectorAll('[data-page-id]').forEach(btn => {
       btn.addEventListener('click', async () => {
-        activePage = pages.find(p=>p.id===btn.dataset.pageId);
+        if (isDirty && !confirm('Unsaved changes will be lost. Switch page?')) return;
+        activePage = pages.find(p => p.id === btn.dataset.pageId);
         activeSectionId = null;
+        markClean();
         await loadSections();
+        if (window._phase2_gearHook) window._phase2_gearHook(modal, pages, () => activePage, ev);
       });
     });
-    wrap.querySelector('#spe-add-page').addEventListener('click', openAddPageForm);
+    wrap.querySelector('#spe-add-page').addEventListener('click', showAddPageForm);
   }
 
-  function openAddPageForm() {
+  function showAddPageForm() {
     const col = modal.querySelector('#spe-form-col');
     col.innerHTML = `
       <div class="spe-form-inner">
-        <h4>New page</h4>
-        <label>Title</label>
-        <input id="np-title" placeholder="e.g. Speakers" />
-        <label>URL slug</label>
-        <input id="np-slug" placeholder="speakers" />
-        <p class="sub">Will be accessible at <strong>${escapeHtml(ev.slug)}.evenclo.com/<em>slug</em></strong></p>
-        <div id="np-err" class="error-msg hidden"></div>
-        <div class="modal-actions" style="margin-top:16px;">
-          <button type="button" class="btn-primary" id="np-save">Create page</button>
+        <h4 style="margin:0 0 14px;">New page</h4>
+        <label>Title</label><input id="np-title" placeholder="Speakers" />
+        <label>URL slug</label><input id="np-slug" placeholder="speakers" />
+        <p class="sub" style="margin-top:4px;font-size:11.5px;">${escapeHtml(ev.slug)}.evenclo.com/<em>slug</em></p>
+        <div id="np-err" class="error-msg hidden" style="margin-top:8px;"></div>
+        <div class="modal-actions" style="margin-top:14px;">
+          <button class="btn-primary btn-sm" id="np-save">Create page</button>
         </div>
       </div>`;
     col.querySelector('#np-save').addEventListener('click', async () => {
@@ -1179,224 +1247,372 @@ async function openSectionPageEditor(ev, pages) {
         renderPageTabs();
         await loadSections();
         showToast('Page created');
-      } catch(err) { errEl.textContent=err.message; errEl.classList.remove('hidden'); }
+      } catch(err) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
     });
   }
 
+  // load sections for active page
   async function loadSections() {
     renderPageTabs();
     try { sections = await api(`/pages/${activePage.id}/sections`); }
-    catch(err) { showToast(`Couldn't load sections: ${err.message}`); sections=[]; }
+    catch(err) { showToast(`Couldn't load sections: ${err.message}`); sections = []; }
     renderSectionList();
-    modal.querySelector('#spe-form-col').innerHTML = `<div class="spe-empty">← Select a section to edit it</div>`;
-    renderSectionPreview();
+    if (activeSectionId) {
+      const sec = sections.find(s => s.id === activeSectionId);
+      if (sec) renderSectionForm(sec);
+      else { activeSectionId = null; modal.querySelector('#spe-form-col').innerHTML = `<div class="spe-empty">← Select a section to edit</div>`; }
+    } else {
+      modal.querySelector('#spe-form-col').innerHTML = `<div class="spe-empty">← Select a section to edit</div>`;
+    }
+    schedulePreviewRefresh();
+    initSortable();
   }
 
-  // section list (left column)
+  // SortableJS drag-to-reorder
+  function initSortable() {
+    if (sortableInstance) { sortableInstance.destroy(); sortableInstance = null; }
+    const listEl = modal.querySelector('#spe-sections-list');
+    if (!listEl || !window.Sortable) return;
+    sortableInstance = new Sortable(listEl, {
+      handle: '.spe-drag-handle',
+      animation: 150,
+      ghostClass: 'sortable-ghost',
+      chosenClass: 'sortable-chosen',
+      onEnd: async (evt) => {
+        const rows = [...listEl.querySelectorAll('.spe-section-row')];
+        const order = rows.map((r, i) => ({ id: r.dataset.id, sort_order: i }));
+        try {
+          await api(`/pages/${activePage.id}/sections/reorder`, {method:'PATCH', body:{order}});
+          sections = order.map(o => sections.find(s => s.id === o.id));
+          schedulePreviewRefresh();
+        } catch(err) { showToast(`Reorder failed: ${err.message}`); await loadSections(); }
+      },
+    });
+  }
+
+  // section list
   function renderSectionList() {
     const wrap = modal.querySelector('#spe-sections-list');
-    if (!sections.length) {
-      wrap.innerHTML = `<p class="spe-empty-list">No sections yet. Add one below.</p>`;
-      return;
-    }
+    if (!sections.length) { wrap.innerHTML = `<p class="spe-empty-list">No sections yet.</p>`; return; }
     wrap.innerHTML = sections.map(s => `
       <div class="spe-section-row${s.id===activeSectionId?' active':''}" data-id="${s.id}">
+        <span class="spe-drag-handle" title="Drag to reorder">⠿</span>
         <span class="spe-section-type-label">${SECTION_LABELS[s.type]||s.type}</span>
-        ${s.override_html!=null ? '<span class="spe-badge-code">code</span>' : ''}
+        <span class="spe-section-badges">
+          ${s.override_html!=null ? `<span class="spe-badge spe-badge-code">code</span>` : ''}
+          ${s.visible===false ? `<span class="spe-badge spe-badge-hidden">hidden</span>` : ''}
+        </span>
         <div class="spe-section-actions">
-          <button type="button" class="spe-icon-btn" data-action="up" title="Move up">↑</button>
-          <button type="button" class="spe-icon-btn" data-action="down" title="Move down">↓</button>
-          <button type="button" class="spe-icon-btn spe-icon-del" data-action="del" title="Delete">✕</button>
+          <button class="spe-icon-btn" data-action="vis" title="${s.visible===false?'Show':'Hide'} section">${s.visible===false?'👁':'🚫'}</button>
+          <button class="spe-icon-btn danger" data-action="del" title="Delete">✕</button>
         </div>
       </div>`).join('');
 
     wrap.querySelectorAll('.spe-section-row').forEach(row => {
       const id = row.dataset.id;
       row.addEventListener('click', e => {
-        if (e.target.closest('.spe-icon-btn')) return;
-        activeSectionId = id;
+        if (e.target.closest('[data-action]')) return;
+        if (isDirty && !confirm('Unsaved changes. Switch section?')) return;
+        activeSectionId = id; markClean();
         renderSectionList();
-        renderSectionForm(sections.find(s=>s.id===id));
+        renderSectionForm(sections.find(s => s.id === id));
       });
-      row.querySelector('[data-action="up"]').addEventListener('click', e => { e.stopPropagation(); moveSection(id,-1); });
-      row.querySelector('[data-action="down"]').addEventListener('click', e => { e.stopPropagation(); moveSection(id,1); });
+      row.querySelector('[data-action="vis"]').addEventListener('click', async e => {
+        e.stopPropagation();
+        const sec = sections.find(s => s.id === id);
+        const newVis = sec.visible === false ? true : false;
+        try {
+          const updated = await api(`/sections/${id}`, {method:'PATCH', body:{visible:newVis}});
+          sections[sections.findIndex(s=>s.id===id)] = updated;
+          renderSectionList();
+          schedulePreviewRefresh();
+        } catch(err) { showToast(`Failed: ${err.message}`); }
+      });
       row.querySelector('[data-action="del"]').addEventListener('click', async e => {
         e.stopPropagation();
         if (!confirm('Delete this section?')) return;
         try {
           await api(`/sections/${id}`, {method:'DELETE'});
-          if (activeSectionId===id) { activeSectionId=null; modal.querySelector('#spe-form-col').innerHTML=`<div class="spe-empty">← Select a section to edit it</div>`; }
-          await loadSections();
+          if (activeSectionId === id) { activeSectionId = null; markClean(); modal.querySelector('#spe-form-col').innerHTML = `<div class="spe-empty">← Select a section to edit</div>`; }
+          sections = sections.filter(s => s.id !== id);
+          renderSectionList();
+          schedulePreviewRefresh();
         } catch(err) { showToast(`Couldn't delete: ${err.message}`); }
       });
     });
   }
 
-  async function moveSection(sectionId, dir) {
-    const idx = sections.findIndex(s=>s.id===sectionId);
-    const swap = idx+dir;
-    if (swap<0||swap>=sections.length) return;
-    const order = sections.map((s,i)=>({id:s.id,sort_order:i}));
-    [order[idx].sort_order, order[swap].sort_order] = [order[swap].sort_order, order[idx].sort_order];
-    try {
-      await api(`/pages/${activePage.id}/sections/reorder`, {method:'PATCH',body:{order}});
-      await loadSections();
-    } catch(err) { showToast(`Couldn't reorder: ${err.message}`); }
-  }
-
+  // add section
   modal.querySelector('#spe-add-btn').addEventListener('click', async () => {
     const type = modal.querySelector('#spe-add-type').value;
     try {
-      const ns = await api(`/pages/${activePage.id}/sections`, {method:'POST',body:{type,content:{}}});
+      const ns = await api(`/pages/${activePage.id}/sections`, {method:'POST', body:{type, content:{}}});
       sections.push(ns);
-      activeSectionId = ns.id;
+      activeSectionId = ns.id; markClean();
       renderSectionList();
       renderSectionForm(ns);
-      renderSectionPreview();
+      schedulePreviewRefresh();
     } catch(err) { showToast(`Couldn't add section: ${err.message}`); }
   });
 
-  // section form (middle column)
+  // ---- section form ----
   function renderSectionForm(section) {
-    const schema = SECTION_FIELD_SCHEMAS[section.type];
+    const schema = SECTION_SCHEMAS[section.type];
     const isOverride = section.override_html != null;
     const col = modal.querySelector('#spe-form-col');
 
     col.innerHTML = `
       <div class="spe-form-inner">
         <div class="spe-form-top">
-          <h4 style="margin:0;">${SECTION_LABELS[section.type]||section.type}</h4>
-          <label class="spe-override-toggle" title="Replace this section entirely with your own HTML/CSS/JS">
-            <input type="checkbox" id="spe-override-cb" ${isOverride?'checked':''} />
-            Custom code
+          <h4 class="spe-form-title">${SECTION_LABELS[section.type]||section.type}</h4>
+          <div class="spe-form-actions">
+            <span class="spe-save-status" id="sec-save-status"></span>
+            <button class="btn-secondary btn-xs" id="sec-history-btn" title="View revision history">↩ History</button>
+            <button class="btn-primary btn-sm" id="sec-save-btn">Save</button>
+          </div>
+        </div>
+        <div class="spe-override-bar">
+          <span class="spe-override-label">Custom code override</span>
+          <label class="spe-toggle-wrap">
+            <span class="spe-toggle">
+              <input type="checkbox" id="sec-override-cb" ${isOverride?'checked':''} />
+              <span class="spe-toggle-track"></span>
+              <span class="spe-toggle-thumb"></span>
+            </span>
+            ${isOverride?'On':'Off'}
           </label>
         </div>
-        ${schema?.note ? `<p class="sub spe-note">${escapeHtml(schema.note)}</p>` : ''}
-        <div id="spe-structured-form"></div>
-        <div id="spe-override-form" class="${isOverride?'':'hidden'}"></div>
-        <div id="spe-form-err" class="error-msg hidden"></div>
-        <div class="spe-form-actions">
-          <button type="button" class="btn-primary" id="spe-save-section">Save section</button>
+        ${schema?.note ? `<div class="spe-note">${escapeHtml(schema.note)}</div>` : ''}
+        <div id="sec-structured" class="${isOverride?'hidden':''}"></div>
+        <div id="sec-override" class="${isOverride?'':'hidden'}">
+          <label>HTML</label>
+          <textarea class="code-area" id="ov-html" rows="8">${escapeHtml(section.override_html||'')}</textarea>
+          <label style="margin-top:8px;">CSS</label>
+          <textarea class="code-area" id="ov-css" rows="4">${escapeHtml(section.override_css||'')}</textarea>
+          <label style="margin-top:8px;">JavaScript</label>
+          <textarea class="code-area" id="ov-js" rows="4">${escapeHtml(section.override_js||'')}</textarea>
         </div>
       </div>`;
 
-    const structuredDiv = col.querySelector('#spe-structured-form');
-    const overrideDiv   = col.querySelector('#spe-override-form');
+    const structuredDiv = col.querySelector('#sec-structured');
+    const overrideDiv   = col.querySelector('#sec-override');
+    const overrideCb    = col.querySelector('#sec-override-cb');
+    const saveStatus    = col.querySelector('#sec-save-status');
 
-    renderStructuredForm(structuredDiv, schema, section.content||{});
-    renderOverrideForm(overrideDiv, section);
+    renderStructuredForm(structuredDiv, schema, section.content||{}, ev);
+    wireListButtons(structuredDiv, ev);
 
-    if (isOverride) structuredDiv.classList.add('hidden');
+    // auto-preview on any field change
+    const triggerPreview = () => { markDirty(); schedulePreviewRefresh(); };
+    structuredDiv.addEventListener('input', triggerPreview);
+    overrideDiv.addEventListener('input', triggerPreview);
 
-    col.querySelector('#spe-override-cb').addEventListener('change', e => {
-      structuredDiv.classList.toggle('hidden', e.target.checked);
-      overrideDiv.classList.toggle('hidden', !e.target.checked);
+    overrideCb.addEventListener('change', e => {
+      const on = e.target.checked;
+      overrideCb.nextElementSibling.nextElementSibling.nextElementSibling.textContent = on?'On':'Off'; // label
+      structuredDiv.classList.toggle('hidden', on);
+      overrideDiv.classList.toggle('hidden', !on);
     });
 
-    col.querySelector('#spe-save-section').addEventListener('click', async () => {
-      const errEl = col.querySelector('#spe-form-err');
-      errEl.classList.add('hidden');
-      const useOverride = col.querySelector('#spe-override-cb').checked;
-      let body;
-      if (useOverride) {
-        body = {
-          override_html: col.querySelector('#ov-html').value,
-          override_css:  col.querySelector('#ov-css').value,
-          override_js:   col.querySelector('#ov-js').value,
-        };
-      } else {
-        body = {
-          content: collectStructuredForm(structuredDiv, schema),
-          override_html: null, override_css: null, override_js: null,
-        };
-      }
+    // revision history
+    col.querySelector('#sec-history-btn').addEventListener('click', async () => {
       try {
-        const updated = await api(`/sections/${section.id}`, {method:'PATCH',body});
-        sections[sections.findIndex(s=>s.id===section.id)] = updated;
-        showToast('Saved');
-        renderSectionPreview();
-      } catch(err) { errEl.textContent=err.message; errEl.classList.remove('hidden'); }
+        const revs = await api(`/sections/${section.id}/revisions`);
+        if (!revs.length) { showToast('No revisions saved yet.'); return; }
+        const histModal = openModal(`
+          <h4 style="margin:0 0 12px;">Revision history</h4>
+          <p class="sub" style="margin-bottom:12px;">Click a revision to restore it. Current state is auto-saved before restore.</p>
+          <div style="display:flex;flex-direction:column;gap:6px;max-height:320px;overflow-y:auto;">
+            ${revs.map(r=>`
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--surface);border-radius:6px;border:1px solid var(--border);">
+                <span style="font-size:12.5px;">${new Date(r.saved_at).toLocaleString()}</span>
+                <button class="btn-secondary btn-xs" data-rev-idx="${r.index}">Restore</button>
+              </div>`).join('')}
+          </div>
+          <div class="modal-actions" style="margin-top:12px;">
+            <button class="btn-secondary btn-sm" onclick="closeModal()">Close</button>
+          </div>
+        `, '');
+        histModal.querySelectorAll('[data-rev-idx]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            if (!confirm('Restore this revision? Your current state will be saved first.')) return;
+            // Save current first
+            await doSave(section, col, saveStatus, true);
+            // Then restore
+            const restored = await api(`/sections/${section.id}/revisions/${btn.dataset.revIdx}/restore`, {method:'POST'});
+            sections[sections.findIndex(s=>s.id===section.id)] = restored;
+            closeModal();
+            renderSectionForm(restored);
+            schedulePreviewRefresh();
+            showToast('Revision restored');
+          });
+        });
+      } catch(err) { showToast(`Couldn't load history: ${err.message}`); }
     });
+
+    // save
+    col.querySelector('#sec-save-btn').addEventListener('click', () => doSave(section, col, saveStatus, false));
   }
 
-  function renderOverrideForm(container, section) {
-    container.innerHTML = `
-      <label>HTML</label>
-      <textarea id="ov-html" class="code-area" rows="7">${escapeHtml(section.override_html||'')}</textarea>
-      <label>CSS</label>
-      <textarea id="ov-css" class="code-area" rows="4">${escapeHtml(section.override_css||'')}</textarea>
-      <label>JavaScript</label>
-      <textarea id="ov-js" class="code-area" rows="4">${escapeHtml(section.override_js||'')}</textarea>`;
+  async function doSave(section, col, saveStatus, silent) {
+    const overrideCb = col.querySelector('#sec-override-cb');
+    const useOverride = overrideCb?.checked;
+    saveStatus.textContent = 'Saving…'; saveStatus.className = 'spe-save-status saving';
+    let body;
+    if (useOverride) {
+      body = {
+        override_html: col.querySelector('#ov-html').value,
+        override_css:  col.querySelector('#ov-css').value,
+        override_js:   col.querySelector('#ov-js').value,
+      };
+    } else {
+      const schema = SECTION_SCHEMAS[section.type];
+      body = {
+        content: collectStructuredForm(col.querySelector('#sec-structured'), schema),
+        override_html: null, override_css: null, override_js: null,
+      };
+    }
+    try {
+      const updated = await api(`/sections/${section.id}`, {method:'PATCH', body});
+      sections[sections.findIndex(s=>s.id===section.id)] = updated;
+      Object.assign(section, updated);
+      saveStatus.textContent = 'Saved'; saveStatus.className = 'spe-save-status saved';
+      setTimeout(() => { saveStatus.textContent = ''; }, 2000);
+      markClean();
+      renderSectionList();
+      schedulePreviewRefresh();
+      if (!silent) showToast('Section saved');
+      return updated;
+    } catch(err) {
+      saveStatus.textContent = 'Error'; saveStatus.className = 'spe-save-status error';
+      if (!silent) showToast(`Save failed: ${err.message}`);
+    }
   }
 
-  // structured form helpers
-  function renderStructuredForm(container, schema, content) {
-    if (!schema) { container.innerHTML='<p class="sub">No editable fields for this section type.</p>'; return; }
-    container.innerHTML = schema.fields.map(f=>renderField(f, content[f.key])).join('');
-    wireListButtons(container);
+  // ---- structured form rendering ----
+  function renderStructuredForm(container, schema, content, ev) {
+    if (!schema) { container.innerHTML = '<p class="sub" style="padding:8px 0;">No editable fields for this section.</p>'; return; }
+    container.innerHTML = schema.fields.map(f => renderField(f, content[f.key], ev)).join('');
   }
 
-  function wireListButtons(container) {
-    container.querySelectorAll('[data-add-list]').forEach(btn => {
-      // remove old listener by cloning
+  function renderField(field, value, ev) {
+    if (field.type === 'list') {
+      const items = Array.isArray(value) ? value : [];
+      return `<div class="spe-list-field">
+        <label class="spe-list-label">${escapeHtml(field.label)}</label>
+        <div data-list-key="${field.key}" class="spe-list-container">
+          ${items.map(item=>`<div class="spe-list-item">${renderItemFields(field.itemFields, item, ev)}</div>`).join('')}
+        </div>
+        <button type="button" class="btn-secondary btn-xs spe-add-item" data-add-list="${field.key}" data-item-fields='${JSON.stringify(field.itemFields)}'>+ Add ${escapeHtml(field.itemLabel||'item')}</button>
+      </div>`;
+    }
+    if (field.type === 'image') {
+      const v = escapeHtml(String(value||''));
+      return `<div class="spe-field spe-image-field">
+        <label>${escapeHtml(field.label)}</label>
+        <div class="spe-image-input-row">
+          <input type="text" data-field-key="${field.key}" value="${v}" placeholder="https://…" />
+          <button type="button" class="btn-upload" data-media-pick="${field.key}">📁 Library</button>
+        </div>
+        <img class="spe-img-preview${value?' visible':''}" src="${v}" alt="" data-preview-for="${field.key}" />
+      </div>`;
+    }
+    if (field.type === 'textarea') {
+      return `<div class="spe-field"><label>${escapeHtml(field.label)}</label><textarea data-field-key="${field.key}" rows="3">${escapeHtml(String(value||''))}</textarea></div>`;
+    }
+    return `<div class="spe-field"><label>${escapeHtml(field.label)}</label><input type="text" data-field-key="${field.key}" value="${escapeHtml(String(value||''))}" ${field.type==='url'?'placeholder="https://…"':''} /></div>`;
+  }
+
+  function renderItemFields(itemFields, item, ev) {
+    return `<button type="button" class="spe-remove-item">✕</button>` +
+      itemFields.map(f => {
+        const v = item[f.key];
+        if (f.type === 'list') {
+          const sub = Array.isArray(v)?v:[];
+          return `<div class="spe-list-field">
+            <label class="spe-list-label">${escapeHtml(f.label)}</label>
+            <div data-list-key="${f.key}" class="spe-list-container">
+              ${sub.map(s=>`<div class="spe-list-item">${renderItemFields(f.itemFields,s,ev)}</div>`).join('')}
+            </div>
+            <button type="button" class="btn-secondary btn-xs spe-add-item" data-add-list="${f.key}" data-item-fields='${JSON.stringify(f.itemFields)}'>+ Add ${escapeHtml(f.itemLabel||'item')}</button>
+          </div>`;
+        }
+        if (f.type === 'image') {
+          const vs = escapeHtml(String(v||''));
+          return `<div class="spe-field spe-image-field">
+            <label>${escapeHtml(f.label)}</label>
+            <div class="spe-image-input-row">
+              <input type="text" data-field-key="${f.key}" value="${vs}" placeholder="https://…" />
+              <button type="button" class="btn-upload" data-media-pick="${f.key}">📁</button>
+            </div>
+            <img class="spe-img-preview${v?' visible':''}" src="${vs}" alt="" data-preview-for="${f.key}" />
+          </div>`;
+        }
+        if (f.type === 'textarea') return `<div class="spe-field"><label>${escapeHtml(f.label)}</label><textarea data-field-key="${f.key}" rows="2">${escapeHtml(String(v||''))}</textarea></div>`;
+        return `<div class="spe-field"><label>${escapeHtml(f.label)}</label><input type="text" data-field-key="${f.key}" value="${escapeHtml(String(v||''))}" /></div>`;
+      }).join('');
+  }
+
+  function wireListButtons(container, ev) {
+    container.querySelectorAll('.spe-add-item').forEach(btn => {
       const fresh = btn.cloneNode(true);
       btn.parentNode.replaceChild(fresh, btn);
       fresh.addEventListener('click', () => {
-        const listEl = container.querySelector(`[data-list-key="${fresh.dataset.addList}"]`);
+        const listEl = fresh.parentElement.querySelector(`[data-list-key="${fresh.dataset.addList}"]`);
         const itemFields = JSON.parse(fresh.dataset.itemFields);
         const div = document.createElement('div');
         div.className = 'spe-list-item';
-        div.innerHTML = renderItemFields(itemFields, {});
+        div.innerHTML = renderItemFields(itemFields, {}, ev);
         listEl.appendChild(div);
         wireRemoveButtons(listEl);
-        wireListButtons(listEl); // nested add buttons
+        wireMediaPickButtons(listEl, ev);
+        wireListButtons(listEl, ev);
+        markDirty();
       });
     });
     wireRemoveButtons(container);
+    wireMediaPickButtons(container, ev);
+    wireImagePreview(container);
   }
 
   function wireRemoveButtons(container) {
     container.querySelectorAll('.spe-remove-item').forEach(btn => {
       const fresh = btn.cloneNode(true);
       btn.parentNode.replaceChild(fresh, btn);
-      fresh.addEventListener('click', () => fresh.closest('.spe-list-item').remove());
+      fresh.addEventListener('click', () => { fresh.closest('.spe-list-item').remove(); markDirty(); });
     });
   }
 
-  function renderField(field, value) {
-    if (field.type==='list') {
-      const items = Array.isArray(value) ? value : [];
-      return `<div class="spe-list-field">
-        <label class="spe-list-label">${escapeHtml(field.label)}</label>
-        <div data-list-key="${field.key}" class="spe-list-container">
-          ${items.map(item=>`<div class="spe-list-item">${renderItemFields(field.itemFields, item)}</div>`).join('')}
-        </div>
-        <button type="button" class="btn-secondary btn-sm spe-add-item" data-add-list="${field.key}" data-item-fields='${JSON.stringify(field.itemFields)}'>+ Add ${escapeHtml(field.itemLabel||'item')}</button>
-      </div>`;
-    }
-    if (field.type==='textarea') {
-      return `<div class="spe-field"><label>${escapeHtml(field.label)}</label><textarea data-field-key="${field.key}" rows="3">${escapeHtml(String(value||''))}</textarea></div>`;
-    }
-    return `<div class="spe-field"><label>${escapeHtml(field.label)}</label><input type="text" data-field-key="${field.key}" value="${escapeHtml(String(value||''))}" ${field.type==='url'?'placeholder="https://..."':''} /></div>`;
+  function wireMediaPickButtons(container, ev) {
+    container.querySelectorAll('[data-media-pick]').forEach(btn => {
+      const fresh = btn.cloneNode(true);
+      btn.parentNode.replaceChild(fresh, btn);
+      fresh.addEventListener('click', () => {
+        const key = fresh.dataset.mediaPick;
+        const scope = fresh.closest('.spe-field');
+        const input = scope?.querySelector(`[data-field-key="${key}"]`);
+        const preview = scope?.querySelector(`[data-preview-for="${key}"]`);
+        openMediaLibrary(ev, url => {
+          if (input) { input.value = url; input.dispatchEvent(new Event('input')); }
+          if (preview) { preview.src = url; preview.classList.add('visible'); }
+          markDirty();
+        });
+      });
+    });
   }
 
-  function renderItemFields(itemFields, item) {
-    return `<button type="button" class="spe-remove-item" title="Remove">✕</button>` +
-      itemFields.map(f => {
-        const v = item[f.key];
-        if (f.type==='list') {
-          const sub = Array.isArray(v)?v:[];
-          return `<div class="spe-list-field">
-            <label class="spe-list-label">${escapeHtml(f.label)}</label>
-            <div data-list-key="${f.key}" class="spe-list-container">
-              ${sub.map(s=>`<div class="spe-list-item">${renderItemFields(f.itemFields,s)}</div>`).join('')}
-            </div>
-            <button type="button" class="btn-secondary btn-sm spe-add-item" data-add-list="${f.key}" data-item-fields='${JSON.stringify(f.itemFields)}'>+ Add ${escapeHtml(f.itemLabel||'item')}</button>
-          </div>`;
-        }
-        if (f.type==='textarea') return `<div class="spe-field"><label>${escapeHtml(f.label)}</label><textarea data-field-key="${f.key}" rows="2">${escapeHtml(String(v||''))}</textarea></div>`;
-        return `<div class="spe-field"><label>${escapeHtml(f.label)}</label><input type="text" data-field-key="${f.key}" value="${escapeHtml(String(v||''))}" /></div>`;
-      }).join('');
+  function wireImagePreview(container) {
+    container.querySelectorAll('[data-field-key]').forEach(input => {
+      const key = input.dataset.fieldKey;
+      const scope = input.closest('.spe-field');
+      const preview = scope?.querySelector(`[data-preview-for="${key}"]`);
+      if (!preview) return;
+      input.addEventListener('input', () => {
+        const val = input.value.trim();
+        if (val) { preview.src = val; preview.classList.add('visible'); }
+        else preview.classList.remove('visible');
+      });
+    });
   }
 
   function collectStructuredForm(container, schema) {
@@ -1409,10 +1625,10 @@ async function openSectionPageEditor(ev, pages) {
   }
 
   function collectField(scope, field) {
-    if (field.type==='list') {
+    if (field.type === 'list') {
       const listEl = scope.querySelector(`[data-list-key="${field.key}"]`);
       if (!listEl) return [];
-      return Array.from(listEl.children).map(itemEl => {
+      return [...listEl.children].map(itemEl => {
         const obj = {};
         for (const sf of field.itemFields) obj[sf.key] = collectField(itemEl, sf);
         return obj;
@@ -1420,50 +1636,1143 @@ async function openSectionPageEditor(ev, pages) {
     }
     const el = scope.querySelector(`[data-field-key="${field.key}"]`);
     if (!el) return '';
-    // For pricing_tickets features, the schema uses { key: 'value' } items;
-    // collect returns the raw string; the renderer uses t.features as string array.
-    // Unwrap single-key objects automatically.
+    if (field.key === 'featured') return el.value.trim() === 'true' ? true : el.value.trim();
     return el.value.trim();
   }
 
-  // right column: live section preview
-  function renderSectionPreview() {
+  // ---- preview ----
+  function schedulePreviewRefresh() {
+    clearTimeout(previewDebounce);
+    previewDebounce = setTimeout(refreshPreview, 600);
+  }
+
+  async function refreshPreview() {
     const frame = modal.querySelector('#spe-preview-frame');
     if (!frame) return;
-    // Fetch live render from server to stay in sync with section-renderer.js
-    // — avoids duplicating all rendering logic in JS.
-    buildPreviewDoc().then(html => { frame.srcdoc = html; });
+    try {
+      const res = await fetch(`/dashboard/api/events/${ev.id}/pages/${activePage.id}/preview`, {credentials:'include'});
+      if (!res.ok) return;
+      const html = await res.text();
+      frame.srcdoc = html;
+    } catch(_) {}
   }
 
-  function renderFullPreview() {
+  async function refreshFullPreview() {
     const frame = modal.querySelector('#spe-fullpreview-frame');
     if (!frame) return;
-    buildPreviewDoc().then(html => { frame.srcdoc = html; });
-  }
-
-  async function buildPreviewDoc() {
-    // Use the server's /dashboard/api/preview endpoint to render the current
-    // page sections server-side, so the preview always matches production output.
     try {
-      const html = await api(`/events/${ev.id}/pages/${activePage.id}/preview`);
-      return html;
-    } catch(_) {
-      // Fallback: simple placeholder if preview endpoint not yet available
-      return `<!DOCTYPE html><html><head>
-        <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <style>body{margin:0;background:#0f0a1a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;flex-direction:column;gap:12px;}</style>
-        </head><body>
-        <p style="opacity:.5;font-size:13px;">${sections.length} section(s) — save and visit the live URL to preview.</p>
-        <a href="https://${escapeHtml(ev.slug)}.evenclo.com" target="_blank" style="color:#ffa345;font-size:14px;">↗ Open live page</a>
-        </body></html>`;
-    }
+      const res = await fetch(`/dashboard/api/events/${ev.id}/pages/${activePage.id}/preview`, {credentials:'include'});
+      if (!res.ok) return;
+      frame.srcdoc = await res.text();
+    } catch(_) {}
   }
 
-  loadSections();
+  // Wire Phase 2 — background panel, presets, RTEs, gear icons
+  if (window._initPhase2) {
+    window._initPhase2(
+      modal,
+      () => sections.find(s => s.id === activeSectionId),
+      () => ev,
+      () => schedulePreviewRefresh()
+    );
+  }
+
+  // Wire Phase 3 — Import/Export button
+  if (window.addImportExportButton) {
+    addImportExportButton(modal, ev, () => activePage, () => pages);
+  }
+
+  await loadSections();
+
+  // Attach gear icons to page tabs after first render
+  if (window._phase2_gearHook) {
+    window._phase2_gearHook(modal, pages, () => activePage, ev);
+  }
 }
 
+// ---- GOOGLE FONTS ----
+const CURATED_FONTS = [
+  { name:'Inter',             category:'Sans Serif',  preview:'Modern & clean' },
+  { name:'Plus Jakarta Sans', category:'Sans Serif',  preview:'Bold & fresh' },
+  { name:'Poppins',           category:'Sans Serif',  preview:'Friendly & round' },
+  { name:'Raleway',           category:'Sans Serif',  preview:'Elegant & light' },
+  { name:'Montserrat',        category:'Sans Serif',  preview:'Strong & versatile' },
+  { name:'DM Sans',           category:'Sans Serif',  preview:'Minimal & sharp' },
+  { name:'Outfit',            category:'Sans Serif',  preview:'Geometric & crisp' },
+  { name:'Syne',              category:'Sans Serif',  preview:'Expressive & bold' },
+  { name:'Space Grotesk',     category:'Sans Serif',  preview:'Technical & distinct' },
+  { name:'Bricolage Grotesque',category:'Sans Serif', preview:'Organic & modern' },
+  { name:'Playfair Display',  category:'Serif',       preview:'Classic editorial' },
+  { name:'Cormorant Garamond',category:'Serif',       preview:'Luxury & refined' },
+  { name:'DM Serif Display',  category:'Serif',       preview:'High contrast & bold' },
+  { name:'Libre Baskerville', category:'Serif',       preview:'Timeless & readable' },
+  { name:'Fraunces',          category:'Serif',       preview:'Warm & characterful' },
+  { name:'Bebas Neue',        category:'Display',     preview:'LOUD & IMPACTFUL' },
+  { name:'Anton',             category:'Display',     preview:'SOLID & PUNCHY' },
+  { name:'Bungee',            category:'Display',     preview:'STREET & SPORTY' },
+  { name:'Lexend',            category:'Sans Serif',  preview:'High legibility' },
+  { name:'IBM Plex Sans',     category:'Sans Serif',  preview:'Technical & clean' },
+];
 
-</script>
+function openFontPicker(currentFont, onSelect) {
+  // Inject all curated font previews into the page head (one-shot)
+  CURATED_FONTS.forEach(f => {
+    const id = `gfont-${f.name.replace(/ /g,'+')}`;
+    if (!document.getElementById(id)) {
+      const link = document.createElement('link');
+      link.id = id;
+      link.rel = 'stylesheet';
+      link.href = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(f.name)}:wght@400;700&display=swap`;
+      document.head.appendChild(link);
+    }
+  });
 
-</body>
-</html>
+  const modal = openModal(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <h3 style="margin:0;">Choose a font</h3>
+      <button class="btn-text" onclick="closeModal()">✕</button>
+    </div>
+    <div class="fonts-search">
+      <input id="font-search-input" type="text" placeholder="Search curated fonts…" style="width:100%;" />
+    </div>
+    <div class="fonts-list" id="fonts-list"></div>
+    <div class="fonts-search-other">
+      <input id="font-custom-input" type="text" placeholder="Or type any Google Fonts name…" style="flex:1;" value="${escapeHtml(currentFont||'')}" />
+      <button class="btn-primary btn-sm" id="font-custom-apply">Apply</button>
+    </div>
+  `, 'fonts-modal');
+
+  function renderFontList(q) {
+    const list = modal.querySelector('#fonts-list');
+    const filtered = q
+      ? CURATED_FONTS.filter(f => f.name.toLowerCase().includes(q.toLowerCase()) || f.category.toLowerCase().includes(q.toLowerCase()))
+      : CURATED_FONTS;
+    list.innerHTML = filtered.map(f => `
+      <div class="font-item${f.name===currentFont?' active':''}" data-font="${escapeHtml(f.name)}">
+        <div>
+          <div class="font-name" style="font-family:'${f.name}',sans-serif;">${escapeHtml(f.name)}</div>
+          <div class="font-category">${escapeHtml(f.category)}</div>
+        </div>
+        <div class="font-preview" style="font-family:'${f.name}',sans-serif;">${escapeHtml(f.preview)}</div>
+      </div>`).join('');
+    list.querySelectorAll('.font-item').forEach(item => {
+      item.addEventListener('click', () => {
+        currentFont = item.dataset.font;
+        closeModal();
+        onSelect(currentFont);
+      });
+    });
+  }
+
+  renderFontList('');
+  modal.querySelector('#font-search-input').addEventListener('input', e => renderFontList(e.target.value));
+  modal.querySelector('#font-custom-apply').addEventListener('click', () => {
+    const val = modal.querySelector('#font-custom-input').value.trim();
+    if (!val) return;
+    closeModal();
+    onSelect(val);
+  });
+}
+
+// Patch openBrandingPanel to add the font picker button
+// We monkey-patch by wrapping the old one after the modal opens.
+const _origBrandingPanel = openBrandingPanel;
+window._brandingPanelFontPickerPatch = function(modal, ev, onSaved) {
+  const fontInput = modal.querySelector('#bp-font_family');
+  if (!fontInput) return;
+  // Add a "Browse fonts" button next to the font input
+  const browseBtn = document.createElement('button');
+  browseBtn.type = 'button';
+  browseBtn.className = 'btn-secondary btn-xs';
+  browseBtn.style.marginTop = '4px';
+  browseBtn.textContent = '🔡 Browse fonts';
+  fontInput.parentNode.appendChild(browseBtn);
+  browseBtn.addEventListener('click', () => {
+    openFontPicker(fontInput.value || ev.font_family || 'Inter', chosen => {
+      fontInput.value = chosen;
+    });
+  });
+};
+
+// ---- RICH TEXT EDITOR ----
+// Turns any textarea[data-field-key] into a contenteditable RTE.
+// Writes HTML back to a hidden input so the existing collectStructuredForm works.
+
+function makeRichText(textarea) {
+  if (textarea.dataset.rteInit) return;
+  textarea.dataset.rteInit = '1';
+
+  const key = textarea.dataset.fieldKey;
+  const initialValue = textarea.value || '';
+
+  // Replace textarea with toolbar + contenteditable div + hidden input
+  const wrap = document.createElement('div');
+  wrap.className = 'rte-wrap spe-field';
+
+  wrap.innerHTML = `
+    <div class="rte-toolbar">
+      <button type="button" class="rte-btn" data-cmd="bold"      title="Bold"><b>B</b></button>
+      <button type="button" class="rte-btn" data-cmd="italic"    title="Italic"><i>I</i></button>
+      <button type="button" class="rte-btn" data-cmd="underline" title="Underline"><u>U</u></button>
+      <span class="rte-sep"></span>
+      <button type="button" class="rte-btn" data-cmd="insertUnorderedList" title="Bullet list">• List</button>
+      <button type="button" class="rte-btn" data-cmd="insertOrderedList"   title="Numbered list">1. List</button>
+      <span class="rte-sep"></span>
+      <button type="button" class="rte-btn" data-cmd="createLink" title="Insert link">🔗</button>
+      <button type="button" class="rte-btn" data-cmd="removeFormat" title="Clear format">✕ Format</button>
+    </div>
+    <div class="rte-area" contenteditable="true" data-field-key="${escapeHtml(key)}"></div>
+    <input type="hidden" data-field-key="${escapeHtml(key)}-rte-hidden" />`;
+
+  const editable = wrap.querySelector('.rte-area');
+  const hidden   = wrap.querySelector('input[type=hidden]');
+  // data-field-key on the hidden input so collectStructuredForm picks it up
+  hidden.setAttribute('data-field-key', key);
+
+  // Set initial HTML — textarea may contain plain text or HTML
+  editable.innerHTML = initialValue;
+  hidden.value = initialValue;
+
+  // Sync editable → hidden on every input
+  editable.addEventListener('input', () => { hidden.value = editable.innerHTML; });
+
+  // Toolbar buttons
+  wrap.querySelectorAll('.rte-btn[data-cmd]').forEach(btn => {
+    btn.addEventListener('mousedown', e => {
+      e.preventDefault(); // don't blur editable
+      const cmd = btn.dataset.cmd;
+      if (cmd === 'createLink') {
+        const url = prompt('Enter URL:', 'https://');
+        if (url) document.execCommand('createLink', false, url);
+      } else {
+        document.execCommand(cmd, false, null);
+      }
+      hidden.value = editable.innerHTML;
+      // Update active states
+      wrap.querySelectorAll('.rte-btn[data-cmd]').forEach(b => {
+        try { b.classList.toggle('active', document.queryCommandState(b.dataset.cmd)); } catch(_) {}
+      });
+    });
+  });
+
+  // Update toolbar state on selection change
+  editable.addEventListener('keyup',   updateToolbarState);
+  editable.addEventListener('mouseup', updateToolbarState);
+  function updateToolbarState() {
+    wrap.querySelectorAll('.rte-btn[data-cmd]').forEach(b => {
+      try { b.classList.toggle('active', document.queryCommandState(b.dataset.cmd)); } catch(_) {}
+    });
+  }
+
+  textarea.parentNode.replaceChild(wrap, textarea);
+}
+
+// Patch wireListButtons to initialise RTEs after rendering
+const _origWireListButtons = typeof wireListButtons !== 'undefined' ? wireListButtons : null;
+function initRTEsInContainer(container) {
+  container.querySelectorAll('textarea[data-field-key]').forEach(ta => makeRichText(ta));
+}
+
+// ---- SECTION PRESETS ----
+const SECTION_PRESETS = {
+  hero: [
+    { label: 'Summit hero', desc: 'Dark full-screen with badge and two CTAs',
+      content: { badge_text:'Summit 2026', title:'', subtitle:'Join the region\'s leading event.', cta_label:'Register Now', cta_url:'/register', cta2_label:'View Schedule', cta2_url:'#schedule' }},
+    { label: 'Minimal hero', desc: 'Clean title and single CTA, no badge',
+      content: { title:'', subtitle:'', cta_label:'Get Your Ticket', cta_url:'/register' }},
+  ],
+  speakers: [
+    { label: '3 speakers', desc: 'Three example speaker cards',
+      content: { heading:'Featured Speakers', people:[
+        {name:'Speaker Name',title:'CEO',company:'Company',bio:'Short bio here.'},
+        {name:'Speaker Name',title:'CTO',company:'Company',bio:'Short bio here.'},
+        {name:'Speaker Name',title:'Director',company:'Company',bio:'Short bio here.'},
+      ]}},
+  ],
+  schedule_agenda: [
+    { label: '2-day schedule', desc: 'Two days with two sessions each',
+      content: { heading:'Schedule', days:[
+        {label:'Day 1',sessions:[{time:'09:00',title:'Opening Keynote',speaker:'',track:'Main Stage'},{time:'11:00',title:'Panel Discussion',speaker:'',track:'Main Stage'}]},
+        {label:'Day 2',sessions:[{time:'09:00',title:'Workshop A',speaker:'',track:'Track A'},{time:'11:00',title:'Closing Remarks',speaker:'',track:'Main Stage'}]},
+      ]}},
+  ],
+  pricing_tickets: [
+    { label: 'Early bird + General', desc: 'Two tiers: early bird and general admission',
+      content: { heading:'Tickets', tiers:[
+        {name:'Early Bird',price:'149',currency:'$',description:'Limited seats at discounted price.',cta_label:'Get Early Bird',cta_url:'/register',features:['Full conference access','Networking lunch','Digital materials']},
+        {name:'General',price:'249',currency:'$',description:'Full access to all sessions.',featured:'true',cta_label:'Get Ticket',cta_url:'/register',features:['Full conference access','Networking lunch','Digital materials','Workshop access']},
+      ]}},
+    { label: 'Free event', desc: 'Single free registration tier',
+      content: { heading:'Register', tiers:[
+        {name:'Free Admission',price:'',currency:'',description:'Open to all. Register to secure your seat.',cta_label:'Register Free',cta_url:'/register',features:['Full access','Refreshments','Certificate of attendance']},
+      ]}},
+  ],
+  faq_accordion: [
+    { label: '5 starter FAQs', desc: 'Common event questions pre-filled',
+      content: { heading:'FAQ', faqs:[
+        {question:'Where is the event held?',answer:'The event will be held at [venue]. Full address and directions are on the venue section above.'},
+        {question:'Is there parking available?',answer:'Yes, parking is available at the venue. Details will be shared closer to the event.'},
+        {question:'Can I get a refund?',answer:'Refunds are available up to 14 days before the event. Please contact us at [email].'},
+        {question:'Will sessions be recorded?',answer:'Selected sessions will be recorded and shared with registered attendees after the event.'},
+        {question:'How do I get my ticket?',answer:'After registration you will receive a confirmation email with a QR code ticket.'},
+      ]}},
+  ],
+  sponsors: [
+    { label: '3 tiers', desc: 'Platinum, Gold, and Silver tiers',
+      content: { heading:'Our Sponsors', tiers:[
+        {tier_name:'Platinum',logos:[{name:'Sponsor Name',logo_url:'',link_url:'#'}]},
+        {tier_name:'Gold',logos:[{name:'Sponsor Name',logo_url:'',link_url:'#'},{name:'Sponsor Name',logo_url:'',link_url:'#'}]},
+        {tier_name:'Silver',logos:[{name:'Sponsor Name',logo_url:'',link_url:'#'},{name:'Sponsor Name',logo_url:'',link_url:'#'},{name:'Sponsor Name',logo_url:'',link_url:'#'}]},
+      ]}},
+  ],
+  testimonials: [
+    { label: '3 testimonials', desc: 'Three attendee quotes with ratings',
+      content: { heading:'What Attendees Say', items:[
+        {quote:'Incredible experience. The sessions were world-class.',name:'Attendee Name',role:'Job Title, Company',rating:'5'},
+        {quote:'Best event I have attended this year. Highly recommend.',name:'Attendee Name',role:'Job Title, Company',rating:'5'},
+        {quote:'Great networking and top-tier speakers. Will be back next year.',name:'Attendee Name',role:'Job Title, Company',rating:'5'},
+      ]}},
+  ],
+  gallery: [
+    { label: '6-image grid', desc: 'Gallery with 4 normal + 2 wide images',
+      content: { heading:'Event Highlights', images:[
+        {url:'',caption:'Session highlight',span:'wide'},
+        {url:'',caption:'Networking',span:'normal'},
+        {url:'',caption:'Workshop',span:'normal'},
+        {url:'',caption:'Keynote',span:'normal'},
+        {url:'',caption:'Awards',span:'wide'},
+        {url:'',caption:'Closing',span:'normal'},
+      ]}},
+  ],
+};
+
+function openPresetPicker(sectionType, onSelect) {
+  const presets = SECTION_PRESETS[sectionType];
+  if (!presets?.length) { showToast('No presets available for this section type.'); return; }
+  const modal = openModal(`
+    <h3 style="margin:0 0 6px;">Load a preset</h3>
+    <p class="sub" style="margin-bottom:4px;">Choose a starting point — you can edit everything after.</p>
+    <div class="preset-grid">
+      ${presets.map((p,i) => `
+        <div class="preset-card" data-preset-idx="${i}">
+          <h5>${escapeHtml(p.label)}</h5>
+          <p>${escapeHtml(p.desc)}</p>
+        </div>`).join('')}
+    </div>
+    <div class="modal-actions">
+      <button class="btn-secondary btn-sm" onclick="closeModal()">Cancel</button>
+    </div>
+  `, 'preset-modal');
+  modal.querySelectorAll('.preset-card').forEach(card => {
+    card.addEventListener('click', () => {
+      const preset = presets[parseInt(card.dataset.presetIdx, 10)];
+      closeModal();
+      onSelect(preset.content);
+    });
+  });
+}
+
+// ---- SECTION BACKGROUND PANEL ----
+function renderBgPanel(container, section, ev, onSave) {
+  const bg = section.bg_override
+    ? (typeof section.bg_override === 'string' ? JSON.parse(section.bg_override) : section.bg_override)
+    : null;
+
+  const panelHtml = `
+    <div class="bg-panel" id="bg-panel">
+      <div class="bg-panel-header">
+        <span class="bg-panel-label">Section background</span>
+        ${bg ? `<button class="btn-xs btn-secondary" id="bg-clear">Clear</button>` : ''}
+      </div>
+      <div class="bg-type-row">
+        <button type="button" class="bg-type-btn${!bg?' active':''}" data-bg-type="none">None</button>
+        <button type="button" class="bg-type-btn${bg?.type==='color'?' active':''}" data-bg-type="color">Color</button>
+        <button type="button" class="bg-type-btn${bg?.type==='image'?' active':''}" data-bg-type="image">Image</button>
+      </div>
+      <div id="bg-color-row" class="${bg?.type==='color'?'':'hidden'}">
+        <div class="color-input-row">
+          <input type="color" id="bg-color-sw" value="${bg?.type==='color'?escapeHtml(bg.value):'#1a1030'}" />
+          <input type="text" id="bg-color-hex" value="${bg?.type==='color'?escapeHtml(bg.value):'#1a1030'}" placeholder="#1a1030" />
+        </div>
+      </div>
+      <div id="bg-image-row" class="${bg?.type==='image'?'':'hidden'}">
+        <div class="spe-image-input-row">
+          <input type="text" id="bg-image-url" value="${bg?.type==='image'?escapeHtml(bg.value):''}" placeholder="https://…" />
+          <button type="button" class="btn-upload" id="bg-image-pick">📁</button>
+        </div>
+        <div class="bg-overlay-row">
+          <label>Overlay opacity</label>
+          <input type="range" id="bg-overlay" min="0" max="1" step="0.05" value="${bg?.overlay??0.4}" />
+          <span id="bg-overlay-val">${Math.round((bg?.overlay??0.4)*100)}%</span>
+        </div>
+      </div>
+    </div>`;
+
+  const existing = container.querySelector('#bg-panel');
+  if (existing) existing.outerHTML = panelHtml;
+  else container.insertAdjacentHTML('afterbegin', panelHtml);
+
+  const panel = container.querySelector('#bg-panel');
+  let currentType = bg?.type || 'none';
+
+  // color sync
+  const sw = panel.querySelector('#bg-color-sw');
+  const hex = panel.querySelector('#bg-color-hex');
+  if (sw && hex) {
+    sw.addEventListener('input', () => { hex.value = sw.value; saveBg(); });
+    hex.addEventListener('input', () => { if (/^#[0-9a-fA-F]{6}$/.test(hex.value)) { sw.value = hex.value; saveBg(); } });
+  }
+
+  // overlay
+  const overlaySlider = panel.querySelector('#bg-overlay');
+  const overlayVal    = panel.querySelector('#bg-overlay-val');
+  if (overlaySlider) {
+    overlaySlider.addEventListener('input', () => {
+      overlayVal.textContent = Math.round(parseFloat(overlaySlider.value)*100)+'%';
+      saveBg();
+    });
+  }
+
+  // image URL
+  const imgUrl = panel.querySelector('#bg-image-url');
+  if (imgUrl) imgUrl.addEventListener('input', () => saveBg());
+
+  // image pick
+  const imgPick = panel.querySelector('#bg-image-pick');
+  if (imgPick) {
+    imgPick.addEventListener('click', () => {
+      openMediaLibrary(ev, url => {
+        imgUrl.value = url;
+        saveBg();
+      });
+    });
+  }
+
+  // type buttons
+  panel.querySelectorAll('.bg-type-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentType = btn.dataset.bgType;
+      panel.querySelectorAll('.bg-type-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      panel.querySelector('#bg-color-row')?.classList.toggle('hidden', currentType !== 'color');
+      panel.querySelector('#bg-image-row')?.classList.toggle('hidden', currentType !== 'image');
+      saveBg();
+    });
+  });
+
+  // clear
+  panel.querySelector('#bg-clear')?.addEventListener('click', async () => {
+    try {
+      const updated = await api(`/sections/${section.id}`, {method:'PATCH', body:{bg_override:null}});
+      Object.assign(section, updated);
+      renderBgPanel(container, section, ev, onSave);
+      if (onSave) onSave();
+    } catch(err) { showToast(`Failed: ${err.message}`); }
+  });
+
+  async function saveBg() {
+    let body;
+    if (currentType === 'none') {
+      body = { bg_override: null };
+    } else if (currentType === 'color') {
+      body = { bg_override: { type:'color', value: hex?.value || '#1a1030' } };
+    } else {
+      body = { bg_override: { type:'image', value: imgUrl?.value || '', overlay: parseFloat(overlaySlider?.value || 0.4) } };
+    }
+    try {
+      const updated = await api(`/sections/${section.id}`, {method:'PATCH', body});
+      Object.assign(section, updated);
+      if (onSave) onSave();
+    } catch(err) { showToast(`BG save failed: ${err.message}`); }
+  }
+}
+
+// ---- PAGE SEO PANEL ----
+function openSeoPanel(page, ev) {
+  const modal = openModal(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+      <h3 style="margin:0;">SEO — ${escapeHtml(page.title)}</h3>
+      <button class="btn-text" onclick="closeModal()">✕</button>
+    </div>
+    <p class="sub" style="margin-bottom:14px;">Controls what search engines and social media previews show for this page. Leave blank to inherit from event defaults.</p>
+    <label>Page title</label>
+    <input id="seo-title" type="text" value="${escapeHtml(page.meta_title||'')}" placeholder="${escapeHtml(page.title+' — '+ev.title)}" />
+    <label style="margin-top:10px;">Meta description</label>
+    <textarea id="seo-desc" rows="3" placeholder="Brief description of this page…">${escapeHtml(page.meta_description||'')}</textarea>
+    <label style="margin-top:10px;">OG image URL</label>
+    <div class="spe-image-input-row" style="margin-bottom:4px;">
+      <input id="seo-og" type="text" value="${escapeHtml(page.og_image_url||'')}" placeholder="https://…" />
+      <button type="button" class="btn-upload" id="seo-og-pick">📁</button>
+    </div>
+    <img id="seo-og-preview" class="spe-img-preview${page.og_image_url?' visible':''}" src="${escapeHtml(page.og_image_url||'')}" alt="" />
+    <div id="seo-err" class="error-msg hidden" style="margin-top:8px;"></div>
+    <div class="modal-actions" style="margin-top:14px;">
+      <button class="btn-secondary btn-sm" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary btn-sm" id="seo-save">Save SEO</button>
+    </div>
+  `, 'seo-modal');
+
+  // OG image preview
+  const ogInput   = modal.querySelector('#seo-og');
+  const ogPreview = modal.querySelector('#seo-og-preview');
+  ogInput.addEventListener('input', () => {
+    const v = ogInput.value.trim();
+    if (v) { ogPreview.src = v; ogPreview.classList.add('visible'); }
+    else ogPreview.classList.remove('visible');
+  });
+  modal.querySelector('#seo-og-pick').addEventListener('click', () => {
+    openMediaLibrary(null, url => {
+      ogInput.value = url;
+      ogPreview.src = url;
+      ogPreview.classList.add('visible');
+    });
+  });
+
+  modal.querySelector('#seo-save').addEventListener('click', async () => {
+    const errEl = modal.querySelector('#seo-err');
+    errEl.classList.add('hidden');
+    const body = {
+      meta_title:       modal.querySelector('#seo-title').value.trim() || null,
+      meta_description: modal.querySelector('#seo-desc').value.trim()  || null,
+      og_image_url:     modal.querySelector('#seo-og').value.trim()    || null,
+    };
+    try {
+      const updated = await api(`/pages/${page.id}`, {method:'PATCH', body});
+      Object.assign(page, updated);
+      closeModal();
+      showToast('SEO settings saved');
+    } catch(err) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+  });
+}
+
+// ---- Patch renderPageTabs to add gear icon ----
+// Override the renderPageTabs inside openSectionPageEditor via a global hook.
+// The editor calls window._phase2_hookPageTabs(pages, activePage, modal, ev) after tab render.
+window._phase2_gearHook = function(modal, pages, getActivePage, ev) {
+  const wrap = modal.querySelector('#spe-page-tabs');
+  if (!wrap) return;
+  // Re-render tabs wrapping each in a .spe-page-tab-wrap with a gear
+  const existing = [...wrap.querySelectorAll('[data-page-id]')];
+  existing.forEach(btn => {
+    const page = pages.find(p => p.id === btn.dataset.pageId);
+    if (!page) return;
+    const wrapEl = document.createElement('div');
+    wrapEl.className = 'spe-page-tab-wrap';
+    btn.parentNode.insertBefore(wrapEl, btn);
+    wrapEl.appendChild(btn);
+    const gear = document.createElement('button');
+    gear.className = 'spe-gear-btn';
+    gear.title = 'SEO & page settings';
+    gear.textContent = '⚙';
+    gear.addEventListener('click', e => { e.stopPropagation(); openSeoPanel(page, ev); });
+    wrapEl.appendChild(gear);
+  });
+};
+
+// ---- Patch renderSectionForm to inject BG panel + preset button + RTEs ----
+// These hooks are called from within openSectionPageEditor after form render.
+// Since renderSectionForm is a closure, we use MutationObserver on spe-form-col.
+function attachPhase2FormHooks(modal, getSectionFn, getEvFn, scheduleRefresh) {
+  const formCol = modal.querySelector('#spe-form-col');
+  if (!formCol) return;
+  const obs = new MutationObserver(() => {
+    const inner = formCol.querySelector('.spe-form-inner');
+    if (!inner || inner.dataset.p2hooked) return;
+    inner.dataset.p2hooked = '1';
+
+    const section = getSectionFn();
+    const ev = getEvFn();
+    if (!section) return;
+
+    // 1. Background panel — insert before form top
+    const formTop = inner.querySelector('.spe-form-top');
+    if (formTop) {
+      const bgWrap = document.createElement('div');
+      formTop.parentNode.insertBefore(bgWrap, formTop.nextSibling);
+      renderBgPanel(bgWrap, section, ev, scheduleRefresh);
+    }
+
+    // 2. Preset button — only if section has presets
+    if (SECTION_PRESETS[section.type]) {
+      const structuredDiv = inner.querySelector('#sec-structured');
+      if (structuredDiv) {
+        const presetBtn = document.createElement('button');
+        presetBtn.type = 'button';
+        presetBtn.className = 'spe-preset-btn';
+        presetBtn.textContent = '📋 Load a content preset…';
+        presetBtn.addEventListener('click', () => {
+          openPresetPicker(section.type, content => {
+            // Rebuild the structured form with preset content
+            const schema = SECTION_SCHEMAS[section.type];
+            if (!schema) return;
+            structuredDiv.innerHTML = schema.fields.map(f => renderField(f, content[f.key], ev)).join('');
+            wireListButtons(structuredDiv, ev);
+            initRTEsInContainer(structuredDiv);
+            attachMediaAndPreview(structuredDiv, ev, scheduleRefresh);
+          });
+        });
+        structuredDiv.insertBefore(presetBtn, structuredDiv.firstChild);
+      }
+    }
+
+    // 3. Rich text — upgrade all textareas
+    initRTEsInContainer(inner);
+
+    // 4. Font picker hook in branding panel (already wired via openBrandingPanel)
+  });
+  obs.observe(formCol, { childList: true, subtree: false });
+}
+
+function attachMediaAndPreview(container, ev, scheduleRefresh) {
+  // Wire media pick buttons added during preset injection
+  container.querySelectorAll('[data-media-pick]').forEach(btn => {
+    if (btn.dataset.mediaWired) return;
+    btn.dataset.mediaWired = '1';
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.mediaPick;
+      const scope = btn.closest('.spe-field');
+      const input = scope?.querySelector(`[data-field-key="${key}"]`);
+      const preview = scope?.querySelector(`[data-preview-for="${key}"]`);
+      openMediaLibrary(ev, url => {
+        if (input) { input.value = url; input.dispatchEvent(new Event('input')); }
+        if (preview) { preview.src = url; preview.classList.add('visible'); }
+        scheduleRefresh();
+      });
+    });
+  });
+}
+
+// Expose phase2 init so openSectionPageEditor can call it after load
+window._initPhase2 = function(modal, getSectionFn, getEvFn, scheduleRefresh) {
+  attachPhase2FormHooks(modal, getSectionFn, getEvFn, scheduleRefresh);
+};
+
+// ===================== PHASE 3 =====================
+
+// ---- Monaco loader ----
+let _monacoReady = null;
+function loadMonaco() {
+  if (_monacoReady) return _monacoReady;
+  _monacoReady = new Promise((resolve, reject) => {
+    if (window.monaco) { resolve(window.monaco); return; }
+    // AMD loader from CDN
+    const loaderScript = document.createElement('script');
+    loaderScript.src = 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.47.0/min/vs/loader.min.js';
+    loaderScript.onload = () => {
+      require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.47.0/min/vs' } });
+      require(['vs/editor/editor.main'], () => resolve(window.monaco));
+    };
+    loaderScript.onerror = reject;
+    document.head.appendChild(loaderScript);
+  });
+  return _monacoReady;
+}
+
+// Creates a Monaco editor inside a container div.
+// Returns { getValue, setValue, dispose, onDidChangeContent }
+async function createMonacoEditor(container, { language = 'html', value = '', height = 180 } = {}) {
+  const monaco = await loadMonaco();
+  container.style.height = height + 'px';
+
+  const editor = monaco.editor.create(container, {
+    value,
+    language,
+    theme: 'vs-dark',
+    fontSize: 12.5,
+    lineHeight: 19,
+    minimap: { enabled: false },
+    scrollBeyondLastLine: false,
+    wordWrap: 'on',
+    automaticLayout: true,
+    tabSize: 2,
+    insertSpaces: true,
+    fixedOverflowWidgets: true,
+    padding: { top: 8, bottom: 8 },
+    scrollbar: { verticalScrollbarSize: 6, horizontalScrollbarSize: 6 },
+    suggestOnTriggerCharacters: true,
+    quickSuggestions: { other: true, comments: false, strings: true },
+    contextmenu: false,
+  });
+
+  container.addEventListener('focusin',  () => container.classList.add('focused'));
+  container.addEventListener('focusout', () => container.classList.remove('focused'));
+
+  return editor;
+}
+
+// ---- CSS Variables Cheatsheet ----
+// evCssVars is populated with the currently applied event branding values
+// so the cheatsheet shows live resolved colours.
+function buildCssVars(ev) {
+  return [
+    { name: '--ev-primary',    value: ev?.primary_color  || '#6c47ff', desc: 'Primary brand colour' },
+    { name: '--ev-accent',     value: ev?.accent_color   || '#ffa345', desc: 'Accent / CTA colour' },
+    { name: '--ev-bg',         value: ev?.bg_color       || '#0f0a1a', desc: 'Page background' },
+    { name: '--ev-surface',    value: ev?.surface_color  || '#1a1030', desc: 'Card / section surface' },
+    { name: '--ev-text',       value: ev?.text_color     || '#ffffff', desc: 'Primary text' },
+    { name: '--ev-text-muted', value: 'rgba(255,255,255,0.55)', desc: 'Secondary text' },
+    { name: '--ev-border',     value: 'rgba(255,255,255,0.10)', desc: 'Border colour' },
+    { name: '--ev-radius',     value: '12px',  desc: 'Default border radius' },
+    { name: '--ev-radius-lg',  value: '20px',  desc: 'Large border radius' },
+    { name: '--ev-shadow',     value: '0 4px 24px rgba(0,0,0,0.35)', desc: 'Box shadow' },
+    { name: '--ev-font',       value: `'${ev?.font_family||'Inter'}', sans-serif`, desc: 'Font stack' },
+  ];
+}
+
+function renderVarRows(vars, onCopy) {
+  return vars.map(v => `
+    <div class="var-row" data-var="${escapeHtml(v.name)}" title="${escapeHtml(v.desc)}">
+      <span class="var-swatch" style="background:${escapeHtml(v.value)};"></span>
+      <span class="var-name">${escapeHtml(v.name)}</span>
+      <span class="var-value">${escapeHtml(v.value.length > 14 ? v.value.slice(0,13)+'…' : v.value)}</span>
+    </div>`).join('');
+}
+
+let _detachedCheatsheet = null;
+
+function buildVarsCheatsheet(container, ev, monacoEditor) {
+  const vars = buildCssVars(ev);
+  const el = document.createElement('div');
+  el.className = 'vars-cheatsheet';
+  el.innerHTML = `
+    <div class="vars-cheatsheet-header">
+      <span class="vars-cheatsheet-title">🎨 CSS Variables</span>
+      <div class="vars-cheatsheet-actions">
+        <span style="font-size:11px;color:var(--text-muted);">Click to copy · </span>
+        <button type="button" class="btn-xs btn-secondary" id="vars-detach-btn">⤢ Float</button>
+        <span class="vars-cheatsheet-toggle-icon" style="font-size:13px;color:var(--text-muted);margin-left:4px;">▸</span>
+      </div>
+    </div>
+    <div class="vars-cheatsheet-body">${renderVarRows(vars)}</div>`;
+
+  container.insertAdjacentElement('beforebegin', el);
+
+  const header = el.querySelector('.vars-cheatsheet-header');
+  const body   = el.querySelector('.vars-cheatsheet-body');
+  const icon   = el.querySelector('.vars-cheatsheet-toggle-icon');
+
+  header.addEventListener('click', e => {
+    if (e.target.closest('#vars-detach-btn')) return;
+    el.classList.toggle('open');
+    icon.textContent = el.classList.contains('open') ? '▾' : '▸';
+  });
+
+  function wireVarClicks(scope) {
+    scope.querySelectorAll('.var-row').forEach(row => {
+      row.addEventListener('click', () => {
+        const varName = `var(${row.dataset.var})`;
+        navigator.clipboard?.writeText(varName).catch(() => {});
+        // If monaco editor is active insert at cursor, else just copy
+        if (monacoEditor?.hasTextFocus?.()) {
+          const pos = monacoEditor.getPosition();
+          monacoEditor.executeEdits('', [{ range: { startLineNumber: pos.lineNumber, startColumn: pos.column, endLineNumber: pos.lineNumber, endColumn: pos.column }, text: varName }]);
+          monacoEditor.focus();
+        }
+        const valEl = row.querySelector('.var-value');
+        const orig  = valEl.textContent;
+        valEl.textContent = '✓ Copied';
+        valEl.className = 'var-copied';
+        setTimeout(() => { valEl.textContent = orig; valEl.className = 'var-value'; }, 1200);
+      });
+    });
+  }
+  wireVarClicks(el);
+
+  // Detach to floating panel
+  el.querySelector('#vars-detach-btn').addEventListener('click', e => {
+    e.stopPropagation();
+    if (_detachedCheatsheet) { _detachedCheatsheet.remove(); _detachedCheatsheet = null; return; }
+    const floater = document.createElement('div');
+    floater.className = 'vars-cheatsheet-detached';
+    floater.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+        <h4 style="margin:0;">CSS Variables</h4>
+        <button type="button" class="btn-xs btn-secondary" id="vars-float-close">✕</button>
+      </div>
+      <p style="font-size:11px;color:var(--text-muted);margin:0 0 8px;">Click any variable to copy or insert at cursor.</p>
+      ${renderVarRows(vars)}`;
+    document.body.appendChild(floater);
+    _detachedCheatsheet = floater;
+    wireVarClicks(floater);
+    floater.querySelector('#vars-float-close').addEventListener('click', () => {
+      floater.remove(); _detachedCheatsheet = null;
+    });
+  });
+}
+
+// ---- Diff viewer ----
+function diffSectionContent(current, revision) {
+  // Returns array of { key, currentVal, revisionVal, changed }
+  const allKeys = new Set([
+    ...Object.keys(current  || {}),
+    ...Object.keys(revision || {}),
+  ]);
+  const rows = [];
+  for (const key of allKeys) {
+    const cur = JSON.stringify(current?.[key]  ?? '', null, 2);
+    const rev = JSON.stringify(revision?.[key] ?? '', null, 2);
+    rows.push({ key, currentVal: cur, revisionVal: rev, changed: cur !== rev });
+  }
+  return rows;
+}
+
+function buildDiffHtml(rows, side) {
+  return rows.map(r => `
+    <div class="diff-field-block">
+      <div class="diff-field-name">${escapeHtml(r.key)}</div>
+      <div class="diff-field-val${r.changed ? ' changed' : ''}">${escapeHtml(side === 'current' ? r.currentVal : r.revisionVal)}</div>
+    </div>`).join('');
+}
+
+async function openDiffRestoreModal(section, revIndex, revSavedAt, onRestored) {
+  // Fetch full revision data
+  let revData;
+  try {
+    const revs = await api(`/sections/${section.id}/revisions`);
+    // revs are metadata only; we need to fetch the full snapshot
+    // Workaround: add a /revisions/:index/data endpoint OR embed in list
+    // For now use the restore endpoint dry-run by reading from the list
+    // We stored full snapshot in revision_history; fetch it via a dedicated endpoint
+    revData = await api(`/sections/${section.id}/revisions/${revIndex}/data`);
+  } catch (_) {
+    // Fallback if data endpoint not yet wired — show placeholder
+    revData = { content: {}, override_html: null, override_css: null, override_js: null };
+  }
+
+  const currentContent = typeof section.content === 'string' ? JSON.parse(section.content) : (section.content || {});
+  const revContent = typeof revData.content === 'string' ? JSON.parse(revData.content) : (revData.content || {});
+
+  const contentDiff    = diffSectionContent(currentContent, revContent);
+  const htmlChanged    = (section.override_html || '') !== (revData.override_html || '');
+  const cssChanged     = (section.override_css  || '') !== (revData.override_css  || '');
+  const jsChanged      = (section.override_js   || '') !== (revData.override_js   || '');
+
+  const modal = openModal(`
+    <div class="diff-header">
+      <div>
+        <h3 style="margin:0 0 2px;">Restore revision</h3>
+        <p class="sub" style="margin:0;font-size:12px;">Saved ${new Date(revSavedAt).toLocaleString()}</p>
+      </div>
+      <button class="btn-text" onclick="closeModal()">✕</button>
+    </div>
+    <div class="diff-cols">
+      <div class="diff-col">
+        <div class="diff-col-label current">Current (will be overwritten)</div>
+        <div class="diff-body" id="diff-current">
+          ${buildDiffHtml(contentDiff, 'current')}
+          ${htmlChanged ? `<div class="diff-field-block"><div class="diff-field-name">HTML override</div><div class="diff-field-val changed">${escapeHtml((section.override_html||'').slice(0,400))}${(section.override_html||'').length>400?'…':''}</div></div>` : ''}
+          ${cssChanged  ? `<div class="diff-field-block"><div class="diff-field-name">CSS override</div><div class="diff-field-val changed">${escapeHtml((section.override_css||'').slice(0,200))}…</div></div>` : ''}
+        </div>
+      </div>
+      <div class="diff-col">
+        <div class="diff-col-label revision">Revision (will be restored)</div>
+        <div class="diff-body" id="diff-revision">
+          ${buildDiffHtml(contentDiff, 'revision')}
+          ${htmlChanged ? `<div class="diff-field-block"><div class="diff-field-name">HTML override</div><div class="diff-field-val changed">${escapeHtml((revData.override_html||'').slice(0,400))}${(revData.override_html||'').length>400?'…':''}</div></div>` : ''}
+          ${cssChanged  ? `<div class="diff-field-block"><div class="diff-field-name">CSS override</div><div class="diff-field-val changed">${escapeHtml((revData.override_css||'').slice(0,200))}…</div></div>` : ''}
+        </div>
+      </div>
+    </div>
+    <div class="diff-actions">
+      <button class="btn-secondary btn-sm" onclick="closeModal()">Cancel</button>
+      <button class="btn-primary btn-sm" id="diff-restore-btn">Restore this revision</button>
+    </div>
+  `, 'diff-modal');
+
+  // Sync scroll between columns
+  const colA = modal.querySelector('#diff-current');
+  const colB = modal.querySelector('#diff-revision');
+  let syncing = false;
+  colA.addEventListener('scroll', () => { if (!syncing) { syncing=true; colB.scrollTop=colA.scrollTop; syncing=false; } });
+  colB.addEventListener('scroll', () => { if (!syncing) { syncing=true; colA.scrollTop=colB.scrollTop; syncing=false; } });
+
+  modal.querySelector('#diff-restore-btn').addEventListener('click', async () => {
+    try {
+      const restored = await api(`/sections/${section.id}/revisions/${revIndex}/restore`, { method: 'POST' });
+      closeModal();
+      showToast('Revision restored');
+      if (onRestored) onRestored(restored);
+    } catch (err) { showToast(`Restore failed: ${err.message}`); }
+  });
+}
+
+// ---- Import / Export modal ----
+function openImportExportModal(ev, activePage, pages) {
+  const modal = openModal(`
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+      <h3 style="margin:0;">Import / Export</h3>
+      <button class="btn-text" onclick="closeModal()">✕</button>
+    </div>
+    <div class="impex-tabs">
+      <button class="impex-tab active" data-tab="export">Export</button>
+      <button class="impex-tab" data-tab="import">Import</button>
+    </div>
+
+    <div class="impex-section active" id="impex-export">
+      <p class="sub" style="margin-bottom:12px;">Download a JSON backup you can import into any evenclo event.</p>
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div>
+          <p style="font-size:13px;font-weight:600;margin-bottom:4px;">Current page only</p>
+          <p class="sub" style="font-size:12px;margin-bottom:6px;">Exports <strong>${escapeHtml(activePage?.title||'')}</strong> and its sections.</p>
+          <button class="btn-secondary btn-sm" id="export-page-btn">↓ Export page JSON</button>
+        </div>
+        <hr style="border:none;border-top:1px solid var(--border);margin:4px 0;" />
+        <div>
+          <p style="font-size:13px;font-weight:600;margin-bottom:4px;">Full event</p>
+          <p class="sub" style="font-size:12px;margin-bottom:6px;">Exports all pages, sections, branding, and registration fields.</p>
+          <button class="btn-secondary btn-sm" id="export-event-btn">↓ Export event JSON</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="impex-section" id="impex-import">
+      <p class="sub" style="margin-bottom:12px;">Import a JSON file exported from evenclo. Drop a page or full-event JSON file below.</p>
+      <div class="impex-drop" id="impex-drop-zone">
+        Drag a JSON file here or <u>click to browse</u>
+        <input type="file" id="impex-file-input" accept=".json,application/json" style="display:none;" />
+      </div>
+      <div id="impex-file-info" style="font-size:12px;color:var(--text-muted);margin:6px 0;display:none;"></div>
+      <div id="impex-options" style="display:none;">
+        <label class="impex-option"><input type="checkbox" id="impex-replace-pages" /> Replace existing pages with matching slugs</label>
+        <label class="impex-option" id="impex-branding-row"><input type="checkbox" id="impex-import-branding" /> Import branding (colors, font)</label>
+        <label class="impex-option" id="impex-fields-row"><input type="checkbox" id="impex-import-fields" /> Import registration form fields</label>
+      </div>
+      <div id="impex-result" class="impex-result"></div>
+      <div class="modal-actions" style="margin-top:12px;">
+        <button class="btn-primary btn-sm" id="impex-import-btn" disabled>Import</button>
+      </div>
+    </div>
+  `, 'impex-modal');
+
+  // Tab switching
+  modal.querySelectorAll('.impex-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      modal.querySelectorAll('.impex-tab').forEach(t => t.classList.remove('active'));
+      modal.querySelectorAll('.impex-section').forEach(s => s.classList.remove('active'));
+      tab.classList.add('active');
+      modal.querySelector(`#impex-${tab.dataset.tab}`).classList.add('active');
+    });
+  });
+
+  // Export page
+  modal.querySelector('#export-page-btn').addEventListener('click', () => {
+    window.open(`/dashboard/api/pages/${activePage.id}/export`, '_blank');
+  });
+
+  // Export event
+  modal.querySelector('#export-event-btn').addEventListener('click', () => {
+    window.open(`/dashboard/api/events/${ev.id}/export`, '_blank');
+  });
+
+  // Import file handling
+  let parsedImport = null;
+  const drop = modal.querySelector('#impex-drop-zone');
+  const fileInput = modal.querySelector('#impex-file-input');
+  const fileInfo = modal.querySelector('#impex-file-info');
+  const options  = modal.querySelector('#impex-options');
+  const result   = modal.querySelector('#impex-result');
+  const importBtn = modal.querySelector('#impex-import-btn');
+
+  function handleFile(file) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        parsedImport = JSON.parse(e.target.result);
+        if (!parsedImport?.evenclo_export_version) throw new Error('Not a valid evenclo export file');
+        fileInfo.textContent = `✓ ${file.name} — type: ${parsedImport.export_type}`;
+        fileInfo.style.display = 'block';
+        options.style.display = 'block';
+        // Show/hide options based on export type
+        const isEvent = parsedImport.export_type === 'event';
+        modal.querySelector('#impex-branding-row').style.display = isEvent ? 'flex' : 'none';
+        modal.querySelector('#impex-fields-row').style.display   = isEvent ? 'flex' : 'none';
+        importBtn.disabled = false;
+        result.className = 'impex-result';
+        result.style.display = 'none';
+      } catch (err) {
+        fileInfo.textContent = `✗ ${err.message}`;
+        fileInfo.style.display = 'block';
+        importBtn.disabled = true;
+        parsedImport = null;
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  drop.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', () => { if (fileInput.files[0]) handleFile(fileInput.files[0]); });
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag-over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('drag-over'));
+  drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('drag-over'); if (e.dataTransfer.files[0]) handleFile(e.dataTransfer.files[0]); });
+
+  importBtn.addEventListener('click', async () => {
+    if (!parsedImport) return;
+    importBtn.disabled = true;
+    importBtn.textContent = 'Importing…';
+    const replacePagesParam = modal.querySelector('#impex-replace-pages').checked ? 'true' : 'false';
+    const importBranding    = modal.querySelector('#impex-import-branding').checked ? 'true' : 'false';
+    const importFields      = modal.querySelector('#impex-import-fields').checked ? 'true' : 'false';
+    try {
+      const res = await api(
+        `/events/${ev.id}/import?replace_pages=${replacePagesParam}&import_branding=${importBranding}&import_fields=${importFields}`,
+        { method: 'POST', body: parsedImport }
+      );
+      result.textContent = `✓ Imported: ${res.pages_imported} page(s), ${res.sections_imported} section(s)${res.fields_imported ? `, ${res.fields_imported} form field(s)` : ''}.`;
+      result.className = 'impex-result ok';
+      importBtn.textContent = 'Done';
+      showToast('Import complete — reload the editor to see changes.');
+    } catch (err) {
+      result.textContent = `✗ ${err.message}`;
+      result.className = 'impex-result error';
+      importBtn.disabled = false;
+      importBtn.textContent = 'Import';
+    }
+  });
+}
+
+// ---- Wire Phase 3 into the editor ----
+// Patch the override form renderer to use Monaco instead of textareas.
+// Also patch the revision history modal to use openDiffRestoreModal.
+// And add Import/Export button to the spe-header.
+
+// Override renderOverrideForm (called inside openSectionPageEditor closure)
+// We hook it via a MutationObserver on #sec-override appearing in the DOM.
+function attachPhase3Hooks(modal, getSectionFn, getEvFn, scheduleRefresh) {
+  const formCol = modal.querySelector('#spe-form-col');
+  if (!formCol) return;
+
+  const monacoEditors = {}; // keyed by sectionId_fieldName
+
+  const obs = new MutationObserver(async () => {
+    const overrideDiv = formCol.querySelector('#sec-override');
+    const section = getSectionFn();
+    const ev = getEvFn();
+    if (!overrideDiv || overrideDiv.dataset.p3monaco || !section) return;
+    overrideDiv.dataset.p3monaco = '1';
+
+    // Replace textarea.code-areas with Monaco editors
+    const textareas = overrideDiv.querySelectorAll('textarea.code-area');
+    if (!textareas.length) return;
+
+    await loadMonaco(); // ensure Monaco is ready
+
+    const fieldMap = [
+      { id: 'ov-html', lang: 'html',       label: 'HTML',       height: 200 },
+      { id: 'ov-css',  lang: 'css',        label: 'CSS',        height: 120 },
+      { id: 'ov-js',   lang: 'javascript', label: 'JavaScript', height: 120 },
+    ];
+
+    for (const def of fieldMap) {
+      const ta = overrideDiv.querySelector(`#${def.id}`);
+      if (!ta) continue;
+      const initVal = ta.value;
+
+      // Build wrapper
+      const wrap = document.createElement('div');
+      wrap.className = 'monaco-section-wrap';
+      const labelRow = document.createElement('div');
+      labelRow.className = 'monaco-pane-label';
+      labelRow.innerHTML = `<span>${def.label}</span>`;
+      const container = document.createElement('div');
+      container.className = 'monaco-container';
+      container.id = `monaco-${def.id}`;
+      wrap.appendChild(labelRow);
+      wrap.appendChild(container);
+
+      // Build CSS vars cheatsheet above HTML editor only
+      if (def.id === 'ov-html' || def.id === 'ov-css') {
+        // Cheatsheet is added after editor creation so we can pass the editor ref
+      }
+
+      ta.parentNode.replaceChild(wrap, ta);
+
+      const editor = await createMonacoEditor(container, { language: def.lang, value: initVal, height: def.height });
+
+      const editorKey = `${section.id}_${def.id}`;
+      monacoEditors[editorKey] = editor;
+
+      // Wire CSS vars cheatsheet for HTML and CSS editors
+      if (def.id === 'ov-html' || def.id === 'ov-css') {
+        buildVarsCheatsheet(container, ev, editor);
+      }
+
+      // Keep a hidden input in sync so doSave() can still read values via querySelector
+      const hidden = document.createElement('input');
+      hidden.type = 'hidden';
+      hidden.id = def.id;
+      overrideDiv.appendChild(hidden);
+      hidden.value = initVal;
+      editor.onDidChangeContent(() => {
+        hidden.value = editor.getValue();
+        scheduleRefresh();
+      });
+    }
+  });
+
+  obs.observe(formCol, { childList: true, subtree: true });
+
+  // Patch revision history button to open diff modal
+  formCol.addEventListener('click', async e => {
+    const btn = e.target.closest('#sec-history-btn');
+    if (!btn) return;
+    e.stopImmediatePropagation();
+    const section = getSectionFn();
+    if (!section) return;
+
+    try {
+      const revs = await api(`/sections/${section.id}/revisions`);
+      if (!revs.length) { showToast('No revisions saved yet.'); return; }
+
+      // Show revision list first, then diff on selection
+      const listModal = openModal(`
+        <h4 style="margin:0 0 12px;">Revision history</h4>
+        <p class="sub" style="margin-bottom:12px;">Select a revision to preview the diff before restoring.</p>
+        <div style="display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto;">
+          ${revs.map(r => `
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:var(--surface);border-radius:6px;border:1px solid var(--border);">
+              <span style="font-size:12.5px;">Rev ${revs.length - r.index} — ${new Date(r.saved_at).toLocaleString()}</span>
+              <button class="btn-secondary btn-xs" data-rev-idx="${r.index}" data-rev-date="${escapeHtml(r.saved_at)}">View diff</button>
+            </div>`).join('')}
+        </div>
+        <div class="modal-actions" style="margin-top:12px;">
+          <button class="btn-secondary btn-sm" onclick="closeModal()">Close</button>
+        </div>
+      `, '');
+
+      listModal.querySelectorAll('[data-rev-idx]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          closeModal();
+          openDiffRestoreModal(section, parseInt(btn.dataset.revIdx, 10), btn.dataset.revDate, restored => {
+            // Re-render form with restored data
+            Object.assign(section, restored);
+            scheduleRefresh();
+          });
+        });
+      });
+    } catch (err) { showToast(`Couldn't load history: ${err.message}`); }
+  }, true); // capture phase so we intercept before the original handler
+}
+
+// Add Import/Export button to editor header
+function addImportExportButton(modal, ev, getActivePage, getPages) {
+  const headerRight = modal.querySelector('.spe-header-right');
+  if (!headerRight || headerRight.querySelector('#spe-impex-btn')) return;
+  const btn = document.createElement('button');
+  btn.className = 'btn-secondary btn-sm';
+  btn.id = 'spe-impex-btn';
+  btn.textContent = '⇅ Import/Export';
+  btn.addEventListener('click', () => openImportExportModal(ev, getActivePage(), getPages()));
+  // Insert before the Design button
+  const designBtn = headerRight.querySelector('#spe-branding-btn');
+  headerRight.insertBefore(btn, designBtn);
+}
+
+// Expose combined Phase 2+3 init
+window._initPhase2 = function(modal, getSectionFn, getEvFn, scheduleRefresh) {
+  attachPhase2FormHooks(modal, getSectionFn, getEvFn, scheduleRefresh);
+  attachPhase3Hooks(modal, getSectionFn, getEvFn, scheduleRefresh);
+};
+
+window.addImportExportButton = addImportExportButton;
+
+</script></body></html>
