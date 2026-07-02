@@ -1,0 +1,1278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Page Editor — evenclo.</title>
+<style>
+:root {
+  --purple: #6c47ff; --purple-dim: #55379f;
+  --accent: #ffa345;
+  --bg: #0e0b18; --bg2: #14101f; --surface: #1a1528; --surface2: #221b33;
+  --border: #2c2440; --border-lt: #3a3054;
+  --text: #efeaff; --text-muted: #9a90b8; --text-dim: #6f6591;
+  --danger: #ff5470; --ok: #3ecf8e;
+  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body { font-family: var(--font); background: var(--bg); color: var(--text); font-size: 13px; display: flex; flex-direction: column; overflow: hidden; }
+button { font-family: inherit; }
+input, select, textarea { font-family: inherit; font-size: 12.5px; background: var(--bg2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; width: 100%; }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--purple); }
+label { display: block; font-size: 11px; font-weight: 600; color: var(--text-muted); margin: 12px 0 4px; letter-spacing: .02em; }
+textarea { resize: vertical; min-height: 60px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--border-lt); border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ── top bar ── */
+.topbar { height: 50px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--border); z-index: 30; }
+.topbar .brand { font-weight: 800; font-size: 14px; color: var(--text); text-decoration: none; white-space: nowrap; }
+.topbar .brand span { color: var(--purple); }
+.top-divider { width: 1px; height: 22px; background: var(--border); }
+.event-name { font-weight: 600; font-size: 12.5px; color: var(--text-muted); max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-tabs { display: flex; gap: 4px; align-items: center; overflow-x: auto; max-width: 34vw; }
+.page-tab { border: 1px solid var(--border); background: var(--bg2); color: var(--text-muted); padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.page-tab.active { background: var(--purple); border-color: var(--purple); color: #fff; }
+.page-tab.ghost { opacity: .65; }
+.spacer { flex: 1; }
+.device-toggle { display: flex; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.device-toggle button { border: none; background: transparent; color: var(--text-dim); padding: 6px 10px; cursor: pointer; font-size: 13px; }
+.device-toggle button.active { background: var(--surface2); color: var(--text); }
+.btn { border: 1px solid var(--border); background: var(--bg2); color: var(--text); padding: 7px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
+.btn:hover { border-color: var(--border-lt); }
+.btn-primary { background: var(--purple); border-color: var(--purple); color: #fff; }
+.btn-primary:hover { background: #7c5aff; }
+.btn-primary:disabled { opacity: .5; cursor: default; }
+.save-status { font-size: 11px; color: var(--text-dim); white-space: nowrap; min-width: 58px; text-align: end; }
+.save-status.saving { color: var(--accent); }
+.save-status.saved { color: var(--ok); }
+.publish-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-inline-end: 6px; vertical-align: 1px; }
+
+/* ── body layout ── */
+.editor-body { flex: 1; display: flex; min-height: 0; position: relative; }
+.rail { width: 250px; flex-shrink: 0; border-inline-end: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; min-height: 0; }
+.rail-head { padding: 10px 12px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--text-dim); }
+.rail-list { flex: 1; overflow-y: auto; padding: 2px 8px 8px; }
+.sec-row { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 7px; cursor: pointer; border: 1px solid transparent; margin-bottom: 3px; background: var(--bg2); }
+.sec-row:hover { border-color: var(--border-lt); }
+.sec-row.selected { border-color: var(--purple); background: rgba(108,71,255,.12); }
+.sec-row.hidden-sec { opacity: .45; }
+.sec-drag { cursor: grab; color: var(--text-dim); font-size: 13px; user-select: none; }
+.sec-meta { flex: 1; min-width: 0; }
+.sec-type { font-size: 11.5px; font-weight: 700; }
+.sec-snippet { font-size: 10.5px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-actions { display: none; gap: 2px; }
+.sec-row:hover .sec-actions { display: flex; }
+.mini-btn { all: unset; cursor: pointer; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--text-muted); font-size: 11px; }
+.mini-btn:hover { background: var(--surface2); color: var(--text); }
+.rail-foot { padding: 10px; border-top: 1px solid var(--border); }
+.sortable-ghost { opacity: .35; }
+
+/* canvas */
+.canvas { flex: 1; min-width: 0; background: var(--bg); display: flex; flex-direction: column; align-items: center; overflow: auto; padding: 18px; position: relative; }
+.canvas-frame-wrap { background: #000; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 18px 60px rgba(0,0,0,.5); transition: width .25s ease; width: 100%; height: 100%; display: flex; }
+.canvas-frame-wrap.tablet { width: 768px; max-width: 100%; }
+.canvas-frame-wrap.mobile { width: 393px; max-width: 100%; }
+#preview-frame { border: 0; width: 100%; height: 100%; background: #fff; }
+.canvas-loading { position: absolute; top: 26px; left: 50%; transform: translateX(-50%); display: none; background: var(--surface2); border: 1px solid var(--border-lt); border-radius: 20px; padding: 5px 14px; z-index: 5; pointer-events: none; font-size: 11.5px; color: var(--text-muted); }
+.canvas-loading.on { display: block; }
+
+/* drawer */
+.drawer { width: 0; flex-shrink: 0; border-inline-start: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; min-height: 0; overflow: hidden; transition: width .18s ease; }
+.drawer.open { width: 372px; }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 8px; min-width: 340px; }
+.drawer-title { font-size: 13px; font-weight: 800; }
+.drawer-sub { font-size: 10.5px; color: var(--text-dim); }
+.drawer-tabs { display: flex; gap: 4px; padding: 0 14px 10px; border-bottom: 1px solid var(--border); min-width: 340px; }
+.drawer-tab { flex: 1; border: 1px solid var(--border); background: var(--bg2); color: var(--text-muted); padding: 6px 0; border-radius: 7px; font-size: 11.5px; font-weight: 700; cursor: pointer; }
+.drawer-tab.active { background: var(--purple); border-color: var(--purple); color: #fff; }
+.drawer-body { flex: 1; overflow-y: auto; padding: 6px 14px 24px; min-width: 340px; }
+.close-x { all: unset; cursor: pointer; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 6px; color: var(--text-muted); font-size: 15px; }
+.close-x:hover { background: var(--surface2); color: var(--text); }
+.field-note { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.5; }
+.group-card { border: 1px solid var(--border); border-radius: 9px; padding: 10px; margin-top: 8px; background: var(--bg2); position: relative; }
+.group-card label { margin-top: 8px; }
+.group-remove { position: absolute; top: 6px; inset-inline-end: 6px; }
+.add-item-btn { margin-top: 8px; width: 100%; border-style: dashed; justify-content: center; }
+.seg { display: flex; gap: 4px; }
+.seg button { flex: 1; border: 1px solid var(--border); background: var(--bg2); color: var(--text-muted); padding: 6px 4px; border-radius: 7px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.seg button.active { background: var(--surface2); border-color: var(--purple); color: var(--text); }
+.row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.color-field { display: flex; gap: 6px; align-items: center; }
+.color-field input[type="color"] { width: 34px; height: 30px; padding: 2px; cursor: pointer; flex-shrink: 0; }
+.color-field input[type="text"] { flex: 1; }
+input[type="range"] { padding: 0; height: 24px; accent-color: var(--purple); }
+.style-section { border-bottom: 1px solid var(--border); padding-bottom: 14px; }
+.style-section > h4 { font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin-top: 16px; }
+.anim-block { border: 1px solid var(--border); border-radius: 9px; padding: 10px; margin-top: 8px; background: var(--bg2); }
+.anim-block .anim-title { font-size: 11.5px; font-weight: 700; }
+.anim-block label { margin-top: 8px; }
+.img-widget { border: 1px dashed var(--border-lt); border-radius: 9px; padding: 10px; background: var(--bg2); }
+.img-widget img { max-width: 100%; max-height: 110px; border-radius: 6px; display: block; margin-bottom: 8px; }
+.img-widget .img-row { display: flex; gap: 6px; }
+.img-widget .img-row .btn { flex: 1; padding: 6px 8px; font-size: 11.5px; justify-content: center; }
+.rev-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 6px; background: var(--bg2); font-size: 11.5px; }
+textarea.code { font-family: 'SF Mono', Consolas, Monaco, monospace; font-size: 12px; min-height: 110px; }
+
+/* add-section palette */
+.palette-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 60; }
+.palette-backdrop.open { display: flex; }
+.palette { width: 640px; max-width: 92vw; max-height: 80vh; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 18px; }
+.palette h3 { font-size: 15px; margin-bottom: 12px; }
+.palette-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.palette-card { border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); padding: 12px; cursor: pointer; text-align: start; color: var(--text); }
+.palette-card:hover { border-color: var(--purple); background: rgba(108,71,255,.08); }
+.palette-card .p-icon { font-size: 18px; }
+.palette-card .p-name { font-size: 12px; font-weight: 700; margin-top: 6px; }
+.palette-card .p-desc { font-size: 10.5px; color: var(--text-dim); margin-top: 2px; line-height: 1.4; }
+
+#toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--surface2); border: 1px solid var(--border-lt); color: var(--text); padding: 9px 18px; border-radius: 10px; font-size: 12.5px; z-index: 100; opacity: 0; transition: opacity .2s; pointer-events: none; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+#toast.on { opacity: 1; }
+#toast.err { border-color: var(--danger); }
+.center-msg { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); text-align: center; line-height: 1.7; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <a class="brand" id="back-link" href="/admin.html" title="Back to admin">‹ evenclo<span>.</span></a>
+  <div class="top-divider"></div>
+  <span class="event-name" id="event-name">…</span>
+  <div class="page-tabs" id="page-tabs"></div>
+  <div class="spacer"></div>
+  <div class="device-toggle" id="device-toggle">
+    <button data-dev="desktop" class="active" title="Desktop">Desktop</button>
+    <button data-dev="tablet" title="Tablet">Tablet</button>
+    <button data-dev="mobile" title="Mobile">Mobile</button>
+  </div>
+  <button class="btn" id="theme-btn">Theme</button>
+  <button class="btn" id="page-settings-btn">Page</button>
+  <span class="save-status" id="save-status"></span>
+  <button class="btn btn-primary" id="publish-btn">Publish</button>
+  <a class="btn" id="view-live" target="_blank" rel="noopener">Live ↗</a>
+</div>
+
+<div class="editor-body">
+  <div class="rail">
+    <div class="rail-head">Sections</div>
+    <div class="rail-list" id="rail-list"></div>
+    <div class="rail-foot">
+      <button class="btn" style="width:100%;justify-content:center;" id="add-section-btn">+ Add section</button>
+    </div>
+  </div>
+
+  <div class="canvas" id="canvas">
+    <div class="canvas-loading" id="canvas-loading">Refreshing preview…</div>
+    <div class="canvas-frame-wrap" id="frame-wrap">
+      <iframe id="preview-frame" title="Live page preview"></iframe>
+    </div>
+  </div>
+
+  <div class="drawer" id="drawer">
+    <div class="drawer-head">
+      <div>
+        <div class="drawer-title" id="drawer-title">Section</div>
+        <div class="drawer-sub" id="drawer-sub"></div>
+      </div>
+      <button class="close-x" id="drawer-close">✕</button>
+    </div>
+    <div class="drawer-tabs" id="drawer-tabs" style="display:none;">
+      <button class="drawer-tab active" data-tab="content">Content</button>
+      <button class="drawer-tab" data-tab="style">Style</button>
+      <button class="drawer-tab" data-tab="advanced">Advanced</button>
+    </div>
+    <div class="drawer-body" id="drawer-body"></div>
+  </div>
+</div>
+
+<div class="palette-backdrop" id="palette-backdrop">
+  <div class="palette">
+    <h3>Add a section</h3>
+    <div class="palette-grid" id="palette-grid"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+'use strict';
+// ═══════════════════════════════════════════════════════════════
+//  evenclo Page Editor v2 — full-screen WYSIWYG landing builder
+//  Canvas = real server render (?editor=1). One renderer, no drift.
+// ═══════════════════════════════════════════════════════════════
+
+const DASH_API = '/dashboard/api';
+const params = new URLSearchParams(location.search);
+const eventId = params.get('event');
+
+function api(path, opts = {}) {
+  const method = (opts.method || 'GET').toUpperCase();
+  const fetchOpts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
+  if (method !== 'GET' && method !== 'HEAD' && opts.body !== undefined) fetchOpts.body = JSON.stringify(opts.body);
+  return fetch(DASH_API + path, fetchOpts).then(async res => {
+    if (res.status === 204) return null;
+    let data = null; try { data = await res.json(); } catch {}
+    if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+    return data;
+  });
+}
+function escapeHtml(s) { if (s == null) return ''; return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(msg, isErr) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.toggle('err', !!isErr); t.classList.add('on');
+  clearTimeout(t.__t); t.__t = setTimeout(() => t.classList.remove('on'), isErr ? 4200 : 2200);
+}
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+function deepSet(obj, path, value) {
+  const keys = String(path).split('.');
+  let o = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    const k = keys[i], nextIsIdx = /^\d+$/.test(keys[i + 1]);
+    if (o[k] == null || typeof o[k] !== 'object') o[k] = nextIsIdx ? [] : {};
+    o = o[k];
+  }
+  o[keys[keys.length - 1]] = value;
+}
+
+// ── section metadata: labels, icons, defaults, content schemas ──
+const FONTS = ['Inter','Poppins','Manrope','Space Grotesk','Sora','DM Sans','Rubik','IBM Plex Sans','Playfair Display','Merriweather','Cairo','Tajawal','Almarai','Noto Kufi Arabic'];
+
+const SEC = {
+  navbar: { label:'Navigation Bar', icon:'☰', desc:'Logo, menu links and CTA button.',
+    defaults:{ nav_links:[{label:'About',page_slug:'#about'},{label:'Speakers',page_slug:'#speakers'}], cta_button_label:'Register Now', cta_button_url:'/register' },
+    fields:[
+      { key:'nav_links', label:'Navigation links', type:'list', itemLabel:'Link', itemFields:[
+        { key:'label', label:'Label', type:'text' },
+        { key:'page_slug', label:'Page slug or #anchor', type:'text' } ] },
+      { key:'cta_button_label', label:'CTA button label', type:'text' },
+      { key:'cta_button_url', label:'CTA button link', type:'url' } ] },
+  hero: { label:'Hero', icon:'★', desc:'Big headline, subtitle, media background and CTAs.',
+    defaults:{ badge_text:'Join us', title:'', subtitle:'An unforgettable experience awaits.', cta_label:'Register Now', cta_url:'/register', cta2_label:'View Schedule', cta2_url:'#schedule' },
+    fields:[
+      { key:'badge_text', label:'Badge text', type:'text' },
+      { key:'title', label:'Title (blank = event title)', type:'text' },
+      { key:'subtitle', label:'Subtitle', type:'textarea' },
+      { key:'background_image_url', label:'Background image', type:'image' },
+      { key:'video_url', label:'Background video URL (mp4, overrides image)', type:'url' },
+      { key:'cta_label', label:'Primary button label', type:'text' },
+      { key:'cta_url', label:'Primary button link', type:'url' },
+      { key:'cta2_label', label:'Secondary button label', type:'text' },
+      { key:'cta2_url', label:'Secondary button link', type:'url' } ] },
+  countdown: { label:'Countdown', icon:'⏱', desc:'Counts down to the event start date.',
+    defaults:{ label:'Event starts in', live_label:'The event is live!' },
+    note:'Counts down to this event\u2019s start date, set on the event itself.',
+    fields:[
+      { key:'label', label:'Label (before event starts)', type:'text' },
+      { key:'live_label', label:'Label (once event is live)', type:'text' } ] },
+  about_event: { label:'About the Event', icon:'✦', desc:'Description with highlight cards and a visual.',
+    defaults:{ label:'About the Event', heading:'Why Attend?', description:'Tell attendees why this event matters.', visual_style:'blob', highlights:[{icon:'🎤',title:'World-class speakers',description:'Learn from the best in the field.'}] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'description', label:'Description', type:'textarea' },
+      { key:'visual_style', label:'Visual style', type:'select', options:[['blob','Decorative shape'],['image','Image'],['video','Video']] },
+      { key:'background_image_url', label:'Image (for Image style)', type:'image' },
+      { key:'video_url', label:'Video URL (for Video style)', type:'url' },
+      { key:'highlights', label:'Highlights', type:'list', itemLabel:'Highlight', itemFields:[
+        { key:'icon', label:'Icon (emoji)', type:'text' },
+        { key:'title', label:'Title', type:'text' },
+        { key:'description', label:'Description', type:'textarea' } ] } ] },
+  stats_social_proof: { label:'Stats & Numbers', icon:'📈', desc:'Big numbers that build credibility.',
+    defaults:{ heading:'', stats:[{value:'2,000+',label:'Attendees'},{value:'40',label:'Speakers'},{value:'3',label:'Days'}] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading (optional)', type:'text' },
+      { key:'stats', label:'Statistics', type:'list', itemLabel:'Stat', itemFields:[
+        { key:'value', label:'Value (e.g. "2,400")', type:'text' },
+        { key:'label', label:'Label', type:'text' } ] } ] },
+  speakers: { label:'Speakers', icon:'🎤', desc:'Grid of speaker cards with photos and bios.',
+    defaults:{ label:'Meet the Speakers', heading:'Speakers', people:[] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'people', label:'Speakers', type:'list', itemLabel:'Speaker', itemFields:[
+        { key:'name', label:'Name', type:'text' },
+        { key:'title', label:'Title / role', type:'text' },
+        { key:'company', label:'Company', type:'text' },
+        { key:'photo_url', label:'Photo', type:'image' },
+        { key:'bio', label:'Bio', type:'textarea' } ] } ] },
+  schedule_agenda: { label:'Schedule & Agenda', icon:'🗓', desc:'Tabbed multi-day agenda with sessions.',
+    defaults:{ label:'Program', heading:'Schedule & Agenda', days:[{label:'Day 1',sessions:[{time:'09:00',title:'Opening keynote',speaker:'',description:'',track:''}]}] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'days', label:'Days', type:'list', itemLabel:'Day', itemFields:[
+        { key:'label', label:'Day label (e.g. "Day 1")', type:'text' },
+        { key:'sessions', label:'Sessions', type:'list', itemLabel:'Session', itemFields:[
+          { key:'time', label:'Time', type:'text' },
+          { key:'title', label:'Session title', type:'text' },
+          { key:'speaker', label:'Speaker name', type:'text' },
+          { key:'track', label:'Track', type:'text' },
+          { key:'description', label:'Description', type:'textarea' } ] } ] } ] },
+  workshops_services: { label:'Workshops & Services', icon:'🛠', desc:'Cards for workshops or paid add-ons.',
+    defaults:{ heading:'Workshops', subtitle:'', workshops:[] },
+    fields:[
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'subtitle', label:'Subtitle', type:'textarea' },
+      { key:'workshops', label:'Workshops', type:'list', itemLabel:'Workshop', itemFields:[
+        { key:'icon', label:'Icon (emoji)', type:'text' },
+        { key:'title', label:'Title', type:'text' },
+        { key:'description', label:'Description', type:'textarea' },
+        { key:'duration', label:'Duration (e.g. "2 hours")', type:'text' },
+        { key:'capacity', label:'Capacity (e.g. "20 seats")', type:'text' },
+        { key:'cta_label', label:'Button label', type:'text' },
+        { key:'cta_url', label:'Button link', type:'url' } ] } ] },
+  pricing_tickets: { label:'Tickets & Pricing', icon:'🎟', desc:'Pricing tiers with feature lists.',
+    defaults:{ label:'Registration', heading:'Tickets & Pricing', tiers:[{name:'General',price:'',currency:'$',cta_label:'Get Ticket',cta_url:'/register'}] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'subtitle', label:'Subtitle', type:'textarea' },
+      { key:'tiers', label:'Ticket tiers', type:'list', itemLabel:'Tier', itemFields:[
+        { key:'name', label:'Name', type:'text' },
+        { key:'price', label:'Price (blank = Free)', type:'text' },
+        { key:'currency', label:'Currency symbol', type:'text' },
+        { key:'period', label:'Period (e.g. "person")', type:'text' },
+        { key:'description', label:'Description', type:'textarea' },
+        { key:'featured', label:'Featured (most popular)', type:'checkbox' },
+        { key:'cta_label', label:'Button label', type:'text' },
+        { key:'cta_url', label:'Button link', type:'url' } ] } ] },
+  sponsors: { label:'Sponsors', icon:'🤝', desc:'Tiered sponsor logo walls.',
+    defaults:{ label:'Supported By', heading:'Our Sponsors', tiers:[{tier_name:'Platinum',logos:[]}] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'tiers', label:'Tiers', type:'list', itemLabel:'Tier', itemFields:[
+        { key:'tier_name', label:'Tier name (e.g. "Platinum")', type:'text' },
+        { key:'logos', label:'Logos', type:'list', itemLabel:'Logo', itemFields:[
+          { key:'name', label:'Sponsor name', type:'text' },
+          { key:'logo_url', label:'Logo', type:'image' },
+          { key:'link_url', label:'Link URL', type:'url' } ] } ] } ] },
+  testimonials: { label:'Testimonials', icon:'💬', desc:'Quotes from past attendees.',
+    defaults:{ label:'What Attendees Say', heading:'Testimonials', items:[] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'items', label:'Testimonials', type:'list', itemLabel:'Testimonial', itemFields:[
+        { key:'quote', label:'Quote', type:'textarea' },
+        { key:'name', label:'Name', type:'text' },
+        { key:'role', label:'Role', type:'text' },
+        { key:'photo_url', label:'Photo', type:'image' },
+        { key:'rating', label:'Stars (1\u20135)', type:'number' } ] } ] },
+  gallery: { label:'Gallery', icon:'🖼', desc:'Photo grid from past editions.',
+    defaults:{ label:'Gallery', heading:'Event Highlights', images:[] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'images', label:'Images', type:'list', itemLabel:'Image', itemFields:[
+        { key:'url', label:'Image', type:'image' },
+        { key:'caption', label:'Caption', type:'text' },
+        { key:'span', label:'Size', type:'select', options:[['','Normal'],['wide','Wide']] } ] } ] },
+  venue_location: { label:'Venue & Location', icon:'📍', desc:'Venue details with an embedded map.',
+    defaults:{ label:'Location', heading:'Event Venue', amenities:[] },
+    note:'Venue name / address / city come from the event settings when set there.',
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'venue_name', label:'Venue name (fallback)', type:'text' },
+      { key:'venue_address', label:'Address (fallback)', type:'text' },
+      { key:'venue_city', label:'City (fallback)', type:'text' },
+      { key:'google_maps_embed_url', label:'Google Maps embed URL (optional)', type:'url' },
+      { key:'directions_url', label:'"Get directions" link', type:'url' },
+      { key:'amenities', label:'Amenities', type:'list', itemLabel:'Amenity', itemFields:[
+        { key:'icon', label:'Icon (emoji)', type:'text' },
+        { key:'text', label:'Text', type:'text' } ] } ] },
+  registration_cta: { label:'Registration CTA', icon:'⚡', desc:'Bold call-to-action banner with trust signals.',
+    defaults:{ heading:'Secure Your Spot', subtitle:'Limited seats available — register now.', cta_label:'Register Now', cta_url:'/register' },
+    fields:[
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'subtitle', label:'Subtitle', type:'textarea' },
+      { key:'cta_label', label:'Button label', type:'text' },
+      { key:'cta_url', label:'Button link', type:'url' } ] },
+  faq_accordion: { label:'FAQ', icon:'❓', desc:'Expandable questions and answers.',
+    defaults:{ label:'FAQ', heading:'Frequently Asked Questions', faqs:[{question:'Where is the event held?',answer:''}] },
+    fields:[
+      { key:'label', label:'Small label', type:'text' },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'faqs', label:'Questions', type:'list', itemLabel:'FAQ', itemFields:[
+        { key:'question', label:'Question', type:'text' },
+        { key:'answer', label:'Answer', type:'textarea' } ] } ] },
+  registration_form: { label:'Registration Form', icon:'📝', desc:'The live registration form.',
+    defaults:{ heading:'Register for the Event', success_message:"You're registered! Check your email for your QR ticket." },
+    note:'Form fields are managed in the Form Builder — this controls heading and confirmation only.',
+    fields:[
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'success_message', label:'Success message', type:'textarea' } ] },
+  custom: { label:'Custom Block', icon:'</>', desc:'Free block — pair with the Advanced tab for full HTML/CSS/JS.',
+    defaults:{ heading:'', body:'' },
+    fields:[
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'body', label:'Body text', type:'textarea' } ] },
+  footer: { label:'Footer', icon:'▁', desc:'Brand, link columns and social icons.',
+    defaults:{ tagline:'', links:[], social_links:[] },
+    fields:[
+      { key:'tagline', label:'Tagline', type:'text' },
+      { key:'col1_heading', label:'Column 1 heading', type:'text' },
+      { key:'col2_heading', label:'Column 2 heading', type:'text' },
+      { key:'links', label:'Links (first 4 → col 1, next 4 → col 2)', type:'list', itemLabel:'Link', itemFields:[
+        { key:'label', label:'Label', type:'text' },
+        { key:'url', label:'URL', type:'url' } ] },
+      { key:'social_links', label:'Social links', type:'list', itemLabel:'Social', itemFields:[
+        { key:'platform', label:'Platform', type:'text' },
+        { key:'icon', label:'Icon (emoji)', type:'text' },
+        { key:'url', label:'URL', type:'url' } ] } ] },
+};
+const SEC_ORDER = ['navbar','hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','custom','footer'];
+
+const ANIM_GROUPS = [ ['heading','Headings'], ['text','Text'], ['image','Images'], ['button','Buttons'], ['item','Cards & items'] ];
+const ANIM_PRESETS = [ ['none','None'], ['fade','Fade'], ['fade-up','Fade up'], ['fade-down','Fade down'], ['slide-start','Slide in (start)'], ['slide-end','Slide in (end)'], ['zoom-in','Zoom in'], ['blur-in','Blur in'] ];
+const SPACING_PRESETS = [ ['', 'Default'], ['none','None'], ['sm','S'], ['md','M'], ['lg','L'], ['xl','XL'] ];
+
+// ── state ──
+let event_ = null;
+let pages = [];
+let activePage = null;
+let sections = [];
+let selectedId = null;
+let activeTab = 'content';
+let drawerMode = null;           // 'section' | 'theme' | 'page' | 'newpage'
+let dirtySincePublish = false;
+let pendingSaves = 0;
+let lastScrollY = 0;
+let sortableInst = null;
+
+const $ = id => document.getElementById(id);
+const frame = $('preview-frame');
+
+function setSaveStatus(state) {
+  const el = $('save-status');
+  el.className = 'save-status ' + (state || '');
+  el.textContent = state === 'saving' ? 'Saving…' : state === 'saved' ? 'Saved' : '';
+  if (state === 'saved') setTimeout(() => { if (el.textContent === 'Saved') el.textContent = ''; }, 1800);
+}
+function markDirty() {
+  dirtySincePublish = true;
+  $('publish-btn').innerHTML = '<span class="publish-dot"></span>Publish changes';
+}
+function markPublished() {
+  dirtySincePublish = false;
+  $('publish-btn').textContent = 'Publish';
+}
+function normalizeSection(s) {
+  return { ...s,
+    content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
+    settings: typeof s.settings === 'string' ? JSON.parse(s.settings) : (s.settings || {}) };
+}
+
+async function saveSection(sectionId, body, opts = {}) {
+  pendingSaves++;
+  setSaveStatus('saving');
+  try {
+    const updated = await api(`/sections/${sectionId}`, { method: 'PATCH', body: { ...body, skip_revision: opts.revision ? undefined : true } });
+    const idx = sections.findIndex(s => s.id === sectionId);
+    if (idx !== -1) sections[idx] = normalizeSection(updated);
+    markDirty();
+    if (opts.reload) debouncedReload();
+    setSaveStatus('saved');
+    if (opts.rerail !== false) renderRail();
+  } catch (err) {
+    toast('Save failed: ' + err.message, true);
+    setSaveStatus('');
+  } finally { pendingSaves--; }
+}
+
+// ── boot ──
+(async function init() {
+  if (!eventId) { document.body.innerHTML = '<div class="center-msg" style="height:100vh;">Missing ?event= parameter.</div>'; return; }
+  try {
+    try { event_ = await api(`/events/${eventId}`); }
+    catch { const all = await api('/events'); event_ = (all || []).find(e => e.id === eventId); }
+    if (!event_) throw new Error('Event not found');
+    $('event-name').textContent = event_.title;
+    document.title = `${event_.title} — Page Editor`;
+    if (event_.slug) $('view-live').href = `https://${event_.slug}.evenclo.com/`; else $('view-live').style.display = 'none';
+
+    pages = await api(`/events/${eventId}/pages`);
+    if (!pages || !pages.length) {
+      document.querySelector('.editor-body').innerHTML = '<div class="center-msg">This event has no pages yet.<br/>Open the page editor once from the admin panel to seed the default template.</div>';
+      return;
+    }
+    activePage = pages.find(p => p.is_homepage) || pages[0];
+    renderPageTabs();
+    renderPalette();
+    wireTopbar();
+    loadSortable();
+    await loadSections();
+  } catch (err) {
+    document.body.innerHTML = `<div class="center-msg" style="height:100vh;">Couldn't load the editor: ${escapeHtml(err.message)}<br/><a href="/admin.html" style="color:var(--purple);">Back to admin</a></div>`;
+  }
+})();
+
+async function loadSections() {
+  sections = (await api(`/pages/${activePage.id}/sections`)).map(normalizeSection);
+  selectedId = null;
+  closeDrawer();
+  renderRail();
+  reloadPreview();
+}
+
+// ── top bar ──
+function renderPageTabs() {
+  const wrap = $('page-tabs');
+  wrap.innerHTML = pages.map(p => `
+    <button class="page-tab ${p.id === activePage.id ? 'active' : ''}" data-page="${p.id}">
+      ${escapeHtml(p.title)}${p.is_homepage ? '' : ` <span style="opacity:.55">/${escapeHtml(p.slug)}</span>`}
+    </button>`).join('') + `<button class="page-tab ghost" id="add-page-tab">+ Page</button>`;
+  wrap.querySelectorAll('[data-page]').forEach(btn => btn.addEventListener('click', async () => {
+    activePage = pages.find(p => p.id === btn.dataset.page);
+    lastScrollY = 0;
+    renderPageTabs();
+    await loadSections();
+  }));
+  $('add-page-tab').addEventListener('click', openNewPageDrawer);
+}
+
+function wireTopbar() {
+  $('device-toggle').querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+    $('device-toggle').querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    $('frame-wrap').className = 'canvas-frame-wrap' + (btn.dataset.dev === 'desktop' ? '' : ' ' + btn.dataset.dev);
+  }));
+  $('theme-btn').addEventListener('click', openThemeDrawer);
+  $('page-settings-btn').addEventListener('click', openPageSettingsDrawer);
+  $('publish-btn').addEventListener('click', publish);
+  $('drawer-close').addEventListener('click', closeDrawer);
+  $('add-section-btn').addEventListener('click', () => $('palette-backdrop').classList.add('open'));
+  $('palette-backdrop').addEventListener('click', e => { if (e.target === $('palette-backdrop')) $('palette-backdrop').classList.remove('open'); });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeDrawer(); $('palette-backdrop').classList.remove('open'); }
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); toast('Changes autosave — hit Publish to go live.'); }
+  });
+  window.addEventListener('beforeunload', e => { if (pendingSaves > 0) { e.preventDefault(); e.returnValue = ''; } });
+}
+
+async function publish() {
+  const btn = $('publish-btn');
+  btn.disabled = true; btn.textContent = 'Publishing…';
+  try {
+    const r = await api(`/events/${eventId}/publish`, { method: 'POST', body: {} });
+    markPublished();
+    toast(`Published ${r.published} page${r.published === 1 ? '' : 's'} — live now.`);
+  } catch (err) { toast('Publish failed: ' + err.message, true); markDirty(); }
+  finally { btn.disabled = false; }
+}
+
+// ── left rail ──
+function sectionSnippet(s) {
+  const c = s.content || {};
+  return c.heading || c.title || c.label || c.tagline || (c.nav_links ? (c.nav_links.length + ' links') : '') || '';
+}
+function renderRail() {
+  const wrap = $('rail-list');
+  if (!sections.length) { wrap.innerHTML = '<p style="font-size:11.5px;color:var(--text-dim);padding:8px;">No sections yet — add one below.</p>'; return; }
+  wrap.innerHTML = sections.map(s => `
+    <div class="sec-row ${s.id === selectedId ? 'selected' : ''} ${s.visible === false ? 'hidden-sec' : ''}" data-id="${s.id}">
+      <span class="sec-drag" title="Drag to reorder">⠿</span>
+      <div class="sec-meta">
+        <div class="sec-type">${(SEC[s.type] && SEC[s.type].icon) || '▢'} ${escapeHtml((SEC[s.type] && SEC[s.type].label) || s.type)}</div>
+        ${sectionSnippet(s) ? `<div class="sec-snippet">${escapeHtml(sectionSnippet(s))}</div>` : ''}
+      </div>
+      <span class="sec-actions">
+        <button class="mini-btn" data-act="toggle" title="${s.visible === false ? 'Show' : 'Hide'}">👁</button>
+        <button class="mini-btn" data-act="duplicate" title="Duplicate">⧉</button>
+        <button class="mini-btn" data-act="delete" title="Delete" style="color:var(--danger);">✕</button>
+      </span>
+    </div>`).join('');
+  wrap.querySelectorAll('.sec-row').forEach(row => {
+    row.addEventListener('click', e => {
+      const act = e.target.closest('[data-act]');
+      if (act) { e.stopPropagation(); sectionAction(act.dataset.act, row.dataset.id); return; }
+      selectSection(row.dataset.id, { scroll: true });
+    });
+  });
+  initSortable();
+}
+function loadSortable() {
+  if (window.Sortable) { initSortable(); return; }
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js';
+  s.onload = initSortable;
+  document.head.appendChild(s);
+}
+function initSortable() {
+  if (!window.Sortable) return;
+  if (sortableInst) { sortableInst.destroy(); sortableInst = null; }
+  sortableInst = new Sortable($('rail-list'), {
+    handle: '.sec-drag', animation: 150, ghostClass: 'sortable-ghost',
+    onEnd: async () => {
+      const ids = [...$('rail-list').querySelectorAll('.sec-row')].map(r => r.dataset.id);
+      sections.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+      const order = sections.map((s, i) => ({ id: s.id, sort_order: i }));
+      try {
+        await api(`/pages/${activePage.id}/sections/reorder`, { method: 'PATCH', body: { order } });
+        markDirty(); reloadPreview();
+      } catch (err) { toast('Reorder failed: ' + err.message, true); await loadSections(); }
+    },
+  });
+}
+
+async function sectionAction(act, id) {
+  const s = sections.find(x => x.id === id);
+  if (!s) return;
+  try {
+    if (act === 'toggle') {
+      await saveSection(id, { visible: s.visible === false }, { reload: true });
+    } else if (act === 'duplicate') {
+      const copy = await api(`/sections/${id}/duplicate`, { method: 'POST', body: {} });
+      const idx = sections.findIndex(x => x.id === id);
+      sections.splice(idx + 1, 0, normalizeSection(copy));
+      markDirty(); renderRail(); reloadPreview();
+      toast('Section duplicated');
+    } else if (act === 'delete') {
+      if (!confirm(`Delete this ${(SEC[s.type] && SEC[s.type].label) || s.type} section?`)) return;
+      await api(`/sections/${id}`, { method: 'DELETE' });
+      sections = sections.filter(x => x.id !== id);
+      if (selectedId === id) { selectedId = null; closeDrawer(); }
+      markDirty(); renderRail(); reloadPreview();
+    } else if (act === 'up' || act === 'down') {
+      const idx = sections.findIndex(x => x.id === id);
+      const swap = idx + (act === 'up' ? -1 : 1);
+      if (swap < 0 || swap >= sections.length) return;
+      [sections[idx], sections[swap]] = [sections[swap], sections[idx]];
+      const order = sections.map((x, i) => ({ id: x.id, sort_order: i }));
+      await api(`/pages/${activePage.id}/sections/reorder`, { method: 'PATCH', body: { order } });
+      markDirty(); renderRail(); reloadPreview();
+    }
+  } catch (err) { toast(err.message, true); }
+}
+
+// ── add-section palette ──
+function renderPalette() {
+  $('palette-grid').innerHTML = SEC_ORDER.map(t => `
+    <button class="palette-card" data-type="${t}">
+      <div class="p-icon">${SEC[t].icon}</div>
+      <div class="p-name">${escapeHtml(SEC[t].label)}</div>
+      <div class="p-desc">${escapeHtml(SEC[t].desc)}</div>
+    </button>`).join('');
+  $('palette-grid').querySelectorAll('.palette-card').forEach(card => card.addEventListener('click', async () => {
+    $('palette-backdrop').classList.remove('open');
+    const type = card.dataset.type;
+    try {
+      const created = await api(`/pages/${activePage.id}/sections`, { method: 'POST', body: { type, content: SEC[type].defaults || {}, sort_order: sections.length } });
+      sections.push(normalizeSection(created));
+      markDirty(); renderRail();
+      reloadPreview();
+      selectSection(created.id, { scroll: true });
+    } catch (err) { toast('Add failed: ' + err.message, true); }
+  }));
+}
+
+// ── canvas / preview ──
+function reloadPreview() {
+  $('canvas-loading').classList.add('on');
+  frame.src = `${DASH_API}/events/${eventId}/pages/${activePage.id}/preview?editor=1&t=${Date.now()}`;
+}
+const debouncedReload = debounce(reloadPreview, 500);
+
+window.addEventListener('message', e => {
+  const d = e.data || {};
+  if (!d.evc) return;
+  if (d.evc === 'ready') {
+    $('canvas-loading').classList.remove('on');
+    frame.contentWindow.postMessage({ evc: 'setScroll', y: lastScrollY, sectionId: selectedId }, '*');
+  } else if (d.evc === 'scroll') {
+    lastScrollY = d.y || 0;
+  } else if (d.evc === 'select') {
+    selectSection(d.sectionId, { scroll: false });
+  } else if (d.evc === 'action') {
+    sectionAction(d.action, d.sectionId);
+  } else if (d.evc === 'field') {
+    applyInlineEdit(d.sectionId, d.path, d.value);
+  }
+});
+
+const inlineSavers = {};
+function applyInlineEdit(sectionId, path, value) {
+  const s = sections.find(x => x.id === sectionId);
+  if (!s || !path) return;
+  deepSet(s.content, path, value);
+  if (selectedId === sectionId && drawerMode === 'section' && activeTab === 'content') {
+    const input = $('drawer-body').querySelector(`[data-path="${CSS.escape(path)}"]`);
+    if (input && document.activeElement !== input) input.value = value;
+  }
+  if (!inlineSavers[sectionId]) inlineSavers[sectionId] = debounce(id => {
+    const sec = sections.find(x => x.id === id);
+    if (sec) saveSection(id, { content: sec.content }, { reload: false });
+  }, 700);
+  inlineSavers[sectionId](sectionId);
+}
+
+// ── selection + drawer shell ──
+function selectSection(id, opts = {}) {
+  selectedId = id;
+  renderRail();
+  const s = sections.find(x => x.id === id);
+  if (!s) return;
+  openSectionDrawer(s);
+  if (frame.contentWindow) frame.contentWindow.postMessage({ evc: opts.scroll ? 'scrollTo' : 'select', sectionId: id }, '*');
+}
+function closeDrawer() { $('drawer').classList.remove('open'); drawerMode = null; }
+function openDrawerShell(mode, title, sub, showTabs) {
+  drawerMode = mode;
+  $('drawer').classList.add('open');
+  $('drawer-title').textContent = title;
+  $('drawer-sub').textContent = sub || '';
+  $('drawer-tabs').style.display = showTabs ? 'flex' : 'none';
+}
+
+function openSectionDrawer(s) {
+  openDrawerShell('section', (SEC[s.type] && SEC[s.type].label) || s.type, 'Click text on the canvas to edit it in place', true);
+  $('drawer-tabs').querySelectorAll('.drawer-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === activeTab);
+    btn.onclick = () => { activeTab = btn.dataset.tab; openSectionDrawer(s); };
+  });
+  const body = $('drawer-body');
+  if (activeTab === 'content') renderContentTab(body, s);
+  else if (activeTab === 'style') renderStyleTab(body, s);
+  else renderAdvancedTab(body, s);
+}
+
+// ═══════════════ CONTENT TAB — schema-driven forms ═══════════════
+function renderContentTab(body, s) {
+  const schema = SEC[s.type];
+  if (!schema) { body.innerHTML = '<p class="field-note">No editable content for this section type.</p>'; return; }
+  body.innerHTML = (schema.note ? `<p class="field-note" style="margin-top:10px;">${escapeHtml(schema.note)}</p>` : '');
+  const form = document.createElement('div');
+  body.appendChild(form);
+  buildFields(form, schema.fields, s.content, '', s);
+}
+
+function buildFields(container, fields, data, prefix, s) {
+  fields.forEach(f => {
+    const path = prefix ? `${prefix}.${f.key}` : f.key;
+    const val = data ? data[f.key] : undefined;
+    if (f.type === 'list') {
+      const wrap = document.createElement('div');
+      wrap.innerHTML = `<label>${escapeHtml(f.label)}</label>`;
+      const listWrap = document.createElement('div');
+      wrap.appendChild(listWrap);
+      const items = Array.isArray(val) ? val : [];
+      const renderList = () => {
+        listWrap.innerHTML = '';
+        items.forEach((item, i) => {
+          const card = document.createElement('div');
+          card.className = 'group-card';
+          card.innerHTML = `<button class="mini-btn group-remove" title="Remove">✕</button>
+            <div style="font-size:11px;font-weight:700;color:var(--text-dim);">${escapeHtml(f.itemLabel)} ${i + 1}</div>`;
+          card.querySelector('.group-remove').addEventListener('click', () => {
+            items.splice(i, 1);
+            deepSet(s.content, path, items);
+            renderList();
+            scheduleContentSave(s);
+          });
+          buildFields(card, f.itemFields, item, `${path}.${i}`, s);
+          listWrap.appendChild(card);
+        });
+        const add = document.createElement('button');
+        add.className = 'btn add-item-btn';
+        add.textContent = `+ Add ${f.itemLabel.toLowerCase()}`;
+        add.addEventListener('click', () => {
+          const blank = {};
+          f.itemFields.forEach(itf => { if (itf.type === 'list') blank[itf.key] = []; else if (itf.type === 'checkbox') blank[itf.key] = false; else blank[itf.key] = ''; });
+          items.push(blank);
+          deepSet(s.content, path, items);
+          renderList();
+          scheduleContentSave(s);
+        });
+        listWrap.appendChild(add);
+      };
+      deepSet(s.content, path, items);
+      renderList();
+      container.appendChild(wrap);
+      return;
+    }
+
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `<label>${escapeHtml(f.label)}</label>`;
+    let input;
+    if (f.type === 'textarea') {
+      input = document.createElement('textarea');
+      input.value = val || '';
+    } else if (f.type === 'select') {
+      input = document.createElement('select');
+      input.innerHTML = f.options.map(([v, l]) => `<option value="${escapeHtml(v)}"${(val || '') === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
+    } else if (f.type === 'checkbox') {
+      input = document.createElement('input');
+      input.type = 'checkbox';
+      input.style.width = 'auto';
+      input.checked = !!val;
+    } else if (f.type === 'number') {
+      input = document.createElement('input');
+      input.type = 'number';
+      input.value = val != null ? val : '';
+    } else if (f.type === 'image') {
+      const widget = buildImageWidget(val || '', url => {
+        deepSet(s.content, path, url);
+        scheduleContentSave(s);
+      });
+      wrap.appendChild(widget);
+      container.appendChild(wrap);
+      return;
+    } else {
+      input = document.createElement('input');
+      input.type = 'text';
+      input.value = val || '';
+    }
+    input.dataset.path = path;
+    const commit = () => {
+      let v;
+      if (f.type === 'checkbox') v = input.checked;
+      else if (f.type === 'number') v = input.value === '' ? '' : Number(input.value);
+      else v = input.value;
+      deepSet(s.content, path, v);
+      scheduleContentSave(s);
+    };
+    input.addEventListener('input', commit);
+    input.addEventListener('change', commit);
+    wrap.appendChild(input);
+    container.appendChild(wrap);
+  });
+}
+
+const contentSavers = {};
+function scheduleContentSave(s) {
+  if (!contentSavers[s.id]) contentSavers[s.id] = debounce(id => {
+    const sec = sections.find(x => x.id === id);
+    if (sec) saveSection(id, { content: sec.content }, { reload: true });
+  }, 600);
+  contentSavers[s.id](s.id);
+}
+
+// ── image upload widget (GCS via /media) ──
+function buildImageWidget(currentUrl, onChange) {
+  const div = document.createElement('div');
+  div.className = 'img-widget';
+  const render = url => {
+    div.innerHTML = `
+      ${url ? `<img src="${escapeHtml(url)}" alt="" />` : ''}
+      <div class="img-row">
+        <button class="btn" data-a="upload">${url ? 'Replace' : 'Upload image'}</button>
+        <button class="btn" data-a="link">URL</button>
+        ${url ? '<button class="btn" data-a="clear" style="color:var(--danger);">Remove</button>' : ''}
+      </div>`;
+    div.querySelector('[data-a="upload"]').addEventListener('click', () => {
+      const inp = document.createElement('input');
+      inp.type = 'file'; inp.accept = 'image/jpeg,image/png,image/webp,image/svg+xml';
+      inp.onchange = async () => {
+        const file = inp.files[0]; if (!file) return;
+        if (file.size > 5 * 1024 * 1024) { toast('Image too large (max 5MB)', true); return; }
+        const fd = new FormData();
+        fd.append('image', file);
+        fd.append('event_id', eventId);
+        setSaveStatus('saving');
+        try {
+          const res = await fetch(`${DASH_API}/media`, { method: 'POST', body: fd, credentials: 'include' });
+          const data = await res.json().catch(() => null);
+          if (!res.ok) throw new Error((data && data.error) || 'Upload failed');
+          render(data.url);
+          onChange(data.url);
+        } catch (err) { toast(err.message, true); setSaveStatus(''); }
+      };
+      inp.click();
+    });
+    div.querySelector('[data-a="link"]').addEventListener('click', () => {
+      const v = prompt('Image URL:', url || '');
+      if (v === null) return;
+      render(v.trim());
+      onChange(v.trim());
+    });
+    const clear = div.querySelector('[data-a="clear"]');
+    if (clear) clear.addEventListener('click', () => { render(''); onChange(''); });
+  };
+  render(currentUrl);
+  return div;
+}
+
+// ═══════════════ STYLE TAB — settings JSONB ═══════════════
+function renderStyleTab(body, s) {
+  if (!s.settings || typeof s.settings !== 'object') s.settings = {};
+  const st = s.settings;
+  body.innerHTML = '';
+
+  const save = debounce(() => saveSection(s.id, { settings: s.settings }, { reload: true, rerail: false }), 500);
+
+  // ---- background ----
+  const bgSec = el(body, 'div', 'style-section');
+  bgSec.innerHTML = '<h4>Background</h4>';
+  if (!st.background) st.background = { type: 'none' };
+  const bgSeg = segControl([['none','None'],['color','Color'],['gradient','Gradient'],['image','Image']], st.background.type || 'none', v => {
+    st.background.type = v; renderBgFields(); save();
+  });
+  bgSec.appendChild(bgSeg);
+  const bgFields = el(bgSec, 'div');
+  function renderBgFields() {
+    bgFields.innerHTML = '';
+    const t = st.background.type;
+    if (t === 'color') {
+      bgFields.appendChild(colorField('Color', st.background.color || '#1a1030', v => { st.background.color = v; save(); }));
+    } else if (t === 'gradient') {
+      if (!st.background.gradient) st.background.gradient = { from: '#1a1030', to: '#0f0a1a', angle: 160 };
+      const g = st.background.gradient;
+      bgFields.appendChild(colorField('From', g.from || '#1a1030', v => { g.from = v; save(); }));
+      bgFields.appendChild(colorField('To', g.to || '#0f0a1a', v => { g.to = v; save(); }));
+      bgFields.appendChild(rangeField('Angle', g.angle != null ? g.angle : 160, 0, 360, 5, '°', v => { g.angle = v; save(); }));
+    } else if (t === 'image') {
+      if (!st.background.image) st.background.image = { url: '', overlay: 0.4, overlayColor: '#000000', position: 'center' };
+      const im = st.background.image;
+      const lbl = el(bgFields, 'label'); lbl.textContent = 'Image';
+      bgFields.appendChild(buildImageWidget(im.url || '', url => { im.url = url; save(); }));
+      bgFields.appendChild(rangeField('Overlay opacity', Math.round((im.overlay != null ? im.overlay : 0.4) * 100), 0, 100, 5, '%', v => { im.overlay = v / 100; save(); }));
+      bgFields.appendChild(colorField('Overlay color', im.overlayColor || '#000000', v => { im.overlayColor = v; save(); }));
+      const posLbl = el(bgFields, 'label'); posLbl.textContent = 'Position';
+      bgFields.appendChild(segControl([['top','Top'],['center','Center'],['bottom','Bottom']], im.position || 'center', v => { im.position = v; save(); }));
+      bgFields.appendChild(checkField('Parallax (fixed background)', !!im.parallax, v => { im.parallax = v; save(); }));
+    }
+  }
+  renderBgFields();
+
+  // ---- spacing ----
+  const spSec = el(body, 'div', 'style-section');
+  spSec.innerHTML = '<h4>Spacing</h4>';
+  if (!st.spacing) st.spacing = {};
+  spSec.appendChild(spacingControl('Padding top', st.spacing.paddingTop, v => { st.spacing.paddingTop = v; save(); }));
+  spSec.appendChild(spacingControl('Padding bottom', st.spacing.paddingBottom, v => { st.spacing.paddingBottom = v; save(); }));
+
+  // ---- layout ----
+  const lySec = el(body, 'div', 'style-section');
+  lySec.innerHTML = '<h4>Layout</h4>';
+  if (!st.layout) st.layout = {};
+  const wLbl = el(lySec, 'label'); wLbl.textContent = 'Content width';
+  lySec.appendChild(segControl([['narrow','Narrow'],['normal','Normal'],['wide','Wide'],['full','Full']], st.layout.width || 'normal', v => { st.layout.width = v; save(); }));
+  const aLbl = el(lySec, 'label'); aLbl.textContent = 'Text alignment';
+  lySec.appendChild(segControl([['','Default'],['start','Start'],['center','Center'],['end','End']], st.layout.align || '', v => { st.layout.align = v || undefined; save(); }));
+
+  // ---- colors ----
+  const coSec = el(body, 'div', 'style-section');
+  coSec.innerHTML = '<h4>Colors (this section only)</h4><p class="field-note">Overrides the event theme just for this section. Clear to inherit.</p>';
+  if (!st.colors) st.colors = {};
+  coSec.appendChild(colorField('Text', st.colors.text || '', v => { st.colors.text = v; save(); }, true));
+  coSec.appendChild(colorField('Muted text', st.colors.muted || '', v => { st.colors.muted = v; save(); }, true));
+  coSec.appendChild(colorField('Accent', st.colors.accent || '', v => { st.colors.accent = v; save(); }, true));
+  coSec.appendChild(colorField('Primary (buttons)', st.colors.primary || '', v => { st.colors.primary = v; save(); }, true));
+
+  // ---- corners ----
+  const crSec = el(body, 'div', 'style-section');
+  crSec.innerHTML = '<h4>Corners</h4>';
+  crSec.appendChild(segControl([['','Theme'],['square','Square'],['soft','Soft'],['round','Round'],['pill','Extra round']], st.corners || '', v => { st.corners = v || undefined; save(); }));
+
+  // ---- animations ----
+  const anSec = el(body, 'div', 'style-section');
+  anSec.innerHTML = '<h4>Entrance animations</h4><p class="field-note">Applied per element group as this section scrolls into view.</p>';
+  if (!st.anims) st.anims = {};
+  ANIM_GROUPS.forEach(([key, label]) => {
+    if (!st.anims[key]) st.anims[key] = { preset: 'none' };
+    const a = st.anims[key];
+    const block = el(anSec, 'div', 'anim-block');
+    block.innerHTML = `<div class="anim-title">${escapeHtml(label)}</div>`;
+    const sel = document.createElement('select');
+    sel.innerHTML = ANIM_PRESETS.map(([v, l]) => `<option value="${v}"${(a.preset || 'none') === v ? ' selected' : ''}>${escapeHtml(l)}</option>`).join('');
+    const detail = el(block, 'div');
+    function renderDetail() {
+      detail.innerHTML = '';
+      if ((a.preset || 'none') === 'none') return;
+      const grid = el(detail, 'div', key === 'item' ? 'row3' : 'row2');
+      grid.appendChild(numField('Duration (ms)', a.duration != null ? a.duration : 700, v => { a.duration = v; save(); }));
+      grid.appendChild(numField('Delay (ms)', a.delay != null ? a.delay : 0, v => { a.delay = v; save(); }));
+      if (key === 'item') grid.appendChild(numField('Stagger (ms)', a.stagger != null ? a.stagger : 120, v => { a.stagger = v; save(); }));
+    }
+    sel.addEventListener('change', () => { a.preset = sel.value; renderDetail(); save(); });
+    block.insertBefore(sel, detail);
+    renderDetail();
+  });
+
+  // ---- custom class ----
+  const ccSec = el(body, 'div', 'style-section');
+  ccSec.innerHTML = '<h4>Custom class</h4><p class="field-note">Added to the section wrapper — target it from the Advanced tab’s custom CSS.</p>';
+  const cc = document.createElement('input');
+  cc.type = 'text'; cc.value = st.customClass || ''; cc.placeholder = 'e.g. my-hero';
+  cc.addEventListener('input', () => { st.customClass = cc.value.trim() || undefined; save(); });
+  ccSec.appendChild(cc);
+}
+
+// small control builders
+function el(parent, tag, cls) { const e = document.createElement(tag); if (cls) e.className = cls; parent.appendChild(e); return e; }
+function segControl(options, current, onPick) {
+  const seg = document.createElement('div'); seg.className = 'seg'; seg.style.marginTop = '6px';
+  options.forEach(([v, l]) => {
+    const b = document.createElement('button');
+    b.textContent = l;
+    b.classList.toggle('active', v === current);
+    b.addEventListener('click', () => {
+      seg.querySelectorAll('button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      onPick(v);
+    });
+    seg.appendChild(b);
+  });
+  return seg;
+}
+function colorField(label, value, onChange, clearable) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<label>${escapeHtml(label)}</label>`;
+  const row = el(wrap, 'div', 'color-field');
+  const picker = document.createElement('input'); picker.type = 'color';
+  picker.value = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#888888';
+  const text = document.createElement('input'); text.type = 'text'; text.value = value || ''; text.placeholder = clearable ? 'inherit' : '#000000';
+  picker.addEventListener('input', () => { text.value = picker.value; onChange(picker.value); });
+  text.addEventListener('input', () => {
+    if (/^#[0-9a-fA-F]{6}$/.test(text.value)) picker.value = text.value;
+    onChange(text.value.trim());
+  });
+  row.appendChild(picker); row.appendChild(text);
+  if (clearable) {
+    const x = document.createElement('button'); x.className = 'mini-btn'; x.textContent = '✕'; x.title = 'Inherit from theme';
+    x.addEventListener('click', () => { text.value = ''; onChange(''); });
+    row.appendChild(x);
+  }
+  return wrap;
+}
+function rangeField(label, value, min, max, step, unit, onChange) {
+  const wrap = document.createElement('div');
+  const lab = document.createElement('label');
+  const out = `<span style="color:var(--text);font-weight:700;">${value}${unit}</span>`;
+  lab.innerHTML = `${escapeHtml(label)} ${out}`;
+  const r = document.createElement('input');
+  r.type = 'range'; r.min = min; r.max = max; r.step = step; r.value = value;
+  r.addEventListener('input', () => {
+    lab.innerHTML = `${escapeHtml(label)} <span style="color:var(--text);font-weight:700;">${r.value}${unit}</span>`;
+    onChange(Number(r.value));
+  });
+  wrap.appendChild(lab); wrap.appendChild(r);
+  return wrap;
+}
+function numField(label, value, onChange) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<label>${escapeHtml(label)}</label>`;
+  const n = document.createElement('input');
+  n.type = 'number'; n.value = value;
+  n.addEventListener('input', () => onChange(Number(n.value) || 0));
+  wrap.appendChild(n);
+  return wrap;
+}
+function checkField(label, value, onChange) {
+  const wrap = document.createElement('div');
+  const lab = document.createElement('label');
+  lab.style.display = 'flex'; lab.style.alignItems = 'center'; lab.style.gap = '7px'; lab.style.cursor = 'pointer';
+  const c = document.createElement('input');
+  c.type = 'checkbox'; c.checked = value; c.style.width = 'auto';
+  c.addEventListener('change', () => onChange(c.checked));
+  lab.appendChild(c); lab.appendChild(document.createTextNode(label));
+  wrap.appendChild(lab);
+  return wrap;
+}
+function spacingControl(label, current, onChange) {
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `<label>${escapeHtml(label)}</label>`;
+  const isCustom = typeof current === 'number';
+  const seg = segControl(SPACING_PRESETS.concat([['custom','px…']]), isCustom ? 'custom' : (current || ''), v => {
+    if (v === 'custom') { custom.style.display = 'block'; onChange(Number(custom.value) || 0); }
+    else { custom.style.display = 'none'; onChange(v || undefined); }
+  });
+  const custom = document.createElement('input');
+  custom.type = 'number'; custom.min = 0; custom.max = 400; custom.placeholder = 'px';
+  custom.style.marginTop = '6px';
+  custom.style.display = isCustom ? 'block' : 'none';
+  if (isCustom) custom.value = current;
+  custom.addEventListener('input', () => onChange(Number(custom.value) || 0));
+  wrap.appendChild(seg); wrap.appendChild(custom);
+  return wrap;
+}
+
+// ═══════════════ ADVANCED TAB — overrides + revisions ═══════════════
+function renderAdvancedTab(body, s) {
+  body.innerHTML = `
+    <p class="field-note" style="margin-top:10px;">Code overrides replace or extend this section. Saving here writes a revision you can restore below.</p>
+    <label>Override HTML <span style="font-weight:400;">(replaces the section entirely — leave blank to keep the built-in design)</span></label>
+    <textarea class="code" id="adv-html">${escapeHtml(s.override_html || '')}</textarea>
+    <label>Custom CSS</label>
+    <textarea class="code" id="adv-css">${escapeHtml(s.override_css || '')}</textarea>
+    <label>Custom JS</label>
+    <textarea class="code" id="adv-js">${escapeHtml(s.override_js || '')}</textarea>
+    <button class="btn btn-primary" id="adv-save" style="margin-top:12px;width:100%;justify-content:center;">Save code</button>
+    <div class="style-section" style="margin-top:16px;">
+      <h4>Revisions</h4>
+      <div id="rev-list"><p class="field-note">Loading…</p></div>
+    </div>`;
+  $('adv-save').addEventListener('click', async () => {
+    const html = $('adv-html').value;
+    await saveSection(s.id, {
+      override_html: html.trim() === '' ? null : html,
+      override_css: $('adv-css').value.trim() === '' ? null : $('adv-css').value,
+      override_js: $('adv-js').value.trim() === '' ? null : $('adv-js').value,
+    }, { reload: true, revision: true });
+    toast('Code saved');
+    loadRevisions(s);
+  });
+  loadRevisions(s);
+}
+async function loadRevisions(s) {
+  const wrap = $('rev-list');
+  if (!wrap) return;
+  try {
+    const revs = await api(`/sections/${s.id}/revisions`);
+    if (!revs || !revs.length) { wrap.innerHTML = '<p class="field-note">No revisions yet.</p>'; return; }
+    wrap.innerHTML = revs.map((r, i) => `
+      <div class="rev-row">
+        <span>${new Date(r.saved_at).toLocaleString()}</span>
+        <button class="btn" data-i="${i}" style="padding:4px 10px;font-size:11px;">Restore</button>
+      </div>`).join('');
+    wrap.querySelectorAll('[data-i]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!confirm('Restore this revision? The current state is saved as a new revision first.')) return;
+      try {
+        await api(`/sections/${s.id}/revisions/${btn.dataset.i}/restore`, { method: 'POST', body: {} });
+        const fresh = (await api(`/pages/${activePage.id}/sections`)).map(normalizeSection);
+        sections = fresh;
+        markDirty(); renderRail(); reloadPreview();
+        const cur = sections.find(x => x.id === s.id);
+        if (cur) openSectionDrawer(cur);
+        toast('Revision restored');
+      } catch (err) { toast('Restore failed: ' + err.message, true); }
+    }));
+  } catch (err) {
+    wrap.innerHTML = `<p class="field-note">Couldn't load revisions: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+// ═══════════════ THEME DRAWER (event-wide) ═══════════════
+function openThemeDrawer() {
+  selectedId = null; renderRail();
+  openDrawerShell('theme', 'Theme', 'Applies to every page of this event', false);
+  const body = $('drawer-body');
+  body.innerHTML = '';
+  const pending = {};
+  const save = debounce(async () => {
+    const patch = { ...pending };
+    Object.keys(pending).forEach(k => delete pending[k]);
+    if (!Object.keys(patch).length) return;
+    pendingSaves++;
+    setSaveStatus('saving');
+    try {
+      event_ = await api(`/events/${eventId}`, { method: 'PATCH', body: patch }) || { ...event_, ...patch };
+      markDirty();
+      debouncedReload();
+      setSaveStatus('saved');
+    } catch (err) { toast('Theme save failed: ' + err.message, true); setSaveStatus(''); }
+    finally { pendingSaves--; }
+  }, 500);
+  const queue = (k, v) => { pending[k] = v; save(); };
+
+  const co = el(body, 'div', 'style-section');
+  co.innerHTML = '<h4>Colors</h4>';
+  co.appendChild(colorField('Primary (buttons, links)', event_.primary_color || '#6c47ff', v => queue('primary_color', v)));
+  co.appendChild(colorField('Accent (labels, highlights)', event_.accent_color || '#ffa345', v => queue('accent_color', v)));
+  co.appendChild(colorField('Background', event_.bg_color || '#0f0a1a', v => queue('bg_color', v)));
+  co.appendChild(colorField('Surface (cards)', event_.surface_color || '#1a1030', v => queue('surface_color', v)));
+  co.appendChild(colorField('Text', event_.text_color || '#ffffff', v => queue('text_color', v)));
+
+  const ty = el(body, 'div', 'style-section');
+  ty.innerHTML = '<h4>Typography</h4>';
+  const fl = el(ty, 'label'); fl.textContent = 'Font family (Google Fonts)';
+  const sel = document.createElement('select');
+  const currentFont = event_.font_family || 'Inter';
+  const fonts = FONTS.includes(currentFont) ? FONTS : [currentFont].concat(FONTS);
+  sel.innerHTML = fonts.map(f => `<option value="${escapeHtml(f)}"${f === currentFont ? ' selected' : ''}>${escapeHtml(f)}</option>`).join('');
+  sel.addEventListener('change', () => queue('font_family', sel.value));
+  ty.appendChild(sel);
+
+  const dir = el(body, 'div', 'style-section');
+  dir.innerHTML = '<h4>Direction</h4>';
+  dir.appendChild(checkField('Right-to-left (Arabic, Hebrew…)', !!event_.rtl, v => queue('rtl', v)));
+  const note = el(dir, 'p', 'field-note');
+  note.textContent = 'Pair RTL with an Arabic-friendly font such as Cairo, Tajawal, Almarai or Noto Kufi Arabic.';
+}
+
+// ═══════════════ PAGE SETTINGS / NEW PAGE ═══════════════
+function openPageSettingsDrawer() {
+  selectedId = null; renderRail();
+  openDrawerShell('page', `Page: ${activePage.title}`, activePage.is_homepage ? 'Homepage' : `/${activePage.slug}`, false);
+  const body = $('drawer-body');
+  body.innerHTML = `
+    <label>Page title</label>
+    <input type="text" id="pg-title" value="${escapeHtml(activePage.title || '')}" />
+    <div class="style-section" style="margin-top:14px;">
+      <h4>SEO</h4>
+      <label>Meta title</label>
+      <input type="text" id="pg-meta-title" value="${escapeHtml(activePage.meta_title || '')}" placeholder="Defaults to page + event title" />
+      <label>Meta description</label>
+      <textarea id="pg-meta-desc">${escapeHtml(activePage.meta_description || '')}</textarea>
+      <label>Social share image (og:image)</label>
+      <div id="pg-og"></div>
+    </div>
+    <button class="btn btn-primary" id="pg-save" style="margin-top:14px;width:100%;justify-content:center;">Save page settings</button>
+    ${activePage.is_homepage ? '' : '<button class="btn" id="pg-delete" style="margin-top:8px;width:100%;justify-content:center;color:var(--danger);">Delete this page</button>'}`;
+  let ogUrl = activePage.og_image_url || '';
+  $('pg-og').appendChild(buildImageWidget(ogUrl, u => { ogUrl = u; }));
+  $('pg-save').addEventListener('click', async () => {
+    try {
+      const updated = await api(`/pages/${activePage.id}`, { method: 'PATCH', body: {
+        title: $('pg-title').value.trim() || activePage.title,
+        meta_title: $('pg-meta-title').value.trim(),
+        meta_description: $('pg-meta-desc').value.trim(),
+        og_image_url: ogUrl,
+      }});
+      Object.assign(activePage, updated);
+      const i = pages.findIndex(p => p.id === activePage.id);
+      if (i !== -1) pages[i] = activePage;
+      markDirty(); renderPageTabs(); debouncedReload();
+      toast('Page settings saved — publish to apply live.');
+    } catch (err) { toast(err.message, true); }
+  });
+  const del = $('pg-delete');
+  if (del) del.addEventListener('click', async () => {
+    if (!confirm(`Delete the page “${activePage.title}” and all its sections? This cannot be undone.`)) return;
+    try {
+      await api(`/pages/${activePage.id}`, { method: 'DELETE' });
+      pages = pages.filter(p => p.id !== activePage.id);
+      activePage = pages.find(p => p.is_homepage) || pages[0];
+      closeDrawer(); renderPageTabs();
+      await loadSections();
+      toast('Page deleted');
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+function openNewPageDrawer() {
+  selectedId = null; renderRail();
+  openDrawerShell('newpage', 'New page', 'Adds a page to this event site', false);
+  const body = $('drawer-body');
+  body.innerHTML = `
+    <label>Page title</label>
+    <input type="text" id="np-title" placeholder="e.g. Speakers" />
+    <label>Slug (URL path)</label>
+    <input type="text" id="np-slug" placeholder="e.g. speakers" />
+    <p class="field-note">The page will live at ${escapeHtml(event_.slug || 'your-event')}.evenclo.com/&lt;slug&gt;. It stays unlisted until you link to it and publish.</p>
+    <button class="btn btn-primary" id="np-create" style="margin-top:14px;width:100%;justify-content:center;">Create page</button>`;
+  $('np-title').addEventListener('input', () => {
+    $('np-slug').value = $('np-title').value.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').slice(0, 40);
+  });
+  $('np-create').addEventListener('click', async () => {
+    const title = $('np-title').value.trim();
+    const slug = $('np-slug').value.trim();
+    if (!title || !slug) { toast('Title and slug are required', true); return; }
+    try {
+      const created = await api(`/events/${eventId}/pages`, { method: 'POST', body: { title, slug } });
+      pages.push(created);
+      activePage = created;
+      closeDrawer(); renderPageTabs();
+      await loadSections();
+      markDirty();
+      toast('Page created — add sections to it.');
+    } catch (err) { toast(err.message, true); }
+  });
+}
+</script>
+</body>
+</html>
