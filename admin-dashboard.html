@@ -279,12 +279,23 @@ function showToast(msg) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(API + path, {
-    method: opts.method || 'GET',
+  const method = (opts.method || 'GET').toUpperCase();
+  const isBodyless = method === 'GET' || method === 'HEAD';
+  if (isBodyless && opts.body) {
+    // A caller passed a body alongside GET/HEAD - the Fetch API forbids
+    // this and throws. Drop the body and warn instead of crashing, so the
+    // bad call site is traceable in devtools.
+    console.warn('[api] Dropping body on', method, path, '- not allowed on GET/HEAD.', opts.body);
+  }
+  const fetchOpts = {
+    method,
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  };
+  if (!isBodyless && opts.body) {
+    fetchOpts.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(API + path, fetchOpts);
   let data = null;
   try { data = await res.json(); } catch {}
   if (!res.ok) {

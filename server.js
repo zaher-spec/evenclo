@@ -19,6 +19,8 @@ import pagesRoutes from './routes/pages.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
+import formsRoutes from './routes/forms.js';
+   // ...
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -74,6 +76,8 @@ app.use('/dashboard/api', pagesRoutes(pool));
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
 app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
+   app.use('/dashboard/api', formsRoutes(pool));
+
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if
@@ -125,6 +129,7 @@ app.use((err, req, res, next) => {
   console.error(err);
   res.status(500).json({ error: 'Something went wrong' });
 });
+
 
 // Process-level error handlers to prevent silent crashes
 process.on('unhandledRejection', (reason, promise) => {
