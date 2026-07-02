@@ -765,7 +765,8 @@
   const isEventSubdomain = host.endsWith('.evenclo.com') &&
     !['dashboard','www','app','admin','api','docs','status','mail','blog'].includes(host.split('.')[0]);
 
-  const API = '';
+  const API = '';            // base for public event API: /api/fields, /api/registrants etc.
+  const DASH_API = '/dashboard/api'; // base for tenant dashboard API: /events, /pages, /sections etc.
 
   let eventName = 'Admin';
   let eventSlug = null;
@@ -807,7 +808,7 @@
       credentials: 'include',
     };
     if (!isBodyless && opts.body) fetchOpts.body = JSON.stringify(opts.body);
-    return fetch(API + path, fetchOpts).then(async res => {
+    return fetch(DASH_API + path, fetchOpts).then(async res => {
       if (res.status === 204) return null;
       let data = null;
       try { data = await res.json(); } catch {}
@@ -2270,7 +2271,7 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
     const bodyless = method==='GET'||method==='HEAD';
     const fo = { credentials:'include', headers:{'Content-Type':'application/json'}, method };
     if (!bodyless && opts.body) fo.body = typeof opts.body==='string' ? opts.body : JSON.stringify(opts.body);
-    const res = await fetch('/dashboard/api'+path, fo);
+    const res = await fetch(DASH_API+path, fo);
     const data = await res.json().catch(()=>({}));
     if (!res.ok) throw new Error(data.error||`HTTP ${res.status}`);
     return data;
@@ -2287,7 +2288,7 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
       ]);
       fbFields=flds; fbTypes=typs; fbSteps=stps;
       fbFormSettings={form_mode:evData.form_mode,form_submit_label:evData.form_submit_label,form_success_url:evData.form_success_url,form_success_msg:evData.form_success_msg};
-      document.getElementById('fb-preview-link').href = `/dashboard/api/events/${evId}/form/preview`;
+      document.getElementById('fb-preview-link').href = `${DASH_API}/events/${evId}/form/preview`;
       fbRenderFieldList(); fbRenderTypesPanel(); fbRenderStepsPanel(); fbRenderSettingsPanel(); fbSchedulePreview(); fbInitSortable();
     } catch(err) { showToast('Form builder failed to load: '+err.message, true); document.getElementById('form-builder-backdrop').classList.remove('open'); }
   }
@@ -2495,7 +2496,7 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Ro
   document.getElementById('fb-save-settings-btn').addEventListener('click',async()=>{const e=document.getElementById('fb-settings-err');e.classList.remove('show');const body={form_mode:document.getElementById('fb-setting-multistep').checked?'multi':'single',form_submit_label:document.getElementById('fb-setting-submit-label').value.trim()||'Register',form_success_msg:document.getElementById('fb-setting-success-msg').value.trim()||null,form_success_url:document.getElementById('fb-setting-success-url').value.trim()||null};try{await fbFetch(`/events/${eventId}/form`,{method:'PATCH',body});Object.assign(fbFormSettings,body);showToast('Settings saved');fbSchedulePreview();}catch(err){e.textContent=err.message;e.classList.add('show');}});
 
   // Preview
-  function fbSchedulePreview(){clearTimeout(fbPreviewDebounce);fbPreviewDebounce=setTimeout(async()=>{const frame=document.getElementById('fb-preview-frame');if(!frame)return;try{const res=await fetch(`/dashboard/api/events/${eventId}/form/preview`,{credentials:'include'});if(!res.ok)return;frame.srcdoc=await res.text();}catch(_){}},500);}
+  function fbSchedulePreview(){clearTimeout(fbPreviewDebounce);fbPreviewDebounce=setTimeout(async()=>{const frame=document.getElementById('fb-preview-frame');if(!frame)return;try{const res=await fetch(`${DASH_API}/events/${eventId}/form/preview`,{credentials:'include'});if(!res.ok)return;frame.srcdoc=await res.text();}catch(_){}},500);}
 
 
 </script>
