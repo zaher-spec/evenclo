@@ -8,14 +8,20 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
-    --black:  #111111;
-    --gray-1: #f5f5f5;
-    --gray-2: #e8e8e8;
-    --gray-3: #999999;
-    --gray-4: #555555;
-    --white:  #ffffff;
-    --red:    #c0392b;
-    --radius: 6px;
+    --black:       #111111;
+    --gray-1:      #f5f5f5;
+    --gray-2:      #e8e8e8;
+    --gray-3:      #999999;
+    --gray-4:      #555555;
+    --white:       #ffffff;
+    --red:         #c0392b;
+    --purple:      #624185;
+    --purple-dark: #4a3166;
+    --border:      #e3e0ea;
+    --text-muted:  #6b6577;
+    --danger:      #c0392b;
+    --surface:     #ffffff;
+    --radius:      6px;
   }
 
   body {
@@ -26,6 +32,8 @@
     min-height: 100vh;
   }
 
+  .hidden { display: none !important; }
+
   /* ── Login screen ── */
   #login-screen {
     min-height: 100vh;
@@ -35,33 +43,11 @@
     padding: 24px;
   }
 
-  .login-box {
-    width: 100%;
-    max-width: 340px;
-  }
-
-  .login-box .logo {
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    margin-bottom: 32px;
-    display: block;
-  }
-
+  .login-box { width: 100%; max-width: 340px; }
+  .login-box .logo { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 32px; display: block; }
   .login-box .logo span { font-weight: 300; }
-
-  .login-box h1 {
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    margin-bottom: 6px;
-  }
-
-  .login-box p {
-    font-size: 13px;
-    color: var(--gray-3);
-    margin-bottom: 24px;
-  }
+  .login-box h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 6px; }
+  .login-box p { font-size: 13px; color: var(--gray-3); margin-bottom: 24px; }
 
   /* ── Shared form elements ── */
   label {
@@ -129,46 +115,21 @@
     transition: opacity 0.15s, background 0.15s;
     text-decoration: none;
   }
-
   .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
-  .btn-primary {
-    background: var(--black);
-    color: var(--white);
-    border-color: var(--black);
-  }
-
+  .btn-primary { background: var(--black); color: var(--white); border-color: var(--black); }
   .btn-primary:hover:not(:disabled) { opacity: 0.75; }
-
-  .btn-secondary {
-    background: var(--white);
-    color: var(--black);
-    border-color: var(--gray-2);
-  }
-
+  .btn-secondary { background: var(--white); color: var(--black); border-color: var(--gray-2); }
   .btn-secondary:hover:not(:disabled) { background: var(--gray-1); }
-
-  .btn-danger {
-    background: var(--white);
-    color: var(--red);
-    border-color: var(--gray-2);
-  }
-
+  .btn-danger { background: var(--white); color: var(--red); border-color: var(--gray-2); }
   .btn-danger:hover:not(:disabled) { background: #fdf2f2; border-color: #e8b4b0; }
-
   .btn-sm { padding: 4px 10px; font-size: 12px; }
+  .btn-text { background: none; border: none; color: var(--text-muted); font-size: 13px; text-decoration: underline; padding: 4px; cursor: pointer; }
 
   /* ── Error / notice ── */
-  .notice {
-    font-size: 13px;
-    padding: 8px 12px;
-    border-radius: var(--radius);
-    margin-top: 10px;
-    display: none;
-  }
-
+  .notice { font-size: 13px; padding: 8px 12px; border-radius: var(--radius); margin-top: 10px; display: none; }
   .notice-error { background: #fdf2f2; color: var(--red); }
   .notice-success { background: #f0faf4; color: #1a7a45; }
+  .error-msg { background: #fdecea; color: var(--danger); border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-top: 14px; }
 
   /* ── App shell ── */
   #app { display: none; flex-direction: column; min-height: 100vh; }
@@ -183,36 +144,14 @@
     flex-shrink: 0;
   }
 
-  .logo {
-    font-size: 17px;
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    text-decoration: none;
-    color: var(--black);
-  }
-
+  .logo { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; text-decoration: none; color: var(--black); }
   .logo span { font-weight: 300; }
 
-  .header-right {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-  }
-
-  .header-right span {
-    font-size: 12px;
-    color: var(--gray-3);
-  }
+  .header-right { display: flex; align-items: center; gap: 16px; }
+  .header-right span { font-size: 12px; color: var(--gray-3); }
 
   /* ── Tabs ── */
-  .tabs {
-    border-bottom: 1px solid var(--gray-2);
-    padding: 0 24px;
-    display: flex;
-    gap: 0;
-    flex-shrink: 0;
-  }
-
+  .tabs { border-bottom: 1px solid var(--gray-2); padding: 0 24px; display: flex; gap: 0; flex-shrink: 0; }
   .tab {
     padding: 14px 16px;
     font-size: 13px;
@@ -228,43 +167,18 @@
     border-right: none;
     font-family: inherit;
   }
-
   .tab:hover { color: var(--black); }
   .tab.active { color: var(--black); border-bottom-color: var(--black); }
 
   /* ── Content area ── */
-  .content {
-    flex: 1;
-    padding: 32px 24px;
-    max-width: 900px;
-    width: 100%;
-    margin: 0 auto;
-  }
-
+  .content { flex: 1; padding: 32px 24px; max-width: 900px; width: 100%; margin: 0 auto; }
   .panel { display: none; }
   .panel.active { display: block; }
-
-  .panel-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 24px;
-  }
-
-  .panel-header h2 {
-    font-size: 16px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  .panel-header h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 
   /* ── Fields panel ── */
-  .fields-list {
-    border: 1px solid var(--gray-2);
-    border-radius: var(--radius);
-    overflow: hidden;
-    margin-bottom: 32px;
-  }
-
+  .fields-list { border: 1px solid var(--gray-2); border-radius: var(--radius); overflow: hidden; margin-bottom: 32px; }
   .field-row {
     display: grid;
     grid-template-columns: 1fr 90px 60px 80px;
@@ -275,157 +189,42 @@
     background: var(--white);
     transition: background 0.1s;
   }
-
   .field-row:last-child { border-bottom: none; }
   .field-row:hover { background: var(--gray-1); }
-
   .field-row-label { font-size: 13px; font-weight: 500; }
-
-  .field-row-type {
-    font-size: 12px;
-    color: var(--gray-3);
-    text-transform: lowercase;
-  }
-
-  .field-row-req {
-    font-size: 12px;
-    color: var(--gray-3);
-  }
-
-  .field-row-actions {
-    display: flex;
-    gap: 6px;
-    justify-content: flex-end;
-  }
-
-  .fields-empty {
-    padding: 32px;
-    text-align: center;
-    color: var(--gray-3);
-    font-size: 13px;
-  }
+  .field-row-type { font-size: 12px; color: var(--gray-3); text-transform: lowercase; }
+  .field-row-req { font-size: 12px; color: var(--gray-3); }
+  .field-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+  .fields-empty { padding: 32px; text-align: center; color: var(--gray-3); font-size: 13px; }
 
   /* Add/edit field form */
-  .add-field-form {
-    border: 1px solid var(--gray-2);
-    border-radius: var(--radius);
-    padding: 20px;
-  }
-
-  .add-field-form h3 {
-    font-size: 13px;
-    font-weight: 600;
-    margin-bottom: 16px;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--gray-4);
-  }
-
-  .form-row {
-    display: grid;
-    grid-template-columns: 1fr 140px;
-    gap: 12px;
-    align-items: end;
-  }
-
-  .form-row-3 {
-    display: grid;
-    grid-template-columns: 1fr 140px 100px;
-    gap: 12px;
-    align-items: end;
-  }
-
-  .checkbox-inline {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding-bottom: 8px;
-  }
-
+  .add-field-form { border: 1px solid var(--gray-2); border-radius: var(--radius); padding: 20px; }
+  .add-field-form h3 { font-size: 13px; font-weight: 600; margin-bottom: 16px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--gray-4); }
+  .form-row { display: grid; grid-template-columns: 1fr 140px; gap: 12px; align-items: end; }
+  .form-row-3 { display: grid; grid-template-columns: 1fr 140px 100px; gap: 12px; align-items: end; }
+  .checkbox-inline { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
   .checkbox-inline input { width: 15px; height: 15px; accent-color: var(--black); }
-  .checkbox-inline label {
-    font-size: 13px;
-    text-transform: none;
-    letter-spacing: 0;
-    color: var(--black);
-    margin: 0;
-  }
-
+  .checkbox-inline label { font-size: 13px; text-transform: none; letter-spacing: 0; color: var(--black); margin: 0; }
   .form-actions { display: flex; gap: 8px; margin-top: 16px; }
 
   /* ── Registrants panel ── */
-  .reg-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 16px;
-  }
-
-  .reg-toolbar input[type="text"] {
-    max-width: 240px;
-  }
-
-  .reg-count {
-    font-size: 12px;
-    color: var(--gray-3);
-    margin-left: auto;
-  }
-
-  .table-wrap {
-    border: 1px solid var(--gray-2);
-    border-radius: var(--radius);
-    overflow-x: auto;
-  }
-
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 13px;
-  }
-
-  th {
-    text-align: left;
-    padding: 10px 14px;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--gray-3);
-    border-bottom: 1px solid var(--gray-2);
-    background: var(--gray-1);
-    white-space: nowrap;
-  }
-
-  td {
-    padding: 11px 14px;
-    border-bottom: 1px solid var(--gray-2);
-    vertical-align: middle;
-  }
-
+  .reg-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  .reg-toolbar input[type="text"] { max-width: 240px; }
+  .reg-count { font-size: 12px; color: var(--gray-3); margin-left: auto; }
+  .table-wrap { border: 1px solid var(--gray-2); border-radius: var(--radius); overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 10px 14px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--gray-3); border-bottom: 1px solid var(--gray-2); background: var(--gray-1); white-space: nowrap; }
+  td { padding: 11px 14px; border-bottom: 1px solid var(--gray-2); vertical-align: middle; }
   tr:last-child td { border-bottom: none; }
   tr:hover td { background: var(--gray-1); }
-
-  .badge {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 20px;
-    font-size: 11px;
-    font-weight: 500;
-  }
-
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px; font-weight: 500; }
   .badge-confirmed { background: #e8f5ee; color: #1a7a45; }
   .badge-waitlist  { background: #fef3e2; color: #9a6000; }
   .badge-cancelled { background: #fdf2f2; color: var(--red); }
-
   .td-actions { display: flex; gap: 6px; }
+  .table-empty { padding: 40px; text-align: center; color: var(--gray-3); }
 
-  .table-empty {
-    padding: 40px;
-    text-align: center;
-    color: var(--gray-3);
-  }
-
-  /* ── Modal ── */
+  /* ── Modal (edit registrant) ── */
   .modal-backdrop {
     display: none;
     position: fixed;
@@ -436,56 +235,105 @@
     justify-content: center;
     padding: 24px;
   }
-
   .modal-backdrop.open { display: flex; }
+  .modal { background: var(--white); border-radius: 8px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
+  .modal-header { padding: 20px 20px 0; display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+  .modal-header h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  .modal-close { background: none; border: none; font-size: 20px; color: var(--gray-3); cursor: pointer; line-height: 1; padding: 0 4px; }
+  .modal-close:hover { color: var(--black); }
+  .modal-body { padding: 0 20px 20px; }
+  .modal-footer { padding: 16px 20px; border-top: 1px solid var(--gray-2); display: flex; gap: 8px; justify-content: flex-end; }
 
-  .modal {
-    background: var(--white);
-    border-radius: 8px;
-    width: 100%;
-    max-width: 480px;
-    max-height: 90vh;
-    overflow-y: auto;
+  /* ── Page editor modal (wide) ── */
+  /* Shared modal backdrop for the page editor */
+  #page-editor-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(29,26,36,0.55);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
   }
+  #page-editor-backdrop.open { display: flex; }
+  .page-editor-modal {
+    background: var(--white);
+    border-radius: 10px;
+    width: 100%;
+    max-width: 1160px;
+    height: 88vh;
+    display: flex;
+    flex-direction: column;
+    padding: 20px;
+    overflow: hidden;
+  }
+  .page-editor-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-shrink: 0; }
+  .page-editor-header h3 { margin: 0; font-size: 16px; }
+  .editor-tabs { display: flex; gap: 4px; flex-shrink: 0; margin-bottom: 10px; }
+  .editor-tab {
+    padding: 5px 14px;
+    border-radius: 6px;
+    border: 1px solid var(--gray-2);
+    background: var(--white);
+    font-size: 12.5px;
+    font-weight: 500;
+    font-family: inherit;
+    cursor: pointer;
+    color: var(--gray-4);
+  }
+  .editor-tab.active { background: var(--purple); color: #fff; border-color: var(--purple); }
+  .editor-body { display: flex; gap: 14px; flex: 1; min-height: 0; }
+  .editor-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .editor-pane textarea {
+    flex: 1;
+    font-family: 'SF Mono', Consolas, Monaco, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    resize: none;
+    border-color: var(--gray-2);
+    border-radius: 6px;
+    min-height: 0;
+  }
+  .preview-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  .preview-pane .preview-label { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 6px; }
+  .preview-pane iframe { flex: 1; width: 100%; border: 1px solid var(--gray-2); border-radius: 6px; background: #fff; }
+  .page-editor-modal .modal-actions { flex-shrink: 0; margin-top: 14px; display: flex; justify-content: flex-end; gap: 8px; }
+  .modal-actions .error-msg { margin-top: 0; align-self: center; }
 
-  .modal-header {
-    padding: 20px 20px 0;
+  /* Section-based editor */
+  .section-editor-body { display: flex; flex: 1; min-height: 0; gap: 0; }
+  .section-list-pane { width: 280px; flex-shrink: 0; border-right: 1px solid var(--gray-2); padding-right: 16px; overflow-y: auto; }
+  .section-form-pane { flex: 1; padding-left: 20px; overflow-y: auto; }
+  .section-card {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 20px;
-  }
-
-  .modal-header h3 {
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-
-  .modal-close {
-    background: none;
-    border: none;
-    font-size: 20px;
-    color: var(--gray-3);
+    padding: 9px 12px;
+    border: 1px solid var(--gray-2);
+    border-radius: 6px;
+    margin-bottom: 6px;
     cursor: pointer;
-    line-height: 1;
-    padding: 0 4px;
+    transition: border-color 0.15s;
   }
-
-  .modal-close:hover { color: var(--black); }
-
-  .modal-body { padding: 0 20px 20px; }
-
-  .modal-footer {
-    padding: 16px 20px;
-    border-top: 1px solid var(--gray-2);
-    display: flex;
-    gap: 8px;
-    justify-content: flex-end;
-  }
+  .section-card:hover { border-color: var(--purple); }
+  .section-card.active { border-color: var(--purple); background: #f8f6fc; }
+  .section-card .type-badge { font-size: 12px; font-weight: 500; color: var(--purple); }
+  .section-card .section-card-actions { display: flex; gap: 2px; flex-shrink: 0; }
+  .section-card .icon-btn { background: none; border: none; padding: 3px 6px; border-radius: 4px; cursor: pointer; font-size: 14px; color: var(--gray-3); }
+  .section-card .icon-btn:hover { background: var(--gray-2); }
+  .add-section-row { margin-top: 10px; }
+  .add-section-row select { margin-bottom: 6px; }
+  .repeat-list-item { border: 1px solid var(--gray-2); border-radius: 6px; padding: 10px; margin-bottom: 8px; position: relative; }
+  .repeat-list-item .remove-item-btn { position: absolute; top: 6px; right: 6px; background: none; border: none; color: var(--danger); font-size: 16px; cursor: pointer; line-height: 1; padding: 2px 6px; }
+  .repeat-add-btn { margin-top: 4px; font-size: 12px; }
+  .override-toggle { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 13px; color: var(--text-muted); cursor: pointer; }
+  .override-toggle input { width: auto; }
+  .empty-section-pane { color: var(--text-muted); text-align: center; padding: 60px 20px; font-size: 13px; }
 
   /* ── Misc ── */
   .text-muted { color: var(--gray-3); }
+  .sub { font-size: 12px; color: var(--gray-3); }
 
   @media (max-width: 600px) {
     .form-row, .form-row-3 { grid-template-columns: 1fr; }
@@ -493,6 +341,149 @@
     .field-row-type, .field-row-req { display: none; }
     .content { padding: 20px 16px; }
   }
+
+  /* ── Form builder modal ── */
+  #form-builder-backdrop {
+    display: none; position: fixed; inset: 0;
+    background: rgba(13,10,24,0.92); z-index: 300;
+    flex-direction: column; overflow: hidden;
+  }
+  #form-builder-backdrop.open { display: flex; }
+  .fb-root {
+    display: flex; flex-direction: column; flex: 1; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 13px; color: #e2dff0;
+    --fb-bg:      #0d0a18;
+    --fb-surface: #161228;
+    --fb-border:  rgba(255,255,255,.08);
+    --fb-text:    #e2dff0;
+    --fb-muted:   rgba(255,255,255,.4);
+    --fb-primary: #6c47ff;
+    --fb-accent:  #ffa345;
+    --fb-radius:  8px;
+    background: var(--fb-bg);
+  }
+  .fb-root input[type=text],.fb-root input[type=number],.fb-root input[type=url],.fb-root input[type=color],.fb-root textarea,.fb-root select {
+    width:100%;background:var(--fb-bg);border:1px solid var(--fb-border);border-radius:var(--fb-radius);
+    color:var(--fb-text);font-family:inherit;font-size:12.5px;padding:7px 10px;
+    text-transform:none;letter-spacing:0;font-weight:400;appearance:none;-webkit-appearance:none;
+  }
+  .fb-root input[type=color]{padding:2px;height:32px;}
+  .fb-root input:focus,.fb-root textarea:focus,.fb-root select:focus{outline:none;border-color:var(--fb-primary);}
+  .fb-root textarea{resize:vertical;min-height:60px;}
+  .fb-root label{display:block;font-size:11.5px;font-weight:600;color:var(--fb-muted);margin-bottom:4px;text-transform:none;letter-spacing:0;}
+  .fb-topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;background:var(--fb-bg);border-bottom:1px solid var(--fb-border);flex-shrink:0;}
+  .fb-topbar-left{display:flex;align-items:center;gap:12px;}
+  .fb-topbar-right{display:flex;align-items:center;gap:8px;}
+  .fb-title{font-size:14px;font-weight:600;color:var(--fb-text);}
+  .fb-close{background:none;border:none;color:var(--fb-muted);font-size:18px;cursor:pointer;padding:4px 8px;line-height:1;}
+  .fb-close:hover{color:var(--fb-text);}
+  .fb-tabs{display:flex;gap:2px;padding:6px 14px;border-bottom:1px solid var(--fb-border);background:var(--fb-surface);flex-shrink:0;}
+  .fb-tab{background:none;border:1px solid transparent;border-radius:5px;padding:4px 14px;font-size:12px;font-family:inherit;cursor:pointer;color:var(--fb-muted);}
+  .fb-tab.active{background:var(--fb-primary);color:#fff;border-color:var(--fb-primary);}
+  .fb-mode-toggle{display:flex;border:1px solid var(--fb-border);border-radius:6px;overflow:hidden;}
+  .fb-mode-btn{background:none;border:none;padding:5px 13px;font-size:12px;font-family:inherit;cursor:pointer;color:var(--fb-muted);}
+  .fb-mode-btn.active{background:var(--fb-primary);color:#fff;}
+  .fb-body{display:grid;grid-template-columns:220px 340px 1fr;flex:1;overflow:hidden;}
+  .fb-body.fb-preview-only{grid-template-columns:1fr;}
+  .fb-fields-col{display:flex;flex-direction:column;border-right:1px solid var(--fb-border);overflow:hidden;}
+  .fb-fields-scroll{flex:1;overflow-y:auto;padding:6px;}
+  .fb-add-type-row{padding:8px 8px 12px;border-top:1px solid var(--fb-border);}
+  .fb-add-type-row select{width:100%;margin-bottom:6px;}
+  .fb-field-row{display:flex;align-items:center;gap:5px;padding:7px 8px 7px 4px;border-radius:6px;cursor:pointer;margin-bottom:2px;transition:background .1s;}
+  .fb-field-row:hover{background:var(--fb-surface);}
+  .fb-field-row.active{background:var(--fb-primary);color:#fff;}
+  .fb-drag-handle{cursor:grab;color:var(--fb-muted);font-size:14px;padding:2px;opacity:.4;}
+  .fb-field-row.active .fb-drag-handle{opacity:.7;}
+  .fb-field-row.fb-sortable-ghost{opacity:.3;background:var(--fb-primary)!important;}
+  .fb-field-name{flex:1;font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .fb-field-badge{font-size:10px;background:rgba(255,255,255,.08);padding:1px 5px;border-radius:3px;color:var(--fb-muted);flex-shrink:0;}
+  .fb-field-row.active .fb-field-badge{background:rgba(255,255,255,.2);color:#fff;}
+  .fb-field-del{background:none;border:none;cursor:pointer;color:var(--fb-muted);font-size:12px;padding:2px 4px;border-radius:3px;opacity:0;}
+  .fb-field-row:hover .fb-field-del,.fb-field-row.active .fb-field-del{opacity:1;}
+  .fb-field-del:hover{color:#ff5e5e!important;}
+  .fb-built-in-lock{font-size:11px;opacity:.4;}
+  .fb-fields-empty{font-size:12px;color:var(--fb-muted);padding:16px 8px;text-align:center;}
+  .fb-settings-col{overflow-y:auto;border-right:1px solid var(--fb-border);}
+  .fb-settings-inner{padding:14px;}
+  .fb-settings-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid var(--fb-border);}
+  .fb-settings-title{font-size:14px;font-weight:700;color:var(--fb-text);}
+  .fb-save-status{font-size:11px;}
+  .fb-save-status.saving{color:var(--fb-primary);}
+  .fb-save-status.saved{color:#4caf50;}
+  .fb-save-status.error{color:#ff5e5e;}
+  .fb-settings-empty{display:flex;align-items:center;justify-content:center;height:100%;color:var(--fb-muted);text-align:center;padding:40px;}
+  .fb-field-group{margin-bottom:14px;}
+  .fb-field-label{display:block;font-size:11.5px;font-weight:600;color:var(--fb-muted);margin-bottom:4px;}
+  .fb-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;}
+  .fb-toggle-label{font-size:12.5px;color:var(--fb-text);}
+  .fb-toggle{position:relative;width:32px;height:18px;}
+  .fb-toggle input{opacity:0;width:0;height:0;position:absolute;}
+  .fb-toggle-track{position:absolute;inset:0;background:var(--fb-border);border-radius:18px;transition:background .2s;}
+  .fb-toggle input:checked+.fb-toggle-track{background:var(--fb-primary);}
+  .fb-toggle-thumb{position:absolute;top:2px;left:2px;width:14px;height:14px;background:#fff;border-radius:50%;transition:transform .2s;pointer-events:none;}
+  .fb-toggle input:checked~.fb-toggle-thumb{transform:translateX(14px);}
+  .fb-options-list{display:flex;flex-direction:column;gap:5px;margin-bottom:6px;}
+  .fb-option-item{display:flex;align-items:center;gap:5px;}
+  .fb-option-item input{flex:1;}
+  .fb-option-del{background:none;border:none;cursor:pointer;color:var(--fb-muted);font-size:13px;padding:2px 4px;}
+  .fb-option-del:hover{color:#ff5e5e;}
+  .fb-logic-section{margin-top:16px;padding-top:14px;border-top:1px solid var(--fb-border);}
+  .fb-logic-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;}
+  .fb-logic-title{font-size:12px;font-weight:700;color:var(--fb-text);}
+  .fb-rule-card{background:var(--fb-surface);border:1px solid var(--fb-border);border-radius:6px;padding:10px;margin-bottom:8px;position:relative;}
+  .fb-rule-del{position:absolute;top:6px;right:6px;background:none;border:none;cursor:pointer;color:var(--fb-muted);font-size:12px;padding:2px 4px;}
+  .fb-rule-del:hover{color:#ff5e5e;}
+  .fb-rule-row{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:6px;}
+  .fb-rule-row select{flex:1;min-width:80px;}
+  .fb-rule-action-row{display:flex;gap:5px;flex-wrap:wrap;}
+  .fb-rule-action-row select{flex:1;}
+  .fb-match-toggle{display:flex;gap:4px;margin-bottom:6px;}
+  .fb-match-btn{background:none;border:1px solid var(--fb-border);border-radius:4px;padding:2px 10px;font-size:11px;font-family:inherit;cursor:pointer;color:var(--fb-muted);}
+  .fb-match-btn.active{background:var(--fb-primary);border-color:var(--fb-primary);color:#fff;}
+  .fb-add-condition-btn{font-size:11.5px;color:var(--fb-primary);background:none;border:none;cursor:pointer;padding:2px 0;}
+  .fb-preview-col{display:flex;flex-direction:column;background:#1a1a2a;overflow:hidden;}
+  .fb-preview-toolbar{display:flex;align-items:center;justify-content:space-between;padding:6px 12px;background:#141420;border-bottom:1px solid rgba(255,255,255,.05);flex-shrink:0;}
+  .fb-preview-label{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#555;}
+  .fb-preview-devices{display:flex;gap:4px;}
+  .fb-dev-btn{background:none;border:1px solid rgba(255,255,255,.1);border-radius:4px;padding:3px 8px;font-size:11px;color:#555;cursor:pointer;}
+  .fb-dev-btn.active{border-color:var(--fb-primary);color:var(--fb-primary);}
+  .fb-preview-frame-wrap{flex:1;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:12px;}
+  #fb-preview-frame{border:none;background:#fff;border-radius:8px;height:100%;min-height:600px;}
+  #fb-preview-frame.desktop{width:100%;}
+  #fb-preview-frame.tablet{width:768px;}
+  #fb-preview-frame.mobile{width:390px;}
+  .fb-type-grid{display:flex;flex-direction:column;gap:8px;padding:14px;}
+  .fb-type-card{background:var(--fb-surface);border:1px solid var(--fb-border);border-radius:8px;padding:14px;}
+  .fb-type-header{display:flex;align-items:center;gap:8px;margin-bottom:10px;}
+  .fb-type-dot{width:12px;height:12px;border-radius:50%;flex-shrink:0;}
+  .fb-type-name{font-size:13.5px;font-weight:700;flex:1;color:var(--fb-text);}
+  .fb-type-actions{display:flex;gap:4px;}
+  .fb-type-fields{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+  .fb-type-add{background:var(--fb-surface);border:1px dashed var(--fb-border);border-radius:8px;padding:14px;}
+  .fb-type-add h4{font-size:13px;font-weight:700;margin-bottom:10px;color:var(--fb-text);}
+  .fb-form-settings{padding:14px;}
+  .fb-form-settings h4{font-size:13.5px;font-weight:700;margin-bottom:14px;color:var(--fb-text);}
+  .fb-settings-section{margin-bottom:20px;padding-bottom:16px;border-bottom:1px solid var(--fb-border);}
+  .fb-settings-section h5{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--fb-muted);margin-bottom:10px;}
+  .fb-steps-wrap{padding:14px;}
+  .fb-step-row{display:flex;align-items:center;gap:8px;background:var(--fb-surface);border:1px solid var(--fb-border);border-radius:6px;padding:10px 12px;margin-bottom:6px;}
+  .fb-step-title-edit{flex:1;background:none;border:none;color:var(--fb-text);font-family:inherit;font-size:13px;padding:0;}
+  .fb-step-title-edit:focus{outline:none;}
+  .fb-step-del{background:none;border:none;cursor:pointer;color:var(--fb-muted);font-size:13px;}
+  .fb-step-del:hover{color:#ff5e5e;}
+  .fb-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:7px 16px;border-radius:50px;font-family:inherit;font-size:12.5px;font-weight:600;border:1px solid transparent;cursor:pointer;transition:filter .15s;}
+  .fb-btn-primary{background:var(--fb-primary);color:#fff;border-color:var(--fb-primary);}
+  .fb-btn-secondary{background:var(--fb-surface);color:var(--fb-text);border-color:var(--fb-border);}
+  .fb-btn-xs{padding:3px 10px;font-size:11.5px;}
+  .fb-btn-sm{padding:5px 12px;font-size:12px;}
+  .fb-btn-block{width:100%;}
+  .fb-btn:hover{filter:brightness(1.1);}
+  .fb-btn:disabled{opacity:.5;cursor:not-allowed;}
+  .fb-error-msg{color:#ff5e5e;font-size:12px;margin-top:6px;display:none;}
+  .fb-error-msg.show{display:block;}
+  .fb-sub{font-size:11.5px;color:var(--fb-muted);}
+  .fb-divider{height:1px;background:var(--fb-border);margin:12px 0;}
 </style>
 </head>
 <body>
@@ -503,17 +494,14 @@
     <span class="logo">evenclo<span>.</span></span>
     <h1>Admin panel</h1>
     <p>Enter your email and password to continue.</p>
-
     <div class="field">
       <label for="login-email">Email</label>
       <input type="email" id="login-email" placeholder="email@example.com" autocomplete="username">
     </div>
-
     <div class="field">
       <label for="login-password">Password</label>
       <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password">
     </div>
-
     <button class="btn btn-primary" id="login-btn" style="width:100%">Sign in</button>
     <div class="notice notice-error" id="login-error">Wrong password. Try again.</div>
   </div>
@@ -530,60 +518,22 @@
   </header>
 
   <div class="tabs">
-    <button class="tab active" data-tab="fields">Form fields</button>
+    <button class="tab active" data-tab="formbuilder">Form builder</button>
     <button class="tab" data-tab="registrants">Registrants</button>
     <button class="tab" data-tab="add">Add registrant</button>
+    <button class="tab" data-tab="page">Edit page</button>
   </div>
 
   <div class="content">
 
-    <!-- ── Tab: Form fields ── -->
-    <div class="panel active" id="panel-fields">
+    <!-- ── Tab: Form builder ── -->
+    <div class="panel active" id="panel-formbuilder">
       <div class="panel-header">
-        <h2>Registration form fields</h2>
+        <h2>Form builder</h2>
       </div>
-
-      <div class="fields-list" id="fields-list">
-        <div class="fields-empty">Loading…</div>
-      </div>
-
-      <div class="add-field-form">
-        <h3 id="field-form-title">Add field</h3>
-
-        <div class="form-row">
-          <div class="field">
-            <label for="f-label">Label</label>
-            <input type="text" id="f-label" placeholder="e.g. Organization">
-          </div>
-          <div class="field">
-            <label for="f-type">Type</label>
-            <div class="select-wrap">
-              <select id="f-type">
-                <option value="text">Text</option>
-                <option value="textarea">Textarea</option>
-                <option value="select">Select</option>
-                <option value="checkbox">Checkbox</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        <div class="field" id="options-field" style="display:none">
-          <label for="f-options">Options <span style="font-weight:400;text-transform:none;letter-spacing:0">(comma-separated)</span></label>
-          <input type="text" id="f-options" placeholder="In-person, Virtual, Online">
-        </div>
-
-        <div class="checkbox-inline">
-          <input type="checkbox" id="f-required">
-          <label for="f-required">Required field</label>
-        </div>
-
-        <div class="form-actions">
-          <button class="btn btn-primary" id="save-field-btn">Add field</button>
-          <button class="btn btn-secondary" id="cancel-field-btn" style="display:none">Cancel</button>
-          <span class="notice notice-error" id="field-error"></span>
-        </div>
-      </div>
+      <p class="sub" style="margin-bottom:20px;">Build your registration form — field types, attendee types, multi-step mode, and conditional logic.</p>
+      <button class="btn btn-primary" id="open-form-builder-btn">Open form builder</button>
+      <p class="notice notice-error" id="form-builder-panel-error" style="margin-top:12px;"></p>
     </div>
 
     <!-- ── Tab: Registrants ── -->
@@ -591,22 +541,15 @@
       <div class="panel-header">
         <h2>Registrants</h2>
       </div>
-
       <div class="reg-toolbar">
         <input type="text" id="search-input" placeholder="Search name or email…" style="max-width:240px">
         <span class="reg-count" id="reg-count"></span>
       </div>
-
       <div class="table-wrap">
         <table id="reg-table">
           <thead>
             <tr id="table-head">
-              <th>Name</th>
-              <th>Email</th>
-              <th>Ticket</th>
-              <th>Status</th>
-              <th>Registered</th>
-              <th></th>
+              <th>Name</th><th>Email</th><th>Ticket</th><th>Status</th><th>Registered</th><th></th>
             </tr>
           </thead>
           <tbody id="reg-tbody">
@@ -621,16 +564,9 @@
       <div class="panel-header">
         <h2>Add registrant</h2>
       </div>
-
       <div style="max-width:480px">
-        <div class="field">
-          <label for="a-name">Full name</label>
-          <input type="text" id="a-name">
-        </div>
-        <div class="field">
-          <label for="a-email">Email</label>
-          <input type="email" id="a-email">
-        </div>
+        <div class="field"><label for="a-name">Full name</label><input type="text" id="a-name"></div>
+        <div class="field"><label for="a-email">Email</label><input type="email" id="a-email"></div>
         <div class="field">
           <label for="a-ticket">Ticket type</label>
           <div class="select-wrap">
@@ -642,9 +578,7 @@
             </select>
           </div>
         </div>
-
         <div id="add-dynamic-fields"></div>
-
         <div class="form-actions" style="margin-top:8px">
           <button class="btn btn-primary" id="add-reg-btn">Add registrant</button>
           <span class="notice notice-error" id="add-error"></span>
@@ -653,8 +587,18 @@
       </div>
     </div>
 
-  </div>
-</div>
+    <!-- ── Tab: Edit page ── -->
+    <div class="panel" id="panel-page">
+      <div class="panel-header">
+        <h2>Landing page</h2>
+      </div>
+      <p class="sub" style="margin-bottom:20px;">Open the landing page editor to manage your event's public page layout, sections, and content.</p>
+      <button class="btn btn-primary" id="open-page-editor-btn">Open page editor</button>
+      <p class="notice notice-error" id="page-panel-error" style="margin-top:12px;"></p>
+    </div>
+
+  </div><!-- /content -->
+</div><!-- /app -->
 
 <!-- ══ Edit registrant modal ════════════════════════════ -->
 <div class="modal-backdrop" id="edit-modal">
@@ -665,14 +609,8 @@
     </div>
     <div class="modal-body">
       <input type="hidden" id="edit-id">
-      <div class="field">
-        <label for="edit-name">Full name</label>
-        <input type="text" id="edit-name">
-      </div>
-      <div class="field">
-        <label for="edit-email">Email</label>
-        <input type="email" id="edit-email">
-      </div>
+      <div class="field"><label for="edit-name">Full name</label><input type="text" id="edit-name"></div>
+      <div class="field"><label for="edit-email">Email</label><input type="email" id="edit-email"></div>
       <div class="field">
         <label for="edit-ticket">Ticket type</label>
         <div class="select-wrap">
@@ -704,27 +642,138 @@
   </div>
 </div>
 
+<!-- ══ Form builder modal ═════════════════════════════════ -->
+<div id="form-builder-backdrop">
+  <div class="fb-root" id="fb-root">
+    <!-- topbar -->
+    <div class="fb-topbar">
+      <div class="fb-topbar-left">
+        <span class="fb-title" id="fb-title">Form builder</span>
+        <a id="fb-preview-link" href="#" target="_blank" rel="noopener" class="fb-btn fb-btn-sm fb-btn-secondary" style="text-decoration:none;font-size:11.5px;">↗ View form</a>
+      </div>
+      <div class="fb-topbar-right">
+        <div class="fb-mode-toggle">
+          <button class="fb-mode-btn active" data-fbmode="edit">Edit</button>
+          <button class="fb-mode-btn" data-fbmode="preview">Preview</button>
+        </div>
+        <button class="fb-close" id="fb-close">✕</button>
+      </div>
+    </div>
+    <!-- inner tabs -->
+    <div class="fb-tabs">
+      <button class="fb-tab active" data-fbtab="fields">Fields</button>
+      <button class="fb-tab" data-fbtab="types">Attendee types</button>
+      <button class="fb-tab" data-fbtab="steps">Steps</button>
+      <button class="fb-tab" data-fbtab="settings">Form settings</button>
+    </div>
+    <!-- fields edit view -->
+    <div class="fb-body" id="fb-edit-view">
+      <div class="fb-fields-col">
+        <div class="fb-fields-scroll" id="fb-fields-list"><p class="fb-fields-empty">Loading…</p></div>
+        <div class="fb-add-type-row">
+          <select id="fb-add-field-type">
+            <option value="text">Text</option><option value="textarea">Long text</option>
+            <option value="email">Email</option><option value="phone">Phone</option>
+            <option value="url">URL</option><option value="number">Number</option>
+            <option value="rating">Rating (stars)</option><option value="select">Dropdown</option>
+            <option value="multiselect">Multi-select</option><option value="checkbox">Checkbox group</option>
+            <option value="radio">Radio buttons</option><option value="date">Date</option>
+            <option value="daterange">Date range</option><option value="time">Time</option>
+            <option value="file">File upload</option><option value="country">Country</option>
+            <option value="consent">Consent / Legal</option><option value="heading">Section heading</option>
+            <option value="matrix">Matrix / Grid</option><option value="hidden">Hidden field</option>
+          </select>
+          <button class="fb-btn fb-btn-primary fb-btn-block fb-btn-sm" id="fb-add-field-btn">+ Add field</button>
+        </div>
+      </div>
+      <div class="fb-settings-col" id="fb-settings-col">
+        <div class="fb-settings-empty">← Select a field to edit it</div>
+      </div>
+      <div class="fb-preview-col">
+        <div class="fb-preview-toolbar">
+          <span class="fb-preview-label">Preview</span>
+          <div class="fb-preview-devices">
+            <button class="fb-dev-btn active" data-fbdevice="desktop">Desktop</button>
+            <button class="fb-dev-btn" data-fbdevice="tablet">Tablet</button>
+            <button class="fb-dev-btn" data-fbdevice="mobile">Mobile</button>
+          </div>
+        </div>
+        <div class="fb-preview-frame-wrap">
+          <iframe id="fb-preview-frame" class="desktop" title="Form preview"></iframe>
+        </div>
+      </div>
+    </div>
+    <!-- attendee types panel -->
+    <div id="fb-types-panel" style="display:none;flex:1;overflow-y:auto;">
+      <div class="fb-type-grid" id="fb-types-grid">Loading…</div>
+    </div>
+    <!-- steps panel -->
+    <div id="fb-steps-panel" style="display:none;flex:1;overflow-y:auto;">
+      <div class="fb-steps-wrap">
+        <p class="fb-sub" style="margin-bottom:12px;">Steps only apply in multi-step mode. Assign fields to steps in field settings.</p>
+        <div id="fb-steps-list"></div>
+        <button class="fb-btn fb-btn-secondary fb-btn-sm" id="fb-add-step-btn" style="margin-top:6px;">+ Add step</button>
+      </div>
+    </div>
+    <!-- form settings panel -->
+    <div id="fb-settings-panel" style="display:none;flex:1;overflow-y:auto;">
+      <div class="fb-form-settings">
+        <h4>Form settings</h4>
+        <div class="fb-settings-section">
+          <h5>Layout mode</h5>
+          <div class="fb-toggle-row">
+            <span class="fb-toggle-label">Multi-step form</span>
+            <label class="fb-toggle">
+              <input type="checkbox" id="fb-setting-multistep" />
+              <span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span>
+            </label>
+          </div>
+          <p class="fb-sub" style="margin-top:4px;">Fields are grouped into named steps with a progress bar.</p>
+        </div>
+        <div class="fb-settings-section">
+          <h5>Submit button</h5>
+          <div class="fb-field-group">
+            <label class="fb-field-label">Button label</label>
+            <input type="text" id="fb-setting-submit-label" placeholder="Register" />
+          </div>
+        </div>
+        <div class="fb-settings-section">
+          <h5>After submission</h5>
+          <div class="fb-field-group">
+            <label class="fb-field-label">Success message</label>
+            <textarea id="fb-setting-success-msg" rows="2" placeholder="You're registered!"></textarea>
+          </div>
+          <div class="fb-field-group">
+            <label class="fb-field-label">Redirect URL (optional)</label>
+            <input type="url" id="fb-setting-success-url" placeholder="https://…" />
+          </div>
+        </div>
+        <button class="fb-btn fb-btn-primary fb-btn-sm" id="fb-save-settings-btn">Save settings</button>
+        <p class="fb-error-msg" id="fb-settings-err"></p>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="page-editor-backdrop">
+  <div class="page-editor-modal" id="page-editor-modal">
+    <!-- populated dynamically by openLandingPageEditor / openSectionPageEditor -->
+  </div>
+</div>
+
 <script>
-  // Detect if we're on an event subdomain (e.g., eventslug.evenclo.com) or dashboard subdomain
   const host = window.location.hostname.toLowerCase();
   const isEventSubdomain = host.endsWith('.evenclo.com') &&
-                          !['dashboard', 'www', 'app', 'admin', 'api', 'docs', 'status', 'mail', 'blog'].includes(host.split('.')[0]);
+    !['dashboard','www','app','admin','api','docs','status','mail','blog'].includes(host.split('.')[0]);
 
-  // Set API base: for both event and dashboard subdomains, use relative path to same origin (/api/*)
-  // The backend resolveEvent middleware will handle subdomain detection
   const API = '';
 
-  // Extract event information from hostname if on event subdomain
   let eventName = 'Admin';
   let eventSlug = null;
-  let eventId = null;
-  if (isEventSubdomain) {
-    const subdomain = host.split('.')[0];
-    eventSlug = subdomain;
-    // We'll fetch the actual event name after login and update the UI
-  }
+  let eventId   = null;
+  let currentEvent = null; // full event object for page editor
+  if (isEventSubdomain) eventSlug = host.split('.')[0];
 
-  let allFields     = [];
+  let allFields      = [];
   let allRegistrants = [];
 
   // ── Helpers ───────────────────────────────────────────
@@ -735,19 +784,41 @@
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
     };
-    if (eventId) {
-      opts.headers['X-Event-ID'] = eventId;
-    }
+    if (eventId) opts.headers['X-Event-ID'] = eventId;
     if (isBodyless && body) {
-      // GET/HEAD requests can never carry a body - fetch() throws if they
-      // do. Warn so a future call-site mistake is traceable, instead of
-      // crashing the page.
       console.warn('[apiHeaders] Ignoring body on', m, '- not allowed on GET/HEAD.', body);
     } else if (!isBodyless && body) {
       opts.body = JSON.stringify(body);
     }
     if (method) opts.method = m;
     return opts;
+  }
+
+  // Centralized api() helper used by the page editor
+  function api(path, opts = {}) {
+    const method = (opts.method || 'GET').toUpperCase();
+    const isBodyless = method === 'GET' || method === 'HEAD';
+    if (isBodyless && opts.body) {
+      console.warn('[api] Dropping body on', method, path, '- not allowed on GET/HEAD.', opts.body);
+    }
+    const fetchOpts = {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+    };
+    if (!isBodyless && opts.body) fetchOpts.body = JSON.stringify(opts.body);
+    return fetch(API + path, fetchOpts).then(async res => {
+      if (res.status === 204) return null;
+      let data = null;
+      try { data = await res.json(); } catch {}
+      if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`);
+      return data;
+    });
+  }
+
+  function escapeHtml(str) {
+    if (str == null) return '';
+    return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
 
   function showNotice(el, msg, type = 'error') {
@@ -758,10 +829,32 @@
   }
 
   function formatDate(iso) {
-    return new Date(iso).toLocaleDateString('en-GB', {
-      day: '2-digit', month: 'short', year: 'numeric'
-    });
+    return new Date(iso).toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
   }
+
+  // ── Page editor modal helpers ──────────────────────────
+  function openModal(html) {
+    document.getElementById('page-editor-modal').innerHTML = html;
+    document.getElementById('page-editor-backdrop').classList.add('open');
+    return document.getElementById('page-editor-modal');
+  }
+
+  function closeModal() {
+    document.getElementById('page-editor-backdrop').classList.remove('open');
+    document.getElementById('page-editor-modal').innerHTML = '';
+  }
+
+  function showToast(msg) {
+    const t = document.createElement('div');
+    t.style.cssText = 'position:fixed;bottom:20px;right:20px;background:#333;color:#fff;padding:10px 16px;border-radius:6px;font-size:13px;z-index:9999;';
+    t.textContent = msg;
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), 2500);
+  }
+
+  document.getElementById('page-editor-backdrop').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeModal();
+  });
 
   // ── Login ─────────────────────────────────────────────
   async function tryLogin() {
@@ -770,64 +863,45 @@
     const btn   = document.getElementById('login-btn');
     const err   = document.getElementById('login-error');
     if (!email || !pw) return showNotice(err, 'Email and password are required.');
-
-    btn.disabled = true;
-    btn.textContent = 'Signing in…';
+    btn.disabled = true; btn.textContent = 'Signing in…';
     err.style.display = 'none';
-
     try {
       const res = await fetch(`${API}/dashboard/api/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
-        body: JSON.stringify({ email, password: pw })
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', body: JSON.stringify({ email, password: pw })
       });
       const data = await res.json();
       if (!data.error) {
         document.getElementById('login-screen').style.display = 'none';
         document.getElementById('app').style.display = 'flex';
-
-        // If we're on an event subdomain, fetch event details to update UI
         if (isEventSubdomain && eventSlug) {
           try {
-            const eventRes = await fetch(`${API}/api/event`, {
-              credentials: 'include'
-            });
+            const eventRes = await fetch(`${API}/api/event`, { credentials: 'include' });
             if (eventRes.ok) {
               const event = await eventRes.json();
               eventName = event.title;
-              eventId = event.id;
-              // Update header text
-              document.querySelector('.header-right span').textContent = `${eventName} · Admin`;
-              // Update logo link to go to dashboard
-              document.querySelector('.header .logo').href = 'https://dashboard.evenclo.com/';
+              eventId   = event.id;
+              currentEvent = event;
+              document.getElementById('header-title').textContent = `${eventName} · Admin`;
             }
-          } catch (e) {
-            console.warn('Could not fetch event details for header update:', e);
-          }
+          } catch (e) { console.warn('Could not fetch event details:', e); }
         }
-
         loadFields();
         loadRegistrants();
       } else {
         err.textContent = data.error || 'Invalid credentials';
         err.style.display = 'block';
-        btn.disabled = false;
-        btn.textContent = 'Sign in';
+        btn.disabled = false; btn.textContent = 'Sign in';
       }
     } catch {
       err.textContent = 'Could not reach the server.';
       err.style.display = 'block';
-      btn.disabled = false;
-      btn.textContent = 'Sign in';
+      btn.disabled = false; btn.textContent = 'Sign in';
     }
   }
 
   document.getElementById('login-btn').addEventListener('click', tryLogin);
-  document.getElementById('login-password').addEventListener('keydown', e => {
-    if (e.key === 'Enter') tryLogin();
-  });
-
+  document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
   document.getElementById('logout-btn').addEventListener('click', () => {
     document.getElementById('app').style.display = 'none';
     document.getElementById('login-screen').style.display = 'flex';
@@ -842,8 +916,19 @@
       document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
       tab.classList.add('active');
       document.getElementById(`panel-${tab.dataset.tab}`).classList.add('active');
-      if (tab.dataset.tab === 'add') renderAddDynamicFields();
     });
+  });
+
+  // ── Open page editor from tab ──────────────────────────
+  document.getElementById('open-page-editor-btn').addEventListener('click', async () => {
+    const errEl = document.getElementById('page-panel-error');
+    errEl.style.display = 'none';
+    if (!currentEvent) {
+      errEl.textContent = 'Event not loaded yet. Please wait a moment and try again.';
+      errEl.style.display = 'block';
+      return;
+    }
+    openPageEditorRouter(currentEvent);
   });
 
   // ════════════════════════════════════════════════════
@@ -855,17 +940,13 @@
       allFields = await res.json();
       renderFieldsList();
     } catch {
-      document.getElementById('fields-list').innerHTML =
-        '<div class="fields-empty">Could not load fields.</div>';
+      document.getElementById('fields-list').innerHTML = '<div class="fields-empty">Could not load fields.</div>';
     }
   }
 
   function renderFieldsList() {
     const list = document.getElementById('fields-list');
-    if (!allFields.length) {
-      list.innerHTML = '<div class="fields-empty">No fields yet. Add one below.</div>';
-      return;
-    }
+    if (!allFields.length) { list.innerHTML = '<div class="fields-empty">No fields yet. Add one below.</div>'; return; }
     list.innerHTML = allFields.map(f => `
       <div class="field-row">
         <span class="field-row-label">${f.label}</span>
@@ -878,10 +959,8 @@
       </div>`).join('');
   }
 
-  // Show/hide options input when type = select
   document.getElementById('f-type').addEventListener('change', function() {
-    document.getElementById('options-field').style.display =
-      this.value === 'select' ? 'block' : 'none';
+    document.getElementById('options-field').style.display = this.value === 'select' ? 'block' : 'none';
   });
 
   let editingFieldId = null;
@@ -890,28 +969,26 @@
     const f = allFields.find(f => f.id === id);
     if (!f) return;
     editingFieldId = id;
-    document.getElementById('f-label').value    = f.label;
-    document.getElementById('f-type').value     = f.field_type;
+    document.getElementById('f-label').value = f.label;
+    document.getElementById('f-type').value = f.field_type;
     document.getElementById('f-required').checked = f.required;
-    document.getElementById('options-field').style.display =
-      f.field_type === 'select' ? 'block' : 'none';
-    document.getElementById('f-options').value  =
-      f.options ? f.options.join(', ') : '';
+    document.getElementById('options-field').style.display = f.field_type === 'select' ? 'block' : 'none';
+    document.getElementById('f-options').value = f.options ? f.options.join(', ') : '';
     document.getElementById('field-form-title').textContent = 'Edit field';
-    document.getElementById('save-field-btn').textContent   = 'Save changes';
+    document.getElementById('save-field-btn').textContent = 'Save changes';
     document.getElementById('cancel-field-btn').style.display = 'inline-flex';
     document.getElementById('f-label').focus();
   }
 
   function cancelFieldEdit() {
     editingFieldId = null;
-    document.getElementById('f-label').value    = '';
-    document.getElementById('f-type').value     = 'text';
+    document.getElementById('f-label').value = '';
+    document.getElementById('f-type').value = 'text';
     document.getElementById('f-required').checked = false;
-    document.getElementById('f-options').value  = '';
+    document.getElementById('f-options').value = '';
     document.getElementById('options-field').style.display = 'none';
     document.getElementById('field-form-title').textContent = 'Add field';
-    document.getElementById('save-field-btn').textContent   = 'Add field';
+    document.getElementById('save-field-btn').textContent = 'Add field';
     document.getElementById('cancel-field-btn').style.display = 'none';
     document.getElementById('field-error').style.display = 'none';
   }
@@ -919,53 +996,31 @@
   document.getElementById('cancel-field-btn').addEventListener('click', cancelFieldEdit);
 
   document.getElementById('save-field-btn').addEventListener('click', async () => {
-    const label     = document.getElementById('f-label').value.trim();
+    const label      = document.getElementById('f-label').value.trim();
     const field_type = document.getElementById('f-type').value;
-    const required  = document.getElementById('f-required').checked;
-    const optRaw    = document.getElementById('f-options').value.trim();
-    const errEl     = document.getElementById('field-error');
-
-    if (!label) {
-      showNotice(errEl, 'Label is required.');
-      return;
-    }
-
-    const options = field_type === 'select' && optRaw
-      ? optRaw.split(',').map(o => o.trim()).filter(Boolean)
-      : null;
-
+    const required   = document.getElementById('f-required').checked;
+    const optRaw     = document.getElementById('f-options').value.trim();
+    const errEl      = document.getElementById('field-error');
+    if (!label) { showNotice(errEl, 'Label is required.'); return; }
+    const options = field_type === 'select' && optRaw ? optRaw.split(',').map(o => o.trim()).filter(Boolean) : null;
     const body = { label, field_type, required, options };
-    const url  = editingFieldId
-      ? `${API}/api/fields/${editingFieldId}`
-      : `${API}/api/fields`;
+    const url  = editingFieldId ? `${API}/api/fields/${editingFieldId}` : `${API}/api/fields`;
     const method = editingFieldId ? 'PATCH' : 'POST';
-
     try {
-      const res = await fetch(url, {
-        method,
-        ...apiHeaders(method),
-        body: JSON.stringify(body)
-      });
+      const res = await fetch(url, { method, ...apiHeaders(method), body: JSON.stringify(body) });
       if (!res.ok) throw new Error((await res.json()).error);
       errEl.style.display = 'none';
       cancelFieldEdit();
       await loadFields();
-    } catch (err) {
-      showNotice(errEl, err.message);
-    }
+    } catch (err) { showNotice(errEl, err.message); }
   });
 
   async function deleteField(id) {
     if (!confirm('Delete this field? Existing responses will also be removed.')) return;
     try {
-      await fetch(`${API}/api/fields/${id}`, {
-        method: 'DELETE',
-        ...apiHeaders('DELETE')
-      });
+      await fetch(`${API}/api/fields/${id}`, { method: 'DELETE', ...apiHeaders('DELETE') });
       await loadFields();
-    } catch {
-      alert('Could not delete field.');
-    }
+    } catch { alert('Could not delete field.'); }
   }
 
   // ════════════════════════════════════════════════════
@@ -977,144 +1032,96 @@
       allRegistrants = await res.json();
       renderRegistrantsTable(allRegistrants);
     } catch {
-      document.getElementById('reg-tbody').innerHTML =
-        '<tr><td colspan="99" class="table-empty">Could not load registrants.</td></tr>';
+      document.getElementById('reg-tbody').innerHTML = '<tr><td colspan="99" class="table-empty">Could not load registrants.</td></tr>';
     }
   }
 
   function renderRegistrantsTable(rows) {
-    const tbody   = document.getElementById('reg-tbody');
+    const tbody = document.getElementById('reg-tbody');
     const countEl = document.getElementById('reg-count');
     countEl.textContent = `${rows.length} registrant${rows.length !== 1 ? 's' : ''}`;
-
-    if (!rows.length) {
-      tbody.innerHTML = '<tr><td colspan="99" class="table-empty">No registrants yet.</td></tr>';
-      return;
-    }
-
-    tbody.innerHTML = rows.map(r => {
-      const badge = `<span class="badge badge-${r.status}">${r.status}</span>`;
-      return `
-        <tr>
-          <td>${r.full_name}</td>
-          <td class="text-muted">${r.email}</td>
-          <td>${r.ticket_type}</td>
-          <td>${badge}</td>
-          <td class="text-muted">${formatDate(r.registered_at)}</td>
-          <td>
-            <div class="td-actions">
-              <button class="btn btn-secondary btn-sm" onclick="openEditModal('${r.id}')">Edit</button>
-              <button class="btn btn-danger btn-sm" onclick="deleteRegistrant('${r.id}')">Delete</button>
-            </div>
-          </td>
-        </tr>`;
-    }).join('');
+    if (!rows.length) { tbody.innerHTML = '<tr><td colspan="99" class="table-empty">No registrants yet.</td></tr>'; return; }
+    tbody.innerHTML = rows.map(r => `
+      <tr>
+        <td>${r.full_name}</td>
+        <td class="text-muted">${r.email}</td>
+        <td>${r.ticket_type}</td>
+        <td><span class="badge badge-${r.status}">${r.status}</span></td>
+        <td class="text-muted">${formatDate(r.registered_at)}</td>
+        <td><div class="td-actions">
+          <button class="btn btn-secondary btn-sm" onclick="openEditModal('${r.id}')">Edit</button>
+          <button class="btn btn-danger btn-sm" onclick="deleteRegistrant('${r.id}')">Delete</button>
+        </div></td>
+      </tr>`).join('');
   }
 
-  // Search
   document.getElementById('search-input').addEventListener('input', function() {
     const q = this.value.toLowerCase();
-    const filtered = allRegistrants.filter(r =>
-      r.full_name.toLowerCase().includes(q) ||
-      r.email.toLowerCase().includes(q)
-    );
-    renderRegistrantsTable(filtered);
+    renderRegistrantsTable(allRegistrants.filter(r =>
+      r.full_name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q)
+    ));
   });
 
   async function deleteRegistrant(id) {
     if (!confirm('Delete this registrant? This cannot be undone.')) return;
     try {
-      await fetch(`${API}/api/registrants/${id}`, {
-        method: 'DELETE',
-        ...apiHeaders('DELETE')
-      });
+      await fetch(`${API}/api/registrants/${id}`, { method: 'DELETE', ...apiHeaders('DELETE') });
       await loadRegistrants();
-    } catch {
-      alert('Could not delete registrant.');
-    }
+    } catch { alert('Could not delete registrant.'); }
   }
 
   // ── Edit modal ────────────────────────────────────────
   function openEditModal(id) {
     const r = allRegistrants.find(r => r.id === id);
     if (!r) return;
-
     document.getElementById('edit-id').value     = r.id;
     document.getElementById('edit-name').value   = r.full_name;
     document.getElementById('edit-email').value  = r.email;
     document.getElementById('edit-ticket').value = r.ticket_type;
     document.getElementById('edit-status').value = r.status;
     document.getElementById('edit-error').style.display = 'none';
-
-    // Render dynamic fields pre-filled
     const container = document.getElementById('edit-dynamic-fields');
     container.innerHTML = '';
     allFields.forEach(f => {
       const existing = (r.responses || []).find(rr => rr.field_id === f.id);
       const val = existing ? existing.value : '';
       const wrap = document.createElement('div');
-      wrap.className = 'field';
-      wrap.dataset.fieldId = f.id;
-
+      wrap.className = 'field'; wrap.dataset.fieldId = f.id;
       if (f.field_type === 'checkbox') {
-        wrap.innerHTML = `
-          <div class="checkbox-inline">
-            <input type="checkbox" id="ef_${f.id}" ${val === 'true' ? 'checked' : ''}>
-            <label for="ef_${f.id}">${f.label}</label>
-          </div>`;
+        wrap.innerHTML = `<div class="checkbox-inline"><input type="checkbox" id="ef_${f.id}" ${val==='true'?'checked':''}><label for="ef_${f.id}">${f.label}</label></div>`;
       } else if (f.field_type === 'textarea') {
-        wrap.innerHTML = `
-          <label>${f.label}</label>
-          <textarea id="ef_${f.id}">${val}</textarea>`;
+        wrap.innerHTML = `<label>${f.label}</label><textarea id="ef_${f.id}">${val}</textarea>`;
       } else if (f.field_type === 'select') {
-        const opts = (f.options || [])
-          .map(o => `<option ${o === val ? 'selected' : ''}>${o}</option>`).join('');
-        wrap.innerHTML = `
-          <label>${f.label}</label>
-          <div class="select-wrap">
-            <select id="ef_${f.id}"><option value="">—</option>${opts}</select>
-          </div>`;
+        const opts = (f.options||[]).map(o=>`<option ${o===val?'selected':''}>${o}</option>`).join('');
+        wrap.innerHTML = `<label>${f.label}</label><div class="select-wrap"><select id="ef_${f.id}"><option value="">—</option>${opts}</select></div>`;
       } else {
-        wrap.innerHTML = `
-          <label>${f.label}</label>
-          <input type="text" id="ef_${f.id}" value="${val}">`;
+        wrap.innerHTML = `<label>${f.label}</label><input type="text" id="ef_${f.id}" value="${val}">`;
       }
       container.appendChild(wrap);
     });
-
     document.getElementById('edit-modal').classList.add('open');
   }
 
-  function closeModal() {
-    document.getElementById('edit-modal').classList.remove('open');
-  }
-
-  document.getElementById('modal-close').addEventListener('click', closeModal);
-  document.getElementById('modal-cancel').addEventListener('click', closeModal);
-  document.getElementById('edit-modal').addEventListener('click', e => {
-    if (e.target === e.currentTarget) closeModal();
-  });
+  function closeEditModal() { document.getElementById('edit-modal').classList.remove('open'); }
+  document.getElementById('modal-close').addEventListener('click', closeEditModal);
+  document.getElementById('modal-cancel').addEventListener('click', closeEditModal);
+  document.getElementById('edit-modal').addEventListener('click', e => { if (e.target===e.currentTarget) closeEditModal(); });
 
   document.getElementById('modal-save').addEventListener('click', async () => {
-    const id      = document.getElementById('edit-id').value;
-    const errEl   = document.getElementById('edit-error');
+    const id    = document.getElementById('edit-id').value;
+    const errEl = document.getElementById('edit-error');
     errEl.style.display = 'none';
-
     const responses = [];
     document.querySelectorAll('#edit-dynamic-fields .field').forEach(wrap => {
       const field_id = wrap.dataset.fieldId;
-      const input    = wrap.querySelector('input, textarea, select');
+      const input = wrap.querySelector('input, textarea, select');
       if (!input || !field_id) return;
-      const value = input.type === 'checkbox'
-        ? (input.checked ? 'true' : '')
-        : input.value.trim();
+      const value = input.type==='checkbox' ? (input.checked?'true':'') : input.value.trim();
       responses.push({ field_id, value });
     });
-
     try {
       const res = await fetch(`${API}/api/registrants/${id}`, {
-        method: 'PATCH',
-        ...apiHeaders('PATCH'),
+        method: 'PATCH', ...apiHeaders('PATCH'),
         body: JSON.stringify({
           full_name:   document.getElementById('edit-name').value.trim(),
           email:       document.getElementById('edit-email').value.trim(),
@@ -1124,11 +1131,9 @@
         })
       });
       if (!res.ok) throw new Error((await res.json()).error);
-      closeModal();
+      closeEditModal();
       await loadRegistrants();
-    } catch (err) {
-      showNotice(errEl, err.message);
-    }
+    } catch (err) { showNotice(errEl, err.message); }
   });
 
   // ════════════════════════════════════════════════════
@@ -1139,25 +1144,15 @@
     container.innerHTML = '';
     allFields.forEach(f => {
       const wrap = document.createElement('div');
-      wrap.className = 'field';
-      wrap.dataset.fieldId = f.id;
+      wrap.className = 'field'; wrap.dataset.fieldId = f.id;
       const req = f.required ? ' *' : '';
-
       if (f.field_type === 'checkbox') {
-        wrap.innerHTML = `
-          <div class="checkbox-inline">
-            <input type="checkbox" id="af_${f.id}">
-            <label for="af_${f.id}">${f.label}${req}</label>
-          </div>`;
+        wrap.innerHTML = `<div class="checkbox-inline"><input type="checkbox" id="af_${f.id}"><label for="af_${f.id}">${f.label}${req}</label></div>`;
       } else if (f.field_type === 'textarea') {
         wrap.innerHTML = `<label>${f.label}${req}</label><textarea id="af_${f.id}"></textarea>`;
       } else if (f.field_type === 'select') {
-        const opts = (f.options || []).map(o => `<option>${o}</option>`).join('');
-        wrap.innerHTML = `
-          <label>${f.label}${req}</label>
-          <div class="select-wrap">
-            <select id="af_${f.id}"><option value="">Select…</option>${opts}</select>
-          </div>`;
+        const opts = (f.options||[]).map(o=>`<option>${o}</option>`).join('');
+        wrap.innerHTML = `<label>${f.label}${req}</label><div class="select-wrap"><select id="af_${f.id}"><option value="">Select…</option>${opts}</select></div>`;
       } else {
         wrap.innerHTML = `<label>${f.label}${req}</label><input type="text" id="af_${f.id}">`;
       }
@@ -1166,90 +1161,1343 @@
   }
 
   document.getElementById('add-reg-btn').addEventListener('click', async () => {
-    const name    = document.getElementById('a-name').value.trim();
-    const email   = document.getElementById('a-email').value.trim();
-    const ticket  = document.getElementById('a-ticket').value;
-    const errEl   = document.getElementById('add-error');
-    const succEl  = document.getElementById('add-success');
-
-    errEl.style.display  = 'none';
-    succEl.style.display = 'none';
-
-    if (!name || !email) {
-      showNotice(errEl, 'Name and email are required.');
-      return;
-    }
-
+    const name   = document.getElementById('a-name').value.trim();
+    const email  = document.getElementById('a-email').value.trim();
+    const ticket = document.getElementById('a-ticket').value;
+    const errEl  = document.getElementById('add-error');
+    const succEl = document.getElementById('add-success');
+    errEl.style.display = 'none'; succEl.style.display = 'none';
+    if (!name || !email) { showNotice(errEl, 'Name and email are required.'); return; }
     const responses = [];
     document.querySelectorAll('#add-dynamic-fields .field').forEach(wrap => {
       const field_id = wrap.dataset.fieldId;
-      const input    = wrap.querySelector('input, textarea, select');
+      const input = wrap.querySelector('input, textarea, select');
       if (!input || !field_id) return;
-      const value = input.type === 'checkbox'
-        ? (input.checked ? 'true' : '')
-        : input.value.trim();
+      const value = input.type==='checkbox' ? (input.checked?'true':'') : input.value.trim();
       if (value) responses.push({ field_id, value });
     });
-
     try {
       const res = await fetch(`${API}/api/registrants`, {
-        method: 'POST',
-        ...apiHeaders('POST'),
+        method: 'POST', ...apiHeaders('POST'),
         body: JSON.stringify({ full_name: name, email, ticket_type: ticket, responses })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-
       showNotice(succEl, `${name} added successfully.`, 'success');
-      document.getElementById('a-name').value  = '';
+      document.getElementById('a-name').value = '';
       document.getElementById('a-email').value = '';
       document.getElementById('a-ticket').value = 'general';
       renderAddDynamicFields();
       await loadRegistrants();
+    } catch (err) { showNotice(errEl, err.message); }
+  });
+
+// ---------- landing page editor ----------
+
+async function openLandingPageEditor(ev) {
+  let content;
+  try {
+    content = await api(`/events/${ev.id}/landing-page`);
+  } catch (err) {
+    showToast(`Couldn't load page content: ${err.message}`);
+    return;
+  }
+
+  // Local working copy - only sent to the server when Save is clicked.
+  const draft = { html: content.html || '', css: content.css || '', js: content.js || '' };
+  let activeTab = 'html';
+
+  const modal = openModal(`
+    <div class="page-editor-header">
+      <h3>Edit page — ${escapeHtml(ev.title)}</h3>
+      <button type="button" class="btn-text" id="close-page-editor">Close</button>
+    </div>
+    <p class="sub" style="margin-bottom:14px;">Changes here affect ${escapeHtml(ev.slug)}.evenclo.com directly. Preview updates as you type; nothing goes live until you save.</p>
+    <div class="editor-tabs">
+      <button type="button" class="editor-tab active" data-tab="html">HTML</button>
+      <button type="button" class="editor-tab" data-tab="css">CSS</button>
+      <button type="button" class="editor-tab" data-tab="js">JavaScript</button>
+    </div>
+    <div class="editor-body">
+      <div class="editor-pane">
+        <textarea id="code-area" spellcheck="false"></textarea>
+      </div>
+      <div class="preview-pane">
+        <div class="preview-label">Live preview</div>
+        <iframe id="preview-frame" title="Page preview"></iframe>
+      </div>
+    </div>
+    <div id="page-editor-error" class="error-msg hidden"></div>
+    <div class="modal-actions">
+      <button type="button" class="btn-secondary" id="cancel-page-editor">Cancel</button>
+      <button type="button" class="btn-primary" id="save-page-editor">Save</button>
+    </div>
+  `, 'page-editor');
+
+  const codeArea = modal.querySelector('#code-area');
+  const previewFrame = modal.querySelector('#preview-frame');
+  const errEl = modal.querySelector('#page-editor-error');
+
+  function renderPreview() {
+    const doc = `<!DOCTYPE html><html><head><style>${draft.css}</style></head><body>${draft.html
+      .replace(/\{\{EVENT_TITLE\}\}/g, ev.title)
+      .replace(/\{\{EVENT_VENUE\}\}/g, [ev.venue_name, ev.venue_city].filter(Boolean).join(', ') || 'Details coming soon')}<script>${draft.js}<\/script></body></html>`;
+    previewFrame.srcdoc = doc;
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    modal.querySelectorAll('.editor-tab').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === tab);
+    });
+    codeArea.value = draft[tab];
+  }
+
+  modal.querySelectorAll('.editor-tab').forEach(btn => {
+    btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+  });
+
+  codeArea.addEventListener('input', () => {
+    draft[activeTab] = codeArea.value;
+    renderPreview();
+  });
+
+  modal.querySelector('#close-page-editor').addEventListener('click', closeModal);
+  modal.querySelector('#cancel-page-editor').addEventListener('click', closeModal);
+
+  modal.querySelector('#save-page-editor').addEventListener('click', async () => {
+    errEl.classList.add('hidden');
+    try {
+      await api(`/events/${ev.id}/landing-page`, {
+        method: 'PATCH',
+        body: { html: draft.html, css: draft.css, js: draft.js, mode: 'advanced' },
+      });
+      closeModal();
+      showToast('Page saved and live');
     } catch (err) {
-      showNotice(errEl, err.message);
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
     }
   });
 
-  // Update header with event info when on event subdomain
-  async function updateHeaderFromEvent() {
-    if (!isEventSubdomain || !eventSlug) return;
+  switchTab('html');
+  renderPreview();
+}
 
-    try {
-      const eventRes = await fetch(`${API}/api/event`, {
-        credentials: 'include'
+// ==================== SECTION-BASED PAGE EDITOR ====================
+
+// Declarative field schema per section type - drives the generic form
+// renderer below instead of hand-writing 9 near-duplicate forms. Each
+// field is either a simple input (text/textarea/url) or a repeatable list
+// of sub-fields (type: 'list').
+const SECTION_FIELD_SCHEMAS = {
+  header: {
+    label: 'Header',
+    fields: [
+      { key: 'nav_links', label: 'Navigation links', type: 'list', itemLabel: 'Link',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'page_slug', label: 'Page slug (e.g. "speakers")', type: 'text' },
+        ] },
+    ],
+  },
+  countdown: {
+    label: 'Countdown',
+    fields: [
+      { key: 'label', label: 'Label (before event starts)', type: 'text' },
+      { key: 'live_label', label: 'Label (once event is live)', type: 'text' },
+    ],
+    note: 'Counts down to this event\u2019s start date, set on the event itself.',
+  },
+  hero: {
+    label: 'Hero',
+    fields: [
+      { key: 'title', label: 'Title (defaults to event title if blank)', type: 'text' },
+      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
+      { key: 'background_image_url', label: 'Background image URL', type: 'url' },
+      { key: 'cta_label', label: 'Button label', type: 'text' },
+      { key: 'cta_url', label: 'Button link', type: 'url' },
+    ],
+  },
+  cta: {
+    label: 'Call to action',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'body', label: 'Body text', type: 'textarea' },
+      { key: 'button_label', label: 'Button label', type: 'text' },
+      { key: 'button_url', label: 'Button link', type: 'url' },
+    ],
+  },
+  sponsors: {
+    label: 'Sponsors',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'tiers', label: 'Tiers', type: 'list', itemLabel: 'Tier',
+        itemFields: [
+          { key: 'tier_name', label: 'Tier name (e.g. "Platinum")', type: 'text' },
+          { key: 'logos', label: 'Logos', type: 'list', itemLabel: 'Logo',
+            itemFields: [
+              { key: 'name', label: 'Sponsor name', type: 'text' },
+              { key: 'logo_url', label: 'Logo image URL', type: 'url' },
+              { key: 'link_url', label: 'Link URL', type: 'url' },
+            ] },
+        ] },
+    ],
+  },
+  speakers: {
+    label: 'Speakers',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'people', label: 'Speakers', type: 'list', itemLabel: 'Speaker',
+        itemFields: [
+          { key: 'name', label: 'Name', type: 'text' },
+          { key: 'title', label: 'Title / role', type: 'text' },
+          { key: 'photo_url', label: 'Photo URL', type: 'url' },
+          { key: 'bio', label: 'Bio', type: 'textarea' },
+        ] },
+    ],
+  },
+  exhibitors: {
+    label: 'Exhibitors',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'booths', label: 'Exhibitors', type: 'list', itemLabel: 'Exhibitor',
+        itemFields: [
+          { key: 'name', label: 'Name', type: 'text' },
+          { key: 'logo_url', label: 'Logo URL', type: 'url' },
+          { key: 'description', label: 'Description', type: 'textarea' },
+          { key: 'link_url', label: 'Link URL', type: 'url' },
+        ] },
+    ],
+  },
+  custom: {
+    label: 'Custom',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'body', label: 'Body', type: 'textarea' },
+    ],
+  },
+  footer: {
+    label: 'Footer',
+    fields: [
+      { key: 'text', label: 'Footer text', type: 'text' },
+      { key: 'links', label: 'Links', type: 'list', itemLabel: 'Link',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'url', label: 'URL', type: 'url' },
+        ] },
+    ],
+  },
+  registration_form: {
+    label: 'Registration Form',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'success_message', label: 'Message shown after registering', type: 'textarea' },
+    ],
+    note: 'The actual form fields (name, email, custom questions) are managed in the Form Builder, not here \u2014 this only controls this section\u2019s heading and confirmation message.',
+  },
+  navbar: {
+    label: 'Navigation Bar',
+    fields: [
+      { key: 'nav_links', label: 'Navigation links', type: 'list', itemLabel: 'Link',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'page_slug', label: 'Page slug (e.g. "speakers")', type: 'text' },
+        ] },
+      { key: 'cta_button_label', label: 'CTA button label', type: 'text' },
+      { key: 'cta_button_url', label: 'CTA button link', type: 'url' },
+    ],
+  },
+  about_event: {
+    label: 'About the Event',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'description', label: 'Description', type: 'textarea' },
+      { key: 'visual_style', label: 'Visual style', type: 'text',
+        // Note: Using text instead of select for simplicity in this implementation
+        // In a full implementation, this would be a select with options: image, video, gradient
+      },
+      { key: 'background_image_url', label: 'Background image URL (for image style)', type: 'url' },
+      { key: 'video_url', label: 'Video URL (for video style)', type: 'url' },
+      { key: 'highlights', label: 'Highlights', type: 'list', itemLabel: 'Highlight',
+        itemFields: [
+          { key: 'title', label: 'Title', type: 'text' },
+          { key: 'description', label: 'Description', type: 'textarea' },
+          { key: 'icon', label: 'Icon (emoji or HTML)', type: 'text' },
+        ] },
+    ],
+  },
+  stats_social_proof: {
+    label: 'Stats & Social Proof',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'stats', label: 'Statistics', type: 'list', itemLabel: 'Stat',
+        itemFields: [
+          { key: 'label', label: 'Label', type: 'text' },
+          { key: 'value', label: 'Value (e.g. "2,400")', type: 'text' },
+        ] },
+    ],
+  },
+  schedule_agenda: {
+    label: 'Schedule & Agenda',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'days', label: 'Days', type: 'list', itemLabel: 'Day',
+        itemFields: [
+          { key: 'label', label: 'Day label (e.g. "Day 1")', type: 'text' },
+          { key: 'sessions', label: 'Sessions', type: 'list', itemLabel: 'Session',
+            itemFields: [
+              { key: 'time', label: 'Time', type: 'text' },
+              { key: 'title', label: 'Session title', type: 'text' },
+              { key: 'speaker', label: 'Speaker name', type: 'text' },
+              { key: 'description', label: 'Description', type: 'textarea' },
+              { key: 'track', label: 'Track', type: 'text' },
+            ] },
+        ] },
+    ],
+  },
+  workshops_services: {
+    label: 'Workshops & Services',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
+      { key: 'workshops', label: 'Workshops', type: 'list', itemLabel: 'Workshop',
+        itemFields: [
+          { key: 'icon', label: 'Icon (emoji or HTML)', type: 'text' },
+          { key: 'title', label: 'Workshop title', type: 'text' },
+          { key: 'description', label: 'Description', type: 'textarea' },
+          { key: 'duration', label: 'Duration (e.g. "2 hours")', type: 'text' },
+          { key: 'capacity', label: 'Capacity (e.g. "20 seats")', type: 'text' },
+          { key: 'cta_label', label: 'CTA button label', type: 'text' },
+          { key: 'cta_url', label: 'CTA button link', type: 'url' },
+        ] },
+    ],
+  },
+  venue_location: {
+    label: 'Venue & Location',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'google_maps_url', label: 'Google Maps embed URL (optional)', type: 'url' },
+    ],
+    note: 'If Google Maps URL is not provided, will use the event\'s venue name and city.',
+  },
+  registration_cta: {
+    label: 'Registration Call-to-Action',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'subtitle', label: 'Subtitle', type: 'textarea' },
+      { key: 'cta_label', label: 'Button label', type: 'text' },
+      { key: 'cta_url', label: 'Button link', type: 'url' },
+    ],
+  },
+  faq_accordion: {
+    label: 'FAQ Accordion',
+    fields: [
+      { key: 'heading', label: 'Heading', type: 'text' },
+      { key: 'faqs', label: 'Frequently Asked Questions', type: 'list', itemLabel: 'FAQ',
+        itemFields: [
+          { key: 'question', label: 'Question', type: 'text' },
+          { key: 'answer', label: 'Answer', type: 'textarea' },
+        ] },
+    ],
+  },
+};
+
+const SECTION_TYPE_ORDER = ['navbar', 'hero', 'about_event', 'stats_social_proof', 'speakers', 'schedule_agenda', 'workshops_services', 'sponsors', 'venue_location', 'registration_cta', 'faq_accordion', 'footer'];
+
+// Entry point from the event card's "Edit page" button. Checks whether
+// this event has been migrated to the new page system (has any rows in
+// event_pages) and routes to the appropriate editor - legacy events with
+// no pages yet keep using the original whole-page HTML/CSS/JS modal.
+async function openPageEditorRouter(ev) {
+  let pages;
+  try {
+    pages = await api(`/events/${ev.id}/pages`);
+  } catch (err) {
+    showToast(`Couldn't load page info: ${err.message}`);
+    return;
+  }
+  if (!pages.length) {
+    return openLandingPageEditor(ev); // legacy whole-page editor, unchanged
+  }
+  openSectionPageEditor(ev, pages);
+}
+
+async function openSectionPageEditor(ev, pages) {
+  let activePage = pages.find(p => p.is_homepage) || pages[0];
+  let sections = [];
+  let activeSectionId = null;
+
+  const modal = openModal(`
+    <div class="page-editor-header">
+      <h3>Edit page — ${escapeHtml(ev.title)}</h3>
+      <div style="display:flex; align-items:center; gap:10px;">
+        <div class="editor-tabs" id="view-toggle">
+          <button type="button" class="editor-tab active" data-view="edit">Edit</button>
+          <button type="button" class="editor-tab" data-view="preview">Preview</button>
+        </div>
+        <button type="button" class="btn-text" id="close-section-editor">Close</button>
+      </div>
+    </div>
+    <div class="editor-tabs" id="page-tabs"></div>
+    <div class="section-editor-body" id="edit-view">
+      <div class="section-list-pane">
+        <div id="section-list"></div>
+        <div class="add-section-row">
+          <select id="add-section-type">
+            ${SECTION_TYPE_ORDER.map(t => `<option value="${t}">${SECTION_FIELD_SCHEMAS[t].label}</option>`).join('')}
+          </select>
+          <button type="button" class="btn-secondary" id="add-section-btn" style="margin-top:6px; width:100%;">+ Add section</button>
+        </div>
+      </div>
+      <div class="section-form-pane" id="section-form-pane">
+        <div class="empty-section-pane">Select a section to edit, or add a new one.</div>
+      </div>
+    </div>
+    <div class="section-editor-body hidden" id="preview-view" style="flex-direction:column;">
+      <iframe id="section-preview-frame" title="Page preview" style="flex:1; width:100%; border:1px solid var(--border); border-radius:6px; background:#fff;"></iframe>
+    </div>
+  `, 'page-editor');
+
+  modal.querySelector('#close-section-editor').addEventListener('click', closeModal);
+
+  modal.querySelectorAll('#view-toggle .editor-tab').forEach(btn => {
+    btn.addEventListener('click', () => {
+      modal.querySelectorAll('#view-toggle .editor-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const isPreview = btn.dataset.view === 'preview';
+      modal.querySelector('#edit-view').classList.toggle('hidden', isPreview);
+      modal.querySelector('#preview-view').classList.toggle('hidden', !isPreview);
+      if (isPreview) renderClientPreview();
+    });
+  });
+
+  function renderPageTabs() {
+    const wrap = modal.querySelector('#page-tabs');
+    wrap.innerHTML = pages.map(p => `
+      <button type="button" class="editor-tab ${p.id === activePage.id ? 'active' : ''}" data-page-id="${p.id}">
+        ${escapeHtml(p.title)}${p.is_homepage ? '' : ` <span style="opacity:0.5">/${escapeHtml(p.slug)}</span>`}
+      </button>
+    `).join('') + `<button type="button" class="editor-tab" id="add-page-btn" style="opacity:0.7;">+ Page</button>`;
+
+    wrap.querySelectorAll('[data-page-id]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        activePage = pages.find(p => p.id === btn.dataset.pageId);
+        activeSectionId = null;
+        await loadSections();
       });
-      if (eventRes.ok) {
-        const event = await eventRes.json();
-        eventName = event.title;
-        // Update header text
-        const headerSpan = document.querySelector('.header-right span');
-        if (headerSpan) {
-          headerSpan.textContent = `${eventName} · Admin`;
-        }
-        // Update logo link to go to dashboard
-        const logoLink = document.querySelector('.header .logo');
-        if (logoLink) {
-          logoLink.href = 'https://dashboard.evenclo.com/';
-        }
+    });
+    wrap.querySelector('#add-page-btn').addEventListener('click', () => openAddPageForm());
+  }
+
+  function openAddPageForm() {
+    const formPane = modal.querySelector('#section-form-pane');
+    formPane.innerHTML = `
+      <h4 style="margin-top:0;">New page</h4>
+      <label for="np-title">Page title</label>
+      <input id="np-title" placeholder="e.g. Speakers" />
+      <label for="np-slug">URL path (e.g. "speakers" \u2192 yourevent.evenclo.com/speakers)</label>
+      <input id="np-slug" pattern="[a-z0-9-]*" placeholder="speakers" />
+      <div id="np-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" id="np-save">Create page</button>
+      </div>
+    `;
+    modal.querySelector('#np-save').addEventListener('click', async () => {
+      const errEl = modal.querySelector('#np-error');
+      errEl.classList.add('hidden');
+      const title = modal.querySelector('#np-title').value.trim();
+      const slug = modal.querySelector('#np-slug').value.trim();
+      if (!title || !slug) {
+        errEl.textContent = 'Both title and URL path are required.';
+        errEl.classList.remove('hidden');
+        return;
       }
-    } catch (e) {
-      console.warn('Could not fetch event details for header update:', e);
+      try {
+        const newPage = await api(`/events/${ev.id}/pages`, { method: 'POST', body: { title, slug } });
+        pages.push(newPage);
+        activePage = newPage;
+        activeSectionId = null;
+        renderPageTabs();
+        await loadSections();
+        showToast('Page created');
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
+  }
+
+  async function loadSections() {
+    renderPageTabs();
+    try {
+      sections = await api(`/pages/${activePage.id}/sections`);
+    } catch (err) {
+      showToast(`Couldn't load sections: ${err.message}`);
+      sections = [];
+    }
+    renderSectionList();
+    modal.querySelector('#section-form-pane').innerHTML = `<div class="empty-section-pane">Select a section to edit, or add a new one.</div>`;
+  }
+
+  function renderSectionList() {
+    const wrap = modal.querySelector('#section-list');
+    if (!sections.length) {
+      wrap.innerHTML = `<p style="font-size:12px; color:var(--text-muted);">No sections yet on this page.</p>`;
+      return;
+    }
+    wrap.innerHTML = sections.map(s => `
+      <div class="section-card ${s.id === activeSectionId ? 'active' : ''}" data-section-id="${s.id}">
+        <span><span class="type-badge">${SECTION_FIELD_SCHEMAS[s.type]?.label || s.type}</span></span>
+        <span class="section-card-actions">
+          <button type="button" class="icon-btn move-up-btn" title="Move up">&uarr;</button>
+          <button type="button" class="icon-btn move-down-btn" title="Move down">&darr;</button>
+          <button type="button" class="icon-btn delete-section-btn" title="Delete">&times;</button>
+        </span>
+      </div>
+    `).join('');
+
+    wrap.querySelectorAll('.section-card').forEach(card => {
+      const sectionId = card.dataset.sectionId;
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.icon-btn')) return; // icon clicks handled separately below
+        activeSectionId = sectionId;
+        renderSectionList();
+        renderSectionForm(sections.find(s => s.id === sectionId));
+      });
+      card.querySelector('.delete-section-btn').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (!confirm('Delete this section?')) return;
+        try {
+          await api(`/sections/${sectionId}`, { method: 'DELETE' });
+          if (activeSectionId === sectionId) activeSectionId = null;
+          await loadSections();
+        } catch (err) { showToast(`Couldn't delete: ${err.message}`); }
+      });
+      card.querySelector('.move-up-btn').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await moveSection(sectionId, -1);
+      });
+      card.querySelector('.move-down-btn').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        await moveSection(sectionId, 1);
+      });
+    });
+  }
+
+  async function moveSection(sectionId, direction) {
+    const idx = sections.findIndex(s => s.id === sectionId);
+    const swapIdx = idx + direction;
+    if (swapIdx < 0 || swapIdx >= sections.length) return;
+    // Swap sort_order between the two sections and persist both via the
+    // bulk reorder endpoint, then reload to reflect the new server state.
+    const order = sections.map((s, i) => ({ id: s.id, sort_order: i }));
+    [order[idx].sort_order, order[swapIdx].sort_order] = [order[swapIdx].sort_order, order[idx].sort_order];
+    try {
+      await api(`/pages/${activePage.id}/sections/reorder`, { method: 'PATCH', body: { order } });
+      await loadSections();
+    } catch (err) { showToast(`Couldn't reorder: ${err.message}`); }
+  }
+
+  modal.querySelector('#add-section-btn').addEventListener('click', async () => {
+    const type = modal.querySelector('#add-section-type').value;
+    try {
+      const newSection = await api(`/pages/${activePage.id}/sections`, {
+        method: 'POST',
+        body: { type, content: {} },
+      });
+      sections.push(newSection);
+      activeSectionId = newSection.id;
+      renderSectionList();
+      renderSectionForm(newSection);
+    } catch (err) { showToast(`Couldn't add section: ${err.message}`); }
+  });
+
+  // ---------- per-section form rendering ----------
+
+  function renderSectionForm(section) {
+    const schema = SECTION_FIELD_SCHEMAS[section.type];
+    const formPane = modal.querySelector('#section-form-pane');
+    const isOverride = section.override_html != null;
+
+    formPane.innerHTML = `
+      <h4 style="margin-top:0;">${schema?.label || section.type}</h4>
+      ${schema?.note ? `<p class="sub" style="margin-top:-8px;">${escapeHtml(schema.note)}</p>` : ''}
+      <label class="override-toggle">
+        <input type="checkbox" id="override-toggle" ${isOverride ? 'checked' : ''} />
+        Use custom HTML/CSS/JS for this section instead
+      </label>
+      <div id="structured-form"></div>
+      <div id="override-form" class="hidden"></div>
+      <div id="section-form-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-primary" id="save-section-btn">Save section</button>
+      </div>
+    `;
+
+    function showStructured() {
+      formPane.querySelector('#structured-form').classList.remove('hidden');
+      formPane.querySelector('#override-form').classList.add('hidden');
+    }
+    function showOverride() {
+      formPane.querySelector('#structured-form').classList.add('hidden');
+      formPane.querySelector('#override-form').classList.remove('hidden');
+    }
+
+    renderStructuredForm(formPane.querySelector('#structured-form'), schema, section.content || {});
+    renderOverrideForm(formPane.querySelector('#override-form'), section);
+
+    if (isOverride) showOverride(); else showStructured();
+
+    formPane.querySelector('#override-toggle').addEventListener('change', (e) => {
+      if (e.target.checked) showOverride(); else showStructured();
+    });
+
+    formPane.querySelector('#save-section-btn').addEventListener('click', async () => {
+      const errEl = formPane.querySelector('#section-form-error');
+      errEl.classList.add('hidden');
+      const useOverride = formPane.querySelector('#override-toggle').checked;
+      let body;
+      if (useOverride) {
+        body = {
+          override_html: formPane.querySelector('#override-html-input').value,
+          override_css: formPane.querySelector('#override-css-input').value,
+          override_js: formPane.querySelector('#override-js-input').value,
+        };
+      } else {
+        body = {
+          content: collectStructuredFormData(formPane.querySelector('#structured-form'), schema),
+          override_html: null,
+          override_css: null,
+          override_js: null,
+        };
+      }
+      try {
+        const updated = await api(`/sections/${section.id}`, { method: 'PATCH', body });
+        const idx = sections.findIndex(s => s.id === section.id);
+        sections[idx] = updated;
+        showToast('Section saved');
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
+  }
+
+  function renderOverrideForm(container, section) {
+    container.innerHTML = `
+      <label for="override-html-input">HTML</label>
+      <textarea id="override-html-input" rows="6" style="font-family:'SF Mono',Consolas,Monaco,monospace; font-size:12.5px;">${escapeHtml(section.override_html || '')}</textarea>
+      <label for="override-css-input">CSS</label>
+      <textarea id="override-css-input" rows="4" style="font-family:'SF Mono',Consolas,Monaco,monospace; font-size:12.5px;">${escapeHtml(section.override_css || '')}</textarea>
+      <label for="override-js-input">JavaScript</label>
+      <textarea id="override-js-input" rows="4" style="font-family:'SF Mono',Consolas,Monaco,monospace; font-size:12.5px;">${escapeHtml(section.override_js || '')}</textarea>
+    `;
+  }
+
+  // ---------- generic structured-field form renderer ----------
+  // Renders inputs from a schema's field list. List-type fields render as
+  // repeatable groups of their itemFields, with add/remove controls.
+  // Field values are read back out by collectStructuredFormData() using
+  // the same schema, via data-field-key attributes rather than relying on
+  // generated input IDs (which would collide for repeated list items).
+
+  function renderStructuredForm(container, schema, content) {
+    if (!schema) { container.innerHTML = '<p class="sub">Unknown section type.</p>'; return; }
+    container.innerHTML = schema.fields.map(field => renderField(field, content[field.key])).join('');
+    // Wire up "+ Add" buttons for every list field, including nested ones.
+    container.querySelectorAll('[data-add-list]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const listEl = container.querySelector(`[data-list-key="${btn.dataset.addList}"]`);
+        const itemFields = JSON.parse(btn.dataset.itemFields);
+        const div = document.createElement('div');
+        div.className = 'repeat-list-item';
+        div.innerHTML = renderListItemFields(itemFields, {});
+        listEl.appendChild(div);
+        wireRemoveButtons(container);
+      });
+    });
+    wireRemoveButtons(container);
+  }
+
+  function wireRemoveButtons(container) {
+    container.querySelectorAll('.remove-item-btn').forEach(btn => {
+      btn.onclick = () => btn.closest('.repeat-list-item').remove();
+    });
+  }
+
+  function renderField(field, value) {
+    if (field.type === 'list') {
+      const items = Array.isArray(value) ? value : [];
+      return `
+        <label>${escapeHtml(field.label)}</label>
+        <div data-list-key="${field.key}">
+          ${items.map(item => `<div class="repeat-list-item">${renderListItemFields(field.itemFields, item)}</div>`).join('')}
+        </div>
+        <button type="button" class="btn-secondary repeat-add-btn" data-add-list="${field.key}" data-item-fields='${JSON.stringify(field.itemFields)}'>+ Add ${escapeHtml(field.itemLabel || 'item')}</button>
+      `;
+    }
+    if (field.type === 'textarea') {
+      return `<label>${escapeHtml(field.label)}</label><textarea data-field-key="${field.key}" rows="3">${escapeHtml(value || '')}</textarea>`;
+    }
+    // text / url - same input type, url just gets a placeholder hint
+    return `<label>${escapeHtml(field.label)}</label><input type="text" data-field-key="${field.key}" value="${escapeHtml(value || '')}" ${field.type === 'url' ? 'placeholder="https://..."' : ''} />`;
+  }
+
+  function renderListItemFields(itemFields, item) {
+    const inner = itemFields.map(f => {
+      if (f.type === 'list') {
+        const items = Array.isArray(item[f.key]) ? item[f.key] : [];
+        return `
+          <label>${escapeHtml(f.label)}</label>
+          <div data-list-key="${f.key}">
+            ${items.map(sub => `<div class="repeat-list-item">${renderListItemFields(f.itemFields, sub)}</div>`).join('')}
+          </div>
+          <button type="button" class="btn-secondary repeat-add-btn" data-add-list="${f.key}" data-item-fields='${JSON.stringify(f.itemFields)}'>+ Add ${escapeHtml(f.itemLabel || 'item')}</button>
+        `;
+      }
+      if (f.type === 'textarea') {
+        return `<label>${escapeHtml(f.label)}</label><textarea data-field-key="${f.key}" rows="2">${escapeHtml(item[f.key] || '')}</textarea>`;
+      }
+      return `<label>${escapeHtml(f.label)}</label><input type="text" data-field-key="${f.key}" value="${escapeHtml(item[f.key] || '')}" />`;
+    }).join('');
+    return `<button type="button" class="remove-item-btn" title="Remove">&times;</button>${inner}`;
+  }
+
+  // Reads the rendered form's DOM back into a plain content object,
+  // matching the schema shape exactly (mirrors renderField/renderStructuredForm).
+  function collectStructuredFormData(container, schema) {
+    const result = {};
+    for (const field of schema.fields) {
+      result[field.key] = collectFieldValue(container, field);
+    }
+    return result;
+  }
+
+  function collectFieldValue(scope, field) {
+    if (field.type === 'list') {
+      const listEl = scope.querySelector(`[data-list-key="${field.key}"]`);
+      if (!listEl) return [];
+      return Array.from(listEl.children).map(itemEl => {
+        const obj = {};
+        for (const subField of field.itemFields) {
+          obj[subField.key] = collectFieldValue(itemEl, subField);
+        }
+        return obj;
+      });
+    }
+    // For simple fields, find the input/textarea that's a DIRECT field of
+    // this scope - using a query that stops at nested .repeat-list-item
+    // boundaries would be more robust, but since each item's own fields
+    // are queried from that item's own element as scope (see above), a
+    // plain querySelector on data-field-key is safe here: nested list
+    // items are only ever searched from their own itemEl scope, not from
+    // an ancestor scope that could also match a deeper-nested duplicate.
+    const el = scope.querySelector(`[data-field-key="${field.key}"]`);
+    return el ? el.value.trim() : '';
+  }
+
+  // ---------- client-side preview rendering ----------
+  // A JS port of section-renderer.js's templates, used to render the
+  // preview iframe instantly without a server round-trip per keystroke.
+  // Deliberately mirrors the same CSS class names (evc-*) as the real
+  // server-side renderer so the preview visually matches what actually
+  // ships - if the server templates change, this should be updated to
+  // match (see section-renderer.js as the source of truth).
+
+  const PREVIEW_BASE_CSS = `
+:root { --event-primary: ${ev.primary_color || '#624185'}; --event-accent: ${ev.accent_color || '#FFA345'}; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1d1a24; }
+.evc-section { padding: 48px 24px; max-width: 960px; margin: 0 auto; }
+.evc-btn { display: inline-block; padding: 10px 24px; border-radius: 8px; font-weight: 700; text-decoration: none; }
+.evc-btn-primary { background: var(--event-accent); color: #1a1a1a; }
+.evc-header { background: var(--event-primary); padding: 16px 24px; max-width: none; }
+.evc-header-inner { max-width: 960px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
+.evc-logo { height: 36px; }
+.evc-logo-text { color: #fff; font-weight: 700; font-size: 18px; }
+.evc-nav { display: flex; gap: 20px; }
+.evc-nav-link { color: #fff; text-decoration: none; font-size: 14px; opacity: 0.9; }
+.evc-countdown { text-align: center; padding: 32px 24px; }
+.evc-countdown-label { display: block; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b6577; margin-bottom: 12px; }
+.evc-countdown-timer { display: flex; justify-content: center; gap: 20px; }
+.evc-countdown-unit { display: flex; flex-direction: column; align-items: center; }
+.evc-countdown-value { font-size: 32px; font-weight: 700; color: var(--event-primary); }
+.evc-countdown-unit-label { font-size: 11px; text-transform: uppercase; color: #6b6577; }
+.evc-hero { text-align: center; padding: 80px 24px; background-size: cover; background-position: center; }
+.evc-hero-title { font-size: 40px; font-weight: 700; margin: 0 0 12px; }
+.evc-hero-subtitle { font-size: 18px; color: #6b6577; margin: 0 0 24px; }
+.evc-cta { text-align: center; }
+.evc-cta h2 { font-size: 28px; margin: 0 0 12px; }
+.evc-sponsors h2, .evc-speakers h2, .evc-exhibitors h2 { text-align: center; font-size: 26px; margin: 0 0 32px; }
+.evc-sponsor-tier { margin-bottom: 32px; text-align: center; }
+.evc-sponsor-tier-name { font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: #6b6577; margin-bottom: 16px; }
+.evc-sponsor-logos { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+.evc-sponsor-logo img { height: 48px; }
+.evc-speaker-grid, .evc-exhibitor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; }
+.evc-speaker-card { text-align: center; }
+.evc-speaker-photo { width: 120px; height: 120px; border-radius: 50%; object-fit: cover; margin: 0 auto 12px; }
+.evc-speaker-photo-placeholder { background: #f0eef4; }
+.evc-speaker-name { font-size: 16px; margin: 0 0 4px; }
+.evc-speaker-title { font-size: 13px; color: #6b6577; margin: 0 0 8px; }
+.evc-exhibitor-card { display: block; text-decoration: none; color: inherit; border: 1px solid #e3e0ea; border-radius: 10px; padding: 20px; text-align: center; }
+.evc-exhibitor-logo { height: 40px; margin-bottom: 12px; }
+.evc-footer { background: #f7f6f9; text-align: center; padding: 32px 24px; max-width: none; }
+.evc-footer-links { display: flex; justify-content: center; gap: 16px; margin-top: 8px; }
+.evc-footer-links a { color: #6b6577; font-size: 12px; text-decoration: none; }
+.evc-registration { max-width: 480px; }
+.evc-registration-heading { text-align: center; font-size: 26px; margin: 0 0 24px; }
+.evc-reg-form { text-align: left; }
+.evc-field { margin-bottom: 16px; }
+.evc-field label { display: block; font-size: 13px; margin-bottom: 4px; color: #6b6577; }
+.evc-field input, .evc-field select { width: 100%; padding: 9px 12px; border-radius: 6px; border: 1px solid #e3e0ea; font-size: 14px; font-family: inherit; }
+`;
+
+  function previewRenderSection(section) {
+    if (section.override_html != null) return section.override_html;
+    const c = section.content || {};
+    switch (section.type) {
+      case 'header':
+        return `<header class="evc-section evc-header"><div class="evc-header-inner">
+          ${ev.logo_url ? `<img src="${escapeHtml(ev.logo_url)}" class="evc-logo" />` : `<span class="evc-logo-text">${escapeHtml(ev.title)}</span>`}
+          <nav class="evc-nav">${(c.nav_links || []).map(l => `<a href="#" class="evc-nav-link">${escapeHtml(l.label)}</a>`).join('')}</nav>
+        </div></header>`;
+      case 'countdown':
+        if (!ev.starts_at) return '';
+        return `<section class="evc-section evc-countdown">
+          <span class="evc-countdown-label">${escapeHtml(c.label || 'Event starts in')}</span>
+          <div class="evc-countdown-timer">
+            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">days</span></div>
+            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">hrs</span></div>
+            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">min</span></div>
+            <div class="evc-countdown-unit"><span class="evc-countdown-value">--</span><span class="evc-countdown-unit-label">sec</span></div>
+          </div></section>`;
+      case 'hero':
+        return `<section class="evc-section evc-hero">
+          <h1 class="evc-hero-title">${escapeHtml(c.title || ev.title)}</h1>
+          ${c.subtitle ? `<p class="evc-hero-subtitle">${escapeHtml(c.subtitle)}</p>` : ''}
+          ${c.cta_label ? `<a href="#" class="evc-btn evc-btn-primary">${escapeHtml(c.cta_label)}</a>` : ''}
+        </section>`;
+      case 'cta':
+        return `<section class="evc-section evc-cta">
+          ${c.heading ? `<h2>${escapeHtml(c.heading)}</h2>` : ''}
+          ${c.body ? `<p>${escapeHtml(c.body)}</p>` : ''}
+          ${c.button_label ? `<a href="#" class="evc-btn evc-btn-primary">${escapeHtml(c.button_label)}</a>` : ''}
+        </section>`;
+      case 'sponsors':
+        return `<section class="evc-section evc-sponsors"><h2>${escapeHtml(c.heading || 'Our Sponsors')}</h2>
+          ${(c.tiers || []).map(tier => `<div class="evc-sponsor-tier"><h3 class="evc-sponsor-tier-name">${escapeHtml(tier.tier_name)}</h3>
+            <div class="evc-sponsor-logos">${(tier.logos || []).map(l => `<div class="evc-sponsor-logo"><img src="${escapeHtml(l.logo_url)}" alt="${escapeHtml(l.name)}" /></div>`).join('')}</div></div>`).join('')}
+        </section>`;
+      case 'speakers':
+        return `<section class="evc-section evc-speakers"><h2>${escapeHtml(c.heading || 'Speakers')}</h2>
+          <div class="evc-speaker-grid">${(c.people || []).map(p => `<div class="evc-speaker-card">
+            ${p.photo_url ? `<img src="${escapeHtml(p.photo_url)}" class="evc-speaker-photo" />` : '<div class="evc-speaker-photo evc-speaker-photo-placeholder"></div>'}
+            <h3 class="evc-speaker-name">${escapeHtml(p.name)}</h3>
+            ${p.title ? `<p class="evc-speaker-title">${escapeHtml(p.title)}</p>` : ''}
+          </div>`).join('')}</div>
+        </section>`;
+      case 'exhibitors':
+        return `<section class="evc-section evc-exhibitors"><h2>${escapeHtml(c.heading || 'Exhibitors')}</h2>
+          <div class="evc-exhibitor-grid">${(c.booths || []).map(b => `<div class="evc-exhibitor-card">
+            ${b.logo_url ? `<img src="${escapeHtml(b.logo_url)}" class="evc-exhibitor-logo" />` : ''}
+            <h3>${escapeHtml(b.name)}</h3>
+            ${b.description ? `<p>${escapeHtml(b.description)}</p>` : ''}
+          </div>`).join('')}</div>
+        </section>`;
+      case 'custom':
+        return `<section class="evc-section evc-custom">
+          ${c.heading ? `<h2>${escapeHtml(c.heading)}</h2>` : ''}
+          ${c.body ? `<div>${escapeHtml(c.body)}</div>` : ''}
+        </section>`;
+      case 'footer':
+        return `<footer class="evc-section evc-footer"><span>${escapeHtml(c.text || 'Powered by evenclo.')}</span>
+          <nav class="evc-footer-links">${(c.links || []).map(l => `<a href="#">${escapeHtml(l.label)}</a>`).join('')}</nav>
+        </footer>`;
+      case 'registration_form':
+        // Static placeholder, not a live fetch from /api/fields - this is
+        // a preview-only approximation. The real, live form (with actual
+        // configured fields) only renders on the published page itself.
+        return `<section class="evc-section evc-registration">
+          <h2 class="evc-registration-heading">${escapeHtml(c.heading || 'Register')}</h2>
+          <form class="evc-reg-form" onsubmit="return false;">
+            <div class="evc-field"><label>Full name</label><input type="text" disabled /></div>
+            <div class="evc-field"><label>Email</label><input type="email" disabled /></div>
+            <p style="font-size:12px; color:#999; margin:8px 0 16px;">(Your configured form fields will appear here)</p>
+            <button type="submit" class="evc-btn evc-btn-primary" disabled>Register</button>
+          </form>
+        </section>`;
+      case 'navbar':
+        return `<header class="evc-section evc-navbar">
+          <div class="evc-navbar-container">
+            <div class="evc-navbar-brand">
+              ${ev.logo_url ? `<img src="${escapeHtml(ev.logo_url)}" alt="${escapeHtml(ev.title)}" class="evc-logo" />` : `<span class="evc-logo-text">${escapeHtml(ev.title)}</span>`}
+            </div>
+            <nav class="evc-navbar-menu">
+              ${(c.nav_links || []).map(link => `<a href="${escapeHtml(link.page_slug || '')}" class="evc-nav-link">${escapeHtml(link.label)}</a>`).join('')}
+            </nav>
+            <div class="evc-navbar-cta">
+              ${c.cta_button_label ? `<a href="${escapeHtml(c.cta_button_url || '#register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(c.cta_button_label)}</a>` : ''}
+              <button class="evc-navbar-toggle" aria-label="Toggle navigation">
+                <span></span><span></span><span></span>
+              </button>
+            </div>
+          </div>
+        </header>`;
+      case 'about_event':
+        const description = c.description || ev.description || 'Join us for an unforgettable experience';
+        const highlights = (c.highlights || []).map(highlight => `
+          <div class="evc-about-highlight">
+            <div class="evc-highlight-icon">${highlight.icon || '🎯'}</div>
+            <div class="evc-highlight-text">
+              <h3>${escapeHtml(highlight.title || 'Key Feature')}</h3>
+              <p>${escapeHtml(highlight.description || '')}</p>
+            </div>
+          </div>`).join('');
+
+        let visualContent = '<div class="evc-about-visual evc-about-blob"></div>'; // Default gradient blob
+
+        if (c.visual_style === 'image' && c.background_image_url) {
+          visualContent = `<div class="evc-about-visual evc-about-image" style="background-image: url('${escapeHtml(c.background_image_url)}')"></div>`;
+        } else if (c.visual_style === 'video' && c.video_url) {
+          visualContent = `<div class="evc-about-visual evc-about-video">
+            <video muted loop playsinline>
+              <source src="${escapeHtml(c.video_url)}" type="video/mp4">
+            </video>
+          </div>`;
+        }
+
+        return `<section class="evc-section evc-about-event">
+          <div class="evc-about-container">
+            <div class="evc-about-content">
+              <h2>${escapeHtml(c.heading || 'About the Event')}</h2>
+              <p class="evc-about-description">${escapeHtml(description)}</p>
+              ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
+            </div>
+            <div class="evc-about-visual-wrapper">
+              ${visualContent}
+            </div>
+          </div>
+        </section>`;
+      case 'stats_social_proof':
+        const stats = (c.stats || []).map(stat => `
+          <div class="evc-stat-item" data-value="${stat.value || 0}">
+            <div class="evc-stat-number">0</div>
+            <div class="evc-stat-label">${escapeHtml(stat.label || '')}</div>
+          </div>`).join('');
+
+        return `<section class="evc-section evc-stats">
+          <div class="evc-stats-container">
+            <h2>${escapeHtml(c.heading || 'Event Stats')}</h2>
+            <div class="evc-stats-grid">
+              ${stats}
+            </div>
+          </div>
+        </section>`;
+      case 'schedule_agenda':
+        const days = (c.days || []).map((day, index) => ({
+          index: index + 1,
+          label: day.label || `Day ${index + 1}`,
+          sessions: day.sessions || []
+        }));
+
+        const tabsHtml = days.map(day => `
+          <button class="evc-agenda-tab${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">${escapeHtml(day.label)}</button>`).join('');
+
+        const daysHtml = days.map(day => `
+          <div class="evc-agenda-day${day.index === 1 ? ' evc-active' : ''}" data-day="${day.index}">
+            ${day.sessions.map((session, sessionIndex) => `
+              <div class="evc-agenda-session">
+                <div class="evc-session-time">${escapeHtml(session.time || '')}</div>
+                <div class="evc-session-content">
+                  <h3 class="evc-session-title">${escapeHtml(session.title || '')}</h3>
+                  ${session.speaker ? `<p class="evc-session-speaker">${escapeHtml(session.speaker)}</p>` : ''}
+                  ${session.description ? `<p class="evc-session-description">${escapeHtml(session.description)}</p>` : ''}
+                  ${session.track ? `<span class="evc-session-track">${escapeHtml(session.track)}</span>` : ''}
+                </div>
+              </div>`).join('')}
+          </div>`).join('');
+
+        return `<section class="evc-section evc-schedule-agenda">
+          <div class="evc-agenda-container">
+            <h2>${escapeHtml(c.heading || 'Schedule & Agenda')}</h2>
+            <div class="evc-agenda-tabs">
+              ${tabsHtml}
+            </div>
+            <div class="evc-agenda-days">
+              ${daysHtml}
+            </div>
+          </div>
+        </section>`;
+      case 'workshops_services':
+        const workshops = (c.workshops || []).map(workshop => `
+          <div class="evc-workshop-card">
+            ${workshop.icon ? `<div class="evc-workshop-icon">${workshop.icon}</div>` : '<div class="evc-workshop-icon">🎓</div>'}
+            <div class="evc-workshop-content">
+              <h3>${escapeHtml(workshop.title || 'Workshop Title')}</h3>
+              <p>${escapeHtml(workshop.description || 'Workshop description')}</p>
+              <div class="evc-workshop-meta">
+                <span class="evc-workshop-duration">${escapeHtml(workshop.duration || '1 hour')}</span>
+                <span class="evc-workshop-capacity">${escapeHtml(workshop.capacity || '20 spots')}</span>
+              </div>
+              ${workshop.cta_label ? `<a href="${escapeHtml(workshop.cta_url || '#')}" class="evc-btn evc-btn-outline evc-workshop-cta">${escapeHtml(workshop.cta_label)}</a>` : ''}
+            </div>
+          </div>`).join('');
+
+        return `<section class="evc-section evc-workshops-services">
+          <div class="evc-workshops-container">
+            <h2>${escapeHtml(c.heading || 'Workshops & Services')}</h2>
+            <p>${escapeHtml(c.subtitle || 'Enhance your experience with our specialized workshops')}</p>
+            <div class="evc-workshops-grid">
+              ${workshops}
+            </div>
+          </div>
+        </section>`;
+      case 'venue_location':
+        const venueName = escapeHtml(ev.venue_name || c.venue_name || 'Venue TBD');
+        const venueCity = escapeHtml(ev.venue_city || c.venue_city || 'City TBD');
+        const venueAddress = escapeHtml(ev.venue_address || c.venue_address || 'Address TBD');
+        const amenities = (c.amenities || []).map(amenity => `
+          <div class="evc-amenity-item">
+            <div class="evc-amenity-icon">${amenity.icon || '✓'}</div>
+            <div class="evc-amenity-text">${escapeHtml(amenity.text || '')}</div>
+          </div>`).join('');
+
+        // Google Maps iframe - using placeholder URL as per constraints
+        const mapUrl = c.google_maps_url ||
+          `https://www.google.com/maps/embed/v1/place?key=YOUR_API_KEY&q=${encodeURIComponent(venueName + ', ' + venueCity)}`;
+
+        return `<section class="evc-section evc-venue-location">
+          <div class="evc-location-container">
+            <div class="evc-location-info">
+              <h2>${escapeHtml(c.heading || 'Event Location')}</h2>
+              <div class="evc-venue-details">
+                <h3>${venueName}</h3>
+                <p class="evc-venue-address">${venueAddress}</p>
+                <p class="evc-venue-city">${venueCity}</p>
+                ${amenities ? `<div class="evc-venue-amenities">${amenities}</div>` : ''}
+              </div>
+            </div>
+            <div class="evc-location-map">
+              <iframe
+                src="${escapeHtml(mapUrl)}"
+                width="100%"
+                height="400"
+                style="border:0; border-radius: 12px;"
+                allowfullscreen=""
+                loading="lazy">
+              </iframe>
+            </div>
+          </div>
+        </section>`;
+      case 'registration_cta':
+        return `<section class="evc-section evc-registration-cta">
+          <div class="evc-cta-container">
+            <h2>${escapeHtml(c.heading || 'Secure Your Spot')}</h2>
+            <p>${escapeHtml(c.subtitle || 'Limited seats available - register now!')}</p>
+            <a href="${escapeHtml(c.cta_url || '#register')}" class="evc-btn evc-btn-primary evc-cta-button">
+              ${escapeHtml(c.cta_label || 'Register Now')}
+            </a>
+            <div class="evc-cta-trust-signals">
+              <span>Free cancellation</span>
+              <span>Instant confirmation</span>
+              <span>QR ticket delivered by email</span>
+            </div>
+          </div>
+        </section>`;
+      case 'faq_accordion':
+        const faqs = (c.faqs || []).map((faq, index) => `
+          <div class="evc-faq-item">
+            <div class="evc-faq-question" data-index="${index}">
+              <h3>${escapeHtml(faq.question || '')}</h3>
+              <button class="evc-faq-toggle" aria-expanded="false">
+                <span class="evc-toggle-icon">+</span>
+              </button>
+            </div>
+            <div class="evc-faq-answer">
+              <p>${escapeHtml(faq.answer || '')}</p>
+            </div>
+          </div>`).join('');
+
+        return `<section class="evc-section evc-faq-accordion">
+          <div class="evc-faq-container">
+            <h2>${escapeHtml(c.heading || 'Frequently Asked Questions')}</h2>
+            <div class="evc-faq-list">
+              ${faqs}
+            </div>
+          </div>
+        </section>`;
+      default:
+        return '';
     }
   }
 
-  // Initialize app state
-  function init() {
-    // Check if we're already logged in (app is visible)
-    const app = document.getElementById('app');
-    if (app && app.style.display === 'flex') {
-      // User appears to be logged in, update header if needed
-      updateHeaderFromEvent();
-    }
+  function renderClientPreview() {
+    const frame = modal.querySelector('#section-preview-frame');
+    const body = sections.map(previewRenderSection).join('\n');
+    frame.srcdoc = `<!DOCTYPE html><html><head><style>${PREVIEW_BASE_CSS}</style></head><body>${body}</body></html>`;
   }
 
-  // Initialize when DOM is loaded
-  document.addEventListener('DOMContentLoaded', init);
+  // Initial render - without this, the modal opens with empty page tabs
+  // and an empty section list, since renderPageTabs/loadSections are only
+  // otherwise invoked from later event handlers (page switch, add page,
+  // etc.), never on first open.
+  loadSections();
+}
+
+  // ════════════════════════════════════════════════════
+  // FORM BUILDER (merged from form-editor.html)
+  // ════════════════════════════════════════════════════
+
+  document.getElementById('open-form-builder-btn').addEventListener('click', () => {
+    const errEl = document.getElementById('form-builder-panel-error');
+    errEl.style.display = 'none';
+    if (!eventId) { errEl.textContent = 'Event not loaded yet. Please try again in a moment.'; errEl.style.display = 'block'; return; }
+    fbOpen(eventId);
+  });
+
+  document.getElementById('fb-close').addEventListener('click', () => document.getElementById('form-builder-backdrop').classList.remove('open'));
+
+  let fbFields = [], fbTypes = [], fbSteps = [], fbFormSettings = {};
+  let fbActiveFieldId = null, fbPreviewDebounce = null, fbSortableInst = null;
+
+  const FB_TYPE_LABELS = { text:'Text',textarea:'Long text',email:'Email',phone:'Phone',url:'URL',number:'Number',rating:'Rating',select:'Dropdown',multiselect:'Multi-select',checkbox:'Checkbox',radio:'Radio',date:'Date',daterange:'Date range',time:'Time',file:'File upload',country:'Country',consent:'Consent',heading:'Heading',matrix:'Matrix',hidden:'Hidden' };
+  const FB_OP_LABELS   = { equals:'equals',not_equals:'≠',contains:'contains',not_contains:'not contains',is_empty:'is empty',is_not_empty:'is not empty',greater_than:'>',less_than:'<',is_one_of:'is one of',is_not_one_of:'not one of' };
+  const FB_ACT_LABELS  = { show:'Show',hide:'Hide',require:'Make required',unrequire:'Make optional',skip_step:'Skip step',disqualify:'Disqualify' };
+
+  async function fbFetch(path, opts={}) {
+    const method = (opts.method||'GET').toUpperCase();
+    const bodyless = method==='GET'||method==='HEAD';
+    const fo = { credentials:'include', headers:{'Content-Type':'application/json'}, method };
+    if (!bodyless && opts.body) fo.body = typeof opts.body==='string' ? opts.body : JSON.stringify(opts.body);
+    const res = await fetch('/dashboard/api'+path, fo);
+    const data = await res.json().catch(()=>({}));
+    if (!res.ok) throw new Error(data.error||`HTTP ${res.status}`);
+    return data;
+  }
+
+  async function fbOpen(evId) {
+    document.getElementById('form-builder-backdrop').classList.add('open');
+    document.getElementById('fb-fields-list').innerHTML = '<p class="fb-fields-empty">Loading…</p>';
+    document.getElementById('fb-settings-col').innerHTML = '<div class="fb-settings-empty">← Select a field to edit it</div>';
+    try {
+      const [evData, flds, typs, stps] = await Promise.all([
+        fbFetch(`/events/${evId}/form`), fbFetch(`/events/${evId}/fields`),
+        fbFetch(`/events/${evId}/attendee-types`), fbFetch(`/events/${evId}/form-steps`),
+      ]);
+      fbFields=flds; fbTypes=typs; fbSteps=stps;
+      fbFormSettings={form_mode:evData.form_mode,form_submit_label:evData.form_submit_label,form_success_url:evData.form_success_url,form_success_msg:evData.form_success_msg};
+      document.getElementById('fb-preview-link').href = `/dashboard/api/events/${evId}/form/preview`;
+      fbRenderFieldList(); fbRenderTypesPanel(); fbRenderStepsPanel(); fbRenderSettingsPanel(); fbSchedulePreview(); fbInitSortable();
+    } catch(err) { showToast('Form builder failed to load: '+err.message, true); document.getElementById('form-builder-backdrop').classList.remove('open'); }
+  }
+
+  // Inner tabs
+  document.querySelectorAll('.fb-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.fb-tab').forEach(t=>t.classList.remove('active')); tab.classList.add('active');
+      const t=tab.dataset.fbtab;
+      document.getElementById('fb-edit-view').style.display      = t==='fields'  ?'':'none';
+      document.getElementById('fb-types-panel').style.display    = t==='types'   ?'flex':'none';
+      document.getElementById('fb-steps-panel').style.display    = t==='steps'   ?'flex':'none';
+      document.getElementById('fb-settings-panel').style.display = t==='settings'?'flex':'none';
+    });
+  });
+
+  // Mode / device toggles
+  document.querySelectorAll('.fb-mode-btn').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.fb-mode-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active');
+    const isP=btn.dataset.fbmode==='preview';
+    document.getElementById('fb-edit-view').className = isP?'fb-body fb-preview-only':'fb-body';
+    if(isP) fbSchedulePreview();
+  }));
+  document.querySelectorAll('.fb-dev-btn').forEach(btn => btn.addEventListener('click', () => {
+    document.querySelectorAll('.fb-dev-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active');
+    document.getElementById('fb-preview-frame').className = btn.dataset.fbdevice;
+  }));
+
+  // Sortable
+  async function fbInitSortable() {
+    await loadSortable();
+    const listEl = document.getElementById('fb-fields-list');
+    if (fbSortableInst) { fbSortableInst.destroy(); fbSortableInst=null; }
+    fbSortableInst = new Sortable(listEl, { handle:'.fb-drag-handle', animation:150, ghostClass:'fb-sortable-ghost', filter:'.fb-fields-empty',
+      onEnd: async () => {
+        const rows=[...listEl.querySelectorAll('.fb-field-row')];
+        const order=rows.map((r,i)=>({id:r.dataset.fieldId,sort_order:i}));
+        try { await fbFetch(`/events/${eventId}/fields/reorder`,{method:'PATCH',body:{order}}); fbFields.sort((a,b)=>order.findIndex(o=>o.id===a.id)-order.findIndex(o=>o.id===b.id)); fbSchedulePreview(); }
+        catch(err) { showToast('Reorder failed: '+err.message,true); fbRenderFieldList(); }
+      }
+    });
+  }
+
+  // Field list
+  function fbRenderFieldList() {
+    const wrap=document.getElementById('fb-fields-list');
+    if(!fbFields.length){wrap.innerHTML='<p class="fb-fields-empty">No fields yet. Add one below.</p>';return;}
+    wrap.innerHTML=fbFields.map(f=>`
+      <div class="fb-field-row${f.id===fbActiveFieldId?' active':''}" data-field-id="${escapeHtml(f.id)}">
+        <span class="fb-drag-handle">⠿</span>
+        <span class="fb-field-name">${escapeHtml(f.label)}</span>
+        <span class="fb-field-badge">${escapeHtml(FB_TYPE_LABELS[f.field_type]||f.field_type)}</span>
+        ${f.is_built_in?`<span class="fb-built-in-lock">🔒</span>`:`<button class="fb-field-del" data-del="${escapeHtml(f.id)}">✕</button>`}
+      </div>`).join('');
+    wrap.querySelectorAll('.fb-field-row').forEach(row=>{
+      row.addEventListener('click',e=>{
+        if(e.target.closest('.fb-field-del,.fb-drag-handle'))return;
+        fbActiveFieldId=row.dataset.fieldId; fbRenderFieldList(); fbRenderFieldSettings(fbFields.find(f=>f.id===fbActiveFieldId));
+      });
+      const del=row.querySelector('.fb-field-del');
+      if(del) del.addEventListener('click',async e=>{
+        e.stopPropagation(); if(!confirm('Delete this field?'))return;
+        try{await fbFetch(`/events/${eventId}/fields/${del.dataset.del}`,{method:'DELETE'});fbFields=fbFields.filter(f=>f.id!==del.dataset.del);if(fbActiveFieldId===del.dataset.del){fbActiveFieldId=null;document.getElementById('fb-settings-col').innerHTML='<div class="fb-settings-empty">← Select a field to edit it</div>';}fbRenderFieldList();fbSchedulePreview();}
+        catch(err){showToast(err.message,true);}
+      });
+    });
+  }
+
+  document.getElementById('fb-add-field-btn').addEventListener('click', async()=>{
+    const type=document.getElementById('fb-add-field-type').value;
+    try{const f=await fbFetch(`/events/${eventId}/fields`,{method:'POST',body:{label:FB_TYPE_LABELS[type]||type,field_type:type,required:false}});fbFields.push(f);fbActiveFieldId=f.id;fbRenderFieldList();fbRenderFieldSettings(f);fbSchedulePreview();fbInitSortable();}
+    catch(err){showToast('Add failed: '+err.message,true);}
+  });
+
+  // Settings drawer
+  function fbRenderFieldSettings(field) {
+    const col=document.getElementById('fb-settings-col');
+    const hasOpts=['select','multiselect','checkbox','radio'].includes(field.field_type);
+    const hasVal=['text','textarea','number','rating','multiselect','checkbox','file'].includes(field.field_type);
+    const opts=Array.isArray(field.options)?field.options:[];
+    const rules=Array.isArray(field.logic_rules)?field.logic_rules:[];
+    col.innerHTML=`<div class="fb-settings-inner">
+      <div class="fb-settings-top">
+        <h4 class="fb-settings-title">${escapeHtml(FB_TYPE_LABELS[field.field_type]||field.field_type)}</h4>
+        <div style="display:flex;align-items:center;gap:8px;"><span class="fb-save-status" id="fb-ss"></span><button class="fb-btn fb-btn-primary fb-btn-xs" id="fb-fld-save">Save</button></div>
+      </div>
+      <div class="fb-field-group"><label class="fb-field-label">Label</label><input type="text" id="fb-fs-lbl" value="${escapeHtml(field.label)}" ${field.is_built_in&&field.field_type==='email'?'readonly':''}/></div>
+      ${field.field_type!=='heading'&&field.field_type!=='hidden'?`<div class="fb-field-group"><label class="fb-field-label">Placeholder</label><input type="text" id="fb-fs-ph" value="${escapeHtml(field.placeholder||'')}"/></div>`:''}
+      <div class="fb-field-group"><label class="fb-field-label">${field.field_type==='consent'?'Consent text':'Helper text'}</label><textarea id="fb-fs-hlp" rows="2">${escapeHtml(field.helper_text||'')}</textarea></div>
+      ${field.field_type!=='heading'?`<div class="fb-toggle-row"><span class="fb-toggle-label">Required</span><label class="fb-toggle"><input type="checkbox" id="fb-fs-req" ${field.required?'checked':''} ${field.is_built_in?'disabled':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div>`:''}
+      ${hasOpts?`<div class="fb-divider"></div><div class="fb-field-group"><label class="fb-field-label">Options</label><div class="fb-options-list" id="fb-opts-list">${opts.map(o=>`<div class="fb-option-item"><input type="text" class="fb-opt-lbl" value="${escapeHtml(o.label||'')}" placeholder="Label"/><input type="text" class="fb-opt-val" value="${escapeHtml(o.value||'')}" placeholder="Value" style="width:90px;"/><button class="fb-option-del">✕</button></div>`).join('')}</div><button class="fb-btn fb-btn-secondary fb-btn-xs" id="fb-add-opt" style="margin-top:6px;">+ Add option</button></div>`:''}
+      ${hasVal?fbBuildValSection(field):''}
+      ${fbFormSettings.form_mode==='multi'&&fbSteps.length?`<div class="fb-divider"></div><div class="fb-field-group"><label class="fb-field-label">Assign to step</label><select id="fb-fs-step"><option value="">— No step —</option>${fbSteps.map(s=>`<option value="${escapeHtml(s.id)}"${field.step_id===s.id?' selected':''}>${escapeHtml(s.title)}</option>`).join('')}</select></div>`:''}
+      ${fbTypes.length>1?`<div class="fb-divider"></div><div class="fb-field-group"><label class="fb-field-label">Show only for attendee types</label><div id="fb-type-restrict" style="display:flex;flex-direction:column;gap:5px;margin-top:4px;">${fbTypes.map(t=>`<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;color:var(--fb-text);"><input type="checkbox" value="${escapeHtml(t.id)}" ${(field.attendee_type_ids||[]).includes(t.id)?'checked':''}/> ${escapeHtml(t.name)}</label>`).join('')}</div></div>`:''}
+      <div class="fb-logic-section">
+        <div class="fb-logic-header"><span class="fb-logic-title">Conditional logic</span><button class="fb-btn fb-btn-secondary fb-btn-xs" id="fb-add-rule">+ Add rule</button></div>
+        <div id="fb-rules-list">${rules.map((r,ri)=>fbRuleCard(r,ri,field)).join('')}</div>
+      </div>
+    </div>`;
+    // wire options
+    const ol=col.querySelector('#fb-opts-list');
+    if(ol){col.querySelector('#fb-add-opt')?.addEventListener('click',()=>{const d=document.createElement('div');d.className='fb-option-item';d.innerHTML=`<input type="text" class="fb-opt-lbl" placeholder="Label"/><input type="text" class="fb-opt-val" placeholder="Value" style="width:90px;"/><button class="fb-option-del">✕</button>`;ol.appendChild(d);d.querySelector('.fb-option-del').addEventListener('click',()=>d.remove());});ol.querySelectorAll('.fb-option-del').forEach(b=>b.addEventListener('click',()=>b.closest('.fb-option-item').remove()));}
+    // wire rules
+    const rl=col.querySelector('#fb-rules-list');
+    col.querySelector('#fb-add-rule')?.addEventListener('click',()=>{const ri=rl.children.length;const d=document.createElement('div');d.innerHTML=fbRuleCard({conditions:[{field_id:fbFields[0]?.id||'',op:'equals',value:''}],match:'all',action:'show',target_id:field.id},ri,field);rl.appendChild(d.firstElementChild);fbWireRule(rl.lastElementChild,field);});
+    col.querySelectorAll('.fb-rule-card').forEach(c=>fbWireRule(c,field));
+    col.querySelector('#fb-fld-save').addEventListener('click',()=>fbSaveField(field));
+    col.addEventListener('input',()=>{clearTimeout(col._d);col._d=setTimeout(()=>fbSaveField(field,true),800);});
+    col.addEventListener('change',()=>{clearTimeout(col._d);col._d=setTimeout(()=>fbSaveField(field,true),800);});
+  }
+
+  function fbBuildValSection(field) {
+    const v=field.validation||{},ft=field.field_type;
+    let h=`<div class="fb-divider"></div><div class="fb-field-group"><label class="fb-field-label">Validation</label>`;
+    if(['text','textarea'].includes(ft)) h+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;"><div><label class="fb-field-label">Min length</label><input type="number" id="fb-vmin" value="${escapeHtml(String(v.min||''))}" placeholder="—"/></div><div><label class="fb-field-label">Max length</label><input type="number" id="fb-vmax" value="${escapeHtml(String(v.max||''))}" placeholder="—"/></div></div>`;
+    if(['number','rating'].includes(ft)) h+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;"><div><label class="fb-field-label">Min</label><input type="number" id="fb-vmin" value="${escapeHtml(String(v.min??''))}"/></div><div><label class="fb-field-label">Max</label><input type="number" id="fb-vmax" value="${escapeHtml(String(v.max??ft==='rating'?5:''))}"/></div></div>`;
+    if(['multiselect','checkbox'].includes(ft)) h+=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px;"><div><label class="fb-field-label">Min selections</label><input type="number" id="fb-vmins" value="${escapeHtml(String(v.min_selections||''))}"/></div><div><label class="fb-field-label">Max selections</label><input type="number" id="fb-vmaxs" value="${escapeHtml(String(v.max_selections||''))}"/></div></div>`;
+    if(ft==='file') h+=`<div style="margin-top:4px;"><label class="fb-field-label">Allowed types</label><input type="text" id="fb-vat" value="${escapeHtml((v.allowed_types||[]).join(','))}" placeholder=".pdf,.jpg"/><label class="fb-field-label" style="margin-top:6px;">Max size (MB)</label><input type="number" id="fb-vsz" value="${escapeHtml(String(v.max_size_mb||10))}"/></div>`;
+    return h+`</div>`;
+  }
+
+  function fbRuleCard(rule,ri,field) {
+    const conds=rule.conditions||[],match=rule.match||'all';
+    return `<div class="fb-rule-card">
+      <button class="fb-rule-del">✕</button>
+      <div class="fb-match-toggle"><button class="fb-match-btn${match==='all'?' active':''}" data-match="all">ALL</button><button class="fb-match-btn${match==='any'?' active':''}" data-match="any">ANY</button><span class="fb-sub" style="margin-left:4px;">must pass</span></div>
+      <div class="fb-conditions-list">${conds.map(c=>`<div class="fb-rule-row"><select class="fb-cf">${fbFields.map(f=>`<option value="${escapeHtml(f.id)}"${c.field_id===f.id?' selected':''}>${escapeHtml(f.label)}</option>`).join('')}</select><select class="fb-co">${Object.entries(FB_OP_LABELS).map(([v,l])=>`<option value="${v}"${c.op===v?' selected':''}>${l}</option>`).join('')}</select><input type="text" class="fb-cv" value="${escapeHtml(c.value||'')}" placeholder="value" style="flex:1;min-width:60px;"/></div>`).join('')}</div>
+      <button class="fb-add-condition-btn">+ Add condition</button>
+      <div class="fb-rule-action-row" style="margin-top:8px;"><select class="fb-ra">${Object.entries(FB_ACT_LABELS).map(([v,l])=>`<option value="${v}"${rule.action===v?' selected':''}>${l}</option>`).join('')}</select><select class="fb-rt"><option value="${escapeHtml(field.id)}"${(!rule.target_id||rule.target_id===field.id)?' selected':''}>This field</option>${fbFields.filter(f=>f.id!==field.id).map(f=>`<option value="${escapeHtml(f.id)}"${rule.target_id===f.id?' selected':''}>${escapeHtml(f.label)}</option>`).join('')}</select></div>
+    </div>`;
+  }
+
+  function fbWireRule(card,field){
+    card.querySelector('.fb-rule-del')?.addEventListener('click',()=>{card.remove();fbSaveField(field,true);});
+    card.querySelectorAll('.fb-match-btn').forEach(b=>b.addEventListener('click',()=>{card.querySelectorAll('.fb-match-btn').forEach(x=>x.classList.remove('active'));b.classList.add('active');}));
+    card.querySelector('.fb-add-condition-btn')?.addEventListener('click',()=>{const cl=card.querySelector('.fb-conditions-list');const d=document.createElement('div');d.innerHTML=`<div class="fb-rule-row"><select class="fb-cf">${fbFields.map(f=>`<option value="${escapeHtml(f.id)}">${escapeHtml(f.label)}</option>`).join('')}</select><select class="fb-co">${Object.entries(FB_OP_LABELS).map(([v,l])=>`<option value="${v}">${l}</option>`).join('')}</select><input type="text" class="fb-cv" placeholder="value" style="flex:1;min-width:60px;"/></div>`;cl.appendChild(d.firstElementChild);});
+  }
+
+  function fbCollect(field){
+    const col=document.getElementById('fb-settings-col');
+    const g=id=>col.querySelector('#'+id);
+    const label=g('fb-fs-lbl')?.value?.trim()||field.label;
+    const placeholder=g('fb-fs-ph')?.value?.trim()||null;
+    const helper_text=g('fb-fs-hlp')?.value?.trim()||null;
+    const required=g('fb-fs-req')?.checked??field.required;
+    const step_id=g('fb-fs-step')?.value||null;
+    let options=null;
+    const ol=col.querySelector('#fb-opts-list');
+    if(ol) options=[...ol.querySelectorAll('.fb-option-item')].map(i=>({label:i.querySelector('.fb-opt-lbl')?.value?.trim()||'',value:i.querySelector('.fb-opt-val')?.value?.trim()||i.querySelector('.fb-opt-lbl')?.value?.trim()||''})).filter(o=>o.label);
+    let validation=null;
+    const ft=field.field_type;
+    if(['text','textarea','number','rating','multiselect','checkbox','file'].includes(ft)){
+      validation={};
+      const vm=g('fb-vmin');if(vm?.value)validation.min=parseFloat(vm.value);
+      const vx=g('fb-vmax');if(vx?.value)validation.max=parseFloat(vx.value);
+      const vmis=g('fb-vmins');if(vmis?.value)validation.min_selections=parseInt(vmis.value);
+      const vmas=g('fb-vmaxs');if(vmas?.value)validation.max_selections=parseInt(vmas.value);
+      const vat=g('fb-vat');if(vat?.value)validation.allowed_types=vat.value.split(',').map(s=>s.trim());
+      const vsz=g('fb-vsz');if(vsz?.value)validation.max_size_mb=parseInt(vsz.value);
+      if(!Object.keys(validation).length)validation=null;
+    }
+    let attendee_type_ids=null;
+    const tc=[...col.querySelectorAll('#fb-type-restrict input:checked')];
+    if(tc.length)attendee_type_ids=tc.map(i=>i.value);
+    const logic_rules=[...col.querySelectorAll('.fb-rule-card')].map(card=>({
+      conditions:[...card.querySelectorAll('.fb-rule-row')].map(r=>({field_id:r.querySelector('.fb-cf')?.value||'',op:r.querySelector('.fb-co')?.value||'equals',value:r.querySelector('.fb-cv')?.value?.trim()||''})).filter(c=>c.field_id),
+      match:card.querySelector('.fb-match-btn.active')?.dataset.match||'all',
+      action:card.querySelector('.fb-ra')?.value||'show',
+      target_id:card.querySelector('.fb-rt')?.value||field.id,
+    }));
+    return {label,placeholder,helper_text,required,options,validation,logic_rules,attendee_type_ids,step_id};
+  }
+
+  async function fbSaveField(field,silent=false){
+    const st=document.getElementById('fb-ss');
+    if(st){st.textContent='Saving…';st.className='fb-save-status saving';}
+    try{const u=await fbFetch(`/events/${eventId}/fields/${field.id}`,{method:'PATCH',body:fbCollect(field)});Object.assign(field,u);fbFields[fbFields.findIndex(f=>f.id===field.id)]=field;if(st){st.textContent='Saved';st.className='fb-save-status saved';setTimeout(()=>{st.textContent='';},2000);}fbRenderFieldList();fbSchedulePreview();if(!silent)showToast('Field saved');}
+    catch(err){if(st){st.textContent='Error';st.className='fb-save-status error';}if(!silent)showToast(err.message,true);}
+  }
+
+  // Attendee types
+  function fbRenderTypesPanel(){
+    const grid=document.getElementById('fb-types-grid');
+    grid.innerHTML=`${fbTypes.map(t=>`<div class="fb-type-card" data-type-id="${escapeHtml(t.id)}"><div class="fb-type-header"><span class="fb-type-dot" style="background:${escapeHtml(t.color||'#6c47ff')};"></span><span class="fb-type-name">${escapeHtml(t.name)}</span><div class="fb-type-actions"><button class="fb-btn fb-btn-xs fb-btn-secondary fb-ts">Save</button><button class="fb-btn fb-btn-xs fb-btn-secondary fb-td">Delete</button></div></div><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" class="fb-tn" value="${escapeHtml(t.name)}"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" class="fb-tc" value="${escapeHtml(t.color||'#6c47ff')}"/></div><div class="fb-field-group"><label class="fb-field-label">Price (blank=free)</label><input type="number" class="fb-tp" value="${escapeHtml(String(t.price??''))}" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity (blank=∞)</label><input type="number" class="fb-tca" value="${escapeHtml(String(t.capacity??''))}" placeholder="∞" min="1"/></div><div class="fb-field-group" style="grid-column:1/-1;"><label class="fb-field-label">Description</label><input type="text" class="fb-td2" value="${escapeHtml(t.description||'')}" placeholder="Shown on form"/></div><div class="fb-field-group" style="grid-column:1/-1;"><div class="fb-toggle-row" style="padding:0;"><span class="fb-toggle-label">Requires approval</span><label class="fb-toggle"><input type="checkbox" class="fb-ta" ${t.requires_approval?'checked':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div></div></div></div>`).join('')}
+    <div class="fb-type-add"><h4>+ New attendee type</h4><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" id="fb-ntn" placeholder="General"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" id="fb-ntc" value="#6c47ff"/></div><div class="fb-field-group"><label class="fb-field-label">Price</label><input type="number" id="fb-ntp" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity</label><input type="number" id="fb-ntca" placeholder="∞" min="1"/></div></div><button class="fb-btn fb-btn-primary fb-btn-sm" id="fb-create-type" style="margin-top:8px;">Create type</button><p class="fb-error-msg" id="fb-nte"></p></div>`;
+    grid.querySelectorAll('.fb-type-card[data-type-id]').forEach(card=>{
+      const tid=card.dataset.typeId,type=fbTypes.find(t=>t.id===tid);
+      card.querySelector('.fb-ts').addEventListener('click',async()=>{try{const b={name:card.querySelector('.fb-tn').value.trim(),color:card.querySelector('.fb-tc').value,price:card.querySelector('.fb-tp').value||null,capacity:card.querySelector('.fb-tca').value||null,description:card.querySelector('.fb-td2').value.trim()||null,requires_approval:card.querySelector('.fb-ta').checked};const u=await fbFetch(`/events/${eventId}/attendee-types/${tid}`,{method:'PATCH',body:b});Object.assign(type,u);showToast('Type saved');fbRenderTypesPanel();fbSchedulePreview();}catch(err){showToast(err.message,true);}});
+      card.querySelector('.fb-td').addEventListener('click',async()=>{if(!confirm(`Delete "${type.name}"?`))return;try{await fbFetch(`/events/${eventId}/attendee-types/${tid}`,{method:'DELETE'});fbTypes=fbTypes.filter(t=>t.id!==tid);fbRenderTypesPanel();fbSchedulePreview();}catch(err){showToast(err.message,true);}});
+    });
+    grid.querySelector('#fb-create-type').addEventListener('click',async()=>{const e=grid.querySelector('#fb-nte');e.classList.remove('show');const name=grid.querySelector('#fb-ntn').value.trim();if(!name){e.textContent='Name required';e.classList.add('show');return;}try{const t=await fbFetch(`/events/${eventId}/attendee-types`,{method:'POST',body:{name,color:grid.querySelector('#fb-ntc').value,price:grid.querySelector('#fb-ntp').value||null,capacity:grid.querySelector('#fb-ntca').value||null}});fbTypes.push(t);fbRenderTypesPanel();fbSchedulePreview();}catch(err){e.textContent=err.message;e.classList.add('show');}});
+  }
+
+  // Steps
+  function fbRenderStepsPanel(){
+    const list=document.getElementById('fb-steps-list');
+    list.innerHTML=fbSteps.length?fbSteps.map(s=>`<div class="fb-step-row"><span class="fb-drag-handle">⠿</span><input class="fb-step-title-edit" type="text" value="${escapeHtml(s.title)}" data-step-id="${escapeHtml(s.id)}"/><button class="fb-step-del" data-step-del="${escapeHtml(s.id)}">✕</button></div>`).join(''):'<p class="fb-sub">No steps yet.</p>';
+    list.querySelectorAll('.fb-step-title-edit').forEach(inp=>inp.addEventListener('change',async()=>{try{const u=await fbFetch(`/events/${eventId}/form-steps/${inp.dataset.stepId}`,{method:'PATCH',body:{title:inp.value.trim()}});const s=fbSteps.find(s=>s.id===inp.dataset.stepId);if(s)s.title=u.title;}catch(err){showToast(err.message,true);}}));
+    list.querySelectorAll('.fb-step-del').forEach(btn=>btn.addEventListener('click',async()=>{if(!confirm('Delete step?'))return;try{await fbFetch(`/events/${eventId}/form-steps/${btn.dataset.stepDel}`,{method:'DELETE'});fbSteps=fbSteps.filter(s=>s.id!==btn.dataset.stepDel);fbRenderStepsPanel();fbSchedulePreview();}catch(err){showToast(err.message,true);}}));
+  }
+  document.getElementById('fb-add-step-btn').addEventListener('click',async()=>{const title=prompt('Step title:',`Step ${fbSteps.length+1}`);if(!title)return;try{const s=await fbFetch(`/events/${eventId}/form-steps`,{method:'POST',body:{title}});fbSteps.push(s);fbRenderStepsPanel();}catch(err){showToast(err.message,true);}});
+
+  // Form settings
+  function fbRenderSettingsPanel(){document.getElementById('fb-setting-multistep').checked=fbFormSettings.form_mode==='multi';document.getElementById('fb-setting-submit-label').value=fbFormSettings.form_submit_label||'';document.getElementById('fb-setting-success-msg').value=fbFormSettings.form_success_msg||'';document.getElementById('fb-setting-success-url').value=fbFormSettings.form_success_url||'';}
+  document.getElementById('fb-save-settings-btn').addEventListener('click',async()=>{const e=document.getElementById('fb-settings-err');e.classList.remove('show');const body={form_mode:document.getElementById('fb-setting-multistep').checked?'multi':'single',form_submit_label:document.getElementById('fb-setting-submit-label').value.trim()||'Register',form_success_msg:document.getElementById('fb-setting-success-msg').value.trim()||null,form_success_url:document.getElementById('fb-setting-success-url').value.trim()||null};try{await fbFetch(`/events/${eventId}/form`,{method:'PATCH',body});Object.assign(fbFormSettings,body);showToast('Settings saved');fbSchedulePreview();}catch(err){e.textContent=err.message;e.classList.add('show');}});
+
+  // Preview
+  function fbSchedulePreview(){clearTimeout(fbPreviewDebounce);fbPreviewDebounce=setTimeout(async()=>{const frame=document.getElementById('fb-preview-frame');if(!frame)return;try{const res=await fetch(`/dashboard/api/events/${eventId}/form/preview`,{credentials:'include'});if(!res.ok)return;frame.srcdoc=await res.text();}catch(_){}},500);}
+
+
 </script>
 </body>
 </html>
