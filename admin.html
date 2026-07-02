@@ -933,95 +933,15 @@
   });
 
   // ════════════════════════════════════════════════════
-  // FIELDS
+  // FIELDS (lightweight — just loads field list for
+  // use in the Add Registrant dynamic fields panel.
+  // The full form builder is in the Form Builder modal.)
   // ════════════════════════════════════════════════════
   async function loadFields() {
     try {
       const res = await fetch(`${API}/api/fields`, apiHeaders('GET'));
       allFields = await res.json();
-      renderFieldsList();
-    } catch {
-      document.getElementById('fields-list').innerHTML = '<div class="fields-empty">Could not load fields.</div>';
-    }
-  }
-
-  function renderFieldsList() {
-    const list = document.getElementById('fields-list');
-    if (!allFields.length) { list.innerHTML = '<div class="fields-empty">No fields yet. Add one below.</div>'; return; }
-    list.innerHTML = allFields.map(f => `
-      <div class="field-row">
-        <span class="field-row-label">${f.label}</span>
-        <span class="field-row-type">${f.field_type}</span>
-        <span class="field-row-req">${f.required ? 'Required' : ''}</span>
-        <div class="field-row-actions">
-          <button class="btn btn-secondary btn-sm" onclick="startEditField('${f.id}')">Edit</button>
-          <button class="btn btn-danger btn-sm" onclick="deleteField('${f.id}')">Delete</button>
-        </div>
-      </div>`).join('');
-  }
-
-  document.getElementById('f-type').addEventListener('change', function() {
-    document.getElementById('options-field').style.display = this.value === 'select' ? 'block' : 'none';
-  });
-
-  let editingFieldId = null;
-
-  function startEditField(id) {
-    const f = allFields.find(f => f.id === id);
-    if (!f) return;
-    editingFieldId = id;
-    document.getElementById('f-label').value = f.label;
-    document.getElementById('f-type').value = f.field_type;
-    document.getElementById('f-required').checked = f.required;
-    document.getElementById('options-field').style.display = f.field_type === 'select' ? 'block' : 'none';
-    document.getElementById('f-options').value = f.options ? f.options.join(', ') : '';
-    document.getElementById('field-form-title').textContent = 'Edit field';
-    document.getElementById('save-field-btn').textContent = 'Save changes';
-    document.getElementById('cancel-field-btn').style.display = 'inline-flex';
-    document.getElementById('f-label').focus();
-  }
-
-  function cancelFieldEdit() {
-    editingFieldId = null;
-    document.getElementById('f-label').value = '';
-    document.getElementById('f-type').value = 'text';
-    document.getElementById('f-required').checked = false;
-    document.getElementById('f-options').value = '';
-    document.getElementById('options-field').style.display = 'none';
-    document.getElementById('field-form-title').textContent = 'Add field';
-    document.getElementById('save-field-btn').textContent = 'Add field';
-    document.getElementById('cancel-field-btn').style.display = 'none';
-    document.getElementById('field-error').style.display = 'none';
-  }
-
-  document.getElementById('cancel-field-btn').addEventListener('click', cancelFieldEdit);
-
-  document.getElementById('save-field-btn').addEventListener('click', async () => {
-    const label      = document.getElementById('f-label').value.trim();
-    const field_type = document.getElementById('f-type').value;
-    const required   = document.getElementById('f-required').checked;
-    const optRaw     = document.getElementById('f-options').value.trim();
-    const errEl      = document.getElementById('field-error');
-    if (!label) { showNotice(errEl, 'Label is required.'); return; }
-    const options = field_type === 'select' && optRaw ? optRaw.split(',').map(o => o.trim()).filter(Boolean) : null;
-    const body = { label, field_type, required, options };
-    const url  = editingFieldId ? `${API}/api/fields/${editingFieldId}` : `${API}/api/fields`;
-    const method = editingFieldId ? 'PATCH' : 'POST';
-    try {
-      const res = await fetch(url, { method, ...apiHeaders(method), body: JSON.stringify(body) });
-      if (!res.ok) throw new Error((await res.json()).error);
-      errEl.style.display = 'none';
-      cancelFieldEdit();
-      await loadFields();
-    } catch (err) { showNotice(errEl, err.message); }
-  });
-
-  async function deleteField(id) {
-    if (!confirm('Delete this field? Existing responses will also be removed.')) return;
-    try {
-      await fetch(`${API}/api/fields/${id}`, { method: 'DELETE', ...apiHeaders('DELETE') });
-      await loadFields();
-    } catch { alert('Could not delete field.'); }
+    } catch { /* non-fatal — dynamic fields in Add Registrant will be empty */ }
   }
 
   // ════════════════════════════════════════════════════
