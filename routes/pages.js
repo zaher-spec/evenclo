@@ -180,12 +180,15 @@ export default function pagesRoutes(pool) {
       if (!ownershipRows.length) return res.status(404).json({ error: 'Section not found' });
 
       const current = ownershipRows[0];
-      const { content, override_html, override_css, override_js, sort_order, visible, bg_override } = req.body;
+      const { content, settings, override_html, override_css, override_js, sort_order, visible, bg_override, skip_revision } = req.body;
 
       // Before updating content/code fields, push current snapshot to revision_history
-      // Keep the last 20 revisions only
-      const shouldSnapshot = content !== undefined || override_html !== undefined ||
-                             override_css !== undefined || override_js !== undefined;
+      // Keep the last 20 revisions only. The visual editor autosaves on every
+      // debounced change and passes skip_revision:true so the history isn't
+      // flooded with keystroke-level snapshots; it writes real revisions at
+      // publish time instead.
+      const shouldSnapshot = !skip_revision && (content !== undefined || override_html !== undefined ||
+                             override_css !== undefined || override_js !== undefined);
 
       let revisionHistory = current.revision_history || [];
       if (shouldSnapshot) {
@@ -203,6 +206,7 @@ export default function pagesRoutes(pool) {
       const values = [];
       let i = 1;
       if (content !== undefined)       { allowedFields.push(`content = $${i++}`);       values.push(JSON.stringify(content)); }
+      if (settings !== undefined)      { allowedFields.push(`settings = $${i++}`);      values.push(JSON.stringify(settings || {})); }
       if (override_html !== undefined)  { allowedFields.push(`override_html = $${i++}`); values.push(override_html); }
       if (override_css !== undefined)   { allowedFields.push(`override_css = $${i++}`);  values.push(override_css); }
       if (override_js !== undefined)    { allowedFields.push(`override_js = $${i++}`);   values.push(override_js); }
@@ -354,9 +358,105 @@ export default function pagesRoutes(pool) {
         content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
       }));
 
-      const html = renderPageHtml(page, event, parsed);
+      const html = renderPageHtml(page, event, parsed, { editorMode: req.query.editor === '1' });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- Draft / Publish ----------
+  // The normalized event_pages/event_sections rows are the working draft.
+  // Publishing serializes them into event_pages.published_snapshot, which is
+  // the ONLY thing the public site renders (see loadPage in section-renderer).
+
+  async function buildSnapshot(pageId) {
+    const { rows: pageRows } = await pool.query(`SELECT * FROM event_pages WHERE id = $1`, [pageId]);
+    if (!pageRows.length) return null;
+    const p = pageRows[0];
+    const { rows: secs } = await pool.query(
+      `SELECT id, type, sort_order, content, settings, override_html, override_css, override_js, visible, bg_override
+       FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`, [pageId]);
+    return {
+      page: {
+        id: p.id, slug: p.slug, title: p.title, is_homepage: p.is_homepage,
+        meta_title: p.meta_title, meta_description: p.meta_description, og_image_url: p.og_image_url,
+      },
+      sections: secs.map(s => ({
+        ...s,
+        content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
+        settings: typeof s.settings === 'string' ? JSON.parse(s.settings) : (s.settings || {}),
+        bg_override: typeof s.bg_override === 'string' ? JSON.parse(s.bg_override) : s.bg_override,
+      })),
+    };
+  }
+
+  async function assertEventOwnership(eventId, tenantId) {
+    const { rows } = await pool.query(`SELECT id FROM events WHERE id = $1 AND tenant_id = $2`, [eventId, tenantId]);
+    return rows.length > 0;
+  }
+
+  // POST /events/:eventId/publish — publish ALL pages of the event
+  router.post('/events/:eventId/publish', requireTenantUser, async (req, res, next) => {
+    try {
+      if (!(await assertEventOwnership(req.params.eventId, req.user.tenant_id))) {
+        return res.status(404).json({ error: 'Event not found' });
+      }
+      const { rows: pages } = await pool.query(
+        `SELECT id FROM event_pages WHERE event_id = $1`, [req.params.eventId]);
+      const publishedAt = new Date().toISOString();
+      for (const p of pages) {
+        const snap = await buildSnapshot(p.id);
+        await pool.query(
+          `UPDATE event_pages SET published_snapshot = $1, published_at = $2 WHERE id = $3`,
+          [JSON.stringify(snap), publishedAt, p.id]);
+      }
+      res.json({ published: pages.length, published_at: publishedAt });
+    } catch (err) { next(err); }
+  });
+
+  // POST /events/:eventId/pages/:pageId/publish — publish one page
+  router.post('/events/:eventId/pages/:pageId/publish', requireTenantUser, async (req, res, next) => {
+    try {
+      if (!(await assertEventOwnership(req.params.eventId, req.user.tenant_id))) {
+        return res.status(404).json({ error: 'Event not found' });
+      }
+      const { rows: pageRows } = await pool.query(
+        `SELECT id FROM event_pages WHERE id = $1 AND event_id = $2`,
+        [req.params.pageId, req.params.eventId]);
+      if (!pageRows.length) return res.status(404).json({ error: 'Page not found' });
+      const snap = await buildSnapshot(req.params.pageId);
+      const publishedAt = new Date().toISOString();
+      await pool.query(
+        `UPDATE event_pages SET published_snapshot = $1, published_at = $2 WHERE id = $3`,
+        [JSON.stringify(snap), publishedAt, req.params.pageId]);
+      res.json({ published: 1, published_at: publishedAt });
+    } catch (err) { next(err); }
+  });
+
+  // POST /sections/:sectionId/duplicate — used by the canvas toolbar
+  router.post('/sections/:sectionId/duplicate', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT es.* FROM event_sections es
+         JOIN event_pages ep ON ep.id = es.page_id
+         JOIN events e ON e.id = ep.event_id
+         WHERE es.id = $1 AND e.tenant_id = $2`,
+        [req.params.sectionId, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Section not found' });
+      const src = rows[0];
+      // shift everything after the source down one slot, insert copy right after
+      await pool.query(
+        `UPDATE event_sections SET sort_order = sort_order + 1 WHERE page_id = $1 AND sort_order > $2`,
+        [src.page_id, src.sort_order]);
+      const { rows: inserted } = await pool.query(
+        `INSERT INTO event_sections (page_id, type, sort_order, content, settings, override_html, override_css, override_js, visible, bg_override)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+        [src.page_id, src.type, src.sort_order + 1,
+         typeof src.content === 'string' ? src.content : JSON.stringify(src.content || {}),
+         typeof src.settings === 'string' ? src.settings : JSON.stringify(src.settings || {}),
+         src.override_html, src.override_css, src.override_js, src.visible,
+         src.bg_override == null ? null : (typeof src.bg_override === 'string' ? src.bg_override : JSON.stringify(src.bg_override))]);
+      res.json(inserted[0]);
     } catch (err) { next(err); }
   });
 

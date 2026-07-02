@@ -1441,7 +1441,10 @@ async function openPageEditorRouter(ev) {
   if (!pages.length) {
     return openLandingPageEditor(ev); // legacy whole-page editor, unchanged
   }
-  openSectionPageEditor(ev, pages);
+  // Section-based events open the new full-screen visual editor.
+  // The old in-modal editor (openSectionPageEditor) is kept below as a
+  // fallback only; it is no longer reachable from the UI.
+  window.location.href = `/page-editor.html?event=${encodeURIComponent(ev.id)}`;
 }
 
 async function openSectionPageEditor(ev, pages) {

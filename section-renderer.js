@@ -13,6 +13,15 @@ function escapeCss(value, fallback) {
   const cleaned = String(value || '').replace(/[^#0-9a-fA-F]/g, '');
   return cleaned || fallback;
 }
+// ---------- editor-mode inline-edit binding ----------
+// When rendering for the visual editor, ef(path) emits a data-evc-field
+// attribute so the in-iframe bridge can make that element contenteditable
+// and post value changes back to the editor, keyed by content path.
+let EDITOR_MODE = false;
+function ef(path) {
+  return EDITOR_MODE ? ` data-evc-field="${escapeAttr(path)}"` : '';
+}
+
 function escapeCssFont(value, fallback) {
   // Allow letters, digits, spaces, commas, dashes, plus signs for Google Fonts
   const cleaned = String(value || '').replace(/[^a-zA-Z0-9 ,+\-_]/g, '');
@@ -59,7 +68,7 @@ function renderHero(content, event) {
         <source src="${escapeAttr(content.video_url)}" type="video/mp4">
        </video>` : '';
   const badge = content.badge_text
-    ? `<span class="evc-hero-badge">${escapeHtml(content.badge_text)}</span>` : '';
+    ? `<span class="evc-hero-badge"${ef('badge_text')}>${escapeHtml(content.badge_text)}</span>` : '';
   const meta = [];
   if (event.starts_at) {
     const d = new Date(event.starts_at);
@@ -67,16 +76,16 @@ function renderHero(content, event) {
   }
   if (event.venue_city) meta.push(`<span class="evc-hero-meta-item">📍 ${escapeHtml([event.venue_name, event.venue_city].filter(Boolean).join(', '))}</span>`);
   const cta1 = content.cta_label
-    ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg">${escapeHtml(content.cta_label)}</a>` : '';
+    ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(content.cta_label)}</span></a>` : '';
   const cta2 = content.cta2_label
-    ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-btn evc-btn-ghost evc-btn-lg">${escapeHtml(content.cta2_label)}</a>` : '';
+    ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-btn evc-btn-ghost evc-btn-lg"><span${ef('cta2_label')}>${escapeHtml(content.cta2_label)}</span></a>` : '';
   return `<section class="evc-hero${hasVideo ? ' evc-hero--video' : ''}"${bgStyle} aria-label="Hero">
   ${videoHtml}
   <div class="evc-hero-overlay"></div>
   <div class="evc-hero-content">
     ${badge}
-    <h1 class="evc-hero-title">${escapeHtml(content.title || event.title)}</h1>
-    ${content.subtitle ? `<p class="evc-hero-subtitle">${escapeHtml(content.subtitle)}</p>` : ''}
+    <h1 class="evc-hero-title"${ef('title')}>${escapeHtml(content.title || event.title)}</h1>
+    ${content.subtitle ? `<p class="evc-hero-subtitle"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : ''}
     ${meta.length ? `<div class="evc-hero-meta">${meta.join('')}</div>` : ''}
     ${cta1 || cta2 ? `<div class="evc-hero-ctas">${cta1}${cta2}</div>` : ''}
   </div>
@@ -84,12 +93,12 @@ function renderHero(content, event) {
 }
 
 function renderAboutEvent(content, event) {
-  const highlights = (content.highlights || []).map(h => `
+  const highlights = (content.highlights || []).map((h, hi) => `
     <div class="evc-about-highlight">
       <div class="evc-highlight-icon">${escapeHtml(h.icon || '✦')}</div>
       <div>
-        <h3 class="evc-highlight-title">${escapeHtml(h.title || '')}</h3>
-        <p class="evc-highlight-desc">${escapeHtml(h.description || '')}</p>
+        <h3 class="evc-highlight-title"${ef(`highlights.${hi}.title`)}>${escapeHtml(h.title || '')}</h3>
+        <p class="evc-highlight-desc"${ef(`highlights.${hi}.description`)}>${escapeHtml(h.description || '')}</p>
       </div>
     </div>`).join('');
   let visual = `<div class="evc-about-blob" aria-hidden="true"></div>`;
@@ -101,9 +110,9 @@ function renderAboutEvent(content, event) {
   return `<section class="evc-about" id="about">
   <div class="evc-container evc-about-grid">
     <div class="evc-about-text">
-      <p class="evc-label">${escapeHtml(content.label || 'About the Event')}</p>
-      <h2>${escapeHtml(content.heading || 'Why Attend?')}</h2>
-      <p class="evc-about-desc">${escapeHtml(content.description || event.description || '')}</p>
+      <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'About the Event')}</p>
+      <h2${ef('heading')}>${escapeHtml(content.heading || 'Why Attend?')}</h2>
+      <p class="evc-about-desc"${ef('description')}>${escapeHtml(content.description || event.description || '')}</p>
       ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
     </div>
     <div class="evc-about-visual">${visual}</div>
@@ -117,7 +126,7 @@ function renderCountdown(content, event) {
   const id = `evc-cd-${Math.random().toString(36).slice(2,8)}`;
   return `<section class="evc-countdown" id="${id}" data-starts-at="${escapeAttr(startsAt)}" data-live-label="${escapeAttr(content.live_label || 'The event is live!')}">
   <div class="evc-container evc-countdown-inner">
-    <p class="evc-countdown-label">${escapeHtml(content.label || 'Event starts in')}</p>
+    <p class="evc-countdown-label"${ef('label')}>${escapeHtml(content.label || 'Event starts in')}</p>
     <div class="evc-countdown-units">
       <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="days">--</span><span class="evc-cd-lbl">Days</span></div>
       <span class="evc-cd-sep">:</span>
@@ -132,7 +141,7 @@ function renderCountdown(content, event) {
 }
 
 function renderSpeakers(content) {
-  const people = (content.people || []).map(p => `
+  const people = (content.people || []).map((p, pi) => `
     <div class="evc-speaker-card">
       <div class="evc-speaker-img-wrap">
         ${p.photo_url
@@ -140,17 +149,17 @@ function renderSpeakers(content) {
           : `<div class="evc-speaker-img evc-speaker-placeholder" aria-hidden="true"></div>`}
       </div>
       <div class="evc-speaker-info">
-        <h3 class="evc-speaker-name">${escapeHtml(p.name)}</h3>
-        ${p.title ? `<p class="evc-speaker-role">${escapeHtml(p.title)}</p>` : ''}
-        ${p.company ? `<p class="evc-speaker-company">${escapeHtml(p.company)}</p>` : ''}
-        ${p.bio ? `<p class="evc-speaker-bio">${escapeHtml(p.bio)}</p>` : ''}
+        <h3 class="evc-speaker-name"${ef(`people.${pi}.name`)}>${escapeHtml(p.name)}</h3>
+        ${p.title ? `<p class="evc-speaker-role"${ef(`people.${pi}.title`)}>${escapeHtml(p.title)}</p>` : ''}
+        ${p.company ? `<p class="evc-speaker-company"${ef(`people.${pi}.company`)}>${escapeHtml(p.company)}</p>` : ''}
+        ${p.bio ? `<p class="evc-speaker-bio"${ef(`people.${pi}.bio`)}>${escapeHtml(p.bio)}</p>` : ''}
         ${(p.social_links || []).length ? `<div class="evc-speaker-socials">${(p.social_links||[]).map(s=>`<a href="${escapeAttr(s.url)}" class="evc-social-link" aria-label="${escapeHtml(s.platform)}">${escapeHtml(s.platform||'↗')}</a>`).join('')}</div>` : ''}
       </div>
     </div>`).join('');
   return `<section class="evc-speakers" id="speakers">
   <div class="evc-container">
-    <p class="evc-label">${escapeHtml(content.label || 'Meet the Speakers')}</p>
-    <h2>${escapeHtml(content.heading || 'Speakers')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Meet the Speakers')}</p>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Speakers')}</h2>
     <div class="evc-speakers-grid">${people}</div>
   </div>
 </section>`;
@@ -163,21 +172,21 @@ function renderScheduleAgenda(content) {
   ).join('');
   const daysHtml = days.map((day, i) => `
     <div class="evc-tab-panel${i===0?' evc-active':''}" data-day="${i}">
-      ${(day.sessions||[]).map(s=>`
+      ${(day.sessions||[]).map((s,si)=>`
         <div class="evc-session">
-          <div class="evc-session-time">${escapeHtml(s.time||'')}</div>
+          <div class="evc-session-time"${ef(`days.${i}.sessions.${si}.time`)}>${escapeHtml(s.time||'')}</div>
           <div class="evc-session-body">
-            ${s.track ? `<span class="evc-session-track">${escapeHtml(s.track)}</span>` : ''}
-            <h3 class="evc-session-title">${escapeHtml(s.title||'')}</h3>
-            ${s.speaker ? `<p class="evc-session-speaker">${escapeHtml(s.speaker)}</p>` : ''}
-            ${s.description ? `<p class="evc-session-desc">${escapeHtml(s.description)}</p>` : ''}
+            ${s.track ? `<span class="evc-session-track"${ef(`days.${i}.sessions.${si}.track`)}>${escapeHtml(s.track)}</span>` : ''}
+            <h3 class="evc-session-title"${ef(`days.${i}.sessions.${si}.title`)}>${escapeHtml(s.title||'')}</h3>
+            ${s.speaker ? `<p class="evc-session-speaker"${ef(`days.${i}.sessions.${si}.speaker`)}>${escapeHtml(s.speaker)}</p>` : ''}
+            ${s.description ? `<p class="evc-session-desc"${ef(`days.${i}.sessions.${si}.description`)}>${escapeHtml(s.description)}</p>` : ''}
           </div>
         </div>`).join('')}
     </div>`).join('');
   return `<section class="evc-schedule" id="schedule">
   <div class="evc-container">
-    <p class="evc-label">${escapeHtml(content.label || 'Program')}</p>
-    <h2>${escapeHtml(content.heading || 'Schedule & Agenda')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Program')}</p>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Schedule & Agenda')}</h2>
     <div class="evc-tabs-nav">${tabsHtml}</div>
     <div class="evc-tabs-body">${daysHtml}</div>
   </div>
@@ -185,9 +194,9 @@ function renderScheduleAgenda(content) {
 }
 
 function renderSponsors(content) {
-  const tiers = (content.tiers || []).map(tier => `
+  const tiers = (content.tiers || []).map((tier, ti) => `
     <div class="evc-sponsor-tier">
-      <p class="evc-sponsor-tier-name">${escapeHtml(tier.tier_name || '')}</p>
+      <p class="evc-sponsor-tier-name"${ef(`tiers.${ti}.tier_name`)}>${escapeHtml(tier.tier_name || '')}</p>
       <div class="evc-sponsor-logos">
         ${(tier.logos||[]).map(l=>`
           <a href="${escapeAttr(l.link_url||'#')}" class="evc-sponsor-logo-wrap" target="_blank" rel="noopener noreferrer">
@@ -197,30 +206,30 @@ function renderSponsors(content) {
     </div>`).join('');
   return `<section class="evc-sponsors" id="sponsors">
   <div class="evc-container">
-    <p class="evc-label">${escapeHtml(content.label || 'Supported By')}</p>
-    <h2>${escapeHtml(content.heading || 'Our Sponsors')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Supported By')}</p>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Our Sponsors')}</h2>
     ${tiers}
   </div>
 </section>`;
 }
 
 function renderTestimonials(content) {
-  const items = (content.items || []).map(t => `
+  const items = (content.items || []).map((t, tmi) => `
     <div class="evc-testimonial-card">
       <div class="evc-testimonial-stars">${'★'.repeat(Math.min(5, t.rating||5))}</div>
-      <blockquote class="evc-testimonial-quote">${escapeHtml(t.quote || '')}</blockquote>
+      <blockquote class="evc-testimonial-quote"${ef(`items.${tmi}.quote`)}>${escapeHtml(t.quote || '')}</blockquote>
       <div class="evc-testimonial-author">
         ${t.photo_url ? `<img src="${escapeAttr(t.photo_url)}" alt="${escapeAttr(t.name)}" class="evc-testimonial-avatar" loading="lazy" />` : ''}
         <div>
-          <p class="evc-testimonial-name">${escapeHtml(t.name||'')}</p>
-          ${t.role ? `<p class="evc-testimonial-role">${escapeHtml(t.role)}</p>` : ''}
+          <p class="evc-testimonial-name"${ef(`items.${tmi}.name`)}>${escapeHtml(t.name||'')}</p>
+          ${t.role ? `<p class="evc-testimonial-role"${ef(`items.${tmi}.role`)}>${escapeHtml(t.role)}</p>` : ''}
         </div>
       </div>
     </div>`).join('');
   return `<section class="evc-testimonials" id="testimonials">
   <div class="evc-container">
-    <p class="evc-label">${escapeHtml(content.label || 'What Attendees Say')}</p>
-    <h2>${escapeHtml(content.heading || 'Testimonials')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'What Attendees Say')}</p>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Testimonials')}</h2>
     <div class="evc-testimonials-grid">${items}</div>
   </div>
 </section>`;
@@ -230,27 +239,27 @@ function renderGallery(content) {
   const images = (content.images || []).map((img, i) => `
     <div class="evc-gallery-item${img.span === 'wide' ? ' evc-gallery-wide' : ''}">
       <img src="${escapeAttr(img.url)}" alt="${escapeAttr(img.caption || `Photo ${i+1}`)}" loading="lazy" />
-      ${img.caption ? `<p class="evc-gallery-caption">${escapeHtml(img.caption)}</p>` : ''}
+      ${img.caption ? `<p class="evc-gallery-caption"${ef(`images.${i}.caption`)}>${escapeHtml(img.caption)}</p>` : ''}
     </div>`).join('');
   return `<section class="evc-gallery" id="gallery">
   <div class="evc-container">
-    <p class="evc-label">${escapeHtml(content.label || 'Gallery')}</p>
-    <h2>${escapeHtml(content.heading || 'Event Highlights')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Gallery')}</p>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Event Highlights')}</h2>
     <div class="evc-gallery-grid">${images}</div>
   </div>
 </section>`;
 }
 
 function renderPricingTickets(content, event) {
-  const tiers = (content.tiers || []).map(t => `
+  const tiers = (content.tiers || []).map((t, ti) => `
     <div class="evc-ticket-card${t.featured ? ' evc-ticket-featured' : ''}">
       ${t.featured ? `<div class="evc-ticket-badge">Most Popular</div>` : ''}
-      <h3 class="evc-ticket-name">${escapeHtml(t.name || '')}</h3>
+      <h3 class="evc-ticket-name"${ef(`tiers.${ti}.name`)}>${escapeHtml(t.name || '')}</h3>
       <div class="evc-ticket-price">
         ${t.price ? `<span class="evc-ticket-amount">${escapeHtml(t.currency||'$')}${escapeHtml(t.price)}</span>` : `<span class="evc-ticket-amount">Free</span>`}
         ${t.period ? `<span class="evc-ticket-period">/ ${escapeHtml(t.period)}</span>` : ''}
       </div>
-      ${t.description ? `<p class="evc-ticket-desc">${escapeHtml(t.description)}</p>` : ''}
+      ${t.description ? `<p class="evc-ticket-desc"${ef(`tiers.${ti}.description`)}>${escapeHtml(t.description)}</p>` : ''}
       <ul class="evc-ticket-features">
         ${(t.features||[]).map(f=>`<li class="evc-ticket-feature"><span class="evc-tick">✓</span>${escapeHtml(f)}</li>`).join('')}
       </ul>
@@ -258,9 +267,9 @@ function renderPricingTickets(content, event) {
     </div>`).join('');
   return `<section class="evc-pricing" id="tickets">
   <div class="evc-container">
-    <p class="evc-label">${escapeHtml(content.label || 'Registration')}</p>
-    <h2>${escapeHtml(content.heading || 'Tickets & Pricing')}</h2>
-    ${content.subtitle ? `<p class="evc-pricing-sub">${escapeHtml(content.subtitle)}</p>` : ''}
+    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Registration')}</p>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Tickets & Pricing')}</h2>
+    ${content.subtitle ? `<p class="evc-pricing-sub"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : ''}
     <div class="evc-pricing-grid">${tiers}</div>
   </div>
 </section>`;
@@ -283,8 +292,8 @@ function renderVenueLocation(content, event) {
   return `<section class="evc-venue" id="venue">
   <div class="evc-container evc-venue-grid">
     <div class="evc-venue-info">
-      <p class="evc-label">${escapeHtml(content.label || 'Location')}</p>
-      <h2>${escapeHtml(content.heading || 'Event Venue')}</h2>
+      <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Location')}</p>
+      <h2${ef('heading')}>${escapeHtml(content.heading || 'Event Venue')}</h2>
       ${name ? `<h3 class="evc-venue-name">${escapeHtml(name)}</h3>` : ''}
       ${address ? `<p class="evc-venue-address">${escapeHtml(address)}</p>` : ''}
       ${city ? `<p class="evc-venue-city">${escapeHtml(city)}</p>` : ''}
@@ -309,18 +318,18 @@ function renderFaqAccordion(content) {
   const faqs = (content.faqs || []).map((faq, i) => `
     <div class="evc-faq-item">
       <button class="evc-faq-q" type="button" aria-expanded="false" aria-controls="evc-faq-a-${i}">
-        <span>${escapeHtml(faq.question || '')}</span>
+        <span${ef(`faqs.${i}.question`)}>${escapeHtml(faq.question || '')}</span>
         <span class="evc-faq-icon" aria-hidden="true">+</span>
       </button>
       <div class="evc-faq-a" id="evc-faq-a-${i}" hidden>
-        <p>${escapeHtml(faq.answer || '')}</p>
+        <p${ef(`faqs.${i}.answer`)}>${escapeHtml(faq.answer || '')}</p>
       </div>
     </div>`).join('');
   return `<section class="evc-faq" id="faq">
   <div class="evc-container evc-faq-inner">
     <div class="evc-faq-header">
-      <p class="evc-label">${escapeHtml(content.label || 'FAQ')}</p>
-      <h2>${escapeHtml(content.heading || 'Frequently Asked Questions')}</h2>
+      <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'FAQ')}</p>
+      <h2${ef('heading')}>${escapeHtml(content.heading || 'Frequently Asked Questions')}</h2>
     </div>
     <div class="evc-faq-list">${faqs}</div>
   </div>
@@ -332,9 +341,9 @@ function renderRegistrationCta(content) {
   return `<section class="evc-reg-cta" id="register-cta">
   <div class="evc-reg-cta-bg" aria-hidden="true"></div>
   <div class="evc-container evc-reg-cta-inner">
-    <h2>${escapeHtml(content.heading || 'Secure Your Spot')}</h2>
-    <p class="evc-reg-cta-sub">${escapeHtml(content.subtitle || 'Limited seats available — register now.')}</p>
-    <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg">${escapeHtml(content.cta_label || 'Register Now')}</a>
+    <h2${ef('heading')}>${escapeHtml(content.heading || 'Secure Your Spot')}</h2>
+    <p class="evc-reg-cta-sub"${ef('subtitle')}>${escapeHtml(content.subtitle || 'Limited seats available — register now.')}</p>
+    <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(content.cta_label || 'Register Now')}</span></a>
     <div class="evc-trust-signals">
       ${signals.map(s=>`<span class="evc-trust-signal"><span class="evc-tick">✓</span>${escapeHtml(s)}</span>`).join('')}
     </div>
@@ -348,7 +357,7 @@ function renderRegistrationForm(content) {
   const id = `evc-rf-${Math.random().toString(36).slice(2,8)}`;
   return `<section class="evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
-    <h2 class="evc-reg-heading">${heading}</h2>
+    <h2 class="evc-reg-heading"${ef('heading')}>${heading}</h2>
     <form class="evc-reg-form" novalidate>
       <div class="evc-field">
         <label for="${id}-name">Full name <span aria-hidden="true">*</span></label>
@@ -442,11 +451,11 @@ function renderFooter(content, event) {
   <div class="evc-container evc-footer-inner">
     <div class="evc-footer-brand">
       ${logo}
-      ${content.tagline ? `<p class="evc-footer-tagline">${escapeHtml(content.tagline)}</p>` : ''}
+      ${content.tagline ? `<p class="evc-footer-tagline"${ef('tagline')}>${escapeHtml(content.tagline)}</p>` : ''}
       ${socials ? `<div class="evc-footer-socials">${socials}</div>` : ''}
     </div>
-    ${col1 ? `<div class="evc-footer-col"><h4>${escapeHtml(content.col1_heading||'Event')}</h4>${col1}</div>` : ''}
-    ${col2 ? `<div class="evc-footer-col"><h4>${escapeHtml(content.col2_heading||'Info')}</h4>${col2}</div>` : ''}
+    ${col1 ? `<div class="evc-footer-col"><h4${ef('col1_heading')}>${escapeHtml(content.col1_heading||'Event')}</h4>${col1}</div>` : ''}
+    ${col2 ? `<div class="evc-footer-col"><h4${ef('col2_heading')}>${escapeHtml(content.col2_heading||'Info')}</h4>${col2}</div>` : ''}
   </div>
   <div class="evc-footer-bottom">
     <div class="evc-container evc-footer-bottom-inner">
@@ -456,6 +465,370 @@ function renderFooter(content, event) {
   </div>
 </footer>`;
 }
+
+function renderStats(content) {
+  const stats = (content.stats || []).map((s, si) => `
+    <div class="evc-stat">
+      <span class="evc-stat-value"${ef(`stats.${si}.value`)}>${escapeHtml(s.value || '')}</span>
+      <span class="evc-stat-label"${ef(`stats.${si}.label`)}>${escapeHtml(s.label || '')}</span>
+    </div>`).join('');
+  return `<section class="evc-stats" id="stats">
+  <div class="evc-container">
+    ${content.label ? `<p class="evc-label"${ef('label')}>${escapeHtml(content.label)}</p>` : ''}
+    ${content.heading ? `<h2${ef('heading')}>${escapeHtml(content.heading)}</h2>` : ''}
+    <div class="evc-stats-grid">${stats}</div>
+  </div>
+</section>`;
+}
+
+
+// ══════════════════════════════════════════════════════════════════
+//  Page Editor v2 — per-section settings, animations, editor bridge
+// ══════════════════════════════════════════════════════════════════
+
+function parseMaybeJson(v) {
+  if (v == null) return null;
+  if (typeof v === 'string') { try { return JSON.parse(v); } catch { return null; } }
+  return v;
+}
+
+const SPACING_SCALE = { none: 0, sm: 32, md: 64, lg: 96, xl: 140 };
+function resolveSpacing(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return Math.max(0, Math.min(400, v));
+  if (SPACING_SCALE[v] !== undefined) return SPACING_SCALE[v];
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? Math.max(0, Math.min(400, n)) : null;
+}
+const WIDTH_SCALE = { narrow: '820px', normal: '1140px', wide: '1400px', full: '100%' };
+const CORNER_SCALE = { square: ['0px','0px'], soft: ['8px','14px'], round: ['16px','28px'], pill: ['24px','40px'] };
+function cssColor(v) {
+  // permits hex, rgb()/rgba(), hsl(), and simple gradients built by the editor
+  const s = String(v || '').trim();
+  if (!s || /[<>"';{}]/.test(s)) return '';
+  return s;
+}
+
+// Wraps a rendered section in a controllable shell that applies the
+// section's `settings` JSONB (background, spacing, layout, colors,
+// corners, per-element animations) as scoped CSS custom properties,
+// plus legacy bg_override for backwards compatibility.
+function wrapSectionShell(section, inner) {
+  const st = parseMaybeJson(section.settings) || {};
+  const legacy = parseMaybeJson(section.bg_override);
+  const classes = ['evc-sec-wrap'];
+  const styles = [];
+  let overlay = '';
+
+  // ── background (settings wins over legacy bg_override) ──
+  let bg = st.background && st.background.type && st.background.type !== 'none' ? st.background : null;
+  if (!bg && legacy && legacy.type && legacy.value) {
+    bg = legacy.type === 'image'
+      ? { type: 'image', image: { url: legacy.value, overlay: typeof legacy.overlay === 'number' ? legacy.overlay : 0.4 } }
+      : { type: 'color', color: legacy.value };
+  }
+  if (bg) {
+    if (bg.type === 'color' && cssColor(bg.color)) {
+      classes.push('evc-sw--bg');
+      styles.push(`background-color:${cssColor(bg.color)}`);
+    } else if (bg.type === 'gradient' && bg.gradient) {
+      const g = bg.gradient;
+      const from = cssColor(g.from), to = cssColor(g.to);
+      if (from && to) {
+        classes.push('evc-sw--bg');
+        const angle = Number.isFinite(+g.angle) ? +g.angle : 160;
+        styles.push(`background-image:linear-gradient(${angle}deg, ${from}, ${to})`);
+      }
+    } else if (bg.type === 'image' && bg.image && bg.image.url) {
+      classes.push('evc-sw--bg', 'evc-sw--layered');
+      styles.push(`background-image:url('${escapeAttr(bg.image.url)}')`);
+      styles.push('background-size:cover');
+      styles.push(`background-position:${['top','center','bottom'].includes(bg.image.position) ? bg.image.position : 'center'}`);
+      if (bg.image.parallax) styles.push('background-attachment:fixed');
+      const ov = typeof bg.image.overlay === 'number' ? Math.max(0, Math.min(1, bg.image.overlay)) : 0.4;
+      const ovColor = cssColor(bg.image.overlayColor) || '#000000';
+      overlay = `<div class="evc-sw-overlay" aria-hidden="true" style="background:${ovColor};opacity:${ov};"></div>`;
+    }
+  }
+
+  // ── spacing ──
+  const pt = resolveSpacing(st.spacing && st.spacing.paddingTop);
+  const pb = resolveSpacing(st.spacing && st.spacing.paddingBottom);
+  if (pt != null || pb != null) {
+    classes.push('evc-sw--pad');
+    styles.push(`--sw-pt:${pt != null ? pt : 96}px`);
+    styles.push(`--sw-pb:${pb != null ? pb : 96}px`);
+  }
+
+  // ── layout ──
+  const layout = st.layout || {};
+  if (layout.width && WIDTH_SCALE[layout.width] && layout.width !== 'normal') {
+    styles.push(`--sw-maxw:${WIDTH_SCALE[layout.width]}`);
+  }
+  if (layout.align === 'center' || layout.align === 'start' || layout.align === 'end') {
+    classes.push(`evc-sw--align-${layout.align}`);
+  }
+
+  // ── per-section color overrides (scoped CSS custom properties) ──
+  const colors = st.colors || {};
+  if (cssColor(colors.text))    { styles.push(`--ev-text:${cssColor(colors.text)}`); styles.push(`--ev-text-muted:${cssColor(colors.muted) || cssColor(colors.text)}`); }
+  else if (cssColor(colors.muted)) styles.push(`--ev-text-muted:${cssColor(colors.muted)}`);
+  if (cssColor(colors.accent))  styles.push(`--ev-accent:${cssColor(colors.accent)}`);
+  if (cssColor(colors.primary)) styles.push(`--ev-primary:${cssColor(colors.primary)}`);
+
+  // ── corners ──
+  if (st.corners && CORNER_SCALE[st.corners]) {
+    const [r, rl] = CORNER_SCALE[st.corners];
+    styles.push(`--ev-radius:${r}`); styles.push(`--ev-radius-lg:${rl}`);
+  }
+
+  if (st.customClass && /^[a-zA-Z0-9 _-]{1,120}$/.test(st.customClass)) classes.push(st.customClass);
+
+  // ── per-element animations ──
+  let animsAttr = '';
+  const anims = st.anims && typeof st.anims === 'object' ? st.anims : null;
+  if (anims && Object.values(anims).some(a => a && a.preset && a.preset !== 'none')) {
+    animsAttr = ` data-evc-anims="${escapeAttr(JSON.stringify(anims))}"`;
+  }
+
+  // ── editor decorations ──
+  let editorAttrs = '';
+  if (EDITOR_MODE) {
+    editorAttrs = ` data-evc-section-id="${escapeAttr(section.id)}" data-evc-type="${escapeAttr(section.type)}"`;
+    if (section.visible === false) classes.push('evc-sw--hidden');
+  }
+
+  const styleAttr = styles.length ? ` style="${styles.join(';')}"` : '';
+  return `<div class="${classes.join(' ')}"${styleAttr}${animsAttr}${editorAttrs}>${overlay}${inner}</div>`;
+}
+
+const SETTINGS_CSS = `
+/* ── Page Editor v2 section shell ── */
+.evc-sec-wrap { position: relative; }
+.evc-sw-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.evc-sw--layered > *:not(.evc-sw-overlay) { position: relative; z-index: 1; }
+.evc-sw--bg > section, .evc-sw--bg > footer, .evc-sw--bg > header { background: transparent !important; }
+.evc-sw--pad > section, .evc-sw--pad > footer { padding-top: var(--sw-pt) !important; padding-bottom: var(--sw-pb) !important; }
+.evc-sec-wrap .evc-container { max-width: var(--sw-maxw, 1140px); }
+.evc-sw--align-center { text-align: center; }
+.evc-sw--align-center .evc-about-highlight, .evc-sw--align-center .evc-session { text-align: start; }
+.evc-sw--align-start { text-align: start; }
+.evc-sw--align-end { text-align: end; }
+.evc-sw--hidden { opacity: 0.35; outline: 2px dashed rgba(255,255,255,0.35); outline-offset: -2px; }
+/* stats section (new renderer) */
+.evc-stats { padding: 72px 0; }
+.evc-stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 28px; text-align: center; }
+.evc-stat-value { display: block; font-size: clamp(2rem, 4vw, 3rem); font-weight: 800; color: var(--ev-accent); line-height: 1.1; }
+.evc-stat-label { display: block; margin-top: 6px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ev-text-muted); }
+`;
+
+// IntersectionObserver-driven, per-element entrance animations.
+// Config lives in each wrapper's data-evc-anims JSON:
+//   { heading:{preset,duration,delay}, text:{...}, image:{...}, button:{...}, item:{...,stagger} }
+const ANIMATION_SCRIPT = `
+(function(){
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  var GROUPS = {
+    item: '.evc-speaker-card,.evc-testimonial-card,.evc-ticket-card,.evc-gallery-item,.evc-faq-item,.evc-session,.evc-sponsor-tier,.evc-about-highlight,.evc-stat,.evc-cd-unit,.evc-amenity',
+    image: 'img,.evc-about-img,.evc-hero-video,.evc-venue-map,.evc-about-blob',
+    heading: 'h1,h2,h3,.evc-hero-title,.evc-label',
+    text: 'p,blockquote,.evc-hero-subtitle',
+    button: '.evc-btn'
+  };
+  var ORDER = ['item','image','heading','text','button'];
+  var isRTL = (document.documentElement.getAttribute('dir') === 'rtl');
+  var targets = [];
+  var wraps = document.querySelectorAll('[data-evc-anims]');
+  for (var w = 0; w < wraps.length; w++) {
+    var wrap = wraps[w], cfg;
+    try { cfg = JSON.parse(wrap.getAttribute('data-evc-anims')); } catch (e) { continue; }
+    for (var g = 0; g < ORDER.length; g++) {
+      var group = ORDER[g], a = cfg[group];
+      if (!a || !a.preset || a.preset === 'none') continue;
+      var els = wrap.querySelectorAll(GROUPS[group]);
+      var seq = 0;
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i];
+        if (el.__evcAnim) continue;
+        el.__evcAnim = true;
+        var dur = Math.max(100, Math.min(4000, parseInt(a.duration, 10) || 700));
+        var delay = Math.max(0, Math.min(4000, parseInt(a.delay, 10) || 0));
+        if (group === 'item') delay += seq * Math.max(0, Math.min(1000, parseInt(a.stagger, 10) || 120));
+        seq++;
+        el.style.transitionProperty = 'opacity, transform, filter';
+        el.style.transitionTimingFunction = 'cubic-bezier(.22,.61,.36,1)';
+        el.style.transitionDuration = dur + 'ms';
+        el.style.transitionDelay = delay + 'ms';
+        var p = a.preset, t = '';
+        if (p === 'fade-up') t = 'translateY(30px)';
+        else if (p === 'fade-down') t = 'translateY(-30px)';
+        else if (p === 'slide-start') t = 'translateX(' + (isRTL ? '44px' : '-44px') + ')';
+        else if (p === 'slide-end') t = 'translateX(' + (isRTL ? '-44px' : '44px') + ')';
+        else if (p === 'zoom-in') t = 'scale(0.88)';
+        el.style.opacity = '0';
+        if (t) el.style.transform = t;
+        if (p === 'blur-in') el.style.filter = 'blur(10px)';
+        targets.push(el);
+      }
+    }
+  }
+  if (!targets.length) return;
+  if (!('IntersectionObserver' in window)) {
+    for (var r = 0; r < targets.length; r++) { targets[r].style.opacity = '1'; targets[r].style.transform = 'none'; targets[r].style.filter = 'none'; }
+    return;
+  }
+  var io = new IntersectionObserver(function(entries){
+    for (var e = 0; e < entries.length; e++) {
+      if (!entries[e].isIntersecting) continue;
+      var el = entries[e].target;
+      el.style.opacity = '1'; el.style.transform = 'none'; el.style.filter = 'none';
+      io.unobserve(el);
+    }
+  }, { threshold: 0.12, rootMargin: '0px 0px -5% 0px' });
+  for (var o = 0; o < targets.length; o++) io.observe(targets[o]);
+})();
+`;
+
+// In-iframe bridge for the visual editor: hover outlines + section
+// toolbar, click-to-select, and inline contenteditable text editing
+// on [data-evc-field] elements. Talks to the parent via postMessage.
+const EDITOR_BRIDGE_SCRIPT = `
+(function(){
+  var post = function(msg){ parent.postMessage(msg, '*'); };
+
+  // kill real navigation / submissions inside the canvas
+  document.addEventListener('click', function(e){
+    var a = e.target.closest('a');
+    if (a) e.preventDefault();
+  }, true);
+  document.addEventListener('submit', function(e){ e.preventDefault(); }, true);
+
+  var css = document.createElement('style');
+  css.textContent = '\\n' +
+    '.evc-ed-hover { outline: 2px solid rgba(108,71,255,.85); outline-offset: -2px; }\\n' +
+    '.evc-ed-selected { outline: 2px solid #ffa345 !important; outline-offset: -2px; }\\n' +
+    '.evc-ed-bar { position: absolute; top: 8px; inset-inline-end: 8px; z-index: 2147483000; display: flex; gap: 4px; align-items: center; background: #17112b; border: 1px solid rgba(255,255,255,.16); border-radius: 8px; padding: 4px 6px; font: 600 11px/1 -apple-system, "Segoe UI", sans-serif; color: #fff; box-shadow: 0 6px 22px rgba(0,0,0,.45); }\\n' +
+    '.evc-ed-bar .evc-ed-type { padding: 0 6px 0 2px; opacity: .8; letter-spacing: .04em; text-transform: uppercase; font-size: 10px; }\\n' +
+    '.evc-ed-bar button { all: unset; cursor: pointer; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; font-size: 12px; }\\n' +
+    '.evc-ed-bar button:hover { background: rgba(255,255,255,.14); }\\n' +
+    '[data-evc-field] { cursor: text; transition: box-shadow .12s; border-radius: 3px; }\\n' +
+    '[data-evc-field]:hover { box-shadow: 0 0 0 1.5px rgba(255,163,69,.7); }\\n' +
+    '[data-evc-field][contenteditable] { box-shadow: 0 0 0 2px #ffa345; outline: none; min-width: 1ch; }\\n';
+  document.head.appendChild(css);
+
+  var hoverEl = null, selectedId = null, bar = null;
+
+  function makeBar(wrap) {
+    removeBar();
+    bar = document.createElement('div');
+    bar.className = 'evc-ed-bar';
+    bar.innerHTML = '<span class="evc-ed-type">' + (wrap.getAttribute('data-evc-type') || '') + '</span>' +
+      '<button data-act="up" title="Move up">\\u2191</button>' +
+      '<button data-act="down" title="Move down">\\u2193</button>' +
+      '<button data-act="duplicate" title="Duplicate">\\u29c9</button>' +
+      '<button data-act="toggle" title="Show / hide">\\ud83d\\udc41</button>' +
+      '<button data-act="delete" title="Delete">\\u2715</button>';
+    bar.addEventListener('mousedown', function(e){ e.stopPropagation(); });
+    bar.addEventListener('click', function(e){
+      var b = e.target.closest('button'); if (!b) return;
+      e.stopPropagation();
+      post({ evc: 'action', action: b.getAttribute('data-act'), sectionId: wrap.getAttribute('data-evc-section-id') });
+    });
+    wrap.appendChild(bar);
+  }
+  function removeBar(){ if (bar && bar.parentNode) bar.parentNode.removeChild(bar); bar = null; }
+
+  document.addEventListener('mouseover', function(e){
+    var wrap = e.target.closest('.evc-sec-wrap');
+    if (wrap === hoverEl) return;
+    if (hoverEl) { hoverEl.classList.remove('evc-ed-hover'); }
+    removeBar();
+    hoverEl = wrap;
+    if (wrap) { wrap.classList.add('evc-ed-hover'); makeBar(wrap); }
+  });
+  document.addEventListener('mouseleave', function(){ if (hoverEl){ hoverEl.classList.remove('evc-ed-hover'); removeBar(); hoverEl = null; } });
+
+  function selectWrap(wrap, notify) {
+    document.querySelectorAll('.evc-ed-selected').forEach(function(el){ el.classList.remove('evc-ed-selected'); });
+    if (!wrap) { selectedId = null; return; }
+    wrap.classList.add('evc-ed-selected');
+    selectedId = wrap.getAttribute('data-evc-section-id');
+    if (notify) post({ evc: 'select', sectionId: selectedId });
+  }
+
+  // ── inline text editing ──
+  var editTimer = null, editingEl = null;
+  function startEdit(el) {
+    if (editingEl === el) return;
+    stopEdit();
+    editingEl = el;
+    try { el.contentEditable = 'plaintext-only'; } catch (err) { el.contentEditable = 'true'; }
+    el.focus();
+    el.addEventListener('input', onEditInput);
+    el.addEventListener('blur', stopEdit);
+    el.addEventListener('keydown', onEditKey);
+  }
+  function onEditKey(e) {
+    if (e.key === 'Enter' && !/^(P|BLOCKQUOTE|TEXTAREA)$/.test(editingEl.tagName)) { e.preventDefault(); editingEl.blur(); }
+    if (e.key === 'Escape') { editingEl.blur(); }
+  }
+  function pushEdit() {
+    if (!editingEl) return;
+    var wrap = editingEl.closest('.evc-sec-wrap');
+    if (!wrap) return;
+    post({ evc: 'field', sectionId: wrap.getAttribute('data-evc-section-id'),
+           path: editingEl.getAttribute('data-evc-field'), value: editingEl.innerText });
+  }
+  function onEditInput() {
+    clearTimeout(editTimer);
+    editTimer = setTimeout(pushEdit, 350);
+  }
+  function stopEdit() {
+    if (!editingEl) return;
+    clearTimeout(editTimer);
+    pushEdit();
+    editingEl.removeEventListener('input', onEditInput);
+    editingEl.removeEventListener('blur', stopEdit);
+    editingEl.removeEventListener('keydown', onEditKey);
+    editingEl.removeAttribute('contenteditable');
+    editingEl = null;
+  }
+
+  document.addEventListener('click', function(e){
+    if (e.target.closest('.evc-ed-bar')) return;
+    var field = e.target.closest('[data-evc-field]');
+    var wrap = e.target.closest('.evc-sec-wrap');
+    if (field) {
+      selectWrap(wrap, true);
+      startEdit(field);
+      return;
+    }
+    stopEdit();
+    selectWrap(wrap, true);
+  });
+
+  window.addEventListener('message', function(e){
+    var d = e.data || {};
+    if (d.evc === 'scrollTo') {
+      var el = document.querySelector('[data-evc-section-id="' + d.sectionId + '"]');
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); selectWrap(el, false); }
+    } else if (d.evc === 'select') {
+      var el2 = document.querySelector('[data-evc-section-id="' + d.sectionId + '"]');
+      selectWrap(el2, false);
+    } else if (d.evc === 'setScroll') {
+      window.scrollTo(0, d.y || 0);
+      if (d.sectionId) { var el3 = document.querySelector('[data-evc-section-id="' + d.sectionId + '"]'); selectWrap(el3, false); }
+    }
+  });
+
+  window.addEventListener('scroll', function(){
+    clearTimeout(window.__evcScrollT);
+    window.__evcScrollT = setTimeout(function(){ post({ evc: 'scroll', y: window.scrollY }); }, 150);
+  }, { passive: true });
+
+  post({ evc: 'ready' });
+})();
+`;
 
 // ---------- section renderer map ----------
 
@@ -480,7 +853,7 @@ const SECTION_RENDERERS = {
   cta:                renderRegistrationCta,
   exhibitors:         (c) => renderSponsors({...c, heading: c.heading||'Exhibitors', label:'Exhibitors'}),
   custom:             (c) => `<section class="evc-section evc-custom"><div class="evc-container">${c.heading?`<h2>${escapeHtml(c.heading)}</h2>`:''}<div>${escapeHtml(c.body||'')}</div></div></section>`,
-  stats_social_proof: renderTestimonials,
+  stats_social_proof: renderStats,
   workshops_services: (c) => renderPricingTickets({...c, heading: c.heading||'Workshops', tiers:(c.workshops||[]).map(w=>({name:w.title,description:w.description,cta_label:w.cta_label,cta_url:w.cta_url,features:[w.duration,w.capacity].filter(Boolean)}))}),
 };
 
@@ -1191,7 +1564,8 @@ const FAQ_SCRIPT = `
 
 // ---------- page renderer ----------
 
-export function renderPageHtml(page, event, sections) {
+export function renderPageHtml(page, event, sections, opts = {}) {
+  EDITOR_MODE = !!opts.editorMode;
   const primaryColor = escapeCss(event.primary_color, '#6c47ff');
   const accentColor  = escapeCss(event.accent_color,  '#ffa345');
   const bgColor      = escapeCss(event.bg_color,      '#0f0a1a');
@@ -1202,44 +1576,24 @@ export function renderPageHtml(page, event, sections) {
   const fontParam    = fontFamily.replace(/ /g, '+');
 
   const sectionsHtml = sections.map(section => {
-    // Hidden sections are skipped entirely on the public page
-    if (section.visible === false) return '';
+    // Hidden sections are skipped on the public page but shown dimmed in the editor
+    if (section.visible === false && !EDITOR_MODE) return '';
 
+    let rendered;
     if (section.override_html != null) {
-      return `${section.override_html}`;
-    }
-
-    const renderer = SECTION_RENDERERS[section.type];
-    if (!renderer) return `<!-- unknown section type: ${escapeHtml(section.type)} -->`;
-    const content = typeof section.content === 'string'
-      ? JSON.parse(section.content)
-      : (section.content || {});
-
-    // Per-section background override — wraps section in a div with inline bg
-    const bg = section.bg_override
-      ? (typeof section.bg_override === 'string' ? JSON.parse(section.bg_override) : section.bg_override)
-      : null;
-
-    let bgStyle = '';
-    if (bg?.type === 'color' && bg.value) {
-      bgStyle = `background-color:${escapeAttr(bg.value)};`;
-    } else if (bg?.type === 'image' && bg.value) {
-      const overlay = typeof bg.overlay === 'number' ? bg.overlay : 0.4;
-      bgStyle = `position:relative;background-image:url('${escapeAttr(bg.value)}');background-size:cover;background-position:center;`;
+      rendered = `${section.override_html}`;
+    } else {
+      const renderer = SECTION_RENDERERS[section.type];
+      if (!renderer) return `<!-- unknown section type: ${escapeHtml(section.type)} -->`;
+      const content = typeof section.content === 'string'
+        ? JSON.parse(section.content)
+        : (section.content || {});
+      rendered = renderer(content, event);
     }
 
     const sectionCss = section.override_css ? `<style>${section.override_css}</style>` : '';
     const sectionJs  = section.override_js  ? `<script>${section.override_js}</script>` : '';
-    const rendered   = renderer(content, event);
-
-    if (bg?.type === 'image' && bg.value) {
-      const overlay = typeof bg.overlay === 'number' ? bg.overlay : 0.4;
-      return `${sectionCss}<div style="${bgStyle}"><div style="position:absolute;inset:0;background:rgba(0,0,0,${overlay});pointer-events:none;z-index:0;"></div><div style="position:relative;z-index:1;">${rendered}</div></div>${sectionJs}`;
-    }
-    if (bgStyle) {
-      return `${sectionCss}<div style="${bgStyle}">${rendered}</div>${sectionJs}`;
-    }
-    return `${sectionCss}${rendered}${sectionJs}`;
+    return `${sectionCss}${wrapSectionShell(section, rendered)}${sectionJs}`;
   }).join('\n');
 
   const css = BASE_CSS
@@ -1251,9 +1605,10 @@ export function renderPageHtml(page, event, sections) {
     .replace(/FONT_PLACEHOLDER/g,    fontFamily)
     .replace(/font_param_placeholder/g, fontParam);
 
-  const needsCountdown = sections.some(s => s.type === 'countdown' && !s.override_html && event.starts_at);
-  const needsSchedule  = sections.some(s => s.type === 'schedule_agenda' && !s.override_html);
-  const needsFaq       = sections.some(s => s.type === 'faq_accordion' && !s.override_html);
+  const activeSections = EDITOR_MODE ? sections : sections.filter(s => s.visible !== false);
+  const needsCountdown = activeSections.some(s => s.type === 'countdown' && !s.override_html && event.starts_at);
+  const needsSchedule  = activeSections.some(s => s.type === 'schedule_agenda' && !s.override_html);
+  const needsFaq       = activeSections.some(s => s.type === 'faq_accordion' && !s.override_html);
   const dir = event.rtl ? 'rtl' : 'ltr';
 
   // SEO — page-level overrides fall back to event-level values
@@ -1264,7 +1619,7 @@ export function renderPageHtml(page, event, sections) {
   // Google Fonts import
   const googleFontsUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFamily)}:wght@400;500;600;700;800;900&display=swap`;
 
-  return `<!DOCTYPE html>
+  const html = `<!DOCTYPE html>
 <html lang="${escapeAttr(event.locale || 'en')}" dir="${dir}">
 <head>
 <meta charset="UTF-8" />
@@ -1279,7 +1634,7 @@ ${ogImage         ? `<meta property="og:image"       content="${escapeAttr(ogIma
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escapeAttr(googleFontsUrl)}" rel="stylesheet" />
-<style>${css.replace(/FONT_PLACEHOLDER/g, fontFamily)}</style>
+<style>${css.replace(/FONT_PLACEHOLDER/g, fontFamily)}${SETTINGS_CSS}</style>
 </head>
 <body>
 ${sectionsHtml}
@@ -1287,8 +1642,12 @@ ${sectionsHtml}
 ${needsCountdown ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
 ${needsSchedule  ? `<script>${SCHEDULE_SCRIPT}</script>`  : ''}
 ${needsFaq       ? `<script>${FAQ_SCRIPT}</script>`       : ''}
+<script>${ANIMATION_SCRIPT}</script>
+${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
 </body>
 </html>`;
+  EDITOR_MODE = false;
+  return html;
 }
 
 export function renderPage(page, sections, event) {
@@ -1311,6 +1670,17 @@ export async function loadPage(pool, eventId, slug) {
     pageRow = rows[0];
   }
   if (!pageRow) return null;
+
+  // Draft/Publish: the public site renders from the immutable snapshot
+  // written at publish time. The normalized rows are the working draft.
+  // Pages without a snapshot (pre-migration, or never published) fall
+  // back to live rows so nothing goes dark.
+  const snap = parseMaybeJson(pageRow.published_snapshot);
+  if (snap && Array.isArray(snap.sections)) {
+    const page = { ...pageRow, ...(snap.page || {}), id: pageRow.id };
+    return { page, sections: snap.sections };
+  }
+
   const { rows: sections } = await pool.query(
     `SELECT * FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`,
     [pageRow.id]
