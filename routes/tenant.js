@@ -1,5 +1,6 @@
 import express from 'express';
 import multer from 'multer';
+import path from 'path';
 import { verifyPassword, issueToken, clearToken, requireTenantUser } from '../auth.js';
 import { defaultLandingPage } from '../landing-template.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';

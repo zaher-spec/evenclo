@@ -35,7 +35,12 @@ function renderNavbar(content, event) {
     ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-logo" />`
     : `<span class="evc-logo-text">${escapeHtml(event.title)}</span>`;
   const navLinks = (content.nav_links || [])
-    .map(l => `<a href="/${escapeAttr(l.page_slug || '')}" class="evc-nav-link">${escapeHtml(l.label)}</a>`)
+    .map(l => {
+      // Accept '#anchor', absolute URLs, or a bare page slug
+      const raw = String(l.page_slug || '').trim();
+      const href = (raw.startsWith('#') || raw.startsWith('/') || raw.startsWith('http')) ? raw : `/${raw}`;
+      return `<a href="${escapeAttr(href)}" class="evc-nav-link">${escapeHtml(l.label)}</a>`;
+    })
     .join('');
   const cta = content.cta_button_label
     ? `<a href="${escapeAttr(content.cta_button_url || '/register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(content.cta_button_label)}</a>`

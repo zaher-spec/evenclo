@@ -17,6 +17,7 @@ import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
 import pagesRoutes from './routes/pages.js';
 import formsRoutes from './routes/forms.js';
+import registrantsRoutes from './routes/registrants.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
@@ -71,6 +72,7 @@ app.use('/admin/api', adminRoutes(pool));
 app.use('/dashboard/api', tenantRoutes(pool));
 app.use('/dashboard/api', pagesRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));
+app.use('/dashboard/api', registrantsRoutes(pool));
 
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));

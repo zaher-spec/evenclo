@@ -540,6 +540,7 @@
     <div class="panel" id="panel-registrants">
       <div class="panel-header">
         <h2>Registrants</h2>
+        <button class="btn btn-primary" id="open-attendee-manager" style="margin-inline-start:auto;">Open attendee manager</button>
       </div>
       <div class="reg-toolbar">
         <input type="text" id="search-input" placeholder="Search name or email…" style="max-width:240px">
@@ -772,6 +773,10 @@
   let eventSlug = null;
   let eventId   = null;
   let currentEvent = null; // full event object for page editor
+  document.getElementById('open-attendee-manager')?.addEventListener('click', () => {
+    if (!currentEvent) { showToast('Event still loading…'); return; }
+    window.location.href = `/attendees.html?event=${encodeURIComponent(currentEvent.id)}`;
+  });
   if (isEventSubdomain) eventSlug = host.split('.')[0];
 
   let allFields      = [];
@@ -964,9 +969,9 @@
     if (!rows.length) { tbody.innerHTML = '<tr><td colspan="99" class="table-empty">No registrants yet.</td></tr>'; return; }
     tbody.innerHTML = rows.map(r => `
       <tr>
-        <td>${r.full_name}</td>
-        <td class="text-muted">${r.email}</td>
-        <td>${r.ticket_type}</td>
+        <td>${escapeHtml(r.full_name)}</td>
+        <td class="text-muted">${escapeHtml(r.email)}</td>
+        <td>${escapeHtml(r.ticket_type)}</td>
         <td><span class="badge badge-${r.status}">${r.status}</span></td>
         <td class="text-muted">${formatDate(r.registered_at)}</td>
         <td><div class="td-actions">

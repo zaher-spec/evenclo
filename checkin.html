@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Check-in — evenclo.</title>
+<style>
+:root { --purple:#6c47ff; --accent:#ffa345; --bg:#0e0b18; --surface:#1a1528; --surface2:#221b33;
+  --border:#2c2440; --text:#efeaff; --text-muted:#9a90b8; --danger:#ff5470; --ok:#3ecf8e; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
+.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+.top a { color:var(--text); text-decoration:none; font-weight:800; }
+.top a span { color:var(--purple); }
+.ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.stats { display:flex; gap:10px; padding:14px 16px; }
+.stat { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px; text-align:center; }
+.stat b { display:block; font-size:24px; }
+.stat span { font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); }
+.controls { padding:0 16px 10px; display:flex; gap:8px; }
+.controls input { flex:1; font-size:16px; padding:13px; background:var(--surface); border:1px solid var(--border); border-radius:12px; color:var(--text); }
+.controls input:focus { outline:none; border-color:var(--purple); }
+.scan-btn { padding:0 18px; font-size:15px; font-weight:700; background:var(--purple); border:none; border-radius:12px; color:#fff; cursor:pointer; }
+#reader { margin:0 16px 12px; border-radius:14px; overflow:hidden; display:none; border:1px solid var(--border); }
+.results { flex:1; padding:0 16px 24px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:10px; display:flex; align-items:center; gap:12px; }
+.card.ok { border-color:var(--ok); }
+.card.warn { border-color:var(--accent); }
+.card.bad { border-color:var(--danger); }
+.card .info { flex:1; min-width:0; }
+.card .nm { font-size:16px; font-weight:800; }
+.card .sub { font-size:12px; color:var(--text-muted); margin-top:2px; }
+.card .flag { font-size:12px; font-weight:700; margin-top:4px; }
+.flag.ok { color:var(--ok); } .flag.warn { color:var(--accent); } .flag.bad { color:var(--danger); }
+.card button { padding:10px 14px; border-radius:10px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font-weight:700; cursor:pointer; font-size:13px; white-space:nowrap; }
+.card button.primary { background:var(--purple); border-color:var(--purple); color:#fff; }
+.big-result { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:50; flex-direction:column; gap:8px; font-weight:900; }
+.big-result.on { display:flex; }
+.big-result.ok { background:rgba(23,105,72,.96); } .big-result.warn { background:rgba(154,95,15,.96); } .big-result.bad { background:rgba(140,30,48,.96); }
+.big-result .icon { font-size:64px; }
+.big-result .who { font-size:26px; text-align:center; padding:0 20px; }
+.big-result .what { font-size:15px; opacity:.9; }
+.muted { color:var(--text-muted); font-size:12.5px; text-align:center; padding:20px; }
+</style>
+</head>
+<body>
+<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+<div class="stats">
+  <div class="stat"><b id="s-in">–</b><span>Checked in</span></div>
+  <div class="stat"><b id="s-conf">–</b><span>Confirmed</span></div>
+  <div class="stat"><b id="s-total">–</b><span>Total</span></div>
+</div>
+<div class="controls">
+  <input type="search" id="q" placeholder="Search name or email…" autocomplete="off" />
+  <button class="scan-btn" id="scan-toggle">Scan QR</button>
+</div>
+<div id="reader"></div>
+<div class="results" id="results"><p class="muted">Search for an attendee or scan their QR ticket.</p></div>
+<div class="big-result" id="big"><div class="icon"></div><div class="who"></div><div class="what"></div></div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
+  const r=await fetch(DASH+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',body:m!=='GET'&&o.body!==undefined?JSON.stringify(o.body):undefined});
+  let d=null; try{ d=await r.json(); }catch{}
+  if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')')); return d; }
+function debounce(f,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>f(...a),ms); }; }
+
+$('back').href='/attendees.html?event='+encodeURIComponent(eventId||'');
+let scanner=null, scanBusy=false;
+
+(async function init(){
+  if(!eventId){ document.body.innerHTML='<p class="muted">Missing ?event= parameter.</p>'; return; }
+  try {
+    const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+    if(!ev) throw new Error('Event not found');
+    $('ev').textContent=ev.title; document.title=ev.title+' — Check-in';
+  } catch(err){ document.body.innerHTML='<p class="muted">'+esc(err.message)+'</p>'; return; }
+  refreshStats(); setInterval(refreshStats, 15000);
+  $('q').addEventListener('input', debounce(search, 300));
+  $('scan-toggle').addEventListener('click', toggleScan);
+})();
+
+async function refreshStats(){
+  try { const s=await api('/events/'+eventId+'/checkin/stats');
+    $('s-in').textContent=s.checked_in; $('s-conf').textContent=s.confirmed; $('s-total').textContent=s.total;
+  } catch{}
+}
+
+async function search(){
+  const q=$('q').value.trim();
+  if(!q){ $('results').innerHTML='<p class="muted">Search for an attendee or scan their QR ticket.</p>'; return; }
+  try {
+    const d=await api('/events/'+eventId+'/registrants2?per_page=10&q='+encodeURIComponent(q));
+    $('results').innerHTML=d.rows.length?d.rows.map(cardHtml).join(''):'<p class="muted">No matches.</p>';
+    d.rows.forEach(r=>{
+      const el=$('c-'+r.id); if(!el) return;
+      el.addEventListener('click', ()=>doCheckin({registrant_id:r.id, undo: !!r.checked_in_at}));
+    });
+  } catch(err){ $('results').innerHTML='<p class="muted">'+esc(err.message)+'</p>'; }
+}
+function cardHtml(r){
+  const inSt=r.checked_in_at?'ok':(['cancelled','rejected'].includes(r.status)?'bad':(r.status==='waitlisted'?'warn':''));
+  return '<div class="card '+inSt+'"><div class="info"><div class="nm">'+esc(r.full_name)+'</div>'+
+    '<div class="sub">'+esc(r.email)+' · '+esc(r.attendee_type_name||'—')+' · '+esc(r.status)+'</div>'+
+    (r.checked_in_at?'<div class="flag ok">✓ Checked in '+new Date(r.checked_in_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'</div>':'')+
+    '</div><button id="c-'+r.id+'" class="'+(r.checked_in_at?'':'primary')+'">'+(r.checked_in_at?'Undo':'Check in')+'</button></div>';
+}
+
+async function doCheckin(body){
+  try {
+    const d=await api('/events/'+eventId+'/checkin',{method:'POST',body});
+    const r=d.registrant;
+    if (d.undone) flash('warn','↩','Check-in undone', r.full_name);
+    else if (d.blocked) flash('bad','✕', r.full_name, 'Ticket is '+r.status+' — NOT checked in');
+    else if (d.already_checked_in) flash('warn','!', r.full_name, 'Already checked in at '+new Date(r.checked_in_at).toLocaleTimeString());
+    else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(d.waitlisted?' · was waitlisted':''));
+    refreshStats(); if($('q').value.trim()) search();
+  } catch(err){ flash('bad','✕','Not found', err.message); }
+}
+let flashT=null;
+function flash(kind,icon,who,what){
+  const b=$('big'); b.className='big-result on '+kind;
+  b.querySelector('.icon').textContent=icon;
+  b.querySelector('.who').textContent=who;
+  b.querySelector('.what').textContent=what;
+  if(navigator.vibrate) navigator.vibrate(kind==='ok'?60:[80,60,80]);
+  clearTimeout(flashT); flashT=setTimeout(()=>b.classList.remove('on'), 1700);
+}
+
+async function toggleScan(){
+  if (scanner){ await scanner.stop().catch(()=>{}); scanner=null; $('reader').style.display='none'; $('scan-toggle').textContent='Scan QR'; return; }
+  $('reader').style.display='block'; $('scan-toggle').textContent='Stop';
+  scanner=new Html5Qrcode('reader');
+  try {
+    await scanner.start({ facingMode:'environment' }, { fps:8, qrbox:{ width:230, height:230 } }, async text=>{
+      if (scanBusy) return; scanBusy=true;
+      await doCheckin({ qr_code: text });
+      setTimeout(()=>{ scanBusy=false; }, 1800);   // debounce same-code rescans
+    });
+  } catch(err){
+    $('reader').style.display='none'; $('scan-toggle').textContent='Scan QR'; scanner=null;
+    flash('bad','✕','Camera unavailable', err.message||'Grant camera permission and use HTTPS');
+  }
+}
+</script>
+</body>
+</html>

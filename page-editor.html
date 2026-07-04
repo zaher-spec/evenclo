@@ -337,6 +337,7 @@ const SEC = {
         { key:'currency', label:'Currency symbol', type:'text' },
         { key:'period', label:'Period (e.g. "person")', type:'text' },
         { key:'description', label:'Description', type:'textarea' },
+        { key:'features', label:'Features (one per line)', type:'lines' },
         { key:'featured', label:'Featured (most popular)', type:'checkbox' },
         { key:'cta_label', label:'Button label', type:'text' },
         { key:'cta_url', label:'Button link', type:'url' } ] } ] },
@@ -391,7 +392,8 @@ const SEC = {
       { key:'heading', label:'Heading', type:'text' },
       { key:'subtitle', label:'Subtitle', type:'textarea' },
       { key:'cta_label', label:'Button label', type:'text' },
-      { key:'cta_url', label:'Button link', type:'url' } ] },
+      { key:'cta_url', label:'Button link', type:'url' },
+      { key:'trust_signals', label:'Trust signals (one per line, e.g. "Instant QR ticket")', type:'lines' } ] },
   faq_accordion: { label:'FAQ', icon:'❓', desc:'Expandable questions and answers.',
     defaults:{ label:'FAQ', heading:'Frequently Asked Questions', faqs:[{question:'Where is the event held?',answer:''}] },
     fields:[
@@ -472,8 +474,22 @@ async function saveSection(sectionId, body, opts = {}) {
   setSaveStatus('saving');
   try {
     const updated = await api(`/sections/${sectionId}`, { method: 'PATCH', body: { ...body, skip_revision: opts.revision ? undefined : true } });
-    const idx = sections.findIndex(s => s.id === sectionId);
-    if (idx !== -1) sections[idx] = normalizeSection(updated);
+    // CRITICAL: never replace the section object here. The open drawer's
+    // inputs and list closures hold references to this exact object and
+    // its content/settings sub-objects; swapping it in the array detaches
+    // them, silently dropping every edit after the first autosave.
+    // Local state is authoritative while editing — only sync the
+    // server-owned scalar columns back.
+    const cur = sections.find(s => s.id === sectionId);
+    if (cur && updated) {
+      cur.visible = updated.visible;
+      cur.sort_order = updated.sort_order;
+      if (body.override_html !== undefined || body.override_css !== undefined || body.override_js !== undefined) {
+        cur.override_html = updated.override_html;
+        cur.override_css = updated.override_css;
+        cur.override_js = updated.override_js;
+      }
+    }
     markDirty();
     if (opts.reload) debouncedReload();
     setSaveStatus('saved');
@@ -703,11 +719,10 @@ function applyInlineEdit(sectionId, path, value) {
     const input = $('drawer-body').querySelector(`[data-path="${CSS.escape(path)}"]`);
     if (input && document.activeElement !== input) input.value = value;
   }
-  if (!inlineSavers[sectionId]) inlineSavers[sectionId] = debounce(id => {
-    const sec = sections.find(x => x.id === id);
-    if (sec) saveSection(id, { content: sec.content }, { reload: false });
+  if (!inlineSavers[sectionId]) inlineSavers[sectionId] = debounce(sec => {
+    saveSection(sec.id, { content: sec.content }, { reload: false });
   }, 700);
-  inlineSavers[sectionId](sectionId);
+  inlineSavers[sectionId](s);
 }
 
 // ── selection + drawer shell ──
@@ -813,6 +828,10 @@ function buildFields(container, fields, data, prefix, s) {
       input = document.createElement('input');
       input.type = 'number';
       input.value = val != null ? val : '';
+    } else if (f.type === 'lines') {
+      input = document.createElement('textarea');
+      input.value = Array.isArray(val) ? val.join('\n') : (val || '');
+      input.placeholder = f.placeholder || 'One per line';
     } else if (f.type === 'image') {
       const widget = buildImageWidget(val || '', url => {
         deepSet(s.content, path, url);
@@ -831,6 +850,7 @@ function buildFields(container, fields, data, prefix, s) {
       let v;
       if (f.type === 'checkbox') v = input.checked;
       else if (f.type === 'number') v = input.value === '' ? '' : Number(input.value);
+      else if (f.type === 'lines') v = input.value.split('\n').map(x => x.trim()).filter(Boolean);
       else v = input.value;
       deepSet(s.content, path, v);
       scheduleContentSave(s);
@@ -844,11 +864,13 @@ function buildFields(container, fields, data, prefix, s) {
 
 const contentSavers = {};
 function scheduleContentSave(s) {
-  if (!contentSavers[s.id]) contentSavers[s.id] = debounce(id => {
-    const sec = sections.find(x => x.id === id);
-    if (sec) saveSection(id, { content: sec.content }, { reload: true });
+  // Send s.content itself (the object the drawer mutates), never a lookup —
+  // belt and braces against any future state replacement reintroducing
+  // the detached-object bug.
+  if (!contentSavers[s.id]) contentSavers[s.id] = debounce(sec => {
+    saveSection(sec.id, { content: sec.content }, { reload: true });
   }, 600);
-  contentSavers[s.id](s.id);
+  contentSavers[s.id](s);
 }
 
 // ── image upload widget (GCS via /media) ──

@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Attendees — evenclo.</title>
+<style>
+:root { --purple:#6c47ff; --accent:#ffa345; --bg:#0e0b18; --bg2:#14101f; --surface:#1a1528; --surface2:#221b33;
+  --border:#2c2440; --border-lt:#3a3054; --text:#efeaff; --text-muted:#9a90b8; --text-dim:#6f6591;
+  --danger:#ff5470; --ok:#3ecf8e; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple); }
+label { display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:7px 13px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple); border-color:var(--purple); color:#fff; }
+.btn-danger { color:var(--danger); }
+.btn:disabled { opacity:.5; cursor:default; }
+.topbar { height:50px; flex-shrink:0; display:flex; align-items:center; gap:10px; padding:0 12px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple); }
+.event-name { font-weight:600; color:var(--text-muted); max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.spacer { flex:1; }
+.filters { display:flex; gap:8px; align-items:center; padding:10px 12px; background:var(--surface); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.filters input[type="search"] { width:220px; }
+.count-pill { font-size:11.5px; color:var(--text-dim); margin-inline-start:auto; }
+.bulkbar { display:none; gap:8px; align-items:center; padding:8px 12px; background:rgba(108,71,255,.12); border-bottom:1px solid var(--purple); }
+.bulkbar.on { display:flex; flex-wrap:wrap; }
+.bulkbar .sel { font-weight:700; font-size:12px; }
+.table-wrap { flex:1; overflow:auto; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; }
+th { position:sticky; top:0; background:var(--surface); text-align:start; padding:9px 10px; font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:var(--text-dim); border-bottom:1px solid var(--border); cursor:pointer; user-select:none; z-index:2; }
+td { padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:middle; }
+tr:hover td { background:rgba(255,255,255,.02); }
+tr.rowsel td { background:rgba(108,71,255,.08); }
+.chip { display:inline-block; padding:2px 9px; border-radius:12px; font-size:10.5px; font-weight:700; }
+.chip.confirmed { background:rgba(62,207,142,.15); color:var(--ok); }
+.chip.waitlisted, .chip.pending { background:rgba(255,163,69,.15); color:var(--accent); }
+.chip.rejected,.chip.cancelled { background:rgba(255,84,112,.15); color:var(--danger); }
+.tag { display:inline-block; background:var(--surface2); border:1px solid var(--border-lt); border-radius:10px; padding:1px 8px; font-size:10.5px; margin-inline-end:3px; color:var(--text-muted); }
+.ok-dot { color:var(--ok); font-weight:800; }
+.pager { display:flex; gap:8px; align-items:center; justify-content:center; padding:10px; border-top:1px solid var(--border); background:var(--surface); }
+.drawer-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; z-index:50; }
+.drawer-backdrop.on { display:block; }
+.drawer { position:fixed; top:0; bottom:0; inset-inline-end:0; width:400px; max-width:94vw; background:var(--surface); border-inline-start:1px solid var(--border); z-index:51; transform:translateX(105%); transition:transform .18s; display:flex; flex-direction:column; }
+html[dir="rtl"] .drawer { transform:translateX(-105%); }
+.drawer.on { transform:none; }
+.drawer-head { display:flex; justify-content:space-between; align-items:center; padding:14px; border-bottom:1px solid var(--border); font-weight:800; }
+.drawer-body { flex:1; overflow-y:auto; padding:4px 14px 20px; }
+.drawer-foot { padding:12px 14px; border-top:1px solid var(--border); display:flex; gap:8px; }
+.close-x { all:unset; cursor:pointer; width:26px; height:26px; display:flex; align-items:center; justify-content:center; border-radius:6px; color:var(--text-muted); }
+.close-x:hover { background:var(--surface2); color:var(--text); }
+.modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:60; }
+.modal-backdrop.on { display:flex; }
+.modal { width:560px; max-width:94vw; max-height:86vh; overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; }
+.modal h3 { font-size:15px; margin-bottom:6px; }
+.modal .sub { font-size:11.5px; color:var(--text-dim); }
+.map-row { display:grid; grid-template-columns:1fr 1fr; gap:8px; align-items:center; margin-top:6px; font-size:12px; }
+.comm-row { display:flex; justify-content:space-between; gap:8px; padding:7px 9px; border:1px solid var(--border); border-radius:7px; margin-top:5px; font-size:11.5px; background:var(--bg2); }
+.progress { height:8px; background:var(--bg2); border-radius:4px; overflow:hidden; margin-top:10px; }
+.progress > div { height:100%; background:var(--purple); width:0; transition:width .2s; }
+#toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--surface2); border:1px solid var(--border-lt); padding:9px 18px; border-radius:10px; font-size:12.5px; z-index:100; opacity:0; transition:opacity .2s; pointer-events:none; }
+#toast.on { opacity:1; }
+#toast.err { border-color:var(--danger); }
+.empty { text-align:center; padding:50px 20px; color:var(--text-dim); }
+.mini-btn { all:unset; cursor:pointer; padding:3px 7px; border-radius:5px; color:var(--text-muted); font-size:12px; }
+.mini-btn:hover { background:var(--surface2); color:var(--text); }
+.note { font-size:11px; color:var(--text-dim); line-height:1.5; margin-top:5px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" id="back-link" href="/admin.html">‹ evenclo<span>.</span></a>
+  <span class="event-name" id="event-name">…</span>
+  <div class="spacer"></div>
+  <a class="btn" id="checkin-btn" href="#">Check-in mode</a>
+  <button class="btn" id="dups-btn">Duplicates</button>
+  <button class="btn" id="approvals-btn">Approvals</button>
+  <button class="btn" id="audit-btn">Audit log</button>
+  <button class="btn" id="import-btn">Import CSV</button>
+  <a class="btn" id="export-btn" href="#">Export CSV</a>
+  <button class="btn btn-primary" id="add-btn">+ Add attendee</button>
+</div>
+
+<div class="filters">
+  <input type="search" id="f-q" placeholder="Search name or email…" />
+  <select id="f-status"><option value="">All statuses</option><option value="pending">Pending approval</option><option value="confirmed">Confirmed</option><option value="waitlisted">Waitlisted</option><option value="cancelled">Cancelled</option><option value="rejected">Rejected</option></select>
+  <select id="f-type"><option value="">All ticket types</option></select>
+  <select id="f-checked"><option value="">Check-in: any</option><option value="1">Checked in</option><option value="0">Not checked in</option></select>
+  <input type="text" id="f-tag" placeholder="Tag…" style="width:110px;" />
+  <span class="count-pill" id="count-pill"></span>
+</div>
+
+<div class="bulkbar" id="bulkbar">
+  <span class="sel" id="sel-count"></span>
+  <button class="btn" data-bulk="email">Send email</button>
+  <button class="btn" data-bulk="badges">Print badges</button>
+  <button class="btn" data-bulk="check_in">Check in</button>
+  <button class="btn" data-bulk="undo_check_in">Undo check-in</button>
+  <button class="btn" data-bulk="approve">Approve</button>
+  <select id="bulk-status" style="width:auto;"><option value="">Set status…</option><option value="pending">Pending</option><option value="confirmed">Confirmed</option><option value="waitlisted">Waitlisted</option><option value="cancelled">Cancelled</option><option value="rejected">Rejected</option></select>
+  <button class="btn" data-bulk="tag">Add tag</button>
+  <button class="btn" data-bulk="untag">Remove tag</button>
+  <a class="btn" id="export-sel">Export selected</a>
+  <button class="btn btn-danger" data-bulk="delete">Delete</button>
+  <span class="spacer"></span>
+  <button class="mini-btn" id="clear-sel">Clear selection</button>
+</div>
+
+<div class="table-wrap">
+  <table>
+    <thead><tr>
+      <th style="width:34px;"><input type="checkbox" id="sel-all" /></th>
+      <th data-sort="name">Name</th>
+      <th data-sort="email">Email</th>
+      <th>Ticket type</th>
+      <th data-sort="status">Status</th>
+      <th>Tags</th>
+      <th>Checked in</th>
+      <th data-sort="created_at">Registered ▾</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" style="display:none;">No attendees match these filters.</div>
+</div>
+
+<div class="pager">
+  <button class="btn" id="pg-prev">‹ Prev</button>
+  <span id="pg-info"></span>
+  <button class="btn" id="pg-next">Next ›</button>
+  <select id="pg-size" style="width:auto;"><option>50</option><option>100</option><option>200</option></select>
+</div>
+
+<div class="drawer-backdrop" id="drawer-backdrop"></div>
+<div class="drawer" id="drawer">
+  <div class="drawer-head"><span id="drawer-title">Attendee</span><button class="close-x" id="drawer-close">✕</button></div>
+  <div class="drawer-body" id="drawer-body"></div>
+  <div class="drawer-foot" id="drawer-foot"></div>
+</div>
+
+<div class="modal-backdrop" id="modal-backdrop"><div class="modal" id="modal"></div></div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const DASH = '/dashboard/api';
+const eventId = new URLSearchParams(location.search).get('event');
+const $ = id => document.getElementById(id);
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function toast(m,e){ const t=$('toast'); t.textContent=m; t.classList.toggle('err',!!e); t.classList.add('on'); clearTimeout(t.__t); t.__t=setTimeout(()=>t.classList.remove('on'), e?4200:2200); }
+function debounce(fn,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms); }; }
+async function api(path, opts={}) {
+  const m=(opts.method||'GET').toUpperCase();
+  const o={ method:m, headers:{'Content-Type':'application/json'}, credentials:'include' };
+  if (m!=='GET' && opts.body!==undefined) o.body=JSON.stringify(opts.body);
+  const res=await fetch(DASH+path,o);
+  if (res.status===204) return null;
+  let d=null; try{ d=await res.json(); }catch{}
+  if (!res.ok) throw new Error((d&&d.error)||`Request failed (${res.status})`);
+  return d;
+}
+
+let event_=null, types=[], rows=[], total=0, page=1, perPage=50, sort='created_at', dir='desc';
+const selected = new Set();
+
+(async function init(){
+  if (!eventId) { document.body.innerHTML='<div class="empty">Missing ?event= parameter.</div>'; return; }
+  try {
+    const all = await api('/events'); event_=(all||[]).find(e=>e.id===eventId);
+    if (!event_) throw new Error('Event not found');
+    $('event-name').textContent = event_.title + ' — Attendees';
+    $('checkin-btn').href = '/checkin.html?event=' + encodeURIComponent(eventId);
+    document.title = event_.title + ' — Attendees';
+    types = await api(`/events/${eventId}/attendee-types2`);
+    $('f-type').innerHTML += types.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
+    wire();
+    await load();
+  } catch (err) {
+    document.body.innerHTML = `<div class="empty">Couldn't load: ${esc(err.message)}<br/><a href="/admin.html" style="color:var(--purple);">Back to admin</a></div>`;
+  }
+})();
+
+function filterParams(){
+  const p = new URLSearchParams();
+  if ($('f-q').value.trim()) p.set('q', $('f-q').value.trim());
+  if ($('f-status').value) p.set('status', $('f-status').value);
+  if ($('f-type').value) p.set('type', $('f-type').value);
+  if ($('f-checked').value) p.set('checked_in', $('f-checked').value);
+  if ($('f-tag').value.trim()) p.set('tag', $('f-tag').value.trim());
+  return p;
+}
+async function load(){
+  const p = filterParams();
+  p.set('page', page); p.set('per_page', perPage); p.set('sort', sort); p.set('dir', dir);
+  const data = await api(`/events/${eventId}/registrants2?` + p.toString());
+  rows = data.rows; total = data.total;
+  renderRows();
+  $('count-pill').textContent = `${total} attendee${total===1?'':'s'}`;
+  const pages = Math.max(1, Math.ceil(total/perPage));
+  if (page > pages) { page = pages; return load(); }
+  $('pg-info').textContent = `Page ${page} / ${pages}`;
+  $('pg-prev').disabled = page<=1; $('pg-next').disabled = page>=pages;
+  $('export-btn').href = `${DASH}/events/${eventId}/registrants2/export.csv?` + filterParams().toString();
+}
+function renderRows(){
+  $('empty').style.display = rows.length ? 'none' : 'block';
+  $('rows').innerHTML = rows.map(r=>`
+    <tr data-id="${r.id}" class="${selected.has(r.id)?'rowsel':''}">
+      <td><input type="checkbox" class="rowck" ${selected.has(r.id)?'checked':''} /></td>
+      <td style="font-weight:600;cursor:pointer;" class="open-cell">${esc(r.full_name)}</td>
+      <td style="cursor:pointer;" class="open-cell">${esc(r.email)}</td>
+      <td>${esc(r.attendee_type_name||'—')}</td>
+      <td><span class="chip ${esc(r.status)}">${esc(r.status)}</span></td>
+      <td>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</td>
+      <td>${r.checked_in_at ? '<span class="ok-dot">✓</span> ' + new Date(r.checked_in_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : ''}</td>
+      <td style="color:var(--text-dim);">${new Date(r.created_at).toLocaleDateString()}</td>
+    </tr>`).join('');
+  $('rows').querySelectorAll('tr').forEach(tr=>{
+    tr.querySelector('.rowck').addEventListener('change', e=>{
+      e.target.checked ? selected.add(tr.dataset.id) : selected.delete(tr.dataset.id);
+      tr.classList.toggle('rowsel', e.target.checked); syncBulkbar();
+    });
+    tr.querySelectorAll('.open-cell').forEach(td=>td.addEventListener('click', ()=>openEditor(rows.find(x=>x.id===tr.dataset.id))));
+  });
+  $('sel-all').checked = rows.length>0 && rows.every(r=>selected.has(r.id));
+  syncBulkbar();
+}
+function syncBulkbar(){
+  $('bulkbar').classList.toggle('on', selected.size>0);
+  $('sel-count').textContent = `${selected.size} selected`;
+  $('export-sel').href = `${DASH}/events/${eventId}/registrants2/export.csv?ids=` + [...selected].join(',');
+}
+function wire(){
+  const reload = debounce(()=>{ page=1; load(); }, 350);
+  ['f-q','f-tag'].forEach(id=>$(id).addEventListener('input', reload));
+  ['f-status','f-type','f-checked'].forEach(id=>$(id).addEventListener('change', ()=>{ page=1; load(); }));
+  $('pg-prev').addEventListener('click', ()=>{ page--; load(); });
+  $('pg-next').addEventListener('click', ()=>{ page++; load(); });
+  $('pg-size').addEventListener('change', ()=>{ perPage=parseInt($('pg-size').value,10); page=1; load(); });
+  document.querySelectorAll('th[data-sort]').forEach(th=>th.addEventListener('click', ()=>{
+    const s=th.dataset.sort;
+    if (sort===s) dir = dir==='asc'?'desc':'asc'; else { sort=s; dir='asc'; }
+    load();
+  }));
+  $('sel-all').addEventListener('change', e=>{
+    rows.forEach(r=> e.target.checked ? selected.add(r.id) : selected.delete(r.id));
+    renderRows();
+  });
+  $('clear-sel').addEventListener('click', ()=>{ selected.clear(); renderRows(); });
+  $('add-btn').addEventListener('click', ()=>openEditor(null));
+  $('import-btn').addEventListener('click', openImport);
+  $('dups-btn').addEventListener('click', openDuplicates);
+  $('approvals-btn').addEventListener('click', openApprovals);
+  $('audit-btn').addEventListener('click', openAudit);
+  $('drawer-close').addEventListener('click', closeDrawer);
+  $('drawer-backdrop').addEventListener('click', closeDrawer);
+  $('modal-backdrop').addEventListener('click', e=>{ if(e.target===$('modal-backdrop')) closeModal(); });
+  $('bulk-status').addEventListener('change', async ()=>{
+    const v=$('bulk-status').value; if(!v) return; $('bulk-status').value='';
+    await bulk('set_status', v);
+  });
+  document.querySelectorAll('[data-bulk]').forEach(b=>b.addEventListener('click', async ()=>{
+    const a=b.dataset.bulk;
+    if (a==='email') return openEmail();
+    if (a==='approve') { if(!confirm(`Approve ${selected.size} attendee(s)? Each gets a confirmation email with their QR ticket.`)) return; return bulk('approve'); }
+    if (a==='badges') { window.open(`${DASH}/events/${eventId}/registrants2/badges?ids=${[...selected].join(',')}`,'_blank'); return; }
+    if (a==='delete') { if(!confirm(`Delete ${selected.size} attendee(s)? This cannot be undone.`)) return; return bulk('delete'); }
+    if (a==='tag' || a==='untag') {
+      const t=prompt(a==='tag'?'Tag to add:':'Tag to remove:'); if(!t||!t.trim()) return;
+      return bulk(a==='tag'?'add_tag':'remove_tag', t.trim());
+    }
+    return bulk(a);
+  }));
+  document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeDrawer(); closeModal(); } });
+}
+async function bulk(action, value){
+  try {
+    const r = await api(`/events/${eventId}/registrants2/bulk`, { method:'POST', body:{ ids:[...selected], action, value } });
+    toast(`${r.affected} updated`);
+    if (action==='delete') selected.clear();
+    load();
+  } catch(err){ toast(err.message, true); }
+}
+
+// ── add/edit drawer ──
+function closeDrawer(){ $('drawer').classList.remove('on'); $('drawer-backdrop').classList.remove('on'); }
+function openEditor(reg){
+  $('drawer').classList.add('on'); $('drawer-backdrop').classList.add('on');
+  $('drawer-title').textContent = reg ? 'Edit attendee' : 'Add attendee';
+  const typeOpts = ['<option value="">—</option>'].concat(types.map(t=>`<option value="${t.id}"${reg&&reg.attendee_type_id===t.id?' selected':''}>${esc(t.name)}</option>`)).join('');
+  $('drawer-body').innerHTML = `
+    <label>Full name</label><input type="text" id="e-name" style="width:100%;" value="${esc(reg?reg.full_name:'')}" />
+    <label>Email</label><input type="email" id="e-email" style="width:100%;" value="${esc(reg?reg.email:'')}" />
+    <label>Ticket type</label><select id="e-type" style="width:100%;">${typeOpts}</select>
+    <label>Status</label><select id="e-status" style="width:100%;">
+      ${['pending','confirmed','waitlisted','cancelled','rejected'].map(s=>`<option${reg&&reg.status===s?' selected':''}>${s}</option>`).join('')}
+    </select>
+    <label>Tags (comma-separated)</label><input type="text" id="e-tags" style="width:100%;" value="${esc(reg?(reg.tags||[]).join(', '):'')}" />
+    <label>Notes (internal)</label><textarea id="e-notes" style="width:100%;min-height:70px;">${esc(reg?reg.notes||'':'')}</textarea>
+    ${!reg ? `<label style="display:flex;gap:7px;align-items:center;cursor:pointer;margin-top:14px;"><input type="checkbox" id="e-send" style="width:auto;" checked /> Send confirmation email with QR ticket</label>` : `
+      <label style="display:flex;gap:7px;align-items:center;cursor:pointer;margin-top:14px;"><input type="checkbox" id="e-checked" style="width:auto;" ${reg.checked_in_at?'checked':''} /> Checked in</label>
+      <div style="margin-top:16px;"><label style="margin:0 0 4px;">Email history</label><div id="e-comms"><p class="note">Loading…</p></div>
+      <button class="btn" id="e-resend" style="margin-top:8px;width:100%;">Resend confirmation + QR ticket</button>
+      <div style="display:flex;gap:8px;margin-top:14px;">
+        <a class="btn" style="flex:1;text-align:center;" href="${DASH}/registrants2/${reg.id}/gdpr-export" target="_blank">GDPR data export</a>
+        <button class="btn btn-danger" id="e-anon" style="flex:1;">Anonymize (erasure)</button>
+      </div></div>`}
+  `;
+  $('drawer-foot').innerHTML = `
+    <button class="btn btn-primary" id="e-save" style="flex:1;">${reg?'Save changes':'Add attendee'}</button>
+    ${reg?'<button class="btn btn-danger" id="e-del">Delete</button>':''}`;
+  $('e-save').addEventListener('click', async ()=>{
+    const body = {
+      full_name: $('e-name').value.trim(), email: $('e-email').value.trim(),
+      attendee_type_id: $('e-type').value || null, status: $('e-status').value,
+      tags: $('e-tags').value.split(',').map(x=>x.trim()).filter(Boolean),
+      notes: $('e-notes').value.trim(),
+    };
+    if (!body.full_name || !body.email) return toast('Name and email are required', true);
+    try {
+      if (reg) {
+        body.checked_in = $('e-checked').checked;
+        await api(`/registrants2/${reg.id}`, { method:'PATCH', body });
+        toast('Saved');
+      } else {
+        body.send_confirmation = $('e-send').checked;
+        await api(`/events/${eventId}/registrants2`, { method:'POST', body });
+        toast('Attendee added' + (body.send_confirmation?' — confirmation sent':''));
+      }
+      closeDrawer(); load();
+    } catch(err){ toast(err.message, true); }
+  });
+  if (reg) {
+    $('e-del').addEventListener('click', async ()=>{
+      if (!confirm('Delete this attendee? This cannot be undone.')) return;
+      try { await api(`/registrants2/${reg.id}`, { method:'DELETE' }); closeDrawer(); selected.delete(reg.id); load(); toast('Deleted'); }
+      catch(err){ toast(err.message, true); }
+    });
+    $('e-resend').addEventListener('click', async ()=>{
+      $('e-resend').disabled = true;
+      try {
+        const r = await api(`/events/${eventId}/registrants2/email`, { method:'POST', body:{ ids:[reg.id], kind:'confirmation' } });
+        toast(r.sent ? 'Confirmation resent' : 'Send failed — see history', !r.sent);
+        loadComms(reg.id);
+      } catch(err){ toast(err.message, true); }
+      $('e-resend').disabled = false;
+    });
+    $('e-anon').addEventListener('click', async ()=>{
+      if (!confirm('Permanently anonymize this attendee? Name, email, QR code, tags, notes, form answers and email history are erased. This cannot be undone.')) return;
+      try { await api(`/registrants2/${reg.id}/anonymize`, { method:'POST', body:{} }); toast('Anonymized'); closeDrawer(); load(); }
+      catch(err){ toast(err.message, true); }
+    });
+    loadComms(reg.id);
+  }
+}
+async function loadComms(id){
+  try {
+    const comms = await api(`/registrants2/${id}/communications`);
+    $('e-comms').innerHTML = comms.length ? comms.map(c=>`
+      <div class="comm-row"><span>${esc(c.template)}${c.subject?': '+esc(c.subject):''}</span>
+      <span style="color:${c.status==='sent'?'var(--ok)':'var(--danger)'};">${esc(c.status)} · ${new Date(c.sent_at).toLocaleString()}</span></div>`).join('')
+      : '<p class="note">No emails sent yet.</p>';
+  } catch { $('e-comms').innerHTML = '<p class="note">Couldn\'t load history.</p>'; }
+}
+
+// ── bulk email composer ──
+function closeModal(){ $('modal-backdrop').classList.remove('on'); }
+function openEmail(){
+  $('modal-backdrop').classList.add('on');
+  $('modal').innerHTML = `
+    <h3>Email ${selected.size} attendee${selected.size===1?'':'s'}</h3>
+    <label>Type</label>
+    <select id="m-kind" style="width:100%;"><option value="confirmation">Resend confirmation + QR ticket</option><option value="custom">Custom message</option></select>
+    <div id="m-custom" style="display:none;">
+      <label>Subject</label><input type="text" id="m-subject" style="width:100%;" />
+      <label>Message</label><textarea id="m-body" style="width:100%;min-height:130px;"></textarea>
+      <p class="note">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{event_title}} {{event_date}}</p>
+    </div>
+    <div class="progress" id="m-prog" style="display:none;"><div></div></div>
+    <p class="note" id="m-status"></p>
+    <div style="display:flex;gap:8px;margin-top:14px;">
+      <button class="btn btn-primary" id="m-send" style="flex:1;">Send</button>
+      <button class="btn" id="m-cancel">Cancel</button>
+    </div>`;
+  $('m-kind').addEventListener('change', ()=>{ $('m-custom').style.display = $('m-kind').value==='custom'?'block':'none'; });
+  $('m-cancel').addEventListener('click', closeModal);
+  $('m-send').addEventListener('click', async ()=>{
+    const kind = $('m-kind').value;
+    const subject = kind==='custom' ? $('m-subject').value.trim() : undefined;
+    const body = kind==='custom' ? $('m-body').value : undefined;
+    if (kind==='custom' && (!subject || !body.trim())) return toast('Subject and message are required', true);
+    const ids = [...selected];
+    const chunks = []; for (let i=0;i<ids.length;i+=100) chunks.push(ids.slice(i,i+100));
+    $('m-send').disabled = true; $('m-prog').style.display='block';
+    let sent=0, failed=0, done=0;
+    for (const chunk of chunks) {
+      try {
+        const r = await api(`/events/${eventId}/registrants2/email`, { method:'POST', body:{ ids:chunk, kind, subject, body } });
+        sent += r.sent; failed += r.failed;
+      } catch(err){ failed += chunk.length; }
+      done += chunk.length;
+      $('m-prog').firstElementChild.style.width = Math.round(done/ids.length*100)+'%';
+      $('m-status').textContent = `${done}/${ids.length} processed — ${sent} sent, ${failed} failed`;
+    }
+    toast(`Done: ${sent} sent, ${failed} failed`, failed>0);
+    $('m-send').disabled = false;
+    setTimeout(closeModal, 1200);
+  });
+}
+
+// ── duplicates + merge ──
+async function openDuplicates(){
+  $('modal-backdrop').classList.add('on');
+  $('modal').innerHTML = '<h3>Possible duplicates</h3><p class="sub">Same email (legacy data) or same name with different emails. Merging keeps one record, unions tags, keeps the earliest check-in and all email history, then deletes the rest.</p><div id="dup-list"><p class="note">Scanning…</p></div>';
+  try {
+    const d = await api(`/events/${eventId}/registrants2/duplicates`);
+    const groups = [
+      ...d.same_email.map(g=>({ ...g, why:'Same email' })),
+      ...d.same_name.map(g=>({ ...g, why:'Same name, different emails' })),
+    ];
+    if (!groups.length) { $('dup-list').innerHTML = '<p class="note" style="margin-top:14px;">No duplicates found 🎉</p>'; return; }
+    $('dup-list').innerHTML = groups.map((g,gi)=>`
+      <div style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-top:10px;background:var(--bg2);">
+        <div style="font-size:11px;font-weight:700;color:var(--text-dim);text-transform:uppercase;letter-spacing:.05em;">${esc(g.why)}</div>
+        ${g.members.map((m,mi)=>`
+          <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0;cursor:pointer;font-size:12.5px;color:var(--text);">
+            <input type="radio" name="keep-${gi}" value="${m.id}" ${mi===0?'checked':''} style="width:auto;" />
+            <span style="flex:1;">${esc(m.full_name)} · ${esc(m.email)} · ${esc(m.status)}${m.checked_in?' · ✓ in':''}</span>
+            <span style="color:var(--text-dim);">${new Date(m.created_at).toLocaleDateString()}</span>
+          </label>`).join('')}
+        <button class="btn" data-merge="${gi}" style="margin-top:10px;">Merge — keep selected</button>
+      </div>`).join('');
+    $('dup-list').querySelectorAll('[data-merge]').forEach(btn=>btn.addEventListener('click', async ()=>{
+      const gi = parseInt(btn.dataset.merge,10);
+      const keep = $('modal').querySelector(`input[name="keep-${gi}"]:checked`).value;
+      const remove = groups[gi].members.map(m=>m.id).filter(id=>id!==keep);
+      if (!confirm(`Merge ${remove.length+1} records into one? This cannot be undone.`)) return;
+      try {
+        await api(`/events/${eventId}/registrants2/merge`, { method:'POST', body:{ keep_id: keep, remove_ids: remove } });
+        toast('Merged'); openDuplicates(); load();
+      } catch(err){ toast(err.message, true); }
+    }));
+  } catch(err){ $('dup-list').innerHTML = `<p class="note">${esc(err.message)}</p>`; }
+}
+
+// ── approvals settings ──
+async function openApprovals(){
+  $('modal-backdrop').classList.add('on');
+  $('modal').innerHTML = '<h3>Registration approval</h3><p class="sub">Ticket types with approval on put new registrations into <b>Pending</b> — no QR ticket is sent until you approve them (select rows → Approve).</p><div id="ap-list"><p class="note">Loading…</p></div>';
+  try {
+    const list = await api(`/events/${eventId}/attendee-types2`);
+    $('ap-list').innerHTML = list.map(t=>`
+      <label style="display:flex;gap:9px;align-items:center;margin-top:12px;cursor:pointer;font-size:13px;color:var(--text);">
+        <input type="checkbox" data-type="${t.id}" ${t.requires_approval?'checked':''} style="width:auto;" />
+        <span style="flex:1;">${esc(t.name)}</span>
+        <span style="color:var(--text-dim);font-size:11px;">${t.capacity!=null?('capacity '+t.capacity):'unlimited'}</span>
+      </label>`).join('') || '<p class="note">No ticket types defined yet — create them in the Form Builder.</p>';
+    $('ap-list').querySelectorAll('input[data-type]').forEach(ck=>ck.addEventListener('change', async ()=>{
+      try { await api(`/events/${eventId}/attendee-types2/${ck.dataset.type}`, { method:'PATCH', body:{ requires_approval: ck.checked } }); toast('Saved'); }
+      catch(err){ ck.checked = !ck.checked; toast(err.message, true); }
+    }));
+  } catch(err){ $('ap-list').innerHTML = `<p class="note">${esc(err.message)}</p>`; }
+}
+
+// ── audit log ──
+async function openAudit(page=1){
+  $('modal-backdrop').classList.add('on');
+  $('modal').innerHTML = '<h3>Audit log</h3><div id="au-list"><p class="note">Loading…</p></div>';
+  try {
+    const d = await api(`/events/${eventId}/audit?page=${page}`);
+    $('au-list').innerHTML = (d.rows.length ? d.rows.map(a=>`
+      <div class="comm-row"><span><b>${esc(a.action)}</b>${a.meta&&Object.keys(a.meta).length?' · '+esc(JSON.stringify(a.meta)):''}</span>
+      <span style="color:var(--text-dim);white-space:nowrap;">${esc(a.user_email||'')} · ${new Date(a.created_at).toLocaleString()}</span></div>`).join('')
+      : '<p class="note" style="margin-top:12px;">Nothing logged yet.</p>') +
+      `<div style="display:flex;gap:8px;margin-top:12px;justify-content:center;">
+        ${page>1?`<button class="btn" id="au-prev">‹ Prev</button>`:''}
+        ${d.rows.length===50?`<button class="btn" id="au-next">Next ›</button>`:''}
+      </div>`;
+    const p=$('au-prev'), n=$('au-next');
+    if (p) p.addEventListener('click', ()=>openAudit(page-1));
+    if (n) n.addEventListener('click', ()=>openAudit(page+1));
+  } catch(err){ $('au-list').innerHTML = `<p class="note">${esc(err.message)}</p>`; }
+}
+
+// ── CSV import wizard ──
+function parseCSV(text){
+  const rows=[]; let row=[], cur='', inQ=false;
+  for (let i=0;i<text.length;i++){
+    const c=text[i];
+    if (inQ) { if (c==='"'){ if (text[i+1]==='"'){ cur+='"'; i++; } else inQ=false; } else cur+=c; }
+    else if (c==='"') inQ=true;
+    else if (c===',') { row.push(cur); cur=''; }
+    else if (c==='\n'||c==='\r') { if (c==='\r'&&text[i+1]==='\n') i++; row.push(cur); cur=''; if (row.some(x=>x!=='')) rows.push(row); row=[]; }
+    else cur+=c;
+  }
+  if (cur!==''||row.length){ row.push(cur); if (row.some(x=>x!=='')) rows.push(row); }
+  return rows;
+}
+const IMPORT_FIELDS = [['','— Skip —'],['email','Email *'],['full_name','Full name *'],['attendee_type','Ticket type (name)'],['status','Status'],['tags','Tags (| separated)'],['notes','Notes']];
+function guessField(header){
+  const h = header.toLowerCase().replace(/[^a-z]/g,'');
+  if (h.includes('email')) return 'email';
+  if (h.includes('name')) return 'full_name';
+  if (h.includes('type')||h.includes('ticket')) return 'attendee_type';
+  if (h.includes('status')) return 'status';
+  if (h.includes('tag')) return 'tags';
+  if (h.includes('note')) return 'notes';
+  return '';
+}
+function openImport(){
+  $('modal-backdrop').classList.add('on');
+  $('modal').innerHTML = `
+    <h3>Import attendees</h3>
+    <p class="sub">CSV with a header row. Rows matching an existing email update that attendee instead of duplicating. The whole import can be reverted afterwards.</p>
+    <input type="file" id="i-file" accept=".csv,text/csv" style="margin-top:12px;width:100%;" />
+    <div id="i-map"></div>
+    <div id="i-actions"></div>`;
+  let parsed=null, headers=[], filename='';
+  $('i-file').addEventListener('change', async ()=>{
+    const f=$('i-file').files[0]; if(!f) return;
+    filename=f.name;
+    const all=parseCSV(await f.text());
+    if (all.length<2) return toast('File needs a header row and at least one data row', true);
+    headers=all[0]; parsed=all.slice(1);
+    $('i-map').innerHTML = '<label style="margin-top:14px;">Map columns</label>' + headers.map((h,i)=>`
+      <div class="map-row"><span style="color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;">${esc(h)}</span>
+      <select data-col="${i}" style="width:100%;">${IMPORT_FIELDS.map(([v,l])=>`<option value="${v}"${guessField(h)===v?' selected':''}>${l}</option>`).join('')}</select></div>`).join('');
+    $('i-actions').innerHTML = `<p class="note">${parsed.length} data rows found.</p>
+      <div class="progress" id="i-prog" style="display:none;"><div></div></div>
+      <p class="note" id="i-status"></p>
+      <button class="btn btn-primary" id="i-go" style="margin-top:12px;width:100%;">Import ${parsed.length} rows</button>`;
+    $('i-go').addEventListener('click', async ()=>{
+      const mapping={};
+      $('i-map').querySelectorAll('select').forEach(s=>{ if(s.value) mapping[s.value]=parseInt(s.dataset.col,10); });
+      if (mapping.email===undefined || mapping.full_name===undefined) return toast('Map both Email and Full name columns', true);
+      const outRows = parsed.map(r=>{ const o={}; for (const k in mapping) o[k]=r[mapping[k]]; return o; });
+      $('i-go').disabled=true; $('i-prog').style.display='block';
+      try {
+        const chunks=[]; for(let i=0;i<outRows.length;i+=500) chunks.push(outRows.slice(i,i+500));
+        let created=0,updated=0,skipped=0,errors=[],lastJob=null,done=0;
+        for (const c of chunks){
+          const r = await api(`/events/${eventId}/registrants2/import`, { method:'POST', body:{ rows:c, filename } });
+          created+=r.created; updated+=r.updated; skipped+=r.skipped; errors=errors.concat(r.errors||[]); lastJob=r.job_id; done+=c.length;
+          $('i-prog').firstElementChild.style.width=Math.round(done/outRows.length*100)+'%';
+        }
+        $('i-status').innerHTML = `<b>${created} created, ${updated} updated, ${skipped} skipped.</b>` +
+          (errors.length?`<br/>First issues: ${errors.slice(0,5).map(e=>`row ${e.row}: ${esc(e.error)}`).join('; ')}`:'');
+        $('i-go').outerHTML = `<button class="btn" id="i-revert" style="margin-top:12px;width:100%;color:var(--danger);">Revert this import</button>`;
+        if (chunks.length===1 && lastJob) $('i-revert').addEventListener('click', async ()=>{
+          try { await api(`/events/${eventId}/imports/${lastJob}/revert`, { method:'POST', body:{} }); toast('Import reverted'); closeModal(); load(); }
+          catch(err){ toast(err.message, true); }
+        }); else if ($('i-revert')) $('i-revert').style.display = chunks.length>1?'none':'block';
+        load();
+      } catch(err){ toast(err.message,true); $('i-go').disabled=false; }
+    });
+  });
+}
+</script>
+</body>
+</html>
