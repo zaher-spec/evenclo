@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser } from '../auth.js';
+import { requireTenantUser, roleGate } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
@@ -8,6 +8,21 @@ import { sendConfirmationEmail } from '../email.js';
 
 export default function registrantsRoutes(pool) {
   const router = express.Router();
+
+  // Roles: owners/admins get everything. Check-in staff get exactly what the
+  // check-in page needs — attendee search, ticket types, scan, stats — and
+  // nothing else (no exports, emails, deletes, imports, GDPR, audit).
+  const CHECKIN_ALLOWED = [
+    { m: 'GET',  re: /^\/events\/[^/]+\/registrants2$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/attendee-types2$/ },
+    { m: 'POST', re: /^\/events\/[^/]+\/checkin$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/checkin\/stats$/ },
+  ];
+  router.use(roleGate(pool, (req, role) => {
+    if (role === 'owner' || role === 'admin') return true;
+    if (role === 'checkin') return CHECKIN_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
+    return false;
+  }));
 
   async function ownEvent(eventId, tenantId) {
     const { rows } = await pool.query(

@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireTenantUser } from '../auth.js';
+import { requireTenantUser , roleGate } from '../auth.js';
 import { renderPageHtml } from '../section-renderer.js';
 
 const VALID_SECTION_TYPES = new Set([
@@ -13,6 +13,9 @@ const VALID_SECTION_TYPES = new Set([
 
 export default function pagesRoutes(pool) {
   const router = express.Router();
+
+  // Roles: page/form management is owner + admin only.
+  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
 
   // ---------- helper: verify the event belongs to the logged-in tenant ----------
   // Used before any page/section mutation, since event_pages/event_sections

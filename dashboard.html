@@ -173,6 +173,7 @@
     <span class="brand">evenclo. dashboard</span>
     <span class="who">
       <span id="who-name"></span>
+      <button class="btn-secondary" id="team-btn" style="display:none;">Team</button>
       <button id="logout-btn">Sign out</button>
     </span>
   </header>
@@ -254,6 +255,78 @@ function openModal(html, extraClass) {
 
 // ---------- auth ----------
 
+document.getElementById('team-btn').addEventListener('click', openTeamModal);
+async function openTeamModal() {
+  openModal(`<h2>Team</h2><p style="color:var(--text-muted);font-size:12.5px;margin:4px 0 12px;">Owners manage the team. Admins manage events. Check-in staff can only search attendees and scan tickets.</p><div id="tm-list">Loading…</div>
+    ${session.role === 'owner' ? `
+    <h3 style="margin:18px 0 4px;font-size:14px;">Invite someone</h3>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <input id="tm-first" placeholder="First name" />
+      <input id="tm-email" type="email" placeholder="email@company.com" />
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <select id="tm-role" style="flex:1;"><option value="admin">Admin</option><option value="checkin">Check-in staff</option><option value="owner">Owner</option></select>
+      <button class="btn-primary" id="tm-invite">Send invite</button>
+    </div>
+    <div id="tm-msg" style="font-size:12px;margin-top:8px;color:var(--text-muted);"></div>` : ''}`);
+  await renderTeam();
+  const inviteBtn = document.getElementById('tm-invite');
+  if (inviteBtn) inviteBtn.addEventListener('click', async () => {
+    const email = document.getElementById('tm-email').value.trim();
+    const first = document.getElementById('tm-first').value.trim();
+    const role = document.getElementById('tm-role').value;
+    const msg = document.getElementById('tm-msg');
+    inviteBtn.disabled = true;
+    try {
+      const r = await api('/team/invite', { method: 'POST', body: { email, first_name: first, role } });
+      msg.textContent = r.email_sent ? `Invite emailed to ${email}.` : `Email couldn't be sent — share this link manually: ${r.invite_link}`;
+      document.getElementById('tm-email').value = ''; document.getElementById('tm-first').value = '';
+      await renderTeam();
+    } catch (err) { msg.textContent = err.message; }
+    inviteBtn.disabled = false;
+  });
+}
+async function renderTeam() {
+  const wrap = document.getElementById('tm-list');
+  try {
+    const team = await api('/team');
+    const isOwner = session.role === 'owner';
+    wrap.innerHTML = team.map(u => `
+      <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:13px;">
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:600;${u.is_active===false?'opacity:.5;':''}">${escapeHtml([u.first_name,u.last_name].filter(Boolean).join(' ') || u.email)}${u.id===session.id?' <span style="color:var(--text-muted);">(you)</span>':''}</div>
+          <div style="font-size:11.5px;color:var(--text-muted);">${escapeHtml(u.email)}${u.invite_pending?' · invite pending':''}${u.is_active===false?' · deactivated':''}</div>
+        </div>
+        ${isOwner && u.id !== session.id ? `
+          <select data-role="${u.id}" style="width:auto;font-size:12px;">
+            ${['owner','admin','checkin'].map(r=>`<option value="${r}"${u.role===r?' selected':''}>${r}</option>`).join('')}
+          </select>
+          ${u.invite_pending?`<button class="btn-secondary" data-resend="${u.id}" style="font-size:11px;">Resend</button>`:''}
+          <button class="btn-secondary" data-toggle="${u.id}" data-active="${u.is_active!==false}" style="font-size:11px;">${u.is_active===false?'Reactivate':'Deactivate'}</button>
+          <button class="btn-secondary" data-remove="${u.id}" style="font-size:11px;color:#ff5470;">Remove</button>`
+        : `<span style="font-size:11px;color:var(--text-muted);text-transform:uppercase;letter-spacing:.05em;">${escapeHtml(u.role)}</span>`}
+      </div>`).join('');
+    wrap.querySelectorAll('[data-role]').forEach(sel => sel.addEventListener('change', async () => {
+      try { await api('/team/' + sel.dataset.role, { method:'PATCH', body:{ role: sel.value } }); renderTeam(); }
+      catch (err) { alert(err.message); renderTeam(); }
+    }));
+    wrap.querySelectorAll('[data-resend]').forEach(b => b.addEventListener('click', async () => {
+      try { const r = await api('/team/' + b.dataset.resend + '/resend-invite', { method:'POST', body:{} });
+        document.getElementById('tm-msg') && (document.getElementById('tm-msg').textContent = r.email_sent ? 'Invite resent.' : 'Email failed — share manually: ' + r.invite_link);
+      } catch (err) { alert(err.message); }
+    }));
+    wrap.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', async () => {
+      try { await api('/team/' + b.dataset.toggle, { method:'PATCH', body:{ is_active: b.dataset.active !== 'true' } }); renderTeam(); }
+      catch (err) { alert(err.message); }
+    }));
+    wrap.querySelectorAll('[data-remove]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this team member permanently?')) return;
+      try { await api('/team/' + b.dataset.remove, { method:'DELETE' }); renderTeam(); }
+      catch (err) { alert(err.message); }
+    }));
+  } catch (err) { wrap.textContent = err.message; }
+}
+
 document.getElementById('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = document.getElementById('login-email').value.trim();
@@ -283,13 +356,14 @@ function enterApp() {
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
   document.getElementById('who-name').textContent = `${session.first_name} ${session.last_name}`;
+  applyRoleUI();
   loadEvents();
 }
 
 // Try to resume an existing session on page load
 (async function tryResume() {
   try {
-    session = await api('/me');
+    session = await api('/me2');
     enterApp();
   } catch {
     // not logged in - login screen already visible by default
@@ -307,6 +381,12 @@ async function loadEvents() {
   } catch (err) {
     wrap.innerHTML = `<div class="empty-state"><p>Couldn't load events: ${escapeHtml(err.message)}</p></div>`;
   }
+}
+
+function applyRoleUI() {
+  const role = session && session.role;
+  document.getElementById('team-btn').style.display = (role === 'owner' || role === 'admin') ? '' : 'none';
+  document.getElementById('open-create-event').style.display = (role === 'checkin') ? 'none' : '';
 }
 
 function renderEvents() {
@@ -331,7 +411,10 @@ function renderEvents() {
         </div>
       </div>
       <div class="actions">
-        <button class="btn-secondary edit-btn">Edit</button>
+        ${session && session.role === 'checkin'
+          ? `<a class="btn-primary" href="/checkin.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Check-in</a>`
+          : `<a class="btn-secondary" href="/attendees.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Attendees</a>
+             <button class="btn-secondary edit-btn">Edit</button>`}
       </div>
     </div>
   `).join('');
@@ -339,7 +422,8 @@ function renderEvents() {
   wrap.querySelectorAll('.event-card').forEach(card => {
     const id = card.dataset.id;
     const ev = events.find(e => e.id === id);
-    card.querySelector('.edit-btn').addEventListener('click', () => openEditEventModal(ev));
+    const eb = card.querySelector('.edit-btn');
+    if (eb) eb.addEventListener('click', () => openEditEventModal(ev));
   });
 }
 

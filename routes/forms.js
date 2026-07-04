@@ -4,11 +4,14 @@
 // All routes require requireTenantUser (JWT tenant_user).
 
 import express from 'express';
-import { requireTenantUser } from '../auth.js';
+import { requireTenantUser , roleGate } from '../auth.js';
 import { renderFormHtml } from '../form-renderer.js';
 
 export default function formsRoutes(pool) {
   const router = express.Router();
+
+  // Roles: page/form management is owner + admin only.
+  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
 
   // ── helpers ──────────────────────────────────────────────
 

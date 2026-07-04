@@ -117,6 +117,33 @@ export function requireEmployee(req, res, next) {
   next();
 }
 
+// Role-based gate with a per-request DB check so deactivation and role
+// changes take effect immediately (the JWT alone would lag until expiry).
+// ruleFn(req, role) decides access; omit it to allow any active user.
+export function roleGate(pool, ruleFn) {
+  return async (req, res, next) => {
+    const payload = readToken(req);
+    if (!payload || payload.type !== 'tenant_user') {
+      return res.status(401).json({ error: 'Not authenticated' });
+    }
+    try {
+      const { rows } = await pool.query(
+        `SELECT role, COALESCE(is_active, TRUE) AS is_active FROM users WHERE id = $1 AND tenant_id = $2`,
+        [payload.id, payload.tenant_id]
+      );
+      if (!rows.length || !rows[0].is_active) {
+        clearToken(res, req);
+        return res.status(401).json({ error: 'This account has been deactivated' });
+      }
+      req.user = { ...payload, role: rows[0].role };
+      if (ruleFn && !ruleFn(req, rows[0].role)) {
+        return res.status(403).json({ error: "Your role doesn't have access to this action" });
+      }
+      next();
+    } catch (err) { next(err); }
+  };
+}
+
 export function requireTenantUser(req, res, next) {
   const payload = readToken(req);
   if (!payload || payload.type !== 'tenant_user') {

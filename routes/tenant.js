@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import { verifyPassword, issueToken, clearToken, requireTenantUser } from '../auth.js';
+import { verifyPassword, issueToken, clearToken, requireTenantUser, roleGate } from '../auth.js';
 import { defaultLandingPage } from '../landing-template.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
@@ -47,6 +47,8 @@ export default function tenantRoutes(pool) {
       const user = rows[0];
       const ok = user && await verifyPassword(password, user.password_hash);
       if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+      if (user.is_active === false) return res.status(401).json({ error: 'This account has been deactivated' });
+      if (user.invite_token) return res.status(401).json({ error: 'Please set your password via the invite link first' });
 
       issueToken(res, {
         type: 'tenant_user',
@@ -80,6 +82,15 @@ export default function tenantRoutes(pool) {
       res.json(rows[0]);
     } catch (err) { next(err); }
   });
+
+  // ---------- role enforcement for everything below ----------
+  // Owners and admins get full access. Check-in staff may only list events
+  // (needed by the dashboard and the check-in page); every other management
+  // endpoint in this router is off-limits to them.
+  router.use(roleGate(pool, (req, role) =>
+    role === 'owner' || role === 'admin' ||
+    (role === 'checkin' && req.method === 'GET' && req.path === '/events')
+  ));
 
   // ---------- event management, scoped to the logged-in user's tenant ----------
 
