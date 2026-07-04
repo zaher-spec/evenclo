@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { hashPassword, requireTenantUser, roleGate } from '../auth.js';
+import { hashPassword, verifyPassword, requireTenantUser, roleGate } from '../auth.js';
 
 // Team members & roles — owner manages the team; everyone can see it.
 export default function teamRoutes(pool) {
@@ -160,6 +160,90 @@ export default function teamRoutes(pool) {
       }
       await pool.query(`DELETE FROM users WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
       res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ Account basics: change / forgot / reset password ═══════════
+
+  async function sendResetEmail({ toEmail, toName, link }) {
+    const apiKey = process.env.MANDRILL_API_KEY;
+    if (!apiKey) return { ok: false, error: 'Email not configured' };
+    try {
+      const resp = await fetch('https://mandrillapp.com/api/1.0/messages/send.json', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          key: apiKey,
+          message: {
+            from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
+            from_name: process.env.MANDRILL_FROM_NAME || 'evenclo.',
+            to: [{ email: toEmail, name: toName || toEmail }],
+            subject: 'Reset your evenclo password',
+            html: `<p>Hi${toName ? ' ' + toName : ''},</p>
+<p>Someone (hopefully you) requested a password reset for your evenclo account.</p>
+<p><a href="${link}" style="display:inline-block;padding:12px 22px;background:#6c47ff;color:#fff;border-radius:8px;text-decoration:none;font-weight:700;">Choose a new password</a></p>
+<p style="color:#888;font-size:13px;">This link expires in 1 hour. If you didn't request this, you can safely ignore this email — your password is unchanged.</p>`,
+          },
+        }),
+      });
+      const data = await resp.json();
+      const status = Array.isArray(data) && data[0] ? data[0].status : 'unknown';
+      return ['sent', 'queued', 'scheduled'].includes(status) ? { ok: true } : { ok: false, error: JSON.stringify(data).slice(0, 300) };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+
+  // change password (any active, logged-in role)
+  router.post('/account/change-password', anyActive, async (req, res, next) => {
+    try {
+      const { current_password, new_password } = req.body;
+      if (!current_password || !new_password) return res.status(400).json({ error: 'Current and new password are required' });
+      if (String(new_password).length < 8) return res.status(400).json({ error: 'New password must be at least 8 characters' });
+      const { rows } = await pool.query(`SELECT password_hash FROM users WHERE id = $1`, [req.user.id]);
+      const ok = rows.length && await verifyPassword(current_password, rows[0].password_hash);
+      if (!ok) return res.status(401).json({ error: 'Current password is incorrect' });
+      const hash = await hashPassword(new_password);
+      await pool.query(`UPDATE users SET password_hash = $1 WHERE id = $2`, [hash, req.user.id]);
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // PUBLIC: request reset. Always returns 200 to prevent email enumeration.
+  router.post('/account/forgot-password', async (req, res, next) => {
+    try {
+      const { email } = req.body;
+      res.json({ ok: true });   // respond immediately, identical for all inputs
+      if (!email) return;
+      const { rows } = await pool.query(
+        `SELECT id, email, first_name, COALESCE(is_active, TRUE) AS is_active FROM users WHERE lower(email) = lower($1)`, [email]);
+      if (!rows.length || !rows[0].is_active) return;
+      const token = crypto.randomBytes(24).toString('hex');
+      await pool.query(
+        `UPDATE users SET reset_token = $1, reset_expires_at = NOW() + INTERVAL '1 hour' WHERE id = $2`,
+        [token, rows[0].id]);
+      const link = `${req.protocol}://${req.get('host')}/reset-password.html?token=${token}`;
+      const mail = await sendResetEmail({ toEmail: rows[0].email, toName: rows[0].first_name, link });
+      if (mail.ok === false) console.error('reset email failed:', mail.error);
+    } catch (err) { console.error('forgot-password error:', err.message); }
+  });
+
+  // PUBLIC: consume reset token. Also finalizes a pending invite if one exists.
+  router.post('/account/reset-password', async (req, res, next) => {
+    try {
+      const { token, password } = req.body;
+      if (!token || !password || String(password).length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters' });
+      }
+      const { rows } = await pool.query(
+        `SELECT id, reset_expires_at FROM users WHERE reset_token = $1`, [token]);
+      if (!rows.length) return res.status(404).json({ error: 'Invalid or already-used reset link' });
+      if (rows[0].reset_expires_at && new Date(rows[0].reset_expires_at) < new Date()) {
+        return res.status(410).json({ error: 'This reset link has expired — request a new one' });
+      }
+      const hash = await hashPassword(password);
+      await pool.query(
+        `UPDATE users SET password_hash = $1, reset_token = NULL, reset_expires_at = NULL,
+           invite_token = NULL, invite_expires_at = NULL, is_active = TRUE WHERE id = $2`,
+        [hash, rows[0].id]);
+      res.json({ ok: true });
     } catch (err) { next(err); }
   });
 

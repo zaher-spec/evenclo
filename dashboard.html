@@ -163,7 +163,16 @@
       <input type="password" id="login-password" required autocomplete="current-password" />
       <button type="submit" class="btn-primary" style="width:100%; margin-top:20px;">Sign in</button>
       <div id="login-error" class="error-msg hidden"></div>
+      <p style="margin-top:14px;text-align:center;"><a href="#" id="forgot-link" style="color:var(--text-muted);font-size:12.5px;">Forgot your password?</a></p>
     </form>
+    <div id="forgot-box" class="hidden">
+      <p class="sub" style="margin-top:4px;">Enter your email — if an account exists, we'll send a reset link.</p>
+      <label for="forgot-email">Email</label>
+      <input type="email" id="forgot-email" autocomplete="username" />
+      <button class="btn-primary" id="forgot-send" style="width:100%;margin-top:16px;">Send reset link</button>
+      <p id="forgot-msg" style="font-size:12.5px;color:var(--text-muted);margin-top:10px;display:none;"></p>
+      <p style="margin-top:12px;text-align:center;"><a href="#" id="forgot-back" style="color:var(--text-muted);font-size:12.5px;">‹ Back to sign in</a></p>
+    </div>
   </div>
 </div>
 
@@ -173,6 +182,7 @@
     <span class="brand">evenclo. dashboard</span>
     <span class="who">
       <span id="who-name"></span>
+      <button class="btn-secondary" id="account-btn">Account</button>
       <button class="btn-secondary" id="team-btn" style="display:none;">Team</button>
       <button id="logout-btn">Sign out</button>
     </span>
@@ -254,6 +264,52 @@ function openModal(html, extraClass) {
 }
 
 // ---------- auth ----------
+
+document.getElementById('forgot-link').addEventListener('click', (e) => {
+  e.preventDefault();
+  document.getElementById('login-form').classList.add('hidden');
+  document.getElementById('forgot-box').classList.remove('hidden');
+});
+document.getElementById('forgot-back').addEventListener('click', (e) => {
+  e.preventDefault();
+  document.getElementById('forgot-box').classList.add('hidden');
+  document.getElementById('login-form').classList.remove('hidden');
+});
+document.getElementById('forgot-send').addEventListener('click', async () => {
+  const email = document.getElementById('forgot-email').value.trim();
+  const msg = document.getElementById('forgot-msg');
+  if (!email) { msg.style.display='block'; msg.textContent='Enter your email first.'; return; }
+  const btn = document.getElementById('forgot-send'); btn.disabled = true;
+  try { await api('/account/forgot-password', { method:'POST', body:{ email } }); } catch {}
+  msg.style.display = 'block';
+  msg.textContent = 'If an account exists for ' + email + ', a reset link is on its way. The link expires in 1 hour.';
+  btn.disabled = false;
+});
+
+document.getElementById('account-btn').addEventListener('click', () => {
+  openModal(`<h2>Account</h2>
+    <p style="color:var(--text-muted);font-size:12.5px;margin:4px 0 6px;">${escapeHtml(session.email || '')} · ${escapeHtml(session.role || '')}</p>
+    <h3 style="margin:14px 0 4px;font-size:14px;">Change password</h3>
+    <label>Current password</label><input type="password" id="ac-cur" autocomplete="current-password" style="width:100%;" />
+    <label>New password (min. 8 characters)</label><input type="password" id="ac-new" autocomplete="new-password" style="width:100%;" />
+    <label>Confirm new password</label><input type="password" id="ac-new2" autocomplete="new-password" style="width:100%;" />
+    <button class="btn-primary" id="ac-save" style="width:100%;margin-top:16px;">Update password</button>
+    <p id="ac-msg" style="font-size:12.5px;margin-top:10px;display:none;"></p>`);
+  document.getElementById('ac-save').addEventListener('click', async () => {
+    const cur = document.getElementById('ac-cur').value, nw = document.getElementById('ac-new').value, nw2 = document.getElementById('ac-new2').value;
+    const msg = document.getElementById('ac-msg');
+    msg.style.display = 'block'; msg.style.color = 'var(--text-muted)';
+    if (nw.length < 8) { msg.style.color='#ff5470'; msg.textContent='New password must be at least 8 characters.'; return; }
+    if (nw !== nw2) { msg.style.color='#ff5470'; msg.textContent="New passwords don't match."; return; }
+    const btn = document.getElementById('ac-save'); btn.disabled = true;
+    try {
+      await api('/account/change-password', { method:'POST', body:{ current_password: cur, new_password: nw } });
+      msg.style.color = '#3ecf8e'; msg.textContent = 'Password updated.';
+      setTimeout(closeModal, 1200);
+    } catch (err) { msg.style.color = '#ff5470'; msg.textContent = err.message; }
+    btn.disabled = false;
+  });
+});
 
 document.getElementById('team-btn').addEventListener('click', openTeamModal);
 async function openTeamModal() {
