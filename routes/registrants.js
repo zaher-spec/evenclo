@@ -55,8 +55,8 @@ export default function registrantsRoutes(pool) {
       if (req.query.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
       if (req.query.tag) { where.push(`$${i++} = ANY(r.tags)`); vals.push(req.query.tag); }
 
-      const sortMap = { created_at: 'r.created_at', name: 'lower(r.full_name)', email: 'lower(r.email)', status: 'r.status' };
-      const sortCol = sortMap[req.query.sort] || 'r.created_at';
+      const sortMap = { created_at: 'r.registered_at', name: 'lower(r.full_name)', email: 'lower(r.email)', status: 'r.status' };
+      const sortCol = sortMap[req.query.sort] || 'r.registered_at';
       const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
 
       const { rows: countRows } = await pool.query(
@@ -65,7 +65,7 @@ export default function registrantsRoutes(pool) {
 
       const { rows } = await pool.query(
         `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
-                r.checked_in_at, r.badge_printed_at, r.created_at, r.attendee_type_id,
+                r.checked_in_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
                 t.name AS attendee_type_name
          FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
@@ -228,7 +228,7 @@ export default function registrantsRoutes(pool) {
                           FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS resp
          FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
-         WHERE ${where.join(' AND ')} ORDER BY r.created_at DESC`, vals);
+         WHERE ${where.join(' AND ')} ORDER BY r.registered_at DESC`, vals);
 
       const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       const head = ['email','full_name','attendee_type','status','tags','notes','checked_in_at','registered_at',
@@ -239,7 +239,7 @@ export default function registrantsRoutes(pool) {
           r.email, r.full_name, r.attendee_type_name || '', r.status,
           (r.tags || []).join('|'), r.notes || '',
           r.checked_in_at ? new Date(r.checked_in_at).toISOString() : '',
-          new Date(r.created_at).toISOString(),
+          new Date(r.registered_at).toISOString(),
           ...fields.map(f => { const v = r.resp[f.id]; return Array.isArray(v) ? v.join('|') : (v == null ? '' : v); }),
         ].map(esc).join(','));
       }
@@ -509,7 +509,7 @@ export default function registrantsRoutes(pool) {
          tags = CASE WHEN 'auto-promoted' = ANY(tags) THEN tags ELSE array_append(tags, 'auto-promoted') END
        WHERE id = (SELECT id FROM registrants
                    WHERE event_id = $1 AND attendee_type_id = $2 AND status = 'waitlisted'
-                   ORDER BY created_at ASC LIMIT 1)
+                   ORDER BY registered_at ASC LIMIT 1)
        RETURNING *`, [ev.id, attendeeTypeId]);
     if (!next.length) return null;
     const reg = next[0];
@@ -590,12 +590,12 @@ export default function registrantsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows: byEmail } = await pool.query(
         `SELECT lower(email) AS k, jsonb_agg(jsonb_build_object('id', id, 'full_name', full_name, 'email', email,
-                 'status', status, 'created_at', created_at, 'checked_in', checked_in_at IS NOT NULL) ORDER BY created_at) AS members
+                 'status', status, 'created_at', registered_at, 'checked_in', checked_in_at IS NOT NULL) ORDER BY registered_at) AS members
          FROM registrants WHERE event_id = $1 GROUP BY lower(email) HAVING COUNT(*) > 1`, [ev.id]);
       const { rows: byName } = await pool.query(
         `SELECT lower(regexp_replace(full_name, '\s+', ' ', 'g')) AS k,
                 jsonb_agg(jsonb_build_object('id', id, 'full_name', full_name, 'email', email,
-                 'status', status, 'created_at', created_at, 'checked_in', checked_in_at IS NOT NULL) ORDER BY created_at) AS members
+                 'status', status, 'created_at', registered_at, 'checked_in', checked_in_at IS NOT NULL) ORDER BY registered_at) AS members
          FROM registrants WHERE event_id = $1
          GROUP BY lower(regexp_replace(full_name, '\s+', ' ', 'g'))
          HAVING COUNT(*) > 1 AND COUNT(DISTINCT lower(email)) > 1`, [ev.id]);
