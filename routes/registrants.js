@@ -13,10 +13,13 @@ export default function registrantsRoutes(pool) {
   // check-in page needs — attendee search, ticket types, scan, stats — and
   // nothing else (no exports, emails, deletes, imports, GDPR, audit).
   const CHECKIN_ALLOWED = [
-    { m: 'GET',  re: /^\/events\/[^/]+\/registrants2$/ },
-    { m: 'GET',  re: /^\/events\/[^/]+\/attendee-types2$/ },
-    { m: 'POST', re: /^\/events\/[^/]+\/checkin$/ },
-    { m: 'GET',  re: /^\/events\/[^/]+\/checkin\/stats$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/registrants2$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/attendee-types2$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/registration-fields2$/ },
+    { m: 'POST',  re: /^\/events\/[^/]+\/checkin$/ },
+    { m: 'POST',  re: /^\/events\/[^/]+\/checkin\/sync$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/checkin\/stats$/ },
+    { m: 'PATCH', re: /^\/registrants2\/[^/]+$/ },   // staff may fix details at the door (no add/delete)
   ];
   router.use(roleGate(pool, (req, role) => {
     if (role === 'owner' || role === 'admin') return true;
@@ -68,7 +71,18 @@ export default function registrantsRoutes(pool) {
       if (req.query.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(req.query.type); }
       if (req.query.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
       if (req.query.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+      if (req.query.checked_out === '1') where.push(`r.checked_out_at IS NOT NULL`);
+      if (req.query.checked_out === '0') where.push(`r.checked_out_at IS NULL`);
       if (req.query.tag) { where.push(`$${i++} = ANY(r.tags)`); vals.push(req.query.tag); }
+      // custom registration-field filters: ?resp_<fieldId>=value (partial, case-insensitive)
+      for (const [k, v] of Object.entries(req.query)) {
+        if (!k.startsWith('resp_') || !v) continue;
+        const fieldId = k.slice(5);
+        if (!/^[0-9a-f-]{10,}$/i.test(fieldId)) continue;
+        where.push(`EXISTS (SELECT 1 FROM registration_responses rr
+                    WHERE rr.registrant_id = r.id AND rr.field_id = $${i++} AND rr.value::text ILIKE $${i++})`);
+        vals.push(fieldId, `%${v}%`);
+      }
 
       const sortMap = { created_at: 'r.registered_at', name: 'lower(r.full_name)', email: 'lower(r.email)', status: 'r.status' };
       const sortCol = sortMap[req.query.sort] || 'r.registered_at';
@@ -80,8 +94,10 @@ export default function registrantsRoutes(pool) {
 
       const { rows } = await pool.query(
         `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
-                r.checked_in_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
+                r.checked_in_at, r.checked_out_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
                 t.name AS attendee_type_name
+                ${req.query.include === 'responses' ? `, COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
+                  FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS responses` : ''}
          FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
          WHERE ${where.join(' AND ')}
@@ -99,6 +115,17 @@ export default function registrantsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
         `SELECT id, name, is_default, capacity FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- registration fields (for the app's dynamic filter UI) ----------
+  router.get('/events/:eventId/registration-fields2', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT id, label, type, options FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
       res.json(rows);
     } catch (err) { next(err); }
   });
@@ -556,7 +583,7 @@ export default function registrantsRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { qr_code, registrant_id, undo } = req.body;
+      const { qr_code, registrant_id, undo, mode = 'in' } = req.body;
       if (!qr_code && !registrant_id) return res.status(400).json({ error: 'qr_code or registrant_id required' });
       const { rows } = await pool.query(
         `SELECT r.*, t.name AS attendee_type_name FROM registrants r
@@ -566,22 +593,76 @@ export default function registrantsRoutes(pool) {
       if (!rows.length) return res.status(404).json({ error: 'No matching ticket for this event' });
       const reg = rows[0];
       if (undo) {
-        await pool.query(`UPDATE registrants SET checked_in_at = NULL WHERE id = $1`, [reg.id]);
-        return res.json({ registrant: { ...reg, checked_in_at: null }, undone: true });
+        await pool.query(`UPDATE registrants SET ${mode === 'out' ? 'checked_out_at' : 'checked_in_at'} = NULL WHERE id = $1`, [reg.id]);
+        return res.json({ registrant: { ...reg, [mode === 'out' ? 'checked_out_at' : 'checked_in_at']: null }, undone: true });
       }
-      const already = !!reg.checked_in_at;
       const blocked = ['cancelled', 'rejected'].includes(reg.status);
+
+      if (mode === 'out') {
+        if (!reg.checked_in_at) return res.json({ registrant: reg, not_checked_in: true });
+        const already = !!reg.checked_out_at;
+        if (!already) {
+          const { rows: upd } = await pool.query(
+            `UPDATE registrants SET checked_out_at = NOW() WHERE id = $1 RETURNING checked_out_at`, [reg.id]);
+          reg.checked_out_at = upd[0].checked_out_at;
+        }
+        return res.json({ registrant: reg, already_checked_out: already });
+      }
+
+      const already = !!reg.checked_in_at && !reg.checked_out_at;
+      const reentry = !!reg.checked_in_at && !!reg.checked_out_at;
+      if (reentry && ev.allow_reentry === false) {
+        return res.json({ registrant: reg, blocked: true, reentry_denied: true });
+      }
       if (!already && !blocked) {
         const { rows: upd } = await pool.query(
-          `UPDATE registrants SET checked_in_at = NOW() WHERE id = $1 RETURNING checked_in_at`, [reg.id]);
+          `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, NOW()), checked_out_at = NULL
+           WHERE id = $1 RETURNING checked_in_at`, [reg.id]);
         reg.checked_in_at = upd[0].checked_in_at;
+        reg.checked_out_at = null;
       }
       res.json({
         registrant: reg,
         already_checked_in: already,
+        reentry,
         blocked,                              // cancelled/rejected — surfaced as a warning, not checked in
         waitlisted: reg.status === 'waitlisted',
       });
+    } catch (err) { next(err); }
+  });
+
+  // Offline sync: the app queues scans locally and reconciles here.
+  // First-scan-wins: a check-in only sets checked_in_at if it's still NULL,
+  // and the earliest client timestamp is preserved when provided.
+  router.post('/events/:eventId/checkin/sync', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { scans } = req.body;
+      if (!Array.isArray(scans) || !scans.length) return res.status(400).json({ error: 'scans required' });
+      if (scans.length > 1000) return res.status(400).json({ error: 'Max 1000 scans per sync' });
+      const results = [];
+      for (const s of scans) {
+        const key = s.qr_code || s.registrant_id;
+        if (!key) { results.push({ ok: false, error: 'missing key' }); continue; }
+        const at = s.scanned_at && !isNaN(Date.parse(s.scanned_at)) ? new Date(s.scanned_at) : new Date();
+        try {
+          if (s.mode === 'out') {
+            const { rowCount } = await pool.query(
+              `UPDATE registrants SET checked_out_at = COALESCE(checked_out_at, $3)
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL`,
+              [ev.id, key, at]);
+            results.push({ key, ok: rowCount > 0 });
+          } else {
+            const { rowCount } = await pool.query(
+              `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND status NOT IN ('cancelled','rejected')`,
+              [ev.id, key, at]);
+            results.push({ key, ok: rowCount > 0 });
+          }
+        } catch (e) { results.push({ key, ok: false, error: e.message }); }
+      }
+      res.json({ processed: results.length, results });
     } catch (err) { next(err); }
   });
 
@@ -591,6 +672,8 @@ export default function registrantsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
         `SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS checked_in,
+                COUNT(*) FILTER (WHERE checked_out_at IS NOT NULL) AS checked_out,
+                COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL AND checked_out_at IS NULL) AS currently_in,
                 COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed,
                 COUNT(*) AS total
          FROM registrants WHERE event_id = $1`, [ev.id]);

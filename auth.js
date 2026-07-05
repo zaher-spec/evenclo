@@ -83,7 +83,10 @@ export function clearToken(res, req) {
 }
 
 export function readToken(req) {
-  const token = req.cookies?.[COOKIE_NAME];
+  // Mobile clients send the JWT as a Bearer header; web uses the cookie.
+  let token = req.cookies?.[COOKIE_NAME];
+  const auth = req.headers?.authorization;
+  if (!token && auth && auth.startsWith('Bearer ')) token = auth.slice(7);
   if (!token) return null;
   try {
     return jwt.verify(token, getJwtSecret());

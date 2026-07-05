@@ -44,14 +44,17 @@ body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--
 </style>
 </head>
 <body>
+<script src="/shell.js"></script>
 <div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
 <div class="stats">
+  <div class="stat"><b id="s-now">–</b><span>In now</span></div>
   <div class="stat"><b id="s-in">–</b><span>Checked in</span></div>
-  <div class="stat"><b id="s-conf">–</b><span>Confirmed</span></div>
+  <div class="stat"><b id="s-out">–</b><span>Checked out</span></div>
   <div class="stat"><b id="s-total">–</b><span>Total</span></div>
 </div>
 <div class="controls">
   <input type="search" id="q" placeholder="Search name or email…" autocomplete="off" />
+  <button class="scan-btn" id="mode-toggle" style="background:var(--surface2);border:1px solid var(--border);" title="Scan mode">IN</button>
   <button class="scan-btn" id="scan-toggle">Scan QR</button>
 </div>
 <div id="reader"></div>
@@ -72,7 +75,7 @@ async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
 function debounce(f,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>f(...a),ms); }; }
 
 $('back').href='/attendees.html?event='+encodeURIComponent(eventId||'');
-let scanner=null, scanBusy=false;
+let scanner=null, scanBusy=false, scanMode='in';
 
 (async function init(){
   if(!eventId){ document.body.innerHTML='<p class="muted">Missing ?event= parameter.</p>'; return; }
@@ -84,11 +87,19 @@ let scanner=null, scanBusy=false;
   refreshStats(); setInterval(refreshStats, 15000);
   $('q').addEventListener('input', debounce(search, 300));
   $('scan-toggle').addEventListener('click', toggleScan);
+  $('mode-toggle').addEventListener('click', ()=>{
+    scanMode = scanMode === 'in' ? 'out' : 'in';
+    const b = $('mode-toggle');
+    b.textContent = scanMode.toUpperCase();
+    b.style.background = scanMode === 'in' ? 'var(--surface2)' : 'var(--accent)';
+    b.style.color = scanMode === 'in' ? 'var(--text)' : '#1a1000';
+  });
 })();
 
 async function refreshStats(){
   try { const s=await api('/events/'+eventId+'/checkin/stats');
-    $('s-in').textContent=s.checked_in; $('s-conf').textContent=s.confirmed; $('s-total').textContent=s.total;
+    $('s-now').textContent=s.currently_in ?? s.checked_in; $('s-in').textContent=s.checked_in;
+    $('s-out').textContent=s.checked_out ?? 0; $('s-total').textContent=s.total;
   } catch{}
 }
 
@@ -100,26 +111,37 @@ async function search(){
     $('results').innerHTML=d.rows.length?d.rows.map(cardHtml).join(''):'<p class="muted">No matches.</p>';
     d.rows.forEach(r=>{
       const el=$('c-'+r.id); if(!el) return;
-      el.addEventListener('click', ()=>doCheckin({registrant_id:r.id, undo: !!r.checked_in_at}));
+      el.addEventListener('click', ()=>doCheckin(JSON.parse(el.dataset.body)));
     });
   } catch(err){ $('results').innerHTML='<p class="muted">'+esc(err.message)+'</p>'; }
 }
 function cardHtml(r){
-  const inSt=r.checked_in_at?'ok':(['cancelled','rejected'].includes(r.status)?'bad':(r.status==='waitlisted'?'warn':''));
+  const inside = r.checked_in_at && !r.checked_out_at;
+  const inSt = inside ? 'ok' : (['cancelled','rejected'].includes(r.status) ? 'bad' : (r.status==='waitlisted'||r.checked_out_at ? 'warn' : ''));
+  const t = ts => new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  let flag = '';
+  if (inside) flag = '<div class="flag ok">✓ In since '+t(r.checked_in_at)+'</div>';
+  else if (r.checked_out_at) flag = '<div class="flag warn">↩ Checked out '+t(r.checked_out_at)+'</div>';
+  // primary action follows the attendee's state: enter ⇄ leave (re-entry allowed via Check in again)
+  const action = inside ? { label:'Check out', body:{ registrant_id:r.id, mode:'out' }, cls:'' }
+                        : { label:r.checked_out_at ? 'Re-enter' : 'Check in', body:{ registrant_id:r.id, mode:'in' }, cls:'primary' };
   return '<div class="card '+inSt+'"><div class="info"><div class="nm">'+esc(r.full_name)+'</div>'+
-    '<div class="sub">'+esc(r.email)+' · '+esc(r.attendee_type_name||'—')+' · '+esc(r.status)+'</div>'+
-    (r.checked_in_at?'<div class="flag ok">✓ Checked in '+new Date(r.checked_in_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'</div>':'')+
-    '</div><button id="c-'+r.id+'" class="'+(r.checked_in_at?'':'primary')+'">'+(r.checked_in_at?'Undo':'Check in')+'</button></div>';
+    '<div class="sub">'+esc(r.email)+' · '+esc(r.attendee_type_name||'—')+' · '+esc(r.status)+'</div>'+flag+
+    '</div><button id="c-'+r.id+'" class="'+action.cls+'" data-body=\''+JSON.stringify(action.body)+'\'>'+action.label+'</button></div>';
 }
 
 async function doCheckin(body){
   try {
     const d=await api('/events/'+eventId+'/checkin',{method:'POST',body});
     const r=d.registrant;
-    if (d.undone) flash('warn','↩','Check-in undone', r.full_name);
+    if (d.undone) flash('warn','↩','Undone', r.full_name);
+    else if (d.not_checked_in) flash('bad','✕', r.full_name, 'Never checked in — nothing to check out');
+    else if (d.already_checked_out) flash('warn','!', r.full_name, 'Already checked out at '+new Date(r.checked_out_at).toLocaleTimeString());
+    else if (body.mode === 'out') flash('ok','👋', r.full_name, 'Checked out');
+    else if (d.reentry_denied) flash('bad','✕', r.full_name, 'Re-entry is disabled for this event');
     else if (d.blocked) flash('bad','✕', r.full_name, 'Ticket is '+r.status+' — NOT checked in');
     else if (d.already_checked_in) flash('warn','!', r.full_name, 'Already checked in at '+new Date(r.checked_in_at).toLocaleTimeString());
-    else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(d.waitlisted?' · was waitlisted':''));
+    else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(d.reentry?' · re-entry':'')+(d.waitlisted?' · was waitlisted':''));
     refreshStats(); if($('q').value.trim()) search();
   } catch(err){ flash('bad','✕','Not found', err.message); }
 }
@@ -140,7 +162,7 @@ async function toggleScan(){
   try {
     await scanner.start({ facingMode:'environment' }, { fps:8, qrbox:{ width:230, height:230 } }, async text=>{
       if (scanBusy) return; scanBusy=true;
-      await doCheckin({ qr_code: text });
+      await doCheckin({ qr_code: text, mode: scanMode });
       setTimeout(()=>{ scanBusy=false; }, 1800);   // debounce same-code rescans
     });
   } catch(err){

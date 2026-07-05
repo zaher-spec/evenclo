@@ -50,13 +50,14 @@ export default function tenantRoutes(pool) {
       if (user.is_active === false) return res.status(401).json({ error: 'This account has been deactivated' });
       if (user.invite_token) return res.status(401).json({ error: 'Please set your password via the invite link first' });
 
-      issueToken(res, {
+      const token = issueToken(res, {
         type: 'tenant_user',
         id: user.id,
         tenant_id: user.tenant_id,
         role: user.role,
       }, req);
       res.json({
+        token,   // for mobile clients (Authorization: Bearer); web keeps using the cookie
         id: user.id,
         tenant_id: user.tenant_id,
         email: user.email,
