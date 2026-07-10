@@ -51,7 +51,7 @@ export function issueToken(res, payload, req) {
     // Avoid setting domain for localhost or IPs
     if (
       !['localhost', '127.0.0.1'].includes(lowerHost) &&
-      lowerHost.endsWith('.evenclo.com')
+      (lowerHost === 'evenclo.com' || lowerHost.endsWith('.evenclo.com'))
     ) {
       // Set domain to .evenclo.com so subdomains share the cookie
       cookieOpts.domain = '.evenclo.com';
@@ -73,7 +73,7 @@ export function clearToken(res, req) {
     // Avoid setting domain for localhost or IPs
     if (
       !['localhost', '127.0.0.1'].includes(lowerHost) &&
-      lowerHost.endsWith('.evenclo.com')
+      (lowerHost === 'evenclo.com' || lowerHost.endsWith('.evenclo.com'))
     ) {
       // Set domain to .evenclo.com so subdomains share the cookie
       cookieOpts.domain = '.evenclo.com';

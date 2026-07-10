@@ -484,6 +484,31 @@
   .fb-error-msg.show{display:block;}
   .fb-sub{font-size:11.5px;color:var(--fb-muted);}
   .fb-divider{height:1px;background:var(--fb-border);margin:12px 0;}
+
+/* ── Delivery 1: sidebar layout + overview ── */
+.layout { display: flex; min-height: calc(100vh - 60px); }
+.sidebar { width: 190px; flex-shrink: 0; border-inline-end: 1px solid #2c2440; padding: 14px 8px; display: flex; flex-direction: column; gap: 3px; }
+.side-item { all: unset; cursor: pointer; padding: 9px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #9a90b8; }
+.side-item:hover { background: rgba(255,255,255,.05); color: #efeaff; }
+.side-item.active { background: #6c47ff; color: #fff; }
+.side-sep { height: 1px; background: #2c2440; margin: 8px 4px; }
+.layout .content { flex: 1; min-width: 0; }
+.ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.ov-card { border: 1px solid #2c2440; border-radius: 12px; padding: 16px; background: rgba(255,255,255,.02); }
+.ov-card h3 { margin: 0 0 8px; font-size: 14px; }
+.ov-label { display: block; font-size: 11px; font-weight: 600; color: #9a90b8; margin: 10px 0 4px; }
+.ov-input { width: 100%; box-sizing: border-box; background: rgba(0,0,0,.25); border: 1px solid #2c2440; border-radius: 7px; color: inherit; padding: 8px 10px; font-size: 13px; }
+.ov-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ov-stats { display: flex; gap: 10px; }
+.ov-stat { flex: 1; text-align: center; border: 1px solid #2c2440; border-radius: 10px; padding: 14px 6px; }
+.ov-stat b { display: block; font-size: 26px; }
+.ov-stat span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: #9a90b8; }
+.ov-check { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid #2c2440; font-size: 13.5px; }
+.ov-check:last-of-type { border-bottom: none; }
+.ov-check.done { opacity: .65; }
+.ov-tick { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; border: 1px solid #2c2440; flex-shrink: 0; }
+.ov-check.done .ov-tick { background: #3ecf8e; border-color: #3ecf8e; color: #06281a; }
+@media (max-width: 900px) { .ov-grid { grid-template-columns: 1fr; } .layout { flex-direction: column; } .sidebar { width: auto; flex-direction: row; overflow-x: auto; border-inline-end: none; border-bottom: 1px solid #2c2440; } }
 </style>
 </head>
 <body>
@@ -518,34 +543,72 @@
     </div>
   </header>
 
-  <div class="tabs">
-    <button class="tab active" data-tab="formbuilder">Form builder</button>
-    <button class="tab" data-tab="page">Edit page</button>
-  </div>
+  <div class="layout">
+  <aside class="sidebar">
+    <button class="side-item active" data-panel="overview">Overview</button>
+    <button class="side-item" data-action="page-editor">Page editor</button>
+    <button class="side-item" data-action="form-builder">Form builder</button>
+    <button class="side-item" data-goto="attendees">Attendees</button>
+    <button class="side-item" data-goto="checkin">Check-in</button>
+    <div class="side-sep"></div>
+    <button class="side-item" data-panel="email">Email editor</button>
+    <button class="side-item" data-panel="analytics">Analytics</button>
+  </aside>
 
   <div class="content">
 
-    <!-- ── Tab: Form builder ── -->
-    <div class="panel active" id="panel-formbuilder">
-      <div class="panel-header">
-        <h2>Form builder</h2>
+    <!-- Panel: Overview -->
+    <div class="panel active" id="panel-overview">
+      <div class="panel-header"><h2>Overview</h2></div>
+      <div class="ov-grid">
+        <div class="ov-card">
+          <h3>Event details</h3>
+          <label class="ov-label">Event name</label>
+          <input type="text" id="ov-title" class="ov-input" />
+          <div class="ov-row2">
+            <div><label class="ov-label">Starts</label><input type="datetime-local" id="ov-starts" class="ov-input" /></div>
+            <div><label class="ov-label">Ends</label><input type="datetime-local" id="ov-ends" class="ov-input" /></div>
+          </div>
+          <label class="ov-label">Venue name</label>
+          <input type="text" id="ov-venue" class="ov-input" />
+          <div class="ov-row2">
+            <div><label class="ov-label">City</label><input type="text" id="ov-city" class="ov-input" /></div>
+            <div><label class="ov-label">Address</label><input type="text" id="ov-address" class="ov-input" /></div>
+          </div>
+          <button class="btn btn-primary" id="ov-save" style="margin-top:14px;">Save details</button>
+          <span id="ov-save-msg" class="sub" style="margin-inline-start:10px;"></span>
+        </div>
+        <div class="ov-card">
+          <h3>Event stats</h3>
+          <div class="ov-stats">
+            <div class="ov-stat"><b id="ov-regs">–</b><span>Registrations</span></div>
+            <div class="ov-stat"><b id="ov-in" style="color:#3ecf8e;">–</b><span>Checked in</span></div>
+            <div class="ov-stat"><b id="ov-noshow" style="color:#ffa345;">–</b><span>No-shows</span></div>
+          </div>
+          <p class="sub" style="margin-top:10px;">No-shows = confirmed attendees not yet checked in.</p>
+        </div>
+        <div class="ov-card" style="grid-column: 1 / -1;">
+          <h3>Setup checklist</h3>
+          <div id="ov-checklist"><p class="sub">Loading…</p></div>
+        </div>
       </div>
-      <p class="sub" style="margin-bottom:20px;">Build your registration form — field types, attendee types, multi-step mode, and conditional logic.</p>
-      <button class="btn btn-primary" id="open-form-builder-btn">Open form builder</button>
-      <p class="notice notice-error" id="form-builder-panel-error" style="margin-top:12px;"></p>
     </div>
 
-    <!-- ── Tab: Edit page ── -->
-    <div class="panel" id="panel-page">
-      <div class="panel-header">
-        <h2>Landing page</h2>
-      </div>
-      <p class="sub" style="margin-bottom:20px;">Open the landing page editor to manage your event's public page layout, sections, and content.</p>
-      <button class="btn btn-primary" id="open-page-editor-btn">Open page editor</button>
-      <p class="notice notice-error" id="page-panel-error" style="margin-top:12px;"></p>
+    <!-- Panel: Email editor (Delivery 3) -->
+    <div class="panel" id="panel-email">
+      <div class="panel-header"><h2>Email editor</h2></div>
+      <p class="sub">Template editing, campaigns, and scheduled emails land here in the next delivery.</p>
+    </div>
+
+    <!-- Panel: Analytics (Delivery 5) -->
+    <div class="panel" id="panel-analytics">
+      <div class="panel-header"><h2>Analytics</h2></div>
+      <p class="sub">Page views, referrers/UTM, conversion, and exportable reports land here in a coming delivery.</p>
     </div>
 
   </div><!-- /content -->
+  </div><!-- /layout -->
+
 </div><!-- /app -->
 
 <!-- ══ Form builder modal ═════════════════════════════════ -->
@@ -789,6 +852,7 @@
               currentEvent = event;
               if (window.EvenShell) EvenShell.setEvent(event);
               document.getElementById('header-title').textContent = `${eventName} · Admin`;
+              loadOverview();
             }
           } catch (e) { console.warn('Could not fetch event details:', e); }
         }
@@ -813,26 +877,92 @@
     document.getElementById('login-password').value = '';
   });
 
-  // ── Tabs ──────────────────────────────────────────────
-  document.querySelectorAll('.tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      tab.classList.add('active');
-      document.getElementById(`panel-${tab.dataset.tab}`).classList.add('active');
+  // ── Sidebar navigation ─────────────────────────────────
+  document.querySelectorAll('.side-item').forEach(item => {
+    item.addEventListener('click', () => {
+      if (item.dataset.panel) {
+        document.querySelectorAll('.side-item').forEach(t => t.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+        item.classList.add('active');
+        document.getElementById(`panel-${item.dataset.panel}`).classList.add('active');
+        return;
+      }
+      if (!currentEvent) { showToast('Event still loading — one moment…'); return; }
+      if (item.dataset.action === 'page-editor') return openPageEditorRouter(currentEvent);
+      if (item.dataset.action === 'form-builder') return fbOpen(currentEvent.id);
+      if (item.dataset.goto) window.location.href = `/${item.dataset.goto}.html?event=${encodeURIComponent(currentEvent.id)}`;
     });
   });
 
-  // ── Open page editor from tab ──────────────────────────
-  document.getElementById('open-page-editor-btn').addEventListener('click', async () => {
-    const errEl = document.getElementById('page-panel-error');
-    errEl.style.display = 'none';
-    if (!currentEvent) {
-      errEl.textContent = 'Event not loaded yet. Please wait a moment and try again.';
-      errEl.style.display = 'block';
-      return;
+  // ── Overview panel ─────────────────────────────────────
+  function isoToLocal(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  async function loadOverview() {
+    const ev = currentEvent;
+    if (!ev) return;
+    document.getElementById('ov-title').value   = ev.title || '';
+    document.getElementById('ov-starts').value  = isoToLocal(ev.starts_at);
+    document.getElementById('ov-ends').value    = isoToLocal(ev.ends_at);
+    document.getElementById('ov-venue').value   = ev.venue_name || '';
+    document.getElementById('ov-city').value    = ev.venue_city || '';
+    document.getElementById('ov-address').value = ev.venue_address || '';
+
+    const grab = (p, fb) => api(p).catch(() => fb);
+    const [stats, pages, types, team] = await Promise.all([
+      grab(`/events/${ev.id}/checkin/stats`, null),
+      grab(`/events/${ev.id}/pages`, []),
+      grab(`/events/${ev.id}/attendee-types2`, []),
+      grab(`/team`, []),
+    ]);
+    if (stats) {
+      document.getElementById('ov-regs').textContent = stats.total;
+      document.getElementById('ov-in').textContent = stats.checked_in;
+      document.getElementById('ov-noshow').textContent = Math.max(0, (stats.confirmed || 0) - (stats.checked_in || 0));
     }
-    openPageEditorRouter(currentEvent);
+    const published = pages.some(p => p.published_at);
+    const items = [
+      { done: !!(ev.title && ev.starts_at && ev.venue_name), label: 'Complete event details (name, date, venue)', action: null },
+      { done: published, label: 'Publish your landing page', action: () => openPageEditorRouter(ev) },
+      { done: types.length > 0, label: 'Configure your registration form & ticket types', action: () => fbOpen(ev.id) },
+      { done: (stats && stats.total > 0), label: 'Receive your first registration (try a test one)', action: () => window.open(`https://${ev.slug}.evenclo.com/`, '_blank') },
+      { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => window.location.href = 'https://evenclo.com/dashboard.html' },
+    ];
+    document.getElementById('ov-checklist').innerHTML = items.map((it, i) => `
+      <div class="ov-check ${it.done ? 'done' : ''}">
+        <span class="ov-tick">${it.done ? '✓' : (i + 1)}</span>
+        <span style="flex:1;">${it.label}</span>
+        ${!it.done && it.action ? `<button class="btn btn-secondary btn-sm" data-check="${i}">Go</button>` : ''}
+      </div>`).join('');
+    items.forEach((it, i) => {
+      const b = document.querySelector(`[data-check="${i}"]`);
+      if (b && it.action) b.addEventListener('click', it.action);
+    });
+    if (items.every(i => i.done)) document.getElementById('ov-checklist').insertAdjacentHTML('beforeend',
+      '<p class="sub" style="margin-top:10px;color:#3ecf8e;">All set — your event is ready to go live. 🎉</p>');
+  }
+  document.getElementById('ov-save').addEventListener('click', async () => {
+    const msg = document.getElementById('ov-save-msg');
+    try {
+      const body = {
+        title: document.getElementById('ov-title').value.trim(),
+        starts_at: document.getElementById('ov-starts').value ? new Date(document.getElementById('ov-starts').value).toISOString() : null,
+        ends_at: document.getElementById('ov-ends').value ? new Date(document.getElementById('ov-ends').value).toISOString() : null,
+        venue_name: document.getElementById('ov-venue').value.trim(),
+        venue_city: document.getElementById('ov-city').value.trim(),
+        venue_address: document.getElementById('ov-address').value.trim(),
+      };
+      const updated = await api(`/events/${currentEvent.id}`, { method: 'PATCH', body });
+      currentEvent = { ...currentEvent, ...updated };
+      if (window.EvenShell) EvenShell.setEvent(currentEvent);
+      document.getElementById('header-title').textContent = `${currentEvent.title} · Admin`;
+      msg.textContent = 'Saved ✓';
+      setTimeout(() => { msg.textContent = ''; }, 2000);
+      loadOverview();
+    } catch (err) { msg.textContent = err.message; }
   });
 
 async function openLandingPageEditor(ev) {
@@ -946,14 +1076,7 @@ async function openPageEditorRouter(ev) {
   window.location.href = `/page-editor.html?event=${encodeURIComponent(ev.id)}`;
 }
 
-document.getElementById('open-form-builder-btn').addEventListener('click', () => {
-    const errEl = document.getElementById('form-builder-panel-error');
-    errEl.style.display = 'none';
-    if (!eventId) { errEl.textContent = 'Event not loaded yet. Please try again in a moment.'; errEl.style.display = 'block'; return; }
-    fbOpen(eventId);
-  });
-
-  document.getElementById('fb-close').addEventListener('click', () => document.getElementById('form-builder-backdrop').classList.remove('open'));
+document.getElementById('fb-close').addEventListener('click', () => document.getElementById('form-builder-backdrop').classList.remove('open'));
 
   let fbFields = [], fbTypes = [], fbSteps = [], fbFormSettings = {};
   let fbActiveFieldId = null, fbPreviewDebounce = null, fbSortableInst = null;
