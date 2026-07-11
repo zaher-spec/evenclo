@@ -3,7 +3,8 @@
    admin.html has its own sidebar and is skipped here. */
 (function () {
   'use strict';
-  if (/admin\.html/.test(location.pathname)) return;   // admin carries its own sidebar
+  // The shell is THE navigation everywhere — including admin.html, whose
+  // Overview / Email editor / Analytics panels are addressed via #hash.
   const DASH = '/dashboard/api';
   const params = new URLSearchParams(location.search);
   let eventId = params.get('event');
@@ -11,13 +12,27 @@
   let me = null;
 
   const SURFACES = [
-    { key: 'overview',  label: 'Overview',     match: /$^/,                 href: ev => `https://${ev.slug}.evenclo.com/admin.html`, roles: ['owner','admin'] },
-    { key: 'page',      label: 'Page editor',  match: /page-editor\.html/,  href: ev => `/page-editor.html?event=${ev.id}`,          roles: ['owner','admin'] },
-    { key: 'form',      label: 'Form builder', match: /form-editor\.html/,  href: ev => `/form-editor.html?event=${ev.id}`,          roles: ['owner','admin'] },
-    { key: 'attendees', label: 'Attendees',    match: /attendees\.html/,    href: ev => `/attendees.html?event=${ev.id}`,            roles: ['owner','admin'] },
-    { key: 'checkin',   label: 'Check-in',     match: /checkin\.html/,      href: ev => `/checkin.html?event=${ev.id}`,              roles: ['owner','admin','checkin'] },
+    { key: 'overview',  label: 'Overview',     href: ev => `https://${ev.slug}.evenclo.com/admin.html#overview`,  roles: ['owner','admin'] },
+    { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
+    { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
+    { key: 'attendees', label: 'Attendees',    href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin'] },
+    { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
+    { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
+    { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin'] },
   ];
-  const current = SURFACES.find(s => s.match.test(location.pathname));
+  function currentKey() {
+    const p = location.pathname;
+    if (/page-editor\.html/.test(p)) return 'page';
+    if (/form-editor\.html/.test(p)) return 'form';
+    if (/attendees\.html/.test(p)) return 'attendees';
+    if (/checkin\.html/.test(p)) return 'checkin';
+    if (/admin\.html/.test(p)) {
+      if (location.hash === '#email') return 'email';
+      if (location.hash === '#analytics') return 'analytics';
+      return 'overview';
+    }
+    return null;
+  }
 
   const css = document.createElement('style');
   css.textContent = `
@@ -79,9 +94,10 @@
     const links = document.getElementById('es-links');
     if (!eventObj) { links.innerHTML = ''; return; }
     const role = me ? me.role : 'admin';
+    const cur = currentKey();
     links.innerHTML = SURFACES
       .filter(s => s.roles.includes(role))
-      .map(s => `<a href="${s.href(eventObj)}" class="${current && current.key === s.key ? 'es-active' : ''}">${s.label}</a>`)
+      .map(s => `<a href="${s.href(eventObj)}" class="${cur === s.key ? 'es-active' : ''}">${s.label}</a>`)
       .join('');
   }
 
@@ -116,6 +132,8 @@
       render();
     },
   };
+
+  window.addEventListener('hashchange', render);   // admin panel switches update the highlight
 
   if (document.body) { mount(); boot(); }
   else document.addEventListener('DOMContentLoaded', () => { mount(); boot(); });

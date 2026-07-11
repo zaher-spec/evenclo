@@ -546,20 +546,7 @@
 <!-- ══ App shell ═════════════════════════════════════════ -->
 <div id="app">
   <div class="layout">
-  <aside class="sidebar">
-    <a href="#" class="side-logo" id="side-logo">evenclo<span>.</span></a>
-    <span class="side-event" id="header-title">Admin</span>
-    <button class="side-item active" data-panel="overview">Overview</button>
-    <button class="side-item" data-action="page-editor">Page editor</button>
-    <button class="side-item" data-action="form-builder">Form builder</button>
-    <button class="side-item" data-goto="attendees">Attendees</button>
-    <button class="side-item" data-goto="checkin">Check-in</button>
-    <div class="side-sep"></div>
-    <button class="side-item" data-panel="email">Email editor</button>
-    <button class="side-item" data-panel="analytics">Analytics</button>
-    <div class="side-spacer"></div>
-    <button class="side-item" id="logout-btn">Sign out</button>
-  </aside>
+  
 
   <div class="content">
 
@@ -931,24 +918,7 @@
       });
       const data = await res.json();
       if (!data.error) {
-        document.getElementById('login-screen').style.display = 'none';
-        document.getElementById('app').style.display = 'flex';
-        if (isEventSubdomain && eventSlug) {
-          try {
-            const eventRes = await fetch(`${API}/api/event`, { credentials: 'include' });
-            if (eventRes.ok) {
-              const event = await eventRes.json();
-              eventName = event.title;
-              eventId   = event.id;
-              currentEvent = event;
-              if (window.EvenShell) EvenShell.setEvent(event);
-              document.getElementById('header-title').textContent = `${eventName} · Admin`;
-              loadOverview();
-              loadEmailPanel().then(loadScheduled);
-              loadAnalytics();
-            }
-          } catch (e) { console.warn('Could not fetch event details:', e); }
-        }
+        await bootApp();
       } else {
         err.textContent = data.error || 'Invalid credentials';
         err.style.display = 'block';
@@ -961,39 +931,51 @@
     }
   }
 
+  // Shared boot: hide login, load event + all panels. Used after manual
+  // login AND on silent session restore (the tenant cookie is domain-wide,
+  // so navigating here from any evenclo page must never re-ask for login).
+  async function bootApp() {
+    document.getElementById('login-screen').style.display = 'none';
+    document.getElementById('app').style.display = 'flex';
+    if (isEventSubdomain && eventSlug) {
+      try {
+        const eventRes = await fetch(`${API}/api/event`, { credentials: 'include' });
+        if (eventRes.ok) {
+          const event = await eventRes.json();
+          eventName = event.title;
+          eventId   = event.id;
+          currentEvent = event;
+          if (window.EvenShell) EvenShell.setEvent(event);
+          loadOverview();
+          loadEmailPanel().then(loadScheduled);
+          loadAnalytics();
+        }
+      } catch (e) { console.warn('Could not fetch event details:', e); }
+    }
+    applyPanelHash();
+  }
+
+  // Silent session restore on load — only show the login screen if there's
+  // genuinely no valid session.
+  (async () => {
+    try {
+      const r = await fetch(`${API}/dashboard/api/me2`, { credentials: 'include' });
+      if (r.ok) await bootApp();
+    } catch (e) {}
+  })();
+
+  // Panels are driven by the URL hash so the unified shell can link to
+  // #overview / #email / #analytics from any page (and switch in place here).
+  function applyPanelHash() {
+    const key = { '#email': 'email', '#analytics': 'analytics' }[location.hash] || 'overview';
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    const panel = document.getElementById('panel-' + key);
+    if (panel) panel.classList.add('active');
+  }
+  window.addEventListener('hashchange', applyPanelHash);
+
   document.getElementById('login-btn').addEventListener('click', tryLogin);
   document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
-  document.getElementById('logout-btn').addEventListener('click', () => {
-    document.getElementById('app').style.display = 'none';
-    document.getElementById('login-screen').style.display = 'flex';
-    document.getElementById('login-email').value = '';
-    document.getElementById('login-password').value = '';
-  });
-
-  document.getElementById('side-logo').addEventListener('click', (e) => {
-    e.preventDefault();
-    document.querySelectorAll('.side-item').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-    document.querySelector('[data-panel="overview"]').classList.add('active');
-    document.getElementById('panel-overview').classList.add('active');
-  });
-
-  // ── Sidebar navigation ─────────────────────────────────
-  document.querySelectorAll('.side-item').forEach(item => {
-    item.addEventListener('click', () => {
-      if (item.dataset.panel) {
-        document.querySelectorAll('.side-item').forEach(t => t.classList.remove('active'));
-        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-        item.classList.add('active');
-        document.getElementById(`panel-${item.dataset.panel}`).classList.add('active');
-        return;
-      }
-      if (!currentEvent) { showToast('Event still loading — one moment…'); return; }
-      if (item.dataset.action === 'page-editor') return openPageEditorRouter(currentEvent);
-      if (item.dataset.action === 'form-builder') return fbOpen(currentEvent.id);
-      if (item.dataset.goto) window.location.href = `/${item.dataset.goto}.html?event=${encodeURIComponent(currentEvent.id)}`;
-    });
-  });
 
   // ── Overview panel ─────────────────────────────────────
   function isoToLocal(iso) {
@@ -1279,7 +1261,6 @@
       const updated = await api(`/events/${currentEvent.id}`, { method: 'PATCH', body });
       currentEvent = { ...currentEvent, ...updated };
       if (window.EvenShell) EvenShell.setEvent(currentEvent);
-      document.getElementById('header-title').textContent = `${currentEvent.title} · Admin`;
       msg.textContent = 'Saved ✓';
       setTimeout(() => { msg.textContent = ''; }, 2000);
       loadOverview();
