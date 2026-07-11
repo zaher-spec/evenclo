@@ -525,7 +525,7 @@
 <script src="/shell.js"></script>
 
 <!-- ══ Login screen ══════════════════════════════════════ -->
-<div id="login-screen">
+<div id="login-screen" style="display:none;">
   <div class="login-box">
     <span class="logo">evenclo<span>.</span></span>
     <h1>Admin panel</h1>
@@ -544,6 +544,7 @@
 </div>
 
 <!-- ══ App shell ═════════════════════════════════════════ -->
+<div id="boot-splash" style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#9a90b8;font-size:13px;">Loading…</div>
 <div id="app">
   <div class="layout">
   
@@ -935,6 +936,7 @@
   // login AND on silent session restore (the tenant cookie is domain-wide,
   // so navigating here from any evenclo page must never re-ask for login).
   async function bootApp() {
+    document.getElementById('boot-splash').style.display = 'none';
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').style.display = 'flex';
     if (isEventSubdomain && eventSlug) {
@@ -955,13 +957,17 @@
     applyPanelHash();
   }
 
-  // Silent session restore on load — only show the login screen if there's
-  // genuinely no valid session.
+  // Silent session restore on load. The login screen starts hidden and a
+  // neutral splash shows instead, so a valid session never flashes the
+  // login form — it only appears when there is genuinely no session.
   (async () => {
+    let restored = false;
     try {
       const r = await fetch(`${API}/dashboard/api/me2`, { credentials: 'include' });
-      if (r.ok) await bootApp();
+      if (r.ok) { restored = true; await bootApp(); }
     } catch (e) {}
+    document.getElementById('boot-splash').style.display = 'none';
+    if (!restored) document.getElementById('login-screen').style.display = 'flex';
   })();
 
   // Panels are driven by the URL hash so the unified shell can link to

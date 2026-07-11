@@ -2,7 +2,7 @@ import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 
 const COOKIE_NAME = 'evenclo_session';
-const TOKEN_TTL = '7d';
+const TOKEN_TTL = '30d';
 
 // NOTE: this is intentionally a function, not a top-level const.
 // ESM import statements are fully resolved (and this module's top-level
@@ -43,7 +43,7 @@ export function issueToken(res, payload, req) {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: 30 * 24 * 60 * 60 * 1000,
   };
   if (req) {
     const host = req.hostname.split(':')[0]; // remove port if present
