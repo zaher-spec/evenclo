@@ -8,13 +8,13 @@
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
-  --bg:      #0d0a18;
-  --surface: #161228;
-  --border:  rgba(255,255,255,.08);
-  --text:    #e2dff0;
-  --muted:   rgba(255,255,255,.4);
-  --primary: #6c47ff;
-  --accent:  #ffa345;
+  --bg:      #f5f3f9;
+  --surface: #ffffff;
+  --border:  #e0d9ec;
+  --text:    #2a2140;
+  --muted:   #6f6591;
+  --primary: #3a2451;
+  --accent:  #FFA345;
   --radius:  8px;
   --font:    -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 }
@@ -54,8 +54,8 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); heig
 .field-row.active .drag-handle { opacity: .7; }
 .field-row.sortable-ghost { opacity: .3; background: var(--primary) !important; }
 .field-name { flex: 1; font-size: 12.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.field-type-badge { font-size: 10px; background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 3px; color: var(--muted); flex-shrink: 0; }
-.field-row.active .field-type-badge { background: rgba(255,255,255,.2); color: #fff; }
+.field-type-badge { font-size: 10px; background: rgba(42,33,64,.10); padding: 1px 5px; border-radius: 3px; color: var(--muted); flex-shrink: 0; }
+.field-row.active .field-type-badge { background: rgba(42,33,64,.20); color: #fff; }
 .field-del { background: none; border: none; cursor: pointer; color: var(--muted); font-size: 12px; padding: 2px 4px; border-radius: 3px; opacity: 0; }
 .field-row:hover .field-del, .field-row.active .field-del { opacity: 1; }
 .field-del:hover { color: #ff5e5e !important; }
@@ -125,10 +125,10 @@ textarea { resize: vertical; min-height: 60px; }
 
 /* ── right column — preview ── */
 .preview-col { display: flex; flex-direction: column; background: #1a1a2a; overflow: hidden; }
-.preview-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: #141420; border-bottom: 1px solid rgba(255,255,255,.05); flex-shrink: 0; }
+.preview-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: #141420; border-bottom: 1px solid rgba(42,33,64,.05); flex-shrink: 0; }
 .preview-label   { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: #555; }
 .preview-devices { display: flex; gap: 4px; }
-.dev-btn { background: none; border: 1px solid rgba(255,255,255,.1); border-radius: 4px; padding: 3px 8px; font-size: 11px; color: #555; cursor: pointer; }
+.dev-btn { background: none; border: 1px solid rgba(42,33,64,.10); border-radius: 4px; padding: 3px 8px; font-size: 11px; color: #555; cursor: pointer; }
 .dev-btn.active { border-color: var(--primary); color: var(--primary); }
 .preview-frame-wrap { flex: 1; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 12px; }
 #preview-frame { border: none; background: #fff; border-radius: 8px; height: 100%; min-height: 600px; }
@@ -851,7 +851,7 @@ function renderTypesPanel() {
     ${types.map(t=>`
       <div class="type-card" data-type-id="${esc(t.id)}">
         <div class="type-card-header">
-          <span class="type-color-dot" style="background:${esc(t.color||'#6c47ff')};"></span>
+          <span class="type-color-dot" style="background:${esc(t.color||'#3a2451')};"></span>
           <span class="type-card-name">${esc(t.name)}</span>
           <div class="type-card-actions">
             <button class="btn btn-xs btn-secondary type-save-btn">Save</button>
@@ -865,7 +865,7 @@ function renderTypesPanel() {
           </div>
           <div class="field-group">
             <label class="field-label">Color</label>
-            <input type="color" class="type-color-inp" value="${esc(t.color||'#6c47ff')}" style="width:100%;height:32px;padding:2px;" />
+            <input type="color" class="type-color-inp" value="${esc(t.color||'#3a2451')}" style="width:100%;height:32px;padding:2px;" />
           </div>
           <div class="field-group">
             <label class="field-label">Price ($, blank=free)</label>
@@ -894,7 +894,7 @@ function renderTypesPanel() {
       <h4>+ New attendee type</h4>
       <div class="type-fields">
         <div class="field-group"><label class="field-label">Name</label><input type="text" id="new-type-name" placeholder="General" /></div>
-        <div class="field-group"><label class="field-label">Color</label><input type="color" id="new-type-color" value="#6c47ff" style="width:100%;height:32px;padding:2px;" /></div>
+        <div class="field-group"><label class="field-label">Color</label><input type="color" id="new-type-color" value="#3a2451" style="width:100%;height:32px;padding:2px;" /></div>
         <div class="field-group"><label class="field-label">Price</label><input type="number" id="new-type-price" placeholder="Free" min="0" step="0.01" /></div>
         <div class="field-group"><label class="field-label">Capacity</label><input type="number" id="new-type-cap" placeholder="∞" min="1" /></div>
       </div>

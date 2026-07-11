@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
+import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride } from '../email-templates.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -389,6 +390,8 @@ export default function registrantsRoutes(pool) {
   // ---------- bulk email ----------
   async function safeSendConfirmation(ev, reg) {
     try {
+      const viaOverride = await sendConfirmationViaOverride(pool, ev, reg);
+      if (viaOverride) return viaOverride;
       return await sendConfirmationEmail({
         toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
         eventTitle: ev.title, eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
@@ -810,6 +813,115 @@ export default function registrantsRoutes(pool) {
          FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
          WHERE a.event_id = $1 ORDER BY a.created_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`, [ev.id]);
       res.json({ rows, page });
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ Delivery 3: email templates + campaigns ═══════════
+  const adminOnly = roleGate(pool, (req, role) => role === 'owner' || role === 'admin');
+
+  router.get('/events/:eventId/email-templates', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT id, key, name, subject, body_html, updated_at FROM email_templates
+         WHERE event_id = $1 ORDER BY (key IS NULL), updated_at DESC`, [ev.id]);
+      res.json({ templates: rows, has_confirmation_override: rows.some(t => t.key === 'confirmation') });
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events/:eventId/email-templates', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { key, name, subject, body_html } = req.body;
+      if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
+      if (key && key !== 'confirmation') return res.status(400).json({ error: 'Unknown built-in key' });
+      let row;
+      if (key === 'confirmation') {
+        const { rows } = await pool.query(
+          `INSERT INTO email_templates (event_id, key, name, subject, body_html)
+           VALUES ($1,'confirmation',$2,$3,$4)
+           ON CONFLICT (event_id, key) WHERE key IS NOT NULL
+           DO UPDATE SET name = $2, subject = $3, body_html = $4, updated_at = NOW()
+           RETURNING *`, [ev.id, name, subject, body_html]);
+        row = rows[0];
+      } else {
+        const { rows } = await pool.query(
+          `INSERT INTO email_templates (event_id, name, subject, body_html) VALUES ($1,$2,$3,$4) RETURNING *`,
+          [ev.id, name, subject, body_html]);
+        row = rows[0];
+      }
+      await audit(req, ev.id, 'email_template.save', 'email_template', row.id, { key: key || null, name });
+      res.status(201).json(row);
+    } catch (err) { next(err); }
+  });
+
+  router.patch('/email-templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { name, subject, body_html } = req.body;
+      const { rows } = await pool.query(
+        `UPDATE email_templates t SET
+           name = COALESCE($1, t.name), subject = COALESCE($2, t.subject),
+           body_html = COALESCE($3, t.body_html), updated_at = NOW()
+         FROM events e WHERE t.id = $4 AND e.id = t.event_id AND e.tenant_id = $5
+         RETURNING t.*`, [name, subject, body_html, req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Template not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/email-templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM email_templates t USING events e
+         WHERE t.id = $1 AND e.id = t.event_id AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Template not found' });
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // Campaigns: send a template to an audience (or a single test address).
+  router.post('/events/:eventId/email-campaigns', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { template_id, audience = {}, test_to } = req.body;
+      const { rows: tpls } = await pool.query(
+        `SELECT * FROM email_templates WHERE id = $1 AND event_id = $2`, [template_id, ev.id]);
+      if (!tpls.length) return res.status(404).json({ error: 'Template not found' });
+      const tpl = tpls[0];
+
+      if (test_to) {
+        const fake = { full_name: 'Test Attendee', email: test_to, qr_code: 'TEST-QR', attendee_type_name: 'General' };
+        const r = await sendRawEmail({ toEmail: test_to, toName: 'Test', fromName: ev.title,
+          subject: '[TEST] ' + renderMergeTags(tpl.subject, fake, ev),
+          html: renderMergeTags(tpl.body_html, fake, ev) });
+        return res.json({ test: true, sent: r.ok !== false ? 1 : 0, failed: r.ok === false ? 1 : 0, error: r.error });
+      }
+
+      const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
+      if (audience.status && VALID_STATUSES.includes(audience.status)) { where.push(`r.status = $${i++}`); vals.push(audience.status); }
+      if (audience.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(audience.type); }
+      if (audience.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
+      if (audience.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+      const { rows: regs } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
+      if (!regs.length) return res.json({ sent: 0, failed: 0, total: 0 });
+
+      let sent = 0, failed = 0;
+      for (const reg of regs) {
+        const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+          subject: renderMergeTags(tpl.subject, reg, ev),
+          html: renderMergeTags(tpl.body_html, reg, ev) });
+        await logComm(ev.id, reg.id, 'campaign:' + tpl.name, renderMergeTags(tpl.subject, reg, ev), r, req.user.id);
+        if (r.ok !== false) sent++; else failed++;
+      }
+      await audit(req, ev.id, 'email.campaign', 'email_template', tpl.id, { name: tpl.name, sent, failed, audience });
+      res.json({ sent, failed, total: regs.length });
     } catch (err) { next(err); }
   });
 

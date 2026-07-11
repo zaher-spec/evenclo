@@ -1,6 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { sendConfirmationEmail } from '../email.js';
+import { sendConfirmationViaOverride } from '../email-templates.js';
 import { readToken } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
 
@@ -175,14 +176,18 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
 
       // Fire email after response
       if (initialStatus === 'confirmed') {
-        sendConfirmationEmail({
+        sendConfirmationViaOverride(pool, req.event, reg).then(r => {
+          if (r) { if (!r.ok) console.error('Email failed for', reg.id, r.error); return; }
+          // no override for this event — use the built-in template
+          sendConfirmationEmail({
           toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
           eventTitle: req.event.title,
           eventVenue: [req.event.venue_name, req.event.venue_city].filter(Boolean).join(', '),
           eventDate: req.event.starts_at
             ? new Date(req.event.starts_at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
             : null,
-        }).then(r => { if (!r.ok) console.error('Email failed for', reg.id, r.error); });
+          }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
+        });
       }
     } catch (err) {
       await client.query('ROLLBACK');

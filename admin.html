@@ -594,10 +594,38 @@
       </div>
     </div>
 
-    <!-- Panel: Email editor (Delivery 3) -->
+    <!-- Panel: Email editor -->
     <div class="panel" id="panel-email">
-      <div class="panel-header"><h2>Email editor</h2></div>
-      <p class="sub">Template editing, campaigns, and scheduled emails land here in the next delivery.</p>
+      <div class="panel-header"><h2>Email editor</h2>
+        <button class="btn btn-primary btn-sm" id="em-new" style="margin-inline-start:auto;">+ New template</button>
+      </div>
+      <div class="ov-grid">
+        <div class="ov-card">
+          <h3>Templates</h3>
+          <div id="em-list"><p class="sub">Loading…</p></div>
+          <p class="sub" style="margin-top:10px;">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{event_title}} {{event_date}} {{event_venue}} {{qr_image}} {{qr_code}}</p>
+        </div>
+        <div class="ov-card">
+          <h3 id="em-edit-title">Edit template</h3>
+          <div id="em-editor"><p class="sub">Select a template on the left, or create a new one.</p></div>
+        </div>
+        <div class="ov-card" style="grid-column: 1 / -1;">
+          <h3>Send a campaign</h3>
+          <div class="ov-row2" style="grid-template-columns: 2fr 1fr 1fr 1fr;">
+            <div><label class="ov-label">Template</label><select id="cp-template" class="ov-input"></select></div>
+            <div><label class="ov-label">Status</label><select id="cp-status" class="ov-input"><option value="">Any</option><option>confirmed</option><option>pending</option><option>waitlisted</option><option>cancelled</option></select></div>
+            <div><label class="ov-label">Ticket type</label><select id="cp-type" class="ov-input"><option value="">Any</option></select></div>
+            <div><label class="ov-label">Check-in</label><select id="cp-checked" class="ov-input"><option value="">Any</option><option value="1">Checked in</option><option value="0">Not checked in</option></select></div>
+          </div>
+          <div style="display:flex;gap:10px;align-items:center;margin-top:14px;flex-wrap:wrap;">
+            <button class="btn btn-secondary" id="cp-estimate">Estimate recipients</button>
+            <input type="email" id="cp-test-email" class="ov-input" placeholder="you@company.com" style="width:220px;" />
+            <button class="btn btn-secondary" id="cp-test">Send test</button>
+            <button class="btn btn-primary" id="cp-send">Send campaign</button>
+            <span class="sub" id="cp-msg"></span>
+          </div>
+        </div>
+      </div>
     </div>
 
     <!-- Panel: Analytics (Delivery 5) -->
@@ -853,6 +881,7 @@
               if (window.EvenShell) EvenShell.setEvent(event);
               document.getElementById('header-title').textContent = `${eventName} · Admin`;
               loadOverview();
+              loadEmailPanel();
             }
           } catch (e) { console.warn('Could not fetch event details:', e); }
         }
@@ -944,6 +973,132 @@
     if (items.every(i => i.done)) document.getElementById('ov-checklist').insertAdjacentHTML('beforeend',
       '<p class="sub" style="margin-top:10px;color:#3ecf8e;">All set — your event is ready to go live. 🎉</p>');
   }
+  // ── Email editor panel ─────────────────────────────────
+  const DEFAULT_CONFIRMATION = {
+    key: 'confirmation', name: 'Confirmation / QR ticket',
+    subject: "Your ticket for {{event_title}}",
+    body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>",
+  };
+  let emTemplates = [], emCurrent = null;
+
+  async function loadEmailPanel() {
+    if (!currentEvent) return;
+    try {
+      const d = await api(`/events/${currentEvent.id}/email-templates`);
+      emTemplates = d.templates;
+      const hasOverride = d.has_confirmation_override;
+      const listEl = document.getElementById('em-list');
+      const builtinRow = `
+        <div class="ov-check" data-em="__confirmation" style="cursor:pointer;">
+          <span class="ov-tick" style="${hasOverride ? 'background:#FFA345;border-color:#FFA345;color:#2a1200;' : ''}">✉</span>
+          <span style="flex:1;">Confirmation / QR ticket <span class="sub">(${hasOverride ? 'customized' : 'default'})</span></span>
+        </div>`;
+      listEl.innerHTML = builtinRow + emTemplates.filter(t => !t.key).map(t => `
+        <div class="ov-check" data-em="${t.id}" style="cursor:pointer;">
+          <span class="ov-tick">✉</span>
+          <span style="flex:1;">${escapeHtml(t.name)}</span>
+        </div>`).join('');
+      listEl.querySelectorAll('[data-em]').forEach(row => row.addEventListener('click', () => openTemplate(row.dataset.em)));
+      const sel = document.getElementById('cp-template');
+      sel.innerHTML = '<option value="">Choose…</option>' +
+        emTemplates.filter(t => !t.key).map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('') +
+        (hasOverride ? `<option value="${emTemplates.find(t => t.key === 'confirmation').id}">Confirmation / QR ticket</option>` : '');
+      const types = await api(`/events/${currentEvent.id}/attendee-types2`).catch(() => []);
+      document.getElementById('cp-type').innerHTML = '<option value="">Any</option>' + types.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
+    } catch (err) { document.getElementById('em-list').innerHTML = `<p class="sub">${escapeHtml(err.message)}</p>`; }
+  }
+
+  function openTemplate(id) {
+    if (id === '__new') emCurrent = { name: '', subject: '', body_html: '<p>Hi {{first_name}},</p><p></p>' };
+    else if (id === '__confirmation') emCurrent = emTemplates.find(t => t.key === 'confirmation') || { ...DEFAULT_CONFIRMATION, isDefault: true };
+    else emCurrent = emTemplates.find(t => t.id === id);
+    if (!emCurrent) return;
+    const isBuiltin = emCurrent.key === 'confirmation' || emCurrent.isDefault;
+    document.getElementById('em-edit-title').textContent = isBuiltin ? 'Confirmation / QR ticket' : (emCurrent.id ? 'Edit template' : 'New template');
+    document.getElementById('em-editor').innerHTML = `
+      ${isBuiltin ? '' : `<label class="ov-label">Template name</label><input type="text" id="em-name" class="ov-input" value="${escapeHtml(emCurrent.name || '')}" />`}
+      <label class="ov-label">Subject</label>
+      <input type="text" id="em-subject" class="ov-input" value="${escapeHtml(emCurrent.subject || '')}" />
+      <label class="ov-label">Body (HTML — merge tags allowed)</label>
+      <textarea id="em-body" class="ov-input" style="min-height:170px;font-family:monospace;font-size:12px;">${escapeHtml(emCurrent.body_html || '')}</textarea>
+      <div style="display:flex;gap:8px;margin-top:12px;">
+        <button class="btn btn-primary" id="em-save">Save</button>
+        ${isBuiltin && !emCurrent.isDefault ? '<button class="btn btn-secondary" id="em-reset">Reset to default</button>' : ''}
+        ${!isBuiltin && emCurrent.id ? '<button class="btn btn-secondary" id="em-delete" style="color:#d6335a;">Delete</button>' : ''}
+        <span class="sub" id="em-msg"></span>
+      </div>`;
+    document.getElementById('em-save').addEventListener('click', async () => {
+      const msg = document.getElementById('em-msg');
+      try {
+        const body = {
+          key: isBuiltin ? 'confirmation' : undefined,
+          name: isBuiltin ? 'Confirmation / QR ticket' : document.getElementById('em-name').value.trim(),
+          subject: document.getElementById('em-subject').value.trim(),
+          body_html: document.getElementById('em-body').value,
+        };
+        if (emCurrent.id && !isBuiltin) await api(`/email-templates/${emCurrent.id}`, { method: 'PATCH', body });
+        else await api(`/events/${currentEvent.id}/email-templates`, { method: 'POST', body });
+        msg.textContent = 'Saved ✓'; setTimeout(() => msg.textContent = '', 1800);
+        loadEmailPanel();
+      } catch (err) { msg.textContent = err.message; }
+    });
+    const resetBtn = document.getElementById('em-reset');
+    if (resetBtn) resetBtn.addEventListener('click', async () => {
+      if (!confirm('Reset the confirmation email to the built-in default?')) return;
+      await api(`/email-templates/${emCurrent.id}`, { method: 'DELETE' });
+      document.getElementById('em-editor').innerHTML = '<p class="sub">Reset — using the default again.</p>';
+      loadEmailPanel();
+    });
+    const delBtn = document.getElementById('em-delete');
+    if (delBtn) delBtn.addEventListener('click', async () => {
+      if (!confirm('Delete this template?')) return;
+      await api(`/email-templates/${emCurrent.id}`, { method: 'DELETE' });
+      document.getElementById('em-editor').innerHTML = '<p class="sub">Deleted.</p>';
+      loadEmailPanel();
+    });
+  }
+  document.getElementById('em-new').addEventListener('click', () => openTemplate('__new'));
+
+  function cpAudience() {
+    const a = {};
+    const s = document.getElementById('cp-status').value; if (s) a.status = s;
+    const t = document.getElementById('cp-type').value; if (t) a.type = t;
+    const c = document.getElementById('cp-checked').value; if (c) a.checked_in = c;
+    return a;
+  }
+  document.getElementById('cp-estimate').addEventListener('click', async () => {
+    const a = cpAudience();
+    const p = new URLSearchParams({ per_page: '10' });
+    for (const [k, v] of Object.entries(a)) p.set(k, v);
+    const d = await api(`/events/${currentEvent.id}/registrants2?` + p.toString());
+    document.getElementById('cp-msg').textContent = `${d.total} recipient(s) match`;
+  });
+  document.getElementById('cp-test').addEventListener('click', async () => {
+    const tpl = document.getElementById('cp-template').value;
+    const to = document.getElementById('cp-test-email').value.trim();
+    const msg = document.getElementById('cp-msg');
+    if (!tpl || !to) { msg.textContent = 'Pick a template and enter a test address'; return; }
+    try {
+      const r = await api(`/events/${currentEvent.id}/email-campaigns`, { method: 'POST', body: { template_id: tpl, test_to: to } });
+      msg.textContent = r.sent ? `Test sent to ${to}` : ('Test failed: ' + (r.error || ''));
+    } catch (err) { msg.textContent = err.message; }
+  });
+  document.getElementById('cp-send').addEventListener('click', async () => {
+    const tpl = document.getElementById('cp-template').value;
+    const msg = document.getElementById('cp-msg');
+    if (!tpl) { msg.textContent = 'Pick a template first'; return; }
+    const p = new URLSearchParams({ per_page: '10' });
+    for (const [k, v] of Object.entries(cpAudience())) p.set(k, v);
+    const est = await api(`/events/${currentEvent.id}/registrants2?` + p.toString());
+    if (!est.total) { msg.textContent = 'No recipients match this audience'; return; }
+    if (!confirm(`Send this campaign to ${est.total} attendee(s)? This cannot be undone.`)) return;
+    msg.textContent = 'Sending…';
+    try {
+      const r = await api(`/events/${currentEvent.id}/email-campaigns`, { method: 'POST', body: { template_id: tpl, audience: cpAudience() } });
+      msg.textContent = `Done — ${r.sent} sent, ${r.failed} failed.`;
+    } catch (err) { msg.textContent = err.message; }
+  });
+
   document.getElementById('ov-save').addEventListener('click', async () => {
     const msg = document.getElementById('ov-save-msg');
     try {
