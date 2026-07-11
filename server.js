@@ -19,6 +19,7 @@ import pagesRoutes from './routes/pages.js';
 import formsRoutes from './routes/forms.js';
 import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
+import { processScheduledEmails } from './email-templates.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
@@ -76,6 +77,26 @@ app.use('/dashboard/api', formsRoutes(pool));
 app.use('/dashboard/api', registrantsRoutes(pool));
 app.use('/dashboard/api', teamRoutes(pool));
 
+// ── Scheduled emails processor ──
+// Primary: Cloud Scheduler POSTs here every 10 min with the shared secret.
+app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  try { res.json({ processed: await processScheduledEmails(pool) }); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+// Fallback: any traffic opportunistically triggers a check at most every 5 min,
+// so due emails still go out even before Cloud Scheduler is configured.
+let __lastCronCheck = 0;
+app.use((req, res, next) => {
+  const now = Date.now();
+  if (now - __lastCronCheck > 5 * 60 * 1000) {
+    __lastCronCheck = now;
+    processScheduledEmails(pool).catch(err => console.error('scheduled-emails:', err.message));
+  }
+  next();
+});
+
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
@@ -90,11 +111,30 @@ app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 // Both only apply on a real event subdomain (req.isEventSubdomain) - same
 // guard as before, for the same reason (prevents dashboard.evenclo.com/
 // or other non-event hosts from falling through to event-rendering logic).
+// Fire-and-forget page-view tracking for the public site (analytics).
+function trackView(req, pageSlug) {
+  try {
+    let ref = String(req.get('referer') || '').slice(0, 300);
+    try { if (ref) ref = new URL(ref).hostname; } catch (e) {}
+    // don't count the event's own internal navigation as a referrer
+    if (ref && ref.endsWith('evenclo.com')) ref = '';
+    pool.query(
+      `INSERT INTO page_views (event_id, page_slug, referrer, utm_source, utm_medium, utm_campaign)
+       VALUES ($1,$2,$3,$4,$5,$6)`,
+      [req.event.id, pageSlug || '', ref || null,
+       String(req.query.utm_source || '').slice(0, 100) || null,
+       String(req.query.utm_medium || '').slice(0, 100) || null,
+       String(req.query.utm_campaign || '').slice(0, 100) || null]
+    ).catch(err => console.error('page_views:', err.message));
+  } catch (e) {}
+}
+
 app.get('/', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     if (await hasSectionPages(pool, req.event.id)) {
       const result = await loadPage(pool, req.event.id, ''); // '' = homepage slug
+      if (result) trackView(req, '');
       if (!result) {
         // Event has pages, but none marked as the homepage slug - treat
         // as a real 404 rather than silently falling back to the legacy
@@ -120,6 +160,7 @@ app.get('/:pageSlug', async (req, res, next) => {
   if (req.params.pageSlug.includes('.')) return next();
   try {
     const result = await loadPage(pool, req.event.id, req.params.pageSlug);
+    if (result) trackView(req, req.params.pageSlug);
     if (!result) return next(); // fall through to express.static / 404
     res.send(renderPage(result.page, result.sections, req.event));
   } catch (err) { next(err); }

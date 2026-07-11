@@ -1,9 +1,9 @@
-/* evenclo unified navigation shell.
-   Include with <script src="/shell.js"></script> on any event surface.
-   Auto-detects the event from ?event=; pages without it (admin.html) call
-   EvenShell.setEvent(eventObj) once their event loads. Role-aware. */
+/* evenclo unified navigation — left sidebar edition.
+   Injected on page-editor / form-editor / attendees / checkin.
+   admin.html has its own sidebar and is skipped here. */
 (function () {
   'use strict';
+  if (/admin\.html/.test(location.pathname)) return;   // admin carries its own sidebar
   const DASH = '/dashboard/api';
   const params = new URLSearchParams(location.search);
   let eventId = params.get('event');
@@ -11,7 +11,7 @@
   let me = null;
 
   const SURFACES = [
-    { key: 'overview',  label: 'Overview',     match: /admin\.html/,        href: ev => `https://${ev.slug}.evenclo.com/admin.html`, roles: ['owner','admin'] },
+    { key: 'overview',  label: 'Overview',     match: /$^/,                 href: ev => `https://${ev.slug}.evenclo.com/admin.html`, roles: ['owner','admin'] },
     { key: 'page',      label: 'Page editor',  match: /page-editor\.html/,  href: ev => `/page-editor.html?event=${ev.id}`,          roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', match: /form-editor\.html/,  href: ev => `/form-editor.html?event=${ev.id}`,          roles: ['owner','admin'] },
     { key: 'attendees', label: 'Attendees',    match: /attendees\.html/,    href: ev => `/attendees.html?event=${ev.id}`,            roles: ['owner','admin'] },
@@ -21,31 +21,38 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    #evenshell { position: sticky; top: 0; z-index: 500; display: flex; align-items: center; gap: 14px;
-      height: 40px; padding: 0 14px; background: #0b0814; border-bottom: 1px solid #2c2440;
-      font: 600 12px/1 -apple-system, 'Segoe UI', Roboto, sans-serif; color: #9a90b8; }
-    #evenshell a { color: #9a90b8; text-decoration: none; padding: 4px 8px; border-radius: 6px; white-space: nowrap; }
-    #evenshell a:hover { color: #efeaff; background: #1a1528; }
-    #evenshell a.es-active { color: #fff; background: #6c47ff; }
-    #evenshell .es-brand { font-weight: 800; font-size: 13px; color: #efeaff; padding-inline-start: 0; }
-    #evenshell .es-brand span { color: #6c47ff; }
-    #evenshell .es-event { max-width: 200px; overflow: hidden; text-overflow: ellipsis; color: #efeaff; font-weight: 700; }
-    #evenshell .es-sep { width: 1px; height: 18px; background: #2c2440; }
+    body.evenshell-on { padding-inline-start: 190px; }
+    #evenshell { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: 190px; z-index: 500;
+      display: flex; flex-direction: column; gap: 3px; padding: 14px 8px; box-sizing: border-box;
+      background: #3a2451; font: 600 13px/1.2 -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    #evenshell a, #evenshell button { color: rgba(255,255,255,.72); text-decoration: none; padding: 9px 12px;
+      border-radius: 8px; white-space: nowrap; display: block; background: none; border: none;
+      font: inherit; text-align: start; cursor: pointer; }
+    #evenshell a:hover, #evenshell button:hover { color: #fff; background: rgba(255,255,255,.08); }
+    #evenshell a.es-active { color: #2a1200; background: #FFA345; }
+    #evenshell .es-brand { font-weight: 800; font-size: 16px; color: #fff; margin-bottom: 10px; }
+    #evenshell .es-brand span { color: #FFA345; }
+    #evenshell .es-event { color: rgba(255,255,255,.55); font-size: 11px; padding: 0 12px 10px;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #evenshell .es-spacer { flex: 1; }
-    #evenshell .es-role { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; border: 1px solid #2c2440; border-radius: 10px; padding: 3px 8px; }
-    #evenshell button { all: unset; cursor: pointer; color: #9a90b8; padding: 4px 8px; border-radius: 6px; font: inherit; }
-    #evenshell button:hover { color: #efeaff; background: #1a1528; }
-    /* hide the per-page legacy brand/back links the shell supersedes */
+    #evenshell .es-role { font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+      color: rgba(255,255,255,.5); padding: 0 12px 6px; }
     body.evenshell-on .topbar .brand, body.evenshell-on #back-link, body.evenshell-on .top > a { display: none !important; }
-    @media (max-width: 640px) { #evenshell { overflow-x: auto; } #evenshell .es-role { display: none; } }
+    @media (max-width: 760px) {
+      body.evenshell-on { padding-inline-start: 0; padding-top: 46px; }
+      #evenshell { flex-direction: row; align-items: center; width: auto; height: 46px; bottom: auto;
+        inset-inline-end: 0; padding: 0 8px; overflow-x: auto; }
+      #evenshell .es-brand { margin: 0; font-size: 14px; }
+      #evenshell .es-event, #evenshell .es-role { display: none; }
+    }
   `;
   document.head.appendChild(css);
 
   const bar = document.createElement('nav');
   bar.id = 'evenshell';
-  bar.innerHTML = `<a class="es-brand" href="https://evenclo.com/dashboard.html">evenclo<span>.</span></a>
-    <div class="es-sep"></div><span class="es-event" id="es-event"></span>
-    <div id="es-links" style="display:flex;gap:2px;align-items:center;"></div>
+  bar.innerHTML = `<a class="es-brand" href="#" id="es-home">evenclo<span>.</span></a>
+    <span class="es-event" id="es-event"></span>
+    <div id="es-links" style="display:contents;"></div>
     <div class="es-spacer"></div>
     <span class="es-role" id="es-role" style="display:none;"></span>
     <button id="es-logout">Sign out</button>`;
@@ -53,6 +60,11 @@
   function mount() {
     document.body.prepend(bar);
     document.body.classList.add('evenshell-on');
+    document.getElementById('es-home').addEventListener('click', (e) => {
+      e.preventDefault();
+      if (eventObj) location.href = `https://${eventObj.slug}.evenclo.com/admin.html`;
+      else location.href = 'https://evenclo.com/dashboard.html';
+    });
     document.getElementById('es-logout').addEventListener('click', async () => {
       try { await fetch(DASH + '/logout', { method: 'POST', credentials: 'include' }); } catch (e) {}
       location.href = 'https://evenclo.com/dashboard.html';

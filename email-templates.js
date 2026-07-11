@@ -56,3 +56,64 @@ export async function sendConfirmationViaOverride(pool, ev, reg) {
     html: renderMergeTags(tpl.body_html, reg, ev),
   });
 }
+
+// ── Delivery 4: scheduled-email processor ──
+// Called by Cloud Scheduler (POST /internal/cron/process-scheduled-emails
+// with X-Cron-Key) and opportunistically by the lazy in-process trigger.
+// FOR UPDATE SKIP LOCKED makes concurrent invocations safe.
+export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
+  const client = await pool.connect();
+  const summary = [];
+  try {
+    for (let j = 0; j < maxJobs; j++) {
+      await client.query('BEGIN');
+      const { rows: jobs } = await client.query(
+        `SELECT s.*, t.name AS tpl_name, t.subject AS tpl_subject, t.body_html AS tpl_body
+         FROM scheduled_emails s JOIN email_templates t ON t.id = s.template_id
+         WHERE s.status = 'scheduled' AND s.send_at <= NOW()
+         ORDER BY s.send_at ASC LIMIT 1 FOR UPDATE OF s SKIP LOCKED`);
+      if (!jobs.length) { await client.query('COMMIT'); break; }
+      const job = jobs[0];
+      await client.query(`UPDATE scheduled_emails SET status = 'processing' WHERE id = $1`, [job.id]);
+      await client.query('COMMIT');
+
+      try {
+        const { rows: evRows } = await pool.query(`SELECT * FROM events WHERE id = $1`, [job.event_id]);
+        const ev = evRows[0];
+        if (!ev) throw new Error('event missing');
+        const aud = typeof job.audience === 'string' ? JSON.parse(job.audience) : (job.audience || {});
+        const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
+        if (aud.status) { where.push(`r.status = $${i++}`); vals.push(aud.status); }
+        if (aud.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(aud.type); }
+        if (aud.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
+        if (aud.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+        const { rows: regs } = await pool.query(
+          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
+        let sent = 0, failed = 0;
+        for (const reg of regs) {
+          const r = await sendRawEmail({
+            toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+            subject: renderMergeTags(job.tpl_subject, reg, ev),
+            html: renderMergeTags(job.tpl_body, reg, ev),
+          });
+          await pool.query(
+            `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error)
+             VALUES ($1,$2,$3,$4,$5,$6)`,
+            [ev.id, reg.id, 'scheduled:' + job.tpl_name, renderMergeTags(job.tpl_subject, reg, ev),
+             r.ok !== false ? 'sent' : 'failed', r.error ? String(r.error).slice(0, 500) : null]);
+          if (r.ok !== false) sent++; else failed++;
+        }
+        await pool.query(
+          `UPDATE scheduled_emails SET status = 'sent', sent_count = $2, failed_count = $3, processed_at = NOW() WHERE id = $1`,
+          [job.id, sent, failed]);
+        summary.push({ id: job.id, template: job.tpl_name, sent, failed });
+      } catch (err) {
+        await pool.query(`UPDATE scheduled_emails SET status = 'failed', processed_at = NOW() WHERE id = $1`, [job.id]).catch(() => {});
+        summary.push({ id: job.id, error: err.message });
+      }
+    }
+  } finally { client.release(); }
+  return summary;
+}

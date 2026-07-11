@@ -925,5 +925,121 @@ export default function registrantsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // ═══════════ Delivery 4: scheduled emails ═══════════
+  router.get('/events/:eventId/scheduled-emails', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT s.id, s.trigger_type, s.send_at, s.audience, s.status, s.sent_count, s.failed_count, s.processed_at,
+                t.name AS template_name
+         FROM scheduled_emails s JOIN email_templates t ON t.id = s.template_id
+         WHERE s.event_id = $1 ORDER BY s.send_at ASC`, [ev.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events/:eventId/scheduled-emails', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { template_id, trigger_type, send_at, audience = {} } = req.body;
+      if (!template_id || !send_at || isNaN(Date.parse(send_at))) {
+        return res.status(400).json({ error: 'template_id and a valid send_at are required' });
+      }
+      if (!['before_start', 'day_of', 'after_end', 'custom'].includes(trigger_type)) {
+        return res.status(400).json({ error: 'Invalid trigger_type' });
+      }
+      const { rows: tpls } = await pool.query(
+        `SELECT id FROM email_templates WHERE id = $1 AND event_id = $2`, [template_id, ev.id]);
+      if (!tpls.length) return res.status(404).json({ error: 'Template not found' });
+      const { rows } = await pool.query(
+        `INSERT INTO scheduled_emails (event_id, template_id, trigger_type, send_at, audience, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [ev.id, template_id, trigger_type, send_at, JSON.stringify(audience), req.user.id]);
+      await audit(req, ev.id, 'email.schedule', 'scheduled_email', rows[0].id, { trigger_type, send_at });
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/scheduled-emails/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `UPDATE scheduled_emails s SET status = 'cancelled'
+         FROM events e WHERE s.id = $1 AND e.id = s.event_id AND e.tenant_id = $2 AND s.status = 'scheduled'`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found or already processed' });
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ Delivery 5: analytics ═══════════
+  router.get('/events/:eventId/analytics', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const days = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 30));
+      const [tot, vDay, rDay, refs, utms] = await Promise.all([
+        pool.query(
+          `SELECT (SELECT COUNT(*) FROM page_views WHERE event_id = $1) AS views,
+                  (SELECT COUNT(*) FROM registrants WHERE event_id = $1) AS regs`, [ev.id]),
+        pool.query(
+          `SELECT date_trunc('day', created_at)::date AS d, COUNT(*) AS n FROM page_views
+           WHERE event_id = $1 AND created_at > NOW() - ($2 || ' days')::interval
+           GROUP BY 1 ORDER BY 1`, [ev.id, days]),
+        pool.query(
+          `SELECT date_trunc('day', registered_at)::date AS d, COUNT(*) AS n FROM registrants
+           WHERE event_id = $1 AND registered_at > NOW() - ($2 || ' days')::interval
+           GROUP BY 1 ORDER BY 1`, [ev.id, days]),
+        pool.query(
+          `SELECT COALESCE(NULLIF(referrer, ''), '(direct)') AS referrer, COUNT(*) AS n FROM page_views
+           WHERE event_id = $1 GROUP BY 1 ORDER BY n DESC LIMIT 10`, [ev.id]),
+        pool.query(
+          `SELECT utm_source, utm_medium, utm_campaign, COUNT(*) AS n FROM page_views
+           WHERE event_id = $1 AND utm_source IS NOT NULL GROUP BY 1,2,3 ORDER BY n DESC LIMIT 10`, [ev.id]),
+      ]);
+      const views = parseInt(tot.rows[0].views, 10), regs = parseInt(tot.rows[0].regs, 10);
+      res.json({
+        days,
+        views_total: views,
+        registrations_total: regs,
+        conversion_pct: views ? Math.round(regs / views * 1000) / 10 : null,
+        views_by_day: vDay.rows,
+        registrations_by_day: rDay.rows,
+        referrers: refs.rows,
+        utm: utms.rows,
+      });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/events/:eventId/analytics/export.csv', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const kind = req.query.kind === 'views' ? 'views' : 'summary';
+      const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      let lines;
+      if (kind === 'views') {
+        const { rows } = await pool.query(
+          `SELECT created_at, page_slug, referrer, utm_source, utm_medium, utm_campaign
+           FROM page_views WHERE event_id = $1 ORDER BY created_at DESC LIMIT 50000`, [ev.id]);
+        lines = ['timestamp,page,referrer,utm_source,utm_medium,utm_campaign',
+          ...rows.map(r => [new Date(r.created_at).toISOString(), r.page_slug, r.referrer, r.utm_source, r.utm_medium, r.utm_campaign].map(esc).join(','))];
+      } else {
+        const { rows } = await pool.query(
+          `SELECT d, SUM(views) AS views, SUM(regs) AS registrations FROM (
+             SELECT date_trunc('day', created_at)::date AS d, COUNT(*) AS views, 0 AS regs FROM page_views WHERE event_id = $1 GROUP BY 1
+             UNION ALL
+             SELECT date_trunc('day', registered_at)::date AS d, 0, COUNT(*) FROM registrants WHERE event_id = $1 GROUP BY 1
+           ) x GROUP BY d ORDER BY d`, [ev.id]);
+        lines = ['date,page_views,registrations',
+          ...rows.map(r => [r.d instanceof Date ? r.d.toISOString().slice(0, 10) : r.d, r.views, r.registrations].map(esc).join(','))];
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="analytics-${kind}-${ev.slug || ev.id}.csv"`);
+      res.send('\uFEFF' + lines.join('\n'));
+    } catch (err) { next(err); }
+  });
+
   return router;
 }
