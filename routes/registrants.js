@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride } from '../email-templates.js';
+import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation } from '../whatsapp.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -170,6 +171,8 @@ export default function registrantsRoutes(pool) {
       if (b.status !== undefined && VALID_STATUSES.includes(b.status)) { fields.push(`status = $${i++}`); vals.push(b.status); }
       if (b.tags !== undefined)             { fields.push(`tags = $${i++}`); vals.push(Array.isArray(b.tags) ? b.tags : []); }
       if (b.notes !== undefined)            { fields.push(`notes = $${i++}`); vals.push(b.notes || null); }
+      if (b.phone !== undefined)            { fields.push(`phone = $${i++}`); vals.push(normalizePhone(b.phone)); }
+      if (b.whatsapp_opt_in !== undefined)  { fields.push(`whatsapp_opt_in = $${i++}`); vals.push(!!b.whatsapp_opt_in); }
       if (b.checked_in !== undefined)       { fields.push(`checked_in_at = ${b.checked_in ? 'NOW()' : 'NULL'}`); }
       if (!fields.length) return res.status(400).json({ error: 'No valid fields' });
       vals.push(req.params.id);
@@ -1038,6 +1041,66 @@ export default function registrantsRoutes(pool) {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="analytics-${kind}-${ev.slug || ev.id}.csv"`);
       res.send('\uFEFF' + lines.join('\n'));
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ WhatsApp Phase 0 ═══════════
+  router.get('/events/:eventId/whatsapp/status', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: tpls } = await pool.query(
+        `SELECT id, key, name, status, language_code, event_id IS NULL AS is_base
+         FROM whatsapp_templates WHERE event_id = $1 OR event_id IS NULL ORDER BY (event_id IS NULL), name`, [ev.id]);
+      res.json({ configured: waConfigured(), enabled: ev.whatsapp_enabled, templates: tpls });
+    } catch (err) { next(err); }
+  });
+
+  // Smoke test: send the approved confirmation template (with a sample QR) to any number.
+  router.post('/events/:eventId/whatsapp/test', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const to = normalizePhone(req.body.to);
+      if (!to) return res.status(400).json({ error: 'Provide a valid phone (e.g. +2010… or 010…)' });
+      const fake = { full_name: 'Test Attendee', email: 'test@example.com', qr_code: 'TEST-' + Date.now(),
+                     attendee_type_name: 'General', phone: to };
+      const r = await sendWhatsAppConfirmation(pool, ev, fake);
+      await audit(req, ev.id, 'whatsapp.test', null, null, { to, ok: r.ok !== false });
+      res.json(r);
+    } catch (err) { next(err); }
+  });
+
+  // Send confirmation via WhatsApp to selected registrants (opt-in + phone required).
+  router.post('/events/:eventId/whatsapp/send', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { ids } = req.body;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 500) return res.status(400).json({ error: 'ids required (max 500)' });
+      const { rows: regs } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE r.event_id = $1 AND r.id = ANY($2::uuid[])`, [ev.id, ids]);
+      let sent = 0, skipped = 0, failed = 0;
+      for (const reg of regs) {
+        if (!reg.whatsapp_opt_in || !normalizePhone(reg.phone)) { skipped++; continue; }
+        const r = await sendWhatsAppConfirmation(pool, ev, reg);
+        if (r.ok !== false) sent++; else failed++;
+      }
+      await audit(req, ev.id, 'whatsapp.send', null, null, { count: ids.length, sent, failed, skipped });
+      res.json({ sent, failed, skipped, total: regs.length });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/registrants2/:id/whatsapp-messages', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const { rows } = await pool.query(
+        `SELECT template, to_phone, status, error, sent_at, status_at FROM whatsapp_messages
+         WHERE registrant_id = $1 ORDER BY sent_at DESC LIMIT 50`, [req.params.id]);
+      res.json(rows);
     } catch (err) { next(err); }
   });
 

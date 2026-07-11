@@ -20,6 +20,7 @@ import formsRoutes from './routes/forms.js';
 import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import { processScheduledEmails } from './email-templates.js';
+import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
@@ -76,6 +77,22 @@ app.use('/dashboard/api', pagesRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));
 app.use('/dashboard/api', registrantsRoutes(pool));
 app.use('/dashboard/api', teamRoutes(pool));
+
+// ── WhatsApp Cloud API webhook ──
+// GET = Meta's one-time verification handshake; POST = delivery/read receipts
+// and template approval updates. Configure this URL + WHATSAPP_VERIFY_TOKEN
+// in the Meta App dashboard (Webhooks -> whatsapp_business_account).
+app.get('/internal/webhooks/whatsapp', (req, res) => {
+  if (req.query['hub.mode'] === 'subscribe' &&
+      req.query['hub.verify_token'] === process.env.WHATSAPP_VERIFY_TOKEN) {
+    return res.send(req.query['hub.challenge']);
+  }
+  res.status(403).end();
+});
+app.post('/internal/webhooks/whatsapp', (req, res) => {
+  res.status(200).end();                       // ack fast; Meta retries otherwise
+  waHandleWebhook(pool, req.body || {});
+});
 
 // ── Scheduled emails processor ──
 // Primary: Cloud Scheduler POSTs here every 10 min with the shared secret.
