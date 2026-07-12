@@ -82,7 +82,8 @@
     });
     document.getElementById('es-logout').addEventListener('click', async () => {
       try { await fetch(DASH + '/logout', { method: 'POST', credentials: 'include' }); } catch (e) {}
-      location.href = 'https://evenclo.com/dashboard.html';
+      // On admin, return to admin's own login; elsewhere, to the dashboard.
+      location.href = /admin\.html/.test(location.pathname) ? '/admin.html' : 'https://evenclo.com/dashboard.html';
     });
     render();
   }
@@ -101,11 +102,18 @@
       .join('');
   }
 
+  function setVisible(on) {
+    bar.style.display = on ? '' : 'none';
+    document.body.classList.toggle('evenshell-on', on);
+  }
   async function boot() {
     try {
       const r = await fetch(DASH + '/me2', { credentials: 'include' });
       if (r.ok) me = await r.json();
     } catch (e) {}
+    // No session -> no nav (the admin login page must not show Sign out).
+    if (!me) { setVisible(false); return; }
+    setVisible(true);
     if (eventId && !eventObj) {
       try {
         const cached = sessionStorage.getItem('es-ev-' + eventId);
@@ -129,7 +137,9 @@
       eventObj = { id: ev.id, title: ev.title, slug: ev.slug };
       eventId = ev.id;
       sessionStorage.setItem('es-ev-' + ev.id, JSON.stringify(eventObj));
-      render();
+      // Called right after a successful in-page login (admin.html) — the
+      // shell may have hidden itself for the logged-out state; re-boot it.
+      if (!me) boot(); else render();
     },
   };
 

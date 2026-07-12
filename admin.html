@@ -540,6 +540,15 @@
     </div>
     <button class="btn btn-primary" id="login-btn" style="width:100%">Sign in</button>
     <div class="notice notice-error" id="login-error">Wrong password. Try again.</div>
+    <p style="margin-top:14px;text-align:center;"><a href="#" id="forgot-link" style="color:#9a90b8;font-size:12.5px;">Forgot your password?</a></p>
+    <div id="forgot-box" style="display:none;">
+      <p style="font-size:12.5px;color:#9a90b8;margin:4px 0 10px;">Enter your email — if an account exists, we'll send a reset link (valid 1 hour).</p>
+      <label for="forgot-email">Email</label>
+      <input type="email" id="forgot-email" autocomplete="username" />
+      <button class="btn btn-primary" id="forgot-send" style="width:100%;margin-top:12px;">Send reset link</button>
+      <p id="forgot-msg" style="font-size:12.5px;color:#9a90b8;margin-top:10px;display:none;"></p>
+      <p style="margin-top:10px;text-align:center;"><a href="#" id="forgot-back" style="color:#9a90b8;font-size:12.5px;">‹ Back to sign in</a></p>
+    </div>
   </div>
 </div>
 
@@ -941,9 +950,16 @@
     document.getElementById('app').style.display = 'flex';
     if (isEventSubdomain && eventSlug) {
       try {
-        const eventRes = await fetch(`${API}/api/event`, { credentials: 'include' });
-        if (eventRes.ok) {
-          const event = await eventRes.json();
+        let event = null;
+        try {
+          const listRes = await fetch(`${API}/dashboard/api/events`, { credentials: 'include' });
+          if (listRes.ok) event = ((await listRes.json()) || []).find(e => e.slug === eventSlug) || null;
+        } catch (e) {}
+        if (!event) {
+          const eventRes = await fetch(`${API}/api/event`, { credentials: 'include' });
+          if (eventRes.ok) event = await eventRes.json();
+        }
+        if (event) {
           eventName = event.title;
           eventId   = event.id;
           currentEvent = event;
@@ -979,6 +995,32 @@
     if (panel) panel.classList.add('active');
   }
   window.addEventListener('hashchange', applyPanelHash);
+
+  document.getElementById('forgot-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('forgot-box').style.display = 'block';
+    e.target.parentElement.style.display = 'none';
+  });
+  document.getElementById('forgot-back').addEventListener('click', (e) => {
+    e.preventDefault();
+    document.getElementById('forgot-box').style.display = 'none';
+    document.getElementById('forgot-link').parentElement.style.display = 'block';
+  });
+  document.getElementById('forgot-send').addEventListener('click', async () => {
+    const email = document.getElementById('forgot-email').value.trim();
+    const msg = document.getElementById('forgot-msg');
+    msg.style.display = 'block';
+    if (!email) { msg.textContent = 'Enter your email first.'; return; }
+    const btn = document.getElementById('forgot-send'); btn.disabled = true;
+    try {
+      await fetch(`${API}/dashboard/api/account/forgot-password`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', body: JSON.stringify({ email }),
+      });
+    } catch (e) {}
+    msg.textContent = `If an account exists for ${email}, a reset link is on its way.`;
+    btn.disabled = false;
+  });
 
   document.getElementById('login-btn').addEventListener('click', tryLogin);
   document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });

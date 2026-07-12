@@ -24,6 +24,7 @@ import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
+import { renderFormHtml } from './form-renderer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -169,6 +170,25 @@ app.get('/', async (req, res, next) => {
 // Non-homepage CMS pages, e.g. summit.evenclo.com/speakers. Only reachable
 // for events using the new section system - legacy events have no concept
 // of additional pages, so this 404s for them rather than guessing.
+// /register renders THE form builder's renderer — the exact same
+// renderFormHtml the editor preview uses — so preview and live can never
+// diverge again. This intentionally shadows any CMS page with slug
+// 'register'; the legacy section-based form remains only for forms embedded
+// inline on other pages.
+app.get('/register', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const [types, steps, fields] = await Promise.all([
+      pool.query(`SELECT * FROM event_attendee_types WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
+      pool.query(`SELECT * FROM event_form_steps WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
+      pool.query(`SELECT * FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
+    ]);
+    trackView(req, 'register');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, preview: false }));
+  } catch (err) { next(err); }
+});
+
 app.get('/:pageSlug', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   // Avoid swallowing static asset requests (e.g. /favicon.ico,
