@@ -497,7 +497,7 @@
 .side-item:hover { background: rgba(255,255,255,.05); color: #efeaff; }
 .side-item.active { background: #6c47ff; color: #fff; }
 .side-sep { height: 1px; background: #2c2440; margin: 8px 4px; }
-.layout .content { flex: 1; min-width: 0; }
+.layout .content { flex: 1; min-width: 0; max-width: none; margin: 0; }
 .ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .ov-card { border: 1px solid #2c2440; border-radius: 12px; padding: 16px; background: rgba(255,255,255,.02); }
 .ov-card h3 { margin: 0 0 8px; font-size: 14px; }
@@ -514,6 +514,8 @@
 .ov-tick { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; border: 1px solid #2c2440; flex-shrink: 0; }
 .ov-check.done .ov-tick { background: #3ecf8e; border-color: #3ecf8e; color: #06281a; }
 @media (max-width: 900px) { .ov-grid { grid-template-columns: 1fr; } .layout { flex-direction: column; } .sidebar { width: auto; flex-direction: row; overflow-x: auto; border-inline-end: none; border-bottom: 1px solid #2c2440; } }
+.em-grid { grid-template-columns: 300px 1fr; align-items: start; }
+@media (max-width: 900px) { .em-grid { grid-template-columns: 1fr; } }
 
 .an-chart { height: 120px; }
 .an-bars { display: flex; align-items: flex-end; gap: 2px; height: 110px; }
@@ -603,7 +605,7 @@
       <div class="panel-header"><h2>Email editor</h2>
         <button class="btn btn-primary btn-sm" id="em-new" style="margin-inline-start:auto;">+ New template</button>
       </div>
-      <div class="ov-grid">
+      <div class="ov-grid em-grid">
         <div class="ov-card">
           <h3>Templates</h3>
           <div id="em-list"><p class="sub">Loading…</p></div>
