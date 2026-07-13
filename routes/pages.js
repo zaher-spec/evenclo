@@ -1,6 +1,6 @@
 import express from 'express';
 import { requireTenantUser , roleGate } from '../auth.js';
-import { renderPageHtml } from '../section-renderer.js';
+import { renderPageHtml, loadProgramData } from '../section-renderer.js';
 
 const VALID_SECTION_TYPES = new Set([
   // current
@@ -361,6 +361,7 @@ export default function pagesRoutes(pool) {
         content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
       }));
 
+      event.program = await loadProgramData(pool, req.params.eventId);
       const html = renderPageHtml(page, event, parsed, { editorMode: req.query.editor === '1' });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);

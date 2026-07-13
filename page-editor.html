@@ -289,30 +289,18 @@ const SEC = {
       { key:'stats', label:'Statistics', type:'list', itemLabel:'Stat', itemFields:[
         { key:'value', label:'Value (e.g. "2,400")', type:'text' },
         { key:'label', label:'Label', type:'text' } ] } ] },
-  speakers: { label:'Speakers', icon:'🎤', desc:'Grid of speaker cards with photos and bios.',
-    defaults:{ label:'Meet the Speakers', heading:'Speakers', people:[] },
+  speakers: { label:'Speakers', icon:'🎤', desc:'Grid of speaker cards — data comes from the Program module.',
+    manageTab:'Speakers',
+    defaults:{ label:'Meet the Speakers', heading:'Speakers', source:'live' },
     fields:[
       { key:'label', label:'Small label', type:'text' },
-      { key:'heading', label:'Heading', type:'text' },
-      { key:'people', label:'Speakers', type:'list', itemLabel:'Speaker', itemFields:[
-        { key:'name', label:'Name', type:'text' },
-        { key:'title', label:'Title / role', type:'text' },
-        { key:'company', label:'Company', type:'text' },
-        { key:'photo_url', label:'Photo', type:'image' },
-        { key:'bio', label:'Bio', type:'textarea' } ] } ] },
-  schedule_agenda: { label:'Schedule & Agenda', icon:'🗓', desc:'Tabbed multi-day agenda with sessions.',
-    defaults:{ label:'Program', heading:'Schedule & Agenda', days:[{label:'Day 1',sessions:[{time:'09:00',title:'Opening keynote',speaker:'',description:'',track:''}]}] },
+      { key:'heading', label:'Heading', type:'text' } ] },
+  schedule_agenda: { label:'Schedule & Agenda', icon:'🗓', desc:'Tabbed agenda by track — data comes from the Program module.',
+    manageTab:'Agenda',
+    defaults:{ label:'Program', heading:'Schedule & Agenda', source:'live' },
     fields:[
       { key:'label', label:'Small label', type:'text' },
-      { key:'heading', label:'Heading', type:'text' },
-      { key:'days', label:'Days', type:'list', itemLabel:'Day', itemFields:[
-        { key:'label', label:'Day label (e.g. "Day 1")', type:'text' },
-        { key:'sessions', label:'Sessions', type:'list', itemLabel:'Session', itemFields:[
-          { key:'time', label:'Time', type:'text' },
-          { key:'title', label:'Session title', type:'text' },
-          { key:'speaker', label:'Speaker name', type:'text' },
-          { key:'track', label:'Track', type:'text' },
-          { key:'description', label:'Description', type:'textarea' } ] } ] } ] },
+      { key:'heading', label:'Heading', type:'text' } ] },
   workshops_services: { label:'Workshops & Services', icon:'🛠', desc:'Cards for workshops or paid add-ons.',
     defaults:{ heading:'Workshops', subtitle:'', workshops:[] },
     fields:[
@@ -761,6 +749,13 @@ function renderContentTab(body, s) {
   const schema = SEC[s.type];
   if (!schema) { body.innerHTML = '<p class="field-note">No editable content for this section type.</p>'; return; }
   body.innerHTML = (schema.note ? `<p class="field-note" style="margin-top:10px;">${escapeHtml(schema.note)}</p>` : '');
+  if (schema.manageTab) {
+    const box = document.createElement('div');
+    box.style.cssText = 'margin:10px 0;padding:10px 12px;border:1px dashed var(--border,#ccc);border-radius:8px;';
+    box.innerHTML = `<p class="field-note" style="margin:0 0 8px;">This section shows <b>live</b> data from the ${escapeHtml(schema.manageTab)} module. Edits there appear here (and on the published page) automatically.</p>
+      <a class="btn" style="text-decoration:none;display:inline-block;" href="/program.html?event=${encodeURIComponent(eventId)}" target="_blank">Manage ${escapeHtml(schema.manageTab)} →</a>`;
+    body.appendChild(box);
+  }
   const form = document.createElement('div');
   body.appendChild(form);
   buildFields(form, schema.fields, s.content, '', s);

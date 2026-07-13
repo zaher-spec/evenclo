@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Program — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --bg2:#ffffff; --surface:#ffffff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --text-muted:#6f6591; --text-dim:#9a90b8;
+  --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; width:100%; }
+input[type=checkbox]{ width:auto; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple); }
+label { display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:7px 13px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple); border-color:var(--purple); color:#fff; }
+.btn-sm { padding:4px 9px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.btn:disabled { opacity:.5; cursor:default; }
+.topbar { height:50px; flex-shrink:0; display:flex; align-items:center; gap:12px; padding:0 14px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple); }
+.event-name { font-weight:600; color:var(--text-muted); max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.spacer { flex:1; }
+.tabs { display:flex; gap:2px; padding:0 14px; background:var(--surface); border-bottom:1px solid var(--border); }
+.tab { padding:11px 16px; font-size:12.5px; font-weight:700; color:var(--text-muted); cursor:pointer; border-bottom:2px solid transparent; }
+.tab.on { color:var(--purple); border-bottom-color:var(--purple); }
+.toolbar { display:flex; gap:8px; align-items:center; padding:10px 14px; background:var(--surface); border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.toolbar input[type=search]{ width:200px; }
+.count-pill { font-size:11.5px; color:var(--text-dim); margin-inline-start:auto; }
+.bulkbar { display:none; gap:8px; align-items:center; padding:8px 14px; background:rgba(58,36,81,.09); border-bottom:1px solid var(--purple); flex-wrap:wrap; }
+.bulkbar.on { display:flex; }
+.bulkbar .sel { font-weight:700; font-size:12px; }
+.bulkbar select { width:auto; min-width:120px; }
+.wrap { flex:1; overflow:auto; padding:14px; }
+.view { display:none; } .view.on { display:block; }
+/* agenda */
+.track { background:var(--surface); border:1px solid var(--border); border-radius:12px; margin-bottom:14px; overflow:hidden; }
+.track-head { display:flex; align-items:center; gap:10px; padding:11px 14px; border-bottom:1px solid var(--border); background:var(--surface2); }
+.track-dot { width:11px; height:11px; border-radius:50%; background:var(--purple); flex-shrink:0; }
+.track-name { font-weight:800; font-size:13.5px; }
+.track-count { font-size:11px; color:var(--text-dim); }
+.track-actions { margin-inline-start:auto; display:flex; gap:6px; }
+.sess { display:flex; align-items:flex-start; gap:12px; padding:11px 14px; border-bottom:1px solid var(--border); }
+.sess:last-child { border-bottom:none; }
+.sess.hidden-row { opacity:.5; }
+.sess-time { font-size:11.5px; color:var(--text-muted); width:96px; flex-shrink:0; font-variant-numeric:tabular-nums; }
+.sess-main { flex:1; min-width:0; }
+.sess-title { font-weight:700; font-size:13px; }
+.sess-meta { font-size:11.5px; color:var(--text-muted); margin-top:2px; }
+.sess-actions { display:flex; gap:5px; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end; }
+.badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:10px; font-weight:700; margin-inline-start:6px; }
+.badge.ci { background:rgba(31,157,104,.15); color:var(--ok); }
+.badge.hid { background:rgba(154,144,184,.2); color:var(--text-muted); }
+.badge.cap { background:rgba(255,163,69,.16); color:#b5701e; }
+.badge.type { background:var(--surface2); color:var(--text-muted); }
+.emptybox { text-align:center; color:var(--text-dim); padding:40px 20px; }
+/* speakers grid */
+.spk-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
+.spk-card { display:flex; gap:11px; align-items:flex-start; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px; }
+.spk-card.hidden-row { opacity:.5; }
+.spk-photo { width:52px; height:52px; border-radius:10px; object-fit:cover; background:var(--surface2); flex-shrink:0; }
+.spk-info { flex:1; min-width:0; }
+.spk-name { font-weight:800; font-size:13px; }
+.spk-role { font-size:11.5px; color:var(--text-muted); }
+.spk-sessions { font-size:11px; color:var(--text-dim); margin-top:4px; }
+.spk-actions { display:flex; flex-direction:column; gap:4px; }
+.cbx { margin-top:3px; }
+/* modal / drawer */
+.modal-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:60; }
+.modal-backdrop.on { display:flex; }
+.modal { width:600px; max-width:95vw; max-height:88vh; overflow-y:auto; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; }
+.modal h3 { font-size:15px; margin-bottom:10px; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.pick-list { max-height:190px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:6px; }
+.pick-row { display:flex; align-items:center; gap:8px; padding:5px 6px; border-radius:6px; }
+.pick-row:hover { background:var(--surface2); }
+.pick-row label { margin:0; font-weight:500; color:var(--text); font-size:12px; }
+.handout { display:flex; align-items:center; gap:8px; padding:6px 8px; border:1px solid var(--border); border-radius:8px; margin-top:6px; font-size:12px; }
+.handout a { color:var(--purple); text-decoration:none; font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.modal-foot { display:flex; gap:8px; margin-top:16px; justify-content:flex-end; }
+.drawer-backdrop { position:fixed; inset:0; background:rgba(0,0,0,.45); display:none; z-index:50; }
+.drawer-backdrop.on { display:block; }
+.drawer { position:fixed; top:0; bottom:0; inset-inline-end:0; width:420px; max-width:96vw; background:var(--surface); border-inline-start:1px solid var(--border); z-index:51; transform:translateX(105%); transition:transform .18s; display:flex; flex-direction:column; }
+.drawer.on { transform:none; }
+.drawer-head { display:flex; justify-content:space-between; align-items:center; padding:14px; border-bottom:1px solid var(--border); font-weight:800; }
+.drawer-body { flex:1; overflow-y:auto; padding:14px; }
+.close-x { all:unset; cursor:pointer; font-size:18px; color:var(--text-muted); padding:0 6px; }
+.stat-row { display:flex; gap:10px; margin-bottom:12px; }
+.stat { flex:1; background:var(--surface2); border-radius:10px; padding:10px; text-align:center; }
+.stat b { font-size:20px; display:block; color:var(--purple); }
+.stat span { font-size:10.5px; color:var(--text-muted); text-transform:uppercase; letter-spacing:.05em; }
+.ci-att { display:flex; justify-content:space-between; padding:7px 4px; border-bottom:1px solid var(--border); font-size:12px; }
+#toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:10px 16px; border-radius:9px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
+#toast.on { opacity:1; } #toast.err { background:var(--danger); }
+.hint { font-size:11px; color:var(--text-dim); margin-top:4px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
+  <span class="event-name" id="event-name">…</span>
+  <span class="spacer"></span>
+  <a class="btn btn-sm" id="attendees-link">Attendees</a>
+  <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
+</div>
+<div class="tabs">
+  <div class="tab on" data-tab="agenda">Agenda</div>
+  <div class="tab" data-tab="speakers">Speakers</div>
+</div>
+
+<!-- AGENDA -->
+<div class="toolbar" id="tb-agenda">
+  <button class="btn btn-primary btn-sm" id="add-session">+ Session</button>
+  <button class="btn btn-sm" id="add-track">+ Track</button>
+  <button class="btn btn-sm" id="imp-sessions">Import CSV</button>
+  <button class="btn btn-sm" id="exp-sessions">Export CSV</button>
+  <input type="search" id="search-agenda" placeholder="Search sessions…" />
+  <span class="count-pill" id="count-agenda"></span>
+</div>
+<div class="bulkbar" id="bulk-agenda">
+  <span class="sel" id="bsel-agenda">0 selected</span>
+  <button class="btn btn-sm" data-ba="hide">Hide</button>
+  <button class="btn btn-sm" data-ba="unhide">Unhide</button>
+  <select id="ba-track"><option value="">Move to track…</option></select>
+  <select id="ba-speaker"><option value="">Assign speaker…</option></select>
+  <button class="btn btn-sm" data-ba="enable_checkin">Enable check-in</button>
+  <button class="btn btn-sm" data-ba="disable_checkin">Disable check-in</button>
+  <button class="btn btn-sm btn-danger" data-ba="delete">Delete</button>
+  <button class="btn btn-sm" id="ba-clear">Clear</button>
+</div>
+
+<!-- SPEAKERS -->
+<div class="toolbar" id="tb-speakers" style="display:none;">
+  <button class="btn btn-primary btn-sm" id="add-speaker">+ Speaker</button>
+  <button class="btn btn-sm" id="imp-speakers">Import CSV</button>
+  <button class="btn btn-sm" id="exp-speakers">Export CSV</button>
+  <input type="search" id="search-speakers" placeholder="Search speakers…" />
+  <span class="count-pill" id="count-speakers"></span>
+</div>
+<div class="bulkbar" id="bulk-speakers">
+  <span class="sel" id="bsel-speakers">0 selected</span>
+  <button class="btn btn-sm" data-bp="hide">Hide</button>
+  <button class="btn btn-sm" data-bp="unhide">Unhide</button>
+  <select id="bp-session"><option value="">Add to session…</option></select>
+  <button class="btn btn-sm btn-danger" data-bp="delete">Delete</button>
+  <button class="btn btn-sm" id="bp-clear">Clear</button>
+</div>
+
+<div class="wrap">
+  <div class="view on" id="view-agenda"><div id="agenda-list"></div></div>
+  <div class="view" id="view-speakers"><div class="spk-grid" id="speakers-list"></div></div>
+</div>
+
+<div class="modal-backdrop" id="modal"><div class="modal" id="modal-inner"></div></div>
+<div class="drawer-backdrop" id="ci-backdrop"></div>
+<div class="drawer" id="ci-drawer"></div>
+<input type="file" id="hidden-file" style="display:none" />
+<div id="toast"></div>
+<script>
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m,e){const t=$('toast');t.textContent=m;t.classList.toggle('err',!!e);t.classList.add('on');clearTimeout(t.__t);t.__t=setTimeout(()=>t.classList.remove('on'),e?4200:2200);}
+async function api(path,opts={}){const m=(opts.method||'GET').toUpperCase();const o={method:m,headers:{'Content-Type':'application/json'},credentials:'include'};if(m!=='GET'&&opts.body!==undefined)o.body=JSON.stringify(opts.body);const res=await fetch(DASH+path,o);if(res.status===204)return null;let d=null;try{d=await res.json();}catch{}if(!res.ok)throw new Error((d&&d.error)||('Request failed ('+res.status+')'));return d;}
+async function uploadFile(path,file,field){const fd=new FormData();fd.append(field,file);const res=await fetch(DASH+path,{method:'POST',body:fd,credentials:'include'});let d=null;try{d=await res.json();}catch{}if(!res.ok)throw new Error((d&&d.error)||'Upload failed');return d;}
+function isoToLocal(iso){if(!iso)return'';const d=new Date(iso);if(isNaN(d))return'';const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());}
+function localToIso(v){return v?new Date(v).toISOString():null;}
+function fmtRange(a,b){const f=x=>x?new Date(x).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'';const s=f(a);if(!s)return'';return b?s+' – '+new Date(b).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):s;}
+
+let tracks=[],sessions=[],speakers=[],tab='agenda';
+const selA=new Set(),selP=new Set();
+
+if(!eventId){document.body.innerHTML='<p style="padding:40px">Missing ?event= parameter.</p>';}
+else init();
+
+async function init(){
+  $('attendees-link').href='/attendees.html?event='+encodeURIComponent(eventId);
+  try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;}catch{ $('event-name').textContent=''; }
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>switchTab(t.dataset.tab));
+  $('add-session').onclick=()=>openSession(null);
+  $('add-track').onclick=()=>openTrack(null);
+  $('add-speaker').onclick=()=>openSpeaker(null);
+  $('exp-sessions').onclick=()=>location.href=DASH+'/events/'+eventId+'/sessions/export';
+  $('exp-speakers').onclick=()=>location.href=DASH+'/events/'+eventId+'/speakers/export';
+  $('imp-sessions').onclick=()=>importCsv('sessions');
+  $('imp-speakers').onclick=()=>importCsv('speakers');
+  $('search-agenda').oninput=renderAgenda;
+  $('search-speakers').oninput=renderSpeakers;
+  $('ba-clear').onclick=()=>{selA.clear();renderAgenda();};
+  $('bp-clear').onclick=()=>{selP.clear();renderSpeakers();};
+  document.querySelectorAll('#bulk-agenda [data-ba]').forEach(b=>b.onclick=()=>bulkAgenda(b.dataset.ba));
+  document.querySelectorAll('#bulk-speakers [data-bp]').forEach(b=>b.onclick=()=>bulkSpeakers(b.dataset.bp));
+  $('ba-track').onchange=()=>{if($('ba-track').value){bulkAgenda('move_track',$('ba-track').value);$('ba-track').value='';}};
+  $('ba-speaker').onchange=()=>{if($('ba-speaker').value){bulkAgenda('add_speaker',null,$('ba-speaker').value);$('ba-speaker').value='';}};
+  $('bp-session').onchange=()=>{if($('bp-session').value){bulkSpeakers('add_session',$('bp-session').value);$('bp-session').value='';}};
+  $('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
+  $('ci-backdrop').onclick=closeCheckin;
+  await refresh();
+}
+function switchTab(t){tab=t;document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x.dataset.tab===t));
+  $('view-agenda').classList.toggle('on',t==='agenda');$('view-speakers').classList.toggle('on',t==='speakers');
+  $('tb-agenda').style.display=t==='agenda'?'flex':'none';$('tb-speakers').style.display=t==='speakers'?'flex':'none';
+  updateBulk();}
+async function refresh(){
+  [tracks,sessions,speakers]=await Promise.all([
+    api('/events/'+eventId+'/tracks'),api('/events/'+eventId+'/sessions'),api('/events/'+eventId+'/speakers')]);
+  // populate selects
+  $('ba-track').innerHTML='<option value="">Move to track…</option>'+tracks.map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join('')+'<option value="__none">(no track)</option>';
+  $('ba-speaker').innerHTML='<option value="">Assign speaker…</option>'+speakers.map(s=>'<option value="'+s.id+'">'+esc(s.full_name)+'</option>').join('');
+  $('bp-session').innerHTML='<option value="">Add to session…</option>'+sessions.map(s=>'<option value="'+s.id+'">'+esc(s.title)+'</option>').join('');
+  renderAgenda();renderSpeakers();
+}
+/* ---------- AGENDA ---------- */
+function renderAgenda(){
+  const q=($('search-agenda').value||'').toLowerCase();
+  const match=s=>!q||(s.title||'').toLowerCase().includes(q)||(s.room||'').toLowerCase().includes(q);
+  const groups=tracks.map(t=>({track:t,items:sessions.filter(s=>s.track_id===t.id&&match(s))}));
+  const ungrouped=sessions.filter(s=>!s.track_id&&match(s));
+  if(ungrouped.length)groups.push({track:null,items:ungrouped});
+  const total=sessions.filter(match).length;
+  $('count-agenda').textContent=total+' session'+(total===1?'':'s')+' · '+tracks.length+' track'+(tracks.length===1?'':'s');
+  if(!sessions.length&&!tracks.length){$('agenda-list').innerHTML='<div class="emptybox">No tracks or sessions yet.<br>Start with <b>+ Track</b> (e.g. “Day 1”) then add sessions.</div>';return;}
+  $('agenda-list').innerHTML=groups.map(g=>{
+    const t=g.track;
+    const head=t?`<div class="track-head"><span class="track-dot" style="background:${esc(t.color_hex||'#3a2451')}"></span>
+      <span class="track-name">${esc(t.name)}</span><span class="track-count">${g.items.length}</span>
+      <span class="track-actions">
+        <button class="btn btn-sm" onclick="openTrack('${t.id}')">Rename</button>
+        <button class="btn btn-sm" onclick="dupTrack('${t.id}')">Duplicate</button>
+        <button class="btn btn-sm btn-danger" onclick="delTrack('${t.id}')">Delete</button>
+      </span></div>`
+      :`<div class="track-head"><span class="track-dot" style="background:#c9bede"></span><span class="track-name">No track</span><span class="track-count">${g.items.length}</span></div>`;
+    const rows=g.items.map(s=>sessRow(s)).join('')||'<div class="sess"><span class="sess-meta" style="color:var(--text-dim)">No sessions in this track.</span></div>';
+    return `<div class="track">${head}${rows}</div>`;
+  }).join('');
+  document.querySelectorAll('#agenda-list .sess-cbx').forEach(c=>c.onchange=()=>{c.checked?selA.add(c.dataset.id):selA.delete(c.dataset.id);updateBulk();});
+  updateBulk();
+}
+function sessRow(s){
+  const spk=(s.speakers||[]).map(x=>esc(x.full_name)).join(', ');
+  const badges=(s.hidden?'<span class="badge hid">hidden</span>':'')
+    +(s.check_in_enabled?`<span class="badge ci">✓ check-in · ${s.checked_in_count||0}</span>`:'')
+    +(s.capacity?`<span class="badge cap">cap ${s.capacity}</span>`:'')
+    +(s.session_type&&s.session_type!=='talk'?`<span class="badge type">${esc(s.session_type)}</span>`:'');
+  return `<div class="sess ${s.hidden?'hidden-row':''}">
+    <input type="checkbox" class="sess-cbx cbx" data-id="${s.id}" ${selA.has(s.id)?'checked':''}/>
+    <div class="sess-time">${esc(fmtRange(s.starts_at,s.ends_at)||'—')}</div>
+    <div class="sess-main"><div class="sess-title">${esc(s.title)}${badges}</div>
+      <div class="sess-meta">${s.room?esc(s.room)+' · ':''}${spk?'👤 '+spk:'<span style="color:var(--text-dim)">no speakers</span>'}${(s.handouts||[]).length?' · 📎 '+s.handouts.length:''}</div></div>
+    <div class="sess-actions">
+      <button class="btn btn-sm" onclick="openSession('${s.id}')">Edit</button>
+      ${s.check_in_enabled?`<button class="btn btn-sm" onclick="openCheckin('${s.id}')">Check-in</button>`:''}
+      <button class="btn btn-sm" onclick="dupSession('${s.id}')">Duplicate</button>
+      <button class="btn btn-sm" onclick="toggleHide('session','${s.id}',${!s.hidden})">${s.hidden?'Show':'Hide'}</button>
+      <button class="btn btn-sm btn-danger" onclick="delSession('${s.id}')">Delete</button>
+    </div></div>`;
+}
+/* ---------- SPEAKERS ---------- */
+function renderSpeakers(){
+  const q=($('search-speakers').value||'').toLowerCase();
+  const list=speakers.filter(s=>!q||(s.full_name||'').toLowerCase().includes(q)||(s.organization||'').toLowerCase().includes(q));
+  $('count-speakers').textContent=speakers.length+' speaker'+(speakers.length===1?'':'s');
+  if(!speakers.length){$('speakers-list').innerHTML='<div class="emptybox">No speakers yet. Add one with <b>+ Speaker</b>.</div>';updateBulk();return;}
+  $('speakers-list').innerHTML=list.map(s=>{
+    const n=(s.sessions||[]).length;
+    return `<div class="spk-card ${s.hidden?'hidden-row':''}">
+      <input type="checkbox" class="spk-cbx cbx" data-id="${s.id}" ${selP.has(s.id)?'checked':''}/>
+      ${s.photo_url?`<img class="spk-photo" src="${esc(s.photo_url)}" alt=""/>`:`<div class="spk-photo"></div>`}
+      <div class="spk-info"><div class="spk-name">${esc(s.full_name)}${s.hidden?' <span class="badge hid">hidden</span>':''}</div>
+        <div class="spk-role">${esc([s.title,s.organization].filter(Boolean).join(' · '))||'&nbsp;'}</div>
+        <div class="spk-sessions">${n?('🎤 '+n+' session'+(n===1?'':'s')):'not assigned to a session'}</div></div>
+      <div class="spk-actions">
+        <button class="btn btn-sm" onclick="openSpeaker('${s.id}')">Edit</button>
+        <button class="btn btn-sm" onclick="dupSpeaker('${s.id}')">Duplicate</button>
+        <button class="btn btn-sm" onclick="toggleHide('speaker','${s.id}',${!s.hidden})">${s.hidden?'Show':'Hide'}</button>
+        <button class="btn btn-sm btn-danger" onclick="delSpeaker('${s.id}')">Del</button>
+      </div></div>`;
+  }).join('');
+  document.querySelectorAll('#speakers-list .spk-cbx').forEach(c=>c.onchange=()=>{c.checked?selP.add(c.dataset.id):selP.delete(c.dataset.id);updateBulk();});
+  updateBulk();
+}
+/* ---------- bulk ---------- */
+function updateBulk(){
+  const ba=$('bulk-agenda'),bp=$('bulk-speakers');
+  ba.classList.toggle('on',tab==='agenda'&&selA.size>0);
+  bp.classList.toggle('on',tab==='speakers'&&selP.size>0);
+  $('bsel-agenda').textContent=selA.size+' selected';
+  $('bsel-speakers').textContent=selP.size+' selected';
+}
+async function bulkAgenda(action,track_id,speaker_id){
+  const ids=[...selA];if(!ids.length)return;
+  if(action==='delete'&&!confirm('Delete '+ids.length+' session(s)?'))return;
+  const body={ids,action};if(track_id!==undefined)body.track_id=track_id==='__none'?null:track_id;if(speaker_id)body.speaker_id=speaker_id;
+  try{await api('/events/'+eventId+'/sessions/bulk',{method:'POST',body});selA.clear();await refresh();toast('Done');}catch(e){toast(e.message,1);}
+}
+async function bulkSpeakers(action,session_id){
+  const ids=[...selP];if(!ids.length)return;
+  if(action==='delete'&&!confirm('Delete '+ids.length+' speaker(s)?'))return;
+  const body={ids,action};if(session_id)body.session_id=session_id;
+  try{await api('/events/'+eventId+'/speakers/bulk',{method:'POST',body});selP.clear();await refresh();toast('Done');}catch(e){toast(e.message,1);}
+}
+/* ---------- row actions ---------- */
+async function toggleHide(kind,id,hidden){try{await api('/'+kind+'s/'+id,{method:'PATCH',body:{hidden}});await refresh();}catch(e){toast(e.message,1);}}
+async function dupSession(id){try{await api('/sessions/'+id+'/duplicate',{method:'POST',body:{}});await refresh();toast('Duplicated');}catch(e){toast(e.message,1);}}
+async function delSession(id){if(!confirm('Delete this session?'))return;try{await api('/sessions/'+id,{method:'DELETE'});await refresh();}catch(e){toast(e.message,1);}}
+async function dupSpeaker(id){try{await api('/speakers/'+id+'/duplicate',{method:'POST',body:{}});await refresh();toast('Duplicated');}catch(e){toast(e.message,1);}}
+async function delSpeaker(id){if(!confirm('Delete this speaker?'))return;try{await api('/speakers/'+id,{method:'DELETE'});await refresh();}catch(e){toast(e.message,1);}}
+async function dupTrack(id){const h=prompt('Shift session times by how many hours? (e.g. 24 for next day, 0 for none)','24');if(h===null)return;try{await api('/tracks/'+id+'/duplicate',{method:'POST',body:{time_shift_hours:Number(h)||0}});await refresh();toast('Track duplicated');}catch(e){toast(e.message,1);}}
+async function delTrack(id){const withS=confirm('Delete this track.\n\nOK = also delete its sessions.\nCancel = keep sessions (move them to “No track”).');
+  try{await api('/tracks/'+id+(withS?'?with_sessions=1':''),{method:'DELETE'});await refresh();}catch(e){toast(e.message,1);}}
+/* ---------- modals ---------- */
+function closeModal(){$('modal').classList.remove('on');$('modal-inner').innerHTML='';}
+function openTrack(id){const t=id?tracks.find(x=>x.id===id):null;
+  $('modal-inner').innerHTML=`<h3>${t?'Rename track':'New track'}</h3>
+    <label>Name</label><input id="t-name" value="${t?esc(t.name):''}" placeholder="e.g. Day 1"/>
+    <label>Colour</label><input type="color" id="t-color" value="${t?esc(t.color_hex||'#3a2451'):'#3a2451'}" style="width:60px;height:34px;padding:2px"/>
+    <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="t-save">Save</button></div>`;
+  $('modal').classList.add('on');
+  $('t-save').onclick=async()=>{const body={name:$('t-name').value.trim(),color_hex:$('t-color').value};if(!body.name)return toast('Name required',1);
+    try{if(t)await api('/tracks/'+t.id,{method:'PATCH',body});else await api('/events/'+eventId+'/tracks',{method:'POST',body});closeModal();await refresh();}catch(e){toast(e.message,1);}};
+}
+let curSession=null;
+function openSession(id){
+  const s=id?sessions.find(x=>x.id===id):null;curSession=s;
+  const selSpk=new Set((s&&s.speakers||[]).map(x=>x.speaker_id));
+  $('modal-inner').innerHTML=`<h3>${s?'Edit session':'New session'}</h3>
+    <label>Title</label><input id="s-title" value="${s?esc(s.title):''}"/>
+    <label>Description</label><textarea id="s-desc" rows="2">${s?esc(s.description||''):''}</textarea>
+    <div class="grid2">
+      <div><label>Track</label><select id="s-track"><option value="">— none —</option>${tracks.map(t=>`<option value="${t.id}" ${s&&s.track_id===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></div>
+      <div><label>Location</label><input id="s-room" value="${s?esc(s.room||''):''}"/></div>
+      <div><label>Start</label><input type="datetime-local" id="s-start" value="${s?isoToLocal(s.starts_at):''}"/></div>
+      <div><label>End</label><input type="datetime-local" id="s-end" value="${s?isoToLocal(s.ends_at):''}"/></div>
+      <div><label>Type</label><input id="s-type" value="${s?esc(s.session_type||'talk'):'talk'}" placeholder="talk / workshop / panel"/></div>
+      <div><label>Capacity</label><input type="number" id="s-cap" value="${s&&s.capacity!=null?s.capacity:''}" placeholder="unlimited"/></div>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="s-ci" ${s&&s.check_in_enabled?'checked':''}/> Enable session check-in (scannable in the app)</label>
+    <label>Speakers</label>
+    <div class="pick-list" id="s-speakers">${speakers.map(sp=>`<div class="pick-row"><input type="checkbox" id="ss_${sp.id}" ${selSpk.has(sp.id)?'checked':''}/><label for="ss_${sp.id}">${esc(sp.full_name)}${sp.title?' — '+esc(sp.title):''}</label></div>`).join('')||'<div class="hint">No speakers yet — add them in the Speakers tab.</div>'}</div>
+    <label>Handouts <span class="hint" style="font-weight:400">(PDF, DOCX, PPTX, PNG · 25MB)</span></label>
+    <div id="s-handouts"></div>
+    ${s?`<button class="btn btn-sm" id="s-add-handout" style="margin-top:6px">+ Upload handout</button>`:'<div class="hint">Save the session first to attach handouts.</div>'}
+    <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="s-save">Save</button></div>`;
+  $('modal').classList.add('on');
+  renderHandouts();
+  if(s)$('s-add-handout').onclick=()=>pickHandout(s.id);
+  $('s-save').onclick=()=>saveSession(s);
+}
+function renderHandouts(){
+  const box=$('s-handouts');if(!box)return;
+  const hs=(curSession&&curSession.handouts)||[];
+  box.innerHTML=hs.length?hs.map(h=>`<div class="handout"><span>📎</span><a href="${esc(h.file_url)}" target="_blank">${esc(h.file_name)}</a><button class="btn btn-sm btn-danger" onclick="delHandout('${h.id}')">✕</button></div>`).join(''):'<div class="hint">No handouts.</div>';
+}
+function pickHandout(sessionId){const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;
+  try{toast('Uploading…');const row=await uploadFile('/sessions/'+sessionId+'/handouts',f,'file');curSession.handouts=(curSession.handouts||[]).concat(row);renderHandouts();toast('Uploaded');}catch(e){toast(e.message,1);}};inp.click();}
+async function delHandout(id){if(!confirm('Remove this handout?'))return;try{await api('/handouts/'+id,{method:'DELETE'});curSession.handouts=(curSession.handouts||[]).filter(h=>h.id!==id);renderHandouts();}catch(e){toast(e.message,1);}}
+async function saveSession(s){
+  const speakersSel=[...document.querySelectorAll('#s-speakers input:checked')].map(c=>({speaker_id:c.id.slice(3),role:'presenter'}));
+  const body={title:$('s-title').value.trim(),description:$('s-desc').value,track_id:$('s-track').value||null,
+    location:$('s-room').value,starts_at:localToIso($('s-start').value),ends_at:localToIso($('s-end').value),
+    session_type:$('s-type').value||'talk',capacity:$('s-cap').value?parseInt($('s-cap').value,10):null,
+    check_in_enabled:$('s-ci').checked,speakers:speakersSel};
+  if(!body.title)return toast('Title required',1);
+  try{if(s)await api('/sessions/'+s.id,{method:'PATCH',body});else await api('/events/'+eventId+'/sessions',{method:'POST',body});closeModal();await refresh();toast('Saved');}catch(e){toast(e.message,1);}
+}
+function openSpeaker(id){
+  const s=id?speakers.find(x=>x.id===id):null;
+  const selSes=new Set((s&&s.sessions||[]).map(x=>x.session_id));
+  $('modal-inner').innerHTML=`<h3>${s?'Edit speaker':'New speaker'}</h3>
+    <div class="grid2">
+      <div><label>Full name</label><input id="p-name" value="${s?esc(s.full_name):''}"/></div>
+      <div><label>Job title</label><input id="p-title" value="${s?esc(s.title||''):''}"/></div>
+      <div><label>Organization</label><input id="p-org" value="${s?esc(s.organization||''):''}"/></div>
+      <div><label>Photo</label><div style="display:flex;gap:6px;align-items:center"><img id="p-photo-prev" src="${s&&s.photo_url?esc(s.photo_url):''}" style="width:34px;height:34px;border-radius:7px;object-fit:cover;background:var(--surface2)"/><button class="btn btn-sm" id="p-photo-btn" type="button">Upload</button></div><input type="hidden" id="p-photo" value="${s&&s.photo_url?esc(s.photo_url):''}"/></div>
+    </div>
+    <label>Bio</label><textarea id="p-bio" rows="3">${s?esc(s.bio||''):''}</textarea>
+    <label>Related sessions</label>
+    <div class="pick-list" id="p-sessions">${sessions.map(se=>`<div class="pick-row"><input type="checkbox" id="ps_${se.id}" ${selSes.has(se.id)?'checked':''}/><label for="ps_${se.id}">${esc(se.title)}</label></div>`).join('')||'<div class="hint">No sessions yet — add them in the Agenda tab.</div>'}</div>
+    <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="p-save">Save</button></div>`;
+  $('modal').classList.add('on');
+  $('p-photo-btn').onclick=()=>{const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;try{toast('Uploading…');const r=await uploadFile('/events/'+eventId+'/images',f,'image');$('p-photo').value=r.url;$('p-photo-prev').src=r.url;toast('Uploaded');}catch(e){toast(e.message,1);}};inp.click();};
+  $('p-save').onclick=async()=>{
+    const session_ids=[...document.querySelectorAll('#p-sessions input:checked')].map(c=>c.id.slice(3));
+    const body={full_name:$('p-name').value.trim(),title:$('p-title').value,organization:$('p-org').value,bio:$('p-bio').value,photo_url:$('p-photo').value||null,session_ids};
+    if(!body.full_name)return toast('Name required',1);
+    try{if(s)await api('/speakers/'+s.id,{method:'PATCH',body});else await api('/events/'+eventId+'/speakers',{method:'POST',body});closeModal();await refresh();toast('Saved');}catch(e){toast(e.message,1);}
+  };
+}
+/* ---------- CSV import ---------- */
+function importCsv(kind){const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const text=await f.text();
+  try{const r=await fetch(DASH+'/events/'+eventId+'/'+kind+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},credentials:'include',body:text});const d=await r.json();if(!r.ok)throw new Error(d.error||'Import failed');toast('Imported '+d.created+' row(s)');await refresh();}catch(e){toast(e.message,1);}};inp.click();}
+/* ---------- session check-in drawer ---------- */
+let ciSession=null;
+function closeCheckin(){$('ci-drawer').classList.remove('on');$('ci-backdrop').classList.remove('on');ciSession=null;}
+async function openCheckin(id){ciSession=sessions.find(x=>x.id===id);
+  $('ci-drawer').innerHTML=`<div class="drawer-head"><span>Check-in — ${esc(ciSession.title)}</span><button class="close-x" onclick="closeCheckin()">×</button></div>
+    <div class="drawer-body" id="ci-body">Loading…</div>`;
+  $('ci-drawer').classList.add('on');$('ci-backdrop').classList.add('on');
+  await loadCheckin();
+}
+async function loadCheckin(){
+  try{const [stats,atts]=await Promise.all([api('/sessions/'+ciSession.id+'/checkin/stats'),api('/sessions/'+ciSession.id+'/checkin/attendees')]);
+    $('ci-body').innerHTML=`<div class="stat-row">
+        <div class="stat"><b>${stats.checked_in||0}</b><span>Checked in</span></div>
+        <div class="stat"><b>${stats.currently_in||0}</b><span>Currently in</span></div>
+        <div class="stat"><b>${stats.capacity!=null?stats.capacity:'∞'}</b><span>Capacity</span></div></div>
+      <label>Manual check-in (QR value or paste ticket code)</label>
+      <div style="display:flex;gap:6px"><input id="ci-qr" placeholder="QR / ticket code"/><button class="btn btn-primary btn-sm" id="ci-go">Check in</button></div>
+      <p class="hint">Attendees are normally scanned in the check-in app; this is a manual fallback.</p>
+      <label style="margin-top:14px">Checked-in attendees (${atts.length})</label>
+      <div>${atts.map(a=>`<div class="ci-att"><span>${esc(a.full_name)}<br><span style="color:var(--text-dim);font-size:10.5px">${esc(a.email||'')}</span></span><span style="text-align:right">${new Date(a.checked_in_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}${a.checked_out_at?'<br><span style="color:var(--text-dim);font-size:10px">out</span>':''}</span></div>`).join('')||'<div class="hint">Nobody checked in yet.</div>'}</div>`;
+    $('ci-go').onclick=async()=>{const qr=$('ci-qr').value.trim();if(!qr)return;
+      try{const r=await api('/sessions/'+ciSession.id+'/checkin',{method:'POST',body:{qr_code:qr}});
+        if(r.blocked&&r.capacity_full)toast('Capacity full',1);else if(r.already_checked_in)toast('Already checked in ('+r.registrant.full_name+')');else toast('Checked in: '+r.registrant.full_name);
+        $('ci-qr').value='';await loadCheckin();await refresh();}catch(e){toast(e.message,1);}};
+    $('ci-qr').addEventListener('keydown',e=>{if(e.key==='Enter')$('ci-go').click();});
+  }catch(e){$('ci-body').innerHTML='<p class="hint">'+esc(e.message)+'</p>';}
+}
+</script>
+</body>
+</html>

@@ -82,8 +82,8 @@ const classicTemplate = {
       { type: 'hero',             content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register', cta2_label: 'View Schedule', cta2_url: '#schedule', badge_text: 'Join us' } },
       { type: 'countdown',        content: { label: 'Event starts in', live_label: 'The event is live!' } },
       { type: 'about_event',      content: { heading: 'Why Attend?', highlights: [] } },
-      { type: 'speakers',         content: { heading: 'Speakers', people: [] } },
-      { type: 'schedule_agenda',  content: { heading: 'Schedule', days: [] } },
+      { type: 'speakers',         content: { heading: 'Speakers', people: [], source: 'live' } },
+      { type: 'schedule_agenda',  content: { heading: 'Schedule', days: [], source: 'live' } },
       { type: 'pricing_tickets',  content: { heading: 'Tickets & Pricing', tiers: [] } },
       { type: 'sponsors',         content: { heading: 'Our Sponsors', tiers: [] } },
       { type: 'testimonials',     content: { heading: 'What Attendees Say', items: [] } },
@@ -235,14 +235,14 @@ const auroraTemplate = {
       // Speakers — glassy cards, staggered reveal
       {
         type: 'speakers',
-        content: { label: 'Meet the Speakers', heading: 'The lineup', people: [] },
+        content: { label: 'Meet the Speakers', heading: 'The lineup', people: [], source: 'live' },
         settings: { corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headGrid },
       },
 
       // Schedule — on a raised surface so it reads as a distinct "program" block
       {
         type: 'schedule_agenda',
-        content: { label: 'Program', heading: 'Schedule & agenda', days: [] },
+        content: { label: 'Program', heading: 'Schedule & agenda', days: [], source: 'live' },
         settings: { background: solid('#0b1120'), spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headSlide },
       },
 
@@ -489,14 +489,14 @@ const vividTemplate = {
       // Speakers — photo cards, bouncy stagger
       {
         type: 'speakers',
-        content: { label: 'The Lineup', heading: 'Meet your headliners', people: [] },
+        content: { label: 'The Lineup', heading: 'Meet your headliners', people: [], source: 'live' },
         settings: { corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headGrid },
       },
 
       // Schedule
       {
         type: 'schedule_agenda',
-        content: { label: 'Plan Your Days', heading: 'The schedule', days: [] },
+        content: { label: 'Plan Your Days', heading: 'The schedule', days: [], source: 'live' },
         settings: { background: solid('#ffffff'), spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headSlide },
       },
 
@@ -651,12 +651,12 @@ const atelierTemplate = {
       },
       {
         type: 'speakers',
-        content: { label: 'The Voices', heading: 'Speakers', people: [] },
+        content: { label: 'The Voices', heading: 'Speakers', people: [], source: 'live' },
         settings: { background: solid('#faf6ee'), corners: 'square', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: { heading: { preset: 'fade-up', duration: 700 }, item: { preset: 'fade-up', duration: 600, stagger: 100 } } },
       },
       {
         type: 'schedule_agenda',
-        content: { label: 'Programme', heading: 'The evening, hour by hour', days: [] },
+        content: { label: 'Programme', heading: 'The evening, hour by hour', days: [], source: 'live' },
         settings: { corners: 'square', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: { heading: { preset: 'fade-up', duration: 700 }, item: { preset: 'fade-up', duration: 600, stagger: 90 } } },
       },
       {
@@ -794,8 +794,8 @@ const prismTemplate = {
         settings: { background: gradient('#141b24', '#0b0f14', 180), spacing: { paddingTop: 'md', paddingBottom: 'md' }, corners: 'round', anims: { item: { preset: 'zoom-in', duration: 560, stagger: 80 } } },
       },
       { type: 'about_event',     content: { label: 'About', heading: 'Why attend', highlights: [] }, settings: { spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.center } },
-      { type: 'speakers',        content: { label: 'The Lineup', heading: 'Speakers', people: [] }, settings: { corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headGrid } },
-      { type: 'schedule_agenda', content: { label: 'Programme', heading: 'Schedule', days: [] }, settings: { background: solid('#0d131b'), spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headSlide } },
+      { type: 'speakers',        content: { label: 'The Lineup', heading: 'Speakers', people: [], source: 'live' }, settings: { corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headGrid } },
+      { type: 'schedule_agenda', content: { label: 'Programme', heading: 'Schedule', days: [], source: 'live' }, settings: { background: solid('#0d131b'), spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headSlide } },
       { type: 'gallery',         content: { label: 'Gallery', heading: 'Highlights', images: [] }, settings: { corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headZoom } },
       { type: 'pricing_tickets', content: { label: 'Tickets', heading: 'Passes', subtitle: 'Early pricing ends soon.', tiers: [] }, settings: { background: gradient('#141b24', '#0b0f14', 200), corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headGrid } },
       { type: 'testimonials',    content: { label: 'Reviews', heading: 'What attendees say', items: [] }, settings: { background: solid('#0d131b'), corners: 'round', spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, anims: A.headGrid } },

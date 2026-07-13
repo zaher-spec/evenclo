@@ -488,6 +488,7 @@ function renderEvents() {
         ${session && session.role === 'checkin'
           ? `<a class="btn-primary" href="/checkin.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Check-in</a>`
           : `<a class="btn-secondary" href="/attendees.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Attendees</a>
+             <a class="btn-secondary" href="/program.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Program</a>
              <button class="btn-secondary edit-btn">Edit</button>`}
       </div>
     </div>

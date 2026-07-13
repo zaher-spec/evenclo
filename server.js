@@ -19,11 +19,12 @@ import pagesRoutes from './routes/pages.js';
 import formsRoutes from './routes/forms.js';
 import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
+import programRoutes from './routes/program.js';
 import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
-import { renderPage, hasSectionPages, loadPage } from './section-renderer.js';
+import { renderPage, hasSectionPages, loadPage, loadProgramData } from './section-renderer.js';
 import { renderFormHtml } from './form-renderer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -78,6 +79,7 @@ app.use('/dashboard/api', pagesRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));
 app.use('/dashboard/api', registrantsRoutes(pool));
 app.use('/dashboard/api', teamRoutes(pool));
+app.use('/dashboard/api', programRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
@@ -159,6 +161,7 @@ app.get('/', async (req, res, next) => {
         // renderer, since that would show stale/wrong content.
         return res.status(404).send('Page not found');
       }
+      req.event.program = await loadProgramData(pool, req.event.id);
       return res.send(renderPage(result.page, result.sections, req.event));
     }
     // No rows in event_pages at all - this event hasn't been migrated,
@@ -199,6 +202,7 @@ app.get('/:pageSlug', async (req, res, next) => {
     const result = await loadPage(pool, req.event.id, req.params.pageSlug);
     if (result) trackView(req, req.params.pageSlug);
     if (!result) return next(); // fall through to express.static / 404
+    req.event.program = await loadProgramData(pool, req.event.id);
     res.send(renderPage(result.page, result.sections, req.event));
   } catch (err) { next(err); }
 });

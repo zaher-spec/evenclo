@@ -1,0 +1,775 @@
+import express from 'express';
+import multer from 'multer';
+import { requireTenantUser, roleGate } from '../auth.js';
+import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
+
+// Agenda (tracks + sessions) + Speakers modules, plus session-level check-in.
+// Mounted at /dashboard/api. Everything requires a tenant session and event
+// ownership. Check-in staff get a narrow read + scan surface (mirrors the
+// attendee check-in gating) so the future session check-in app can use their
+// accounts without exposing management endpoints.
+export default function programRoutes(pool) {
+  const router = express.Router();
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: HANDOUT_MAX_BYTES } });
+  function handleUploadErrors(err, req, res, next) {
+    if (err && err.code === 'LIMIT_FILE_SIZE') return res.status(400).json({ error: 'File too large. Max size is 25MB.' });
+    if (err) return res.status(400).json({ error: err.message });
+    next();
+  }
+
+  // Check-in staff may only read the program and drive session check-in.
+  const CHECKIN_ALLOWED = [
+    { m: 'GET',  re: /^\/events\/[^/]+\/(sessions|speakers|tracks)$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/checkin\/sessions$/ },
+    { m: 'POST', re: /^\/sessions\/[^/]+\/checkin$/ },
+    { m: 'POST', re: /^\/sessions\/[^/]+\/checkin\/sync$/ },
+    { m: 'GET',  re: /^\/sessions\/[^/]+\/checkin\/stats$/ },
+    { m: 'GET',  re: /^\/sessions\/[^/]+\/checkin\/attendees$/ },
+  ];
+  router.use(roleGate(pool, (req, role) => {
+    if (role === 'owner' || role === 'admin') return true;
+    if (role === 'checkin') return CHECKIN_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
+    return false;
+  }));
+
+  // ── ownership guards ────────────────────────────────────────────────────
+  async function ownEvent(eventId, tenantId) {
+    const { rows } = await pool.query(`SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [eventId, tenantId]);
+    return rows[0] || null;
+  }
+  async function ownSession(id, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT s.* FROM sessions s JOIN events e ON e.id = s.event_id WHERE s.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
+    return rows[0] || null;
+  }
+  async function ownSpeaker(id, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT sp.* FROM speakers sp JOIN events e ON e.id = sp.event_id WHERE sp.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
+    return rows[0] || null;
+  }
+  async function ownTrack(id, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT t.* FROM tracks t JOIN events e ON e.id = t.event_id WHERE t.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
+    return rows[0] || null;
+  }
+  async function nextSort(table, col, whereSql, params) {
+    const { rows } = await pool.query(`SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM ${table} WHERE ${whereSql}`, params);
+    return rows[0].n;
+  }
+
+  // ── tiny CSV helpers ────────────────────────────────────────────────────
+  function csvEscape(v) {
+    if (v == null) return '';
+    const s = String(v);
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  }
+  function toCsv(headers, rows) {
+    const out = [headers.map(csvEscape).join(',')];
+    for (const r of rows) out.push(headers.map(h => csvEscape(r[h])).join(','));
+    return out.join('\r\n');
+  }
+  function parseCsv(text) {
+    const rows = []; let row = [], field = '', inQ = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQ) {
+        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
+        else field += c;
+      } else if (c === '"') inQ = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else if (c === '\r') { /* skip */ }
+      else field += c;
+    }
+    if (field.length || row.length) { row.push(field); rows.push(row); }
+    if (!rows.length) return [];
+    const headers = rows[0].map(h => h.trim().toLowerCase());
+    return rows.slice(1).filter(r => r.some(c => c !== '')).map(r => {
+      const o = {}; headers.forEach((h, i) => o[h] = (r[i] || '').trim()); return o;
+    });
+  }
+  const truthy = v => /^(1|true|yes|y)$/i.test(String(v || '').trim());
+
+  // ════════════════════════════════════════════════════════════════════════
+  //  TRACKS
+  // ════════════════════════════════════════════════════════════════════════
+  router.get('/events/:eventId/tracks', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT t.*, COUNT(s.id) AS session_count
+         FROM tracks t LEFT JOIN sessions s ON s.track_id = t.id
+         WHERE t.event_id = $1 GROUP BY t.id ORDER BY t.sort_order, t.created_at`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/tracks', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { name, color_hex } = req.body;
+      if (!name) return res.status(400).json({ error: 'name is required' });
+      const so = await nextSort('tracks', 'sort_order', 'event_id = $1', [ev.id]);
+      const { rows } = await pool.query(
+        `INSERT INTO tracks (event_id, name, color_hex, sort_order) VALUES ($1,$2,$3,$4) RETURNING *`,
+        [ev.id, name, color_hex || null, so]);
+      res.status(201).json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/tracks/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const t = await ownTrack(req.params.id, req.user.tenant_id);
+      if (!t) return res.status(404).json({ error: 'Track not found' });
+      const fields = ['name', 'color_hex', 'hidden'];
+      const sets = [], vals = [];
+      fields.forEach(f => { if (f in req.body) { vals.push(req.body[f]); sets.push(`${f} = $${vals.length}`); } });
+      if (!sets.length) return res.json(t);
+      vals.push(t.id);
+      const { rows } = await pool.query(`UPDATE tracks SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // Delete a track. Sessions in it are kept but detached (track_id -> NULL)
+  // unless ?with_sessions=1, which deletes them too.
+  router.delete('/tracks/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const t = await ownTrack(req.params.id, req.user.tenant_id);
+      if (!t) return res.status(404).json({ error: 'Track not found' });
+      if (req.query.with_sessions === '1') {
+        await pool.query(`DELETE FROM sessions WHERE track_id = $1`, [t.id]);
+      } else {
+        await pool.query(`UPDATE sessions SET track_id = NULL WHERE track_id = $1`, [t.id]);
+      }
+      await pool.query(`DELETE FROM tracks WHERE id = $1`, [t.id]);
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
+  // Duplicate a track and (deep) its sessions + speaker links + handouts.
+  // Optional { time_shift_hours } shifts session start/end times.
+  router.post('/tracks/:id/duplicate', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const t = await ownTrack(req.params.id, req.user.tenant_id);
+      if (!t) return res.status(404).json({ error: 'Track not found' });
+      const shift = Number(req.body.time_shift_hours) || 0;
+      const interval = `${shift} hours`;
+      await client.query('BEGIN');
+      const so = await nextSort('tracks', 'sort_order', 'event_id = $1', [t.event_id]);
+      const { rows: tr } = await client.query(
+        `INSERT INTO tracks (event_id, name, color_hex, sort_order, hidden)
+         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [t.event_id, t.name + ' (copy)', t.color_hex, so, t.hidden]);
+      const newTrack = tr[0];
+      const { rows: srcSessions } = await client.query(`SELECT * FROM sessions WHERE track_id = $1 ORDER BY sort_order`, [t.id]);
+      for (const s of srcSessions) {
+        const { rows: ns } = await client.query(
+          `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity)
+           VALUES ($1,$2,$3,$4, $5::timestamptz + $6::interval, $7::timestamptz + $6::interval, $8,$9,$10,$11,$12,$13) RETURNING id`,
+          [s.event_id, newTrack.id, s.title, s.description, s.starts_at, interval, s.ends_at, s.room, s.session_type, s.sort_order, s.hidden, s.check_in_enabled, s.capacity]);
+        const nid = ns[0].id;
+        await client.query(
+          `INSERT INTO session_speakers (session_id, speaker_id, role, sort_order)
+           SELECT $1, speaker_id, role, sort_order FROM session_speakers WHERE session_id = $2`, [nid, s.id]);
+        await client.query(
+          `INSERT INTO session_handouts (session_id, event_id, file_name, file_url, mime_type, size_bytes, sort_order)
+           SELECT $1, event_id, file_name, file_url, mime_type, size_bytes, sort_order FROM session_handouts WHERE session_id = $2`, [nid, s.id]);
+      }
+      await client.query('COMMIT');
+      res.status(201).json(newTrack);
+    } catch (e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
+  });
+
+  router.post('/events/:eventId/tracks/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const ids = req.body.ids || [];
+      for (let i = 0; i < ids.length; i++) await pool.query(`UPDATE tracks SET sort_order = $1 WHERE id = $2 AND event_id = $3`, [i, ids[i], ev.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ════════════════════════════════════════════════════════════════════════
+  //  SESSIONS
+  // ════════════════════════════════════════════════════════════════════════
+  const SESSION_SELECT = `
+    SELECT s.*, t.name AS track_name, t.color_hex AS track_color,
+      COALESCE(sp.speakers, '[]'::jsonb) AS speakers,
+      COALESCE(h.handouts, '[]'::jsonb) AS handouts,
+      COALESCE(ci.checked_in, 0) AS checked_in_count
+    FROM sessions s
+    LEFT JOIN tracks t ON t.id = s.track_id
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('speaker_id', ss.speaker_id, 'role', ss.role,
+             'full_name', spk.full_name, 'photo_url', spk.photo_url, 'sort_order', ss.sort_order)
+             ORDER BY ss.sort_order) AS speakers
+      FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id WHERE ss.session_id = s.id) sp ON true
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('id', hh.id, 'file_name', hh.file_name, 'file_url', hh.file_url,
+             'mime_type', hh.mime_type, 'size_bytes', hh.size_bytes) ORDER BY hh.sort_order) AS handouts
+      FROM session_handouts hh WHERE hh.session_id = s.id) h ON true
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS checked_in
+      FROM session_check_ins c WHERE c.session_id = s.id) ci ON true`;
+
+  router.get('/events/:eventId/sessions', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `${SESSION_SELECT} WHERE s.event_id = $1 ORDER BY s.sort_order, s.starts_at NULLS LAST, s.created_at`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/sessions', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const b = req.body;
+      if (!b.title) return res.status(400).json({ error: 'title is required' });
+      const so = await nextSort('sessions', 'sort_order', 'event_id = $1', [ev.id]);
+      const { rows } = await pool.query(
+        `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        [ev.id, b.track_id || null, b.title, b.description || null, b.starts_at || null, b.ends_at || null,
+         b.location || b.room || null, b.session_type || 'talk', so, !!b.hidden, !!b.check_in_enabled, b.capacity || null]);
+      const session = rows[0];
+      if (Array.isArray(b.speakers)) await setSessionSpeakers(session.id, b.speakers);
+      res.status(201).json(session);
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/sessions/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const b = req.body;
+      const map = { track_id: 'track_id', title: 'title', description: 'description', starts_at: 'starts_at',
+        ends_at: 'ends_at', location: 'room', room: 'room', session_type: 'session_type', hidden: 'hidden',
+        check_in_enabled: 'check_in_enabled', capacity: 'capacity' };
+      const sets = [], vals = [];
+      for (const k in map) if (k in b) { vals.push(b[k] === '' ? null : b[k]); sets.push(`${map[k]} = $${vals.length}`); }
+      sets.push(`updated_at = now()`);
+      vals.push(s.id);
+      const { rows } = await pool.query(`UPDATE sessions SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
+      if (Array.isArray(b.speakers)) await setSessionSpeakers(s.id, b.speakers);
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/sessions/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      await pool.query(`DELETE FROM sessions WHERE id = $1`, [s.id]); // cascades links/handouts/check-ins
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/sessions/:id/duplicate', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      await client.query('BEGIN');
+      const so = await nextSort('sessions', 'sort_order', 'event_id = $1', [s.event_id]);
+      const { rows } = await client.query(
+        `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        [s.event_id, s.track_id, s.title + ' (copy)', s.description, s.starts_at, s.ends_at, s.room, s.session_type, so, s.hidden, s.check_in_enabled, s.capacity]);
+      const nid = rows[0].id;
+      await client.query(`INSERT INTO session_speakers (session_id, speaker_id, role, sort_order) SELECT $1, speaker_id, role, sort_order FROM session_speakers WHERE session_id = $2`, [nid, s.id]);
+      await client.query(`INSERT INTO session_handouts (session_id, event_id, file_name, file_url, mime_type, size_bytes, sort_order) SELECT $1, event_id, file_name, file_url, mime_type, size_bytes, sort_order FROM session_handouts WHERE session_id = $2`, [nid, s.id]);
+      await client.query('COMMIT');
+      res.status(201).json(rows[0]);
+    } catch (e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
+  });
+
+  router.post('/events/:eventId/sessions/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const ids = req.body.ids || [];
+      for (let i = 0; i < ids.length; i++) await pool.query(`UPDATE sessions SET sort_order = $1 WHERE id = $2 AND event_id = $3`, [i, ids[i], ev.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // Bulk: { ids:[], action, ... }
+  router.post('/events/:eventId/sessions/bulk', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { ids = [], action } = req.body;
+      if (!ids.length) return res.status(400).json({ error: 'ids required' });
+      // constrain ids to this event
+      const { rows: valid } = await pool.query(`SELECT id FROM sessions WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids]);
+      const vids = valid.map(r => r.id);
+      if (!vids.length) return res.json({ affected: 0 });
+      switch (action) {
+        case 'delete': await pool.query(`DELETE FROM sessions WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'hide':   await pool.query(`UPDATE sessions SET hidden = true  WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'unhide': await pool.query(`UPDATE sessions SET hidden = false WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'enable_checkin':  await pool.query(`UPDATE sessions SET check_in_enabled = true  WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'disable_checkin': await pool.query(`UPDATE sessions SET check_in_enabled = false WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'move_track': {
+          const tid = req.body.track_id || null;
+          if (tid) { const t = await ownTrack(tid, req.user.tenant_id); if (!t) return res.status(400).json({ error: 'Invalid track' }); }
+          await pool.query(`UPDATE sessions SET track_id = $1 WHERE id = ANY($2::uuid[])`, [tid, vids]); break;
+        }
+        case 'add_speaker': {
+          const sk = await ownSpeaker(req.body.speaker_id, req.user.tenant_id);
+          if (!sk) return res.status(400).json({ error: 'Invalid speaker' });
+          for (const sid of vids) await pool.query(
+            `INSERT INTO session_speakers (session_id, speaker_id, role, sort_order)
+             VALUES ($1,$2,$3, COALESCE((SELECT MAX(sort_order)+1 FROM session_speakers WHERE session_id=$1),0))
+             ON CONFLICT (session_id, speaker_id) DO NOTHING`, [sid, sk.id, req.body.role || 'presenter']);
+          break;
+        }
+        case 'remove_speaker':
+          await pool.query(`DELETE FROM session_speakers WHERE speaker_id = $1 AND session_id = ANY($2::uuid[])`, [req.body.speaker_id, vids]); break;
+        default: return res.status(400).json({ error: 'Unknown action' });
+      }
+      res.json({ affected: vids.length });
+    } catch (e) { next(e); }
+  });
+
+  // CSV export / import
+  router.get('/events/:eventId/sessions/export', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT s.title, s.description, t.name AS track, s.starts_at, s.ends_at, s.room AS location,
+                s.session_type, s.capacity, s.check_in_enabled, s.hidden,
+                COALESCE((SELECT string_agg(spk.full_name, '; ' ORDER BY ss.sort_order)
+                          FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
+                          WHERE ss.session_id = s.id), '') AS speakers
+         FROM sessions s LEFT JOIN tracks t ON t.id = s.track_id
+         WHERE s.event_id = $1 ORDER BY s.sort_order`, [ev.id]);
+      const headers = ['title', 'description', 'track', 'starts_at', 'ends_at', 'location', 'session_type', 'capacity', 'check_in_enabled', 'hidden', 'speakers'];
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename="sessions.csv"');
+      res.send(toCsv(headers, rows));
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/sessions/import', requireTenantUser, express.text({ type: '*/*', limit: '5mb' }), async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const text = typeof req.body === 'string' ? req.body : (req.body.csv || '');
+      const records = parseCsv(text);
+      if (!records.length) return res.status(400).json({ error: 'No rows found' });
+      await client.query('BEGIN');
+      // preload tracks + speakers for name matching
+      const { rows: tracks } = await client.query(`SELECT id, name FROM tracks WHERE event_id = $1`, [ev.id]);
+      const trackByName = new Map(tracks.map(t => [t.name.toLowerCase(), t.id]));
+      const { rows: speakers } = await client.query(`SELECT id, full_name FROM speakers WHERE event_id = $1`, [ev.id]);
+      const spkByName = new Map(speakers.map(s => [s.full_name.toLowerCase(), s.id]));
+      let created = 0;
+      for (const r of records) {
+        if (!r.title) continue;
+        let trackId = null;
+        if (r.track) {
+          trackId = trackByName.get(r.track.toLowerCase());
+          if (!trackId) {
+            const so = await nextSortC(client, 'tracks', 'event_id = $1', [ev.id]);
+            const { rows: nt } = await client.query(`INSERT INTO tracks (event_id, name, sort_order) VALUES ($1,$2,$3) RETURNING id`, [ev.id, r.track, so]);
+            trackId = nt[0].id; trackByName.set(r.track.toLowerCase(), trackId);
+          }
+        }
+        const so = await nextSortC(client, 'sessions', 'event_id = $1', [ev.id]);
+        const { rows: ns } = await client.query(
+          `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, check_in_enabled, capacity)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          [ev.id, trackId, r.title, r.description || null, r.starts_at || null, r.ends_at || null, r.location || null,
+           r.session_type || 'talk', so, truthy(r.check_in_enabled), r.capacity ? parseInt(r.capacity, 10) : null]);
+        if (r.speakers) {
+          const names = r.speakers.split(/[;|]/).map(x => x.trim()).filter(Boolean);
+          let ord = 0;
+          for (const nm of names) {
+            const sid = spkByName.get(nm.toLowerCase());
+            if (sid) await client.query(`INSERT INTO session_speakers (session_id, speaker_id, role, sort_order) VALUES ($1,$2,'presenter',$3) ON CONFLICT DO NOTHING`, [ns[0].id, sid, ord++]);
+          }
+        }
+        created++;
+      }
+      await client.query('COMMIT');
+      res.json({ created });
+    } catch (e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
+  });
+  async function nextSortC(client, table, whereSql, params) {
+    const { rows } = await client.query(`SELECT COALESCE(MAX(sort_order),-1)+1 AS n FROM ${table} WHERE ${whereSql}`, params);
+    return rows[0].n;
+  }
+
+  // ── session ↔ speaker links ──────────────────────────────────────────────
+  async function setSessionSpeakers(sessionId, list) {
+    await pool.query(`DELETE FROM session_speakers WHERE session_id = $1`, [sessionId]);
+    let ord = 0;
+    for (const item of list) {
+      const speakerId = typeof item === 'string' ? item : item.speaker_id;
+      const role = (typeof item === 'object' && item.role) || 'presenter';
+      if (!speakerId) continue;
+      await pool.query(`INSERT INTO session_speakers (session_id, speaker_id, role, sort_order) VALUES ($1,$2,$3,$4) ON CONFLICT (session_id, speaker_id) DO UPDATE SET role = EXCLUDED.role, sort_order = EXCLUDED.sort_order`, [sessionId, speakerId, role, ord++]);
+    }
+  }
+  router.put('/sessions/:id/speakers', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      await setSessionSpeakers(s.id, req.body.speakers || []);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ════════════════════════════════════════════════════════════════════════
+  //  SPEAKERS
+  // ════════════════════════════════════════════════════════════════════════
+  const SPEAKER_SELECT = `
+    SELECT sp.*, COALESCE(se.sessions, '[]'::jsonb) AS sessions
+    FROM speakers sp
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('session_id', ss.session_id, 'title', s.title, 'role', ss.role) ORDER BY s.sort_order) AS sessions
+      FROM session_speakers ss JOIN sessions s ON s.id = ss.session_id WHERE ss.speaker_id = sp.id) se ON true`;
+
+  router.get('/events/:eventId/speakers', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(`${SPEAKER_SELECT} WHERE sp.event_id = $1 ORDER BY sp.sort_order, sp.created_at`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/speakers', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const b = req.body;
+      if (!b.full_name && !b.name) return res.status(400).json({ error: 'full_name is required' });
+      const so = await nextSort('speakers', 'sort_order', 'event_id = $1', [ev.id]);
+      const { rows } = await pool.query(
+        `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, hidden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [ev.id, b.full_name || b.name, b.title || b.job_title || null, b.organization || null, b.bio || null, b.photo_url || null, so, !!b.hidden]);
+      const speaker = rows[0];
+      if (Array.isArray(b.session_ids)) await setSpeakerSessions(speaker.id, b.session_ids);
+      res.status(201).json(speaker);
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/speakers/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const sp = await ownSpeaker(req.params.id, req.user.tenant_id);
+      if (!sp) return res.status(404).json({ error: 'Speaker not found' });
+      const b = req.body;
+      const map = { full_name: 'full_name', name: 'full_name', title: 'title', job_title: 'title',
+        organization: 'organization', bio: 'bio', photo_url: 'photo_url', hidden: 'hidden' };
+      const sets = [], vals = [];
+      for (const k in map) if (k in b) { vals.push(b[k] === '' ? null : b[k]); sets.push(`${map[k]} = $${vals.length}`); }
+      sets.push(`updated_at = now()`);
+      vals.push(sp.id);
+      const { rows } = await pool.query(`UPDATE speakers SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
+      if (Array.isArray(b.session_ids)) await setSpeakerSessions(sp.id, b.session_ids);
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/speakers/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const sp = await ownSpeaker(req.params.id, req.user.tenant_id);
+      if (!sp) return res.status(404).json({ error: 'Speaker not found' });
+      await pool.query(`DELETE FROM speakers WHERE id = $1`, [sp.id]); // cascades session links
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/speakers/:id/duplicate', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const sp = await ownSpeaker(req.params.id, req.user.tenant_id);
+      if (!sp) return res.status(404).json({ error: 'Speaker not found' });
+      await client.query('BEGIN');
+      const so = await nextSortC(client, 'speakers', 'event_id = $1', [sp.event_id]);
+      const { rows } = await client.query(
+        `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, hidden)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [sp.event_id, sp.full_name + ' (copy)', sp.title, sp.organization, sp.bio, sp.photo_url, so, sp.hidden]);
+      await client.query(`INSERT INTO session_speakers (session_id, speaker_id, role, sort_order) SELECT session_id, $1, role, sort_order FROM session_speakers WHERE speaker_id = $2`, [rows[0].id, sp.id]);
+      await client.query('COMMIT');
+      res.status(201).json(rows[0]);
+    } catch (e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
+  });
+
+  router.post('/events/:eventId/speakers/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const ids = req.body.ids || [];
+      for (let i = 0; i < ids.length; i++) await pool.query(`UPDATE speakers SET sort_order = $1 WHERE id = $2 AND event_id = $3`, [i, ids[i], ev.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/speakers/bulk', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { ids = [], action } = req.body;
+      if (!ids.length) return res.status(400).json({ error: 'ids required' });
+      const { rows: valid } = await pool.query(`SELECT id FROM speakers WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids]);
+      const vids = valid.map(r => r.id);
+      if (!vids.length) return res.json({ affected: 0 });
+      switch (action) {
+        case 'delete': await pool.query(`DELETE FROM speakers WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'hide':   await pool.query(`UPDATE speakers SET hidden = true  WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'unhide': await pool.query(`UPDATE speakers SET hidden = false WHERE id = ANY($1::uuid[])`, [vids]); break;
+        case 'add_session': {
+          const ses = await ownSession(req.body.session_id, req.user.tenant_id);
+          if (!ses) return res.status(400).json({ error: 'Invalid session' });
+          for (const spid of vids) await pool.query(
+            `INSERT INTO session_speakers (session_id, speaker_id, role, sort_order)
+             VALUES ($1,$2,$3, COALESCE((SELECT MAX(sort_order)+1 FROM session_speakers WHERE session_id=$1),0))
+             ON CONFLICT (session_id, speaker_id) DO NOTHING`, [ses.id, spid, req.body.role || 'presenter']);
+          break;
+        }
+        case 'remove_session':
+          await pool.query(`DELETE FROM session_speakers WHERE session_id = $1 AND speaker_id = ANY($2::uuid[])`, [req.body.session_id, vids]); break;
+        default: return res.status(400).json({ error: 'Unknown action' });
+      }
+      res.json({ affected: vids.length });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/events/:eventId/speakers/export', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT full_name, title, organization, bio, photo_url, hidden FROM speakers WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+      const headers = ['full_name', 'title', 'organization', 'bio', 'photo_url', 'hidden'];
+      res.setHeader('Content-Type', 'text/csv');
+      res.setHeader('Content-Disposition', 'attachment; filename="speakers.csv"');
+      res.send(toCsv(headers, rows));
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/speakers/import', requireTenantUser, express.text({ type: '*/*', limit: '5mb' }), async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const text = typeof req.body === 'string' ? req.body : (req.body.csv || '');
+      const records = parseCsv(text);
+      if (!records.length) return res.status(400).json({ error: 'No rows found' });
+      let created = 0;
+      for (const r of records) {
+        const name = r.full_name || r.name;
+        if (!name) continue;
+        const so = await nextSort('speakers', 'sort_order', 'event_id = $1', [ev.id]);
+        await pool.query(
+          `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [ev.id, name, r.title || r.job_title || null, r.organization || null, r.bio || null, r.photo_url || null, so]);
+        created++;
+      }
+      res.json({ created });
+    } catch (e) { next(e); }
+  });
+
+  async function setSpeakerSessions(speakerId, sessionIds) {
+    await pool.query(`DELETE FROM session_speakers WHERE speaker_id = $1`, [speakerId]);
+    let ord = 0;
+    for (const sid of sessionIds) {
+      if (!sid) continue;
+      await pool.query(`INSERT INTO session_speakers (session_id, speaker_id, role, sort_order) VALUES ($1,$2,'presenter',$3) ON CONFLICT (session_id, speaker_id) DO NOTHING`, [sid, speakerId, ord++]);
+    }
+  }
+  router.put('/speakers/:id/sessions', requireTenantUser, async (req, res, next) => {
+    try {
+      const sp = await ownSpeaker(req.params.id, req.user.tenant_id);
+      if (!sp) return res.status(404).json({ error: 'Speaker not found' });
+      await setSpeakerSessions(sp.id, req.body.session_ids || []);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── handouts ──────────────────────────────────────────────────────────────
+  router.post('/sessions/:id/handouts', requireTenantUser, upload.single('file'), handleUploadErrors, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const v = validateHandoutFile(req.file);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      const meta = await uploadHandoutFile(s.event_id, req.file);
+      const so = await nextSort('session_handouts', 'sort_order', 'session_id = $1', [s.id]);
+      const { rows } = await pool.query(
+        `INSERT INTO session_handouts (session_id, event_id, file_name, file_url, mime_type, size_bytes, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [s.id, s.event_id, meta.file_name, meta.file_url, meta.mime_type, meta.size_bytes, so]);
+      res.status(201).json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/handouts/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT h.* FROM session_handouts h JOIN events e ON e.id = h.event_id WHERE h.id = $1 AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Handout not found' });
+      await pool.query(`DELETE FROM session_handouts WHERE id = $1`, [req.params.id]);
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
+  // ════════════════════════════════════════════════════════════════════════
+  //  SESSION CHECK-IN  (backend for the future scanning app)
+  //  Mirrors attendee check-in: first-scan-wins, optional check-out/re-entry,
+  //  offline sync, per-session stats. State lives in session_check_ins.
+  // ════════════════════════════════════════════════════════════════════════
+
+  // List sessions that have check-in switched on (scan targets for the app).
+  router.get('/events/:eventId/checkin/sessions', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT s.id, s.title, s.starts_at, s.ends_at, s.room, s.capacity, t.name AS track_name,
+                COALESCE(ci.checked_in,0) AS checked_in_count,
+                COALESCE(ci.currently_in,0) AS currently_in
+         FROM sessions s LEFT JOIN tracks t ON t.id = s.track_id
+         LEFT JOIN LATERAL (
+           SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS checked_in,
+                  COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL AND checked_out_at IS NULL) AS currently_in
+           FROM session_check_ins c WHERE c.session_id = s.id) ci ON true
+         WHERE s.event_id = $1 AND s.check_in_enabled = true AND s.hidden = false
+         ORDER BY s.starts_at NULLS LAST, s.sort_order`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  // POST /sessions/:id/checkin  { qr_code | registrant_id, mode:'in'|'out', undo }
+  router.post('/sessions/:id/checkin', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const { qr_code, registrant_id, undo, mode = 'in', gate } = req.body;
+      if (!qr_code && !registrant_id) return res.status(400).json({ error: 'qr_code or registrant_id required' });
+      const { rows } = await pool.query(
+        `SELECT r.* FROM registrants r WHERE r.event_id = $1 AND ${qr_code ? 'r.qr_code = $2' : 'r.id = $2'}`,
+        [s.event_id, qr_code || registrant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'No matching ticket for this event' });
+      const reg = rows[0];
+      const scannedBy = req.user.id || null;
+
+      // ensure a row exists
+      await pool.query(
+        `INSERT INTO session_check_ins (event_id, session_id, registrant_id, method, scanned_by, gate)
+         VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (session_id, registrant_id) DO NOTHING`,
+        [s.event_id, s.id, reg.id, qr_code ? 'qr' : 'manual', scannedBy, gate || null]);
+      const cur = (await pool.query(`SELECT * FROM session_check_ins WHERE session_id = $1 AND registrant_id = $2`, [s.id, reg.id])).rows[0];
+
+      if (undo) {
+        await pool.query(`UPDATE session_check_ins SET ${mode === 'out' ? 'checked_out_at' : 'checked_in_at'} = NULL WHERE id = $1`, [cur.id]);
+        return res.json({ registrant: pick(reg), undone: true });
+      }
+      if (mode === 'out') {
+        if (!cur.checked_in_at) return res.json({ registrant: pick(reg), not_checked_in: true });
+        const already = !!cur.checked_out_at;
+        if (!already) await pool.query(`UPDATE session_check_ins SET checked_out_at = now() WHERE id = $1`, [cur.id]);
+        return res.json({ registrant: pick(reg), already_checked_out: already });
+      }
+
+      const already = !!cur.checked_in_at && !cur.checked_out_at;
+      const reentry = !!cur.checked_in_at && !!cur.checked_out_at;
+      // capacity: count currently-in (or ever-in if no check-out flow)
+      if (!already && s.capacity) {
+        const { rows: cc } = await pool.query(
+          `SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL AND checked_out_at IS NULL) AS n
+           FROM session_check_ins WHERE session_id = $1`, [s.id]);
+        if (parseInt(cc[0].n, 10) >= s.capacity) return res.json({ registrant: pick(reg), blocked: true, capacity_full: true });
+      }
+      if (!already) {
+        await pool.query(
+          `UPDATE session_check_ins SET checked_in_at = COALESCE(checked_in_at, now()), checked_out_at = NULL,
+             method = $2, scanned_by = COALESCE($3, scanned_by), gate = COALESCE($4, gate) WHERE id = $1`,
+          [cur.id, qr_code ? 'qr' : 'manual', scannedBy, gate || null]);
+      }
+      res.json({ registrant: pick(reg), already_checked_in: already, reentry, session_check_in_disabled: !s.check_in_enabled });
+    } catch (e) { next(e); }
+  });
+
+  // Offline batch reconcile
+  router.post('/sessions/:id/checkin/sync', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const { scans } = req.body;
+      if (!Array.isArray(scans) || !scans.length) return res.status(400).json({ error: 'scans required' });
+      if (scans.length > 1000) return res.status(400).json({ error: 'Max 1000 scans per sync' });
+      const results = [];
+      for (const sc of scans) {
+        const key = sc.qr_code || sc.registrant_id;
+        if (!key) { results.push({ ok: false, error: 'missing key' }); continue; }
+        const at = sc.scanned_at && !isNaN(Date.parse(sc.scanned_at)) ? new Date(sc.scanned_at) : new Date();
+        try {
+          const { rows: rr } = await pool.query(
+            `SELECT id FROM registrants WHERE event_id = $1 AND ${sc.qr_code ? 'qr_code' : 'id'} = $2`, [s.event_id, key]);
+          if (!rr.length) { results.push({ key, ok: false, error: 'no ticket' }); continue; }
+          const rid = rr[0].id;
+          await pool.query(
+            `INSERT INTO session_check_ins (event_id, session_id, registrant_id, method) VALUES ($1,$2,$3,'qr')
+             ON CONFLICT (session_id, registrant_id) DO NOTHING`, [s.event_id, s.id, rid]);
+          if (sc.mode === 'out') {
+            await pool.query(`UPDATE session_check_ins SET checked_out_at = COALESCE(checked_out_at, $3) WHERE session_id = $1 AND registrant_id = $2 AND checked_in_at IS NOT NULL`, [s.id, rid, at]);
+          } else {
+            await pool.query(`UPDATE session_check_ins SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL WHERE session_id = $1 AND registrant_id = $2`, [s.id, rid, at]);
+          }
+          results.push({ key, ok: true });
+        } catch (e) { results.push({ key, ok: false, error: e.message }); }
+      }
+      res.json({ processed: results.length, results });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/sessions/:id/checkin/stats', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const { rows } = await pool.query(
+        `SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS checked_in,
+                COUNT(*) FILTER (WHERE checked_out_at IS NOT NULL) AS checked_out,
+                COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL AND checked_out_at IS NULL) AS currently_in
+         FROM session_check_ins WHERE session_id = $1`, [s.id]);
+      res.json({ ...rows[0], capacity: s.capacity, check_in_enabled: s.check_in_enabled });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/sessions/:id/checkin/attendees', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const { rows } = await pool.query(
+        `SELECT r.id, r.full_name, r.email, r.qr_code, c.checked_in_at, c.checked_out_at, c.method
+         FROM session_check_ins c JOIN registrants r ON r.id = c.registrant_id
+         WHERE c.session_id = $1 AND c.checked_in_at IS NOT NULL
+         ORDER BY c.checked_in_at DESC`, [s.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  function pick(reg) {
+    return { id: reg.id, full_name: reg.full_name, email: reg.email, qr_code: reg.qr_code, status: reg.status, ticket_type: reg.ticket_type };
+  }
+
+  return router;
+}

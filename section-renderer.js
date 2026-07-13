@@ -30,6 +30,21 @@ function escapeCssFont(value, fallback) {
   return cleaned || fallback;
 }
 
+// Format a timestamptz to a short local time (HH:MM), honouring the event's
+// timezone when available. Returns '' for null/invalid input.
+function fmtTime(value, event) {
+  if (!value) return '';
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return '';
+  try {
+    const opts = { hour: '2-digit', minute: '2-digit' };
+    if (event && event.timezone) opts.timeZone = event.timezone;
+    return d.toLocaleTimeString((event && event.locale) || 'en-US', opts);
+  } catch (e) {
+    return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  }
+}
+
 // ---------- per-section renderers ----------
 
 function renderNavbar(content, event) {
@@ -147,8 +162,15 @@ function renderCountdown(content, event) {
 </section>`;
 }
 
-function renderSpeakers(content) {
-  const people = (content.people || []).map((p, pi) => `
+function renderSpeakers(content, event) {
+  const live = content.source === 'live';
+  const peopleData = live
+    ? (((event && event.program && event.program.speakers) || []).map(sp => ({
+        name: sp.full_name, title: sp.title, company: sp.organization, bio: sp.bio, photo_url: sp.photo_url, _live: true })))
+    : (content.people || []);
+  const people = peopleData.map((p, pi) => {
+    const F = (k) => (live ? '' : ef(`people.${pi}.${k}`));
+    return `
     <div class="evc-speaker-card">
       <div class="evc-speaker-img-wrap">
         ${p.photo_url
@@ -156,44 +178,84 @@ function renderSpeakers(content) {
           : `<div class="evc-speaker-img evc-speaker-placeholder" aria-hidden="true"></div>`}
       </div>
       <div class="evc-speaker-info">
-        <h3 class="evc-speaker-name"${ef(`people.${pi}.name`)}>${escapeHtml(p.name)}</h3>
-        ${p.title ? `<p class="evc-speaker-role"${ef(`people.${pi}.title`)}>${escapeHtml(p.title)}</p>` : ''}
-        ${p.company ? `<p class="evc-speaker-company"${ef(`people.${pi}.company`)}>${escapeHtml(p.company)}</p>` : ''}
-        ${p.bio ? `<p class="evc-speaker-bio"${ef(`people.${pi}.bio`)}>${escapeHtml(p.bio)}</p>` : ''}
+        <h3 class="evc-speaker-name"${F('name')}>${escapeHtml(p.name)}</h3>
+        ${p.title ? `<p class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</p>` : ''}
+        ${p.company ? `<p class="evc-speaker-company"${F('company')}>${escapeHtml(p.company)}</p>` : ''}
+        ${p.bio ? `<p class="evc-speaker-bio"${F('bio')}>${escapeHtml(p.bio)}</p>` : ''}
         ${(p.social_links || []).length ? `<div class="evc-speaker-socials">${(p.social_links||[]).map(s=>`<a href="${escapeAttr(s.url)}" class="evc-social-link" aria-label="${escapeHtml(s.platform)}">${escapeHtml(s.platform||'↗')}</a>`).join('')}</div>` : ''}
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
+  const emptyNote = (live && !peopleData.length)
+    ? `<p class="evc-empty-note">${EDITOR_MODE ? 'No speakers yet — add them in the Program tab.' : ''}</p>` : '';
+  const manageNote = (EDITOR_MODE && live)
+    ? `<p class="evc-live-note">◆ Speakers are managed in the <strong>Program</strong> tab. Edits there appear here automatically.</p>` : '';
   return `<section class="evc-speakers" id="speakers">
   <div class="evc-container">
     <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Meet the Speakers')}</p>
     <h2${ef('heading')}>${escapeHtml(content.heading || 'Speakers')}</h2>
-    <div class="evc-speakers-grid">${people}</div>
+    ${manageNote}
+    <div class="evc-speakers-grid">${people}</div>${emptyNote}
   </div>
 </section>`;
 }
 
-function renderScheduleAgenda(content) {
-  const days = (content.days || []);
+function renderScheduleAgenda(content, event) {
+  const live = content.source === 'live';
+  let days;
+  if (live) {
+    const prog = (event && event.program) || {};
+    const tracks = prog.tracks || [];
+    const sessions = prog.sessions || [];
+    const mapS = (s) => ({
+      time: [fmtTime(s.starts_at, event), fmtTime(s.ends_at, event)].filter(Boolean).join('–'),
+      track: s.room || '',
+      title: s.title || '',
+      speaker: s.speaker_names || '',
+      description: s.description || '',
+      handouts: s.handouts || [],
+    });
+    if (tracks.length) {
+      days = tracks.map(t => ({ label: t.name, sessions: sessions.filter(s => s.track_id === t.id).map(mapS) }));
+      const ungrouped = sessions.filter(s => !s.track_id);
+      if (ungrouped.length) days.push({ label: content.other_label || 'More', sessions: ungrouped.map(mapS) });
+      days = days.filter(d => d.sessions.length);
+    } else {
+      days = [{ label: content.day_label || 'Schedule', sessions: sessions.map(mapS) }];
+    }
+  } else {
+    days = (content.days || []);
+  }
+
   const tabsHtml = days.map((day, i) =>
     `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${escapeHtml(day.label || `Day ${i+1}`)}</button>`
   ).join('');
   const daysHtml = days.map((day, i) => `
     <div class="evc-tab-panel${i===0?' evc-active':''}" data-day="${i}">
-      ${(day.sessions||[]).map((s,si)=>`
+      ${(day.sessions||[]).map((s,si)=>{
+        const F = (k) => (live ? '' : ef(`days.${i}.sessions.${si}.${k}`));
+        const handouts = (s.handouts && s.handouts.length)
+          ? `<div class="evc-session-handouts">${s.handouts.map(h=>`<a class="evc-session-handout" href="${escapeAttr(h.file_url)}" target="_blank" rel="noopener">↓ ${escapeHtml(h.file_name)}</a>`).join('')}</div>` : '';
+        return `
         <div class="evc-session">
-          <div class="evc-session-time"${ef(`days.${i}.sessions.${si}.time`)}>${escapeHtml(s.time||'')}</div>
+          <div class="evc-session-time"${F('time')}>${escapeHtml(s.time||'')}</div>
           <div class="evc-session-body">
-            ${s.track ? `<span class="evc-session-track"${ef(`days.${i}.sessions.${si}.track`)}>${escapeHtml(s.track)}</span>` : ''}
-            <h3 class="evc-session-title"${ef(`days.${i}.sessions.${si}.title`)}>${escapeHtml(s.title||'')}</h3>
-            ${s.speaker ? `<p class="evc-session-speaker"${ef(`days.${i}.sessions.${si}.speaker`)}>${escapeHtml(s.speaker)}</p>` : ''}
-            ${s.description ? `<p class="evc-session-desc"${ef(`days.${i}.sessions.${si}.description`)}>${escapeHtml(s.description)}</p>` : ''}
+            ${s.track ? `<span class="evc-session-track"${F('track')}>${escapeHtml(s.track)}</span>` : ''}
+            <h3 class="evc-session-title"${F('title')}>${escapeHtml(s.title||'')}</h3>
+            ${s.speaker ? `<p class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</p>` : ''}
+            ${s.description ? `<p class="evc-session-desc"${F('description')}>${escapeHtml(s.description)}</p>` : ''}
+            ${handouts}
           </div>
-        </div>`).join('')}
+        </div>`;
+      }).join('')}
     </div>`).join('');
+  const manageNote = (EDITOR_MODE && live)
+    ? `<p class="evc-live-note">◆ The agenda is managed in the <strong>Program</strong> tab. Edits there appear here automatically.</p>` : '';
   return `<section class="evc-schedule" id="schedule">
   <div class="evc-container">
     <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Program')}</p>
     <h2${ef('heading')}>${escapeHtml(content.heading || 'Schedule & Agenda')}</h2>
+    ${manageNote}
     <div class="evc-tabs-nav">${tabsHtml}</div>
     <div class="evc-tabs-body">${daysHtml}</div>
   </div>
@@ -1336,6 +1398,11 @@ p  { color: var(--ev-text-muted); }
 .evc-session-title { font-size: 1rem; font-weight: 700; color: var(--ev-text); margin-bottom: 4px; }
 .evc-session-speaker { font-size: 0.875rem; color: var(--ev-text-muted); margin-bottom: 4px; }
 .evc-session-desc { font-size: 0.875rem; }
+.evc-session-handouts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.evc-session-handout { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; font-weight: 600; text-decoration: none; color: var(--ev-accent); border: 1px solid var(--ev-border); border-radius: 6px; padding: 4px 10px; transition: background 0.15s; }
+.evc-session-handout:hover { background: color-mix(in srgb, var(--ev-accent) 12%, transparent); }
+.evc-live-note { font-size: 0.8rem; color: var(--ev-text-muted); border: 1px dashed var(--ev-border); border-radius: 8px; padding: 8px 12px; margin: 0 auto 20px; max-width: 520px; }
+.evc-empty-note { font-size: 0.9rem; color: var(--ev-text-muted); text-align: center; }
 
 /* ── Sponsors ───────────────────────────────────────────── */
 .evc-sponsor-tier { margin-bottom: 48px; }
@@ -2091,6 +2158,32 @@ ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
 
 export function renderPage(page, sections, event) {
   return renderPageHtml(page, event, sections);
+}
+
+// Load the live program (visible tracks, sessions with speaker names +
+// handouts, and speakers) for a data-bound render. Attach the result to
+// `event.program` before calling renderPage/renderPageHtml so the Speakers
+// and Schedule sections render from it. Returns empty arrays on any error so a
+// page never goes dark because of the program tables.
+export async function loadProgramData(pool, eventId) {
+  try {
+    const [tracks, sessions, speakers] = await Promise.all([
+      pool.query(`SELECT id, name, color_hex FROM tracks WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
+      pool.query(
+        `SELECT s.id, s.track_id, s.title, s.description, s.starts_at, s.ends_at, s.room,
+           COALESCE((SELECT string_agg(spk.full_name, ', ' ORDER BY ss.sort_order)
+                     FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
+                     WHERE ss.session_id = s.id AND spk.hidden = false), '') AS speaker_names,
+           COALESCE((SELECT jsonb_agg(jsonb_build_object('file_name', file_name, 'file_url', file_url) ORDER BY sort_order)
+                     FROM session_handouts WHERE session_id = s.id), '[]'::jsonb) AS handouts
+         FROM sessions s WHERE s.event_id = $1 AND s.hidden = false
+         ORDER BY s.sort_order, s.starts_at NULLS LAST, s.created_at`, [eventId]),
+      pool.query(`SELECT full_name, title, organization, bio, photo_url FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
+    ]);
+    return { tracks: tracks.rows, sessions: sessions.rows, speakers: speakers.rows };
+  } catch (e) {
+    return { tracks: [], sessions: [], speakers: [] };
+  }
 }
 
 export async function loadPage(pool, eventId, slug) {
