@@ -523,6 +523,7 @@
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/email-builder.js"></script>
 
 <!-- ══ Login screen ══════════════════════════════════════ -->
 <div id="login-screen" style="display:none;">
@@ -1121,14 +1122,56 @@
       ${isBuiltin ? '' : `<label class="ov-label">Template name</label><input type="text" id="em-name" class="ov-input" value="${escapeHtml(emCurrent.name || '')}" />`}
       <label class="ov-label">Subject</label>
       <input type="text" id="em-subject" class="ov-input" value="${escapeHtml(emCurrent.subject || '')}" />
-      <label class="ov-label">Body (HTML — merge tags allowed)</label>
-      <textarea id="em-body" class="ov-input" style="min-height:170px;font-family:monospace;font-size:12px;">${escapeHtml(emCurrent.body_html || '')}</textarea>
+      <label class="ov-label" style="display:flex;align-items:center;gap:10px;">Body
+        <span style="display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;font-size:11px;font-weight:600;">
+          <button type="button" id="em-mode-design" style="border:none;background:var(--purple);color:#fff;padding:4px 12px;cursor:pointer;">Design</button>
+          <button type="button" id="em-mode-code" style="border:none;background:#fff;color:#4b4660;padding:4px 12px;cursor:pointer;">Code</button>
+        </span>
+        <span class="sub" style="font-weight:400;">merge tags &amp; QR supported</span>
+      </label>
+      <div id="em-builder-mount"></div>
+      <textarea id="em-body" class="ov-input" style="display:none;min-height:220px;font-family:monospace;font-size:12px;">${escapeHtml(emCurrent.body_html || '')}</textarea>
       <div style="display:flex;gap:8px;margin-top:12px;">
         <button class="btn btn-primary" id="em-save">Save</button>
         ${isBuiltin && !emCurrent.isDefault ? '<button class="btn btn-secondary" id="em-reset">Reset to default</button>' : ''}
         ${!isBuiltin && emCurrent.id ? '<button class="btn btn-secondary" id="em-delete" style="color:#d6335a;">Delete</button>' : ''}
         <span class="sub" id="em-msg"></span>
       </div>`;
+    // ── Drag-and-drop email builder (Design) with a raw HTML (Code) fallback ──
+    const emBodyTa = document.getElementById('em-body');
+    const emMount = document.getElementById('em-builder-mount');
+    let emBuilder = null, emMode = 'design';
+    async function emUpload() {
+      return new Promise((resolve) => {
+        const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
+        inp.onchange = async () => {
+          const file = inp.files[0]; if (!file) return resolve(null);
+          try {
+            const fd = new FormData(); fd.append('image', file);
+            const res = await fetch(`${DASH_API}/events/${currentEvent.id}/images`, { method: 'POST', body: fd, credentials: 'include' });
+            const d = await res.json(); resolve(res.ok ? d.url : null);
+          } catch (e) { resolve(null); }
+        };
+        inp.click();
+      });
+    }
+    function emInitBuilder(html) {
+      emMount.innerHTML = '';
+      emBuilder = EvEmailBuilder.mount(emMount, html);
+      emBuilder.setUploadHandler(emUpload);
+    }
+    function emGetBody() { return emMode === 'design' && emBuilder ? emBuilder.getHtml() : emBodyTa.value; }
+    if (window.EvEmailBuilder) {
+      emInitBuilder(emCurrent.body_html || '');
+      const bDes = document.getElementById('em-mode-design'), bCode = document.getElementById('em-mode-code');
+      bDes.onclick = () => { if (emMode === 'design') return; emMode = 'design'; emInitBuilder(emBodyTa.value); emMount.style.display = ''; emBodyTa.style.display = 'none'; bDes.style.background = 'var(--purple)'; bDes.style.color = '#fff'; bCode.style.background = '#fff'; bCode.style.color = '#4b4660'; };
+      bCode.onclick = () => { if (emMode === 'code') return; emMode = 'code'; emBodyTa.value = emBuilder.getHtml(); emMount.style.display = 'none'; emBodyTa.style.display = ''; bCode.style.background = 'var(--purple)'; bCode.style.color = '#fff'; bDes.style.background = '#fff'; bDes.style.color = '#4b4660'; };
+    } else {
+      // builder script missing → fall back to the raw textarea
+      emMount.style.display = 'none'; emBodyTa.style.display = ''; emMode = 'code';
+      const t = document.getElementById('em-mode-design'); if (t) t.parentElement.style.display = 'none';
+    }
+
     document.getElementById('em-save').addEventListener('click', async () => {
       const msg = document.getElementById('em-msg');
       try {
@@ -1136,7 +1179,7 @@
           key: isBuiltin ? 'confirmation' : undefined,
           name: isBuiltin ? 'Confirmation / QR ticket' : document.getElementById('em-name').value.trim(),
           subject: document.getElementById('em-subject').value.trim(),
-          body_html: document.getElementById('em-body').value,
+          body_html: emGetBody(),
         };
         if (emCurrent.id && !isBuiltin) await api(`/email-templates/${emCurrent.id}`, { method: 'PATCH', body });
         else await api(`/events/${currentEvent.id}/email-templates`, { method: 'POST', body });

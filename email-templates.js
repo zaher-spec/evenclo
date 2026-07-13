@@ -1,9 +1,17 @@
 // Delivery 3: DB-backed email templates shared by public registration,
 // resends, approvals, waitlist promotions, and campaigns.
+import { generateQrCodePng } from './email.js';
+
 export function renderMergeTags(str, reg, ev) {
   const first = (reg.full_name || '').split(/\s+/)[0] || '';
+  // {{qr_image}} embeds the ticket QR as an inline image referenced by
+  // cid:qrcode. The actual PNG is attached at send time (see qrImagesFor /
+  // sendRawEmail). Embedding beats an external image URL: it renders even when
+  // the mail client blocks remote images, and doesn't depend on a third-party
+  // QR service — which is why campaigns (external URL) failed to show the code
+  // while the (cid-based) confirmation email worked.
   const qrImg = reg.qr_code
-    ? `<img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(reg.qr_code)}" alt="Your ticket QR" width="220" height="220" style="display:block;" />`
+    ? `<img src="cid:qrcode" alt="Your ticket QR" width="220" height="220" style="display:block;" />`
     : '';
   return String(str || '')
     .replace(/\{\{\s*first_name\s*\}\}/gi, first)
@@ -17,27 +25,40 @@ export function renderMergeTags(str, reg, ev) {
     .replace(/\{\{\s*qr_code\s*\}\}/gi, reg.qr_code || '');
 }
 
+// Builds the Mandrill inline-image attachment for the ticket QR, but only when
+// the message actually references it (cid:qrcode) and there's a code to encode.
+// Returns [] otherwise so an unused image is never attached.
+export async function qrImagesFor(html, qrCodeValue) {
+  if (!qrCodeValue || !/cid:qrcode/i.test(String(html || ''))) return [];
+  try {
+    const png = await generateQrCodePng(qrCodeValue);
+    return [{ type: 'image/png', name: 'qrcode', content: png.toString('base64') }];
+  } catch (e) {
+    return [];
+  }
+}
+
 export async function getConfirmationOverride(pool, eventId) {
   const { rows } = await pool.query(
     `SELECT subject, body_html FROM email_templates WHERE event_id = $1 AND key = 'confirmation'`, [eventId]);
   return rows[0] || null;
 }
 
-export async function sendRawEmail({ toEmail, toName, fromName, subject, html }) {
+export async function sendRawEmail({ toEmail, toName, fromName, subject, html, qrCodeValue }) {
   const apiKey = process.env.MANDRILL_API_KEY;
   if (!apiKey) return { ok: false, error: 'Email not configured' };
   try {
+    const images = await qrImagesFor(html, qrCodeValue);
+    const message = {
+      from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
+      from_name: fromName || process.env.MANDRILL_FROM_NAME || 'evenclo.',
+      to: [{ email: toEmail, name: toName || toEmail }],
+      subject, html, track_opens: true,
+    };
+    if (images.length) message.images = images;
     const resp = await fetch('https://mandrillapp.com/api/1.0/messages/send.json', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        key: apiKey,
-        message: {
-          from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
-          from_name: fromName || process.env.MANDRILL_FROM_NAME || 'evenclo.',
-          to: [{ email: toEmail, name: toName || toEmail }],
-          subject, html, track_opens: true,
-        },
-      }),
+      body: JSON.stringify({ key: apiKey, message }),
     });
     const data = await resp.json();
     const status = Array.isArray(data) && data[0] ? data[0].status : 'unknown';
@@ -54,6 +75,7 @@ export async function sendConfirmationViaOverride(pool, ev, reg) {
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
     subject: renderMergeTags(tpl.subject, reg, ev),
     html: renderMergeTags(tpl.body_html, reg, ev),
+    qrCodeValue: reg.qr_code,
   });
 }
 
@@ -97,6 +119,7 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
             toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
             subject: renderMergeTags(job.tpl_subject, reg, ev),
             html: renderMergeTags(job.tpl_body, reg, ev),
+            qrCodeValue: reg.qr_code,
           });
           await pool.query(
             `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error)

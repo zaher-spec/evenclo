@@ -10,7 +10,7 @@ const MANDRILL_API_URL = 'https://mandrillapp.com/api/1.0/messages/send.json';
  * raw UUID, nothing time-limited or single-use, since it needs to remain
  * valid for re-scanning at any point after registration.
  */
-async function generateQrCodePng(qrCodeValue) {
+export async function generateQrCodePng(qrCodeValue) {
   // Returns a Buffer of PNG image data
   return QRCode.toBuffer(qrCodeValue, {
     type: 'png',

@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
-import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride } from '../email-templates.js';
+import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
 import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation } from '../whatsapp.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
@@ -411,31 +411,36 @@ export default function registrantsRoutes(pool) {
   }
   function mergeTags(str, reg, ev) {
     const first = (reg.full_name || '').split(/\s+/)[0] || '';
+    const qrImg = reg.qr_code
+      ? `<img src="cid:qrcode" alt="Your ticket QR" width="220" height="220" style="display:block;" />` : '';
     return String(str || '')
       .replace(/\{\{\s*first_name\s*\}\}/gi, first)
       .replace(/\{\{\s*full_name\s*\}\}/gi, reg.full_name || '')
       .replace(/\{\{\s*email\s*\}\}/gi, reg.email || '')
       .replace(/\{\{\s*ticket_type\s*\}\}/gi, reg.attendee_type_name || '')
       .replace(/\{\{\s*event_title\s*\}\}/gi, ev.title || '')
-      .replace(/\{\{\s*event_date\s*\}\}/gi, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString() : '');
+      .replace(/\{\{\s*event_date\s*\}\}/gi, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString() : '')
+      .replace(/\{\{\s*qr_image\s*\}\}/gi, qrImg)
+      .replace(/\{\{\s*qr_code\s*\}\}/gi, reg.qr_code || '');
   }
   async function sendCustomEmail(ev, reg, subject, bodyHtml) {
     const apiKey = process.env.MANDRILL_API_KEY;
     if (!apiKey) return { ok: false, error: 'Email not configured' };
     try {
+      const html = mergeTags(bodyHtml, reg, ev).replace(/\n/g, '<br/>');
+      const images = await qrImagesFor(html, reg.qr_code);
+      const message = {
+        from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
+        from_name: process.env.MANDRILL_FROM_NAME || ev.title || 'evenclo.',
+        to: [{ email: reg.email, name: reg.full_name }],
+        subject: mergeTags(subject, reg, ev),
+        html,
+        track_opens: true,
+      };
+      if (images.length) message.images = images;
       const resp = await fetch('https://mandrillapp.com/api/1.0/messages/send.json', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          key: apiKey,
-          message: {
-            from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
-            from_name: process.env.MANDRILL_FROM_NAME || ev.title || 'evenclo.',
-            to: [{ email: reg.email, name: reg.full_name }],
-            subject: mergeTags(subject, reg, ev),
-            html: mergeTags(bodyHtml, reg, ev).replace(/\n/g, '<br/>'),
-            track_opens: true,
-          },
-        }),
+        body: JSON.stringify({ key: apiKey, message }),
       });
       const data = await resp.json();
       const status = Array.isArray(data) && data[0] ? data[0].status : 'unknown';
@@ -900,7 +905,7 @@ export default function registrantsRoutes(pool) {
         const fake = { full_name: 'Test Attendee', email: test_to, qr_code: 'TEST-QR', attendee_type_name: 'General' };
         const r = await sendRawEmail({ toEmail: test_to, toName: 'Test', fromName: ev.title,
           subject: '[TEST] ' + renderMergeTags(tpl.subject, fake, ev),
-          html: renderMergeTags(tpl.body_html, fake, ev) });
+          html: renderMergeTags(tpl.body_html, fake, ev), qrCodeValue: fake.qr_code });
         return res.json({ test: true, sent: r.ok !== false ? 1 : 0, failed: r.ok === false ? 1 : 0, error: r.error });
       }
 
@@ -919,7 +924,7 @@ export default function registrantsRoutes(pool) {
       for (const reg of regs) {
         const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
           subject: renderMergeTags(tpl.subject, reg, ev),
-          html: renderMergeTags(tpl.body_html, reg, ev) });
+          html: renderMergeTags(tpl.body_html, reg, ev), qrCodeValue: reg.qr_code });
         await logComm(ev.id, reg.id, 'campaign:' + tpl.name, renderMergeTags(tpl.subject, reg, ev), r, req.user.id);
         if (r.ok !== false) sent++; else failed++;
       }
