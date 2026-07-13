@@ -93,6 +93,24 @@
   .color-field input[type="color"] { width: 40px; height: 36px; padding: 2px; flex-shrink: 0; cursor: pointer; }
   .color-field input[type="text"], .color-field input:not([type]) { flex: 1; font-family: 'SF Mono', Consolas, Monaco, monospace; }
 
+  /* ---------- template picker (create-event modal) ---------- */
+  .tpl-picker { display: grid; grid-template-columns: 1fr; gap: 8px; margin-bottom: 6px; }
+  .tpl-card { position: relative; display: flex; align-items: stretch; text-align: left; border: 1.5px solid var(--border); border-radius: 10px; padding: 0; background: var(--surface); cursor: pointer; overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease; }
+  .tpl-card:hover { border-color: var(--purple); }
+  .tpl-card.is-selected { border-color: var(--purple); box-shadow: 0 0 0 3px color-mix(in srgb, var(--purple) 22%, transparent); }
+  .tpl-card:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+  .tpl-swatch { width: 60px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; gap: 0; }
+  .tpl-swatch .dot { width: 15px; height: 15px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,0.55); margin-right: -4px; }
+  .tpl-body { padding: 9px 34px 9px 12px; flex: 1; min-width: 0; }
+  .tpl-name { font-size: 13px; font-weight: 700; color: var(--text, #1d1a24); display: flex; align-items: center; gap: 6px; }
+  .tpl-badge { font-size: 9px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #7a5cff; background: color-mix(in srgb, #7a5cff 14%, transparent); padding: 2px 6px; border-radius: 20px; }
+  .tpl-badge.energetic { color: #e11d74; background: color-mix(in srgb, #e11d74 13%, transparent); }
+  .tpl-badge.editorial { color: #9c3d2a; background: color-mix(in srgb, #9c3d2a 13%, transparent); }
+  .tpl-badge.interactive { color: #0891b2; background: color-mix(in srgb, #0891b2 14%, transparent); }
+  .tpl-tagline { font-size: 11px; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
+  .tpl-check { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); width: 18px; height: 18px; border-radius: 50%; background: var(--purple); color: #fff; font-size: 11px; display: none; align-items: center; justify-content: center; }
+  .tpl-card.is-selected .tpl-check { display: flex; }
+
   /* ---------- page editor modal (wide variant) ---------- */
   .modal.page-editor { max-width: 1100px; height: 85vh; display: flex; flex-direction: column; padding: 20px; }
   .page-editor-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; flex-shrink: 0; }
@@ -488,6 +506,64 @@ document.getElementById('open-create-event').addEventListener('click', () => {
     <h3>New event</h3>
     <p class="sub">The slug becomes your live page immediately: yourslug.evenclo.com</p>
     <form id="create-event-form">
+      <label>Template</label>
+      <div class="tpl-picker" id="ce-tpl-picker">
+        <button type="button" class="tpl-card is-selected" data-tpl="classic" aria-pressed="true">
+          <div class="tpl-swatch" style="background:linear-gradient(135deg,#1a1030,#0f0a1a);">
+            <span class="dot" style="background:#6c47ff;"></span>
+            <span class="dot" style="background:#ffa345;"></span>
+          </div>
+          <div class="tpl-body">
+            <div class="tpl-name">Classic</div>
+            <div class="tpl-tagline">Clean, dark all-rounder. Ready for any event.</div>
+          </div>
+          <div class="tpl-check">✓</div>
+        </button>
+        <button type="button" class="tpl-card" data-tpl="aurora" aria-pressed="false">
+          <div class="tpl-swatch" style="background:radial-gradient(120% 90% at 20% 15%,rgba(124,92,255,.7),transparent 60%),linear-gradient(135deg,#0e1626,#070a16);">
+            <span class="dot" style="background:#7c5cff;"></span>
+            <span class="dot" style="background:#ffce54;"></span>
+          </div>
+          <div class="tpl-body">
+            <div class="tpl-name">Aurora <span class="tpl-badge">Premium</span></div>
+            <div class="tpl-tagline">Dark, luminous showpiece — big first impression.</div>
+          </div>
+          <div class="tpl-check">✓</div>
+        </button>
+        <button type="button" class="tpl-card" data-tpl="vivid" aria-pressed="false">
+          <div class="tpl-swatch" style="background:radial-gradient(120% 90% at 20% 15%,#ffe1ec,transparent 60%),radial-gradient(120% 90% at 85% 20%,#e9e2ff,transparent 60%),linear-gradient(135deg,#fffdfc,#fff6fa);">
+            <span class="dot" style="background:#e11d74;"></span>
+            <span class="dot" style="background:#ffca3a;"></span>
+          </div>
+          <div class="tpl-body">
+            <div class="tpl-name">Vivid <span class="tpl-badge energetic">Youthful</span></div>
+            <div class="tpl-tagline">Bright, playful and media-first — built for buzz.</div>
+          </div>
+          <div class="tpl-check">✓</div>
+        </button>
+        <button type="button" class="tpl-card" data-tpl="atelier" aria-pressed="false">
+          <div class="tpl-swatch" style="background:linear-gradient(135deg,#faf6ee 0 50%,#211d1a 50% 100%);">
+            <span class="dot" style="background:#9c3d2a;"></span>
+            <span class="dot" style="background:#211d1a;"></span>
+          </div>
+          <div class="tpl-body">
+            <div class="tpl-name">Atelier <span class="tpl-badge editorial">Editorial</span></div>
+            <div class="tpl-tagline">Split-screen: a fixed cover beside a quiet scrolling column.</div>
+          </div>
+          <div class="tpl-check">✓</div>
+        </button>
+        <button type="button" class="tpl-card" data-tpl="prism" aria-pressed="false">
+          <div class="tpl-swatch" style="background:radial-gradient(120% 90% at 20% 15%,rgba(34,211,238,.55),transparent 60%),radial-gradient(120% 90% at 85% 80%,rgba(163,230,53,.5),transparent 60%),linear-gradient(135deg,#141b24,#0b0f14);">
+            <span class="dot" style="background:#22d3ee;"></span>
+            <span class="dot" style="background:#a3e635;"></span>
+          </div>
+          <div class="tpl-body">
+            <div class="tpl-name">Prism <span class="tpl-badge interactive">3D · Interactive</span></div>
+            <div class="tpl-tagline">Low-poly WebGL hero visitors can drag, spin and scatter.</div>
+          </div>
+          <div class="tpl-check">✓</div>
+        </button>
+      </div>
       <label for="ce-title">Event title</label>
       <input id="ce-title" required placeholder="e.g. Summit 2026" />
       <label for="ce-slug">Slug (subdomain)</label>
@@ -545,6 +621,38 @@ document.getElementById('open-create-event').addEventListener('click', () => {
   linkColorInputs('#ce-primary-color-picker', '#ce-primary-color');
   linkColorInputs('#ce-accent-color-picker', '#ce-accent-color');
 
+  // Template picker. Selecting a template pre-fills the accent/primary color
+  // pickers with that template's palette (the rest of the theme — background,
+  // surface, text, font — is applied server-side from the template). The user
+  // can still override the visible colors before submitting. `selectedTemplate`
+  // is sent to the API and decides which page/section recipe gets seeded.
+  const TEMPLATE_PALETTES = {
+    classic: { primary: '#624185', accent: '#FFA345' },
+    aurora:  { primary: '#7C5CFF', accent: '#FFCE54' },
+    vivid:   { primary: '#E11D74', accent: '#FFCA3A' },
+    atelier: { primary: '#9C3D2A', accent: '#C9863F' },
+    prism:   { primary: '#22D3EE', accent: '#A3E635' },
+  };
+  let selectedTemplate = 'classic';
+  const tplCards = [...modal.querySelectorAll('.tpl-card')];
+  tplCards.forEach((card) => {
+    card.addEventListener('click', () => {
+      selectedTemplate = card.dataset.tpl;
+      tplCards.forEach((c) => {
+        const on = c === card;
+        c.classList.toggle('is-selected', on);
+        c.setAttribute('aria-pressed', String(on));
+      });
+      const pal = TEMPLATE_PALETTES[selectedTemplate];
+      if (pal) {
+        modal.querySelector('#ce-primary-color').value = pal.primary;
+        modal.querySelector('#ce-primary-color-picker').value = pal.primary;
+        modal.querySelector('#ce-accent-color').value = pal.accent;
+        modal.querySelector('#ce-accent-color-picker').value = pal.accent;
+      }
+    });
+  });
+
   modal.querySelector('#create-event-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errEl = modal.querySelector('#create-event-error');
@@ -567,6 +675,7 @@ document.getElementById('open-create-event').addEventListener('click', () => {
       venue_city: modal.querySelector('#ce-venue-city').value.trim() || null,
       primary_color: modal.querySelector('#ce-primary-color').value.trim() || '#624185',
       accent_color: modal.querySelector('#ce-accent-color').value.trim() || '#FFA345',
+      template: selectedTemplate,
     };
 
     try {

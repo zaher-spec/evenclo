@@ -4,7 +4,7 @@ import { renderPageHtml } from '../section-renderer.js';
 
 const VALID_SECTION_TYPES = new Set([
   // current
-  'navbar', 'hero', 'about_event', 'countdown', 'speakers', 'schedule_agenda',
+  'navbar', 'cover', 'hero', 'webgl_hero', 'about_event', 'countdown', 'speakers', 'schedule_agenda',
   'sponsors', 'testimonials', 'gallery', 'pricing_tickets', 'venue_location',
   'faq_accordion', 'registration_cta', 'registration_form', 'footer',
   // legacy (kept so existing events don't break)

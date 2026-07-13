@@ -2,6 +2,8 @@
 // Server-side renderer for the structured event landing page system.
 // Exports: renderPage, renderPageHtml, loadPage, hasSectionPages, seedDefaultTemplate
 
+import { getTemplate, DEFAULT_TEMPLATE_KEY } from './templates/site-templates.js';
+
 // ---------- helpers ----------
 
 function escapeHtml(str) {
@@ -837,9 +839,93 @@ const EDITOR_BRIDGE_SCRIPT = `
 
 // ---------- section renderer map ----------
 
+// Interactive low-poly WebGL hero. Renders a <canvas> with the headline/CTA
+// layered over it as real DOM (so it survives no-WebGL, screen readers and SEO),
+// plus a small JSON config the shared WEBGL_HERO_SCRIPT reads to build the scene.
+// Scene colors default to the event's own theme (primary/accent). The heavy
+// three.js work + all interaction/guards live in WEBGL_HERO_SCRIPT.
+function renderWebglHero(content, event) {
+  const c1 = escapeCss(content.color1 || event.primary_color, '#22d3ee');
+  const c2 = escapeCss(content.color2 || event.accent_color, '#a3e635');
+  const c3 = escapeCss(content.color3, '#c084fc');
+  const preset = ['cluster', 'crystal'].includes(content.preset) ? content.preset : 'cluster';
+  const density = ['low', 'medium', 'high'].includes(content.density) ? content.density : 'medium';
+  const countMap = { low: [18, 10], medium: [32, 16], high: [52, 24] };
+  const [desktop, mobile] = countMap[density];
+  const cfg = { preset, colors: [c1, c2, c3], count: { desktop, mobile } };
+
+  const badge = content.badge_text
+    ? `<div class="evc-webgl-badge"${ef('badge_text')}>${escapeHtml(content.badge_text)}</div>` : '';
+  const subtitle = content.subtitle
+    ? `<p class="evc-webgl-subtitle"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : '';
+  const cta1 = content.cta_label
+    ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary"${ef('cta_label')}>${escapeHtml(content.cta_label)}</a>` : '';
+  const cta2 = content.cta2_label
+    ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-btn evc-btn-ghost"${ef('cta2_label')}>${escapeHtml(content.cta2_label)}</a>` : '';
+  const hint = escapeHtml(content.hint || 'Drag to explore · tap to shake');
+
+  return `<section class="evc-webgl" data-evc-preset="${escapeAttr(preset)}">
+  <canvas class="evc-webgl-canvas"></canvas>
+  <div class="evc-webgl-overlay"></div>
+  <script type="application/json" class="evc-webgl-cfg">${JSON.stringify(cfg).replace(/</g, '\\u003c')}</script>
+  <div class="evc-webgl-content">
+    ${badge}
+    <h1 class="evc-webgl-title"${ef('title')}>${escapeHtml(content.title || event.title)}</h1>
+    ${subtitle}
+    ${cta1 || cta2 ? `<div class="evc-webgl-ctas">${cta1}${cta2}</div>` : ''}
+  </div>
+  <div class="evc-webgl-hint"><span class="evc-webgl-hint-dot"></span>${hint}</div>
+</section>`;
+}
+
+// Cover pane for the split ("editorial") layout. Renders the fixed left-hand
+// pane: eyebrow, title, meta (date/venue), CTAs, and an optional vertical index
+// that doubles as in-page navigation (since split pages carry no navbar).
+// Inline-editable like every other section via ef().
+function renderCover(content, event) {
+  const eyebrow = content.eyebrow
+    ? `<p class="evc-cover-eyebrow"${ef('eyebrow')}>${escapeHtml(content.eyebrow)}</p>` : '';
+  const brand = event.logo_url
+    ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-cover-logo" />`
+    : '';
+  const meta = [];
+  if (event.starts_at) {
+    const d = new Date(event.starts_at);
+    meta.push(`<span class="evc-cover-meta-item">${d.toLocaleDateString('en-US',{weekday:'short',month:'long',day:'numeric',year:'numeric'})}</span>`);
+  }
+  const place = [event.venue_name, event.venue_city].filter(Boolean).join(', ');
+  if (place) meta.push(`<span class="evc-cover-meta-item">${escapeHtml(place)}</span>`);
+
+  const cta1 = content.cta_label
+    ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-cover-cta"><span${ef('cta_label')}>${escapeHtml(content.cta_label)}</span><span class="evc-cover-cta-arrow" aria-hidden="true">→</span></a>` : '';
+  const cta2 = content.cta2_label
+    ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-cover-cta2"><span${ef('cta2_label')}>${escapeHtml(content.cta2_label)}</span></a>` : '';
+
+  const index = (content.nav_links || []).map((l, i) => {
+    const raw = String(l.page_slug || '').trim();
+    const href = (raw.startsWith('#') || raw.startsWith('/') || raw.startsWith('http')) ? raw : `/${raw}`;
+    const n = String(i + 1).padStart(2, '0');
+    return `<a href="${escapeAttr(href)}" class="evc-cover-index-item"><span class="evc-cover-index-num">${n}</span>${escapeHtml(l.label)}</a>`;
+  }).join('');
+
+  return `<div class="evc-cover">
+  <div class="evc-cover-top">
+    ${brand}
+    ${eyebrow}
+    <h1 class="evc-cover-title"${ef('title')}>${escapeHtml(content.title || event.title)}</h1>
+    ${content.subtitle ? `<p class="evc-cover-subtitle"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : ''}
+    ${meta.length ? `<div class="evc-cover-meta">${meta.join('<span class="evc-cover-dot">·</span>')}</div>` : ''}
+    ${cta1 || cta2 ? `<div class="evc-cover-ctas">${cta1}${cta2}</div>` : ''}
+  </div>
+  ${index ? `<nav class="evc-cover-index" aria-label="Sections">${index}</nav>` : ''}
+</div>`;
+}
+
 const SECTION_RENDERERS = {
   navbar:             renderNavbar,
   hero:               renderHero,
+  webgl_hero:         renderWebglHero,
+  cover:              renderCover,
   about_event:        renderAboutEvent,
   countdown:          renderCountdown,
   speakers:           renderSpeakers,
@@ -873,8 +959,11 @@ const BASE_CSS = `
   --ev-bg:        BG_PLACEHOLDER;
   --ev-surface:   SURFACE_PLACEHOLDER;
   --ev-text:      TEXT_PLACEHOLDER;
-  --ev-text-muted: rgba(255,255,255,0.55);
-  --ev-border:    rgba(255,255,255,0.10);
+  /* Derived from --ev-text so both dark and light themes stay legible.
+     Dark text=#fff → ~white muted/border (matches the previous hardcoded
+     rgba(255,255,255,.55)/.10); light text=dark ink → readable grey. */
+  --ev-text-muted: color-mix(in srgb, var(--ev-text) 60%, transparent);
+  --ev-border:    color-mix(in srgb, var(--ev-text) 14%, transparent);
   --ev-radius:    12px;
   --ev-radius-lg: 20px;
   --ev-shadow:    0 4px 24px rgba(0,0,0,0.35);
@@ -951,12 +1040,12 @@ p  { color: var(--ev-text-muted); }
   box-shadow: 0 8px 32px color-mix(in srgb, var(--ev-accent) 55%, transparent);
 }
 .evc-btn-ghost {
-  background: rgba(255,255,255,0.08);
+  background: color-mix(in srgb, var(--ev-text) 6%, transparent);
   color: var(--ev-text);
   border-color: var(--ev-border);
   backdrop-filter: blur(8px);
 }
-.evc-btn-ghost:hover { background: rgba(255,255,255,0.14); }
+.evc-btn-ghost:hover { background: color-mix(in srgb, var(--ev-text) 11%, transparent); }
 .evc-btn-outline {
   background: transparent;
   color: var(--ev-accent);
@@ -970,12 +1059,12 @@ p  { color: var(--ev-text-muted); }
   inset-block-start: 0;
   inset-inline: 0;
   z-index: 1000;
-  background: rgba(10,5,21,0.7);
+  background: color-mix(in srgb, var(--ev-bg) 72%, transparent);
   backdrop-filter: blur(16px) saturate(1.4);
   border-bottom: 1px solid var(--ev-border);
   transition: background 0.3s;
 }
-.evc-navbar.is-scrolled { background: rgba(10,5,21,0.95); }
+.evc-navbar.is-scrolled { background: color-mix(in srgb, var(--ev-bg) 94%, transparent); }
 
 .evc-navbar-inner {
   display: flex;
@@ -1006,7 +1095,7 @@ p  { color: var(--ev-text-muted); }
   text-decoration: none;
   transition: color 0.15s, background 0.15s;
 }
-.evc-nav-link:hover { color: var(--ev-text); background: rgba(255,255,255,0.06); }
+.evc-nav-link:hover { color: var(--ev-text); background: color-mix(in srgb, var(--ev-text) 7%, transparent); }
 
 .evc-navbar-actions { display: flex; align-items: center; gap: 12px; }
 .evc-nav-cta { padding: 8px 20px; font-size: 0.875rem; }
@@ -1490,6 +1579,143 @@ p  { color: var(--ev-text-muted); }
   .evc-session { grid-template-columns: 80px 1fr; gap: 12px; }
   .evc-footer-bottom-inner { flex-direction: column; text-align: center; }
 }
+
+/* ══ Split ("editorial") layout ═══════════════════════════════════
+   Activated only when a page contains a \`cover\` section. The cover is a
+   sticky full-height pane; the remaining sections flow in a scrolling
+   column beside it. The cover pane inverts the palette (uses --ev-text as
+   its background and --ev-bg as its ink) for a high-contrast editorial
+   split that themes automatically from the event's own colors. */
+.evc-split { display: grid; grid-template-columns: 42% 1fr; align-items: start; }
+.evc-split-cover {
+  position: sticky;
+  inset-block-start: 0;
+  height: 100vh;
+  height: 100svh;
+  overflow: hidden;
+  background: var(--ev-text);
+  color: var(--ev-bg);
+  display: flex;
+}
+.evc-split-cover > .evc-sec-wrap { flex: 1; display: flex; }
+.evc-split-main { min-width: 0; }
+/* In the scroll column, keep the standard sections comfortably inset. */
+.evc-split-main .evc-container { padding-inline: clamp(24px, 5vw, 72px); }
+.evc-split-main > .evc-sec-wrap:first-child > section { padding-block-start: clamp(64px, 9vw, 120px); }
+
+.evc-cover {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  padding: clamp(32px, 4.5vw, 68px);
+}
+.evc-cover-logo { height: 40px; width: auto; margin-bottom: 8px; filter: brightness(0) invert(1); }
+.evc-cover-eyebrow {
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.24em;
+  color: var(--ev-primary); margin-bottom: 22px;
+}
+.evc-cover-title {
+  font-size: clamp(2.4rem, 4.6vw, 4.4rem);
+  font-weight: 800; line-height: 1.02; letter-spacing: -0.015em;
+  color: var(--ev-bg);
+}
+.evc-cover-subtitle {
+  margin-top: 20px; max-width: 34ch;
+  font-size: clamp(1rem, 1.3vw, 1.18rem); line-height: 1.6;
+  color: color-mix(in srgb, var(--ev-bg) 72%, transparent);
+}
+.evc-cover-meta {
+  margin-top: 26px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+  font-size: 0.9rem; letter-spacing: 0.02em;
+  color: color-mix(in srgb, var(--ev-bg) 82%, transparent);
+}
+.evc-cover-dot { opacity: 0.5; }
+.evc-cover-ctas { margin-top: 34px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; }
+.evc-cover-cta {
+  display: inline-flex; align-items: center; gap: 12px;
+  background: var(--ev-bg); color: var(--ev-text);
+  padding: 14px 26px; border-radius: 2px; text-decoration: none;
+  font-weight: 700; font-size: 0.95rem; letter-spacing: 0.01em;
+  transition: gap 0.2s ease, transform 0.2s ease;
+}
+.evc-cover-cta:hover { gap: 18px; transform: translateY(-1px); }
+.evc-cover-cta-arrow { transition: transform 0.2s ease; }
+.evc-cover-cta2 {
+  color: var(--ev-bg); text-decoration: none; font-weight: 600; font-size: 0.95rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--ev-bg) 45%, transparent); padding-bottom: 2px;
+}
+.evc-cover-cta2:hover { border-bottom-color: var(--ev-bg); }
+.evc-cover-index { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid color-mix(in srgb, var(--ev-bg) 22%, transparent); padding-top: 18px; }
+.evc-cover-index-item {
+  display: flex; align-items: baseline; gap: 14px;
+  color: color-mix(in srgb, var(--ev-bg) 72%, transparent);
+  text-decoration: none; font-size: 0.98rem; padding: 7px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--ev-bg) 12%, transparent);
+  transition: color 0.15s ease, padding-inline-start 0.15s ease;
+}
+.evc-cover-index-item:hover { color: var(--ev-bg); padding-inline-start: 8px; }
+.evc-cover-index-num { font-size: 0.72rem; letter-spacing: 0.08em; color: var(--ev-primary); font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .evc-split { grid-template-columns: 1fr; }
+  .evc-split-cover { position: relative; height: auto; min-height: 82vh; }
+  .evc-split-main > .evc-sec-wrap:first-child > section { padding-block-start: clamp(56px, 9vw, 96px); }
+}
+
+/* ══ Interactive low-poly WebGL hero ══════════════════════════════
+   Canvas fills the section; headline/CTA are real DOM layered on top.
+   The section has a themed gradient background so that if WebGL is
+   unavailable (or three.js fails to load) it degrades to a clean
+   gradient hero with the copy intact. */
+.evc-webgl {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+  background:
+    radial-gradient(90% 70% at 18% 12%, color-mix(in srgb, var(--ev-primary) 26%, transparent) 0%, transparent 55%),
+    radial-gradient(80% 70% at 85% 20%, color-mix(in srgb, var(--ev-accent) 20%, transparent) 0%, transparent 55%),
+    var(--ev-bg);
+  touch-action: pan-y;
+}
+.evc-webgl.evc-webgl-grabbing { cursor: grabbing; }
+.evc-webgl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+.evc-webgl-overlay {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 42%, transparent 38%, color-mix(in srgb, var(--ev-bg) 72%, transparent) 100%);
+}
+.evc-webgl-cfg { display: none; }
+.evc-webgl-content {
+  position: relative; z-index: 2; text-align: center;
+  max-width: 820px; padding: 120px 24px 96px; pointer-events: none;
+}
+.evc-webgl-content a, .evc-webgl-content button { pointer-events: auto; }
+.evc-webgl-badge {
+  display: inline-block; margin-bottom: 22px; padding: 7px 16px;
+  font-size: 0.78rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ev-text); background: color-mix(in srgb, var(--ev-text) 8%, transparent);
+  border: 1px solid var(--ev-border); border-radius: 100px; backdrop-filter: blur(8px);
+}
+.evc-webgl-title { font-size: clamp(2.6rem, 6vw, 5rem); font-weight: 800; line-height: 1.03; letter-spacing: -0.02em; color: var(--ev-text); }
+.evc-webgl-subtitle { margin: 20px auto 0; max-width: 60ch; font-size: clamp(1.02rem, 1.5vw, 1.28rem); line-height: 1.6; color: var(--ev-text-muted); }
+.evc-webgl-ctas { margin-top: 34px; display: flex; gap: 14px; justify-content: center; flex-wrap: wrap; }
+.evc-webgl-hint {
+  position: absolute; z-index: 2; inset-block-end: 26px; inset-inline-start: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 9px; pointer-events: none;
+  font-size: 0.76rem; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap;
+  color: var(--ev-text-muted); opacity: 0; transition: opacity 0.6s ease;
+}
+.evc-webgl-live .evc-webgl-hint { opacity: 0.85; }
+.evc-webgl-fallback .evc-webgl-hint { display: none; }
+.evc-webgl-hint-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ev-accent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--ev-accent) 60%, transparent); animation: evc-webgl-pulse 2s ease-out infinite; }
+@keyframes evc-webgl-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ev-accent) 55%, transparent); } 70% { box-shadow: 0 0 0 10px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .evc-webgl-hint-dot { animation: none; } .evc-webgl { cursor: default; } }
 `;
 
 // ---------- interactive scripts ----------
@@ -1567,6 +1793,193 @@ const FAQ_SCRIPT = `
   });
 })();`;
 
+// Interactive low-poly WebGL hero. One shared script initialises every
+// .evc-webgl on the page. three.js is loaded lazily via dynamic import() so a
+// CDN/offline failure degrades gracefully to the CSS gradient hero (the canvas
+// is transparent and the headline/CTA are real DOM on top). Guards: WebGL
+// feature-detect, prefers-reduced-motion (static frame), capped DPR + count on
+// mobile, and the render loop pauses when the hero is offscreen or the tab is
+// hidden. Interaction: drag to orbit (with inertia), pointer parallax, a
+// cursor-tracking light, raycast hover highlight, and tap/click to "shake".
+const WEBGL_HERO_SCRIPT = `
+(function(){
+  var roots = [].slice.call(document.querySelectorAll('.evc-webgl'));
+  if (!roots.length) return;
+  var THREE_URL = 'https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js';
+  var reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function fallback(root){
+    var c = root.querySelector('.evc-webgl-canvas'); if (c) c.style.display = 'none';
+    root.classList.add('evc-webgl-fallback');
+  }
+
+  import(THREE_URL).then(function(THREE){
+    roots.forEach(function(root){ try { initHero(THREE, root); } catch(e){ fallback(root); } });
+  }).catch(function(){ roots.forEach(fallback); });
+
+  function readCfg(root){
+    var el = root.querySelector('.evc-webgl-cfg'); var cfg = {};
+    if (el){ try { cfg = JSON.parse(el.textContent); } catch(e){} }
+    if (!cfg.colors || !cfg.colors.length) cfg.colors = ['#22d3ee','#a3e635','#c084fc'];
+    if (!cfg.count) cfg.count = { desktop: 32, mobile: 16 };
+    cfg.preset = cfg.preset || 'cluster';
+    return cfg;
+  }
+
+  function initHero(THREE, root){
+    if (root.dataset.evcInit) return; root.dataset.evcInit = '1';
+    var canvas = root.querySelector('.evc-webgl-canvas'); if (!canvas) return;
+    var probe = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!probe) { fallback(root); return; }
+
+    var cfg = readCfg(root);
+    var mobile = matchMedia('(max-width: 768px)').matches;
+    var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: !mobile, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
+
+    var scene = new THREE.Scene();
+    var camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+    camera.position.set(0, 0, 15);
+
+    var pal = cfg.colors.map(function(h){ return new THREE.Color(h); });
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+    var key = new THREE.DirectionalLight(0xffffff, 1.05); key.position.set(6, 9, 7); scene.add(key);
+    var fill = new THREE.DirectionalLight(pal[0].getHex(), 0.55); fill.position.set(-7, -4, 4); scene.add(fill);
+    var cursorLight = new THREE.PointLight(pal[1].getHex(), 0.9, 60); cursorLight.position.set(0, 0, 12); scene.add(cursorLight);
+
+    var geoms;
+    if (cfg.preset === 'crystal') {
+      geoms = [ new THREE.OctahedronGeometry(1,0), new THREE.IcosahedronGeometry(1,0), new THREE.ConeGeometry(0.9,1.8,6) ];
+    } else {
+      geoms = [ new THREE.IcosahedronGeometry(1,0), new THREE.DodecahedronGeometry(1,0), new THREE.OctahedronGeometry(1,0), new THREE.TetrahedronGeometry(1,0), new THREE.ConeGeometry(1,1.6,5) ];
+    }
+
+    var group = new THREE.Group(); scene.add(group);
+    var count = mobile ? cfg.count.mobile : cfg.count.desktop;
+    var shapes = [];
+    var spreadX = cfg.preset === 'crystal' ? 5.5 : 9.5;
+    for (var i = 0; i < count; i++){
+      var g = geoms[(Math.random()*geoms.length)|0];
+      var col = pal[(Math.random()*pal.length)|0];
+      var mat = new THREE.MeshStandardMaterial({ color: col.clone(), flatShading: true, roughness: 0.42, metalness: 0.16, emissive: col.clone().multiplyScalar(0.14) });
+      var m = new THREE.Mesh(g, mat);
+      var base = new THREE.Vector3((Math.random()*2-1)*spreadX, (Math.random()*2-1)*spreadX*0.6, (Math.random()*2-1)*spreadX*0.55);
+      m.position.copy(base);
+      var s = (cfg.preset === 'crystal' ? 0.6 : 0.35) + Math.random()*0.95;
+      m.scale.setScalar(s);
+      m.rotation.set(Math.random()*6, Math.random()*6, Math.random()*6);
+      m.userData = { base: base.clone(), baseScale: s, targetScale: s,
+        spin: new THREE.Vector3((Math.random()-0.5)*0.012,(Math.random()-0.5)*0.012,(Math.random()-0.5)*0.012),
+        phase: Math.random()*6.28, offset: new THREE.Vector3() };
+      group.add(m); shapes.push(m);
+    }
+
+    var ray = new THREE.Raycaster();
+    var ndc = new THREE.Vector2(0,0);
+    var pointer = { x:0, y:0 };
+    var dragging = false, lastX = 0, lastY = 0, velX = 0, velY = 0, rotX = 0, rotY = 0, moved = 0;
+    var hovered = null;
+
+    function resize(){
+      var r = root.getBoundingClientRect();
+      var w = Math.max(1, r.width), h = Math.max(1, r.height);
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+    }
+    resize();
+    if (window.ResizeObserver) { new ResizeObserver(resize).observe(root); } else { window.addEventListener('resize', resize); }
+
+    function onMove(e){
+      var r = root.getBoundingClientRect();
+      pointer.x = ((e.clientX - r.left)/r.width)*2 - 1;
+      pointer.y = -(((e.clientY - r.top)/r.height)*2 - 1);
+      ndc.x = pointer.x; ndc.y = pointer.y;
+      if (dragging){ velY += (e.clientX - lastX)*0.006; velX += (e.clientY - lastY)*0.006; moved += Math.abs(e.clientX-lastX)+Math.abs(e.clientY-lastY); lastX = e.clientX; lastY = e.clientY; }
+    }
+    function onDown(e){
+      if (e.target.closest('a,button')) return;
+      dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY;
+      root.classList.add('evc-webgl-grabbing');
+      if (root.setPointerCapture) { try { root.setPointerCapture(e.pointerId); } catch(_){} }
+    }
+    function onUp(e){
+      if (e.target.closest('a,button')) return;
+      if (dragging && moved < 7) burst();
+      dragging = false; root.classList.remove('evc-webgl-grabbing');
+    }
+    root.addEventListener('pointermove', onMove);
+    root.addEventListener('pointerdown', onDown);
+    root.addEventListener('pointerup', onUp);
+    root.addEventListener('pointerleave', function(){ dragging = false; root.classList.remove('evc-webgl-grabbing'); });
+
+    function burst(){
+      for (var i = 0; i < shapes.length; i++){
+        var u = shapes[i].userData;
+        var dir = u.base.clone();
+        if (dir.lengthSq() < 0.001) dir.set(Math.random()-0.5, Math.random()-0.5, Math.random()-0.5);
+        dir.normalize().multiplyScalar(2.4 + Math.random()*1.8);
+        u.offset.add(dir);
+        u.targetScale = u.baseScale * 1.5;
+        (function(uu){ setTimeout(function(){ uu.targetScale = uu.baseScale; }, 240); })(u);
+      }
+      cursorLight.intensity = 3.0;
+    }
+
+    var running = true, raf = 0, t0 = performance.now();
+    function schedule(){ if (!raf) raf = requestAnimationFrame(tick); }
+    function stop(){ if (raf){ cancelAnimationFrame(raf); raf = 0; } }
+
+    function tick(){
+      raf = 0;
+      if (!running || reduced) return;
+      frame();
+      schedule();
+    }
+
+    function frame(){
+      var t = (performance.now() - t0) * 0.001;
+      ray.setFromCamera(ndc, camera);
+      var hit = ray.intersectObjects(shapes, false)[0];
+      var nh = hit ? hit.object : null;
+      if (nh !== hovered){
+        if (hovered) hovered.userData.targetScale = hovered.userData.baseScale;
+        hovered = nh;
+        if (hovered) hovered.userData.targetScale = hovered.userData.baseScale * 1.6;
+        root.style.cursor = hovered ? 'pointer' : '';
+      }
+      if (!dragging){ velY *= 0.94; velX *= 0.94; rotY += 0.0016; }
+      rotY += velY; rotX += velX;
+      rotX = Math.max(-0.6, Math.min(0.6, rotX));
+      group.rotation.y += (rotY + pointer.x*0.35 - group.rotation.y) * 0.08;
+      group.rotation.x += (rotX - pointer.y*0.28 - group.rotation.x) * 0.08;
+      cursorLight.position.set(pointer.x*11, pointer.y*8, 10);
+      cursorLight.intensity += (0.95 - cursorLight.intensity) * 0.06;
+      for (var i = 0; i < shapes.length; i++){
+        var m = shapes[i], u = m.userData;
+        m.rotation.x += u.spin.x; m.rotation.y += u.spin.y; m.rotation.z += u.spin.z;
+        u.offset.multiplyScalar(0.90);
+        var bob = Math.sin(t*0.8 + u.phase) * 0.25;
+        m.position.set(u.base.x + u.offset.x, u.base.y + u.offset.y + bob, u.base.z + u.offset.z);
+        m.scale.setScalar(m.scale.x + (u.targetScale - m.scale.x) * 0.12);
+        m.material.emissive.copy(m.material.color).multiplyScalar(m === hovered ? 0.5 : 0.14);
+      }
+      renderer.render(scene, camera);
+    }
+
+    var io = new IntersectionObserver(function(en){
+      en.forEach(function(e){ running = e.isIntersecting; if (running && !reduced) schedule(); else stop(); });
+    }, { threshold: 0.01 });
+    io.observe(root);
+    document.addEventListener('visibilitychange', function(){
+      if (document.hidden){ running = false; stop(); } else if (!reduced){ running = true; schedule(); }
+    });
+
+    root.classList.add('evc-webgl-live');
+    if (reduced){ resize(); frame(); } else { schedule(); }
+  }
+})();`;
+
 // ---------- page renderer ----------
 
 export function renderPageHtml(page, event, sections, opts = {}) {
@@ -1580,26 +1993,45 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   // Sanitise font family for Google Fonts URL (replace spaces with +)
   const fontParam    = fontFamily.replace(/ /g, '+');
 
-  const sectionsHtml = sections.map(section => {
+  const rendered = sections.map(section => {
     // Hidden sections are skipped on the public page but shown dimmed in the editor
-    if (section.visible === false && !EDITOR_MODE) return '';
+    if (section.visible === false && !EDITOR_MODE) return { type: section.type, html: '' };
 
-    let rendered;
+    let inner;
     if (section.override_html != null) {
-      rendered = `${section.override_html}`;
+      inner = `${section.override_html}`;
     } else {
       const renderer = SECTION_RENDERERS[section.type];
-      if (!renderer) return `<!-- unknown section type: ${escapeHtml(section.type)} -->`;
+      if (!renderer) return { type: section.type, html: `<!-- unknown section type: ${escapeHtml(section.type)} -->` };
       const content = typeof section.content === 'string'
         ? JSON.parse(section.content)
         : (section.content || {});
-      rendered = renderer(content, event);
+      inner = renderer(content, event);
     }
 
     const sectionCss = section.override_css ? `<style>${section.override_css}</style>` : '';
     const sectionJs  = section.override_js  ? `<script>${section.override_js}</script>` : '';
-    return `${sectionCss}${wrapSectionShell(section, rendered)}${sectionJs}`;
-  }).join('\n');
+    return { type: section.type, html: `${sectionCss}${wrapSectionShell(section, inner)}${sectionJs}` };
+  });
+
+  // ── Layout assembly ──────────────────────────────────────────────
+  // Default: a flat vertical stack (classic/aurora/vivid and every legacy
+  // page). If the page contains a `cover` section, switch to the split
+  // layout: the cover becomes a sticky full-height pane and every other
+  // section flows in a scrolling column beside it. This branch is inert
+  // unless a cover section is present, so existing pages are unaffected.
+  const coverEntry = rendered.find(r => r.type === 'cover' && r.html);
+  let sectionsHtml;
+  if (coverEntry) {
+    const restHtml = rendered.filter(r => r !== coverEntry).map(r => r.html).join('\n');
+    sectionsHtml =
+      `<div class="evc-split">` +
+        `<aside class="evc-split-cover">${coverEntry.html}</aside>` +
+        `<main class="evc-split-main">${restHtml}</main>` +
+      `</div>`;
+  } else {
+    sectionsHtml = rendered.map(r => r.html).join('\n');
+  }
 
   const css = BASE_CSS
     .replace(/PRIMARY_PLACEHOLDER/g, primaryColor)
@@ -1614,6 +2046,7 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   const needsCountdown = activeSections.some(s => s.type === 'countdown' && !s.override_html && event.starts_at);
   const needsSchedule  = activeSections.some(s => s.type === 'schedule_agenda' && !s.override_html);
   const needsFaq       = activeSections.some(s => s.type === 'faq_accordion' && !s.override_html);
+  const needsWebgl     = activeSections.some(s => s.type === 'webgl_hero' && !s.override_html);
   const dir = event.rtl ? 'rtl' : 'ltr';
 
   // SEO — page-level overrides fall back to event-level values
@@ -1647,6 +2080,7 @@ ${sectionsHtml}
 ${needsCountdown ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
 ${needsSchedule  ? `<script>${SCHEDULE_SCRIPT}</script>`  : ''}
 ${needsFaq       ? `<script>${FAQ_SCRIPT}</script>`       : ''}
+${needsWebgl     ? `<script>${WEBGL_HERO_SCRIPT}</script>` : ''}
 <script>${ANIMATION_SCRIPT}</script>
 ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
 </body>
@@ -1701,56 +2135,15 @@ export async function hasSectionPages(pool, eventId) {
   return rows.length > 0;
 }
 
-export async function seedDefaultTemplate(client, eventId) {
-  // Home page
-  const { rows: homeRows } = await client.query(
-    `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
-     VALUES ($1, '', 'Home', true, 0) RETURNING id`,
-    [eventId]
-  );
-  const homePageId = homeRows[0].id;
-
-  const homeSections = [
-    { type: 'navbar',           sort_order: 0,  content: { cta_button_label: 'Register Now', cta_button_url: '/register', nav_links: [] } },
-    { type: 'hero',             sort_order: 1,  content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register', cta2_label: 'View Schedule', cta2_url: '#schedule', badge_text: 'Join us' } },
-    { type: 'countdown',        sort_order: 2,  content: { label: 'Event starts in', live_label: 'The event is live!' } },
-    { type: 'about_event',      sort_order: 3,  content: { heading: 'Why Attend?', highlights: [] } },
-    { type: 'speakers',         sort_order: 4,  content: { heading: 'Speakers', people: [] } },
-    { type: 'schedule_agenda',  sort_order: 5,  content: { heading: 'Schedule', days: [] } },
-    { type: 'pricing_tickets',  sort_order: 6,  content: { heading: 'Tickets & Pricing', tiers: [] } },
-    { type: 'sponsors',         sort_order: 7,  content: { heading: 'Our Sponsors', tiers: [] } },
-    { type: 'testimonials',     sort_order: 8,  content: { heading: 'What Attendees Say', items: [] } },
-    { type: 'venue_location',   sort_order: 9,  content: { heading: 'Event Location' } },
-    { type: 'faq_accordion',    sort_order: 10, content: { heading: 'Frequently Asked Questions', faqs: [] } },
-    { type: 'registration_cta', sort_order: 11, content: { heading: 'Secure Your Spot', cta_label: 'Register Now', cta_url: '/register' } },
-    { type: 'footer',           sort_order: 12, content: { links: [], social_links: [] } },
-  ];
-
-  for (const s of homeSections) {
-    await client.query(
-      `INSERT INTO event_sections (page_id, type, sort_order, content) VALUES ($1, $2, $3, $4)`,
-      [homePageId, s.type, s.sort_order, JSON.stringify(s.content)]
-    );
-  }
-
-  // Register page
-  const { rows: regRows } = await client.query(
-    `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
-     VALUES ($1, 'register', 'Register', false, 1) RETURNING id`,
-    [eventId]
-  );
-  const regPageId = regRows[0].id;
-
-  const regSections = [
-    { type: 'navbar',            sort_order: 0, content: { nav_links: [] } },
-    { type: 'registration_form', sort_order: 1, content: { heading: 'Register for the Event', success_message: "You're registered! Check your email for your QR ticket." } },
-    { type: 'footer',            sort_order: 2, content: { links: [], social_links: [] } },
-  ];
-
-  for (const s of regSections) {
-    await client.query(
-      `INSERT INTO event_sections (page_id, type, sort_order, content) VALUES ($1, $2, $3, $4)`,
-      [regPageId, s.type, s.sort_order, JSON.stringify(s.content)]
-    );
-  }
+// Seed a brand-new event's CMS pages from a named site template.
+//
+// The actual per-template recipes live in ./templates/site-templates.js. This
+// wrapper is kept as the stable entry point (routes import it from here) and
+// simply delegates to the chosen template's seeder. `templateKey` defaults to
+// 'classic', so any existing caller that omits it gets the original behaviour
+// unchanged.
+export async function seedDefaultTemplate(client, eventId, templateKey = DEFAULT_TEMPLATE_KEY) {
+  const template = getTemplate(templateKey);
+  await template.seed(client, eventId);
+  return template.key;
 }

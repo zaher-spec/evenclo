@@ -5,6 +5,7 @@ import { verifyPassword, issueToken, clearToken, requireTenantUser, roleGate } f
 import { defaultLandingPage } from '../landing-template.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
+import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
 // (file.buffer), which is what uploadEventImage() expects to hand off
@@ -106,10 +107,18 @@ export default function tenantRoutes(pool) {
   });
 
   router.post('/events', requireTenantUser, async (req, res, next) => {
-    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family } = req.body;
+    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template } = req.body;
     if (!title || !slug) {
       return res.status(400).json({ error: 'title and slug are required' });
     }
+    // Which site template to seed. Unknown/missing values fall back to the
+    // default so this can never 500 on a bad key.
+    const templateKey = isValidTemplateKey(template) ? template : DEFAULT_TEMPLATE_KEY;
+    // Each template ships a theme (colors + font). We use it as the fallback
+    // for any design token the client didn't explicitly send, so picking a
+    // template gives an on-brand look out of the box while still letting the
+    // create form override individual colors.
+    const theme = getTemplate(templateKey).theme;
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
@@ -121,17 +130,17 @@ export default function tenantRoutes(pool) {
         [req.user.tenant_id, title, slug, status || 'draft', starts_at || null,
          ends_at || null, timezone || 'UTC', venue_name || null, venue_city || null,
          venue_address || null, JSON.stringify(defaultLandingPage()),
-         primary_color || '#6c47ff', accent_color || '#ffa345',
-         bg_color || '#0f0a1a', surface_color || '#1a1030',
-         text_color || '#ffffff', font_family || 'Inter']
+         primary_color || theme.primary_color, accent_color || theme.accent_color,
+         bg_color || theme.bg_color, surface_color || theme.surface_color,
+         text_color || theme.text_color, font_family || theme.font_family]
       );
       const event = rows[0];
 
-      // Seed the default multi-page template (Home + Register, with all
-      // their sections) in the same transaction as event creation. If
-      // this fails, the whole event creation rolls back rather than
-      // leaving an event with a partial or missing template.
-      await seedDefaultTemplate(client, event.id);
+      // Seed the chosen multi-page template (Home + Register, with all their
+      // sections) in the same transaction as event creation. If this fails,
+      // the whole event creation rolls back rather than leaving an event with
+      // a partial or missing template.
+      await seedDefaultTemplate(client, event.id, templateKey);
 
       await client.query('COMMIT');
       res.status(201).json(event);
