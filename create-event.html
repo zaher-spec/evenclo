@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>New event — evenclo.</title>
+<style>
+  :root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --white:#fff;
+    --border:#e0d9ec; --border2:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#c0392b; --ok:#1f9d68; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:14px; min-height:100vh; }
+  header { background:var(--purple); color:#fff; padding:14px 24px; display:flex; align-items:center; justify-content:space-between; }
+  header .brand { font-weight:800; font-size:16px; }
+  header a { color:#d9cff0; text-decoration:none; font-size:13px; }
+  header a:hover { color:#fff; }
+  .wrap { max-width:900px; margin:0 auto; padding:26px 20px 60px; }
+  input, select { font-family:inherit; font-size:14px; background:var(--white); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:9px 11px; width:100%; }
+  input:focus, select:focus { outline:none; border-color:var(--purple2); }
+  label { display:block; font-size:12px; font-weight:600; color:var(--muted); margin:14px 0 4px; }
+  .row { display:flex; gap:12px; } .row > div { flex:1; }
+  .btn { border:1px solid var(--border); background:var(--white); color:var(--text); padding:10px 18px; border-radius:9px; font-size:14px; font-weight:600; cursor:pointer; }
+  .btn:hover { border-color:var(--border2); }
+  .btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+  .btn-primary:disabled { opacity:.5; cursor:default; }
+  .btn-ghost { background:transparent; border:none; color:var(--muted); }
+  /* stepper */
+  .steps { display:flex; align-items:center; gap:8px; margin-bottom:22px; }
+  .step-dot { display:flex; align-items:center; gap:9px; }
+  .step-dot .num { width:26px; height:26px; border-radius:50%; background:#e6e0f0; color:var(--muted); display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:700; flex-shrink:0; }
+  .step-dot .lbl { font-size:12.5px; font-weight:600; color:var(--dim); white-space:nowrap; }
+  .step-dot.active .num { background:var(--purple2); color:#fff; }
+  .step-dot.active .lbl { color:var(--text); }
+  .step-dot.done .num { background:var(--ok); color:#fff; }
+  .step-line { flex:1; height:2px; background:#e6e0f0; border-radius:2px; }
+  .step-line.done { background:var(--ok); }
+  .card { background:var(--white); border:1px solid var(--border); border-radius:14px; padding:24px; }
+  .card h2 { font-size:19px; margin-bottom:2px; }
+  .card .sub { color:var(--muted); font-size:13px; margin-bottom:8px; }
+  .panel { display:none; } .panel.on { display:block; }
+  .slug-preview { font-size:12px; color:var(--muted); margin-top:5px; } .slug-preview b { color:var(--purple2); }
+  .foot { display:flex; align-items:center; justify-content:space-between; margin-top:22px; }
+  .err { background:#fdecea; color:var(--danger); border-radius:8px; padding:9px 12px; font-size:13px; margin-top:14px; display:none; }
+  .err.on { display:block; }
+  /* template grid */
+  .tpl-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; margin-top:6px; }
+  .tpl { border:2px solid var(--border); border-radius:12px; overflow:hidden; cursor:pointer; background:var(--white); transition:border-color .12s, box-shadow .12s; text-align:left; padding:0; }
+  .tpl:hover { border-color:var(--border2); }
+  .tpl.sel { border-color:var(--purple2); box-shadow:0 0 0 3px color-mix(in srgb, var(--purple2) 20%, transparent); }
+  .tpl .thumb { width:100%; aspect-ratio:280/180; display:block; background:#000; }
+  .tpl .meta { padding:9px 12px; }
+  .tpl .nm { font-weight:700; font-size:13.5px; display:flex; align-items:center; gap:6px; }
+  .tpl .tg { font-size:11.5px; color:var(--muted); margin-top:2px; line-height:1.35; }
+  .badge { font-size:9px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:2px 6px; border-radius:20px; background:color-mix(in srgb,var(--purple2) 14%, transparent); color:var(--purple2); }
+  .badge.energetic { background:color-mix(in srgb,#e11d74 13%, transparent); color:#e11d74; }
+  .badge.editorial { background:color-mix(in srgb,#9c3d2a 13%, transparent); color:#9c3d2a; }
+  .badge.interactive { background:color-mix(in srgb,#0891b2 14%, transparent); color:#0891b2; }
+  .color-field { display:flex; gap:8px; align-items:center; }
+  .color-field input[type=color] { width:44px; height:38px; padding:2px; flex-shrink:0; cursor:pointer; }
+  .color-field input[type=text] { flex:1; font-family:'SF Mono',Consolas,monospace; }
+  .logo-drop { display:flex; align-items:center; gap:14px; }
+  .logo-prev { width:60px; height:60px; border-radius:10px; object-fit:contain; background:#f0ecf6; border:1px solid var(--border); flex-shrink:0; }
+  /* invites */
+  .inv-row { display:grid; grid-template-columns:1fr 1.3fr 130px 32px; gap:8px; align-items:center; margin-bottom:8px; }
+  .inv-row .x { background:none; border:none; color:var(--danger); font-size:18px; cursor:pointer; }
+  .inv-head { display:grid; grid-template-columns:1fr 1.3fr 130px 32px; gap:8px; font-size:11px; font-weight:600; color:var(--muted); margin-bottom:4px; }
+  .notice { background:#fff8ec; border:1px solid #ffe4bd; color:#8a5a12; border-radius:8px; padding:10px 12px; font-size:12.5px; margin-bottom:12px; }
+  /* success */
+  .success { text-align:center; padding:20px 10px; }
+  .success .check { width:64px; height:64px; border-radius:50%; background:color-mix(in srgb,var(--ok) 15%, transparent); color:var(--ok); display:flex; align-items:center; justify-content:center; font-size:34px; margin:0 auto 16px; }
+  .success h2 { font-size:22px; } .success p { color:var(--muted); margin-top:6px; }
+  .inv-summary { font-size:13px; color:var(--muted); margin-top:14px; }
+  @media (max-width:640px){ .row{flex-direction:column;} .inv-row,.inv-head{grid-template-columns:1fr 1fr;} .inv-head{display:none;} }
+</style>
+</head>
+<body>
+<header>
+  <span class="brand">evenclo<span style="opacity:.6">.</span></span>
+  <a href="/dashboard.html">← Back to dashboard</a>
+</header>
+<div class="wrap">
+  <div class="steps" id="steps">
+    <div class="step-dot active" data-s="1"><span class="num">1</span><span class="lbl">Basics</span></div>
+    <div class="step-line" data-l="1"></div>
+    <div class="step-dot" data-s="2"><span class="num">2</span><span class="lbl">Design</span></div>
+    <div class="step-line" data-l="2"></div>
+    <div class="step-dot" data-s="3"><span class="num">3</span><span class="lbl">Team</span></div>
+    <div class="step-line" data-l="3"></div>
+    <div class="step-dot" data-s="4"><span class="num">✓</span><span class="lbl">Done</span></div>
+  </div>
+
+  <!-- STEP 1 -->
+  <div class="panel on card" id="p1">
+    <h2>Event details</h2>
+    <p class="sub">The basics. Your slug becomes your live page immediately.</p>
+    <label for="f-title">Event title *</label>
+    <input id="f-title" placeholder="e.g. Nova Summit 2026" />
+    <label for="f-slug">Slug (subdomain) *</label>
+    <input id="f-slug" pattern="[a-z0-9-]+" placeholder="nova-summit-2026" />
+    <div class="slug-preview">Your page: <b id="slug-prev">your-slug</b>.evenclo.com</div>
+    <label for="f-status">Status</label>
+    <select id="f-status"><option value="draft">Draft</option><option value="published">Published</option></select>
+    <div class="row">
+      <div><label for="f-start">Start date</label><input id="f-start" type="datetime-local" /></div>
+      <div><label for="f-end">End date</label><input id="f-end" type="datetime-local" /></div>
+    </div>
+    <div class="row">
+      <div><label for="f-venue">Venue name</label><input id="f-venue" placeholder="The Grand Pavilion" /></div>
+      <div><label for="f-city">City</label><input id="f-city" placeholder="Cairo" /></div>
+    </div>
+    <div class="err" id="e1"></div>
+    <div class="foot">
+      <a class="btn btn-ghost" href="/dashboard.html">Cancel</a>
+      <button class="btn btn-primary" id="to2">Continue →</button>
+    </div>
+  </div>
+
+  <!-- STEP 2 -->
+  <div class="panel card" id="p2">
+    <h2>Design</h2>
+    <p class="sub">Pick a template, then tune the colors and add your logo.</p>
+    <div class="tpl-grid" id="tpl-grid"></div>
+    <div class="row" style="margin-top:16px;">
+      <div>
+        <label for="f-primary">Primary color</label>
+        <div class="color-field"><input id="f-primary-p" type="color" value="#624185" /><input id="f-primary" type="text" maxlength="7" value="#624185" /></div>
+      </div>
+      <div>
+        <label for="f-accent">Accent color</label>
+        <div class="color-field"><input id="f-accent-p" type="color" value="#FFA345" /><input id="f-accent" type="text" maxlength="7" value="#FFA345" /></div>
+      </div>
+    </div>
+    <label>Logo (optional)</label>
+    <div class="logo-drop">
+      <img class="logo-prev" id="logo-prev" alt="" />
+      <div>
+        <input id="f-logo" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="max-width:320px;" />
+        <div class="sub" style="margin:6px 0 0;">PNG, JPG, WebP or SVG.</div>
+      </div>
+    </div>
+    <div class="foot">
+      <button class="btn" id="back1">← Back</button>
+      <button class="btn btn-primary" id="to3">Continue →</button>
+    </div>
+  </div>
+
+  <!-- STEP 3 -->
+  <div class="panel card" id="p3">
+    <h2>Invite your team</h2>
+    <p class="sub">Teammates get an email to set a password and access the platform. You can always do this later.</p>
+    <div class="notice" id="owner-notice" style="display:none;">Only account owners can invite teammates. You can skip this step and invite later from the Team page.</div>
+    <div id="invites-wrap">
+      <div class="inv-head"><span>Name</span><span>Email</span><span>Role</span><span></span></div>
+      <div id="inv-list"></div>
+      <button class="btn" id="add-inv" style="margin-top:4px;">+ Add teammate</button>
+    </div>
+    <div class="err" id="e3"></div>
+    <div class="foot">
+      <button class="btn" id="back2">← Back</button>
+      <div style="display:flex; gap:10px;">
+        <button class="btn btn-ghost" id="skip3">Skip</button>
+        <button class="btn btn-primary" id="create-btn">Create event</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STEP 4 -->
+  <div class="panel card" id="p4">
+    <div class="success">
+      <div class="check">✓</div>
+      <h2>Your event is live</h2>
+      <p id="succ-sub">Nice — <b id="succ-name"></b> is ready.</p>
+      <div class="inv-summary" id="inv-summary"></div>
+      <div style="display:flex; gap:12px; justify-content:center; margin-top:22px; flex-wrap:wrap;">
+        <a class="btn" id="succ-view" target="_blank" rel="noopener">View live page ↗</a>
+        <a class="btn btn-primary" id="succ-admin">Go to event admin →</a>
+      </div>
+      <div style="margin-top:14px;"><a class="btn btn-ghost" href="/dashboard.html">Back to dashboard</a></div>
+    </div>
+  </div>
+</div>
+<script>
+const API = '/dashboard/api';
+const $ = id => document.getElementById(id);
+const val = id => ($(id).value || '').trim();
+async function api(path, opts = {}) {
+  const m = opts.method || 'GET';
+  const o = { method: m, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
+  if (opts.body !== undefined) o.body = JSON.stringify(opts.body);
+  const r = await fetch(API + path, o);
+  if (r.status === 204) return null;
+  let d = null; try { d = await r.json(); } catch {}
+  if (!r.ok) throw new Error((d && d.error) || ('Request failed (' + r.status + ')'));
+  return d;
+}
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ── template thumbnails (medium SVG mockups) ───────────────────────────────
+function bar(x, y, w, h, fill, op) { return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${Math.min(h / 2, 4)}" fill="${fill}"${op ? ` opacity="${op}"` : ''}/>`; }
+function svgWrap(inner) { return `<svg class="thumb" viewBox="0 0 280 180" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`; }
+function miniLanding(o) {
+  const t = o.text;
+  return svgWrap(`
+    <rect width="280" height="180" fill="${o.bg}"/>${o.glow || ''}
+    <circle cx="20" cy="18" r="4" fill="${o.accent}"/>${bar(30, 16, 26, 4, t, .5)}${bar(206, 12, 44, 11, o.accent)}
+    <rect x="114" y="42" width="52" height="9" rx="4.5" fill="none" stroke="${o.accent}" stroke-width="1.5" opacity=".8"/>
+    ${bar(56, 62, 168, 11, t, .92)}${bar(84, 80, 112, 11, t, .92)}${bar(96, 99, 88, 5, t, .45)}
+    <rect x="110" y="114" width="60" height="16" rx="8" fill="${o.accent}"/>
+    ${[16, 104, 192].map(x => `<rect x="${x}" y="150" width="72" height="24" rx="5" fill="${o.surface}"/>`).join('')}`);
+}
+function glowDef(id, c1, c2) {
+  return `<defs><radialGradient id="${id}a" cx="22%" cy="6%" r="75%"><stop offset="0" stop-color="${c1}" stop-opacity=".55"/><stop offset="1" stop-color="${c1}" stop-opacity="0"/></radialGradient>
+    <radialGradient id="${id}b" cx="86%" cy="12%" r="70%"><stop offset="0" stop-color="${c2}" stop-opacity=".45"/><stop offset="1" stop-color="${c2}" stop-opacity="0"/></radialGradient></defs>
+    <rect width="280" height="180" fill="url(#${id}a)"/><rect width="280" height="180" fill="url(#${id}b)"/>`;
+}
+function thumbAtelier() {
+  return svgWrap(`
+    <rect width="280" height="180" fill="#f2ece1"/>
+    <rect width="118" height="180" fill="#211d1a"/>
+    ${bar(16, 30, 30, 5, '#c9863f')}
+    ${bar(16, 48, 82, 10, '#f2ece1', .95)}${bar(16, 64, 66, 10, '#f2ece1', .95)}
+    ${bar(16, 84, 74, 4, '#f2ece1', .5)}
+    <rect x="16" y="104" width="52" height="15" rx="2" fill="none" stroke="#f2ece1" stroke-width="1.5" opacity=".8"/>
+    ${bar(16, 146, 86, 4, '#c9863f', .8)}${bar(16, 158, 70, 4, '#f2ece1', .4)}
+    ${bar(140, 34, 96, 9, '#211d1a', .9)}${bar(140, 52, 118, 5, '#211d1a', .45)}${bar(140, 64, 100, 5, '#211d1a', .45)}
+    <rect x="140" y="86" width="118" height="30" rx="4" fill="#faf6ee" stroke="#e3ddd0"/>
+    <rect x="140" y="124" width="56" height="30" rx="4" fill="#faf6ee" stroke="#e3ddd0"/><rect x="202" y="124" width="56" height="30" rx="4" fill="#faf6ee" stroke="#e3ddd0"/>`);
+}
+function thumbPrism() {
+  const tris = [
+    ['40,70 70,55 66,92', '#22d3ee'], ['70,55 104,64 70,92', '#a3e635'], ['104,64 96,98 70,92', '#7c5cff'],
+    ['180,58 214,52 206,88', '#a3e635'], ['214,52 236,74 206,88', '#22d3ee'], ['180,58 206,88 172,92', '#c084fc'],
+  ].map(([p, c]) => `<polygon points="${p}" fill="${c}" opacity=".9"/>`).join('');
+  return svgWrap(`
+    <rect width="280" height="180" fill="#0b0f14"/>${glowDef('pr', '#22d3ee', '#a3e635')}
+    <circle cx="20" cy="18" r="4" fill="#a3e635"/>${bar(30, 16, 26, 4, '#eef4f8', .5)}${bar(210, 12, 40, 11, '#a3e635')}
+    ${tris}
+    ${bar(70, 112, 140, 10, '#eef4f8', .92)}${bar(96, 130, 88, 5, '#eef4f8', .45)}
+    <rect x="112" y="146" width="56" height="15" rx="7" fill="#a3e635"/>`);
+}
+const TEMPLATES = [
+  { key: 'classic', name: 'Classic', badge: '', cls: '', tagline: 'Clean, dark all-rounder. Ready for any event.', primary: '#624185', accent: '#FFA345',
+    thumb: miniLanding({ bg: '#0f0a1a', surface: '#1a1030', text: '#ffffff', accent: '#ffa345' }) },
+  { key: 'aurora', name: 'Aurora', badge: 'Premium', cls: '', tagline: 'Dark, luminous showpiece — big first impression.', primary: '#7C5CFF', accent: '#FFCE54',
+    thumb: miniLanding({ bg: '#070a16', surface: '#0e1626', text: '#f3f5ff', accent: '#ffce54', glow: glowDef('aur', '#7c5cff', '#e049c4') }) },
+  { key: 'vivid', name: 'Vivid', badge: 'Youthful', cls: 'energetic', tagline: 'Bright, playful and media-first — built for buzz.', primary: '#E11D74', accent: '#FFCA3A',
+    thumb: miniLanding({ bg: '#fdfbff', surface: '#f3ecff', text: '#1e1b3a', accent: '#ffca3a', glow: glowDef('viv', '#ffe1ec', '#e9e2ff') }) },
+  { key: 'atelier', name: 'Atelier', badge: 'Editorial', cls: 'editorial', tagline: 'Split-screen: a fixed cover beside a scrolling column.', primary: '#9C3D2A', accent: '#C9863F', thumb: thumbAtelier() },
+  { key: 'prism', name: 'Prism', badge: '3D · Interactive', cls: 'interactive', tagline: 'Low-poly WebGL hero visitors can drag and spin.', primary: '#22D3EE', accent: '#A3E635', thumb: thumbPrism() },
+];
+
+// ── state ──────────────────────────────────────────────────────────────────
+let me = null, step = 1, slugEdited = false, logoFile = null, canInvite = false;
+const state = { template: 'classic', primary: '#624185', accent: '#FFA345' };
+
+async function boot() {
+  try { me = await api('/me2'); } catch (e) { location.href = '/dashboard.html'; return; }
+  if (me.role === 'checkin') { location.href = '/dashboard.html'; return; }
+  canInvite = me.role === 'owner';
+  renderTemplates();
+  if (!canInvite) { $('owner-notice').style.display = 'block'; $('invites-wrap').style.display = 'none'; }
+  else addInvite();
+  wire();
+}
+
+function renderTemplates() {
+  $('tpl-grid').innerHTML = TEMPLATES.map(t => `
+    <button type="button" class="tpl${t.key === state.template ? ' sel' : ''}" data-key="${t.key}">
+      ${t.thumb}
+      <div class="meta"><div class="nm">${esc(t.name)}${t.badge ? `<span class="badge ${t.cls}">${esc(t.badge)}</span>` : ''}</div>
+      <div class="tg">${esc(t.tagline)}</div></div>
+    </button>`).join('');
+  $('tpl-grid').querySelectorAll('.tpl').forEach(el => el.addEventListener('click', () => selectTemplate(el.dataset.key)));
+}
+function selectTemplate(key) {
+  state.template = key;
+  const t = TEMPLATES.find(x => x.key === key);
+  state.primary = t.primary; state.accent = t.accent;
+  $('f-primary').value = t.primary; $('f-primary-p').value = t.primary;
+  $('f-accent').value = t.accent; $('f-accent-p').value = t.accent;
+  $('tpl-grid').querySelectorAll('.tpl').forEach(el => el.classList.toggle('sel', el.dataset.key === key));
+}
+
+// ── steps ──────────────────────────────────────────────────────────────────
+function goto(n) {
+  step = n;
+  [1, 2, 3, 4].forEach(i => $('p' + i).classList.toggle('on', i === n));
+  document.querySelectorAll('.step-dot').forEach(d => { const s = +d.dataset.s; d.classList.toggle('active', s === n); d.classList.toggle('done', s < n); });
+  document.querySelectorAll('.step-line').forEach(l => l.classList.toggle('done', +l.dataset.l < n));
+  window.scrollTo(0, 0);
+}
+function showErr(id, msg) { const e = $(id); e.textContent = msg; e.classList.add('on'); }
+function clearErr(id) { $(id).classList.remove('on'); }
+function validate1() {
+  clearErr('e1');
+  const title = val('f-title'), slug = val('f-slug');
+  if (!title) { showErr('e1', 'Event title is required.'); return false; }
+  if (!slug) { showErr('e1', 'Slug is required.'); return false; }
+  if (!/^[a-z0-9-]+$/.test(slug)) { showErr('e1', 'Slug can only contain lowercase letters, numbers and hyphens.'); return false; }
+  return true;
+}
+
+function slugify(s) { return s.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60); }
+
+// ── invites ────────────────────────────────────────────────────────────────
+function addInvite(name, email, role) {
+  const row = document.createElement('div');
+  row.className = 'inv-row';
+  row.innerHTML = `<input class="iv-name" placeholder="Jane Doe" value="${esc(name || '')}"/>
+    <input class="iv-email" type="email" placeholder="jane@company.com" value="${esc(email || '')}"/>
+    <select class="iv-role"><option value="admin"${role === 'admin' ? ' selected' : ''}>Admin</option><option value="checkin"${role === 'checkin' ? ' selected' : ''}>Check-in</option></select>
+    <button type="button" class="x" title="Remove">×</button>`;
+  row.querySelector('.x').addEventListener('click', () => row.remove());
+  $('inv-list').appendChild(row);
+}
+function collectInvites() {
+  return [...$('inv-list').querySelectorAll('.inv-row')].map(r => ({
+    name: r.querySelector('.iv-name').value.trim(),
+    email: r.querySelector('.iv-email').value.trim(),
+    role: r.querySelector('.iv-role').value,
+  })).filter(i => i.email);
+}
+
+// ── create ─────────────────────────────────────────────────────────────────
+async function createEvent(withInvites) {
+  clearErr('e3');
+  const invites = withInvites && canInvite ? collectInvites() : [];
+  for (const i of invites) if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(i.email)) { showErr('e3', 'Please enter a valid email for: ' + (i.name || i.email)); return; }
+
+  const btn = $('create-btn'), skip = $('skip3');
+  btn.disabled = true; skip.disabled = true; btn.textContent = 'Creating…';
+
+  const startRaw = val('f-start'), endRaw = val('f-end');
+  const body = {
+    title: val('f-title'), slug: val('f-slug'), status: $('f-status').value,
+    starts_at: startRaw ? new Date(startRaw).toISOString() : null,
+    ends_at: endRaw ? new Date(endRaw).toISOString() : null,
+    venue_name: val('f-venue') || null, venue_city: val('f-city') || null,
+    primary_color: val('f-primary') || state.primary, accent_color: val('f-accent') || state.accent,
+    template: state.template,
+  };
+
+  let event;
+  try {
+    event = await api('/events', { method: 'POST', body });
+  } catch (err) {
+    btn.disabled = false; skip.disabled = false; btn.textContent = 'Create event';
+    goto(1); showErr('e1', err.message + (/slug/i.test(err.message) ? '' : ' — please check your details.'));
+    return;
+  }
+
+  // logo (non-fatal)
+  let logoWarn = '';
+  if (logoFile) {
+    try {
+      const fd = new FormData(); fd.append('image', logoFile);
+      const up = await fetch(`${API}/events/${event.id}/images`, { method: 'POST', credentials: 'include', body: fd });
+      const ud = await up.json(); if (!up.ok) throw new Error(ud.error || 'upload failed');
+      await api(`/events/${event.id}`, { method: 'PATCH', body: { logo_url: ud.url } });
+    } catch (e) { logoWarn = ' (logo upload failed — add it later in the editor)'; }
+  }
+
+  // invites (non-fatal, per-row)
+  let sent = 0, failed = [];
+  for (const inv of invites) {
+    const parts = inv.name.split(/\s+/);
+    try {
+      await api('/team/invite', { method: 'POST', body: { email: inv.email, first_name: parts[0] || null, last_name: parts.slice(1).join(' ') || null, role: inv.role } });
+      sent++;
+    } catch (e) { failed.push(inv.email + ' — ' + e.message); }
+  }
+
+  // success
+  $('succ-name').textContent = event.title;
+  $('succ-sub').innerHTML = `Nice — <b>${esc(event.title)}</b> is ready${logoWarn}.`;
+  $('succ-view').href = `https://${event.slug}.evenclo.com/`;
+  $('succ-admin').href = `https://${event.slug}.evenclo.com/admin.html`;
+  let sum = '';
+  if (invites.length) {
+    sum = `Invited ${sent} teammate${sent === 1 ? '' : 's'}${sent ? ' — they\'ll get an email to set a password.' : '.'}`;
+    if (failed.length) sum += `<br><span style="color:var(--danger)">Couldn\'t invite: ${esc(failed.join('; '))}</span>`;
+  }
+  $('inv-summary').innerHTML = sum;
+  goto(4);
+}
+
+// ── wiring ─────────────────────────────────────────────────────────────────
+function wire() {
+  $('f-title').addEventListener('input', () => { if (!slugEdited) { $('f-slug').value = slugify($('f-title').value); updateSlugPrev(); } });
+  $('f-slug').addEventListener('input', () => { slugEdited = true; updateSlugPrev(); });
+  function updateSlugPrev() { $('slug-prev').textContent = val('f-slug') || 'your-slug'; }
+
+  linkColor('f-primary', 'f-primary-p', 'primary');
+  linkColor('f-accent', 'f-accent-p', 'accent');
+
+  $('f-logo').addEventListener('change', () => {
+    logoFile = $('f-logo').files[0] || null;
+    if (logoFile) { const r = new FileReader(); r.onload = () => { $('logo-prev').src = r.result; }; r.readAsDataURL(logoFile); }
+    else $('logo-prev').removeAttribute('src');
+  });
+
+  $('to2').addEventListener('click', () => { if (validate1()) goto(2); });
+  $('back1').addEventListener('click', () => goto(1));
+  $('to3').addEventListener('click', () => goto(3));
+  $('back2').addEventListener('click', () => goto(2));
+  $('add-inv').addEventListener('click', () => addInvite());
+  $('skip3').addEventListener('click', () => createEvent(false));
+  $('create-btn').addEventListener('click', () => createEvent(true));
+}
+function linkColor(textId, pickId, key) {
+  const t = $(textId), p = $(pickId);
+  p.addEventListener('input', () => { t.value = p.value; state[key] = p.value; });
+  t.addEventListener('input', () => { if (/^#[0-9a-fA-F]{6}$/.test(t.value)) { p.value = t.value; state[key] = t.value; } });
+}
+boot();
+</script>
+</body>
+</html>
