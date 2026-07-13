@@ -196,13 +196,21 @@ export default function tenantRoutes(pool) {
   // not a silent side effect of a generic update endpoint.
 
   router.delete('/events/:id', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
     try {
-      await pool.query(
-        `DELETE FROM events WHERE id = $1 AND tenant_id = $2`,
-        [req.params.id, req.user.tenant_id]
-      );
+      const { rows } = await client.query(`SELECT id FROM events WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!rows.length) { res.status(204).end(); return; }
+      await client.query('BEGIN');
+      // Program tables aren't guaranteed to cascade from events, so clear them
+      // explicitly (sessions cascade to speaker-links/handouts/check-ins).
+      await client.query(`DELETE FROM sessions WHERE event_id = $1`, [req.params.id]);
+      await client.query(`DELETE FROM speakers WHERE event_id = $1`, [req.params.id]);
+      await client.query(`DELETE FROM tracks WHERE event_id = $1`, [req.params.id]);
+      await client.query(`DELETE FROM events WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      await client.query('COMMIT');
       res.status(204).end();
-    } catch (err) { next(err); }
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
   });
 
   // ---------- image upload ----------

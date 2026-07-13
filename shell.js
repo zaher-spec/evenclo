@@ -16,6 +16,7 @@
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'attendees', label: 'Attendees',    href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin'] },
+    { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin'] },
@@ -25,6 +26,7 @@
     if (/page-editor\.html/.test(p)) return 'page';
     if (/form-editor\.html/.test(p)) return 'form';
     if (/attendees\.html/.test(p)) return 'attendees';
+    if (/program\.html/.test(p)) return 'program';
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';

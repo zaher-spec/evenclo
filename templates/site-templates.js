@@ -79,17 +79,17 @@ const classicTemplate = {
     });
     await insertSections(client, homeId, [
       { type: 'navbar',           content: { cta_button_label: 'Register Now', cta_button_url: '/register', nav_links: [] } },
-      { type: 'hero',             content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register', cta2_label: 'View Schedule', cta2_url: '#schedule', badge_text: 'Join us' } },
-      { type: 'countdown',        content: { label: 'Event starts in', live_label: 'The event is live!' } },
-      { type: 'about_event',      content: { heading: 'Why Attend?', highlights: [] } },
-      { type: 'speakers',         content: { heading: 'Speakers', people: [], source: 'live' } },
-      { type: 'schedule_agenda',  content: { heading: 'Schedule', days: [], source: 'live' } },
-      { type: 'pricing_tickets',  content: { heading: 'Tickets & Pricing', tiers: [] } },
-      { type: 'sponsors',         content: { heading: 'Our Sponsors', tiers: [] } },
-      { type: 'testimonials',     content: { heading: 'What Attendees Say', items: [] } },
-      { type: 'venue_location',   content: { heading: 'Event Location' } },
-      { type: 'faq_accordion',    content: { heading: 'Frequently Asked Questions', faqs: [] } },
-      { type: 'registration_cta', content: { heading: 'Secure Your Spot', cta_label: 'Register Now', cta_url: '/register' } },
+      { type: 'hero',             content: { title: '', subtitle: '', cta_label: 'Register Now', cta_url: '/register', cta2_label: 'View Schedule', cta2_url: '#schedule', badge_text: 'Join us' }, settings: { anims: A.hero } },
+      { type: 'countdown',        content: { label: 'Event starts in', live_label: 'The event is live!' }, settings: { anims: { item: { preset: 'fade-up', duration: 600, stagger: 80 } } } },
+      { type: 'about_event',      content: { heading: 'Why Attend?', highlights: [] }, settings: { anims: A.center } },
+      { type: 'speakers',         content: { heading: 'Speakers', people: [], source: 'live' }, settings: { anims: A.headGrid } },
+      { type: 'schedule_agenda',  content: { heading: 'Schedule', days: [], source: 'live' }, settings: { anims: A.headSlide } },
+      { type: 'pricing_tickets',  content: { heading: 'Tickets & Pricing', tiers: [] }, settings: { anims: A.headGrid } },
+      { type: 'sponsors',         content: { heading: 'Our Sponsors', tiers: [] }, settings: { anims: A.headGrid } },
+      { type: 'testimonials',     content: { heading: 'What Attendees Say', items: [] }, settings: { anims: A.headGrid } },
+      { type: 'venue_location',   content: { heading: 'Event Location' }, settings: { anims: A.headSlide } },
+      { type: 'faq_accordion',    content: { heading: 'Frequently Asked Questions', faqs: [] }, settings: { anims: A.headGrid } },
+      { type: 'registration_cta', content: { heading: 'Secure Your Spot', cta_label: 'Register Now', cta_url: '/register' }, settings: { anims: A.band } },
       { type: 'footer',           content: { links: [], social_links: [] } },
     ]);
 

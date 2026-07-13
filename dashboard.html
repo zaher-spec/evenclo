@@ -487,9 +487,9 @@ function renderEvents() {
       <div class="actions">
         ${session && session.role === 'checkin'
           ? `<a class="btn-primary" href="/checkin.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Check-in</a>`
-          : `<a class="btn-secondary" href="/attendees.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Attendees</a>
-             <a class="btn-secondary" href="/program.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Program</a>
-             <button class="btn-secondary edit-btn">Edit</button>`}
+          : `<a class="btn-secondary" href="https://${escapeHtml(e.slug)}.evenclo.com/admin.html" target="_blank" rel="noopener" style="text-decoration:none;">Manage</a>
+             <button class="btn-secondary edit-btn">Edit</button>
+             <button class="btn-danger del-btn">Delete</button>`}
       </div>
     </div>
   `).join('');
@@ -499,6 +499,13 @@ function renderEvents() {
     const ev = events.find(e => e.id === id);
     const eb = card.querySelector('.edit-btn');
     if (eb) eb.addEventListener('click', () => openEditEventModal(ev));
+    const db = card.querySelector('.del-btn');
+    if (db) db.addEventListener('click', async () => {
+      if (!confirm(`Delete “${ev.title}”?\n\nThis permanently removes the event and its landing page, registrations, agenda, speakers and check-in data. This cannot be undone.`)) return;
+      db.disabled = true; db.textContent = 'Deleting…';
+      try { await api(`/events/${id}`, { method: 'DELETE' }); await loadEvents(); }
+      catch (err) { alert(err.message || 'Delete failed'); db.disabled = false; db.textContent = 'Delete'; }
+    });
   });
 }
 
