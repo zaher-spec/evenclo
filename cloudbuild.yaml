@@ -29,7 +29,7 @@ steps:
       - '--image=me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
       - '--region=me-west1'
       - '--add-cloudsql-instances=evenclo-app:me-west1:evenclo-db'
-      - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest'
+      - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest'
       - '--set-env-vars=EVENT_ID=36f3c384-904e-4976-b40b-8228406460d6,MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.'
       - '--allow-unauthenticated'
       - '--ingress=internal-and-cloud-load-balancing'
