@@ -26,7 +26,7 @@ import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage, loadProgramData } from './section-renderer.js';
-import { renderFormHtml } from './form-renderer.js';
+import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -193,6 +193,14 @@ app.get('/register', async (req, res, next) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, preview: false }));
   } catch (err) { next(err); }
+});
+
+// Where the payment gateway redirects the buyer back to (Paymob appends
+// merchant_order_id). The page polls order status; the webhook is the truth.
+app.get('/register/complete', (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(renderPaymentReturnHtml({ event: req.event }));
 });
 
 app.get('/:pageSlug', async (req, res, next) => {

@@ -417,6 +417,24 @@ input[type=file] { padding: 8px; cursor: pointer; }
 .erf-type-card-name { font-size: 14px; font-weight: 700; color: var(--erf-text); margin-bottom: 3px; }
 .erf-type-card-desc { font-size: 12px; color: var(--erf-muted); }
 .erf-type-card-price { font-size: 13px; font-weight: 700; color: var(--erf-accent); margin-top: 4px; }
+.erf-ticket-phase, .erf-pay-phase { margin-top: 4px; }
+.erf-ticket-card { border: 2px solid var(--erf-border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; display: flex; align-items: center; gap: 14px; transition: border-color .12s; }
+.erf-ticket-card:hover { border-color: var(--erf-primary); }
+.erf-ticket-card.selected { border-color: var(--erf-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--erf-primary) 22%, transparent); }
+.erf-ticket-card .erf-tc-main { flex: 1; min-width: 0; }
+.erf-ticket-card .erf-tc-name { font-weight: 700; font-size: 15px; }
+.erf-ticket-card .erf-tc-desc { font-size: 12.5px; color: var(--erf-muted); margin-top: 2px; }
+.erf-ticket-card .erf-tc-price { font-weight: 800; font-size: 16px; color: var(--erf-accent); white-space: nowrap; }
+.erf-tc-price.free { color: #3ddc97; }
+.erf-qty { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.erf-qty button { width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--erf-border); background: var(--erf-surface); color: var(--erf-text); font-size: 16px; cursor: pointer; }
+.erf-qty input { width: 54px; text-align: center; }
+.erf-pay-method { border: 2px solid var(--erf-border); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.erf-pay-method.selected { border-color: var(--erf-primary); }
+.erf-pay-summary { background: var(--erf-surface); border: 1px solid var(--erf-border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
+.erf-pay-summary .erf-pay-row { display: flex; justify-content: space-between; font-size: 13px; padding: 3px 0; color: var(--erf-muted); }
+.erf-pay-summary .erf-pay-total { display: flex; justify-content: space-between; font-size: 16px; font-weight: 800; color: var(--erf-text); border-top: 1px solid var(--erf-border); margin-top: 8px; padding-top: 10px; }
+.erf-loading { text-align: center; color: var(--erf-muted); padding: 30px 0; font-size: 14px; }
 @media (max-width: 480px) {
   .erf-wrap { padding: 20px 16px 48px; }
   .erf-type-selector { grid-template-columns: 1fr 1fr; }
@@ -686,8 +704,8 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
         selectedTypeId = card.dataset.typeId;
         if (typeHidden) typeHidden.value = selectedTypeId;
         typeSection.style.display = 'none';
-        if (formEl) formEl.style.display = '';
         applyLogic();
+        beginFlow();
       });
       card.addEventListener('keydown', function(e){ if(e.key==='Enter'||e.key===' ') card.click(); });
     });
@@ -728,46 +746,170 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
     formEl.addEventListener('change', applyLogic);
   }
 
+  // ---- tickets & payment flow (Phase 2b) ----
+  var API_BASE = window.location.pathname.replace(/\\/register.*/, '');
+  var CFG = null, TICKETS = [], payActive = false;
+  var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
+  var ticketPhaseEl = null, payPhaseEl = null, loadingEl = null;
+  function escHtml(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function currC(){ return (CFG && CFG.currency) || 'EGP'; }
+  function moneyC(n){ return Number(n||0).toLocaleString(undefined, {maximumFractionDigits:2}); }
+  function showGlobalError(m){ var el = qs('#' + formId + '_global_err'); if (el){ el.textContent = m; el.style.display = 'block'; } }
+
+  function fetchConfig(){
+    if (CFG) return Promise.resolve(CFG);
+    return fetch(API_BASE + '/api/registration-config').then(function(r){ return r.json(); })
+      .then(function(c){ CFG = c || {}; return CFG; })
+      .catch(function(){ CFG = { ticket_step_position:'before', currency:'EGP', payment_methods:[], tax:{enabled:false} }; return CFG; });
+  }
+  function fetchTickets(){
+    var url = API_BASE + '/api/tickets' + (selectedTypeId ? ('?attendee_type_id=' + encodeURIComponent(selectedTypeId)) : '');
+    return fetch(url).then(function(r){ return r.json(); }).then(function(list){ TICKETS = Array.isArray(list) ? list : []; return TICKETS; }).catch(function(){ TICKETS = []; return []; });
+  }
+  function ensurePhaseEls(){
+    if (ticketPhaseEl) return;
+    var wrap = qs('.erf-wrap');
+    loadingEl = document.createElement('div'); loadingEl.className = 'erf-loading'; loadingEl.textContent = 'Loading tickets…'; loadingEl.style.display = 'none';
+    ticketPhaseEl = document.createElement('div'); ticketPhaseEl.className = 'erf-ticket-phase'; ticketPhaseEl.style.display = 'none';
+    payPhaseEl = document.createElement('div'); payPhaseEl.className = 'erf-pay-phase'; payPhaseEl.style.display = 'none';
+    var pos = (CFG && CFG.ticket_step_position) || 'before';
+    if (formEl) {
+      formEl.parentNode.insertBefore(loadingEl, formEl);
+      if (pos === 'before') formEl.parentNode.insertBefore(ticketPhaseEl, formEl);
+      else formEl.parentNode.insertBefore(ticketPhaseEl, formEl.nextSibling);
+      formEl.parentNode.insertBefore(payPhaseEl, ticketPhaseEl.nextSibling);
+    } else if (wrap) { wrap.appendChild(loadingEl); wrap.appendChild(ticketPhaseEl); wrap.appendChild(payPhaseEl); }
+  }
+  function beginFlow(){
+    if (PREVIEW) { if (formEl) formEl.style.display = ''; if (typeof showStep === 'function') showStep(0); return; }
+    ensurePhaseEls();
+    if (formEl) formEl.style.display = 'none';
+    ticketPhaseEl.style.display = 'none'; payPhaseEl.style.display = 'none';
+    loadingEl.style.display = '';
+    fetchConfig().then(fetchTickets).then(function(){
+      loadingEl.style.display = 'none';
+      payActive = TICKETS.length > 0;
+      var pos = (CFG && CFG.ticket_step_position) || 'before';
+      if (payActive && pos === 'before') { renderTicketPhase(); ticketPhaseEl.style.display = ''; }
+      else { if (formEl) { formEl.style.display = ''; if (typeof showStep === 'function') showStep(0); } }
+    });
+  }
+  function renderTicketPhase(){
+    var cards = TICKETS.map(function(t){
+      var price = (t.kind === 'free') ? '<span class="erf-tc-price free">Free</span>' : '<span class="erf-tc-price">' + currC() + ' ' + moneyC(t.price) + '</span>';
+      return '<div class="erf-ticket-card" data-ticket="' + t.id + '"><div class="erf-tc-main"><div class="erf-tc-name">' + escHtml(t.name) + '</div>' + (t.description ? '<div class="erf-tc-desc">' + escHtml(t.description) + '</div>' : '') + '</div>' + price + '</div>';
+    }).join('');
+    ticketPhaseEl.innerHTML = '<div class="erf-step-title">Select your ticket</div>' + cards
+      + '<div class="erf-qty" id="' + formId + '_qtywrap" style="display:none;"><span style="font-size:13px;color:var(--erf-muted)">Quantity</span><button type="button" data-q="dec">−</button><input type="number" id="' + formId + '_qty" value="1" min="1"/><button type="button" data-q="inc">+</button></div>'
+      + '<div class="erf-nav"><button type="button" class="erf-btn erf-btn-primary" id="' + formId + '_tkcont" disabled>Continue →</button></div>';
+    qsa('.erf-ticket-card', ticketPhaseEl).forEach(function(card){
+      card.addEventListener('click', function(){
+        qsa('.erf-ticket-card', ticketPhaseEl).forEach(function(c){ c.classList.remove('selected'); });
+        card.classList.add('selected');
+        selTicket = TICKETS.filter(function(t){ return t.id === card.dataset.ticket; })[0];
+        var qw = qs('#' + formId + '_qtywrap'), qi = qs('#' + formId + '_qty');
+        if (selTicket && selTicket.group_enabled) { var mn = selTicket.per_order_min || 1; qw.style.display = ''; qi.value = mn; qi.min = mn; qi.max = selTicket.per_order_max || 99; selQty = mn; }
+        else { if (qw) qw.style.display = 'none'; selQty = 1; }
+        var cont = qs('#' + formId + '_tkcont'); if (cont) cont.disabled = false;
+      });
+    });
+    var qi = qs('#' + formId + '_qty');
+    qsa('[data-q]', ticketPhaseEl).forEach(function(b){ b.addEventListener('click', function(){ var v = parseInt(qi.value, 10) || 1; v += (b.dataset.q === 'inc' ? 1 : -1); var mn = (selTicket && selTicket.per_order_min) || 1, mx = (selTicket && selTicket.per_order_max) || 99; v = Math.max(mn, Math.min(mx, v)); qi.value = v; selQty = v; }); });
+    if (qi) qi.addEventListener('input', function(){ selQty = parseInt(qi.value, 10) || 1; });
+    var cont = qs('#' + formId + '_tkcont'); if (cont) cont.addEventListener('click', onTicketContinue);
+  }
+  function onTicketContinue(){
+    if (!selTicket) return;
+    var pos = (CFG && CFG.ticket_step_position) || 'before';
+    if (pos === 'before') { ticketPhaseEl.style.display = 'none'; if (formEl){ formEl.style.display = ''; if (typeof showStep === 'function') showStep(0); } }
+    else { proceedToPayOrRegister(); }
+  }
+  function proceedToPayOrRegister(){
+    if (payActive && !selTicket) { showGlobalError('Please select a ticket.'); return; }
+    if (selTicket && selTicket.kind !== 'free' && Number(selTicket.price) > 0) showPayPhase();
+    else doRegister();
+  }
+  function showPayPhase(){
+    if (formEl) formEl.style.display = 'none';
+    if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
+    var methods = (CFG && CFG.payment_methods) || [];
+    if (!methods.length) { showGlobalError('No payment method is available. Please contact the organizer.'); if (formEl) formEl.style.display = ''; return; }
+    selProvider = methods[0].provider_id;
+    var unit = Number(selTicket.price), sub = unit * selQty, total = sub, taxLine = '';
+    function row(a, b){ return '<div class="erf-pay-row"><span>' + a + '</span><span>' + b + '</span></div>'; }
+    if (CFG.tax && CFG.tax.enabled && CFG.tax.rate) {
+      if (CFG.tax.inclusive) { var net = sub / (1 + CFG.tax.rate / 100); taxLine = row(escHtml(CFG.tax.name) + ' (incl.)', currC() + ' ' + moneyC(sub - net)); }
+      else { var tax = sub * CFG.tax.rate / 100; taxLine = row(escHtml(CFG.tax.name) + ' (' + CFG.tax.rate + '%)', currC() + ' ' + moneyC(tax)); total = sub + tax; }
+    }
+    var methodHtml = methods.length > 1 ? methods.map(function(m, i){ return '<div class="erf-pay-method' + (i === 0 ? ' selected' : '') + '" data-pm="' + m.provider_id + '"><input type="radio" name="' + formId + '_pm" ' + (i === 0 ? 'checked' : '') + '/> ' + escHtml(m.label || m.provider) + '</div>'; }).join('') : '';
+    payPhaseEl.innerHTML = '<div class="erf-step-title">Payment</div><div class="erf-pay-summary">'
+      + row(escHtml(selTicket.name) + ' × ' + selQty, currC() + ' ' + moneyC(sub)) + taxLine
+      + '<div class="erf-pay-total"><span>Total</span><span>' + currC() + ' ' + moneyC(total) + '</span></div></div>'
+      + (methodHtml ? '<div style="margin-bottom:16px">' + methodHtml + '</div>' : '')
+      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">Pay ' + currC() + ' ' + moneyC(total) + '</button>'
+      + '<p class="erf-global-error" id="' + formId + '_pay_err"></p>';
+    payPhaseEl.style.display = '';
+    qsa('.erf-pay-method', payPhaseEl).forEach(function(m){ m.addEventListener('click', function(){ qsa('.erf-pay-method', payPhaseEl).forEach(function(x){ x.classList.remove('selected'); var r = x.querySelector('input'); if (r) r.checked = false; }); m.classList.add('selected'); var r = m.querySelector('input'); if (r) r.checked = true; selProvider = m.dataset.pm; }); });
+    qs('#' + formId + '_pay').addEventListener('click', doCheckout);
+  }
+  function doCheckout(){
+    var btn = qs('#' + formId + '_pay'), err = qs('#' + formId + '_pay_err');
+    if (err) err.style.display = 'none';
+    if (btn) { btn.disabled = true; btn.textContent = 'Starting payment…'; }
+    fetch(API_BASE + '/api/checkout', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ attendee_type_id: selectedTypeId, provider_id: selProvider,
+        buyer: { full_name: buyerCache.full_name, email: buyerCache.email, phone: buyerCache.phone },
+        items: [{ ticket_id: selTicket.id, quantity: selQty }], responses: buyerCache.responses })
+    }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
+    .then(function(res){ if (!res.ok) throw new Error(res.data.error || 'Could not start payment'); window.location.href = res.data.redirect_url; })
+    .catch(function(e){ if (err){ err.textContent = e.message + ' Please try again.'; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = 'Retry payment'; } });
+  }
+  function gatherBuyer(){
+    var vals = getAllVals();
+    var full_name = (qs('[name=full_name]', formEl) || {}).value || '';
+    var email = (qs('[name=email]', formEl) || {}).value || '';
+    var phoneEl = qs('input[type=tel]', formEl) || qs('[name=phone]', formEl);
+    var phone = phoneEl ? phoneEl.value : '';
+    var responses = FIELDS.filter(function(f){ return f.field_type !== 'heading' && f.field_type !== 'hidden'; })
+      .map(function(f){ return { field_id: f.id, value: vals[f.id] || '' }; }).filter(function(r){ return r.value !== ''; });
+    return { full_name: full_name, email: email, phone: phone, responses: responses };
+  }
+  function doRegister(){
+    var errEl = qs('#' + formId + '_global_err');
+    var submitBtn = qs('#' + formId + '_submit') || qs('#' + formId + '_tkcont');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
+    fetch(API_BASE + '/api/registrants', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({ full_name: buyerCache.full_name, email: buyerCache.email, attendee_type_id: selectedTypeId, responses: buyerCache.responses })
+    }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
+    .then(function(result){
+      if (!result.ok) throw new Error(result.data.error || 'Registration failed');
+      if (formEl) formEl.style.display = 'none';
+      if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
+      if (payPhaseEl) payPhaseEl.style.display = 'none';
+      if (typeSection) typeSection.style.display = 'none';
+      var successEl = qs('#' + formId + '_success'); if (successEl) successEl.style.display = 'block';
+    }).catch(function(err){
+      if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = ${JSON.stringify(fields[0]?.form_submit_label || 'Register')}; }
+    });
+  }
+
   // ---- form submission ----
   if (formEl && !PREVIEW) {
     formEl.addEventListener('submit', function(e) {
       e.preventDefault();
-      var errEl = qs('#' + formId + '_global_err');
-      if (errEl) { errEl.style.display='none'; }
-      var submitBtn = qs('#' + formId + '_submit');
-      if (submitBtn) { submitBtn.disabled=true; submitBtn.textContent='Submitting…'; }
-
-      var vals = getAllVals();
-      var full_name = (qs('[name=full_name]', formEl)||{}).value||'';
-      var email     = (qs('[name=email]', formEl)||{}).value||'';
-      var responses = FIELDS.filter(function(f){
-        return f.field_type!=='heading' && f.field_type!=='hidden';
-      }).map(function(f){
-        return { field_id: f.id, value: vals[f.id]||'' };
-      }).filter(function(r){ return r.value!==''; });
-
-      fetch(window.location.pathname.replace(/\\/register.*/, '') + '/api/registrants', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          full_name: full_name,
-          email: email,
-          attendee_type_id: selectedTypeId,
-          responses: responses,
-        }),
-      }).then(function(r){ return r.json().then(function(d){return {ok:r.ok,data:d};}); })
-      .then(function(result) {
-        if (!result.ok) throw new Error(result.data.error || 'Registration failed');
-        formEl.style.display = 'none';
-        if (typeSection) typeSection.style.display = 'none';
-        var successEl = qs('#' + formId + '_success');
-        if (successEl) successEl.style.display = 'block';
-      }).catch(function(err) {
-        if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
-        if (submitBtn) { submitBtn.disabled=false; submitBtn.textContent = ${JSON.stringify(fields[0]?.form_submit_label || 'Register')}; }
-      });
+      var errEl = qs('#' + formId + '_global_err'); if (errEl) errEl.style.display = 'none';
+      buyerCache = gatherBuyer();
+      if (!payActive) { doRegister(); return; }
+      var pos = (CFG && CFG.ticket_step_position) || 'before';
+      if (pos === 'before') proceedToPayOrRegister();
+      else { if (formEl) formEl.style.display = 'none'; renderTicketPhase(); ticketPhaseEl.style.display = ''; }
     });
   }
+  // single / no attendee type: start the flow immediately (skips the type picker)
+  if (!typeSection && !PREVIEW) beginFlow();
 
   // ---- country field population ----
   qsa('.erf-country-select').forEach(function(sel) {
@@ -784,4 +926,79 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
   applyLogic();
 })();
 `;
+}
+
+// Payment return page — where the gateway redirects the buyer back to. Reads the
+// order id from the query (Paymob appends merchant_order_id) and polls order
+// status; the webhook is the real source of truth, this is just UX.
+export function renderPaymentReturnHtml({ event }) {
+  const primary = event.primary_color || '#6c47ff';
+  const bg = event.bg_color || '#0f0a1a';
+  const surface = event.surface_color || '#1a1030';
+  const text = event.text_color || '#ffffff';
+  const font = event.font_family || 'Inter';
+  const gfUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
+  return `<!DOCTYPE html>
+<html lang="${escAttr(event.locale || 'en')}" dir="${event.rtl ? 'rtl' : 'ltr'}">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Payment — ${esc(event.title)}</title>
+<link href="${escAttr(gfUrl)}" rel="stylesheet" />
+<style>
+  body { margin:0; background:${bg}; color:${text}; font-family:'${font}',sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .card { background:${surface}; border-radius:16px; padding:36px 30px; max-width:440px; width:100%; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  .ic { width:68px; height:68px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:36px; margin:0 auto 18px; }
+  .ic.ok { background:rgba(31,157,104,.16); color:#3ddc97; } .ic.bad { background:rgba(214,51,90,.16); color:#ff6b8a; }
+  .ic.wait { background:rgba(255,255,255,.08); }
+  h1 { font-size:21px; margin:0 0 8px; } p { color:rgba(255,255,255,.7); font-size:14px; line-height:1.6; margin:0 0 6px; }
+  .inv { font-size:12px; color:rgba(255,255,255,.5); margin-top:10px; }
+  .btn { display:inline-block; margin-top:22px; background:${primary}; color:#fff; text-decoration:none; padding:12px 24px; border-radius:9px; font-weight:700; font-size:14px; border:none; cursor:pointer; }
+  .spin { width:40px; height:40px; border:4px solid rgba(255,255,255,.15); border-top-color:${primary}; border-radius:50%; animation:sp 1s linear infinite; margin:0 auto 18px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="spin"></div>
+  <h1>Confirming your payment…</h1>
+  <p>Please wait a moment while we confirm your ticket.</p>
+</div>
+<script>
+(function(){
+  var q = new URLSearchParams(location.search);
+  var orderId = q.get('order') || q.get('merchant_order_id') || q.get('order_id');
+  var card = document.getElementById('card');
+  function render(state, invoice){
+    if (state === 'paid') {
+      card.innerHTML = '<div class="ic ok">✓</div><h1>You\\'re registered!</h1>'
+        + '<p>Payment received. Your QR ticket has been emailed to you.</p>'
+        + (invoice ? '<p class="inv">Invoice ' + invoice + '</p>' : '')
+        + '<a class="btn" href="/">Back to event</a>';
+    } else if (state === 'failed' || state === 'expired') {
+      card.innerHTML = '<div class="ic bad">✕</div><h1>Payment didn\\'t go through</h1>'
+        + '<p>Your payment wasn\\'t completed and you have not been charged for a confirmed ticket. Please try again.</p>'
+        + '<a class="btn" href="/register">Try again</a>';
+    }
+  }
+  if (!orderId) { render('failed'); return; }
+  var tries = 0;
+  function poll(){
+    tries++;
+    fetch('/api/orders/' + encodeURIComponent(orderId) + '/status')
+      .then(function(r){ return r.json(); })
+      .then(function(d){
+        if (d.status === 'paid') return render('paid', d.invoice_number);
+        if (d.status === 'failed' || d.status === 'expired') return render(d.status);
+        if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
+        card.innerHTML = '<div class="ic wait">⏳</div><h1>Still processing</h1>'
+          + '<p>This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.</p>'
+          + '<a class="btn" href="/">Back to event</a>';
+      })
+      .catch(function(){ if (tries < 30) setTimeout(poll, 2000); });
+  }
+  poll();
+})();
+</script>
+</body>
+</html>`;
 }

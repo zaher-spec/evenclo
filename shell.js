@@ -14,7 +14,8 @@
   const SURFACES = [
     { key: 'overview',  label: 'Overview',     href: ev => `https://${ev.slug}.evenclo.com/admin.html#overview`,  roles: ['owner','admin'] },
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
-    { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
+    { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Registration' },
+    { key: 'tickets',   label: 'Tickets',      href: ev => `/tickets.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Registration' },
     { key: 'attendees', label: 'Attendees',    href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
@@ -25,6 +26,7 @@
     const p = location.pathname;
     if (/page-editor\.html/.test(p)) return 'page';
     if (/form-editor\.html/.test(p)) return 'form';
+    if (/tickets\.html/.test(p)) return 'tickets';
     if (/attendees\.html/.test(p)) return 'attendees';
     if (/program\.html/.test(p)) return 'program';
     if (/checkin\.html/.test(p)) return 'checkin';
@@ -62,6 +64,12 @@
       #evenshell .es-brand { margin: 0; font-size: 14px; }
       #evenshell .es-event, #evenshell .es-role { display: none; }
     }
+    #evenshell .es-group-head { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+    #evenshell .es-caret { font-size: 9px; opacity: .6; transition: transform .15s; }
+    #evenshell .es-group.es-open .es-caret { transform: rotate(90deg); }
+    #evenshell .es-group-body { display: none; margin-inline-start: 8px; padding-inline-start: 4px; border-inline-start: 1px solid rgba(255,255,255,.14); }
+    #evenshell .es-group.es-open .es-group-body { display: block; }
+    #evenshell a.es-child { font-size: 12.5px; padding: 7px 12px; }
   `;
   document.head.appendChild(css);
 
@@ -98,10 +106,23 @@
     if (!eventObj) { links.innerHTML = ''; return; }
     const role = me ? me.role : 'admin';
     const cur = currentKey();
-    links.innerHTML = SURFACES
-      .filter(s => s.roles.includes(role))
-      .map(s => `<a href="${s.href(eventObj)}" class="${cur === s.key ? 'es-active' : ''}">${s.label}</a>`)
-      .join('');
+    const list = SURFACES.filter(s => s.roles.includes(role));
+    const nodes = []; const groups = {};
+    for (const s of list) {
+      if (s.group) {
+        if (!groups[s.group]) { groups[s.group] = { group: s.group, children: [] }; nodes.push(groups[s.group]); }
+        groups[s.group].children.push(s);
+      } else nodes.push(s);
+    }
+    links.innerHTML = nodes.map(n => {
+      if (n.children) {
+        const open = n.children.some(c => c.key === cur);
+        const kids = n.children.map(c => `<a href="${c.href(eventObj)}" class="es-child ${cur === c.key ? 'es-active' : ''}">${c.label}</a>`).join('');
+        return `<div class="es-group ${open ? 'es-open' : ''}"><button class="es-group-head" type="button">${n.group}<span class="es-caret">▸</span></button><div class="es-group-body">${kids}</div></div>`;
+      }
+      return `<a href="${n.href(eventObj)}" class="${cur === n.key ? 'es-active' : ''}">${n.label}</a>`;
+    }).join('');
+    links.querySelectorAll('.es-group-head').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('es-open')));
   }
 
   function setVisible(on) {

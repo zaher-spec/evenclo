@@ -269,6 +269,25 @@ export function paymentsPublicRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
 
+  // Config the public registration form needs: currency, where the ticket step
+  // goes, tax, and which payment methods the attendee can choose from.
+  router.get('/registration-config', withEvent, async (req, res, next) => {
+    try {
+      const s = (await pool.query(`SELECT currency, ticket_step_position, tax_enabled, tax_rate, tax_name, tax_inclusive FROM event_payment_settings WHERE event_id = $1`, [req.event.id])).rows[0]
+        || { currency: 'EGP', ticket_step_position: 'before' };
+      const methods = (await pool.query(
+        `SELECT p.id AS provider_id, p.provider, p.label FROM event_enabled_providers ep
+         JOIN tenant_payment_providers p ON p.id = ep.provider_id
+         WHERE ep.event_id = $1 AND p.is_active = true ORDER BY ep.sort_order`, [req.event.id])).rows;
+      res.json({
+        currency: s.currency || 'EGP',
+        ticket_step_position: s.ticket_step_position || 'before',
+        tax: { enabled: !!s.tax_enabled, rate: Number(s.tax_rate || 0), name: s.tax_name || 'VAT', inclusive: !!s.tax_inclusive },
+        payment_methods: methods,
+      });
+    } catch (e) { next(e); }
+  });
+
   // Visible, on-sale tickets for the event, filtered by attendee type.
   router.get('/tickets', withEvent, async (req, res, next) => {
     try {

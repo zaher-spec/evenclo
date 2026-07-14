@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tickets — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input[type=checkbox]{ width:auto; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-primary:disabled { opacity:.5; cursor:default; }
+.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple2); }
+.event-name { font-weight:600; color:var(--muted); }
+.spacer { flex:1; }
+.tabs { display:flex; gap:2px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.tab { padding:12px 16px; font-size:12.5px; font-weight:700; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+.tab.on { color:var(--purple2); border-bottom-color:var(--purple2); }
+.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+.view { display:none; } .view.on { display:block; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+.inline { display:flex; align-items:center; gap:8px; }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; }
+.prov { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
+.prov .pv-main { flex:1; min-width:0; }
+.prov .pv-name { font-weight:700; }
+.prov .pv-meta { font-size:11px; color:var(--muted); margin-top:2px; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
+.pill.live { background:rgba(31,157,104,.15); color:var(--ok); } .pill.sandbox { background:rgba(255,163,69,.18); color:#b5701e; }
+.pill.on { background:rgba(98,65,133,.14); color:var(--purple2); } .pill.off { background:var(--surface2); color:var(--dim); }
+.tk { display:flex; align-items:flex-start; gap:12px; padding:13px 14px; border:1px solid var(--border); border-radius:11px; margin-bottom:9px; background:var(--surface); }
+.tk.disabled-row { opacity:.55; }
+.tk-main { flex:1; min-width:0; }
+.tk-name { font-weight:700; font-size:13.5px; }
+.tk-meta { font-size:11.5px; color:var(--muted); margin-top:3px; line-height:1.5; }
+.tk-price { font-weight:800; font-size:14px; color:var(--purple2); white-space:nowrap; }
+.tk-actions { display:flex; gap:5px; flex-wrap:wrap; justify-content:flex-end; }
+.badge { display:inline-block; padding:1px 7px; border-radius:10px; font-size:10px; font-weight:700; margin-inline-start:5px; }
+.badge.free { background:rgba(31,157,104,.15); color:var(--ok); }
+.badge.hid { background:rgba(154,144,184,.2); color:var(--muted); }
+.emptybox { text-align:center; color:var(--dim); padding:34px 16px; }
+.modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.55); display:none; align-items:center; justify-content:center; z-index:60; padding:16px; }
+.modal-bg.on { display:flex; }
+.modal { width:600px; max-width:100%; max-height:90vh; overflow-y:auto; background:var(--surface); border-radius:14px; padding:18px; }
+.modal h3 { font-size:15px; margin-bottom:12px; }
+.modal-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+.phase, .type-pick { border:1px solid var(--border); border-radius:8px; padding:8px; margin-top:6px; }
+.phase { display:grid; grid-template-columns:1fr 90px 1fr 1fr 28px; gap:6px; align-items:center; }
+.phase .x, .rm { background:none; border:none; color:var(--danger); cursor:pointer; font-size:16px; }
+.wiz-step { display:none; } .wiz-step.on { display:block; }
+.wiz-dots { display:flex; gap:6px; margin-bottom:14px; }
+.wiz-dot { flex:1; height:4px; border-radius:2px; background:var(--surface2); } .wiz-dot.on { background:var(--purple2); }
+.check-list { display:flex; flex-direction:column; gap:4px; max-height:150px; overflow:auto; border:1px solid var(--border); border-radius:8px; padding:8px; }
+.check-list label { display:flex; align-items:center; gap:8px; margin:0; font-weight:500; color:var(--text); font-size:12px; }
+#toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:10px 16px; border-radius:9px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
+#toast.on { opacity:1; } #toast.err { background:var(--danger); }
+.warn { background:#fff8ec; border:1px solid #ffe4bd; color:#8a5a12; border-radius:8px; padding:9px 12px; font-size:12px; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
+  <span class="event-name" id="event-name">…</span>
+  <span class="spacer"></span>
+  <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
+</div>
+<div class="tabs">
+  <div class="tab on" data-tab="payment">Payment methods</div>
+  <div class="tab" data-tab="tickets">Tickets</div>
+</div>
+
+<div class="wrap">
+  <!-- PAYMENT -->
+  <div class="view on" id="view-payment">
+    <div class="warn" id="enc-warn" style="display:none;">Server encryption key isn't configured yet — saving gateway credentials will fail until <b>PAYMENT_ENC_KEY</b> is set.</div>
+    <div class="card">
+      <h3>Payment settings</h3>
+      <p class="sub">Currency, tax and invoicing for this event.</p>
+      <div class="row">
+        <div><label>Currency</label><select id="s-currency"><option value="EGP">EGP — Egyptian Pound</option><option value="USD">USD — US Dollar</option></select></div>
+        <div><label>Invoice number prefix</label><input id="s-invprefix" value="INV-" /></div>
+        <div><label>“Pick a ticket” step position</label><select id="s-step"><option value="before">Before the form fields</option><option value="after">After the form fields</option></select></div>
+      </div>
+      <label class="inline" style="margin-top:14px;"><input type="checkbox" id="s-tax" /> Charge tax / VAT</label>
+      <div class="row" id="tax-fields" style="display:none;">
+        <div><label>Tax name</label><input id="s-taxname" value="VAT" /></div>
+        <div><label>Rate (%)</label><input id="s-taxrate" type="number" step="0.1" value="14" /></div>
+        <div><label>Mode</label><select id="s-taxincl"><option value="false">Added on top (exclusive)</option><option value="true">Included in price (inclusive)</option></select></div>
+      </div>
+      <div style="margin-top:14px;"><button class="btn btn-primary" id="save-settings">Save settings</button></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div><h3>Payment methods</h3><p class="sub" style="margin:0;">Connect your gateway accounts, then enable them for this event. Attendees choose at checkout.</p></div>
+        <button class="btn btn-primary btn-sm" id="add-provider">+ Add method</button>
+      </div>
+      <div id="prov-list" style="margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <!-- TICKETS -->
+  <div class="view" id="view-tickets">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+      <div><h3 style="font-size:15px;">Tickets</h3><p class="sub" style="color:var(--muted);font-size:12px;">Free and paid tickets, shown to the attendee types you choose.</p></div>
+      <button class="btn btn-primary btn-sm" id="add-ticket">+ Add ticket</button>
+    </div>
+    <div id="tk-list"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal"><div class="modal" id="modal-inner"></div></div>
+<input type="file" id="hidden-file" style="display:none" />
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script>
+const API='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(m,e){const t=$('toast');t.textContent=m;t.classList.toggle('err',!!e);t.classList.add('on');clearTimeout(t.__t);t.__t=setTimeout(()=>t.classList.remove('on'),e?4200:2200);}
+async function api(path,opts={}){const m=opts.method||'GET';const o={method:m,headers:{'Content-Type':'application/json'},credentials:'include'};if(opts.body!==undefined)o.body=JSON.stringify(opts.body);const r=await fetch(API+path,o);if(r.status===204)return null;let d=null;try{d=await r.json();}catch{}if(!r.ok)throw new Error((d&&d.error)||('Request failed '+r.status));return d;}
+const slugify=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40);
+const money=n=>Number(n||0).toLocaleString(undefined,{minimumFractionDigits:0,maximumFractionDigits:2});
+const fmtDate=d=>d?new Date(d).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'}):'';
+
+let state={settings:null,enabledIds:new Set(),providers:[],catalog:[],types:[],tickets:[]};
+
+if(!eventId){document.body.innerHTML='<p style="padding:40px">Missing ?event= parameter.</p>';}else init();
+
+async function init(){
+  document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+    document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
+    $('view-payment').classList.toggle('on',t.dataset.tab==='payment');
+    $('view-tickets').classList.toggle('on',t.dataset.tab==='tickets');
+  });
+  $('s-tax').onchange=()=>{ $('tax-fields').style.display=$('s-tax').checked?'flex':'none'; };
+  $('save-settings').onclick=persistSettings;
+  $('add-provider').onclick=openProviderModal;
+  $('add-ticket').onclick=()=>openTicketWizard(null);
+  $('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
+  try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;}catch{}
+  await loadAll();
+}
+function closeModal(){$('modal').classList.remove('on');$('modal-inner').innerHTML='';}
+
+async function loadAll(){
+  const [ps,provs,cat,types,tks]=await Promise.all([
+    api('/events/'+eventId+'/payment-settings'),
+    api('/payment-providers'),
+    api('/payment-providers/catalog'),
+    api('/events/'+eventId+'/attendee-types').catch(()=>[]),
+    api('/events/'+eventId+'/tickets'),
+  ]);
+  state.settings=ps.settings; state.enabledIds=new Set((ps.enabled_providers||[]).map(p=>p.provider_id));
+  state.providers=provs; state.catalog=cat; state.types=types||[]; state.tickets=tks;
+  fillSettings(); renderProviders(); renderTickets();
+}
+function fillSettings(){
+  const s=state.settings||{};
+  $('s-currency').value=s.currency||'EGP';
+  $('s-invprefix').value=s.invoice_prefix||'INV-';
+  $('s-step').value=s.ticket_step_position||'before';
+  $('s-tax').checked=!!s.tax_enabled; $('tax-fields').style.display=s.tax_enabled?'flex':'none';
+  $('s-taxname').value=s.tax_name||'VAT'; $('s-taxrate').value=s.tax_rate!=null?s.tax_rate:14; $('s-taxincl').value=String(!!s.tax_inclusive);
+}
+function readSettings(){
+  return {currency:$('s-currency').value, invoice_prefix:$('s-invprefix').value||'INV-', ticket_step_position:$('s-step').value,
+    tax_enabled:$('s-tax').checked, tax_name:$('s-taxname').value||'VAT', tax_rate:parseFloat($('s-taxrate').value)||0, tax_inclusive:$('s-taxincl').value==='true'};
+}
+async function persistSettings(){
+  state.settings=readSettings();
+  try{ await api('/events/'+eventId+'/payment-settings',{method:'PUT',body:{...state.settings, enabled_provider_ids:[...state.enabledIds]}}); toast('Saved'); }
+  catch(e){ toast(e.message,1); }
+}
+
+/* ---------- providers ---------- */
+function renderProviders(){
+  const wrap=$('prov-list');
+  if(!state.providers.length){ wrap.innerHTML='<div class="emptybox">No payment methods yet. Add one to accept paid tickets.</div>'; return; }
+  const curr=$('s-currency').value;
+  wrap.innerHTML=state.providers.map(p=>{
+    const meta=state.catalog.find(c=>c.provider===p.provider)||{currencies:[],implemented:true};
+    const currencyWarn = meta.currencies.length && !meta.currencies.includes(curr) ? ` · <span style="color:var(--danger)">no ${esc(curr)}</span>` : '';
+    const soon = meta.implemented===false ? ' <span class="pill off">coming soon</span>' : '';
+    return `<div class="prov">
+      <input type="checkbox" class="pv-en" data-id="${p.id}" ${state.enabledIds.has(p.id)?'checked':''} title="Enable for this event"/>
+      <div class="pv-main"><div class="pv-name">${esc(p.label||p.provider)}${soon}</div>
+        <div class="pv-meta">${esc(p.provider)} · <span class="pill ${p.mode}">${esc(p.mode)}</span> · ${p.has_credentials?'keys set':'<span style="color:var(--danger)">no keys</span>'}${currencyWarn}</div></div>
+      <div class="tk-actions">
+        <button class="btn btn-sm" data-test="${p.id}">Test</button>
+        <button class="btn btn-sm" data-edit="${p.id}">Edit</button>
+        <button class="btn btn-sm btn-danger" data-del="${p.id}">Delete</button>
+      </div></div>`;
+  }).join('');
+  wrap.querySelectorAll('.pv-en').forEach(c=>c.onchange=()=>{ c.checked?state.enabledIds.add(c.dataset.id):state.enabledIds.delete(c.dataset.id); persistSettings(); });
+  wrap.querySelectorAll('[data-test]').forEach(b=>b.onclick=async()=>{ b.disabled=true; b.textContent='Testing…'; try{const r=await api('/payment-providers/'+b.dataset.test+'/test',{method:'POST'}); toast(r.ok?'Connection OK':('Failed: '+(r.error||'')),!r.ok);}catch(e){toast(e.message,1);} b.disabled=false; b.textContent='Test'; });
+  wrap.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openProviderModal(state.providers.find(p=>p.id===b.dataset.edit)));
+  wrap.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('Delete this payment method?'))return; try{await api('/payment-providers/'+b.dataset.del,{method:'DELETE'}); state.enabledIds.delete(b.dataset.del); await loadAll();}catch(e){toast(e.message,1);} });
+}
+function openProviderModal(existing){
+  const editing=existing&&existing.id;
+  const chosen=editing?existing.provider:state.catalog[0]?.provider;
+  const fieldsFor=prov=>{ const c=state.catalog.find(x=>x.provider===prov); return (c?c.fields:[]).map(f=>`<label>${esc(f.label)}${f.required?' *':''}</label><input data-cred="${f.key}" type="${f.secret?'password':'text'}" placeholder="${f.secret&&editing?'•••• leave blank to keep':''}" autocomplete="off"/>`).join(''); };
+  $('modal-inner').innerHTML=`<h3>${editing?'Edit':'Add'} payment method</h3>
+    <label>Provider</label>
+    <select id="pm-prov" ${editing?'disabled':''}>${state.catalog.map(c=>`<option value="${c.provider}" ${c.provider===chosen?'selected':''}>${esc(c.label)}${c.implemented===false?' (coming soon)':''}</option>`).join('')}</select>
+    <div class="row" style="margin-top:6px;">
+      <div><label>Mode</label><select id="pm-mode" ${editing?'disabled':''}><option value="live" ${existing&&existing.mode==='live'?'selected':''}>Live</option><option value="sandbox" ${existing&&existing.mode==='sandbox'?'selected':''}>Sandbox / test</option></select></div>
+      <div><label>Label (optional)</label><input id="pm-label" value="${editing?esc(existing.label||''):''}" placeholder="e.g. Company Paymob"/></div>
+    </div>
+    <div id="pm-fields" style="margin-top:4px;">${fieldsFor(chosen)}</div>
+    <p class="hint" id="pm-cur"></p>
+    <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="pm-save">${editing?'Update':'Add'}</button></div>`;
+  $('modal').classList.add('on');
+  const updCur=()=>{ const cc=state.catalog.find(x=>x.provider===$('pm-prov').value); $('pm-cur').textContent=cc?('Supports: '+cc.currencies.join(', ')):''; };
+  if(!editing){ $('pm-prov').onchange=()=>{ $('pm-fields').innerHTML=fieldsFor($('pm-prov').value); updCur(); }; }
+  updCur();
+  $('pm-save').onclick=async()=>{
+    const provider=$('pm-prov').value, mode=$('pm-mode').value, label=$('pm-label').value;
+    const creds={}; document.querySelectorAll('#pm-fields [data-cred]').forEach(i=>{ if(i.value!=='')creds[i.dataset.cred]=i.value; });
+    try{
+      if(editing){ const body={label}; if(Object.keys(creds).length)body.credentials=creds; await api('/payment-providers/'+existing.id,{method:'PATCH',body}); }
+      else { await api('/payment-providers',{method:'POST',body:{provider,mode,label,credentials:creds}}); }
+      closeModal(); await loadAll(); toast('Saved');
+    }catch(e){ toast(e.message,1); }
+  };
+}
+
+/* ---------- tickets ---------- */
+function renderTickets(){
+  const wrap=$('tk-list');
+  if(!state.tickets.length){ wrap.innerHTML='<div class="emptybox">No tickets yet. Add a free or paid ticket to get started.</div>'; return; }
+  const cur=(state.settings&&state.settings.currency)||'EGP';
+  wrap.innerHTML=state.tickets.map(t=>{
+    const typeNames=(t.attendee_type_ids||[]).map(id=>{const x=state.types.find(y=>y.id===id);return x?x.name:null;}).filter(Boolean);
+    const vis=typeNames.length?('Types: '+typeNames.map(esc).join(', ')):'All attendee types';
+    const phases=(t.phases||[]).length?` · ${t.phases.length} price phase${t.phases.length>1?'s':''}`:'';
+    const limit=t.quantity_limit!=null?` · limit ${t.quantity_limit}`:'';
+    const group=t.group_enabled?` · group ${t.per_order_min}–${t.per_order_max}`:'';
+    const sales=(t.sales_start||t.sales_end)?` · sale ${fmtDate(t.sales_start)||'…'}→${fmtDate(t.sales_end)||'…'}`:'';
+    const price=t.kind==='free'?'<span class="tk-price" style="color:var(--ok)">Free</span>':`<span class="tk-price">${esc(cur)} ${money(t.base_price)}</span>`;
+    return `<div class="tk ${t.disabled?'disabled-row':''}">
+      <div class="tk-main"><div class="tk-name">${esc(t.name)}${t.kind==='free'?'<span class="badge free">free</span>':''}${!t.visible?'<span class="badge hid">hidden</span>':''}${t.disabled?'<span class="badge hid">disabled</span>':''}</div>
+        <div class="tk-meta">${esc(t.public_id)} · ${vis}${phases}${limit}${group}${sales}</div></div>
+      ${price}
+      <div class="tk-actions">
+        <button class="btn btn-sm" data-e="${t.id}">Edit</button>
+        <button class="btn btn-sm" data-t="${t.id}">${t.disabled?'Enable':'Disable'}</button>
+        <button class="btn btn-sm btn-danger" data-d="${t.id}">Delete</button>
+      </div></div>`;
+  }).join('');
+  wrap.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>openTicketWizard(state.tickets.find(t=>t.id===b.dataset.e)));
+  wrap.querySelectorAll('[data-t]').forEach(b=>b.onclick=async()=>{ const t=state.tickets.find(x=>x.id===b.dataset.t); try{await api('/tickets/'+t.id+'/toggle',{method:'POST',body:{disabled:!t.disabled}}); await loadAll();}catch(e){toast(e.message,1);} });
+  wrap.querySelectorAll('[data-d]').forEach(b=>b.onclick=async()=>{ if(!confirm('Delete this ticket?'))return; try{await api('/tickets/'+b.dataset.d,{method:'DELETE'}); await loadAll();}catch(e){toast(e.message,1);} });
+}
+
+let wiz={step:0,phases:[],idEdited:false};
+function openTicketWizard(t){
+  const cur=(state.settings&&state.settings.currency)||'EGP';
+  wiz={step:0, editing:t?t.id:null, phases:t?(t.phases||[]).map(p=>({name:p.name,price:p.price,starts_at:p.starts_at,ends_at:p.ends_at})):[], idEdited:!!t};
+  const g=t||{kind:'paid',visible:true,per_order_min:1,per_order_max:1};
+  $('modal-inner').innerHTML=`<h3>${t?'Edit ticket':'New ticket'}</h3>
+    <div class="wiz-dots"><div class="wiz-dot on"></div><div class="wiz-dot"></div><div class="wiz-dot"></div></div>
+    <div class="wiz-step on" data-w="0">
+      <label>Ticket name *</label><input id="tk-name" value="${t?esc(t.name):''}"/>
+      <label>Unique ID</label><input id="tk-pid" value="${t?esc(t.public_id):''}" placeholder="auto from name"/>
+      <label>Type</label>
+      <select id="tk-kind"><option value="paid" ${g.kind!=='free'?'selected':''}>Paid</option><option value="free" ${g.kind==='free'?'selected':''}>Free</option></select>
+      <label>Description</label><textarea id="tk-desc" rows="2">${t?esc(t.description||''):''}</textarea>
+    </div>
+    <div class="wiz-step" data-w="1">
+      <div id="tk-price-wrap">
+        <label>Base price (${esc(cur)}) *</label><input id="tk-price" type="number" step="0.01" value="${t&&t.base_price!=null?t.base_price:''}"/>
+        <label>Price phases <span class="hint" style="font-weight:400">— time-boxed windows (early-bird, discount, or a later price). First matching window wins.</span></label>
+        <div id="tk-phases"></div>
+        <button class="btn btn-sm" id="tk-addphase" type="button" style="margin-top:6px;">+ Add phase</button>
+      </div>
+      <div class="grid2" style="margin-top:12px;">
+        <div><label>Sales start</label><input id="tk-sstart" type="datetime-local" value="${toLocal(g.sales_start)}"/></div>
+        <div><label>Sales end</label><input id="tk-send" type="datetime-local" value="${toLocal(g.sales_end)}"/></div>
+      </div>
+    </div>
+    <div class="wiz-step" data-w="2">
+      <label>Quantity limit <span class="hint" style="font-weight:400">— leave blank for unlimited</span></label>
+      <input id="tk-limit" type="number" value="${g.quantity_limit!=null?g.quantity_limit:''}" placeholder="unlimited"/>
+      <label class="inline" style="margin-top:12px;"><input type="checkbox" id="tk-group" ${g.group_enabled?'checked':''}/> Allow buying several at once (group purchase)</label>
+      <div class="grid2" id="tk-grouprange" style="margin-top:6px; ${g.group_enabled?'':'display:none;'}">
+        <div><label>Min per order</label><input id="tk-min" type="number" value="${g.per_order_min||1}"/></div>
+        <div><label>Max per order</label><input id="tk-max" type="number" value="${g.per_order_max||1}"/></div>
+      </div>
+      <label style="margin-top:12px;">Visible to attendee types <span class="hint" style="font-weight:400">— none selected = all types</span></label>
+      <div class="check-list">${state.types.length?state.types.map(ty=>`<label><input type="checkbox" class="tk-type" value="${ty.id}" ${(t&&(t.attendee_type_ids||[]).includes(ty.id))?'checked':''}/> ${esc(ty.name)}</label>`).join(''):'<span class="hint">No attendee types defined — this ticket shows to everyone.</span>'}</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="wiz-back" style="display:none;">← Back</button>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" id="wiz-next">Next →</button>
+    </div>`;
+  $('modal').classList.add('on');
+  renderPhases();
+  $('tk-name').addEventListener('input',()=>{ if(!wiz.idEdited)$('tk-pid').value=slugify($('tk-name').value); });
+  $('tk-pid').addEventListener('input',()=>{ wiz.idEdited=true; });
+  $('tk-kind').addEventListener('change',()=>{ $('tk-price-wrap').style.display=$('tk-kind').value==='free'?'none':''; });
+  $('tk-price-wrap').style.display=$('tk-kind').value==='free'?'none':'';
+  $('tk-addphase').onclick=()=>{ wiz.phases.push({name:'',price:'',starts_at:'',ends_at:''}); renderPhases(); };
+  $('tk-group').onchange=()=>{ $('tk-grouprange').style.display=$('tk-group').checked?'grid':'none'; };
+  $('wiz-back').onclick=()=>gotoStep(wiz.step-1);
+  $('wiz-next').onclick=()=>{ if(wiz.step<2)gotoStep(wiz.step+1); else saveTicket(); };
+}
+function toLocal(iso){ if(!iso)return''; const d=new Date(iso); if(isNaN(d))return''; const p=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes()); }
+function fromLocal(v){ return v?new Date(v).toISOString():null; }
+function gotoStep(n){
+  wiz.step=n;
+  document.querySelectorAll('.wiz-step').forEach(s=>s.classList.toggle('on',+s.dataset.w===n));
+  document.querySelectorAll('.wiz-dot').forEach((d,i)=>d.classList.toggle('on',i<=n));
+  $('wiz-back').style.display=n>0?'':'none';
+  $('wiz-next').textContent=n<2?'Next →':'Save ticket';
+  if(n===1){ $('tk-price-wrap').style.display=$('tk-kind').value==='free'?'none':''; }
+}
+function renderPhases(){
+  const box=$('tk-phases'); if(!box)return;
+  box.innerHTML=wiz.phases.map((p,i)=>`<div class="phase">
+    <input placeholder="Label" value="${esc(p.name||'')}" data-pi="${i}" data-pk="name"/>
+    <input placeholder="Price" type="number" step="0.01" value="${p.price!=null?p.price:''}" data-pi="${i}" data-pk="price"/>
+    <input type="datetime-local" value="${toLocal(p.starts_at)}" data-pi="${i}" data-pk="starts_at"/>
+    <input type="datetime-local" value="${toLocal(p.ends_at)}" data-pi="${i}" data-pk="ends_at"/>
+    <button class="x" data-rmphase="${i}" type="button">×</button></div>`).join('')||'<span class="hint">No phases — base price applies always.</span>';
+  box.querySelectorAll('[data-pi]').forEach(inp=>inp.addEventListener('input',()=>{ const i=+inp.dataset.pi,k=inp.dataset.pk; wiz.phases[i][k]= (k==='starts_at'||k==='ends_at')?fromLocal(inp.value):inp.value; }));
+  box.querySelectorAll('[data-rmphase]').forEach(b=>b.onclick=()=>{ wiz.phases.splice(+b.dataset.rmphase,1); renderPhases(); });
+}
+async function saveTicket(){
+  const kind=$('tk-kind').value;
+  const body={
+    name:$('tk-name').value.trim(), public_id:$('tk-pid').value.trim()||slugify($('tk-name').value), kind,
+    description:$('tk-desc').value, base_price:kind==='free'?0:(parseFloat($('tk-price').value)||0),
+    sales_start:fromLocal($('tk-sstart').value), sales_end:fromLocal($('tk-send').value),
+    quantity_limit:$('tk-limit').value!==''?parseInt($('tk-limit').value,10):null,
+    group_enabled:$('tk-group').checked, per_order_min:parseInt($('tk-min')?.value,10)||1, per_order_max:parseInt($('tk-max')?.value,10)||1,
+    phases:wiz.phases.filter(p=>p.price!==''&&p.price!=null).map(p=>({name:p.name,price:parseFloat(p.price)||0,starts_at:p.starts_at||null,ends_at:p.ends_at||null})),
+    attendee_type_ids:[...document.querySelectorAll('.tk-type:checked')].map(c=>c.value),
+    visible:true,
+  };
+  if(!body.name){ gotoStep(0); return toast('Ticket name is required',1); }
+  try{
+    if(wiz.editing) await api('/tickets/'+wiz.editing,{method:'PATCH',body});
+    else await api('/events/'+eventId+'/tickets',{method:'POST',body});
+    closeModal(); await loadAll(); toast('Saved');
+  }catch(e){ toast(e.message,1); }
+}
+</script>
+</body>
+</html>
