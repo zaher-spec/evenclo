@@ -1,5 +1,6 @@
 import * as paymob from './paymob.js';
 import * as paymobLegacy from './paymob-legacy.js';
+import * as manualTransfer from './manual-transfer.js';
 
 // Stub adapters: they define their config fields + currencies and can be saved
 // and validated, but can't transact yet. Phase 2+ will implement them. Keeping
@@ -26,6 +27,9 @@ const REGISTRY = {
   // Deprecated. Still transacts for anyone who connected before the Intention
   // migration, but hidden from providerCatalog() so it cannot be newly added.
   paymob_legacy: { ...paymobLegacy, implemented: true, deprecated: true },
+  // Offline "gateway": conforms to the interface so checkout, invoice numbering
+  // and hold expiry work unchanged, but it cannot settle itself (no webhook).
+  manual_transfer: { ...manualTransfer, implemented: true },
   fawry: stub({
     provider: 'fawry', label: 'Fawry (cash / kiosk / cards)', currencies: ['EGP'],
     fields: [
@@ -66,6 +70,8 @@ export function providerCatalog() {
   return Object.values(REGISTRY).filter(a => !a.deprecated).map(a => ({
     provider: a.provider, label: a.label, currencies: a.currencies,
     implemented: !!a.implemented,
-    fields: a.fields.map(f => ({ key: f.key, label: f.label, secret: !!f.secret, required: !!f.required, hint: f.hint || null })),
+    hold_minutes: a.holdMinutes || 30,
+    settles_via: a.verifyWebhook && a.provider !== 'manual_transfer' ? 'webhook' : 'manual',
+    fields: a.fields.map(f => ({ key: f.key, label: f.label, secret: !!f.secret, required: !!f.required, hint: f.hint || null, type: f.type || 'string' })),
   }));
 }

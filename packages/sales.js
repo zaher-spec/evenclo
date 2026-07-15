@@ -1,0 +1,140 @@
+import crypto from 'crypto';
+
+// Sales logic shared between the public /exhibit routes and the settlement path
+// in routes/tickets.js. Lives here rather than in either so neither has to
+// import the other.
+
+export const TOKEN_TTL_DAYS = 30;
+
+// Raw token goes in the email; only the hash is stored. A leaked
+// exhibitor_tokens table must not grant logins.
+export function newToken() {
+  const raw = crypto.randomBytes(32).toString('base64url');
+  return { raw, hash: hashToken(raw) };
+}
+export function hashToken(raw) {
+  return crypto.createHash('sha256').update(String(raw)).digest('hex');
+}
+
+// Q10: entitlements are COPIED at purchase, not referenced. Editing the "Gold"
+// template next year must not rewrite what last year's sponsor was promised.
+// (package_requirements stays live by reference — adding a requirement mid-show
+// is normal ops and existing exhibitors should pick it up.)
+export async function snapshotEntitlements(client, exhibitorPackageId, catalogPackageId) {
+  const { rows } = await client.query(
+    `SELECT kind, quantity, config FROM package_entitlements WHERE package_id = $1 ORDER BY sort_order`,
+    [catalogPackageId]);
+  for (const e of rows) {
+    await client.query(
+      `INSERT INTO exhibitor_entitlements (exhibitor_package_id, kind, quantity, config)
+       VALUES ($1,$2,$3,$4)`,
+      [exhibitorPackageId, e.kind, e.quantity, JSON.stringify(e.config || {})]);
+  }
+  return rows.length;
+}
+
+// Find or create the tenant-level company (Q5), so the same exhibitor at next
+// year's event carries their history, tax id and logo across.
+export async function upsertCompany(client, tenantId, name, extra = {}) {
+  const { rows } = await client.query(
+    `SELECT * FROM tenant_companies WHERE tenant_id = $1 AND lower(name) = lower($2) LIMIT 1`,
+    [tenantId, name]);
+  if (rows[0]) {
+    // Fill blanks only — never overwrite a curated record with form input.
+    await client.query(
+      `UPDATE tenant_companies
+       SET tax_id = COALESCE(NULLIF(tax_id,''), $2),
+           commercial_register = COALESCE(NULLIF(commercial_register,''), $3),
+           updated_at = now()
+       WHERE id = $1`,
+      [rows[0].id, extra.tax_id || null, extra.commercial_register || null]);
+    return rows[0];
+  }
+  return (await client.query(
+    `INSERT INTO tenant_companies (tenant_id, name, tax_id, commercial_register)
+     VALUES ($1,$2,$3,$4) RETURNING *`,
+    [tenantId, name, extra.tax_id || null, extra.commercial_register || null])).rows[0];
+}
+
+// One exhibitor row per company per event. Re-buying a second package at the
+// same event must attach to the existing exhibitor, not clone them.
+export async function findOrCreateExhibitor(client, { eventId, tenantId, companyName, taxId, commercialRegister }) {
+  const company = await upsertCompany(client, tenantId, companyName, { tax_id: taxId, commercial_register: commercialRegister });
+  const existing = (await client.query(
+    `SELECT * FROM exhibitors WHERE event_id = $1 AND tenant_company_id = $2 AND status = 'active' LIMIT 1`,
+    [eventId, company.id])).rows[0];
+  if (existing) return { exhibitor: existing, company, created: false };
+  const exhibitor = (await client.query(
+    `INSERT INTO exhibitors (event_id, tenant_company_id, company_name, company_tax_id, commercial_register)
+     VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+    [eventId, company.id, companyName, taxId || null, commercialRegister || null])).rows[0];
+  return { exhibitor, company, created: true };
+}
+
+export async function ensureExhibitorUser(client, exhibitorId, { email, name, role = 'primary' }) {
+  const hit = (await client.query(
+    `SELECT * FROM exhibitor_users WHERE exhibitor_id = $1 AND lower(email) = lower($2)`,
+    [exhibitorId, email])).rows[0];
+  if (hit) return hit;
+  return (await client.query(
+    `INSERT INTO exhibitor_users (exhibitor_id, email, name, role) VALUES ($1,$2,$3,$4) RETURNING *`,
+    [exhibitorId, email, name || null, role])).rows[0];
+}
+
+export async function issueMagicLink(client, exhibitorUserId, purpose = 'login', ttlDays = TOKEN_TTL_DAYS) {
+  const { raw, hash } = newToken();
+  const expires = new Date(Date.now() + ttlDays * 86400000);
+  await client.query(
+    `INSERT INTO exhibitor_tokens (exhibitor_user_id, token_hash, purpose, expires_at) VALUES ($1,$2,$3,$4)`,
+    [exhibitorUserId, hash, purpose, expires]);
+  return { token: raw, expires_at: expires };
+}
+
+// Called from settlePaidOrder inside its transaction. A ticket order has no
+// exhibitor_packages rows, so this is a no-op for them — which is why it can sit
+// unconditionally in the settlement path.
+export async function confirmExhibitorPackages(client, orderId) {
+  const { rows } = await client.query(
+    `UPDATE exhibitor_packages SET status = 'confirmed', updated_at = now()
+     WHERE order_id = $1 AND status <> 'cancelled' RETURNING *`, [orderId]);
+  if (!rows.length) return { confirmed: 0, units: 0 };
+  // Allocate the floor. The unique index on (event_booth_unit_id) already stops
+  // two live packages claiming one booth; this just reflects it in the unit.
+  const units = await client.query(
+    `UPDATE event_booth_units u SET status = 'sold', reserved_until = NULL, updated_at = now()
+     FROM exhibitor_packages xp
+     WHERE xp.event_booth_unit_id = u.id AND xp.order_id = $1 RETURNING u.id`, [orderId]);
+  return { confirmed: rows.length, units: units.rowCount, exhibitor_id: rows[0].exhibitor_id };
+}
+
+// Release inventory when a hold lapses. Mirrors the ticket path.
+export async function releaseExpiredExhibitorHolds(client) {
+  const cancelled = await client.query(
+    `UPDATE exhibitor_packages xp SET status = 'cancelled', updated_at = now()
+     FROM orders o
+     WHERE xp.order_id = o.id AND o.status = 'expired' AND xp.status IN ('pending','awaiting_payment')
+     RETURNING xp.event_booth_unit_id`);
+  const unitIds = cancelled.rows.map(r => r.event_booth_unit_id).filter(Boolean);
+  let freed = 0;
+  if (unitIds.length) {
+    freed = (await client.query(
+      `UPDATE event_booth_units SET status = 'available', reserved_until = NULL, updated_at = now()
+       WHERE id = ANY($1) AND status IN ('held','awaiting_payment','pending_approval') RETURNING id`,
+      [unitIds])).rowCount;
+  }
+  return { cancelled: cancelled.rowCount, units_freed: freed };
+}
+
+// How many of a package are already spoken for: confirmed, plus live holds.
+// Mirrors the ticket availability rule so the two can't drift.
+export async function packageTaken(client, eventPackageId) {
+  return (await client.query(
+    `SELECT count(*)::int AS n FROM exhibitor_packages xp
+     LEFT JOIN orders o ON o.id = xp.order_id
+     WHERE xp.event_package_id = $1
+       AND xp.status <> 'cancelled'
+       AND (xp.acquisition <> 'paid'
+            OR o.status = 'paid'
+            OR (o.status = 'pending' AND o.hold_expires_at > now()))`,
+    [eventPackageId])).rows[0].n;
+}

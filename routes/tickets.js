@@ -7,6 +7,8 @@ import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
 
+// Default hold for a card checkout. Adapters override it: a bank transfer needs
+// days, not minutes, because the buyer has to raise a PO and reach their bank.
 const HOLD_MINUTES = 30;
 
 // ════════════════════════════════════════════════════════════════════════
@@ -371,7 +373,7 @@ export function paymentsPublicRoutes(pool) {
         if (!field_id || value == null) continue;
         await client.query(`INSERT INTO registration_responses (registrant_id, field_id, value) VALUES ($1,$2,$3) ON CONFLICT (registrant_id, field_id) DO UPDATE SET value = EXCLUDED.value`, [reg.id, field_id, String(value)]);
       }
-      const holdExpires = new Date(now.getTime() + HOLD_MINUTES * 60000);
+      const holdExpires = new Date(now.getTime() + (adapter.holdMinutes || HOLD_MINUTES) * 60000);
       const order = (await client.query(
         `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total, provider, provider_id, idempotency_key, hold_expires_at)
          VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
@@ -461,7 +463,9 @@ export function paymentsPublicRoutes(pool) {
     try {
       const { rowCount } = await pool.query(`UPDATE orders SET status = 'expired', updated_at = now() WHERE status = 'pending' AND hold_expires_at < now()`);
       await pool.query(`UPDATE registrants r SET status = 'cancelled' FROM orders o WHERE r.order_id = o.id AND o.status = 'expired' AND r.status = 'pending'`);
-      res.json({ expired: rowCount });
+      // Same sweep frees lapsed booth holds rather than adding a second cron.
+      const freed = await releaseExpiredExhibitorHolds(pool);
+      res.json({ expired: rowCount, exhibitor_packages_cancelled: freed.cancelled, booths_freed: freed.units_freed });
     } catch (e) { next(e); }
   });
 
@@ -482,6 +486,9 @@ export function paymentsPublicRoutes(pool) {
       await client.query(`UPDATE orders SET status = 'paid', provider_payment_id = $2, invoice_number = $3, updated_at = now() WHERE id = $1`,
         [order.id, verified.provider_payment_id || null, invoiceNo]);
       await client.query(`UPDATE registrants SET status = 'confirmed', payment_status = 'paid' WHERE id = $1`, [order.registrant_id]);
+      // Booth/sponsorship orders confirm their packages and allocate the floor.
+      // No-op for ticket orders, which have no exhibitor_packages rows.
+      await confirmExhibitorPackages(client, order.id);
       await client.query('COMMIT');
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 

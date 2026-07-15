@@ -22,6 +22,7 @@ import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
 import { ticketsAdminRoutes, paymentsPublicRoutes } from './routes/tickets.js';
 import packagesRoutes from './routes/packages.js';
+import exhibitRoutes from './routes/exhibit.js';
 import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
@@ -131,6 +132,7 @@ app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
 app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 app.use('/api', paymentsPublicRoutes(pool));
+app.use('/api', exhibitRoutes(pool));
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if
