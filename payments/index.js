@@ -1,4 +1,5 @@
 import * as paymob from './paymob.js';
+import * as paymobLegacy from './paymob-legacy.js';
 
 // Stub adapters: they define their config fields + currencies and can be saved
 // and validated, but can't transact yet. Phase 2+ will implement them. Keeping
@@ -22,6 +23,9 @@ function stub({ provider, label, currencies, fields, note }) {
 
 const REGISTRY = {
   paymob: { ...paymob, implemented: true },
+  // Deprecated. Still transacts for anyone who connected before the Intention
+  // migration, but hidden from providerCatalog() so it cannot be newly added.
+  paymob_legacy: { ...paymobLegacy, implemented: true, deprecated: true },
   fawry: stub({
     provider: 'fawry', label: 'Fawry (cash / kiosk / cards)', currencies: ['EGP'],
     fields: [
@@ -56,11 +60,12 @@ export function getAdapter(provider) {
 }
 export function isValidProvider(p) { return Object.prototype.hasOwnProperty.call(REGISTRY, p); }
 
-// Safe metadata for the admin UI (no secrets, no functions).
+// Safe metadata for the admin UI (no secrets, no functions). Deprecated
+// adapters are excluded so the UI can't offer them for new connections.
 export function providerCatalog() {
-  return Object.values(REGISTRY).map(a => ({
+  return Object.values(REGISTRY).filter(a => !a.deprecated).map(a => ({
     provider: a.provider, label: a.label, currencies: a.currencies,
     implemented: !!a.implemented,
-    fields: a.fields.map(f => ({ key: f.key, label: f.label, secret: !!f.secret, required: !!f.required })),
+    fields: a.fields.map(f => ({ key: f.key, label: f.label, secret: !!f.secret, required: !!f.required, hint: f.hint || null })),
   }));
 }

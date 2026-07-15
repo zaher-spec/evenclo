@@ -36,6 +36,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .inline { display:flex; align-items:center; gap:8px; }
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .hint { font-size:11px; color:var(--dim); margin-top:4px; }
+.fhint { font-size:11px; color:var(--dim); margin:3px 0 10px; line-height:1.45; }
+.opt { color:var(--dim); font-weight:400; }
 .prov { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
 .prov .pv-main { flex:1; min-width:0; }
 .prov .pv-name { font-weight:700; }
@@ -216,12 +218,12 @@ function renderProviders(){
 function openProviderModal(existing){
   const editing=existing&&existing.id;
   const chosen=editing?existing.provider:state.catalog[0]?.provider;
-  const fieldsFor=prov=>{ const c=state.catalog.find(x=>x.provider===prov); return (c?c.fields:[]).map(f=>`<label>${esc(f.label)}${f.required?' *':''}</label><input data-cred="${f.key}" type="${f.secret?'password':'text'}" placeholder="${f.secret&&editing?'•••• leave blank to keep':''}" autocomplete="off"/>`).join(''); };
+  const fieldsFor=prov=>{ const c=state.catalog.find(x=>x.provider===prov); return (c?c.fields:[]).map(f=>`<label>${esc(f.label)}${f.required?' *':'<span class="opt"> (optional)</span>'}</label><input data-cred="${f.key}" type="${f.secret?'password':'text'}" placeholder="${f.secret&&editing?'•••• leave blank to keep':''}" autocomplete="off"/>${f.hint?`<p class="fhint">${esc(f.hint)}</p>`:''}`).join(''); };
   $('modal-inner').innerHTML=`<h3>${editing?'Edit':'Add'} payment method</h3>
     <label>Provider</label>
     <select id="pm-prov" ${editing?'disabled':''}>${state.catalog.map(c=>`<option value="${c.provider}" ${c.provider===chosen?'selected':''}>${esc(c.label)}${c.implemented===false?' (coming soon)':''}</option>`).join('')}</select>
     <div class="row" style="margin-top:6px;">
-      <div><label>Mode</label><select id="pm-mode" ${editing?'disabled':''}><option value="live" ${existing&&existing.mode==='live'?'selected':''}>Live</option><option value="sandbox" ${existing&&existing.mode==='sandbox'?'selected':''}>Sandbox / test</option></select></div>
+      <div><label>Mode</label><select id="pm-mode" ${editing?'disabled':''}><option value="live" ${existing&&existing.mode==='live'?'selected':''}>Live</option><option value="test" ${existing&&existing.mode!=='live'?'selected':''}>Test</option></select></div>
       <div><label>Label (optional)</label><input id="pm-label" value="${editing?esc(existing.label||''):''}" placeholder="e.g. Company Paymob"/></div>
     </div>
     <div id="pm-fields" style="margin-top:4px;">${fieldsFor(chosen)}</div>

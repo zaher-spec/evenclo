@@ -31,6 +31,27 @@ body { font-family: var(--font); background: var(--bg); color: var(--text); heig
 .mode-btn     { background: none; border: none; padding: 5px 13px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--muted); }
 .mode-btn.active { background: var(--primary); color: #fff; }
 
+/* ── wizard ── */
+.wiz-rail { display:flex; gap:4px; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--surface); flex-shrink:0; overflow-x:auto; }
+.wstep { display:flex; align-items:center; gap:7px; background:none; border:1px solid transparent; color:var(--dim); font:inherit; font-size:12.5px; padding:6px 11px; border-radius:7px; cursor:pointer; white-space:nowrap; }
+.wstep:hover { color:var(--text); }
+.wstep .wnum { display:inline-flex; align-items:center; justify-content:center; width:19px; height:19px; border-radius:50%; background:var(--border); color:var(--dim); font-size:11px; font-weight:600; flex-shrink:0; }
+.wstep.active { color:var(--text); border-color:var(--border); background:var(--bg); }
+.wstep.active .wnum { background:var(--primary,#6c47ff); color:#fff; }
+.wstep.done .wnum { background:#2e7d5b; color:#fff; }
+.wstep.blocked .wnum { background:#8a3b3b; color:#fff; }
+.wiz-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 14px; border-top:1px solid var(--border); background:var(--surface); flex-shrink:0; }
+.wiz-hint { font-size:12px; color:var(--dim); flex:1; text-align:center; }
+.wiz-hint.warn { color:#e0a33b; }
+.tk-summary, .pub-check { border:1px solid var(--border); border-radius:8px; padding:12px 14px; font-size:13px; line-height:1.6; }
+.pub-row { display:flex; align-items:flex-start; gap:8px; margin:3px 0; }
+.pub-row .ic { flex-shrink:0; width:15px; }
+.pub-row.bad { color:#e07b7b; }
+.pub-row.warn { color:#e0a33b; }
+.pub-row.good { color:#6fbf8f; }
+.radio-row { display:flex; align-items:flex-start; gap:8px; margin:7px 0; font-size:13px; cursor:pointer; line-height:1.5; }
+.radio-row input { margin-top:3px; flex-shrink:0; }
+
 /* ── tabs ── */
 .tabs { display: flex; gap: 2px; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0; }
 .tab  { background: none; border: 1px solid transparent; border-radius: 5px; padding: 4px 14px; font-size: 12px; font-family: inherit; cursor: pointer; color: var(--muted); }
@@ -185,11 +206,12 @@ textarea { resize: vertical; min-height: 60px; }
   </div>
 </div>
 
-<div class="tabs" id="tabs">
-  <button class="tab active" data-tab="fields">Fields</button>
-  <button class="tab" data-tab="types">Attendee types</button>
-  <button class="tab" data-tab="steps">Steps</button>
-  <button class="tab" data-tab="settings">Form settings</button>
+<div class="wiz-rail" id="wiz-rail">
+  <button class="wstep active" data-stage="types"><span class="wnum">1</span><span class="wlbl">Attendee types</span></button>
+  <button class="wstep" data-stage="steps"><span class="wnum">2</span><span class="wlbl">Form steps</span></button>
+  <button class="wstep" data-stage="tickets"><span class="wnum">3</span><span class="wlbl">Tickets</span></button>
+  <button class="wstep" data-stage="fields"><span class="wnum">4</span><span class="wlbl">Form fields</span></button>
+  <button class="wstep" data-stage="publish"><span class="wnum">5</span><span class="wlbl">Save &amp; publish</span></button>
 </div>
 
 <!-- EDIT VIEW -->
@@ -248,6 +270,12 @@ textarea { resize: vertical; min-height: 60px; }
   </div>
 </div>
 
+<div class="wiz-foot" id="wiz-foot">
+  <button class="btn btn-secondary" id="wiz-back">← Back</button>
+  <span class="wiz-hint" id="wiz-hint"></span>
+  <button class="btn btn-primary" id="wiz-next">Next →</button>
+</div>
+
 <!-- ATTENDEE TYPES TAB PANEL -->
 <div id="types-panel" style="display:none;flex:1;overflow-y:auto;">
   <div class="type-grid" id="types-grid">Loading…</div>
@@ -259,6 +287,37 @@ textarea { resize: vertical; min-height: 60px; }
     <p class="sub" style="margin-bottom:12px;">Steps only apply in multi-step form mode. Drag to reorder. Assign fields to steps in the field settings.</p>
     <div id="steps-list"></div>
     <button class="btn btn-secondary btn-sm" id="add-step-btn" style="margin-top:6px;">+ Add step</button>
+  </div>
+</div>
+
+<!-- TICKETS STAGE -->
+<div id="tickets-panel" style="display:none;flex:1;overflow-y:auto;">
+  <div class="steps-wrap">
+    <p class="sub" style="margin-bottom:12px;">Controls how tickets appear inside this registration form. Tickets themselves are created in the Tickets console.</p>
+    <div id="tk-summary" class="tk-summary">Loading…</div>
+    <div class="settings-section" style="margin-top:14px;">
+      <h5>Where the “pick a ticket” step goes</h5>
+      <label class="radio-row"><input type="radio" name="tkpos" value="before" /> <span>Before the form fields — attendee picks a ticket, then fills in details</span></label>
+      <label class="radio-row"><input type="radio" name="tkpos" value="after" /> <span>After the form fields — attendee fills in details, then picks a ticket</span></label>
+      <p class="sub" style="margin-top:8px;">Payment is always the last step, whichever you choose.</p>
+    </div>
+  </div>
+</div>
+
+<!-- PUBLISH STAGE -->
+<div id="publish-panel" style="display:none;flex:1;overflow-y:auto;">
+  <div class="steps-wrap">
+    <div id="pub-check" class="pub-check">Checking…</div>
+    <div class="settings-section" style="margin-top:14px;">
+      <h5>Submit button label</h5>
+      <input type="text" id="pub-submit-label" placeholder="Register" />
+    </div>
+    <div class="settings-section">
+      <h5>Success message</h5>
+      <textarea id="pub-success-msg" rows="3" placeholder="You're registered! Check your email for your QR ticket."></textarea>
+    </div>
+    <button class="btn btn-primary" id="pub-btn" style="margin-top:14px;">Save &amp; publish form</button>
+    <p class="sub" style="margin-top:8px;">Publishing makes this form live at your event's /register page.</p>
   </div>
 </div>
 
@@ -396,6 +455,10 @@ async function init() {
     renderSettingsPanel();
     schedulePreviewRefresh();
     initSortable();
+
+    // Deep-link back into a stage (?stage=fields), otherwise start at the top.
+    const want = new URLSearchParams(location.search).get('stage');
+    showStage(STAGES.includes(want) ? want : 'types');
   } catch(err) {
     showToast('Load failed: ' + err.message, true);
   }
@@ -403,17 +466,126 @@ async function init() {
 
 // ── tabs ───────────────────────────────────────────────────
 
-const TABS = { fields: 'edit-view', types: 'types-panel', steps: 'steps-panel', settings: 'settings-panel' };
-document.querySelectorAll('.tab').forEach(tab => {
-  tab.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
-    const activeTab = tab.dataset.tab;
-    document.getElementById('edit-view').style.display    = activeTab==='fields' ? '' : 'none';
-    document.getElementById('types-panel').style.display  = activeTab==='types'  ? 'flex' : 'none';
-    document.getElementById('steps-panel').style.display  = activeTab==='steps'  ? 'flex' : 'none';
-    document.getElementById('settings-panel').style.display = activeTab==='settings' ? 'flex' : 'none';
+// Linear wizard: attendee types -> form steps -> tickets -> fields -> publish.
+// Stages stay freely navigable (this doubles as the editor for an existing
+// form, not just a first-run flow) but the rail marks what still needs work.
+const STAGES = ['types', 'steps', 'tickets', 'fields', 'publish'];
+const PANELS = { types:'types-panel', steps:'steps-panel', tickets:'tickets-panel', fields:'edit-view', publish:'publish-panel' };
+let stage = 'types';
+
+function showStage(next) {
+  if (!PANELS[next]) return;
+  stage = next;
+  for (const [st, id] of Object.entries(PANELS)) {
+    const el = document.getElementById(id);
+    if (el) el.style.display = (st === stage) ? (st === 'fields' ? '' : 'flex') : 'none';
+  }
+  const settings = document.getElementById('settings-panel');
+  if (settings) settings.style.display = 'none';
+  document.querySelectorAll('.wstep').forEach(b => b.classList.toggle('active', b.dataset.stage === stage));
+  const i = STAGES.indexOf(stage);
+  const back = document.getElementById('wiz-back'), nextB = document.getElementById('wiz-next');
+  back.style.visibility = i === 0 ? 'hidden' : '';
+  nextB.textContent = i === STAGES.length - 1 ? 'Done' : 'Next →';
+  if (stage === 'tickets') renderTicketsStage();
+  if (stage === 'publish') renderPublishStage();
+  refreshRail();
+  try { history.replaceState(null, '', '?stage=' + stage); } catch (e) {}
+}
+
+// Rail status is advisory — it never blocks navigation, it just shows where the
+// form is incomplete so nobody publishes a broken one by accident.
+function stageStatus(st) {
+  if (st === 'types')  return { ok: true };
+  if (st === 'steps')  return (ev && ev.form_mode === 'multi' && !steps.length)
+    ? { ok: false, msg: 'Multi-step mode is on but there are no steps.' } : { ok: true };
+  if (st === 'fields') {
+    const email = fields.find(f => f.field_key === 'email');
+    if (!email) return { ok: false, msg: 'The form has no Email field — registrants cannot be sent a ticket.' };
+    if (!email.required) return { ok: false, msg: 'The Email field is not required.' };
+    return { ok: true };
+  }
+  return { ok: true };
+}
+function refreshRail() {
+  document.querySelectorAll('.wstep').forEach(b => {
+    const st = stageStatus(b.dataset.stage);
+    b.classList.toggle('blocked', !st.ok);
+    b.classList.toggle('done', st.ok && STAGES.indexOf(b.dataset.stage) < STAGES.indexOf(stage));
   });
+  const cur = stageStatus(stage);
+  const hint = document.getElementById('wiz-hint');
+  if (hint) { hint.textContent = cur.ok ? '' : cur.msg; hint.classList.toggle('warn', !cur.ok); }
+}
+
+document.querySelectorAll('.wstep').forEach(b => b.addEventListener('click', () => showStage(b.dataset.stage)));
+document.getElementById('wiz-back').addEventListener('click', () => showStage(STAGES[Math.max(0, STAGES.indexOf(stage) - 1)]));
+document.getElementById('wiz-next').addEventListener('click', () => {
+  const i = STAGES.indexOf(stage);
+  if (i < STAGES.length - 1) showStage(STAGES[i + 1]);
+});
+
+// ── stage 3: tickets on the form ───────────────────────────
+let payCfg = null;
+async function renderTicketsStage() {
+  const box = document.getElementById('tk-summary');
+  try {
+    const [ps, tks] = await Promise.all([
+      apiFetch(`/events/${EVENT_ID}/payment-settings`),
+      apiFetch(`/events/${EVENT_ID}/tickets`),
+    ]);
+    payCfg = ps.settings || {};
+    const live = (tks || []).filter(t => t.visible && !t.disabled);
+    const methods = ps.enabled_providers || [];
+    const rows = [];
+    rows.push(live.length
+      ? `<div class="pub-row good"><span class="ic">✓</span><span>${live.length} ticket${live.length>1?'s':''} will show on the form.</span></div>`
+      : `<div class="pub-row warn"><span class="ic">!</span><span>No visible tickets — the form will skip the ticket step entirely.</span></div>`);
+    const paid = live.filter(t => t.kind !== 'free');
+    if (paid.length && !methods.length) rows.push(`<div class="pub-row bad"><span class="ic">✕</span><span>Paid tickets exist but no payment method is enabled for this event — checkout will fail. Enable one in the Tickets console.</span></div>`);
+    else if (methods.length) rows.push(`<div class="pub-row good"><span class="ic">✓</span><span>Payment methods: ${methods.map(m => esc(m.label || m.provider)).join(', ')}.</span></div>`);
+    box.innerHTML = rows.join('');
+    const pos = payCfg.ticket_step_position === 'after' ? 'after' : 'before';
+    document.querySelectorAll('input[name=tkpos]').forEach(r => { r.checked = r.value === pos; });
+  } catch (e) { box.innerHTML = `<div class="pub-row bad"><span class="ic">✕</span><span>Could not load ticket settings: ${esc(e.message)}</span></div>`; }
+}
+document.querySelectorAll('input[name=tkpos]').forEach(r => r.addEventListener('change', async () => {
+  if (!payCfg) return;
+  try {
+    await apiFetch(`/events/${EVENT_ID}/payment-settings`, { method: 'PUT', body: JSON.stringify({ ...payCfg, ticket_step_position: r.value }) });
+    payCfg.ticket_step_position = r.value;
+    showToast('Saved'); schedulePreviewRefresh();
+  } catch (e) { showToast(e.message, true); }
+}));
+
+// ── stage 5: publish ───────────────────────────────────────
+function renderPublishStage() {
+  const box = document.getElementById('pub-check');
+  const rows = STAGES.filter(st => st !== 'publish').map(st => {
+    const r = stageStatus(st);
+    const label = document.querySelector(`.wstep[data-stage="${st}"] .wlbl`)?.textContent || st;
+    return r.ok
+      ? `<div class="pub-row good"><span class="ic">✓</span><span>${esc(label)}</span></div>`
+      : `<div class="pub-row bad"><span class="ic">✕</span><span>${esc(label)} — ${esc(r.msg)}</span></div>`;
+  });
+  box.innerHTML = rows.join('');
+  const sl = document.getElementById('pub-submit-label'), sm = document.getElementById('pub-success-msg');
+  if (sl && ev) sl.value = ev.form_submit_label || '';
+  if (sm && ev) sm.value = ev.form_success_msg || '';
+}
+document.getElementById('pub-btn').addEventListener('click', async () => {
+  const blocked = STAGES.filter(st => st !== 'publish').map(stageStatus).filter(r => !r.ok);
+  if (blocked.length && !confirm(blocked.map(b => '• ' + b.msg).join('\n') + '\n\nPublish anyway?')) return;
+  const btn = document.getElementById('pub-btn');
+  btn.disabled = true; btn.textContent = 'Publishing…';
+  try {
+    await apiFetch(`/events/${EVENT_ID}/form`, { method: 'PATCH', body: JSON.stringify({
+      form_submit_label: document.getElementById('pub-submit-label').value || null,
+      form_success_msg: document.getElementById('pub-success-msg').value || null,
+    }) });
+    showToast('Form published');
+  } catch (e) { showToast(e.message, true); }
+  btn.disabled = false; btn.textContent = 'Save & publish form';
 });
 
 // ── mode toggle (edit / preview full) ──────────────────────

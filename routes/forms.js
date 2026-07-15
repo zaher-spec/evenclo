@@ -290,6 +290,28 @@ export default function formsRoutes(pool) {
   // ==================== FIELDS ====================
 
   // GET /events/:eventId/fields — all fields for this event
+  // Invariant: a form must always keep a way to reach the registrant, or the
+  // confirmation/QR ticket has nowhere to go. `pending` lets callers test a
+  // change (delete, or clearing `required`) BEFORE committing it.
+  //
+  // NOTE: this currently insists on a required EMAIL specifically, not
+  // "email or phone" as specced. Phone-only is blocked until ticket delivery
+  // for phone-only registrants is decided — checkout hard-requires buyer.email
+  // and the QR ticket is emailed. See CHANGES for the open decision.
+  const CONTACT_KEYS = ['email'];
+  async function contactCheck(eventId, pending = {}) {
+    const { rows } = await pool.query(
+      `SELECT id, field_key, required FROM event_registration_fields
+       WHERE event_id = $1 AND field_key = ANY($2)`, [eventId, CONTACT_KEYS]);
+    const survives = rows.some(f => {
+      if (pending.deleteId && f.id === pending.deleteId) return false;
+      const required = (pending.updateId === f.id && 'required' in pending) ? !!pending.required : f.required;
+      return required;
+    });
+    if (survives) return null;
+    return 'The form must keep a required Email field — that is where the confirmation and QR ticket are sent.';
+  }
+
   router.get('/events/:eventId/fields', requireTenantUser, async (req, res, next) => {
     try {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
@@ -362,8 +384,16 @@ export default function formsRoutes(pool) {
         [req.params.fieldId, ev.id]
       );
       if (!existing.length) return res.status(404).json({ error: 'Field not found' });
-      if (existing[0].is_built_in && req.body.field_type && req.body.field_type !== existing[0].field_type) {
-        return res.status(400).json({ error: 'Cannot change field_type of a built-in field' });
+      // A keyed field's type is load-bearing: field_key drives the name attr and
+      // the registrants column it lands in, so 'email' must stay an email input.
+      if (existing[0].field_key && req.body.field_type && req.body.field_type !== existing[0].field_type) {
+        return res.status(400).json({ error: `Cannot change the type of the ${existing[0].field_key} field` });
+      }
+      // Label, placeholder, order, step and required are all fair game — but
+      // clearing `required` on the last contact field is not.
+      if ('required' in req.body && !req.body.required) {
+        const vetoed = await contactCheck(ev.id, { updateId: req.params.fieldId, required: false });
+        if (vetoed) return res.status(400).json({ error: vetoed });
       }
 
       const allowed = ['label','field_type','required','placeholder','helper_text',
@@ -395,11 +425,14 @@ export default function formsRoutes(pool) {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT is_built_in FROM event_registration_fields WHERE id=$1 AND event_id=$2`,
+        `SELECT is_built_in, field_key FROM event_registration_fields WHERE id=$1 AND event_id=$2`,
         [req.params.fieldId, ev.id]
       );
       if (!rows.length) return res.status(404).json({ error: 'Field not found' });
-      if (rows[0].is_built_in) return res.status(400).json({ error: 'Cannot delete built-in field' });
+      // Built-ins are ordinary fields now and may be removed. Only the contact
+      // invariant can veto a delete.
+      const vetoed = await contactCheck(ev.id, { deleteId: req.params.fieldId });
+      if (vetoed) return res.status(400).json({ error: vetoed });
       await pool.query(
         `DELETE FROM event_registration_fields WHERE id=$1 AND event_id=$2`,
         [req.params.fieldId, ev.id]
@@ -448,7 +481,10 @@ export default function formsRoutes(pool) {
         `SELECT * FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [ev.id]
       );
 
-      const html = renderFormHtml({ event: ev, types, steps, fields, preview: true });
+      // Preview runs the real flow now, so its fetches must resolve against the
+      // event's public origin rather than this /dashboard/api path.
+      const previewApiBase = ev.slug ? `https://${ev.slug}.evenclo.com` : '';
+      const html = renderFormHtml({ event: ev, types, steps, fields, preview: true, previewApiBase });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);
     } catch (err) { next(err); }

@@ -175,7 +175,9 @@ export function validateSubmission(fields, rawValues, attendeeTypeId) {
 function renderFieldHtml(field, value = '', opts = {}) {
   const { preview = false } = opts;
   const id = `f_${field.id.replace(/-/g,'_')}`;
-  const name = field.id;
+  // Built-ins carry a stable key so gatherBuyer() can find them by name in BOTH
+  // single-page and multi-step forms. Everything else is addressed by uuid.
+  const name = field.field_key || field.id;
   const reqAttr = field.required ? ' required' : '';
   const ph = field.placeholder ? ` placeholder="${escAttr(field.placeholder)}"` : '';
   const valAttr = value ? ` value="${escAttr(value)}"` : '';
@@ -441,7 +443,7 @@ input[type=file] { padding: 8px; cursor: pointer; }
 }
 `;
 
-export function renderFormHtml({ event, types, steps, fields, preview = false }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '' }) {
   const primary  = event.primary_color  || '#6c47ff';
   const accent   = event.accent_color   || '#ffa345';
   const bg       = event.bg_color       || '#0f0a1a';
@@ -510,33 +512,24 @@ export function renderFormHtml({ event, types, steps, fields, preview = false })
         <button type="submit" class="erf-btn erf-btn-primary" id="${formId}_submit" style="display:none;">${submitLabel}</button>
       </div>`;
   } else {
-    // Single page
-    const builtIns = `
-      <div class="erf-field">
-        <label class="erf-label" for="${formId}_name">Full name <span class="erf-req" aria-hidden="true">*</span></label>
-        <input type="text" id="${formId}_name" name="full_name" required autocomplete="name" />
-        <p class="erf-error" role="alert"></p>
-      </div>
-      <div class="erf-field">
-        <label class="erf-label" for="${formId}_email">Email <span class="erf-req" aria-hidden="true">*</span></label>
-        <input type="email" id="${formId}_email" name="email" required autocomplete="email" />
-        <p class="erf-error" role="alert"></p>
-      </div>`;
-    const customHtml = fields
-      .filter(f => !f.is_built_in)
+    // Single page. Built-ins are ordinary rows now (see migration 006), so they
+    // render through the same path as everything else — which is what makes them
+    // editable and reorderable, and what lets gatherBuyer() find them.
+    const visibleHtml = fields
+      .filter(f => f.field_type !== 'hidden')
       .map(f => renderFieldHtml(f, '', { preview }))
       .join('');
     const hiddenHtml = fields
       .filter(f => f.field_type === 'hidden')
       .map(f => renderFieldHtml(f, '', { preview }))
       .join('');
-    formBody = `${builtIns}${customHtml}${hiddenHtml}
+    formBody = `${visibleHtml}${hiddenHtml}
       <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
       <button type="submit" class="erf-btn erf-btn-primary erf-btn-block" id="${formId}_submit">${submitLabel}</button>`;
   }
 
   // ---- client-side JS (logic engine + form behaviour) ----
-  const clientJs = buildClientJs({ formId, fields, types, isMulti, steps, preview });
+  const clientJs = buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase });
 
   return `<!DOCTYPE html>
 <html lang="${escAttr(event.locale||'en')}" dir="${event.rtl?'rtl':'ltr'}">
@@ -570,10 +563,11 @@ ${clientJs}
 </html>`;
 }
 
-function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
+function buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase = '' }) {
   // Serialize field rules for client-side evaluation
   const fieldData = fields.map(f => ({
     id: f.id,
+    field_key: f.field_key || null,
     field_type: f.field_type,
     required: f.required,
     attendee_type_ids: f.attendee_type_ids,
@@ -747,7 +741,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
   }
 
   // ---- tickets & payment flow (Phase 2b) ----
-  var API_BASE = window.location.pathname.replace(/\\/register.*/, '');
+  var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : window.location.pathname.replace(/\\/register.*/, '');
   var CFG = null, TICKETS = [], payActive = false;
   var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
   var ticketPhaseEl = null, payPhaseEl = null, loadingEl = null;
@@ -781,7 +775,6 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
     } else if (wrap) { wrap.appendChild(loadingEl); wrap.appendChild(ticketPhaseEl); wrap.appendChild(payPhaseEl); }
   }
   function beginFlow(){
-    if (PREVIEW) { if (formEl) formEl.style.display = ''; if (typeof showStep === 'function') showStep(0); return; }
     ensurePhaseEls();
     if (formEl) formEl.style.display = 'none';
     ticketPhaseEl.style.display = 'none'; payPhaseEl.style.display = 'none';
@@ -855,6 +848,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
   function doCheckout(){
     var btn = qs('#' + formId + '_pay'), err = qs('#' + formId + '_pay_err');
     if (err) err.style.display = 'none';
+    if (PREVIEW) { if (err){ err.textContent = 'Preview: this is where the payment gateway opens. No order is created.'; err.style.display = 'block'; } return; }
     if (btn) { btn.disabled = true; btn.textContent = 'Starting payment…'; }
     fetch(API_BASE + '/api/checkout', {
       method: 'POST', headers: {'Content-Type':'application/json'},
@@ -867,17 +861,33 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
   }
   function gatherBuyer(){
     var vals = getAllVals();
-    var full_name = (qs('[name=full_name]', formEl) || {}).value || '';
-    var email = (qs('[name=email]', formEl) || {}).value || '';
-    var phoneEl = qs('input[type=tel]', formEl) || qs('[name=phone]', formEl);
-    var phone = phoneEl ? phoneEl.value : '';
+    // Built-ins render with name="<field_key>" in both form modes. Fall back to
+    // scanning FIELDS by key so a renamed or re-typed built-in still resolves.
+    function byKey(k){
+      var el = qs('[name=' + k + ']', formEl);
+      if (el && el.value != null) return el.value;
+      for (var i = 0; i < FIELDS.length; i++) if (FIELDS[i].field_key === k) return vals[FIELDS[i].id] || '';
+      return '';
+    }
+    var full_name = byKey('full_name');
+    var email = byKey('email');
+    var phone = byKey('phone');
+    if (!phone) { var pEl = qs('input[type=tel]', formEl); phone = pEl ? pEl.value : ''; }
     var responses = FIELDS.filter(function(f){ return f.field_type !== 'heading' && f.field_type !== 'hidden'; })
       .map(function(f){ return { field_id: f.id, value: vals[f.id] || '' }; }).filter(function(r){ return r.value !== ''; });
     return { full_name: full_name, email: email, phone: phone, responses: responses };
   }
+  function showSuccess(){
+    if (formEl) formEl.style.display = 'none';
+    if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
+    if (payPhaseEl) payPhaseEl.style.display = 'none';
+    if (typeSection) typeSection.style.display = 'none';
+    var successEl = qs('#' + formId + '_success'); if (successEl) successEl.style.display = 'block';
+  }
   function doRegister(){
     var errEl = qs('#' + formId + '_global_err');
     var submitBtn = qs('#' + formId + '_submit') || qs('#' + formId + '_tkcont');
+    if (PREVIEW) { showSuccess(); return; }
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
     fetch(API_BASE + '/api/registrants', {
       method: 'POST', headers: {'Content-Type':'application/json'},
@@ -885,11 +895,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
       if (!result.ok) throw new Error(result.data.error || 'Registration failed');
-      if (formEl) formEl.style.display = 'none';
-      if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
-      if (payPhaseEl) payPhaseEl.style.display = 'none';
-      if (typeSection) typeSection.style.display = 'none';
-      var successEl = qs('#' + formId + '_success'); if (successEl) successEl.style.display = 'block';
+      showSuccess();
     }).catch(function(err){
       if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
       if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = ${JSON.stringify(fields[0]?.form_submit_label || 'Register')}; }
@@ -897,7 +903,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
   }
 
   // ---- form submission ----
-  if (formEl && !PREVIEW) {
+  if (formEl) {
     formEl.addEventListener('submit', function(e) {
       e.preventDefault();
       var errEl = qs('#' + formId + '_global_err'); if (errEl) errEl.style.display = 'none';
@@ -909,7 +915,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview }) {
     });
   }
   // single / no attendee type: start the flow immediately (skips the type picker)
-  if (!typeSection && !PREVIEW) beginFlow();
+  if (!typeSection) beginFlow();
 
   // ---- country field population ----
   qsa('.erf-country-select').forEach(function(sel) {

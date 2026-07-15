@@ -1,78 +1,174 @@
 import crypto from 'crypto';
 import { toCents } from './pricing.js';
 
-// Paymob (Egypt) adapter. Accept API flow:
-//   1. auth token   2. register order   3. payment key   4. redirect to iframe
-// Webhook is verified via HMAC-SHA512 over a fixed, ordered field list.
-// Docs: https://developers.paymob.com/hub/egypt
-const BASE = 'https://accept.paymob.com/api';
+// Paymob (Egypt) adapter — Intention API + Unified Checkout.
+//
+//   1. POST /v1/intention/  (Authorization: Token <secret_key>)  → client_secret
+//   2. redirect to /unifiedcheckout/?publicKey=…&clientSecret=…
+//   3. Paymob POSTs the transaction-processed callback → verifyWebhook()
+//
+// This replaces the legacy 3-call Accept flow (auth token → order → payment key
+// → iframe), which lives on in paymob-legacy.js. The Intention flow needs no
+// iFrame ID (organizers can no longer self-create iframes) and lets one checkout
+// offer cards + wallets + kiosk together.
+//
+// Docs: https://developers.paymob.com/paymob-docs/developers/intention-apis/create-intention
+const BASE = 'https://accept.paymob.com'; // Egypt. KSA/UAE/Oman use regional hosts.
 
 export const provider = 'paymob';
 export const label = 'Paymob (cards, wallets, kiosk)';
 export const currencies = ['EGP'];
+
 export const fields = [
-  { key: 'api_key', label: 'API key', secret: true, required: true },
-  { key: 'integration_id', label: 'Card integration ID', secret: false, required: true },
-  { key: 'iframe_id', label: 'iFrame ID', secret: false, required: true },
-  { key: 'hmac_secret', label: 'HMAC secret', secret: true, required: true },
+  { key: 'secret_key', label: 'Secret key', secret: true, required: true,
+    hint: 'Dashboard → Settings → Account Info. Starts with sk_live_ or sk_test_.' },
+  { key: 'public_key', label: 'Public key', secret: false, required: true,
+    hint: 'Same page as the secret key. Starts with pk_live_ or pk_test_.' },
+  { key: 'hmac_secret', label: 'HMAC secret', secret: true, required: true,
+    hint: 'Dashboard → Settings → Account Info → HMAC. Used to verify payment callbacks.' },
+  { key: 'card_integration_id', label: 'Card integration ID', secret: false, required: true,
+    hint: 'Dashboard → Developers → Payment Integrations → the Online Card row.' },
+  { key: 'wallet_integration_id', label: 'Mobile wallet integration ID', secret: false, required: false,
+    hint: 'Optional. Developers → Payment Integrations → Mobile Wallets. Leave blank to hide wallets at checkout.' },
+  { key: 'kiosk_integration_id', label: 'Kiosk integration ID', secret: false, required: false,
+    hint: 'Optional. Developers → Payment Integrations → Kiosk (Aman / Masary). Leave blank to hide kiosk.' },
 ];
 
-export function validateConfig(creds) {
-  for (const f of fields) if (f.required && !String((creds || {})[f.key] || '').trim())
-    return { ok: false, error: `Missing ${f.label}` };
-  return { ok: true };
+const INT_KEYS = ['card_integration_id', 'wallet_integration_id', 'kiosk_integration_id'];
+
+// Paymob encodes the environment in the key prefix, so we can catch a
+// test-key-in-live-mode mistake before the organizer ever takes a payment.
+export function detectMode(key) {
+  const m = /^(pk|sk)_(test|live)_/.exec(String(key || ''));
+  return m ? m[2] : null;
 }
 
-async function post(path, body) {
-  const res = await fetch(BASE + path, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+export function validateConfig(creds, opts = {}) {
+  const c = creds || {};
+  for (const f of fields) {
+    if (f.required && !String(c[f.key] || '').trim()) return { ok: false, error: `Missing ${f.label}` };
+  }
+  const skMode = detectMode(c.secret_key);
+  const pkMode = detectMode(c.public_key);
+  if (!skMode) return { ok: false, error: 'Secret key must start with sk_live_ or sk_test_ — you may have pasted the API key instead.' };
+  if (!pkMode) return { ok: false, error: 'Public key must start with pk_live_ or pk_test_.' };
+  if (skMode !== pkMode) return { ok: false, error: `Key mismatch: the secret key is ${skMode} but the public key is ${pkMode}. Both must come from the same environment.` };
+  if (opts.mode && opts.mode !== skMode) {
+    return { ok: false, error: `You selected ${opts.mode} mode but pasted ${skMode} keys. Switch the mode, or copy the ${opts.mode} keys from your Paymob dashboard.` };
+  }
+  for (const k of INT_KEYS) {
+    const v = String(c[k] || '').trim();
+    if (!v) continue;
+    if (!/^\d+$/.test(v)) return { ok: false, error: `${fields.find(f => f.key === k).label} must be a number (copy the ID, not the name).` };
+  }
+  return { ok: true, mode: skMode };
+}
+
+function integrationIds(creds) {
+  return INT_KEYS.map(k => String((creds || {})[k] || '').trim()).filter(Boolean).map(Number);
+}
+
+async function createIntention(creds, body) {
+  const res = await fetch(`${BASE}/v1/intention/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Token ${creds.secret_key}` },
+    body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`Paymob ${path} failed: ${res.status} ${JSON.stringify(data).slice(0, 200)}`);
+  if (!res.ok) {
+    // Paymob returns { detail: … } for bad integration IDs and a field map for
+    // validation errors. Surface something an organizer can act on.
+    const msg = data.detail || JSON.stringify(data).slice(0, 300);
+    throw new Error(`Paymob intention failed (${res.status}): ${msg}`);
+  }
   return data;
 }
 
-// Lightweight credential check: can we get an auth token?
-export async function testConnection(creds) {
-  try { await post('/auth/tokens', { api_key: creds.api_key }); return { ok: true }; }
-  catch (e) { return { ok: false, error: e.message }; }
+function billingFrom(buyer) {
+  const parts = String(buyer?.full_name || 'NA').trim().split(/\s+/);
+  return {
+    first_name: parts[0] || 'NA',
+    last_name: parts.slice(1).join(' ') || 'NA',
+    email: buyer?.email || 'NA',
+    // phone_number is genuinely required by Paymob — a missing one is a 400.
+    phone_number: buyer?.phone || 'NA',
+    country: 'EGY',
+    apartment: 'NA', floor: 'NA', street: 'NA', building: 'NA',
+    shipping_method: 'NA', postal_code: 'NA', city: 'NA', state: 'NA',
+  };
 }
 
-export async function createCheckout({ creds, currency, amount, merchantOrderId, buyer, items }) {
-  const amount_cents = toCents(amount);
-  const { token: authToken } = await post('/auth/tokens', { api_key: creds.api_key });
+// Paymob requires `amount` to equal the sum of the items. Our total can include
+// tax, which is not a line item on our side, so tax is appended as one.
+export function buildItems(items, amount) {
+  const lines = (items || []).map(i => ({
+    name: String(i.ticket_name || 'Ticket').slice(0, 50),
+    amount: toCents(i.unit_price),
+    description: String(i.ticket_name || 'Ticket').slice(0, 100),
+    quantity: Number(i.quantity) || 1,
+  }));
+  const sum = lines.reduce((s, l) => s + l.amount * l.quantity, 0);
+  const gap = toCents(amount) - sum;
+  if (gap > 0) lines.push({ name: 'Tax', amount: gap, description: 'Tax', quantity: 1 });
+  return lines;
+}
 
-  const order = await post('/ecommerce/orders', {
-    auth_token: authToken,
-    delivery_needed: false,
-    amount_cents,
+// Real credential check: creates a throwaway intention, which is the only way to
+// prove the integration IDs exist AND match the key's environment. Intentions
+// that are never paid simply expire; there is no delete endpoint.
+export async function testConnection(creds) {
+  const v = validateConfig(creds);
+  if (!v.ok) return { ok: false, error: v.error };
+  try {
+    const ids = integrationIds(creds);
+    await createIntention(creds, {
+      amount: 100,
+      currency: 'EGP',
+      payment_methods: ids,
+      expiration: 60,
+      items: [{ name: 'Connection test', amount: 100, description: 'evenclo connection test', quantity: 1 }],
+      billing_data: billingFrom({ full_name: 'evenclo test', email: 'test@evenclo.com', phone: '+201000000000' }),
+      special_reference: `evenclo-test-${crypto.randomUUID()}`,
+    });
+    return { ok: true, mode: v.mode, methods: ids.length };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+
+export async function createCheckout({ creds, currency, amount, merchantOrderId, buyer, items, origin }) {
+  const body = {
+    amount: toCents(amount),
     currency: currency || 'EGP',
-    merchant_order_id: String(merchantOrderId),
-    items: (items || []).map(i => ({
-      name: i.ticket_name || 'Ticket', amount_cents: toCents(i.unit_price),
-      description: i.ticket_name || 'Ticket', quantity: i.quantity || 1,
-    })),
-  });
-
-  const nameParts = String(buyer?.full_name || 'NA').split(/\s+/);
-  const billing = {
-    first_name: nameParts[0] || 'NA', last_name: nameParts.slice(1).join(' ') || 'NA',
-    email: buyer?.email || 'NA', phone_number: buyer?.phone || 'NA',
-    apartment: 'NA', floor: 'NA', street: 'NA', building: 'NA',
-    shipping_method: 'NA', postal_code: 'NA', city: 'NA', country: 'NA', state: 'NA',
+    payment_methods: integrationIds(creds),
+    items: buildItems(items, amount),
+    billing_data: billingFrom(buyer),
+    // Comes back as order.merchant_order_id in the callback — this is how the
+    // webhook finds our order.
+    special_reference: String(merchantOrderId),
+    expiration: 3600,
   };
-  const pk = await post('/acceptance/payment_keys', {
-    auth_token: authToken, amount_cents, expiration: 3600, order_id: order.id,
-    billing_data: billing, currency: currency || 'EGP', integration_id: Number(creds.integration_id),
-  });
+  // Per-intention callbacks are honoured for card integrations only; wallet and
+  // kiosk still fall back to the callbacks configured on the integration in the
+  // Paymob dashboard. Both firing is harmless — settlement is idempotent.
+  if (origin) {
+    body.notification_url = `${origin}/api/payments/webhook/paymob`;
+    body.redirection_url = `${origin}/register/complete`;
+  }
+
+  const intent = await createIntention(creds, body);
+  if (!intent.client_secret) throw new Error('Paymob did not return a client_secret');
 
   return {
-    redirect_url: `${BASE}/acceptance/iframes/${creds.iframe_id}?payment_token=${pk.token}`,
-    provider_ref: String(order.id),
+    redirect_url: `${BASE}/unifiedcheckout/?publicKey=${encodeURIComponent(creds.public_key)}&clientSecret=${encodeURIComponent(intent.client_secret)}`,
+    // order.id in the callback == intention_order_id here.
+    provider_ref: String(intent.intention_order_id || intent.id || ''),
   };
 }
 
 // Ordered field list Paymob signs for the transaction-processed callback.
+// Unchanged from the legacy flow — intention-originated transactions produce the
+// same callback shape.
 const HMAC_ORDER = [
   'amount_cents', 'created_at', 'currency', 'error_occured', 'has_parent_transaction', 'id',
   'integration_id', 'is_3d_secure', 'is_auth', 'is_capture', 'is_refunded', 'is_standalone_payment',
@@ -100,6 +196,7 @@ export function verifyWebhook({ body, hmac, creds }) {
     ok: true, matched: true,
     status: paid ? 'paid' : (obj.is_refunded ? 'refunded' : 'failed'),
     provider_ref: String(obj.order && obj.order.id),
+    merchant_order_id: obj.order && obj.order.merchant_order_id ? String(obj.order.merchant_order_id) : null,
     provider_payment_id: String(obj.id),
     amount_cents: obj.amount_cents,
   };

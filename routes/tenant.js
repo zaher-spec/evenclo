@@ -404,10 +404,14 @@ export default function tenantRoutes(pool) {
         [src.id]
       );
       for (const f of srcFields) {
+        // is_built_in/field_key must survive the clone or the copy loses its
+        // name/email wiring and gatherBuyer() silently submits blanks.
         await client.query(
-          `INSERT INTO event_registration_fields (event_id, label, field_type, required, options, sort_order)
-           VALUES ($1,$2,$3,$4,$5,$6)`,
-          [newEvent.id, f.label, f.field_type, f.required, f.options, f.sort_order]
+          `INSERT INTO event_registration_fields
+             (event_id, label, field_type, required, options, sort_order, is_built_in, field_key, placeholder, helper_text)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [newEvent.id, f.label, f.field_type, f.required, f.options, f.sort_order,
+           f.is_built_in || false, f.field_key || null, f.placeholder || null, f.helper_text || null]
         );
       }
 

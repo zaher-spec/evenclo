@@ -49,6 +49,11 @@ pool.query('SELECT NOW()', (err, res) => {
 const FALLBACK_EVENT_ID = process.env.EVENT_ID;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'evenclo-demo';
 
+// Cloud Run sits behind a load balancer that terminates TLS. Without this,
+// req.protocol is always 'http' and req.ip is the LB's address rather than the
+// visitor's — which was silently writing the wrong IP onto every registrant.
+app.set('trust proxy', true);
+
 app.use(cors({ credentials: true, origin: true }));
 app.use(express.json());
 app.use(cookieParser());

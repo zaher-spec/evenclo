@@ -42,10 +42,13 @@ export function ticketsAdminRoutes(pool) {
   router.post('/payment-providers', requireTenantUser, async (req, res, next) => {
     try {
       if (!isEncryptionConfigured()) return res.status(500).json({ error: 'Server encryption key not configured (PAYMENT_ENC_KEY)' });
-      const { provider, label, mode = 'live', credentials } = req.body;
+      const { provider, label, credentials } = req.body;
+      // 'sandbox' was the old UI's value for what Paymob calls 'test'.
+      const mode = String(req.body.mode || 'live') === 'live' ? 'live' : 'test';
       if (!isValidProvider(provider)) return res.status(400).json({ error: 'Unknown provider' });
       const adapter = getAdapter(provider);
-      const v = adapter.validateConfig(credentials || {});
+      if (adapter.deprecated) return res.status(400).json({ error: `${adapter.label} can no longer be connected` });
+      const v = adapter.validateConfig(credentials || {}, { mode });
       if (!v.ok) return res.status(400).json({ error: v.error });
       const enc = encryptJson(credentials || {});
       const { rows } = await pool.query(
@@ -67,7 +70,7 @@ export function ticketsAdminRoutes(pool) {
       if ('is_active' in req.body) { vals.push(!!req.body.is_active); sets.push(`is_active = $${vals.length}`); }
       if (req.body.credentials) {
         const adapter = getAdapter(own[0].provider);
-        const v = adapter.validateConfig(req.body.credentials);
+        const v = adapter.validateConfig(req.body.credentials, { mode: own[0].mode });
         if (!v.ok) return res.status(400).json({ error: v.error });
         vals.push(encryptJson(req.body.credentials)); sets.push(`credentials_enc = $${vals.length}`);
       }
@@ -385,6 +388,7 @@ export function paymentsPublicRoutes(pool) {
         const checkout = await adapter.createCheckout({
           creds, currency: settings.currency, amount: totals.total, merchantOrderId: order.id,
           buyer: { full_name: buyer.full_name, email: buyer.email, phone: buyer.phone }, items: lineItems,
+          origin: publicOrigin(req),
         });
         await pool.query(`UPDATE orders SET provider_ref = $1, updated_at = now() WHERE id = $2`, [checkout.provider_ref, order.id]);
         res.json({ order_id: order.id, redirect_url: checkout.redirect_url });
@@ -409,11 +413,15 @@ export function paymentsPublicRoutes(pool) {
     try {
       const providerName = req.params.provider;
       if (!isValidProvider(providerName)) return res.status(404).end();
-      const adapter = getAdapter(providerName);
-      // find the order from the payload's provider_ref, load its creds, then verify
-      const peekRef = adapter.provider === 'paymob' ? String(req.body?.obj?.order?.id || '') : '';
-      const order = (await pool.query(`SELECT * FROM orders WHERE provider = $1 AND provider_ref = $2 ORDER BY created_at DESC LIMIT 1`, [providerName, peekRef])).rows[0];
+      // Locate the order before picking an adapter. Paymob echoes our order id
+      // back as order.merchant_order_id (special_reference on the intention,
+      // merchant_order_id on the legacy flow), so that's the primary key; the
+      // gateway-side order id is the fallback for anything older.
+      const order = await findWebhookOrder(providerName, req.body);
       if (!order) return res.status(200).json({ ignored: true });
+      // Trust the stored provider, not the URL — a legacy order must be verified
+      // with the legacy adapter even though both post to /webhook/paymob.
+      const adapter = getAdapter(order.provider);
       const prov = (await pool.query(`SELECT * FROM tenant_payment_providers WHERE id = $1`, [order.provider_id])).rows[0];
       if (!prov) return res.status(200).json({ ignored: true });
       const verified = adapter.verifyWebhook({ body: req.body, hmac: req.query.hmac, creds: decryptJson(prov.credentials_enc) });
@@ -430,6 +438,22 @@ export function paymentsPublicRoutes(pool) {
       res.status(200).json({ ok: true });
     } catch (e) { next(e); }
   });
+
+  // Resolve the order a callback belongs to. UUID-shaped merchant_order_id is
+  // ours; anything else falls back to matching the gateway's own reference.
+  async function findWebhookOrder(providerName, body) {
+    const merchantRef = String(body?.obj?.order?.merchant_order_id || '').trim();
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(merchantRef)) {
+      const hit = (await pool.query(`SELECT * FROM orders WHERE id = $1`, [merchantRef])).rows[0];
+      if (hit) return hit;
+    }
+    const gatewayRef = String(body?.obj?.order?.id || '').trim();
+    if (!gatewayRef) return null;
+    const candidates = providerName === 'paymob' ? ['paymob', 'paymob_legacy'] : [providerName];
+    return (await pool.query(
+      `SELECT * FROM orders WHERE provider = ANY($1) AND provider_ref = $2 ORDER BY created_at DESC LIMIT 1`,
+      [candidates, gatewayRef])).rows[0] || null;
+  }
 
   // Cron: expire stale unpaid holds so their inventory frees up.
   router.post('/payments/expire-holds', async (req, res, next) => {
@@ -480,6 +504,13 @@ export function paymentsPublicRoutes(pool) {
 }
 
 // ── helpers ──
+// Cloud Run terminates TLS at the load balancer, so req.protocol is http unless
+// trust proxy is set. Gateways reject http callback URLs — force https.
+function publicOrigin(req) {
+  const host = req.get('x-forwarded-host') || req.get('host');
+  return host ? `https://${host}` : null;
+}
+
 function defaultSettings(eventId) {
   return { event_id: eventId, currency: 'EGP', tax_enabled: false, tax_name: 'VAT', tax_rate: 0, tax_inclusive: false, invoice_prefix: 'INV-', invoice_next_seq: 1, ticket_step_position: 'before' };
 }
