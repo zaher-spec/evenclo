@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Exhibits — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input[type=checkbox]{ width:auto; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-primary:disabled { opacity:.5; cursor:default; }
+.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple2); }
+.event-name { font-weight:600; color:var(--muted); }
+.spacer { flex:1; }
+.tabs { display:flex; gap:2px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.tab { padding:12px 16px; font-size:12.5px; font-weight:700; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+.tab.on { color:var(--purple2); border-bottom-color:var(--purple2); }
+.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+.view { display:none; } .view.on { display:block; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+.inline { display:flex; align-items:center; gap:8px; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
+.pill-booth { background:#e6f4ee; color:var(--ok); }
+.pill-spon { background:#fdf0e2; color:#b06d1a; }
+.pill-bundle { background:var(--surface2); color:var(--purple2); }
+.pill-available { background:#e6f4ee; color:var(--ok); }
+.pill-blocked { background:#f3f1f7; color:var(--dim); }
+.pill-sold { background:#3a2451; color:#fff; }
+.pill-held, .pill-pending_approval, .pill-awaiting_payment { background:#fdf0e2; color:#b06d1a; }
+.item { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
+.item .it-main { flex:1; min-width:0; }
+.item .it-name { font-weight:700; }
+.item .it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
+.empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
+.warn { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
+.shared { background:var(--surface2); border:1px solid var(--border); color:var(--purple2); border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
+.modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
+.modal-bg.on { display:flex; }
+.modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:620px; }
+.modal h3 { font-size:15px; margin-bottom:14px; }
+.modal-foot { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; }
+th { text-align:start; font-size:11px; color:var(--muted); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--border); }
+td { padding:8px; border-bottom:1px solid var(--border); }
+tr:last-child td { border-bottom:none; }
+.derived { background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font-size:12px; margin-top:8px; line-height:1.5; }
+.derived b { color:var(--purple2); }
+.derived.bad { background:#fbe9ee; border-color:#f0c2ce; color:var(--danger); }
+.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
+.toast.on { opacity:1; }
+.toast.err { background:var(--danger); }
+.spec-grid { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+@media (max-width:640px){ .spec-grid { grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
+  <span class="event-name" id="event-name">…</span>
+  <span class="spacer"></span>
+  <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
+</div>
+<div class="tabs">
+  <div class="tab on" data-tab="packages">Packages at this event</div>
+  <div class="tab" data-tab="floor">Floor plan</div>
+  <div class="tab" data-tab="catalog">Catalog</div>
+</div>
+
+<div class="wrap">
+  <!-- ── EVENT PACKAGES ── -->
+  <div class="view on" id="view-packages">
+    <div class="card">
+      <h3>What you're selling at this event</h3>
+      <p class="sub">Price and availability. The packages themselves live in the Catalog tab and are shared across your events.</p>
+      <div id="ep-list"></div>
+      <button class="btn btn-primary btn-sm" id="ep-add" style="margin-top:10px;">Add a package</button>
+    </div>
+  </div>
+
+  <!-- ── FLOOR ── -->
+  <div class="view" id="view-floor">
+    <div class="card">
+      <h3>Floor inventory</h3>
+      <p class="sub">Individual booths. Only packages that include floor space can have units.</p>
+      <div id="floor-warn"></div>
+      <div id="units-wrap"></div>
+      <button class="btn btn-primary btn-sm" id="bulk-btn" style="margin-top:10px;">Generate booths</button>
+    </div>
+  </div>
+
+  <!-- ── CATALOG ── -->
+  <div class="view" id="view-catalog">
+    <div class="shared">These are shared across every event you run. Editing a package here changes it everywhere — but prices are set per event, so they're safe.</div>
+    <div class="card">
+      <h3>Packages</h3>
+      <p class="sub">A package is the thing a vendor buys. Floor space is one entitlement it may or may not include — a sponsorship tier simply has none.</p>
+      <div id="cat-list"></div>
+      <button class="btn btn-primary btn-sm" id="cat-add" style="margin-top:10px;">New package</button>
+    </div>
+    <div class="card">
+      <h3>Venues &amp; halls</h3>
+      <p class="sub">Where your booths physically sit.</p>
+      <div id="venue-list"></div>
+      <button class="btn btn-sm" id="venue-add" style="margin-top:10px;">Add venue</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="/shell.js"></script>
+<script>
+const EVENT_ID = new URLSearchParams(location.search).get('event');
+const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], editing:null };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money = n => Number(n || 0).toLocaleString();
+
+let toastT;
+function toast(msg, err) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600);
+}
+async function api(path, opts = {}) {
+  const res = await fetch('/dashboard/api' + path, {
+    ...opts, credentials:'include',
+    headers:{ 'Content-Type':'application/json', ...(opts.headers||{}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const closeModal = () => { document.getElementById('modal-bg').classList.remove('on'); state.editing = null; };
+function openModal(html) {
+  document.getElementById('modal').innerHTML = html;
+  document.getElementById('modal-bg').classList.add('on');
+}
+document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('on'));
+  t.classList.add('on');
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('on'));
+  document.getElementById('view-' + t.dataset.tab).classList.add('on');
+  history.replaceState(null, '', `?event=${EVENT_ID}&tab=${t.dataset.tab}`);
+}));
+
+// ── derived pixels: mirrors packages/spec.js derivePixels(). The tenant enters
+// millimetres and DPI; nobody should ever type 19686 by hand.
+const MM_PER_INCH = 25.4;
+function derivePixels(spec) {
+  const dpi = Number(spec.min_dpi) || 0, scale = Number(spec.scale) || 1;
+  const w = Number(spec.width_mm) || 0, h = Number(spec.height_mm) || 0;
+  if (!dpi || !w || !h) return null;
+  const bleed = Number(spec.bleed_mm) || 0;
+  return {
+    width_px: Math.ceil(((w + bleed*2) * scale / MM_PER_INCH) * dpi),
+    height_px: Math.ceil(((h + bleed*2) * scale / MM_PER_INCH) * dpi),
+    effective_dpi: Math.round(dpi / scale),
+  };
+}
+
+// ── EVENT PACKAGES ──────────────────────────────────────
+function renderEventPkgs() {
+  const el = document.getElementById('ep-list');
+  if (!state.eventPkgs.length) {
+    el.innerHTML = `<div class="empty">Nothing on sale yet. Add a package from your catalog.</div>`;
+    return;
+  }
+  el.innerHTML = state.eventPkgs.map(p => {
+    const floor = p.has_booth_space
+      ? `${p.unit_count} booth${p.unit_count == 1 ? '' : 's'}${Number(p.sold_count) ? ` · ${p.sold_count} sold` : ''}`
+      : 'no floor space';
+    return `<div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(p.name)} <span class="pill pill-${p.kind === 'sponsorship' ? 'spon' : p.kind === 'bundle' ? 'bundle' : 'booth'}">${esc(p.kind)}</span>${p.disabled ? ' <span class="pill pill-blocked">disabled</span>' : ''}</div>
+        <div class="it-meta">${esc(p.currency)} ${money(p.price)} · ${esc(({instant:'pay now', approval_first:'approval first', bank_transfer:'bank transfer'})[p.sales_mode] || p.sales_mode)} · ${floor}</div>
+      </div>
+      <button class="btn btn-sm" data-ep-edit="${p.id}">Edit</button>
+      <button class="btn btn-sm btn-danger" data-ep-del="${p.id}">Remove</button>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('ep-add').addEventListener('click', () => {
+  const used = new Set(state.eventPkgs.map(p => p.package_id));
+  const avail = state.catalog.filter(c => c.is_active && !used.has(c.id));
+  if (!avail.length) {
+    openModal(`<h3>No packages available</h3><p class="sub">${state.catalog.length ? 'Every package in your catalog is already on sale here.' : 'Your catalog is empty — create a package first.'}</p>
+      <div class="modal-foot"><button class="btn" data-close>Close</button></div>`);
+    wireModal(); return;
+  }
+  openModal(`<h3>Add a package to this event</h3>
+    <label>Package</label>
+    <select id="m-pkg">${avail.map(c => `<option value="${c.id}">${esc(c.name)} — ${esc(c.kind)}</option>`).join('')}</select>
+    <div class="row">
+      <div><label>Price</label><input id="m-price" type="number" min="0" step="0.01" value="0" /></div>
+      <div><label>Currency</label><select id="m-cur"><option value="EGP">EGP</option><option value="USD">USD</option></select></div>
+    </div>
+    <label>How do they pay?</label>
+    <select id="m-mode">
+      <option value="approval_first">Apply first — you approve, then they get a payment link</option>
+      <option value="instant">Pay immediately on selection</option>
+      <option value="bank_transfer">Bank transfer — you reconcile manually</option>
+    </select>
+    <label>Limit how many can be sold <span class="opt">(optional)</span></label>
+    <input id="m-limit" type="number" min="1" placeholder="e.g. 1 for a single Platinum sponsor" />
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      await api(`/events/${EVENT_ID}/exhibit-packages`, { method:'POST', body:{
+        package_id: document.getElementById('m-pkg').value,
+        price: Number(document.getElementById('m-price').value) || 0,
+        currency: document.getElementById('m-cur').value,
+        sales_mode: document.getElementById('m-mode').value,
+        quantity_limit: Number(document.getElementById('m-limit').value) || null,
+      }});
+      closeModal(); await loadEvent(); toast('Added');
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+document.getElementById('ep-list').addEventListener('click', async e => {
+  const edit = e.target.dataset.epEdit, del = e.target.dataset.epDel;
+  if (del) {
+    if (!confirm('Remove this package from the event? The package itself stays in your catalog.')) return;
+    try { await api(`/event-packages/${del}`, { method:'DELETE' }); await loadEvent(); toast('Removed'); }
+    catch (err) { toast(err.message, true); }
+    return;
+  }
+  if (!edit) return;
+  const p = state.eventPkgs.find(x => x.id === edit);
+  openModal(`<h3>${esc(p.name)} at this event</h3>
+    <div class="row">
+      <div><label>Price</label><input id="m-price" type="number" min="0" step="0.01" value="${p.price}" /></div>
+      <div><label>Currency</label><select id="m-cur"><option value="EGP"${p.currency==='EGP'?' selected':''}>EGP</option><option value="USD"${p.currency==='USD'?' selected':''}>USD</option></select></div>
+    </div>
+    <label>How do they pay?</label>
+    <select id="m-mode">
+      <option value="approval_first"${p.sales_mode==='approval_first'?' selected':''}>Apply first — you approve, then they get a payment link</option>
+      <option value="instant"${p.sales_mode==='instant'?' selected':''}>Pay immediately on selection</option>
+      <option value="bank_transfer"${p.sales_mode==='bank_transfer'?' selected':''}>Bank transfer — you reconcile manually</option>
+    </select>
+    <label>Limit how many can be sold <span class="opt">(optional)</span></label>
+    <input id="m-limit" type="number" min="1" value="${p.quantity_limit ?? ''}" />
+    <label class="inline" style="margin-top:14px;"><input type="checkbox" id="m-vis"${p.visible?' checked':''} /> Show on the public page</label>
+    <label class="inline"><input type="checkbox" id="m-dis"${p.disabled?' checked':''} /> Disabled (stops new sales, keeps existing)</label>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      await api(`/event-packages/${edit}`, { method:'PATCH', body:{
+        price: Number(document.getElementById('m-price').value) || 0,
+        currency: document.getElementById('m-cur').value,
+        sales_mode: document.getElementById('m-mode').value,
+        quantity_limit: Number(document.getElementById('m-limit').value) || null,
+        visible: document.getElementById('m-vis').checked,
+        disabled: document.getElementById('m-dis').checked,
+      }});
+      closeModal(); await loadEvent(); toast('Saved');
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+// ── FLOOR ───────────────────────────────────────────────
+function renderFloor() {
+  const boothPkgs = state.eventPkgs.filter(p => p.has_booth_space);
+  document.getElementById('floor-warn').innerHTML = boothPkgs.length ? ''
+    : `<div class="warn">None of the packages on sale here include floor space, so there's nothing to lay out. Add a package with a <b>Floor space</b> entitlement first.</div>`;
+  const el = document.getElementById('units-wrap');
+  if (!state.units.length) { el.innerHTML = `<div class="empty">No booths yet.</div>`; return; }
+  el.innerHTML = `<table><thead><tr><th>Code</th><th>Package</th><th>Hall</th><th>Status</th><th></th></tr></thead><tbody>
+    ${state.units.map(u => `<tr>
+      <td><b>${esc(u.code)}</b></td>
+      <td>${esc(u.package_name || '—')}</td>
+      <td>${esc(u.hall_name || '—')}</td>
+      <td><span class="pill pill-${esc(u.status)}">${esc(u.status.replace(/_/g,' '))}</span></td>
+      <td style="text-align:end; white-space:nowrap;">
+        ${['available','blocked'].includes(u.status)
+          ? `<button class="btn btn-sm" data-u-toggle="${u.id}" data-to="${u.status==='blocked'?'available':'blocked'}">${u.status==='blocked'?'Unblock':'Block'}</button>
+             <button class="btn btn-sm btn-danger" data-u-del="${u.id}">Delete</button>`
+          : `<span class="hint">follows the sale</span>`}
+      </td></tr>`).join('')}
+  </tbody></table>`;
+}
+
+document.getElementById('units-wrap').addEventListener('click', async e => {
+  const tog = e.target.dataset.uToggle, del = e.target.dataset.uDel;
+  try {
+    if (tog) { await api(`/booth-units/${tog}`, { method:'PATCH', body:{ status: e.target.dataset.to } }); await loadEvent(); toast('Updated'); }
+    if (del) { if (!confirm('Delete this booth?')) return; await api(`/booth-units/${del}`, { method:'DELETE' }); await loadEvent(); toast('Deleted'); }
+  } catch (err) { toast(err.message, true); }
+});
+
+document.getElementById('bulk-btn').addEventListener('click', () => {
+  const boothPkgs = state.eventPkgs.filter(p => p.has_booth_space);
+  const halls = state.venues.flatMap(v => (v.halls||[]).map(h => ({ ...h, venue: v.name })));
+  openModal(`<h3>Generate booths</h3>
+    <p class="sub">Creates a run of numbered booths. Re-running with the same prefix tops up what's missing rather than failing.</p>
+    <label>Package</label>
+    <select id="m-pkg"><option value="">Unassigned</option>${boothPkgs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+    <label>Hall</label>
+    <select id="m-hall"><option value="">Unassigned</option>${halls.map(h => `<option value="${h.id}">${esc(h.venue)} — ${esc(h.name)}</option>`).join('')}</select>
+    <div class="row">
+      <div><label>Prefix</label><input id="m-prefix" value="A-" /></div>
+      <div><label>Start at</label><input id="m-start" type="number" value="1" /></div>
+      <div><label>How many</label><input id="m-count" type="number" min="1" max="500" value="20" /></div>
+    </div>
+    <div class="derived" id="m-preview"></div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Generate</button></div>`);
+  wireModal();
+  const prev = () => {
+    const p = document.getElementById('m-prefix').value, s = Number(document.getElementById('m-start').value) || 1, c = Number(document.getElementById('m-count').value) || 0;
+    document.getElementById('m-preview').innerHTML = c > 0 && c <= 500
+      ? `Creates <b>${c}</b>: ${esc(p + s)}, ${esc(p + (s+1))} … ${esc(p + (s + c - 1))}`
+      : `<span style="color:var(--danger)">Pick a count between 1 and 500.</span>`;
+  };
+  ['m-prefix','m-start','m-count'].forEach(id => document.getElementById(id).addEventListener('input', prev));
+  prev();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      const r = await api(`/events/${EVENT_ID}/booth-units/bulk`, { method:'POST', body:{
+        event_package_id: document.getElementById('m-pkg').value || null,
+        hall_id: document.getElementById('m-hall').value || null,
+        prefix: document.getElementById('m-prefix').value,
+        start: Number(document.getElementById('m-start').value) || 1,
+        count: Number(document.getElementById('m-count').value) || 1,
+      }});
+      closeModal(); await loadEvent();
+      toast(r.skipped.length ? `Created ${r.created}, skipped ${r.skipped.length} that already existed` : `Created ${r.created}`);
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+// ── CATALOG ─────────────────────────────────────────────
+function renderCatalog() {
+  const el = document.getElementById('cat-list');
+  if (!state.catalog.length) { el.innerHTML = `<div class="empty">No packages yet. Create your first booth type or sponsorship tier.</div>`; return; }
+  el.innerHTML = state.catalog.map(p => `<div class="item">
+    <div class="it-main">
+      <div class="it-name">${esc(p.name)} <span class="pill pill-${p.kind==='sponsorship'?'spon':p.kind==='bundle'?'bundle':'booth'}">${esc(p.kind)}</span>${p.is_active?'':' <span class="pill pill-blocked">inactive</span>'}</div>
+      <div class="it-meta">${p.entitlement_count} entitlement${p.entitlement_count==1?'':'s'} · ${p.requirement_count} requirement${p.requirement_count==1?'':'s'} · ${p.has_booth_space ? 'includes floor space' : 'no floor space'}</div>
+    </div>
+    <button class="btn btn-sm" data-cat-edit="${p.id}">Open</button>
+  </div>`).join('');
+}
+
+document.getElementById('cat-add').addEventListener('click', () => {
+  openModal(`<h3>New package</h3>
+    <label>Name</label><input id="m-name" placeholder="4×5 Island, or Gold Sponsor" />
+    <label>Type</label>
+    <select id="m-kind">
+      <option value="booth">Booth — physical floor space</option>
+      <option value="sponsorship">Sponsorship — perks, no floor space</option>
+      <option value="bundle">Bundle — both</option>
+    </select>
+    <label>Description <span class="opt">(optional)</span></label><textarea id="m-desc" rows="2"></textarea>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Create</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      const p = await api('/exhibit-packages', { method:'POST', body:{
+        name: document.getElementById('m-name').value,
+        kind: document.getElementById('m-kind').value,
+        description: document.getElementById('m-desc').value || null,
+      }});
+      closeModal(); await loadCatalog(); openPackage(p.id); toast('Created');
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+document.getElementById('cat-list').addEventListener('click', e => {
+  if (e.target.dataset.catEdit) openPackage(e.target.dataset.catEdit);
+});
+
+async function openPackage(id) {
+  let p;
+  try { p = await api('/exhibit-packages/' + id); } catch (e) { return toast(e.message, true); }
+  state.editing = p;
+  const entLabel = k => (state.kinds.entitlements.find(x => x.kind === k) || {}).label || k;
+  openModal(`<h3>${esc(p.name)} <span class="pill pill-${p.kind==='sponsorship'?'spon':p.kind==='bundle'?'bundle':'booth'}">${esc(p.kind)}</span></h3>
+    <p class="sub">Shared across all your events. Prices are set per event.</p>
+
+    <h3 style="font-size:13px; margin-top:16px;">What the buyer gets</h3>
+    <p class="sub">${p.has_booth_space ? 'Includes floor space, so it consumes booth inventory.' : 'No floor space — this never touches the floor plan.'}</p>
+    <div id="ent-list">${(p.entitlements||[]).map(e => `<div class="item">
+      <div class="it-main"><div class="it-name">${esc(entLabel(e.kind))}${e.quantity > 1 ? ` × ${e.quantity}` : ''}</div>
+      <div class="it-meta">${e.kind === 'booth_space' ? `${e.config.width_cm}×${e.config.height_cm} cm · vendor picks ${e.config.selection_mode === 'unit' ? 'a specific booth' : 'the type, you allocate'}` : esc(JSON.stringify(e.config) === '{}' ? '' : JSON.stringify(e.config))}</div></div>
+      <button class="btn btn-sm btn-danger" data-ent-del="${e.id}">Remove</button></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>
+    <button class="btn btn-sm" id="ent-add" style="margin-top:8px;">Add entitlement</button>
+
+    <h3 style="font-size:13px; margin-top:20px;">What they must send you</h3>
+    <p class="sub">Deadlines are days relative to the event start — use negatives, e.g. −30 for a month before.</p>
+    <div id="req-list">${(p.requirements||[]).map(r => `<div class="item">
+      <div class="it-main"><div class="it-name">${esc(r.label)}${r.required ? '' : ' <span class="opt">(optional)</span>'}</div>
+      <div class="it-meta"><code>${esc(r.key)}</code> · ${esc(r.spec_summary)}${r.due_offset_days != null ? ` · due ${r.due_offset_days} days` : ''}</div></div>
+      <button class="btn btn-sm btn-danger" data-req-del="${r.id}">Remove</button></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>
+    <button class="btn btn-sm" id="req-add" style="margin-top:8px;">Add requirement</button>
+
+    <div class="modal-foot"><button class="btn btn-danger" id="pkg-del">Delete package</button><span class="spacer"></span><button class="btn btn-primary" data-close>Done</button></div>`);
+  wireModal();
+
+  document.getElementById('pkg-del').addEventListener('click', async () => {
+    if (!confirm(`Delete "${p.name}"? This can't be undone.`)) return;
+    try { await api('/exhibit-packages/' + id, { method:'DELETE' }); closeModal(); await loadCatalog(); toast('Deleted'); }
+    catch (e) { toast(e.message, true); }
+  });
+  document.getElementById('ent-list').addEventListener('click', async e => {
+    if (!e.target.dataset.entDel) return;
+    try { await api('/entitlements/' + e.target.dataset.entDel, { method:'DELETE' }); await loadCatalog(); openPackage(id); toast('Removed'); }
+    catch (err) { toast(err.message, true); }
+  });
+  document.getElementById('req-list').addEventListener('click', async e => {
+    if (!e.target.dataset.reqDel) return;
+    try { await api('/requirements/' + e.target.dataset.reqDel, { method:'DELETE' }); await loadCatalog(); openPackage(id); toast('Removed'); }
+    catch (err) { toast(err.message, true); }
+  });
+  document.getElementById('ent-add').addEventListener('click', () => addEntitlement(id));
+  document.getElementById('req-add').addEventListener('click', () => addRequirement(id));
+}
+
+function addEntitlement(pkgId) {
+  const kinds = state.kinds.entitlements;
+  openModal(`<h3>Add entitlement</h3>
+    <label>What do they get?</label>
+    <select id="m-kind">${kinds.map(k => `<option value="${k.kind}">${esc(k.label)}${k.v1 ? '' : ' — not wired up yet'}</option>`).join('')}</select>
+    <div id="m-conf"></div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add</button></div>`);
+  wireModal();
+  const conf = () => {
+    const k = document.getElementById('m-kind').value;
+    const el = document.getElementById('m-conf');
+    if (k === 'booth_space') {
+      el.innerHTML = `<div class="row">
+        <div><label>Width (cm)</label><input id="c-w" type="number" min="1" value="400" /></div>
+        <div><label>Depth (cm)</label><input id="c-h" type="number" min="1" value="500" /></div>
+      </div>
+      <label>How does the vendor choose?</label>
+      <select id="c-sel">
+        <option value="model">They pick the type, you allocate the booth</option>
+        <option value="unit">They pick a specific booth</option>
+      </select>
+      <div class="derived">A package carries at most one floor space. Selling two booths means two packages.</div>`;
+    } else {
+      el.innerHTML = `<label>How many?</label><input id="c-qty" type="number" min="1" value="1" />`;
+    }
+  };
+  document.getElementById('m-kind').addEventListener('change', conf); conf();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const kind = document.getElementById('m-kind').value;
+    const body = kind === 'booth_space'
+      ? { kind, quantity:1, config:{ width_cm:Number(document.getElementById('c-w').value), height_cm:Number(document.getElementById('c-h').value), selection_mode:document.getElementById('c-sel').value } }
+      : { kind, quantity:Number(document.getElementById('c-qty').value) || 1, config:{} };
+    try { await api(`/exhibit-packages/${pkgId}/entitlements`, { method:'POST', body }); closeModal(); await loadCatalog(); openPackage(pkgId); toast('Added'); }
+    catch (e) { toast(e.message, true); }
+  });
+}
+
+function addRequirement(pkgId) {
+  const kinds = state.kinds.requirements;
+  openModal(`<h3>Add requirement</h3>
+    <div class="row">
+      <div><label>Type</label><select id="m-kind">${kinds.map(k => `<option value="${k.kind}">${esc(k.label)}</option>`).join('')}</select></div>
+      <div><label>Label</label><input id="m-label" placeholder="Back wall graphic" /></div>
+    </div>
+    <div class="row">
+      <div><label>Key</label><input id="m-key" placeholder="back_wall" /><p class="hint">Stable ID. If two packages use the same key, the vendor is only asked once.</p></div>
+      <div><label>Due (days from event start)</label><input id="m-due" type="number" placeholder="-30" /></div>
+    </div>
+    <div id="m-spec"></div>
+    <label class="inline" style="margin-top:12px;"><input type="checkbox" id="m-req" checked /> Required</label>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add</button></div>`);
+  wireModal();
+
+  // Auto-slug the key from the label, but stop once it's been hand-edited.
+  let keyTouched = false;
+  document.getElementById('m-key').addEventListener('input', () => { keyTouched = true; });
+  document.getElementById('m-label').addEventListener('input', e => {
+    if (keyTouched) return;
+    document.getElementById('m-key').value = e.target.value.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,64);
+  });
+
+  const specForm = () => {
+    const k = document.getElementById('m-kind').value;
+    const el = document.getElementById('m-spec');
+    if (k === 'graphic_print') {
+      el.innerHTML = `<div class="spec-grid">
+          <div><label>Width (mm)</label><input class="sp" id="s-w" type="number" min="1" value="5000" /></div>
+          <div><label>Height (mm)</label><input class="sp" id="s-h" type="number" min="1" value="2500" /></div>
+          <div><label>Min DPI</label><input class="sp" id="s-dpi" type="number" min="1" value="100" /></div>
+          <div><label>Bleed (mm)</label><input class="sp" id="s-bleed" type="number" min="0" value="25" /></div>
+          <div><label>Colour</label><select class="sp" id="s-color"><option value="CMYK">CMYK</option><option value="RGB">RGB</option></select></div>
+          <div><label>Built at scale</label><select class="sp" id="s-scale"><option value="1">Full size</option><option value="0.5">Half size</option><option value="0.25">Quarter size</option></select></div>
+        </div>
+        <label>Accepted formats</label><input class="sp" id="s-fmt" value="pdf, ai, tif, psd" />
+        <div class="derived" id="s-derived"></div>`;
+    } else if (k === 'graphic_digital') {
+      el.innerHTML = `<div class="row">
+          <div><label>Width (px)</label><input id="s-wpx" type="number" min="1" value="1920" /></div>
+          <div><label>Height (px)</label><input id="s-hpx" type="number" min="1" value="1080" /></div>
+        </div>
+        <label>Accepted formats</label><input id="s-fmt" value="png, jpg" />
+        <div class="derived">Screens are specified in raw pixels — that's correct here, unlike print.</div>`;
+    } else if (k === 'video') {
+      el.innerHTML = `<div class="spec-grid">
+          <div><label>Width (px)</label><input id="s-wpx" type="number" value="1920" /></div>
+          <div><label>Height (px)</label><input id="s-hpx" type="number" value="1080" /></div>
+          <div><label>Max length (s)</label><input id="s-dur" type="number" value="60" /></div>
+        </div>
+        <label>Containers</label><input id="s-fmt" value="mp4" />
+        <div class="derived">We check the container and file size on upload. Resolution and duration aren't verified yet — play it before approving.</div>`;
+    } else if (k === 'logo') {
+      el.innerHTML = `<label>Accepted formats</label><input id="s-fmt" value="svg, eps, png" />
+        <div class="row"><div><label>Minimum size (px)</label><input id="s-minpx" type="number" value="1000" /></div></div>
+        <label class="inline" style="margin-top:12px;"><input type="checkbox" id="s-alpha" checked /> Transparent background required</label>`;
+    } else if (k === 'document') {
+      el.innerHTML = `<label>Accepted formats</label><input id="s-fmt" value="pdf" />`;
+    } else if (k === 'text') {
+      el.innerHTML = `<label>Max characters</label><input id="s-max" type="number" value="500" />`;
+    } else if (k === 'acknowledgement') {
+      el.innerHTML = `<label>What must they agree to?</label><textarea id="s-body" rows="3"></textarea>`;
+    } else {
+      el.innerHTML = `<div class="derived">No extra settings for this type.</div>`;
+    }
+    if (k === 'graphic_print') {
+      const upd = () => {
+        const spec = {
+          width_mm:Number(document.getElementById('s-w').value), height_mm:Number(document.getElementById('s-h').value),
+          min_dpi:Number(document.getElementById('s-dpi').value), bleed_mm:Number(document.getElementById('s-bleed').value),
+          scale:Number(document.getElementById('s-scale').value),
+        };
+        const px = derivePixels(spec);
+        const d = document.getElementById('s-derived');
+        if (!px) { d.className = 'derived'; d.textContent = 'Enter width, height and DPI.'; return; }
+        if (px.effective_dpi < 72) {
+          d.className = 'derived bad';
+          d.innerHTML = `That works out to about <b>${px.effective_dpi} DPI</b> at full size, which prints blurry. Raise the DPI or the scale.`;
+          return;
+        }
+        d.className = 'derived';
+        d.innerHTML = `The vendor will be asked for a file of at least <b>${px.width_px.toLocaleString()} × ${px.height_px.toLocaleString()} px</b>${spec.bleed_mm ? ' (including bleed)' : ''}.${spec.scale !== 1 ? ` At ${spec.scale}× scale that's <b>${px.effective_dpi} DPI</b> effective — the file must be built at ${document.getElementById('s-dpi').value} DPI.` : ''}`;
+      };
+      el.querySelectorAll('.sp').forEach(i => i.addEventListener('input', upd));
+      upd();
+    }
+  };
+  document.getElementById('m-kind').addEventListener('change', specForm); specForm();
+
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const kind = document.getElementById('m-kind').value;
+    const list = id => (document.getElementById(id)?.value || '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    const g = id => document.getElementById(id);
+    let spec = {};
+    if (kind === 'graphic_print') spec = { width_mm:Number(g('s-w').value), height_mm:Number(g('s-h').value), min_dpi:Number(g('s-dpi').value), bleed_mm:Number(g('s-bleed').value), color_mode:g('s-color').value, scale:Number(g('s-scale').value), formats:list('s-fmt') };
+    else if (kind === 'graphic_digital') spec = { width_px:Number(g('s-wpx').value), height_px:Number(g('s-hpx').value), formats:list('s-fmt') };
+    else if (kind === 'video') spec = { width_px:Number(g('s-wpx').value), height_px:Number(g('s-hpx').value), max_duration_s:Number(g('s-dur').value), container:list('s-fmt') };
+    else if (kind === 'logo') spec = { formats:list('s-fmt'), min_px:Number(g('s-minpx').value), transparent_bg:g('s-alpha').checked };
+    else if (kind === 'document') spec = { formats:list('s-fmt') };
+    else if (kind === 'text') spec = { max_len:Number(g('s-max').value) };
+    else if (kind === 'acknowledgement') spec = { body_html:g('s-body').value };
+    try {
+      await api(`/exhibit-packages/${pkgId}/requirements`, { method:'POST', body:{
+        key: g('m-key').value, kind, label: g('m-label').value,
+        spec, required: g('m-req').checked,
+        due_offset_days: g('m-due').value === '' ? null : Number(g('m-due').value),
+      }});
+      closeModal(); await loadCatalog(); openPackage(pkgId); toast('Added');
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+// ── VENUES ──────────────────────────────────────────────
+function renderVenues() {
+  const el = document.getElementById('venue-list');
+  if (!state.venues.length) { el.innerHTML = `<div class="empty">No venues yet.</div>`; return; }
+  el.innerHTML = state.venues.map(v => `<div class="item">
+    <div class="it-main"><div class="it-name">${esc(v.name)}</div>
+    <div class="it-meta">${(v.halls||[]).length ? v.halls.map(h => esc(h.name)).join(' · ') : 'no halls yet'}</div></div>
+    <button class="btn btn-sm" data-hall-add="${v.id}">Add hall</button>
+    <button class="btn btn-sm btn-danger" data-venue-del="${v.id}">Delete</button>
+  </div>`).join('');
+}
+document.getElementById('venue-add').addEventListener('click', () => {
+  openModal(`<h3>Add venue</h3><label>Name</label><input id="m-name" placeholder="Cairo International Convention Centre" />
+    <label>Address <span class="opt">(optional)</span></label><input id="m-addr" />
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try { await api('/venues', { method:'POST', body:{ name:document.getElementById('m-name').value, address:document.getElementById('m-addr').value || null } });
+      closeModal(); await loadCatalog(); toast('Added'); } catch (e) { toast(e.message, true); }
+  });
+});
+document.getElementById('venue-list').addEventListener('click', async e => {
+  const add = e.target.dataset.hallAdd, del = e.target.dataset.venueDel;
+  if (del) {
+    if (!confirm('Delete this venue and its halls?')) return;
+    try { await api('/venues/' + del, { method:'DELETE' }); await loadCatalog(); toast('Deleted'); } catch (err) { toast(err.message, true); }
+    return;
+  }
+  if (!add) return;
+  openModal(`<h3>Add hall</h3><label>Name</label><input id="m-name" placeholder="Hall 1" />
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try { await api(`/venues/${add}/halls`, { method:'POST', body:{ name:document.getElementById('m-name').value } });
+      closeModal(); await loadCatalog(); toast('Added'); } catch (err) { toast(err.message, true); }
+  });
+});
+
+function wireModal() {
+  document.querySelectorAll('#modal [data-close]').forEach(b => b.addEventListener('click', closeModal));
+}
+
+// ── load ────────────────────────────────────────────────
+async function loadCatalog() {
+  [state.catalog, state.venues] = await Promise.all([api('/exhibit-packages'), api('/venues')]);
+  renderCatalog(); renderVenues();
+}
+async function loadEvent() {
+  [state.eventPkgs, state.units] = await Promise.all([
+    api(`/events/${EVENT_ID}/exhibit-packages`), api(`/events/${EVENT_ID}/booth-units`)]);
+  renderEventPkgs(); renderFloor();
+}
+async function init() {
+  if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
+  try {
+    state.kinds = await api('/exhibit/kinds');
+    await Promise.all([loadCatalog(), loadEvent()]);
+    // shell.js self-mounts and derives the active link from the pathname.
+    const tab = new URLSearchParams(location.search).get('tab');
+    if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
+    document.getElementById('event-name').textContent = 'Exhibits';
+  } catch (e) { toast('Load failed: ' + e.message, true); }
+}
+init();
+</script>
+</body>
+</html>

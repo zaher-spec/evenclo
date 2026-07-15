@@ -21,6 +21,7 @@ import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
 import { ticketsAdminRoutes, paymentsPublicRoutes } from './routes/tickets.js';
+import packagesRoutes from './routes/packages.js';
 import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
@@ -87,6 +88,7 @@ app.use('/dashboard/api', registrantsRoutes(pool));
 app.use('/dashboard/api', teamRoutes(pool));
 app.use('/dashboard/api', programRoutes(pool));
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
+app.use('/dashboard/api', packagesRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
