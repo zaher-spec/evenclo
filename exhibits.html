@@ -77,7 +77,10 @@ tr:last-child td { border-bottom:none; }
   <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
 </div>
 <div class="tabs">
-  <div class="tab on" data-tab="packages">Packages at this event</div>
+  <div class="tab on" data-tab="packages">Packages</div>
+  <div class="tab" data-tab="apps">Applications <span class="badge" id="apps-count"></span></div>
+  <div class="tab" data-tab="payments">Payments <span class="badge" id="pay-count"></span></div>
+  <div class="tab" data-tab="exhibitors">Exhibitors</div>
   <div class="tab" data-tab="floor">Floor plan</div>
   <div class="tab" data-tab="catalog">Catalog</div>
 </div>
@@ -90,6 +93,34 @@ tr:last-child td { border-bottom:none; }
       <p class="sub">Price and availability. The packages themselves live in the Catalog tab and are shared across your events.</p>
       <div id="ep-list"></div>
       <button class="btn btn-primary btn-sm" id="ep-add" style="margin-top:10px;">Add a package</button>
+    </div>
+  </div>
+
+  <!-- ── APPLICATIONS ── -->
+  <div class="view" id="view-apps">
+    <div class="card">
+      <h3>Applications</h3>
+      <p class="sub">Nobody is holding a booth yet — approving is what reserves it and starts their payment clock.</p>
+      <div id="apps-list"></div>
+    </div>
+  </div>
+
+  <!-- ── PAYMENTS ── -->
+  <div class="view" id="view-payments">
+    <div class="card">
+      <h3>Bank transfers to check</h3>
+      <p class="sub">Match each receipt against your bank statement before accepting. Accepting confirms the booth and issues the invoice.</p>
+      <div id="proofs-list"></div>
+    </div>
+  </div>
+
+  <!-- ── EXHIBITORS ── -->
+  <div class="view" id="view-exhibitors">
+    <div class="card">
+      <h3>Exhibitors</h3>
+      <p class="sub">Everyone with space or a sponsorship at this event.</p>
+      <div id="exh-list"></div>
+      <button class="btn btn-sm" id="comp-btn" style="margin-top:10px;">Grant a package (no charge)</button>
     </div>
   </div>
 
@@ -128,7 +159,7 @@ tr:last-child td { border-bottom:none; }
 <script src="/shell.js"></script>
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
-const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], editing:null };
+const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], editing:null };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => Number(n || 0).toLocaleString();
@@ -589,6 +620,195 @@ function addRequirement(pkgId) {
   });
 }
 
+// ── APPLICATIONS ────────────────────────────────────────
+function renderApps() {
+  const el = document.getElementById('apps-list');
+  const open = state.apps.filter(a => a.status === 'submitted');
+  document.getElementById('apps-count').textContent = open.length || '';
+  if (!state.apps.length) { el.innerHTML = `<div class="empty">No applications yet.</div>`; return; }
+  el.innerHTML = state.apps.map(a => {
+    const units = (a.preferred_units || []).map(u => esc(u.code)).join(', ');
+    const done = a.status !== 'submitted';
+    return `<div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(a.company_name)}
+          ${done ? `<span class="pill pill-${a.status === 'approved' ? 'available' : 'blocked'}">${esc(a.status)}</span>` : ''}
+          ${Number(a.competing) ? `<span class="compete">${a.competing} other${Number(a.competing) > 1 ? 's' : ''} want${Number(a.competing) > 1 ? '' : 's'} this booth</span>` : ''}
+        </div>
+        <div class="it-meta">${esc(a.package_name)}${units ? ` · asked for ${units}` : ''} · ${esc(a.contact_email)} · ${new Date(a.created_at).toLocaleDateString()}</div>
+        ${a.review_note ? `<div class="it-meta" style="font-style:italic">${esc(a.review_note)}</div>` : ''}
+      </div>
+      ${done ? '' : `<button class="btn btn-sm btn-primary" data-app-ok="${a.id}">Approve</button>
+                     <button class="btn btn-sm btn-danger" data-app-no="${a.id}">Reject</button>`}
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('apps-list').addEventListener('click', async e => {
+  const ok = e.target.dataset.appOk, no = e.target.dataset.appNo;
+  if (ok) {
+    const a = state.apps.find(x => x.id === ok);
+    const free = state.units.filter(u => u.status === 'available');
+    const pref = (a.preferred_units || []).filter(u => u.status === 'available');
+    openModal(`<h3>Approve ${esc(a.company_name)}</h3>
+      <p class="sub">This holds the booth and emails them a payment link. Anyone else who asked for the same booth is turned down automatically.</p>
+      <label>Booth</label>
+      <select id="m-unit">
+        <option value="">No specific booth</option>
+        ${pref.length ? `<optgroup label="They asked for">${pref.map(u => `<option value="${u.id}" selected>${esc(u.code)}</option>`).join('')}</optgroup>` : ''}
+        <optgroup label="Other available">${free.filter(u => !pref.some(p => p.id === u.id)).map(u => `<option value="${u.id}">${esc(u.code)}</option>`).join('')}</optgroup>
+      </select>
+      <label>Days to pay</label><input id="m-days" type="number" min="1" value="3" />
+      <p class="hint">After this the hold lapses and the booth goes back on sale.</p>
+      <label>Note to them <span class="opt">(optional)</span></label><textarea id="m-note" rows="2"></textarea>
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Approve &amp; send link</button></div>`);
+    wireModal();
+    document.getElementById('m-save').addEventListener('click', async () => {
+      const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Approving…';
+      try {
+        const r = await api(`/exhibit-applications/${ok}/approve`, { method:'POST', body:{
+          event_booth_unit_id: document.getElementById('m-unit').value || null,
+          deadline_days: Number(document.getElementById('m-days').value) || 3,
+          note: document.getElementById('m-note').value || null,
+        }});
+        closeModal(); await loadSales(); await loadEvent();
+        showToast(r.auto_rejected ? `Approved — ${r.auto_rejected} other application(s) turned down` : 'Approved, payment link sent');
+      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Approve & send link'; }
+    });
+    return;
+  }
+  if (!no) return;
+  const a = state.apps.find(x => x.id === no);
+  openModal(`<h3>Reject ${esc(a.company_name)}</h3>
+    <p class="sub">They'll get an email. Nothing has been charged.</p>
+    <label>Reason <span class="opt">(they'll see this)</span></label><textarea id="m-note" rows="2"></textarea>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-danger" id="m-save">Reject</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try { await api(`/exhibit-applications/${no}/reject`, { method:'POST', body:{ note: document.getElementById('m-note').value || null } });
+      closeModal(); await loadSales(); showToast('Rejected'); } catch (err) { showToast(err.message, true); }
+  });
+});
+
+// ── PAYMENTS / RECONCILE ────────────────────────────────
+function renderProofs() {
+  const el = document.getElementById('proofs-list');
+  const open = state.proofs.filter(p => p.status === 'submitted');
+  document.getElementById('pay-count').textContent = open.length || '';
+  if (!state.proofs.length) { el.innerHTML = `<div class="empty">No transfer receipts waiting.</div>`; return; }
+  el.innerHTML = state.proofs.map(p => {
+    const m = p.match || { reasons: [], confident: false };
+    const done = p.status !== 'submitted';
+    return `<div class="item" style="align-items:flex-start">
+      <div class="it-main">
+        <div class="it-name">${esc(p.company_name || p.payment_reference || '—')}
+          ${done ? `<span class="pill pill-${p.status === 'accepted' ? 'available' : 'blocked'}">${esc(p.status)}</span>` : ''}</div>
+        <div class="it-meta">Ref <b>${esc(p.payment_reference || '—')}</b> · owed ${esc(p.currency)} ${money(p.total)} · claimed ${esc(p.currency)} ${money(p.amount_claimed)}${p.transfer_date ? ` · sent ${new Date(p.transfer_date).toLocaleDateString()}` : ''}</div>
+        <div class="match ${m.confident ? 'match-yes' : 'match-no'}">
+          ${m.confident ? '<b>Looks right</b> — still check your statement.' : '<b>Needs a closer look</b>'}
+          <ul>${(m.reasons || []).map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        ${p.file_object ? `<a class="btn btn-sm" href="/dashboard/api/payment-proofs/${p.id}/file" target="_blank" rel="noopener">View receipt</a>` : ''}
+        ${done ? '' : `<button class="btn btn-sm btn-primary" data-pp-ok="${p.id}">Accept</button>
+                       <button class="btn btn-sm btn-danger" data-pp-no="${p.id}">Reject</button>`}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('proofs-list').addEventListener('click', async e => {
+  const ok = e.target.dataset.ppOk, no = e.target.dataset.ppNo;
+  if (ok) {
+    const p = state.proofs.find(x => x.id === ok);
+    openModal(`<h3>Accept this payment?</h3>
+      <p class="sub">This confirms the booth, issues the invoice and emails them their portal link. It can't be undone from here.</p>
+      <div class="pub-check"><div class="pub-row"><span class="ic">•</span><span>Owed <b>${esc(p.currency)} ${money(p.total)}</b>, they say they sent <b>${esc(p.currency)} ${money(p.amount_claimed)}</b></span></div>
+      <div class="pub-row"><span class="ic">•</span><span>Reference <b>${esc(p.payment_reference || '—')}</b></span></div></div>
+      <label>Note for the record <span class="opt">(which statement did you match it against?)</span></label>
+      <input id="m-note" placeholder="e.g. CIB statement 14 Jul, line 23" />
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Accept &amp; confirm</button></div>`);
+    wireModal();
+    document.getElementById('m-save').addEventListener('click', async () => {
+      const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Confirming…';
+      try {
+        const r = await api(`/payment-proofs/${ok}/accept`, { method:'POST', body:{ note: document.getElementById('m-note').value || null } });
+        closeModal(); await loadSales(); await loadEvent();
+        showToast(r.invoice_number ? `Confirmed — invoice ${r.invoice_number}` : 'Confirmed');
+      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Accept & confirm'; }
+    });
+    return;
+  }
+  if (!no) return;
+  openModal(`<h3>Reject this receipt</h3><p class="sub">Their space stays held. Tell them what's wrong.</p>
+    <label>Reason</label><textarea id="m-note" rows="2" placeholder="e.g. amount doesn't match, or no reference quoted"></textarea>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-danger" id="m-save">Reject</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try { await api(`/payment-proofs/${no}/reject`, { method:'POST', body:{ note: document.getElementById('m-note').value || null } });
+      closeModal(); await loadSales(); showToast('Rejected'); } catch (err) { showToast(err.message, true); }
+  });
+});
+
+// ── EXHIBITORS + COMPS ──────────────────────────────────
+function renderExhibitors() {
+  const el = document.getElementById('exh-list');
+  if (!state.exhibitors.length) { el.innerHTML = `<div class="empty">Nobody yet.</div>`; return; }
+  el.innerHTML = state.exhibitors.map(x => {
+    const pk = (x.packages || []).map(p =>
+      `${esc(p.package)}${p.booth ? ` (${esc(p.booth)})` : ''}${p.acquisition !== 'paid' ? ` — <b>${esc(p.acquisition)}</b>` : ''}`).join(' · ');
+    return `<div class="item"><div class="it-main">
+      <div class="it-name">${esc(x.company_name)}</div>
+      <div class="it-meta">${pk || 'nothing yet'} · ${x.contacts} contact${x.contacts == 1 ? '' : 's'}</div>
+    </div></div>`;
+  }).join('');
+}
+
+document.getElementById('comp-btn').addEventListener('click', () => {
+  const free = state.units.filter(u => u.status === 'available');
+  openModal(`<h3>Grant a package, no charge</h3>
+    <p class="sub">For media partners, associations and barter deals. This is recorded against your name.</p>
+    <div class="warn">A granted booth is <b>gone from your inventory</b> exactly like a sold one — it just brings in no money.</div>
+    <label>Package</label>
+    <select id="m-pkg">${state.eventPkgs.map(p => `<option value="${p.id}">${esc(p.name)} — ${esc(p.currency)} ${money(p.price)}</option>`).join('')}</select>
+    <label>Booth <span class="opt">(if the package includes floor space)</span></label>
+    <select id="m-unit"><option value="">None</option>${free.map(u => `<option value="${u.id}">${esc(u.code)}</option>`).join('')}</select>
+    <div class="row">
+      <div><label>Company</label><input id="m-co" /></div>
+      <div><label>Contact email</label><input id="m-em" type="email" /></div>
+    </div>
+    <label>Contact name <span class="opt">(optional)</span></label><input id="m-name" />
+    <label>Type</label><select id="m-acq"><option value="comp">Complimentary</option><option value="barter">Barter / in-kind</option></select>
+    <label>Why? *</label><input id="m-why" placeholder="e.g. media partner, 3 years running" />
+    <p class="hint">Required. This goes on the audit log with your name and the list price.</p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Grant</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      await api(`/events/${EVENT_ID}/exhibit-comps`, { method:'POST', body:{
+        event_package_id: document.getElementById('m-pkg').value,
+        event_booth_unit_id: document.getElementById('m-unit').value || null,
+        company_name: document.getElementById('m-co').value,
+        contact_email: document.getElementById('m-em').value,
+        contact_name: document.getElementById('m-name').value || null,
+        acquisition: document.getElementById('m-acq').value,
+        grant_reason: document.getElementById('m-why').value,
+      }});
+      closeModal(); await loadSales(); await loadEvent(); showToast('Granted — portal link sent');
+    } catch (e) { showToast(e.message, true); }
+  });
+});
+
+async function loadSales() {
+  [state.apps, state.proofs, state.exhibitors] = await Promise.all([
+    api(`/events/${EVENT_ID}/exhibit-applications`),
+    api(`/events/${EVENT_ID}/payment-proofs`),
+    api(`/events/${EVENT_ID}/exhibitors`),
+  ]);
+  renderApps(); renderProofs(); renderExhibitors();
+}
+
 // ── VENUES ──────────────────────────────────────────────
 function renderVenues() {
   const el = document.getElementById('venue-list');
@@ -645,7 +865,7 @@ async function init() {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
   try {
     state.kinds = await api('/exhibit/kinds');
-    await Promise.all([loadCatalog(), loadEvent()]);
+    await Promise.all([loadCatalog(), loadEvent(), loadSales()]);
     // shell.js self-mounts and derives the active link from the pathname.
     const tab = new URLSearchParams(location.search).get('tab');
     if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();

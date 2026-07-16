@@ -3,15 +3,21 @@
 // Every route is scoped to req.exhibitor from the SESSION — never from the URL.
 
 import express from 'express';
+import multer from 'multer';
 import { resolveEvent } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { mergeRequirements, mergeEntitlements, describeSpec } from '../packages/spec.js';
 import { sendTransferReceived } from '../exhibitor-emails.js';
+import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 
 export default function exhibitorPortalRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
   const gate = requireExhibitor(pool);
+  // A receipt is a phone photo or a bank PDF — small enough to go through the
+  // server. Print artwork is NOT, and must not reuse this path: Cloud Run caps
+  // request bodies at 32MB.
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: PRIVATE_MAX_BYTES } });
 
   // Everything this exhibitor holds, owes and can do.
   async function loadPortal(exhibitor, event) {
@@ -179,7 +185,7 @@ export default function exhibitorPortalRoutes(pool) {
 
   // Q8: the vendor claims their own payment against their own order, so there is
   // nothing to fuzzy-match in the common case.
-  router.post('/exhibitor/orders/:orderId/proof', withEvent, gate, async (req, res, next) => {
+  router.post('/exhibitor/orders/:orderId/proof', withEvent, gate, upload.single('file'), async (req, res, next) => {
     try {
       // Ownership via the session's exhibitor, never a body field.
       const order = (await pool.query(
@@ -189,18 +195,23 @@ export default function exhibitorPortalRoutes(pool) {
       if (order.status === 'paid') return res.status(409).json({ error: 'That order is already paid' });
       if (order.provider !== 'manual_transfer') return res.status(400).json({ error: 'That order is not a bank transfer' });
 
-      const { file_object, file_name, amount_claimed, transfer_date, reference, note } = req.body;
-      if (!file_object) return res.status(400).json({ error: 'Attach the transfer receipt' });
+      const v = validatePrivateFile(req.file);
+      if (!v.ok) return res.status(400).json({ error: v.error });
 
       const pending = (await pool.query(
         `SELECT id FROM payment_proofs WHERE order_id = $1 AND status = 'submitted'`, [order.id])).rows[0];
       if (pending) return res.status(409).json({ error: "You've already sent a receipt for this — we're checking it." });
 
+      // Private bucket. This is a bank document; it never gets a public URL.
+      const up = await uploadPrivateFile(`events/${req.event.id}/proofs`, req.file);
+
+      const { amount_claimed, transfer_date, reference, note } = req.body;
       const pp = (await pool.query(
         `INSERT INTO payment_proofs (order_id, uploaded_by, file_object, file_name, amount_claimed, transfer_date, reference, note)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, status, created_at`,
-        [order.id, req.exhibitorUser.id, file_object, file_name || null,
-         amount_claimed || null, transfer_date || null, reference || order.payment_reference, note || null])).rows[0];
+        [order.id, req.exhibitorUser.id, up.file_object, up.file_name,
+         amount_claimed ? Number(amount_claimed) : null, transfer_date || null,
+         reference || order.payment_reference, note || null])).rows[0];
 
       // "Received" is not "accepted", and the email says so.
       sendTransferReceived({
@@ -209,6 +220,18 @@ export default function exhibitorPortalRoutes(pool) {
       }).catch(e => console.error('transfer-received email', e.message));
 
       res.status(201).json(pp);
+    } catch (e) { next(e); }
+  });
+
+  // The exhibitor reading back their own receipt. Authorised by the join, not by
+  // knowing the object name.
+  router.get('/exhibitor/proofs/:id/file', withEvent, gate, async (req, res, next) => {
+    try {
+      const pp = (await pool.query(
+        `SELECT pp.file_object FROM payment_proofs pp JOIN orders o ON o.id = pp.order_id
+         WHERE pp.id = $1 AND o.exhibitor_id = $2`, [req.params.id, req.exhibitor.id])).rows[0];
+      if (!pp || !pp.file_object) return res.status(404).json({ error: 'Not found' });
+      if (!await streamPrivateFile(pp.file_object, res)) return res.status(404).json({ error: 'File missing' });
     } catch (e) { next(e); }
   });
 

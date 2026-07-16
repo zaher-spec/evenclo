@@ -6,6 +6,7 @@ import express from 'express';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { getAdapter } from '../payments/index.js';
 import { decryptJson } from '../crypto-util.js';
+import { streamPrivateFile } from '../private-upload.js';
 import { computeOrder } from '../payments/pricing.js';
 import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
 import {
@@ -221,6 +222,20 @@ export default function exhibitAdminRoutes(pool) {
         [pp.id, req.user.id, req.body.note || null]);
       await audit(req, ev, 'exhibit.transfer.rejected', 'order', pp.order_id, { proof_id: pp.id, note: req.body.note });
       res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // The organizer reading a receipt, authorised by tenant ownership of the event.
+  // Same object, different authorisation path — and neither is "knows the URL",
+  // because there is no URL.
+  router.get('/payment-proofs/:id/file', requireTenantUser, async (req, res, next) => {
+    try {
+      const pp = (await pool.query(
+        `SELECT pp.file_object FROM payment_proofs pp
+         JOIN orders o ON o.id = pp.order_id JOIN events e ON e.id = o.event_id
+         WHERE pp.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id])).rows[0];
+      if (!pp || !pp.file_object) return res.status(404).json({ error: 'Not found' });
+      if (!await streamPrivateFile(pp.file_object, res)) return res.status(404).json({ error: 'File missing' });
     } catch (e) { next(e); }
   });
 
