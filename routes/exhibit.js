@@ -19,6 +19,70 @@ import {
 
 const HOLD_DEFAULT_MINUTES = 30;
 
+// Price now, honouring any active phase. Mirrors activePrice() for tickets.
+function activePackagePrice(ep, phases, now) {
+  const live = (phases || []).find(p =>
+    (!p.starts_at || new Date(p.starts_at) <= now) && (!p.ends_at || new Date(p.ends_at) > now));
+  return Number(live ? live.price : ep.price);
+}
+function onSale(ep, now) {
+  if (!ep.visible || ep.disabled) return false;
+  if (ep.sales_start && now < new Date(ep.sales_start)) return false;
+  if (ep.sales_end && now > new Date(ep.sales_end)) return false;
+  return true;
+}
+
+// Shared by GET /api/exhibit/packages AND the server-rendered /exhibit page, so
+// the two can never disagree about availability. Exported for that reason.
+export async function listExhibitPackages(pool, ev) {
+  const now = new Date();
+  const { rows } = await pool.query(
+    `SELECT ep.*, p.id AS catalog_id, p.name, p.kind, p.description
+     FROM event_packages ep JOIN exhibit_packages p ON p.id = ep.package_id
+     WHERE ep.event_id = $1 ORDER BY ep.sort_order, p.name`, [ev.id]);
+
+  const out = [];
+  for (const ep of rows) {
+    if (!onSale(ep, now)) continue;
+    const [phases, ents, reqs] = await Promise.all([
+      pool.query(`SELECT * FROM event_package_phases WHERE event_package_id = $1`, [ep.id]),
+      pool.query(`SELECT kind, quantity, config FROM package_entitlements WHERE package_id = $1 ORDER BY sort_order`, [ep.catalog_id]),
+      pool.query(`SELECT key, kind, label, spec, required, due_offset_days FROM package_requirements WHERE package_id = $1 ORDER BY sort_order`, [ep.catalog_id]),
+    ]);
+    const taken = await packageTaken(pool, ep.id);
+    if (ep.quantity_limit != null && taken >= ep.quantity_limit) continue; // sold out; sponsorship exclusivity lives here too
+
+    const booth = ents.rows.find(e => e.kind === 'booth_space');
+    const selection = booth ? (booth.config.selection_mode || 'model') : null;
+    let units = [];
+    if (selection === 'unit') {
+      units = (await pool.query(
+        `SELECT u.id, u.code, u.price_override, h.name AS hall
+         FROM event_booth_units u LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
+         WHERE u.event_package_id = $1 AND u.status = 'available' ORDER BY u.sort_order, u.code`, [ep.id])).rows;
+      if (!units.length) continue; // nothing left to pick
+    }
+
+    out.push({
+      id: ep.id, name: ep.name, kind: ep.kind, description: ep.description,
+      price: activePackagePrice(ep, phases.rows, now), currency: ep.currency,
+      sales_mode: ep.sales_mode,
+      // Never leak internal config; the vendor sees what they get, described.
+      includes: ents.rows.map(e => ({
+        kind: e.kind, quantity: e.quantity,
+        size_cm: e.kind === 'booth_space' ? { w: e.config.width_cm, h: e.config.height_cm } : undefined,
+      })),
+      has_booth_space: hasBoothSpace(ents.rows),
+      selection_mode: selection,
+      units,
+      // Shown up front so nobody buys a booth then discovers the artwork bill.
+      requirements: reqs.rows.map(r => ({ label: r.label, kind: r.kind, required: r.required, spec_summary: describeSpec(r.kind, r.spec) })),
+      remaining: ep.quantity_limit != null ? ep.quantity_limit - taken : null,
+    });
+  }
+  return out;
+}
+
 export default function exhibitRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
@@ -26,6 +90,16 @@ export default function exhibitRoutes(pool) {
   function publicOrigin(req) {
     const host = req.get('x-forwarded-host') || req.get('host');
     return host ? `https://${host}` : '';
+  }
+
+  // Short, human-quotable, unambiguous. No I/O/0/1 -- these get transcribed by
+  // hand into a bank form and read back off a statement.
+  const REF_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  function newPaymentReference() {
+    const b = crypto.randomBytes(6);
+    let out = '';
+    for (let i = 0; i < 6; i++) out += REF_ALPHABET[b[i] % REF_ALPHABET.length];
+    return `EXB-${out}`;
   }
 
   // Unwind a checkout whose gateway handoff failed: the order, the package row
@@ -41,70 +115,10 @@ export default function exhibitRoutes(pool) {
     } catch (e) { console.error('releaseFailedCheckout', orderId, e.message); }
   }
 
-  // Price now, honouring any active phase. Mirrors activePrice() for tickets.
-  function activePackagePrice(ep, phases, now) {
-    const live = (phases || []).find(p =>
-      (!p.starts_at || new Date(p.starts_at) <= now) && (!p.ends_at || new Date(p.ends_at) > now));
-    return Number(live ? live.price : ep.price);
-  }
-  function onSale(ep, now) {
-    if (!ep.visible || ep.disabled) return false;
-    if (ep.sales_start && now < new Date(ep.sales_start)) return false;
-    if (ep.sales_end && now > new Date(ep.sales_end)) return false;
-    return true;
-  }
-
   // ── GET /exhibit/packages ── what a vendor can buy
   router.get('/exhibit/packages', withEvent, async (req, res, next) => {
-    try {
-      const ev = req.event;
-      const now = new Date();
-      const { rows } = await pool.query(
-        `SELECT ep.*, p.id AS catalog_id, p.name, p.kind, p.description
-         FROM event_packages ep JOIN exhibit_packages p ON p.id = ep.package_id
-         WHERE ep.event_id = $1 ORDER BY ep.sort_order, p.name`, [ev.id]);
-
-      const out = [];
-      for (const ep of rows) {
-        if (!onSale(ep, now)) continue;
-        const [phases, ents, reqs] = await Promise.all([
-          pool.query(`SELECT * FROM event_package_phases WHERE event_package_id = $1`, [ep.id]),
-          pool.query(`SELECT kind, quantity, config FROM package_entitlements WHERE package_id = $1 ORDER BY sort_order`, [ep.catalog_id]),
-          pool.query(`SELECT key, kind, label, spec, required, due_offset_days FROM package_requirements WHERE package_id = $1 ORDER BY sort_order`, [ep.catalog_id]),
-        ]);
-        const taken = await packageTaken(pool, ep.id);
-        if (ep.quantity_limit != null && taken >= ep.quantity_limit) continue; // sold out — sponsorship exclusivity lives here too
-
-        const booth = ents.rows.find(e => e.kind === 'booth_space');
-        const selection = booth ? (booth.config.selection_mode || 'model') : null;
-        let units = [];
-        if (selection === 'unit') {
-          units = (await pool.query(
-            `SELECT u.id, u.code, u.price_override, h.name AS hall
-             FROM event_booth_units u LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
-             WHERE u.event_package_id = $1 AND u.status = 'available' ORDER BY u.sort_order, u.code`, [ep.id])).rows;
-          if (!units.length) continue; // nothing left to pick
-        }
-
-        out.push({
-          id: ep.id, name: ep.name, kind: ep.kind, description: ep.description,
-          price: activePackagePrice(ep, phases.rows, now), currency: ep.currency,
-          sales_mode: ep.sales_mode,
-          // Never leak internal config; the vendor sees what they get, described.
-          includes: ents.rows.map(e => ({
-            kind: e.kind, quantity: e.quantity,
-            size_cm: e.kind === 'booth_space' ? { w: e.config.width_cm, h: e.config.height_cm } : undefined,
-          })),
-          has_booth_space: hasBoothSpace(ents.rows),
-          selection_mode: selection,
-          units,
-          // Shown up front so nobody buys a booth then discovers the artwork bill.
-          requirements: reqs.rows.map(r => ({ label: r.label, kind: r.kind, required: r.required, spec_summary: describeSpec(r.kind, r.spec) })),
-          remaining: ep.quantity_limit != null ? ep.quantity_limit - taken : null,
-        });
-      }
-      res.json(out);
-    } catch (e) { next(e); }
+    try { res.json(await listExhibitPackages(pool, req.event)); }
+    catch (e) { next(e); }
   });
 
   // ── POST /exhibit/apply ── approval_first: no money, no hold
@@ -211,10 +225,11 @@ export default function exhibitRoutes(pool) {
       const holdExpires = new Date(now.getTime() + holdMins * 60000);
       const order = (await client.query(
         `INSERT INTO orders (event_id, exhibitor_id, buyer_name, buyer_email, status, currency,
-           subtotal, tax_amount, total, provider, provider_id, idempotency_key, hold_expires_at)
-         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+           subtotal, tax_amount, total, provider, provider_id, idempotency_key, hold_expires_at, payment_reference)
+         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
         [ev.id, exhibitor.id, contact_name || company_name, contact_email.trim(), settings.currency || ep.currency,
-         totals.subtotal, totals.tax_amount, totals.total, prov.provider, prov.id, crypto.randomUUID(), holdExpires])).rows[0];
+         totals.subtotal, totals.tax_amount, totals.total, prov.provider, prov.id, crypto.randomUUID(), holdExpires,
+         newPaymentReference()])).rows[0];
 
       await client.query(
         `INSERT INTO order_items (order_id, item_type, event_package_id, event_booth_unit_id, ticket_name, unit_price, quantity, line_total)

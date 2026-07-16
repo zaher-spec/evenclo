@@ -23,6 +23,14 @@ import programRoutes from './routes/program.js';
 import { ticketsAdminRoutes, paymentsPublicRoutes } from './routes/tickets.js';
 import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
+import exhibitAdminRoutes from './routes/exhibit-admin.js';
+import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
+import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
+import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
+import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
+import { listExhibitPackages } from './routes/exhibit.js';
+import { decryptJson } from './crypto-util.js';
+import { accountFor } from './payments/manual-transfer.js';
 import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook } from './whatsapp.js';
 import publicRoutes from './routes/public.js';
@@ -90,6 +98,7 @@ app.use('/dashboard/api', teamRoutes(pool));
 app.use('/dashboard/api', programRoutes(pool));
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', packagesRoutes(pool));
+app.use('/dashboard/api', exhibitAdminRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
@@ -133,6 +142,7 @@ app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
+app.use('/api', exhibitorPortalRoutes(pool));
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if
@@ -202,6 +212,69 @@ app.get('/register', async (req, res, next) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, preview: false }));
   } catch (err) { next(err); }
+});
+
+// Public vendor-facing exhibit page. Same subdomain rule as /register.
+app.get('/exhibit', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    // Call the same function the API uses, so the page and /api/exhibit/packages
+    // can never disagree about what's on sale or what's still available.
+    const packages = await listExhibitPackages(pool, req.event);
+    trackView(req, 'exhibit');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderExhibitHtml({ event: req.event, packages }));
+  } catch (err) { next(err); }
+});
+
+// Bank transfer has no gateway to redirect to — this page IS the handoff.
+app.get('/pay/transfer/:orderId', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const order = (await pool.query(
+      `SELECT * FROM orders WHERE id = $1 AND event_id = $2`, [req.params.orderId, req.event.id])).rows[0];
+    if (!order) return res.status(404).send('Order not found');
+    const prov = (await pool.query(
+      `SELECT * FROM tenant_payment_providers WHERE id = $1`, [order.provider_id])).rows[0];
+    if (!prov || prov.provider !== 'manual_transfer') return res.status(404).send('Not a bank transfer order');
+    const creds = decryptJson(prov.credentials_enc);
+    const account = accountFor(creds, order.currency);
+    if (!account) return res.status(500).send('No bank account is configured for this currency.');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderTransferHtml({ event: req.event, order, account, note: creds.instructions }));
+  } catch (err) { next(err); }
+});
+
+// Exhibitor portal. ?t=<magic link token> redeems into a session cookie and
+// redirects, so the bearer token never lingers in the address bar or in Referer
+// headers to third-party assets.
+app.get('/exhibitor', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const raw = req.query.t;
+    if (raw) {
+      const r = await redeemToken(pool, raw);
+      if (!r.ok) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.status(401).send(renderExhibitorGateHtml({ event: req.event, error: r.error }));
+      }
+      if (String(r.event_id) !== String(req.event.id)) {
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        return res.status(403).send(renderExhibitorGateHtml({ event: req.event, error: 'That link belongs to a different event.' }));
+      }
+      issueExhibitorSession(res, req, { userId: r.user.id, exhibitorId: r.exhibitor_id, eventId: r.event_id });
+      return res.redirect('/exhibitor');
+    }
+    const session = readExhibitorToken(req);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (!session) return res.status(401).send(renderExhibitorGateHtml({ event: req.event }));
+    res.send(renderExhibitorPortalHtml({ event: req.event }));
+  } catch (err) { next(err); }
+});
+
+app.post('/exhibitor/logout', (req, res) => {
+  clearExhibitorSession(res);
+  res.json({ ok: true });
 });
 
 // Where the payment gateway redirects the buyer back to (Paymob appends

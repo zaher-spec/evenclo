@@ -81,6 +81,11 @@ await t('sells a booth end to end', async () => {
   eq(r.data.settles_via,'manual');
   assert.ok(/\/pay\/transfer\//.test(r.data.redirect_url), r.data.redirect_url);
 });
+await t('a short quotable payment reference is issued at checkout', async () => {
+  const { rows:[o] } = await pool.query(`SELECT payment_reference, invoice_number FROM orders WHERE id=$1`, [order1]);
+  assert.match(o.payment_reference, /^EXB-[2-9A-HJ-NP-Z]{6}$/, 'bad reference: ' + o.payment_reference);
+  eq(o.invoice_number, null, 'invoice number must NOT exist before payment');
+});
 await t('the transfer hold is 7 days, not 30 minutes', async () => {
   const { rows:[o] } = await pool.query(`SELECT hold_expires_at, created_at FROM orders WHERE id=$1`, [order1]);
   const days = (o.hold_expires_at - o.created_at) / 86400000;

@@ -112,11 +112,13 @@ export function scoreProofMatch(order, claim) {
     else if (Math.abs(claimed - total) / total < 0.02) { score += 20; reasons.push('amount within 2%'); }
     else reasons.push(`amount differs: claimed ${claimed}, owed ${total}`);
   }
-  const ref = String(claim.reference || '').replace(/\s+/g, '').toLowerCase();
-  const inv = String(order.invoice_number || '').replace(/\s+/g, '').toLowerCase();
-  // Banks truncate: a reference that merely *contains* the invoice number still
-  // counts, and so does the invoice number containing the reference.
-  if (ref && inv && (ref.includes(inv) || inv.includes(ref))) { score += 40; reasons.push('invoice reference present'); }
+  const ref = String(claim.reference || '').replace(/[\s-]+/g, '').toLowerCase();
+  // payment_reference is issued at checkout; invoice_number only exists after
+  // settlement, so it is useless for matching an incoming transfer.
+  const ours = [order.payment_reference, order.invoice_number]
+    .filter(Boolean).map(x => String(x).replace(/[\s-]+/g, '').toLowerCase());
+  // Banks truncate: containment either way still counts.
+  if (ref && ours.some(o => ref.includes(o) || o.includes(ref))) { score += 40; reasons.push('payment reference present'); }
   if (claim.transfer_date && order.created_at) {
     const days = (new Date(claim.transfer_date) - new Date(order.created_at)) / 86400000;
     if (days >= -1 && days <= 14) { score += 10; reasons.push('transfer date within the hold window'); }

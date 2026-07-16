@@ -138,3 +138,56 @@ export async function packageTaken(client, eventPackageId) {
             OR (o.status = 'pending' AND o.hold_expires_at > now()))`,
     [eventPackageId])).rows[0].n;
 }
+
+// Called from settlePaidOrder after commit. Mints the magic link and sends the
+// exhibitor into their portal — the one email that makes a paid booth usable.
+// Best-effort: a mail failure must never unwind a settled payment.
+export async function notifyExhibitorConfirmed(pool, order) {
+  const { sendBoothConfirmed, portalUrlFor } = await import('../exhibitor-emails.js');
+  const ev = (await pool.query(`SELECT * FROM events WHERE id = $1`, [order.event_id])).rows[0];
+  const ex = (await pool.query(`SELECT * FROM exhibitors WHERE id = $1`, [order.exhibitor_id])).rows[0];
+  if (!ev || !ex) return { sent: 0 };
+
+  const user = (await pool.query(
+    `SELECT * FROM exhibitor_users WHERE exhibitor_id = $1 ORDER BY (role = 'primary') DESC, created_at LIMIT 1`,
+    [ex.id])).rows[0];
+  if (!user) return { sent: 0 };
+
+  const detail = (await pool.query(
+    `SELECT xp.id, p.name AS package_name, u.code AS booth_code
+     FROM exhibitor_packages xp
+     JOIN event_packages ep ON ep.id = xp.event_package_id
+     JOIN exhibit_packages p ON p.id = ep.package_id
+     LEFT JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
+     WHERE xp.order_id = $1 LIMIT 1`, [order.id])).rows[0];
+
+  // Earliest requirement deadline across everything they now hold — gives the
+  // email something concrete to point at.
+  const due = (await pool.query(
+    `SELECT min(r.due_offset_days) AS d
+     FROM exhibitor_packages xp
+     JOIN event_packages ep ON ep.id = xp.event_package_id
+     JOIN package_requirements r ON r.package_id = ep.package_id
+     WHERE xp.exhibitor_id = $1 AND xp.status = 'confirmed' AND r.due_offset_days IS NOT NULL`,
+    [ex.id])).rows[0];
+  let firstDeadline = null;
+  if (due && due.d != null && ev.starts_at) {
+    firstDeadline = new Date(new Date(ev.starts_at).getTime() + Number(due.d) * 86400000);
+  }
+
+  const client = await pool.connect();
+  let token;
+  try { ({ token } = await issueMagicLink(client, user.id, 'login')); }
+  finally { client.release(); }
+
+  await sendBoothConfirmed({
+    event: ev, to: { email: user.email, name: user.name },
+    companyName: ex.company_name,
+    packageName: detail ? detail.package_name : 'your package',
+    boothCode: detail ? detail.booth_code : null,
+    portalUrl: portalUrlFor(ev, token),
+    invoiceNumber: order.invoice_number,
+    firstDeadline,
+  });
+  return { sent: 1 };
+}

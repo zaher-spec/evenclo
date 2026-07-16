@@ -1,0 +1,312 @@
+// routes/exhibit-admin.js
+// Organizer side of the booth portal: applications, reconciliation, comps.
+// Mounted at /dashboard/api. Q6: admin covers floor space, no new role.
+
+import express from 'express';
+import { requireTenantUser, roleGate } from '../auth.js';
+import { getAdapter } from '../payments/index.js';
+import { decryptJson } from '../crypto-util.js';
+import { computeOrder } from '../payments/pricing.js';
+import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
+import {
+  sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, payUrlFor, portalUrlFor,
+} from '../exhibitor-emails.js';
+
+const APPROVAL_DEADLINE_DAYS = 3;
+
+export default function exhibitAdminRoutes(pool) {
+  const router = express.Router();
+  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+
+  async function ownEvent(id, tenantId) {
+    return (await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`, [id, tenantId])).rows[0] || null;
+  }
+  // Comping floor space is a financial act. Q6 put it in `admin`'s hands, so the
+  // trail is the only thing standing between that and an unexplained EGP 80k.
+  async function audit(req, ev, action, targetType, targetId, meta) {
+    try {
+      await pool.query(
+        `INSERT INTO audit_log (tenant_id, event_id, user_id, action, target_type, target_id, meta)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [req.user.tenant_id, ev.id, req.user.id, action, targetType, targetId, JSON.stringify(meta || {})]);
+    } catch (e) { console.error('audit_log', action, e.message); }
+  }
+
+  // ── applications ───────────────────────────────────────
+  router.get('/events/:eventId/exhibit-applications', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT a.*, p.name AS package_name, p.kind,
+           (SELECT json_agg(json_build_object('id', u.id, 'code', u.code, 'status', u.status))
+            FROM event_booth_units u WHERE u.id = ANY(a.preferred_unit_ids)) AS preferred_units,
+           (SELECT count(*) FROM package_applications b
+            WHERE b.event_package_id = a.event_package_id AND b.status = 'submitted'
+              AND b.preferred_unit_ids && a.preferred_unit_ids AND b.id <> a.id) AS competing
+         FROM package_applications a
+         JOIN event_packages ep ON ep.id = a.event_package_id
+         JOIN exhibit_packages p ON p.id = ep.package_id
+         WHERE a.event_id = $1 ${req.query.status ? 'AND a.status = $2' : ''}
+         ORDER BY a.created_at DESC`,
+        req.query.status ? [ev.id, req.query.status] : [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  // Approve: THIS is what creates the hold. Applications hold nothing, so several
+  // vendors can want A-12 and the organizer picks — the losers are auto-rejected
+  // here rather than left hanging.
+  router.post('/exhibit-applications/:id/approve', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const app = (await pool.query(
+        `SELECT a.*, e.tenant_id FROM package_applications a JOIN events e ON e.id = a.event_id
+         WHERE a.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id])).rows[0];
+      if (!app) return res.status(404).json({ error: 'Application not found' });
+      if (app.status !== 'submitted') return res.status(409).json({ error: `Already ${app.status}` });
+
+      const ev = await ownEvent(app.event_id, req.user.tenant_id);
+      const ep = (await pool.query(
+        `SELECT ep.*, p.id AS catalog_id, p.name FROM event_packages ep
+         JOIN exhibit_packages p ON p.id = ep.package_id WHERE ep.id = $1`, [app.event_package_id])).rows[0];
+
+      const unitId = req.body.event_booth_unit_id || (app.preferred_unit_ids || [])[0] || null;
+      const deadline = new Date(Date.now() + (Number(req.body.deadline_days) || APPROVAL_DEADLINE_DAYS) * 86400000);
+
+      await client.query('BEGIN');
+      let unit = null;
+      if (unitId) {
+        unit = (await client.query(`SELECT * FROM event_booth_units WHERE id=$1 AND event_package_id=$2 FOR UPDATE`,
+          [unitId, ep.id])).rows[0];
+        if (!unit) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Booth not found for this package' }); }
+        if (unit.status !== 'available') { await client.query('ROLLBACK'); return res.status(409).json({ error: `Booth ${unit.code} is ${unit.status}` }); }
+      }
+
+      const { exhibitor } = await findOrCreateExhibitor(client, {
+        eventId: ev.id, tenantId: ev.tenant_id, companyName: app.company_name,
+      });
+      const user = await ensureExhibitorUser(client, exhibitor.id, {
+        email: app.contact_email, name: app.contact_name, role: 'primary',
+      });
+      const xp = (await client.query(
+        `INSERT INTO exhibitor_packages (exhibitor_id, event_package_id, event_booth_unit_id, status, acquisition, list_price, currency)
+         VALUES ($1,$2,$3,'awaiting_payment','paid',$4,$5) RETURNING *`,
+        [exhibitor.id, ep.id, unitId, ep.price, ep.currency])).rows[0];
+      await snapshotEntitlements(client, xp.id, ep.catalog_id);
+
+      if (unit) {
+        await client.query(
+          `UPDATE event_booth_units SET status='awaiting_payment', reserved_until=$2, updated_at=now() WHERE id=$1`,
+          [unit.id, deadline]);
+      }
+      await client.query(
+        `UPDATE package_applications SET status='approved', reviewed_by=$2, reviewed_at=now(),
+           review_note=$3, exhibitor_id=$4, payment_deadline_at=$5 WHERE id=$1`,
+        [app.id, req.user.id, req.body.note || null, exhibitor.id, deadline]);
+
+      // Everyone else who wanted this exact booth is now blocked by it. Leaving
+      // them "submitted" forever is how vendors end up chasing you.
+      let losers = { rows: [] };
+      if (unitId) {
+        losers = await client.query(
+          `UPDATE package_applications SET status='rejected', reviewed_by=$2, reviewed_at=now(),
+             review_note='The booth you asked for has been allocated to another exhibitor.'
+           WHERE event_id=$3 AND status='submitted' AND id <> $1 AND $4 = ANY(preferred_unit_ids)
+           RETURNING *`, [app.id, req.user.id, ev.id, unitId]);
+      }
+      const { token } = await issueMagicLink(client, user.id, 'payment', 30);
+      await client.query('COMMIT');
+
+      await audit(req, ev, 'exhibit.application.approved', 'package_application', app.id,
+        { booth: unit ? unit.code : null, deadline, auto_rejected: losers.rows.length });
+
+      // Mail outside the transaction: a bounced email must not roll back a hold.
+      try {
+        await sendApplicationApproved({
+          event: ev, to: { email: app.contact_email, name: app.contact_name },
+          companyName: app.company_name, packageName: ep.name,
+          boothCode: unit ? unit.code : null, payUrl: payUrlFor(ev, token), deadline,
+        });
+        for (const l of losers.rows) {
+          await sendApplicationRejected({
+            event: ev, to: { email: l.contact_email, name: l.contact_name },
+            companyName: l.company_name, packageName: ep.name, note: l.review_note,
+          }).catch(() => {});
+        }
+      } catch (e) { console.error('approval email failed', app.id, e.message); }
+
+      res.json({ ok: true, exhibitor_id: exhibitor.id, deadline, auto_rejected: losers.rows.length });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  router.post('/exhibit-applications/:id/reject', requireTenantUser, async (req, res, next) => {
+    try {
+      const app = (await pool.query(
+        `SELECT a.*, e.tenant_id FROM package_applications a JOIN events e ON e.id = a.event_id
+         WHERE a.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id])).rows[0];
+      if (!app) return res.status(404).json({ error: 'Application not found' });
+      if (app.status !== 'submitted') return res.status(409).json({ error: `Already ${app.status}` });
+      const ev = await ownEvent(app.event_id, req.user.tenant_id);
+      await pool.query(
+        `UPDATE package_applications SET status='rejected', reviewed_by=$2, reviewed_at=now(), review_note=$3 WHERE id=$1`,
+        [app.id, req.user.id, req.body.note || null]);
+      await audit(req, ev, 'exhibit.application.rejected', 'package_application', app.id, { note: req.body.note });
+      const ep = (await pool.query(
+        `SELECT p.name FROM event_packages ep JOIN exhibit_packages p ON p.id=ep.package_id WHERE ep.id=$1`,
+        [app.event_package_id])).rows[0];
+      sendApplicationRejected({
+        event: ev, to: { email: app.contact_email, name: app.contact_name },
+        companyName: app.company_name, packageName: ep ? ep.name : 'your package', note: req.body.note,
+      }).catch(e => console.error('rejection email', e.message));
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── reconciliation (Q8) ────────────────────────────────
+  router.get('/events/:eventId/payment-proofs', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT pp.*, o.total, o.currency, o.payment_reference, o.invoice_number, o.created_at AS order_created_at,
+                o.status AS order_status, x.company_name
+         FROM payment_proofs pp
+         JOIN orders o ON o.id = pp.order_id
+         LEFT JOIN exhibitors x ON x.id = o.exhibitor_id
+         WHERE o.event_id = $1 AND pp.status = COALESCE($2, pp.status)
+         ORDER BY pp.created_at DESC`, [ev.id, req.query.status || null]);
+      // Score here, never decide. The organizer confirms against the statement.
+      const { scoreProofMatch } = await import('../payments/manual-transfer.js');
+      res.json(rows.map(r => ({ ...r, match: scoreProofMatch(r, r) })));
+    } catch (e) { next(e); }
+  });
+
+  // Accepting a proof IS settlement for a bank transfer — there is no webhook to
+  // do it. Same idempotent path as a card, driven by a human.
+  router.post('/payment-proofs/:id/accept', requireTenantUser, async (req, res, next) => {
+    try {
+      const pp = (await pool.query(
+        `SELECT pp.*, o.event_id, o.status AS order_status FROM payment_proofs pp
+         JOIN orders o ON o.id = pp.order_id JOIN events e ON e.id = o.event_id
+         WHERE pp.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id])).rows[0];
+      if (!pp) return res.status(404).json({ error: 'Proof not found' });
+      if (pp.status !== 'submitted') return res.status(409).json({ error: `Already ${pp.status}` });
+      const ev = await ownEvent(pp.event_id, req.user.tenant_id);
+
+      await pool.query(
+        `UPDATE payment_proofs SET status='accepted', reviewed_by=$2, reviewed_at=now(), review_note=$3 WHERE id=$1`,
+        [pp.id, req.user.id, req.body.note || null]);
+
+      const { settlePaidOrderManually } = await import('./tickets.js');
+      const result = await settlePaidOrderManually(pool, pp.order_id, { by: req.user.id, proof_id: pp.id });
+
+      await audit(req, ev, 'exhibit.transfer.accepted', 'order', pp.order_id,
+        { proof_id: pp.id, amount_claimed: pp.amount_claimed, note: req.body.note });
+      res.json({ ok: true, ...result });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/payment-proofs/:id/reject', requireTenantUser, async (req, res, next) => {
+    try {
+      const pp = (await pool.query(
+        `SELECT pp.*, o.event_id FROM payment_proofs pp JOIN orders o ON o.id = pp.order_id
+         JOIN events e ON e.id = o.event_id WHERE pp.id = $1 AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id])).rows[0];
+      if (!pp) return res.status(404).json({ error: 'Proof not found' });
+      const ev = await ownEvent(pp.event_id, req.user.tenant_id);
+      await pool.query(
+        `UPDATE payment_proofs SET status='rejected', reviewed_by=$2, reviewed_at=now(), review_note=$3 WHERE id=$1`,
+        [pp.id, req.user.id, req.body.note || null]);
+      await audit(req, ev, 'exhibit.transfer.rejected', 'order', pp.order_id, { proof_id: pp.id, note: req.body.note });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── comps (Q9) ─────────────────────────────────────────
+  // A media partner gets a Gold tier for nothing. The DB refuses a comp without
+  // granted_by, so this can never be anonymous.
+  router.post('/events/:eventId/exhibit-comps', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { event_package_id, event_booth_unit_id, company_name, contact_email, contact_name,
+              acquisition = 'comp', grant_reason } = req.body;
+      if (!String(company_name || '').trim()) return res.status(400).json({ error: 'Company name is required' });
+      if (!String(contact_email || '').trim()) return res.status(400).json({ error: 'Contact email is required' });
+      if (!String(grant_reason || '').trim()) return res.status(400).json({ error: 'Say why this is being granted — it goes on the record' });
+      if (!['comp', 'barter'].includes(acquisition)) return res.status(400).json({ error: 'acquisition must be comp or barter' });
+
+      const ep = (await client.query(
+        `SELECT ep.*, p.id AS catalog_id, p.name FROM event_packages ep
+         JOIN exhibit_packages p ON p.id = ep.package_id WHERE ep.id = $1 AND ep.event_id = $2`,
+        [event_package_id, ev.id])).rows[0];
+      if (!ep) return res.status(404).json({ error: 'Package not found' });
+
+      await client.query('BEGIN');
+      let unit = null;
+      if (event_booth_unit_id) {
+        unit = (await client.query(`SELECT * FROM event_booth_units WHERE id=$1 AND event_package_id=$2 FOR UPDATE`,
+          [event_booth_unit_id, ep.id])).rows[0];
+        if (!unit) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Booth not found' }); }
+        if (unit.status !== 'available') { await client.query('ROLLBACK'); return res.status(409).json({ error: `Booth ${unit.code} is ${unit.status}` }); }
+      }
+      const { exhibitor } = await findOrCreateExhibitor(client, {
+        eventId: ev.id, tenantId: ev.tenant_id, companyName: company_name.trim(),
+      });
+      const user = await ensureExhibitorUser(client, exhibitor.id, { email: contact_email.trim(), name: contact_name, role: 'primary' });
+      // list_price vs charged_price: comped space is not revenue, but it IS
+      // consumed inventory. A floor plan that shows it free will double-sell it.
+      const xp = (await client.query(
+        `INSERT INTO exhibitor_packages (exhibitor_id, event_package_id, event_booth_unit_id, status,
+           acquisition, granted_by, grant_reason, list_price, charged_price, currency)
+         VALUES ($1,$2,$3,'confirmed',$4,$5,$6,$7,0,$8) RETURNING *`,
+        [exhibitor.id, ep.id, unit ? unit.id : null, acquisition, req.user.id,
+         grant_reason.trim(), ep.price, ep.currency])).rows[0];
+      await snapshotEntitlements(client, xp.id, ep.catalog_id);
+      if (unit) await client.query(`UPDATE event_booth_units SET status='sold', updated_at=now() WHERE id=$1`, [unit.id]);
+      const { token } = await issueMagicLink(client, user.id, 'login');
+      await client.query('COMMIT');
+
+      await audit(req, ev, 'exhibit.package.granted', 'exhibitor_package', xp.id, {
+        acquisition, company: company_name, package: ep.name,
+        booth: unit ? unit.code : null, list_price: ep.price, reason: grant_reason,
+      });
+
+      try {
+        await sendBoothConfirmed({
+          event: ev, to: { email: contact_email, name: contact_name }, companyName: company_name.trim(),
+          packageName: ep.name, boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token),
+        });
+      } catch (e) { console.error('comp email failed', xp.id, e.message); }
+
+      res.status(201).json({ ok: true, exhibitor_id: exhibitor.id, exhibitor_package_id: xp.id });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  // ── exhibitor roster ───────────────────────────────────
+  router.get('/events/:eventId/exhibitors', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT x.*, 
+           (SELECT json_agg(json_build_object('package', p.name, 'status', xp.status,
+              'acquisition', xp.acquisition, 'booth', u.code, 'charged', xp.charged_price))
+            FROM exhibitor_packages xp
+            JOIN event_packages ep ON ep.id = xp.event_package_id
+            JOIN exhibit_packages p ON p.id = ep.package_id
+            LEFT JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
+            WHERE xp.exhibitor_id = x.id AND xp.status <> 'cancelled') AS packages,
+           (SELECT count(*) FROM exhibitor_users eu WHERE eu.exhibitor_id = x.id) AS contacts
+         FROM exhibitors x WHERE x.event_id = $1 AND x.status = 'active'
+         ORDER BY x.company_name`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}

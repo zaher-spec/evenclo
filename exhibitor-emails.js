@@ -1,0 +1,151 @@
+// exhibitor-emails.js
+// Transactional email for the booth/sponsorship lifecycle.
+//
+// Uses sendRawEmail() from email-templates.js, which is QR-aware. None of these
+// carry a QR — the QR gotcha (cid:qrcode inline attachment, never a remote URL)
+// applies to attendee tickets, not to these. Booth staff badges get their QR
+// through the normal registrant path.
+
+import { sendRawEmail } from './email-templates.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// One shell so every exhibitor email looks like the event, not like evenclo.
+function shell({ event, heading, body, cta, ctaUrl, footNote }) {
+  const primary = event.primary_color || '#6c47ff';
+  const bg = '#f5f3f9', surface = '#ffffff', text = '#2a2140', muted = '#6f6591';
+  return `<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:${bg};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${bg};padding:28px 12px;">
+<tr><td align="center">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:${surface};border-radius:14px;overflow:hidden;font-family:-apple-system,'Segoe UI',Roboto,Arial,sans-serif;">
+    <tr><td style="background:${primary};padding:20px 26px;">
+      ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="${esc(event.title || '')}" style="max-height:34px;display:block;" />`
+                       : `<div style="color:#fff;font-size:17px;font-weight:800;">${esc(event.title || 'Event')}</div>`}
+    </td></tr>
+    <tr><td style="padding:28px 26px;">
+      <h1 style="margin:0 0 12px;font-size:21px;font-weight:800;color:${text};line-height:1.3;">${heading}</h1>
+      <div style="font-size:14.5px;color:${muted};line-height:1.65;">${body}</div>
+      ${cta && ctaUrl ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 4px;"><tr>
+        <td style="background:${primary};border-radius:9px;">
+          <a href="${esc(ctaUrl)}" style="display:inline-block;padding:13px 26px;color:#fff;font-size:14.5px;font-weight:700;text-decoration:none;">${esc(cta)}</a>
+        </td></tr></table>
+        <p style="margin:12px 0 0;font-size:11.5px;color:#9a90b8;line-height:1.5;word-break:break-all;">Or paste this into your browser:<br/>${esc(ctaUrl)}</p>` : ''}
+      ${footNote ? `<p style="margin:22px 0 0;font-size:12px;color:#9a90b8;line-height:1.6;border-top:1px solid #e0d9ec;padding-top:16px;">${footNote}</p>` : ''}
+    </td></tr>
+    <tr><td style="padding:16px 26px;background:#faf9fc;font-size:11px;color:#9a90b8;">
+      ${esc(event.title || '')}${event.starts_at ? ` · ${new Date(event.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}
+    </td></tr>
+  </table>
+</td></tr></table>
+</body></html>`;
+}
+
+const origin = (event) => `https://${event.slug}.evenclo.com`;
+
+// Application received — approval_first only. Deliberately says nothing is owed
+// yet, because the biggest support question here is "have I paid?".
+export async function sendApplicationReceived({ event, to, companyName, packageName }) {
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `We've received your application — ${event.title}`,
+    html: shell({
+      event,
+      heading: 'Application received',
+      body: `<p>Thanks — we have your application for <strong>${esc(packageName)}</strong> at ${esc(event.title)}.</p>
+             <p>The organizer will review it and email you a payment link if you're approved. <strong>Nothing has been charged</strong> and no space is reserved yet.</p>`,
+      footNote: `Applied as ${esc(companyName)}.`,
+    }),
+  });
+}
+
+// Approved — this email IS the reservation. The deadline is the whole point, so
+// it appears in the subject, the body and the footer.
+export async function sendApplicationApproved({ event, to, companyName, packageName, boothCode, payUrl, deadline }) {
+  const when = deadline ? new Date(deadline).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : null;
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `You're approved for ${event.title} — complete your booking${when ? ` by ${when}` : ''}`,
+    html: shell({
+      event,
+      heading: "You're approved",
+      body: `<p><strong>${esc(packageName)}</strong>${boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : ''} is being held for ${esc(companyName)}.</p>
+             ${when ? `<p>Complete payment by <strong>${esc(when)}</strong>. After that the space is released and offered to someone else.</p>` : ''}`,
+      cta: 'Complete payment', ctaUrl: payUrl,
+      footNote: when ? `This link expires ${esc(when)}.` : null,
+    }),
+  });
+}
+
+export async function sendApplicationRejected({ event, to, companyName, packageName, note }) {
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `Your application for ${event.title}`,
+    html: shell({
+      event,
+      heading: 'About your application',
+      body: `<p>Thank you for your interest in <strong>${esc(packageName)}</strong> at ${esc(event.title)}.</p>
+             <p>We're not able to move forward with this application.${note ? ` ${esc(note)}` : ''}</p>
+             <p>Nothing has been charged.</p>`,
+    }),
+  });
+}
+
+// Confirmed — this is the one that matters. It carries the magic link, and it is
+// the only way the exhibitor ever reaches their portal.
+export async function sendBoothConfirmed({ event, to, companyName, packageName, boothCode, portalUrl, invoiceNumber, firstDeadline }) {
+  const due = firstDeadline ? new Date(firstDeadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null;
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `Confirmed — ${packageName} at ${event.title}`,
+    html: shell({
+      event,
+      heading: "You're confirmed",
+      body: `<p><strong>${esc(packageName)}</strong>${boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : ''} is confirmed for ${esc(companyName)}.</p>
+             <p>Next: upload your artwork, add your stand staff and give us a point of contact. Everything lives in your exhibitor portal.</p>
+             ${due ? `<p>Your first deadline is <strong>${esc(due)}</strong>.</p>` : ''}`,
+      cta: 'Open your exhibitor portal', ctaUrl: portalUrl,
+      footNote: `${invoiceNumber ? `Invoice ${esc(invoiceNumber)}. ` : ''}This link is personal to you — anyone with it can manage your booth, so don't forward it.`,
+    }),
+  });
+}
+
+// Sent when the vendor uploads proof, NOT when we confirm it. Says so plainly:
+// "received" is not "accepted", and conflating them causes no-shows.
+export async function sendTransferReceived({ event, to, companyName, reference }) {
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `We've got your transfer receipt — ${event.title}`,
+    html: shell({
+      event,
+      heading: 'Receipt received',
+      body: `<p>Thanks — we have your transfer receipt${reference ? ` for reference <strong>${esc(reference)}</strong>` : ''}.</p>
+             <p>We'll check it against our bank statement and confirm your booth by email. This usually takes a day or two once the funds clear.</p>
+             <p>Your space stays held in the meantime.</p>`,
+    }),
+  });
+}
+
+// The organizer's own reminder that money is sitting unreconciled.
+export async function sendTransferInstructions({ event, to, companyName, payUrl, reference, amount, currency, deadline }) {
+  const when = deadline ? new Date(deadline).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : null;
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `Payment details for ${event.title}`,
+    html: shell({
+      event,
+      heading: 'How to pay',
+      body: `<p>Transfer <strong>${esc(currency)} ${Number(amount).toLocaleString()}</strong> quoting reference <strong>${esc(reference)}</strong>.</p>
+             <p>The reference is what lets us match your payment to your booth — without it, confirmation is delayed.</p>
+             ${when ? `<p>Your space is held until <strong>${esc(when)}</strong>.</p>` : ''}`,
+      cta: 'See bank details', ctaUrl: payUrl,
+    }),
+  });
+}
+
+export function portalUrlFor(event, token) {
+  return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
+}
+export function payUrlFor(event, token) {
+  return `${origin(event)}/exhibit/pay?t=${encodeURIComponent(token)}`;
+}

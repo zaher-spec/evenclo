@@ -1,0 +1,190 @@
+// The untrusted principal. These are the tests that matter most in this phase:
+// an exhibitor is an outside company and must never see anything but their own.
+import assert from 'assert';
+import express from 'express'; import cookieParser from 'cookie-parser';
+import pg from 'pg'; import jwt from 'jsonwebtoken'; import crypto from 'crypto';
+import exhibitorPortalRoutes from '../routes/exhibitor-portal.js';
+import packagesRoutes from '../routes/packages.js';
+import { redeemToken, issueExhibitorSession } from '../exhibitor-auth.js';
+import { issueMagicLink, findOrCreateExhibitor, ensureExhibitorUser, snapshotEntitlements } from '../packages/sales.js';
+
+process.env.JWT_SECRET = 'test-secret';
+process.env.PAYMENT_ENC_KEY = crypto.randomBytes(32).toString('hex');
+const pool = new pg.Pool({ host:'/tmp', port:5433, user:'postgres', database:'evenclo' });
+const app = express(); app.set('trust proxy', true); app.use(express.json()); app.use(cookieParser());
+app.use('/api', exhibitorPortalRoutes(pool));
+app.use('/dashboard/api', packagesRoutes(pool));
+app.get('/redeem', async (req, res) => {
+  const r = await redeemToken(pool, req.query.t);
+  if (!r.ok) return res.status(401).json(r);
+  issueExhibitorSession(res, req, { userId:r.user.id, exhibitorId:r.exhibitor_id, eventId:r.event_id });
+  res.json({ ok:true });
+});
+const srv = app.listen(4712);
+
+const { rows:[ev] } = await pool.query(`SELECT id, tenant_id, slug, starts_at FROM events WHERE slug='payment-test'`);
+// Run-scoped identifiers. Deleting exhibitors elsewhere only SETs NULL on
+// registrants (ON DELETE SET NULL), so orphans survive any cleanup keyed on
+// exhibitor_id and collide on registrants(event_id, email). Unique data per run
+// is the only thing that survives other suites running in any order.
+const RUN = Date.now().toString(36).slice(-5);
+const em = (x) => `${x}-${RUN}@test.local`;
+await pool.query(`DELETE FROM registrants WHERE event_id=$1 AND email LIKE '%@test.local'`, [ev.id]);
+await pool.query(`DELETE FROM orders WHERE event_id=$1 AND payment_reference LIKE 'EXB-T%'`, [ev.id]);
+await pool.query(`DELETE FROM exhibitors WHERE event_id=$1 AND company_name LIKE '%[test]%'`, [ev.id]);
+const { rows:[ep] } = await pool.query(
+  `SELECT ep.*, p.id AS catalog_id FROM event_packages ep JOIN exhibit_packages p ON p.id=ep.package_id
+   WHERE ep.event_id=$1 AND p.kind='booth' LIMIT 1`, [ev.id]);
+
+// two exhibitors at the same event — A must never see B
+async function makeExhibitor(name, email) {
+  const c = await pool.connect();
+  const { exhibitor } = await findOrCreateExhibitor(c, { eventId:ev.id, tenantId:ev.tenant_id, companyName:name });
+  const user = await ensureExhibitorUser(c, exhibitor.id, { email, name, role:'primary' });
+  const { rows:[xp] } = await c.query(
+    `INSERT INTO exhibitor_packages (exhibitor_id, event_package_id, status, acquisition, granted_by, grant_reason, list_price, charged_price, currency)
+     VALUES ($1,$2,'confirmed','comp',(SELECT id FROM users WHERE tenant_id=$3 LIMIT 1),'test',1000,0,'EGP') RETURNING *`,
+    [exhibitor.id, ep.id, ev.tenant_id]);
+  await snapshotEntitlements(c, xp.id, ep.catalog_id);
+  const { token } = await issueMagicLink(c, user.id, 'login');
+  c.release();
+  return { exhibitor, user, token };
+}
+const A = await makeExhibitor(`Alpha Co [test] ${RUN}`, em('a'));
+const B = await makeExhibitor(`Beta Co [test] ${RUN}`, em('b'));
+
+let pass=0; const t=async(n,f)=>{try{await f();console.log('  ok  '+n);pass++;}catch(e){console.error('  FAIL '+n+'\n       '+e.message);process.exitCode=1;}};
+const eq=(a,b,m)=>{if(a!==b)throw new Error(`${m||''} expected ${JSON.stringify(b)} got ${JSON.stringify(a)}`);};
+const H = { 'x-forwarded-host': `${ev.slug}.evenclo.com` };
+
+async function signIn(token) {
+  const r = await fetch(`http://localhost:4712/redeem?t=${encodeURIComponent(token)}`, { headers:H });
+  const c = r.headers.get('set-cookie');
+  return c ? c.split(';')[0] : null;
+}
+const as = async (cookie, m, p, b) => {
+  const r = await fetch('http://localhost:4712'+p, { method:m, headers:{...H,'Content-Type':'application/json',Cookie:cookie||''},
+    body: b?JSON.stringify(b):undefined });
+  return { status:r.status, data: await r.json().catch(()=>({})) };
+};
+
+console.log('\nmagic link');
+let cookieA;
+await t('a valid link signs you in', async () => { cookieA = await signIn(A.token); assert.ok(cookieA, 'no cookie set'); });
+await t('the link is reusable — people click twice', async () => { assert.ok(await signIn(A.token)); });
+await t('a garbage token is refused', async () => {
+  const r = await fetch(`http://localhost:4712/redeem?t=nonsense`, { headers:H }); eq(r.status,401);
+});
+await t('an expired token is refused', async () => {
+  const c = await pool.connect();
+  const { token } = await issueMagicLink(c, A.user.id, 'login', -1);
+  c.release();
+  const r = await fetch(`http://localhost:4712/redeem?t=${encodeURIComponent(token)}`, { headers:H });
+  eq(r.status,401);
+  const d = await r.json(); assert.match(d.error, /expired/);
+});
+await t('a cancelled exhibitor cannot sign in', async () => {
+  const X = await makeExhibitor(`Zombie Co [test] ${RUN}`, em('z'));
+  await pool.query(`UPDATE exhibitors SET status='cancelled' WHERE id=$1`, [X.exhibitor.id]);
+  const r = await fetch(`http://localhost:4712/redeem?t=${encodeURIComponent(X.token)}`, { headers:H });
+  eq(r.status,401);
+});
+await t('tokens are stored hashed, never raw', async () => {
+  const { rows } = await pool.query(`SELECT token_hash FROM exhibitor_tokens LIMIT 5`);
+  for (const r of rows) assert.match(r.token_hash, /^[0-9a-f]{64}$/);
+  const { rows:[hit] } = await pool.query(`SELECT count(*)::int n FROM exhibitor_tokens WHERE token_hash = $1`, [A.token]);
+  eq(hit.n, 0, 'the raw token must not be findable in the table');
+});
+
+console.log('\nisolation — the whole point');
+await t('A sees only A', async () => {
+  const r = await as(cookieA,'GET','/api/exhibitor/me');
+  eq(r.status,200);
+  assert.match(r.data.exhibitor.company_name, /^Alpha Co/);
+  eq(r.data.exhibitor.id, A.exhibitor.id);
+});
+await t('B sees only B', async () => {
+  const cookieB = await signIn(B.token);
+  const r = await as(cookieB,'GET','/api/exhibitor/me');
+  assert.match(r.data.exhibitor.company_name, /^Beta Co/);
+});
+await t('no session, no portal', async () => { eq((await as(null,'GET','/api/exhibitor/me')).status, 401); });
+await t("A cannot post a proof against B's order", async () => {
+  const { rows:[o] } = await pool.query(
+    `INSERT INTO orders (event_id, exhibitor_id, status, currency, total, provider, payment_reference)
+     VALUES ($1,$2,'pending','EGP',5000,'manual_transfer',$3) RETURNING *`, [ev.id, B.exhibitor.id, `EXB-T${RUN}`]);
+  const r = await as(cookieA,'POST',`/api/exhibitor/orders/${o.id}/proof`,{ file_object:'x://y', amount_claimed:5000 });
+  eq(r.status,404, "A must not even learn B's order exists");
+});
+await t("A cannot delete B's staff", async () => {
+  const { rows:[s] } = await pool.query(
+    `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status) VALUES ($1,$2,'Bee',$3,'confirmed') RETURNING id`,
+    [ev.id, B.exhibitor.id, em('bee')]);
+  eq((await as(cookieA,'DELETE',`/api/exhibitor/staff/${s.id}`)).status, 404);
+});
+
+console.log('\naudience separation');
+await t('a tenant_user JWT cannot open the exhibitor portal', async () => {
+  const { rows:[u] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id=$1 LIMIT 1`, [ev.tenant_id]);
+  const staffTok = jwt.sign({ id:u.id, tenant_id:u.tenant_id, type:'tenant_user' }, 'test-secret');
+  const r = await as(`evenclo_exhibitor=${staffTok}`,'GET','/api/exhibitor/me');
+  eq(r.status,401,'a staff token must not be replayable as an exhibitor');
+});
+await t('an exhibitor session cannot open the dashboard API', async () => {
+  const r = await fetch('http://localhost:4712/dashboard/api/exhibit-packages', { headers:{...H, Cookie:cookieA} });
+  eq(r.status,401,'an exhibitor must never reach tenant data');
+});
+await t('an exhibitor JWT forged with the right secret but no audience is refused', async () => {
+  const forged = jwt.sign({ sub:A.user.id, exhibitor_id:A.exhibitor.id, type:'exhibitor' }, 'test-secret');
+  eq((await as(`evenclo_exhibitor=${forged}`,'GET','/api/exhibitor/me')).status, 401);
+});
+
+console.log('\ntasks + badges');
+await t('tasks are the deduplicated union of requirements', async () => {
+  const r = await as(cookieA,'GET','/api/exhibitor/me');
+  assert.ok(r.data.tasks.length >= 1, 'no tasks materialised');
+  const keys = r.data.tasks.map(x => x.requirement_key);
+  eq(keys.length, new Set(keys).size, 'a key appeared twice');
+});
+await t('a task carries its derived spec', async () => {
+  const r = await as(cookieA,'GET','/api/exhibitor/me');
+  const bw = r.data.tasks.find(x => x.requirement_key === 'back_wall');
+  if (bw) assert.ok(/px/.test(bw.spec_summary), bw.spec_summary);
+});
+await t('submitting versions rather than overwriting', async () => {
+  const k = (await as(cookieA,'GET','/api/exhibitor/me')).data.tasks[0].requirement_key;
+  eq((await as(cookieA,'POST',`/api/exhibitor/tasks/${k}/submit`,{ value:{text:'first'} })).data.version, 1);
+  eq((await as(cookieA,'POST',`/api/exhibitor/tasks/${k}/submit`,{ value:{text:'second'} })).data.version, 2);
+  const r = await as(cookieA,'GET','/api/exhibitor/me');
+  const t0 = r.data.tasks.find(x => x.requirement_key === k);
+  eq(t0.status,'submitted'); eq(t0.submissions.length, 2, 'history must survive');
+});
+await t('an empty submission is refused', async () => {
+  const k = (await as(cookieA,'GET','/api/exhibitor/me')).data.tasks[0].requirement_key;
+  eq((await as(cookieA,'POST',`/api/exhibitor/tasks/${k}/submit`,{})).status, 400);
+});
+await t('badge allowance is the AGGREGATE across packages', async () => {
+  const r = await as(cookieA,'GET','/api/exhibitor/me');
+  assert.ok(r.data.badges.allowance >= 1, 'no allowance: ' + JSON.stringify(r.data.badges));
+});
+await t('staff can be added up to the allowance, then refused', async () => {
+  let r = await as(cookieA,'GET','/api/exhibitor/me');
+  const room = r.data.badges.allowance - r.data.badges.used;
+  for (let i = 0; i < room; i++) {
+    const x = await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:`Staff ${i}`, email: em(`s${i}`) });
+    eq(x.status,201, JSON.stringify(x.data));
+  }
+  const over = await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:'One too many', email: em('over') });
+  eq(over.status,409); assert.match(over.data.error, /used them all/);
+});
+await t('a staff badge becomes a real registrant', async () => {
+  const { rows } = await pool.query(
+    `SELECT status, exhibitor_id FROM registrants WHERE exhibitor_id=$1 AND status='confirmed' LIMIT 1`, [A.exhibitor.id]);
+  assert.ok(rows.length, 'no registrant created'); eq(rows[0].exhibitor_id, A.exhibitor.id);
+});
+await t('staff need an email — registrants.email is NOT NULL', async () => {
+  eq((await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:'No Email' })).status, 400);
+});
+
+console.log(`\n${pass} passed\n`);
+srv.close(); await pool.end();

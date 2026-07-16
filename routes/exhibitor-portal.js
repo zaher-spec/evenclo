@@ -1,0 +1,216 @@
+// routes/exhibitor-portal.js
+// The vendor's own view. Mounted at /api by server.js, event-subdomain only.
+// Every route is scoped to req.exhibitor from the SESSION — never from the URL.
+
+import express from 'express';
+import { resolveEvent } from '../auth.js';
+import { requireExhibitor } from '../exhibitor-auth.js';
+import { mergeRequirements, mergeEntitlements, describeSpec } from '../packages/spec.js';
+import { sendTransferReceived } from '../exhibitor-emails.js';
+
+export default function exhibitorPortalRoutes(pool) {
+  const router = express.Router();
+  const withEvent = resolveEvent(pool);
+  const gate = requireExhibitor(pool);
+
+  // Everything this exhibitor holds, owes and can do.
+  async function loadPortal(exhibitor, event) {
+    const packages = (await pool.query(
+      `SELECT xp.id, xp.status, xp.acquisition, xp.charged_price, xp.currency,
+              p.id AS catalog_id, p.name, p.kind,
+              u.code AS booth_code, h.name AS hall_name,
+              o.id AS order_id, o.status AS order_status, o.total, o.invoice_number, o.payment_reference,
+              o.hold_expires_at, o.provider
+       FROM exhibitor_packages xp
+       JOIN event_packages ep ON ep.id = xp.event_package_id
+       JOIN exhibit_packages p ON p.id = ep.package_id
+       LEFT JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
+       LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
+       LEFT JOIN orders o ON o.id = xp.order_id
+       WHERE xp.exhibitor_id = $1 AND xp.status <> 'cancelled'
+       ORDER BY xp.created_at`, [exhibitor.id])).rows;
+
+    // Entitlements come from the SNAPSHOT (Q10), not the live template — this is
+    // what they were sold, and it must not drift when the catalog is edited.
+    for (const p of packages) {
+      p.entitlements = (await pool.query(
+        `SELECT kind, quantity, config, status, fulfilled_at FROM exhibitor_entitlements
+         WHERE exhibitor_package_id = $1 ORDER BY kind`, [p.id])).rows;
+    }
+
+    // Requirements stay LIVE by reference: adding one mid-show is normal ops and
+    // existing exhibitors should pick it up. Deduplicated by key across packages.
+    const withReqs = [];
+    for (const p of packages) {
+      if (p.status !== 'confirmed') continue;
+      const reqs = (await pool.query(
+        `SELECT key, kind, label, helper_text, spec, required, due_offset_days, sort_order
+         FROM package_requirements WHERE package_id = $1 ORDER BY sort_order`, [p.catalog_id])).rows;
+      withReqs.push({ id: p.id, requirements: reqs });
+    }
+    const merged = mergeRequirements(withReqs);
+
+    // Materialise tasks so status survives between visits.
+    for (const r of merged) {
+      const dueAt = (r.due_offset_days != null && event.starts_at)
+        ? new Date(new Date(event.starts_at).getTime() + Number(r.due_offset_days) * 86400000) : null;
+      await pool.query(
+        `INSERT INTO exhibitor_tasks (exhibitor_id, requirement_key, source_package_ids, due_at)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (exhibitor_id, requirement_key)
+         DO UPDATE SET source_package_ids = EXCLUDED.source_package_ids, due_at = EXCLUDED.due_at`,
+        [exhibitor.id, r.key, r.source_package_ids, dueAt]);
+    }
+
+    const tasks = (await pool.query(
+      `SELECT * FROM exhibitor_tasks WHERE exhibitor_id = $1 ORDER BY due_at NULLS LAST, requirement_key`,
+      [exhibitor.id])).rows;
+    for (const t of tasks) {
+      const def = merged.find(m => m.key === t.requirement_key);
+      t.label = def ? def.label : t.requirement_key;
+      t.kind = def ? def.kind : null;
+      t.helper_text = def ? def.helper_text : null;
+      t.required = def ? def.required : true;
+      t.spec = def ? def.spec : {};
+      t.spec_summary = def ? describeSpec(def.kind, def.spec) : null;
+      t.submissions = (await pool.query(
+        `SELECT id, version, status, file_name, reviewer_note, submitted_at, value
+         FROM exhibitor_submissions WHERE task_id = $1 ORDER BY version DESC`, [t.id])).rows;
+    }
+
+    // Aggregate across packages: 2 packages x 4 badges = 8. Not a column.
+    const ents = mergeEntitlements(packages.map(p => ({ entitlements: p.entitlements })));
+    const badgeAllowance = (ents.find(e => e.kind === 'staff_badges') || {}).quantity || 0;
+    const staff = (await pool.query(
+      `SELECT id, full_name, email, status FROM registrants WHERE exhibitor_id = $1 AND status <> 'cancelled' ORDER BY registered_at`,
+      [exhibitor.id])).rows;
+
+    return {
+      exhibitor: { id: exhibitor.id, company_name: exhibitor.company_name, company_tax_id: exhibitor.company_tax_id },
+      event: { title: event.title, starts_at: event.starts_at, slug: event.slug },
+      packages, tasks,
+      badges: { allowance: badgeAllowance, used: staff.length, staff },
+      entitlements: ents,
+    };
+  }
+
+  router.get('/exhibitor/me', withEvent, gate, async (req, res, next) => {
+    try { res.json(await loadPortal(req.exhibitor, req.event)); }
+    catch (e) { next(e); }
+  });
+
+  // Submit or resubmit a requirement. Versioned: artwork gets rejected and
+  // resubmitted, and you need the history when a vendor says they sent it.
+  router.post('/exhibitor/tasks/:key/submit', withEvent, gate, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const task = (await pool.query(
+        `SELECT * FROM exhibitor_tasks WHERE exhibitor_id = $1 AND requirement_key = $2`,
+        [req.exhibitor.id, req.params.key])).rows[0];
+      if (!task) return res.status(404).json({ error: 'Nothing to submit for that' });
+      if (task.status === 'approved') return res.status(409).json({ error: 'That has already been approved' });
+
+      const { value, file_object, file_name, file_meta } = req.body;
+      if (!value && !file_object) return res.status(400).json({ error: 'Nothing submitted' });
+
+      await client.query('BEGIN');
+      const v = (await client.query(
+        `SELECT COALESCE(max(version),0) + 1 AS n FROM exhibitor_submissions WHERE task_id = $1`, [task.id])).rows[0].n;
+      const sub = (await client.query(
+        `INSERT INTO exhibitor_submissions (task_id, version, value, file_object, file_name, file_meta)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [task.id, v, value ? JSON.stringify(value) : null, file_object || null, file_name || null,
+         file_meta ? JSON.stringify(file_meta) : null])).rows[0];
+      await client.query(`UPDATE exhibitor_tasks SET status = 'submitted' WHERE id = $1`, [task.id]);
+      await client.query('COMMIT');
+      res.status(201).json({ ok: true, version: sub.version });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  // Staff badges. Each becomes a registrant, so they inherit badge printing, QR
+  // check-in and the mobile app for free.
+  router.post('/exhibitor/staff', withEvent, gate, async (req, res, next) => {
+    try {
+      const { full_name, email } = req.body;
+      if (!String(full_name || '').trim()) return res.status(400).json({ error: 'Name is required' });
+      // registrants.email is NOT NULL, so a staff badge needs one.
+      if (!String(email || '').trim()) return res.status(400).json({ error: 'Email is required for the badge' });
+
+      const portal = await loadPortal(req.exhibitor, req.event);
+      if (portal.badges.used >= portal.badges.allowance) {
+        return res.status(409).json({
+          error: `Your packages include ${portal.badges.allowance} staff badge${portal.badges.allowance === 1 ? '' : 's'} and you've used them all. Ask the organizer if you need more.`,
+        });
+      }
+      const dupe = (await pool.query(
+        `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [req.event.id, email])).rows[0];
+      if (dupe) return res.status(409).json({ error: 'Someone is already registered with that email' });
+
+      const r = (await pool.query(
+        `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status, payment_status)
+         VALUES ($1,$2,$3,$4,'confirmed','paid') RETURNING id, full_name, email, status`,
+        [req.event.id, req.exhibitor.id, full_name.trim(), email.trim()])).rows[0];
+      res.status(201).json(r);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/exhibitor/staff/:id', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `UPDATE registrants SET status = 'cancelled' WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found' });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/exhibitor/profile', withEvent, gate, async (req, res, next) => {
+    try {
+      const { company_tax_id, commercial_register } = req.body;
+      const { rows } = await pool.query(
+        `UPDATE exhibitors SET company_tax_id = COALESCE($2, company_tax_id),
+           commercial_register = COALESCE($3, commercial_register), updated_at = now()
+         WHERE id = $1 RETURNING company_name, company_tax_id, commercial_register`,
+        [req.exhibitor.id, company_tax_id ?? null, commercial_register ?? null]);
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // Q8: the vendor claims their own payment against their own order, so there is
+  // nothing to fuzzy-match in the common case.
+  router.post('/exhibitor/orders/:orderId/proof', withEvent, gate, async (req, res, next) => {
+    try {
+      // Ownership via the session's exhibitor, never a body field.
+      const order = (await pool.query(
+        `SELECT * FROM orders WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.orderId, req.exhibitor.id])).rows[0];
+      if (!order) return res.status(404).json({ error: 'Order not found' });
+      if (order.status === 'paid') return res.status(409).json({ error: 'That order is already paid' });
+      if (order.provider !== 'manual_transfer') return res.status(400).json({ error: 'That order is not a bank transfer' });
+
+      const { file_object, file_name, amount_claimed, transfer_date, reference, note } = req.body;
+      if (!file_object) return res.status(400).json({ error: 'Attach the transfer receipt' });
+
+      const pending = (await pool.query(
+        `SELECT id FROM payment_proofs WHERE order_id = $1 AND status = 'submitted'`, [order.id])).rows[0];
+      if (pending) return res.status(409).json({ error: "You've already sent a receipt for this — we're checking it." });
+
+      const pp = (await pool.query(
+        `INSERT INTO payment_proofs (order_id, uploaded_by, file_object, file_name, amount_claimed, transfer_date, reference, note)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, status, created_at`,
+        [order.id, req.exhibitorUser.id, file_object, file_name || null,
+         amount_claimed || null, transfer_date || null, reference || order.payment_reference, note || null])).rows[0];
+
+      // "Received" is not "accepted", and the email says so.
+      sendTransferReceived({
+        event: req.event, to: { email: req.exhibitorUser.email, name: req.exhibitorUser.name },
+        companyName: req.exhibitor.company_name, reference: reference || order.payment_reference,
+      }).catch(e => console.error('transfer-received email', e.message));
+
+      res.status(201).json(pp);
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}

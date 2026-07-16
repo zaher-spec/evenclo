@@ -6,6 +6,7 @@ import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.
 import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
+import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
 
 // Default hold for a card checkout. Adapters override it: a bank transfer needs
 // days, not minutes, because the buyer has to raise a PO and reach their bank.
@@ -470,42 +471,7 @@ export function paymentsPublicRoutes(pool) {
   });
 
   // ── settle a paid order: assign invoice #, confirm registrant, email ticket ──
-  async function settlePaidOrder(pool, order, verified) {
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      // re-check idempotently under a row lock
-      const cur = (await client.query(`SELECT status FROM orders WHERE id = $1 FOR UPDATE`, [order.id])).rows[0];
-      if (!cur || cur.status === 'paid') { await client.query('COMMIT'); return; }
-      // assign a sequential invoice number
-      const st = (await client.query(`SELECT invoice_prefix, invoice_next_seq FROM event_payment_settings WHERE event_id = $1 FOR UPDATE`, [order.event_id])).rows[0]
-        || { invoice_prefix: 'INV-', invoice_next_seq: 1 };
-      const invoiceNo = `${st.invoice_prefix}${String(st.invoice_next_seq).padStart(5, '0')}`;
-      await client.query(`INSERT INTO event_payment_settings (event_id, invoice_next_seq) VALUES ($1, $2)
-        ON CONFLICT (event_id) DO UPDATE SET invoice_next_seq = $2`, [order.event_id, (st.invoice_next_seq || 1) + 1]);
-      await client.query(`UPDATE orders SET status = 'paid', provider_payment_id = $2, invoice_number = $3, updated_at = now() WHERE id = $1`,
-        [order.id, verified.provider_payment_id || null, invoiceNo]);
-      await client.query(`UPDATE registrants SET status = 'confirmed', payment_status = 'paid' WHERE id = $1`, [order.registrant_id]);
-      // Booth/sponsorship orders confirm their packages and allocate the floor.
-      // No-op for ticket orders, which have no exhibitor_packages rows.
-      await confirmExhibitorPackages(client, order.id);
-      await client.query('COMMIT');
-    } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 
-    // email the ticket (QR). Invoice-PDF email is Phase 3; this at least delivers the ticket.
-    try {
-      const ev = (await pool.query(`SELECT * FROM events WHERE id = $1`, [order.event_id])).rows[0];
-      const reg = (await pool.query(`SELECT * FROM registrants WHERE id = $1`, [order.registrant_id])).rows[0];
-      if (ev && reg) {
-        const overridden = await sendConfirmationViaOverride(pool, ev, reg);
-        if (!overridden) await sendConfirmationEmail({
-          toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code, eventTitle: ev.title,
-          eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
-          eventDate: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : null,
-        });
-      }
-    } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }
-  }
 
   return router;
 }
@@ -523,4 +489,64 @@ function defaultSettings(eventId) {
 }
 function slugId(name) {
   return String(name || 'ticket').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) + '-' + crypto.randomBytes(2).toString('hex');
+}
+
+export async function settlePaidOrder(pool, order, verified) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // re-check idempotently under a row lock
+    const cur = (await client.query(`SELECT status FROM orders WHERE id = $1 FOR UPDATE`, [order.id])).rows[0];
+    if (!cur || cur.status === 'paid') { await client.query('COMMIT'); return; }
+    // assign a sequential invoice number
+    const st = (await client.query(`SELECT invoice_prefix, invoice_next_seq FROM event_payment_settings WHERE event_id = $1 FOR UPDATE`, [order.event_id])).rows[0]
+      || { invoice_prefix: 'INV-', invoice_next_seq: 1 };
+    const invoiceNo = `${st.invoice_prefix}${String(st.invoice_next_seq).padStart(5, '0')}`;
+    await client.query(`INSERT INTO event_payment_settings (event_id, invoice_next_seq) VALUES ($1, $2)
+      ON CONFLICT (event_id) DO UPDATE SET invoice_next_seq = $2`, [order.event_id, (st.invoice_next_seq || 1) + 1]);
+    await client.query(`UPDATE orders SET status = 'paid', provider_payment_id = $2, invoice_number = $3, updated_at = now() WHERE id = $1`,
+      [order.id, verified.provider_payment_id || null, invoiceNo]);
+    await client.query(`UPDATE registrants SET status = 'confirmed', payment_status = 'paid' WHERE id = $1`, [order.registrant_id]);
+    // Booth/sponsorship orders confirm their packages and allocate the floor.
+    // No-op for ticket orders, which have no exhibitor_packages rows.
+    await confirmExhibitorPackages(client, order.id);
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
+
+  // A booth/sponsorship order confirms an exhibitor, not a registrant: mint the
+  // magic link and send them into the portal. Without this the sale dead-ends —
+  // they have paid and have no way in.
+  try {
+    if (order.exhibitor_id) await notifyExhibitorConfirmed(pool, order);
+  } catch (e) { console.error('exhibitor-confirmation email failed', order.id, e.message); }
+
+  // email the ticket (QR). Invoice-PDF email is Phase 3; this at least delivers the ticket.
+  try {
+    const ev = (await pool.query(`SELECT * FROM events WHERE id = $1`, [order.event_id])).rows[0];
+    const reg = (await pool.query(`SELECT * FROM registrants WHERE id = $1`, [order.registrant_id])).rows[0];
+    if (ev && reg) {
+      const overridden = await sendConfirmationViaOverride(pool, ev, reg);
+      if (!overridden) await sendConfirmationEmail({
+        toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code, eventTitle: ev.title,
+        eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
+        eventDate: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : null,
+      });
+    }
+  } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }
+}
+
+// Bank transfer has no webhook, so settlement is a human act. Same function,
+// same row lock, same idempotency, same invoice sequence -- only the trigger
+// differs. Duplicating the settlement logic for transfers would guarantee the
+// two paths drift.
+export async function settlePaidOrderManually(pool, orderId, meta = {}) {
+  const order = (await pool.query(`SELECT * FROM orders WHERE id = $1`, [orderId])).rows[0];
+  if (!order) throw new Error('Order not found');
+  if (order.status === 'paid') return { already_paid: true, invoice_number: order.invoice_number };
+  await settlePaidOrder(pool, order, {
+    status: 'paid',
+    provider_payment_id: `manual:${meta.by || 'admin'}:${meta.proof_id || ''}`,
+  });
+  const after = (await pool.query(`SELECT status, invoice_number FROM orders WHERE id = $1`, [orderId])).rows[0];
+  return { status: after.status, invoice_number: after.invoice_number };
 }
