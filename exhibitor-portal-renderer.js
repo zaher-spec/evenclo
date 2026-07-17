@@ -203,6 +203,9 @@ export function renderExhibitorPortalHtml({ event }) {
     open('<h3>' + esc(t.label) + '</h3>' +
       (t.spec_summary ? '<p class="sub">' + esc(t.spec_summary) + '</p>' : '') +
       (t.helper_text ? '<p class="note">' + esc(t.helper_text) + '</p>' : '') +
+      (t.kind === 'graphic_print'
+        ? '<p class="note" style="margin-bottom:10px"><a href="/api/exhibitor/tasks/' + encodeURIComponent(key) + '/template.pdf" target="_blank" rel="noopener" style="color:var(--p);font-weight:700">Download the template</a> — it has the trim, bleed and safe zone already marked. Design into it and your artwork will be the right size.</p>'
+        : '') +
       (isFile
         ? '<label>File</label><input type="file" id="f" />' +
           '<p class="note">Large print files can take a while. Don\\'t close this tab until it finishes.</p>'

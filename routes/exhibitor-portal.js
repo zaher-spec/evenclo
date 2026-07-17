@@ -7,6 +7,7 @@ import multer from 'multer';
 import { resolveEvent } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { mergeRequirements, mergeEntitlements, describeSpec } from '../packages/spec.js';
+import { buildArtworkTemplate } from '../packages/artwork-template.js';
 import { sendTransferReceived } from '../exhibitor-emails.js';
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 
@@ -132,6 +133,29 @@ export default function exhibitorPortalRoutes(pool) {
       res.status(201).json({ ok: true, version: sub.version });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
     finally { client.release(); }
+  });
+
+  // The template for one of THEIR requirements. Scoped through their purchased
+  // packages, so an exhibitor cannot pull a template for a package they didn't buy.
+  router.get('/exhibitor/tasks/:key/template.pdf', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT r.*, p.name AS package_name FROM package_requirements r
+         JOIN exhibit_packages p ON p.id = r.package_id
+         JOIN event_packages ep ON ep.package_id = p.id
+         JOIN exhibitor_packages xp ON xp.event_package_id = ep.id
+         WHERE xp.exhibitor_id = $1 AND xp.status = 'confirmed' AND r.key = $2 LIMIT 1`,
+        [req.exhibitor.id, req.params.key]);
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      if (rows[0].kind !== 'graphic_print') return res.status(400).json({ error: 'No template for this' });
+      const pdf = await buildArtworkTemplate({
+        spec: rows[0].spec, label: rows[0].label,
+        packageName: rows[0].package_name, eventTitle: req.event.title,
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${String(req.params.key).replace(/"/g,'')}-template.pdf"`);
+      res.send(pdf);
+    } catch (e) { next(e); }
   });
 
   // Staff badges. Each becomes a registrant, so they inherit badge printing, QR

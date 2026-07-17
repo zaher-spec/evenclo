@@ -314,6 +314,23 @@ const SEC = {
         { key:'capacity', label:'Capacity (e.g. "20 seats")', type:'text' },
         { key:'cta_label', label:'Button label', type:'text' },
         { key:'cta_url', label:'Button link', type:'url' } ] } ] },
+  exhibit_packages: { label:'Exhibit & Sponsor', icon:'🏢', desc:'Booths and sponsorship packages, priced live from your Exhibits console.',
+    defaults:{ source:'live', heading:'Exhibit with us', subheading:'Reach our audience on the show floor.', cta_label:'Get started', cta_url:'/exhibit' },
+    fields:[
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'subheading', label:'Subheading', type:'textarea' },
+      { key:'source', label:'Where the packages come from', type:'select', options:[
+        { value:'live', label:'Live — from the Exhibits console (recommended)' },
+        { value:'manual', label:'Typed in by hand below' } ] },
+      { key:'cta_label', label:'Button label', type:'text' },
+      { key:'cta_url', label:'Button links to', type:'text' },
+      { key:'footnote', label:'Footnote', type:'textarea' },
+      { key:'packages', label:'Packages (only used when set to "typed in by hand")', type:'list', itemLabel:'Package', itemFields:[
+        { key:'name', label:'Name', type:'text' },
+        { key:'kind', label:'Type (booth / sponsorship / bundle)', type:'text' },
+        { key:'description', label:'Description', type:'textarea' },
+        { key:'price', label:'Price', type:'text' },
+        { key:'currency', label:'Currency', type:'text' } ] } ] },
   pricing_tickets: { label:'Tickets & Pricing', icon:'🎟', desc:'Pricing tiers with feature lists.',
     defaults:{ label:'Registration', heading:'Tickets & Pricing', tiers:[{name:'General',price:'',currency:'$',cta_label:'Get Ticket',cta_url:'/register'}] },
     fields:[
@@ -416,7 +433,7 @@ const SEC = {
         { key:'icon', label:'Icon (emoji)', type:'text' },
         { key:'url', label:'URL', type:'url' } ] } ] },
 };
-const SEC_ORDER = ['navbar','hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','custom','footer'];
+const SEC_ORDER = ['navbar','hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','custom','footer'];
 
 const ANIM_GROUPS = [ ['heading','Headings'], ['text','Text'], ['image','Images'], ['button','Buttons'], ['item','Cards & items'] ];
 const ANIM_PRESETS = [ ['none','None'], ['fade','Fade'], ['fade-up','Fade up'], ['fade-down','Fade down'], ['slide-start','Slide in (start)'], ['slide-end','Slide in (end)'], ['zoom-in','Zoom in'], ['blur-in','Blur in'] ];

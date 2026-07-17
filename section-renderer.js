@@ -983,7 +983,57 @@ function renderCover(content, event) {
 </div>`;
 }
 
+function renderExhibitPackages(content, event) {
+  // Data-bound like Speakers and Schedule: `content.source === 'live'` reads
+  // event.exhibit (attached by loadExhibitData) instead of hand-typed JSON.
+  // Legacy/static content still renders, so an organizer can hard-code tiers.
+  const live = content.source === 'live';
+  const pkgs = live
+    ? (((event && event.exhibit && event.exhibit.packages) || []).map(p => ({
+        name: p.name,
+        kind: p.kind,
+        description: p.description,
+        price: p.price,
+        currency: p.currency,
+        sold_out: p.sold_out,
+        remaining: p.remaining,
+        features: (p.includes || []).map(e => e.label).filter(Boolean),
+      })))
+    : (content.packages || []);
+
+  if (live && !pkgs.length) {
+    // Nothing on sale: render nothing rather than an empty shell that makes the
+    // page look broken. The editor still shows a placeholder (EDITOR_MODE).
+    if (!EDITOR_MODE) return '';
+    return `<section class="evc-section evc-exhibit"><div class="evc-container"><p class="evc-exhibit-empty">No exhibit packages are on sale yet. They'll appear here once you add one in the Exhibits console.</p></div></section>`;
+  }
+
+  const url = content.cta_url || '/exhibit';
+  const cards = pkgs.map((p, i) => `
+    <div class="evc-exhibit-card${p.sold_out ? ' evc-exhibit-out' : ''}">
+      ${p.kind ? `<span class="evc-exhibit-kind">${escapeHtml(p.kind === 'sponsorship' ? 'Sponsorship' : p.kind === 'bundle' ? 'Bundle' : 'Booth')}</span>` : ''}
+      <h3${ef(`packages.${i}.name`)}>${escapeHtml(p.name || '')}</h3>
+      ${p.description ? `<p class="evc-exhibit-desc"${ef(`packages.${i}.description`)}>${escapeHtml(p.description)}</p>` : ''}
+      ${p.price != null ? `<div class="evc-exhibit-price">${escapeHtml(p.currency || '')} ${Number(p.price).toLocaleString()}</div>` : ''}
+      ${p.remaining != null && p.remaining <= 3 && !p.sold_out ? `<div class="evc-exhibit-left">Only ${p.remaining} left</div>` : ''}
+      ${(p.features || []).length ? `<ul class="evc-exhibit-list">${p.features.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : ''}
+      ${p.sold_out
+        ? `<span class="evc-exhibit-btn evc-exhibit-btn-out">Sold out</span>`
+        : `<a class="evc-exhibit-btn" href="${escapeAttr(url)}">${escapeHtml(content.cta_label || 'Get started')}</a>`}
+    </div>`).join('');
+
+  return `<section class="evc-section evc-exhibit">
+    <div class="evc-container">
+      ${content.heading ? `<h2 class="evc-section-title"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : ''}
+      ${content.subheading ? `<p class="evc-section-sub"${ef('subheading')}>${escapeHtml(content.subheading)}</p>` : ''}
+      <div class="evc-exhibit-grid">${cards}</div>
+      ${content.footnote ? `<p class="evc-exhibit-foot"${ef('footnote')}>${escapeHtml(content.footnote)}</p>` : ''}
+    </div>
+  </section>`;
+}
+
 const SECTION_RENDERERS = {
+  exhibit_packages:   renderExhibitPackages,
   navbar:             renderNavbar,
   hero:               renderHero,
   webgl_hero:         renderWebglHero,
@@ -1451,6 +1501,33 @@ p  { color: var(--ev-text-muted); }
 .evc-gallery-item img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.4s ease; }
 .evc-gallery-item:hover img { transform: scale(1.05); }
 .evc-gallery-caption { position: absolute; bottom: 0; inset-inline: 0; padding: 10px 14px; font-size: 0.8125rem; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,0.7)); }
+
+/* ── Exhibit packages ───────────────────────────────────── */
+.evc-exhibit-sub, .evc-section-sub { text-align: center; margin-bottom: 44px; font-size: 1.0625rem; opacity: .78; }
+.evc-exhibit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 24px; }
+.evc-exhibit-card {
+  position: relative; display: flex; flex-direction: column;
+  background: var(--ev-surface); border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius-lg); padding: 28px 24px;
+}
+.evc-exhibit-card h3 { font-size: 1.3125rem; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 6px; }
+.evc-exhibit-kind { align-self: flex-start; font-size: 0.625rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 3px 9px; border-radius: 20px; background: color-mix(in srgb, var(--ev-primary) 20%, transparent); margin-bottom: 12px; }
+.evc-exhibit-desc { font-size: 0.875rem; opacity: .72; margin-bottom: 14px; line-height: 1.6; }
+.evc-exhibit-price { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.03em; }
+.evc-exhibit-left { font-size: 0.75rem; font-weight: 700; color: var(--ev-accent); margin-top: 4px; }
+.evc-exhibit-list { list-style: none; margin: 16px 0 22px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.evc-exhibit-list li { font-size: 0.8125rem; opacity: .8; padding-inline-start: 20px; position: relative; line-height: 1.5; }
+.evc-exhibit-list li::before { content: "\\2713"; position: absolute; inset-inline-start: 0; color: var(--ev-accent); font-weight: 800; }
+.evc-exhibit-btn {
+  margin-top: auto; display: block; text-align: center; text-decoration: none;
+  background: var(--ev-primary); color: #fff; border-radius: var(--ev-radius);
+  padding: 12px 18px; font-size: 0.9375rem; font-weight: 700; transition: filter .2s ease;
+}
+.evc-exhibit-btn:hover { filter: brightness(1.12); }
+.evc-exhibit-out { opacity: .55; }
+.evc-exhibit-btn-out { background: transparent; border: 1px solid var(--ev-border); color: inherit; cursor: default; }
+.evc-exhibit-foot { text-align: center; margin-top: 28px; font-size: 0.8125rem; opacity: .6; }
+.evc-exhibit-empty { text-align: center; opacity: .55; padding: 40px 20px; font-size: 0.9375rem; }
 
 /* ── Pricing / Tickets ──────────────────────────────────── */
 .evc-pricing-sub { text-align: center; margin-bottom: 48px; font-size: 1.0625rem; }
@@ -2183,6 +2260,69 @@ export async function loadProgramData(pool, eventId) {
     return { tracks: tracks.rows, sessions: sessions.rows, speakers: speakers.rows };
   } catch (e) {
     return { tracks: [], sessions: [], speakers: [] };
+  }
+}
+
+// Mirrors loadProgramData: attach to `event.exhibit` before rendering so the
+// Exhibit packages section can bind live. Returns an empty list on any error --
+// the landing page must never go dark because the booth tables misbehaved.
+export async function loadExhibitData(pool, eventId) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT ep.id, ep.price, ep.currency, ep.quantity_limit, ep.sales_mode,
+              p.name, p.kind, p.description,
+              (SELECT count(*) FROM exhibitor_packages xp
+                 LEFT JOIN orders o ON o.id = xp.order_id
+                WHERE xp.event_package_id = ep.id AND xp.status <> 'cancelled'
+                  AND (xp.acquisition <> 'paid' OR o.status = 'paid'
+                       OR (o.status = 'pending' AND o.hold_expires_at > now()))) AS taken,
+              (SELECT count(*) FROM event_booth_units u
+                WHERE u.event_package_id = ep.id AND u.status = 'available') AS free_units,
+              EXISTS(SELECT 1 FROM package_entitlements e
+                      WHERE e.package_id = p.id AND e.kind = 'booth_space') AS has_booth,
+              COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', e.kind, 'quantity', e.quantity, 'config', e.config)
+                        ORDER BY e.sort_order) FROM package_entitlements e WHERE e.package_id = p.id), '[]'::jsonb) AS ents
+       FROM event_packages ep
+       JOIN exhibit_packages p ON p.id = ep.package_id
+       WHERE ep.event_id = $1 AND ep.visible = true AND ep.disabled = false
+         AND (ep.sales_start IS NULL OR ep.sales_start <= now())
+         AND (ep.sales_end IS NULL OR ep.sales_end > now())
+       ORDER BY ep.sort_order, p.name`, [eventId]);
+
+    const packages = rows.map(r => {
+      const taken = Number(r.taken);
+      const limited = r.quantity_limit != null;
+      // A booth package with no free units is sold out even without a limit --
+      // otherwise the landing page advertises floor space that doesn't exist.
+      const soldOut = (limited && taken >= r.quantity_limit)
+        || (r.has_booth && Number(r.free_units) === 0);
+      return {
+        id: r.id, name: r.name, kind: r.kind, description: r.description,
+        price: r.price, currency: r.currency,
+        sold_out: soldOut,
+        remaining: limited ? Math.max(0, r.quantity_limit - taken) : null,
+        includes: (r.ents || []).map(e => ({ label: entitlementLabel(e) })).filter(x => x.label),
+      };
+    });
+    return { packages };
+  } catch (e) {
+    return { packages: [] };
+  }
+}
+
+function entitlementLabel(e) {
+  const n = Number(e.quantity) || 1;
+  const c = e.config || {};
+  switch (e.kind) {
+    case 'booth_space':     return c.width_cm ? `${c.width_cm / 100}\u00d7${c.height_cm / 100}m of floor space` : 'Floor space';
+    case 'staff_badges':    return `${n} staff badge${n > 1 ? 's' : ''}`;
+    case 'logo_placement':  return 'Logo placement';
+    case 'session_slot':    return `${n} speaking slot${n > 1 ? 's' : ''}`;
+    case 'attendee_passes': return `${n} attendee pass${n > 1 ? 'es' : ''}`;
+    case 'lead_retrieval':  return `${n} lead-retrieval licence${n > 1 ? 's' : ''}`;
+    case 'ad_placement':    return 'Advertising placement';
+    case 'bag_insert':      return `${n} bag insert${n > 1 ? 's' : ''}`;
+    default: return null;
   }
 }
 

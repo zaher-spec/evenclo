@@ -11,6 +11,7 @@ import {
   ENTITLEMENT_KINDS, REQUIREMENT_KINDS, describeSpec, derivePixels,
   validateEntitlement, validateRequirement, hasBoothSpace,
 } from '../packages/spec.js';
+import { buildArtworkTemplate } from '../packages/artwork-template.js';
 
 export default function packagesRoutes(pool) {
   const router = express.Router();
@@ -270,6 +271,27 @@ export default function packagesRoutes(pool) {
          WHERE r.package_id=p.id AND r.id=$1 AND p.tenant_id=$2`, [req.params.id, req.user.tenant_id]);
       if (!rowCount) return res.status(404).json({ error: 'Requirement not found' });
       res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // The template an exhibitor designs into. Generated on demand rather than
+  // stored: it is a pure function of the spec, so it can never go stale.
+  router.get('/requirements/:id/template.pdf', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT r.*, p.name AS package_name, p.tenant_id FROM package_requirements r
+         JOIN exhibit_packages p ON p.id = r.package_id
+         WHERE r.id = $1 AND p.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Requirement not found' });
+      const r0 = rows[0];
+      if (r0.kind !== 'graphic_print') return res.status(400).json({ error: 'Templates are only for print graphics' });
+      const pdf = await buildArtworkTemplate({
+        spec: r0.spec, label: r0.label, packageName: r0.package_name,
+        eventTitle: req.query.event_title || '',
+      });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${String(r0.key).replace(/"/g, '')}-template.pdf"`);
+      res.send(pdf);
     } catch (e) { next(e); }
   });
 
