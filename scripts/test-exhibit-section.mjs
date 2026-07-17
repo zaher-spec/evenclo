@@ -93,5 +93,21 @@ await t('package names are escaped', async () => {
   assert.ok(!html.includes('<script>alert(1)</script>'), 'XSS through package name');
   assert.ok(html.includes('&lt;script&gt;'));
 });
+console.log('\nthe two lists that must never drift');
+await t('every renderable section type is also SAVEABLE', async () => {
+  // section-renderer.js decides what renders; routes/pages.js decides what the
+  // editor may save. They are separate lists, and a type in one but not the
+  // other is a section that renders in preview and 400s on save.
+  const fs = await import('fs');
+  const sr = fs.readFileSync('section-renderer.js','utf8');
+  const pgs = fs.readFileSync('routes/pages.js','utf8');
+  const block = sr.slice(sr.indexOf('const SECTION_RENDERERS'), sr.indexOf('const BASE_CSS'));
+  const renderers = [...block.matchAll(/^\s{2}([a-z_]+):/gm)].map(m => m[1]);
+  const vblock = pgs.slice(pgs.indexOf('VALID_SECTION_TYPES'), pgs.indexOf(']);', pgs.indexOf('VALID_SECTION_TYPES')));
+  const valid = new Set([...vblock.matchAll(/'([a-z_]+)'/g)].map(m => m[1]));
+  const orphans = renderers.filter(r => !valid.has(r));
+  assert.deepStrictEqual(orphans, [], 'renderable but not saveable: ' + orphans.join(', '));
+});
+
 console.log(`\n${pass} passed\n`);
 await pool.end();
