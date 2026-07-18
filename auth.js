@@ -220,6 +220,22 @@ export function resolveEvent(pool, fallbackEventId) {
             logo_url: row.logo_url,
             primary_color: row.primary_color,
             accent_color: row.accent_color,
+            // Full theme + form-render fields. These were previously omitted, so
+            // the live subdomain render (renderFormHtml / renderPage) fell back to
+            // hardcoded defaults for background, surface, text, font and RTL — the
+            // page-builder canvas loads the full event row and showed the changes,
+            // live did not. Anything the renderers read must be carried here.
+            bg_color: row.bg_color,
+            surface_color: row.surface_color,
+            text_color: row.text_color,
+            font_family: row.font_family,
+            rtl: row.rtl,
+            locale: row.locale,
+            description: row.description,
+            form_mode: row.form_mode,
+            form_submit_label: row.form_submit_label,
+            form_success_msg: row.form_success_msg,
+            whatsapp_consent_label: row.whatsapp_consent_label,
           };
           req.tenant = {
             id: row.t_id,
@@ -292,6 +308,22 @@ export function resolveEvent(pool, fallbackEventId) {
             logo_url: row.logo_url,
             primary_color: row.primary_color,
             accent_color: row.accent_color,
+            // Full theme + form-render fields. These were previously omitted, so
+            // the live subdomain render (renderFormHtml / renderPage) fell back to
+            // hardcoded defaults for background, surface, text, font and RTL — the
+            // page-builder canvas loads the full event row and showed the changes,
+            // live did not. Anything the renderers read must be carried here.
+            bg_color: row.bg_color,
+            surface_color: row.surface_color,
+            text_color: row.text_color,
+            font_family: row.font_family,
+            rtl: row.rtl,
+            locale: row.locale,
+            description: row.description,
+            form_mode: row.form_mode,
+            form_submit_label: row.form_submit_label,
+            form_success_msg: row.form_success_msg,
+            whatsapp_consent_label: row.whatsapp_consent_label,
           };
           req.tenant = {
             id: row.t_id,
@@ -339,6 +371,22 @@ export function resolveEvent(pool, fallbackEventId) {
             logo_url: row.logo_url,
             primary_color: row.primary_color,
             accent_color: row.accent_color,
+            // Full theme + form-render fields. These were previously omitted, so
+            // the live subdomain render (renderFormHtml / renderPage) fell back to
+            // hardcoded defaults for background, surface, text, font and RTL — the
+            // page-builder canvas loads the full event row and showed the changes,
+            // live did not. Anything the renderers read must be carried here.
+            bg_color: row.bg_color,
+            surface_color: row.surface_color,
+            text_color: row.text_color,
+            font_family: row.font_family,
+            rtl: row.rtl,
+            locale: row.locale,
+            description: row.description,
+            form_mode: row.form_mode,
+            form_submit_label: row.form_submit_label,
+            form_success_msg: row.form_success_msg,
+            whatsapp_consent_label: row.whatsapp_consent_label,
           };
           req.tenant = {
             id: row.t_id,
