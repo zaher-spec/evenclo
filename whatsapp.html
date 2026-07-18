@@ -35,6 +35,21 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .pill-pending { background:#fdf0e2; color:#b06d1a; }
 .pill-draft { background:#f3f1f7; color:var(--dim); }
 .pill-rejected { background:#fbe9ee; color:var(--danger); }
+.pill-scheduled { background:#e8eefc; color:#2f5bd0; }
+.pill-sending { background:#fdf0e2; color:#b06d1a; }
+.pill-sent { background:#e6f4ee; color:var(--ok); }
+.pill-paused { background:#f3f1f7; color:var(--muted); }
+.pill-cancelled { background:#f3f1f7; color:var(--dim); }
+.pill-failed { background:#fbe9ee; color:var(--danger); }
+.rep { display:flex; gap:14px; margin-top:8px; flex-wrap:wrap; }
+.rep b { display:block; font-size:15px; line-height:1.1; }
+.rep span { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+.rep .r-sent b{color:var(--purple2);} .rep .r-deliv b{color:#2f5bd0;} .rep .r-read b{color:var(--ok);} .rep .r-fail b{color:var(--danger);}
+.aud-count { background:var(--surface2); border-radius:8px; padding:9px 11px; font-size:12px; margin-top:8px; line-height:1.5; }
+.aud-count b { color:var(--purple2); font-size:14px; }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+.chip { font-size:11.5px; font-weight:600; padding:5px 10px; border-radius:14px; border:1px solid var(--border); background:var(--bg2); cursor:pointer; user-select:none; }
+.chip.on { background:var(--purple2); border-color:var(--purple2); color:#fff; }
 .item { display:flex; align-items:flex-start; gap:12px; padding:12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
 .item .it-main { flex:1; min-width:0; }
 .it-name { font-weight:700; }
@@ -92,6 +107,13 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
   </div>
 
   <div class="card">
+    <h3>Campaigns</h3>
+    <p class="sub">Send one approved template to a chosen audience — now or scheduled. Only attendees who opted in <em>and</em> gave a phone number are ever messaged, so a campaign can never reach someone who hasn't consented.</p>
+    <div id="camp-list"></div>
+    <button class="btn btn-primary btn-sm" id="new-camp" style="margin-top:10px;">New campaign</button>
+  </div>
+
+  <div class="card">
     <h3>Send a test</h3>
     <p class="sub">Sends your approved confirmation template to one number. Costs a real message.</p>
     <div class="row">
@@ -107,7 +129,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 <script src="/shell.js"></script>
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
-const state = { status:null, tags:[], categories:[], editing:null };
+const state = { status:null, tags:[], categories:[], editing:null, campaigns:[], approvedTpls:[], attendeeTypes:[] };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastT;
 function showToast(msg, err) {
@@ -311,6 +333,194 @@ function composer(tpl) {
   });
 }
 
+// ── campaigns ───────────────────────────────────────────
+const STATUS_ACTIONS = {
+  draft:     ['edit','schedule','dup','del'],
+  scheduled: ['view','pause','cancel'],
+  paused:    ['view','resume','cancel'],
+  sending:   ['view','pause','cancel'],
+  sent:      ['view','dup'],
+  cancelled: ['dup','del'],
+  failed:    ['view','dup','del'],
+};
+const ACTION_LABEL = { edit:'Edit', schedule:'Schedule / Send', view:'Report', pause:'Pause',
+  resume:'Resume', cancel:'Cancel', dup:'Duplicate', del:'Delete' };
+
+function fmtWhen(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return d.toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+}
+function reportBar(rep) {
+  if (!rep || !rep.attempted) return '';
+  return `<div class="rep">
+    <div class="r-sent"><b>${rep.sent}</b><span>sent</span></div>
+    <div class="r-deliv"><b>${rep.delivered}</b><span>delivered</span></div>
+    <div class="r-read"><b>${rep.read}</b><span>read</span></div>
+    ${rep.failed ? `<div class="r-fail"><b>${rep.failed}</b><span>failed</span></div>` : ''}
+  </div>`;
+}
+function renderCampaigns() {
+  const el = document.getElementById('camp-list');
+  const list = state.campaigns || [];
+  if (!list.length) { el.innerHTML = `<div class="empty">No campaigns yet. A campaign sends one approved template to a group of attendees.</div>`; return; }
+  el.innerHTML = list.map(c => {
+    const tname = c.template_display_name || c.template_name || '<em>no template</em>';
+    const when = c.status === 'scheduled' && c.scheduled_at ? ` · sends ${esc(fmtWhen(c.scheduled_at))}`
+      : c.status === 'sent' && c.finished_at ? ` · finished ${esc(fmtWhen(c.finished_at))}` : '';
+    const acts = (STATUS_ACTIONS[c.status] || ['view']).map(a =>
+      `<button class="btn btn-sm ${a==='schedule'?'btn-primary':''} ${a==='del'||a==='cancel'?'btn-danger':''}" data-${a}="${c.id}">${ACTION_LABEL[a]}</button>`).join('');
+    return `<div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(c.name)} <span class="pill pill-${esc(c.status)}">${esc(c.status)}</span></div>
+        <div class="it-meta">${tname}${when}</div>
+        ${c.error ? `<div class="it-meta" style="color:var(--danger)">${esc(c.error)}</div>` : ''}
+        ${reportBar(c.report)}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">${acts}</div>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('camp-list').addEventListener('click', async e => {
+  const ds = e.target.dataset;
+  const id = ds.edit || ds.view || ds.schedule || ds.pause || ds.resume || ds.cancel || ds.dup || ds.del;
+  if (!id) return;
+  const c = state.campaigns.find(x => x.id === id);
+  if (ds.edit || ds.schedule) return campaignComposer(c);
+  if (ds.view) return campaignComposer(c, true);
+  if (ds.dup) return campaignComposer({ ...c, id:null, name:c.name + ' (copy)', status:'draft', report:null });
+  if (ds.pause || ds.resume) {
+    try { await api(`/whatsapp/campaigns/${id}/${ds.pause ? 'pause' : 'resume'}`, { method:'POST' });
+      await loadCampaigns(); showToast(ds.pause ? 'Paused' : 'Resumed'); }
+    catch (err) { showToast(err.message, true); }
+    return;
+  }
+  if (ds.cancel) {
+    if (!confirm('Cancel this campaign? Anyone already messaged has been messaged; the rest won\'t be.')) return;
+    try { await api(`/whatsapp/campaigns/${id}/cancel`, { method:'POST' }); await loadCampaigns(); showToast('Cancelled'); }
+    catch (err) { showToast(err.message, true); }
+    return;
+  }
+  if (ds.del) {
+    if (!confirm('Delete this campaign?')) return;
+    try { await api(`/whatsapp/campaigns/${id}`, { method:'DELETE' }); await loadCampaigns(); showToast('Deleted'); }
+    catch (err) { showToast(err.message, true); }
+  }
+});
+
+document.getElementById('new-camp').addEventListener('click', () => campaignComposer(null));
+
+function campaignComposer(camp, readOnly) {
+  const isNew = !camp || !camp.id;
+  const c = camp || { name:'', template_id:null, audience:{}, status:'draft' };
+  const aud = c.audience || {};
+  const tpls = state.approvedTpls || [];
+  const types = state.attendeeTypes || [];
+  const selTypes = new Set(aud.attendee_type_ids || []);
+  const STATUSES = ['confirmed','waitlisted','pending'];
+  const selStatuses = new Set(aud.statuses || []);
+  const done = ['sent','sending','cancelled','failed'].includes(c.status);
+  const ro = readOnly || done;
+
+  const tplOpts = tpls.length
+    ? tpls.map(t => `<option value="${t.id}" ${c.template_id===t.id?'selected':''}>${esc(t.name)} — ${esc(t.meta_template_name)}</option>`).join('')
+    : '';
+
+  openModal(`<h3>${isNew ? 'New campaign' : ro ? esc(c.name) : 'Edit campaign'}</h3>
+    <p class="sub">${ro ? 'This campaign has run or is running — it can\'t be edited.' : 'Only attendees who opted in and have a phone number will be messaged.'}</p>
+    ${ro ? '' : `<label>Name</label><input id="cp-name" value="${esc(c.name)}" placeholder="November reminder" />`}
+    ${ro ? '' : (tpls.length
+      ? `<label>Template</label><select id="cp-tpl">${tplOpts}</select>
+         <p class="hint">Only templates Meta has approved appear here.</p>`
+      : `<div class="banner" style="margin-top:8px">No approved templates yet. Create one above and get it approved before building a campaign.</div>`)}
+    ${ro ? '' : `<label>Audience</label>
+      <div class="hint" style="margin-top:0">Ticket types ${types.length ? '(none selected = everyone)' : ''}</div>
+      <div class="chips" id="cp-types">${types.map(t => `<span class="chip ${selTypes.has(t.id)?'on':''}" data-t="${t.id}">${esc(t.name)}</span>`).join('') || '<span class="hint">No ticket types defined.</span>'}</div>
+      <div class="hint" style="margin-top:8px">Registration status (none selected = everyone except cancelled)</div>
+      <div class="chips" id="cp-statuses">${STATUSES.map(s => `<span class="chip ${selStatuses.has(s)?'on':''}" data-s="${s}">${s}</span>`).join('')}</div>`}
+    <div class="aud-count" id="cp-aud">Checking audience…</div>
+    ${(ro && c.report) ? reportBar(c.report).replace('class="rep"','class="rep" style="margin-top:12px"') : ''}
+    ${ro ? '' : `<label>When</label>
+      <div class="chips" id="cp-when">
+        <span class="chip on" data-w="now">Send now</span>
+        <span class="chip" data-w="later">Schedule for…</span>
+      </div>
+      <input id="cp-at" type="datetime-local" style="display:none;margin-top:8px" />`}
+    <div class="modal-foot">
+      <button class="btn" data-close>${ro ? 'Close' : 'Cancel'}</button>
+      ${ro ? '' : `<button class="btn" id="cp-save">Save draft</button>
+        <button class="btn btn-wa" id="cp-go" ${tpls.length ? '' : 'disabled'}>Schedule / Send</button>`}
+    </div>`);
+  wireModal();
+  if (ro) return;
+
+  const getAudience = () => ({
+    attendee_type_ids: [...document.querySelectorAll('#cp-types .chip.on')].map(x => x.dataset.t),
+    statuses: [...document.querySelectorAll('#cp-statuses .chip.on')].map(x => x.dataset.s),
+  });
+  async function refreshAudience() {
+    const el = document.getElementById('cp-aud');
+    try {
+      const p = await api(`/events/${EVENT_ID}/whatsapp/campaigns/preview`, { method:'POST', body:{ audience:getAudience() } });
+      let extra = [];
+      if (p.no_consent) extra.push(`${p.no_consent} match but haven't opted in`);
+      if (p.no_phone) extra.push(`${p.no_phone} have no phone number`);
+      el.innerHTML = `Will reach <b>${p.eligible}</b> ${p.eligible===1?'attendee':'attendees'}${extra.length ? ` · <span style="color:var(--muted)">${esc(extra.join(', '))} and won't be messaged</span>` : ''}`;
+    } catch (e) { el.textContent = 'Could not check audience.'; }
+  }
+  document.querySelectorAll('#cp-types .chip, #cp-statuses .chip').forEach(ch =>
+    ch.addEventListener('click', () => { ch.classList.toggle('on'); refreshAudience(); }));
+  document.querySelectorAll('#cp-when .chip').forEach(ch => ch.addEventListener('click', () => {
+    document.querySelectorAll('#cp-when .chip').forEach(x => x.classList.remove('on'));
+    ch.classList.add('on');
+    document.getElementById('cp-at').style.display = ch.dataset.w === 'later' ? 'block' : 'none';
+  }));
+  refreshAudience();
+
+  async function persist() {
+    const body = {
+      name: document.getElementById('cp-name').value,
+      template_id: document.getElementById('cp-tpl') ? document.getElementById('cp-tpl').value : null,
+      audience: getAudience(),
+    };
+    if (!body.name.trim()) { showToast('Give the campaign a name', true); return null; }
+    return isNew
+      ? api(`/events/${EVENT_ID}/whatsapp/campaigns`, { method:'POST', body })
+      : api(`/whatsapp/campaigns/${c.id}`, { method:'PATCH', body });
+  }
+  document.getElementById('cp-save').addEventListener('click', async () => {
+    try { const saved = await persist(); if (!saved) return; closeModal(); await loadCampaigns(); showToast('Saved as a draft'); }
+    catch (e) { showToast(e.message, true); }
+  });
+  document.getElementById('cp-go').addEventListener('click', async () => {
+    try {
+      const saved = await persist(); if (!saved) return;
+      const later = document.querySelector('#cp-when .chip.on').dataset.w === 'later';
+      let scheduled_at = null;
+      if (later) {
+        const v = document.getElementById('cp-at').value;
+        if (!v) { showToast('Pick a date and time', true); return; }
+        scheduled_at = new Date(v).toISOString();
+      }
+      await api(`/whatsapp/campaigns/${saved.id}/schedule`, { method:'POST', body: scheduled_at ? { scheduled_at } : {} });
+      closeModal(); await loadCampaigns();
+      showToast(later ? 'Scheduled' : 'Sending now — the report updates as messages go out');
+    } catch (e) {
+      const b = e.payload && e.payload.blockers;
+      showToast(b && b.length ? b[0] : e.message, true);
+    }
+  });
+}
+
+async function loadCampaigns() {
+  const d = await api(`/events/${EVENT_ID}/whatsapp/campaigns`);
+  state.campaigns = d.campaigns || [];
+  state.approvedTpls = d.templates || [];
+  state.attendeeTypes = d.attendee_types || [];
+  renderCampaigns();
+}
+
 // ── test send ───────────────────────────────────────────
 document.getElementById('test-btn').addEventListener('click', async () => {
   const phone = document.getElementById('test-phone').value;
@@ -334,6 +544,7 @@ async function load() {
     api(`/events/${EVENT_ID}/whatsapp/tags`),
   ]);
   renderBanner(); renderReady(); renderTemplates();
+  await loadCampaigns();
 }
 async function init() {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }

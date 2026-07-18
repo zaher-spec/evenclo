@@ -132,6 +132,231 @@ export async function sendWhatsAppConfirmation(pool, ev, reg) {
   return r;
 }
 
+// ═══════════════════════ Campaigns ═══════════════════════
+//
+// A campaign is one approved template sent to a filtered audience, now or
+// scheduled. The audience is a FILTER re-evaluated at dispatch, never a frozen
+// list — so the two hard gates (opted in AND has a phone) are enforced at the
+// moment of sending. A filter can only narrow the opted-in set; it can never
+// reach someone who hasn't consented.
+
+const CAMPAIGN_STATUSES = ['confirmed', 'waitlisted', 'rejected', 'pending', 'cancelled'];
+
+// Build the WHERE fragment + params for a campaign's audience, starting param
+// numbering at $startIdx. `consentRequired` toggles the opt-in/phone gates:
+// the send path always requires them; the "how many match the filter at all"
+// preview turns them off so an organizer can see WHY the eligible count is low.
+export function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = true } = {}) {
+  const parts = [];
+  const params = [];
+  let i = startIdx;
+
+  // Statuses: default to everyone who isn't cancelled, matching the readiness
+  // panel's own audience count. An explicit list overrides that.
+  const statuses = Array.isArray(audience.statuses) && audience.statuses.length
+    ? audience.statuses.filter(s => CAMPAIGN_STATUSES.includes(s))
+    : null;
+  if (statuses && statuses.length) { parts.push(`r.status = ANY($${i}::text[])`); params.push(statuses); i++; }
+  else parts.push(`r.status <> 'cancelled'`);
+
+  // Attendee types: empty/absent means "all types".
+  const types = Array.isArray(audience.attendee_type_ids) ? audience.attendee_type_ids.filter(Boolean) : [];
+  if (types.length) { parts.push(`r.attendee_type_id = ANY($${i}::uuid[])`); params.push(types); i++; }
+
+  if (consentRequired) {
+    parts.push(`r.whatsapp_opt_in = true`);
+    parts.push(`r.phone IS NOT NULL AND r.phone <> ''`);
+  }
+  return { where: parts.join(' AND '), params, nextIdx: i };
+}
+
+// Preview: without sending, how many will this reach — and if that's fewer than
+// expected, why. Distinguishes "no phone" from "phone but no consent", the same
+// distinction the readiness panel draws, because they have different fixes.
+export async function previewCampaignAudience(pool, eventId, audience) {
+  const a = campaignAudienceWhere(audience, 2, { consentRequired: false });
+  const { rows: [c] } = await pool.query(
+    `SELECT
+        count(*)::int AS matching,
+        count(*) FILTER (WHERE r.phone IS NOT NULL AND r.phone <> '')::int AS with_phone,
+        count(*) FILTER (WHERE r.whatsapp_opt_in)::int AS opted_in,
+        count(*) FILTER (WHERE r.whatsapp_opt_in AND r.phone IS NOT NULL AND r.phone <> '')::int AS eligible
+     FROM registrants r
+     WHERE r.event_id = $1 AND ${a.where}`,
+    [eventId, ...a.params]);
+  return {
+    matching: c.matching,          // match the filter, ignoring consent
+    with_phone: c.with_phone,
+    opted_in: c.opted_in,
+    eligible: c.eligible,          // the number that would actually be messaged
+    no_phone: c.matching - c.with_phone,
+    no_consent: c.with_phone - c.eligible,
+  };
+}
+
+// Per-campaign report, computed live from whatsapp_messages so the webhook's
+// delivered/read receipts are reflected without any extra bookkeeping.
+export async function campaignReport(pool, campaignId) {
+  const { rows } = await pool.query(
+    `SELECT status, count(*)::int AS n FROM whatsapp_messages
+     WHERE campaign_id = $1 GROUP BY status`, [campaignId]);
+  const by = Object.fromEntries(rows.map(r => [r.status, r.n]));
+  const attempted = rows.reduce((s, r) => s + r.n, 0);
+  // Meta's lifecycle is sent -> delivered -> read; a message counted as read was
+  // also delivered. Fold them so the headline numbers don't undercount.
+  const failed = by.failed || 0;
+  const read = by.read || 0;
+  const delivered = (by.delivered || 0) + read;
+  const sent = (by.sent || 0) + delivered;   // everything that left the server, minus failures
+  return { attempted, sent, delivered, read, failed, by };
+}
+
+// The dispatcher. Mirrors the scheduled-emails processor: Cloud Scheduler POSTs
+// to a cron endpoint, and an opportunistic fallback runs it on ordinary traffic
+// too. Safe to call concurrently — it claims one campaign at a time with
+// FOR UPDATE SKIP LOCKED so two ticks never send the same campaign.
+//
+// `send` is injectable purely so tests can exercise audience selection, gating,
+// idempotency and counting without a live Meta number. Production passes nothing
+// and gets the real sendTemplate.
+export async function dispatchDueCampaigns(pool, {
+  now = new Date(),
+  maxCampaigns = 5,
+  perTick = 500,
+  send = sendTemplate,
+} = {}) {
+  const results = [];
+  // Within one invocation, don't re-claim a campaign we've already advanced this
+  // tick — otherwise the per-tick cap is defeated (a 'sending' campaign stays
+  // due and would be grabbed again immediately). Across separate ticks a capped
+  // 'sending' campaign IS claimable again, which is how a large send resumes.
+  const seen = [];
+  for (let n = 0; n < maxCampaigns; n++) {
+    const claimed = await claimDueCampaign(pool, now, seen);
+    if (!claimed) break;
+    seen.push(claimed.id);
+    results.push(await runCampaign(pool, claimed, { perTick, send }));
+  }
+  return results;
+}
+
+// Atomically move one due campaign to 'sending'. SKIP LOCKED means a second
+// concurrent dispatcher grabs the next one instead of blocking or double-sending.
+async function claimDueCampaign(pool, now, exclude = []) {
+  const { rows } = await pool.query(
+    `UPDATE whatsapp_campaigns SET status = 'sending',
+        started_at = COALESCE(started_at, now()), updated_at = now()
+     WHERE id = (
+        SELECT id FROM whatsapp_campaigns
+        WHERE status IN ('scheduled', 'sending') AND scheduled_at IS NOT NULL AND scheduled_at <= $1
+          AND NOT (id = ANY($2::uuid[]))
+        ORDER BY scheduled_at
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1)
+     RETURNING *`, [now, exclude]);
+  return rows[0] || null;
+}
+
+async function runCampaign(pool, campaign, { perTick, send }) {
+  // Re-check the gates at send time — approval can lapse, the event can be
+  // switched off, the server can be misconfigured. None of these should send.
+  if (!waConfigured()) {
+    // Not the campaign's fault; leave it claimable so it goes out once the
+    // number is connected, rather than marking it failed forever.
+    await pool.query(`UPDATE whatsapp_campaigns SET status='scheduled', updated_at=now() WHERE id=$1`, [campaign.id]);
+    return { id: campaign.id, deferred: 'server not configured' };
+  }
+  const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE id=$1`, [campaign.event_id]);
+  if (!ev || !ev.whatsapp_enabled) return fail(pool, campaign, 'WhatsApp is switched off for this event.');
+
+  const { rows: [tpl] } = await pool.query(`SELECT * FROM whatsapp_templates WHERE id=$1`, [campaign.template_id]);
+  if (!tpl) return fail(pool, campaign, 'The template was deleted.');
+  if (tpl.status !== 'approved') return fail(pool, campaign, `The template is ${tpl.status}, not approved. Meta sends nothing else.`);
+
+  // Live audience, with consent enforced.
+  const a = campaignAudienceWhere(campaign.audience || {}, 2, { consentRequired: true });
+  const { rows: recipients } = await pool.query(
+    `SELECT r.*, t.name AS attendee_type_name
+       FROM registrants r
+       LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+      WHERE r.event_id = $1 AND ${a.where}`, [campaign.event_id, ...a.params]);
+
+  // Idempotency + resumability: anyone already messaged for THIS campaign is
+  // skipped, so a tick that hit the per-tick cap simply resumes next time and a
+  // retry never double-messages.
+  const { rows: done } = await pool.query(
+    `SELECT registrant_id FROM whatsapp_messages WHERE campaign_id=$1 AND registrant_id IS NOT NULL`, [campaign.id]);
+  const alreadyDone = new Set(done.map(d => d.registrant_id));
+
+  let sent = 0, failed = 0, processed = 0;
+  for (const reg of recipients) {
+    if (alreadyDone.has(reg.id)) continue;
+    if (processed >= perTick) break;                 // resume on the next tick
+
+    // Honour a pause/cancel that arrived mid-send, checked periodically.
+    if (processed % 25 === 0) {
+      const { rows: [live] } = await pool.query(`SELECT status FROM whatsapp_campaigns WHERE id=$1`, [campaign.id]);
+      if (!live || live.status === 'paused' || live.status === 'cancelled') {
+        await bumpCounters(pool, campaign.id);
+        return { id: campaign.id, halted: live ? live.status : 'gone', sent, failed };
+      }
+    }
+
+    const to = normalizePhone(reg.phone);
+    const r = await send({
+      to,
+      metaTemplateName: tpl.meta_template_name,
+      languageCode: tpl.language_code,
+      variables: buildVariables(tpl.variable_map, reg, ev),
+      headerImageUrl: tpl.header_type === 'image' ? qrImageUrl(reg, ev) : null,
+      phoneNumberId: ev.whatsapp_number_id || null,
+    });
+    await pool.query(
+      `INSERT INTO whatsapp_messages (event_id, registrant_id, campaign_id, to_phone, template, status, meta_message_id, error)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [campaign.event_id, reg.id, campaign.id, to, tpl.name,
+       r.ok ? 'sent' : 'failed', r.meta_message_id || null, r.error ? String(r.error).slice(0, 400) : null]);
+    if (r.ok) sent++; else failed++;
+    processed++;
+  }
+
+  await bumpCounters(pool, campaign.id);
+
+  // Done when every eligible recipient now has a message row.
+  const remaining = recipients.filter(x => !alreadyDone.has(x.id)).length - processed;
+  if (remaining <= 0) {
+    await pool.query(
+      `UPDATE whatsapp_campaigns SET status='sent', finished_at=now(), updated_at=now() WHERE id=$1 AND status='sending'`,
+      [campaign.id]);
+  }
+  return { id: campaign.id, sent, failed, processed, remaining: Math.max(0, remaining) };
+}
+
+// Recompute the denormalised counters from the message rows (source of truth),
+// so the list view and the campaign row never drift from what actually happened.
+async function bumpCounters(pool, campaignId) {
+  await pool.query(
+    `UPDATE whatsapp_campaigns c SET
+        total_recipients = m.total,
+        sent_count   = m.sent,
+        failed_count = m.failed,
+        updated_at = now()
+     FROM (
+        SELECT count(*)::int AS total,
+               count(*) FILTER (WHERE status <> 'failed')::int AS sent,
+               count(*) FILTER (WHERE status = 'failed')::int AS failed
+        FROM whatsapp_messages WHERE campaign_id = $1
+     ) m
+     WHERE c.id = $1`, [campaignId]);
+}
+
+async function fail(pool, campaign, reason) {
+  await pool.query(
+    `UPDATE whatsapp_campaigns SET status='failed', error=$2, finished_at=now(), updated_at=now() WHERE id=$1`,
+    [campaign.id, String(reason).slice(0, 400)]);
+  return { id: campaign.id, failed_reason: reason };
+}
+
 // Webhook: delivery/read receipts + template approval updates.
 export async function handleWebhook(pool, body) {
   try {

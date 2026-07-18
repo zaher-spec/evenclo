@@ -33,7 +33,8 @@ import { listExhibitPackages } from './routes/exhibit.js';
 import { decryptJson } from './crypto-util.js';
 import { accountFor } from './payments/manual-transfer.js';
 import { processScheduledEmails } from './email-templates.js';
-import { handleWebhook as waHandleWebhook } from './whatsapp.js';
+import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
+import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
@@ -100,6 +101,7 @@ app.use('/dashboard/api', programRoutes(pool));
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
+app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
@@ -125,14 +127,27 @@ app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
   try { res.json({ processed: await processScheduledEmails(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
+// ── WhatsApp campaign dispatcher ──
+// Same shape as scheduled emails: Cloud Scheduler POSTs here with the shared
+// secret; the dispatcher claims due campaigns one at a time (FOR UPDATE SKIP
+// LOCKED) and sends, skipping anyone already messaged so retries never double up.
+app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  try { res.json({ dispatched: await dispatchDueCampaigns(pool) }); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // Fallback: any traffic opportunistically triggers a check at most every 5 min,
-// so due emails still go out even before Cloud Scheduler is configured.
+// so due emails and campaigns still go out even before Cloud Scheduler is
+// configured.
 let __lastCronCheck = 0;
 app.use((req, res, next) => {
   const now = Date.now();
   if (now - __lastCronCheck > 5 * 60 * 1000) {
     __lastCronCheck = now;
     processScheduledEmails(pool).catch(err => console.error('scheduled-emails:', err.message));
+    dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
   }
   next();
 });
