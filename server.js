@@ -227,7 +227,7 @@ app.get('/register', async (req, res, next) => {
     ]);
     trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, preview: false }));
+    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, preview: false, embed: req.query.embed === '1' }));
   } catch (err) { next(err); }
 });
 

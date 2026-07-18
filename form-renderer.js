@@ -466,7 +466,7 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '' }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false }) {
   const primary  = event.primary_color  || '#6c47ff';
   const accent   = event.accent_color   || '#ffa345';
   const bg       = event.bg_color       || '#0f0a1a';
@@ -565,6 +565,15 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
 <style>${css}</style>
+${embed ? `<style>
+  /* Embedded inside a page-builder section: sit flush and inherit the page's
+     own background instead of painting a full dark panel, and drop the second
+     event title (the host page already shows one). */
+  html, body { background: transparent !important; min-height: 0 !important; }
+  body { padding: 0 !important; display: block !important; }
+  .erf-wrap { padding-top: 0 !important; margin: 0 auto; }
+  .erf-title { display: none !important; }
+</style>` : ''}
 </head>
 <body>
 <div class="erf-wrap">

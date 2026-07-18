@@ -420,88 +420,41 @@ function renderRegistrationCta(content) {
 </section>`;
 }
 
-function renderRegistrationForm(content) {
-  const heading = escapeHtml(content.heading || 'Register');
-  const success = escapeHtml(content.success_message || "You're registered! Check your email for your QR ticket.");
-  const id = `evc-rf-${Math.random().toString(36).slice(2,8)}`;
-  return `<section class="evc-reg-form-section" id="${id}">
+function renderRegistrationForm(content, event) {
+  // This section IS the live registration form. It embeds /register — the exact
+  // same renderFormHtml the form editor previews and attendees actually submit —
+  // so the page builder and the real registration page can never drift.
+  //
+  // It used to render its own simplified form here: a single step, hardcoded
+  // name/email, generic text inputs from /api/fields, no attendee types, no
+  // multi-step wizard, no ticket selection, no payment. That is precisely why
+  // "the register page in the builder" looked nothing like what shipped. The
+  // form now has exactly one renderer.
+  const id = `evc-rf-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+  // Same-origin (/register on this event's own domain), so the parent can size
+  // the frame to its content — no scrollbars, no guessed fixed height.
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
-    <h2 class="evc-reg-heading"${ef('heading')}>${heading}</h2>
-    <form class="evc-reg-form" novalidate>
-      <div class="evc-field">
-        <label for="${id}-name">Full name <span aria-hidden="true">*</span></label>
-        <input id="${id}-name" type="text" name="full_name" required autocomplete="name" />
-      </div>
-      <div class="evc-field">
-        <label for="${id}-email">Email <span aria-hidden="true">*</span></label>
-        <input id="${id}-email" type="email" name="email" required autocomplete="email" />
-      </div>
-      <div class="evc-dynamic-fields"></div>
-      <button type="submit" class="evc-btn evc-btn-primary evc-btn-block">Register</button>
-      <p class="evc-reg-error" role="alert" style="display:none;"></p>
-    </form>
-    <div class="evc-reg-success" style="display:none;">
-      <div class="evc-success-icon" aria-hidden="true">✓</div>
-      <p>${success}</p>
-    </div>
+    ${heading}
+    <iframe class="evc-reg-frame" src="/register?embed=1" title="Registration form"
+            loading="lazy" scrolling="no"
+            style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
 </section>
 <script>
 (function(){
-  var root=document.getElementById('${id}');
-  var form=root.querySelector('.evc-reg-form');
-  var dynFields=root.querySelector('.evc-dynamic-fields');
-  var errEl=root.querySelector('.evc-reg-error');
-  var successEl=root.querySelector('.evc-reg-success');
-  fetch('/api/fields').then(function(r){return r.json();}).then(function(fields){
-    fields.forEach(function(field){
-      var wrap=document.createElement('div');
-      wrap.className='evc-field';
-      wrap.dataset.fieldId=field.id;
-      var lbl='<label>'+field.label+(field.required?' <span aria-hidden="true">*</span>':'')+'</label>';
-      if(field.field_type==='select'){
-        var opts=(field.options||[]).map(function(o){return'<option value="'+o+'">'+o+'</option>';}).join('');
-        wrap.innerHTML=lbl+'<select'+(field.required?' required':'')+'><option value="">Select…</option>'+opts+'</select>';
-      }else if(field.field_type==='checkbox'){
-        wrap.innerHTML='<label><input type="checkbox"'+(field.required?' required':'')+'> '+field.label+'</label>';
-      }else if(field.field_type==='textarea'){
-        wrap.innerHTML=lbl+'<textarea rows="3"'+(field.required?' required':'')+'></textarea>';
-      }else{
-        wrap.innerHTML=lbl+'<input type="text"'+(field.required?' required':'')+'>';
-      }
-      dynFields.appendChild(wrap);
-    });
-  });
-  form.addEventListener('submit',function(e){
-    e.preventDefault();
-    errEl.style.display='none';
-    var btn=form.querySelector('[type="submit"]');
-    btn.disabled=true; btn.textContent='Registering…';
-    var fullName=form.querySelector('[name="full_name"]').value.trim();
-    var email=form.querySelector('[name="email"]').value.trim();
-    var responses=[];
-    dynFields.querySelectorAll('.evc-field').forEach(function(wrap){
-      var fid=wrap.dataset.fieldId;
-      var input=wrap.querySelector('input,select,textarea');
-      if(!input)return;
-      var val=input.type==='checkbox'?(input.checked?'true':''):input.value.trim();
-      if(val) responses.push({field_id:fid,value:val});
-    });
-    fetch('/api/registrants',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({full_name:fullName,email:email,responses:responses})
-    }).then(function(r){return r.json().then(function(d){return{ok:r.ok,data:d};});})
-    .then(function(result){
-      if(!result.ok)throw new Error(result.data.error||'Registration failed');
-      form.style.display='none';
-      successEl.style.display='block';
-    }).catch(function(err){
-      errEl.textContent=err.message;
-      errEl.style.display='block';
-      btn.disabled=false; btn.textContent='Register';
-    });
-  });
+  var frame=document.getElementById('${id}').querySelector('.evc-reg-frame');
+  function fit(){
+    try{
+      var doc=frame.contentWindow.document;
+      var h=Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+      if(h>0) frame.style.height=h+'px';
+    }catch(e){/* not ready yet */}
+  }
+  frame.addEventListener('load',function(){ fit(); setInterval(fit,600); });
+  window.addEventListener('resize',fit);
 })();
 </script>`;
 }

@@ -408,12 +408,11 @@ const SEC = {
       { key:'faqs', label:'Questions', type:'list', itemLabel:'FAQ', itemFields:[
         { key:'question', label:'Question', type:'text' },
         { key:'answer', label:'Answer', type:'textarea' } ] } ] },
-  registration_form: { label:'Registration Form', icon:'📝', desc:'The live registration form.',
-    defaults:{ heading:'Register for the Event', success_message:"You're registered! Check your email for your QR ticket." },
-    note:'Form fields are managed in the Form Builder — this controls heading and confirmation only.',
+  registration_form: { label:'Registration Form', icon:'📝', desc:'Embeds your live registration form — ticket types, steps and payment included.',
+    defaults:{ heading:'' },
+    note:'This shows your real registration form exactly as attendees see it. The fields, steps, tickets and confirmation are all managed in the Form Builder — only the optional heading above it is set here.',
     fields:[
-      { key:'heading', label:'Heading', type:'text' },
-      { key:'success_message', label:'Success message', type:'textarea' } ] },
+      { key:'heading', label:'Heading above the form (optional)', type:'text' } ] },
   custom: { label:'Custom Block', icon:'</>', desc:'Free block — pair with the Advanced tab for full HTML/CSS/JS.',
     defaults:{ heading:'', body:'' },
     fields:[
