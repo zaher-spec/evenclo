@@ -21,6 +21,7 @@
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
+    { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin'] },
   ];
   function currentKey() {
@@ -29,6 +30,7 @@
     if (/form-editor\.html/.test(p)) return 'form';
     if (/tickets\.html/.test(p)) return 'tickets';
     if (/exhibits\.html/.test(p)) return 'exhibits';
+    if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/attendees\.html/.test(p)) return 'attendees';
     if (/program\.html/.test(p)) return 'program';
     if (/checkin\.html/.test(p)) return 'checkin';

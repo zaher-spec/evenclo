@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
-import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation } from '../whatsapp.js';
+import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
+import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -1055,13 +1056,154 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows: tpls } = await pool.query(
-        `SELECT id, key, name, status, language_code, event_id IS NULL AS is_base
+        `SELECT id, key, name, status, language_code, category, header_type, meta_template_name,
+                body_text, variable_map, reject_reason, meta_id, updated_at,
+                event_id IS NULL AS is_base
          FROM whatsapp_templates WHERE event_id = $1 OR event_id IS NULL ORDER BY (event_id IS NULL), name`, [ev.id]);
-      res.json({ configured: waConfigured(), enabled: ev.whatsapp_enabled, templates: tpls });
+      const { rows: [audience] } = await pool.query(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE phone IS NOT NULL AND phone <> '')::int AS with_phone,
+                count(*) FILTER (WHERE whatsapp_opt_in)::int AS opted_in
+         FROM registrants WHERE event_id = $1 AND status <> 'cancelled'`, [ev.id]);
+      res.json({
+        configured: waConfigured(),
+        enabled: ev.whatsapp_enabled,
+        number_id: ev.whatsapp_number_id || null,
+        templates: tpls.map(t => ({ ...t, preview: previewBody(t.body_text, t.variable_map) })),
+        audience,
+        // Every one of these must be true before a single message can go out.
+        // Saying so up front beats an organizer discovering it one at a time.
+        ready: {
+          server_configured: waConfigured(),
+          event_enabled: !!ev.whatsapp_enabled,
+          approved_confirmation: tpls.some(t => t.key === 'confirmation' && t.status === 'approved'),
+          has_audience: audience.opted_in > 0,
+        },
+      });
+    } catch (err) { next(err); }
+  });
+
+  // Nothing could switch WhatsApp on. `whatsapp_enabled` gates the consent
+  // checkbox, the contact rule and the send loop -- and no route could ever set
+  // it to true, so all three were permanently dead.
+  router.patch('/events/:eventId/whatsapp/settings', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const enable = req.body.enabled;
+      if (enable === true && !waConfigured()) {
+        return res.status(400).json({ error: 'WhatsApp is not configured on this server yet — the Meta number has to be connected first.' });
+      }
+      const { rows } = await pool.query(
+        `UPDATE events SET whatsapp_enabled = COALESCE($2, whatsapp_enabled),
+           whatsapp_number_id = COALESCE($3, whatsapp_number_id)
+         WHERE id = $1 RETURNING whatsapp_enabled, whatsapp_number_id`,
+        [ev.id, typeof enable === 'boolean' ? enable : null, req.body.number_id ?? null]);
+      await audit(req, ev.id, 'whatsapp.settings', 'event', ev.id, { enabled: rows[0].whatsapp_enabled });
+      res.json(rows[0]);
     } catch (err) { next(err); }
   });
 
   // Smoke test: send the approved confirmation template (with a sample QR) to any number.
+  // ── template composer ──────────────────────────────────
+  // Meta requires a pre-approved template for every message; this is the only
+  // way to create one, and until now nothing called submitTemplateToMeta at all.
+  router.get('/events/:eventId/whatsapp/tags', adminOnly, (req, res) => {
+    res.json({ tags: Object.entries(TEMPLATE_TAGS).map(([tag, v]) => ({ tag, ...v })), categories: CATEGORIES });
+  });
+
+  router.post('/events/:eventId/whatsapp/templates', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const tpl = {
+        name: req.body.name,
+        key: req.body.key || null,
+        meta_template_name: normalizeTemplateName(req.body.meta_template_name || req.body.name),
+        language_code: req.body.language_code || 'en',
+        category: req.body.category || 'UTILITY',
+        header_type: req.body.header_type || 'none',
+        body_text: req.body.body_text,
+        variable_map: req.body.variable_map || [],
+      };
+      const v = validateTemplate(tpl);
+      if (!v.ok) return res.status(400).json({ error: v.errors[0], errors: v.errors, warnings: v.warnings });
+      const { rows } = await pool.query(
+        `INSERT INTO whatsapp_templates (event_id, key, name, meta_template_name, language_code,
+           category, header_type, body_text, variable_map, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft') RETURNING *`,
+        [ev.id, tpl.key, tpl.name, tpl.meta_template_name, tpl.language_code,
+         tpl.category, tpl.header_type, tpl.body_text, JSON.stringify(tpl.variable_map)]);
+      res.status(201).json({ ...rows[0], warnings: v.warnings, preview: previewBody(tpl.body_text, tpl.variable_map) });
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'A template with that Meta name already exists' });
+      next(err);
+    }
+  });
+
+  router.patch('/whatsapp/templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rows: own } = await pool.query(
+        `SELECT t.* FROM whatsapp_templates t JOIN events e ON e.id = t.event_id
+         WHERE t.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!own.length) return res.status(404).json({ error: 'Template not found' });
+      // Meta owns a template once submitted; editing would silently diverge from
+      // what is actually approved and sending.
+      if (own[0].status !== 'draft' && own[0].status !== 'rejected') {
+        return res.status(409).json({ error: `This template is ${own[0].status} with Meta and can't be edited. Duplicate it instead.` });
+      }
+      const merged = { ...own[0], ...req.body };
+      merged.meta_template_name = normalizeTemplateName(merged.meta_template_name);
+      const v = validateTemplate(merged);
+      if (!v.ok) return res.status(400).json({ error: v.errors[0], errors: v.errors, warnings: v.warnings });
+      const { rows } = await pool.query(
+        `UPDATE whatsapp_templates SET name=$2, meta_template_name=$3, language_code=$4, category=$5,
+           header_type=$6, body_text=$7, variable_map=$8, status='draft', reject_reason=NULL, updated_at=now()
+         WHERE id=$1 RETURNING *`,
+        [own[0].id, merged.name, merged.meta_template_name, merged.language_code, merged.category,
+         merged.header_type, merged.body_text, JSON.stringify(merged.variable_map || [])]);
+      res.json({ ...rows[0], warnings: v.warnings, preview: previewBody(merged.body_text, merged.variable_map) });
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/whatsapp/templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM whatsapp_templates t USING events e
+         WHERE t.event_id = e.id AND t.id = $1 AND e.tenant_id = $2 AND t.status IN ('draft','rejected')`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(400).json({ error: "Only drafts and rejected templates can be deleted. Anything Meta has approved has to be removed in WhatsApp Manager." });
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // Hand it to Meta. From here they own it — approval is theirs to grant, and
+  // the result arrives on the webhook, not in this response.
+  router.post('/whatsapp/templates/:id/submit', adminOnly, async (req, res, next) => {
+    try {
+      const { rows: own } = await pool.query(
+        `SELECT t.* FROM whatsapp_templates t JOIN events e ON e.id = t.event_id
+         WHERE t.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!own.length) return res.status(404).json({ error: 'Template not found' });
+      if (own[0].status === 'approved') return res.status(409).json({ error: 'Already approved' });
+      if (own[0].status === 'pending') return res.status(409).json({ error: 'Already with Meta — they usually review within a few hours.' });
+      if (!waConfigured()) return res.status(400).json({ error: 'WhatsApp is not configured on this server yet.' });
+
+      const r = await submitTemplateToMeta(own[0]);
+      if (!r.ok) {
+        await pool.query(`UPDATE whatsapp_templates SET status='rejected', reject_reason=$2, updated_at=now() WHERE id=$1`,
+          [own[0].id, String(r.error).slice(0, 500)]);
+        return res.status(400).json({ error: r.error });
+      }
+      const { rows } = await pool.query(
+        `UPDATE whatsapp_templates SET status=$2, meta_id=$3, reject_reason=NULL, updated_at=now() WHERE id=$1 RETURNING *`,
+        [own[0].id, r.status || 'pending', r.meta_id || null]);
+      await audit(req, own[0].event_id, 'whatsapp.template.submitted', 'whatsapp_template', own[0].id,
+        { meta_template_name: own[0].meta_template_name, category: own[0].category });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
   router.post('/events/:eventId/whatsapp/test', adminOnly, async (req, res, next) => {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);

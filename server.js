@@ -28,6 +28,7 @@ import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
 import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
+import { generateQrCodePng } from './email.js';
 import { listExhibitPackages } from './routes/exhibit.js';
 import { decryptJson } from './crypto-util.js';
 import { accountFor } from './payments/manual-transfer.js';
@@ -243,6 +244,25 @@ app.get('/pay/transfer/:orderId', async (req, res, next) => {
     if (!account) return res.status(500).send('No bank account is configured for this currency.');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderTransferHtml({ event: req.event, order, account, note: creds.instructions }));
+  } catch (err) { next(err); }
+});
+
+// Public QR image. WhatsApp's Graph API fetches header images over HTTP, so this
+// has to be reachable without a session -- but the qr_code IS the credential, so
+// possessing it is already the authorisation. We only ever serve a code that
+// exists on a registrant of THIS event, so it can't be used to probe.
+app.get('/qr/:code.png', async (req, res, next) => {
+  try {
+    const code = String(req.params.code || '').replace(/\.png$/i, '');
+    const { rows } = await pool.query(
+      `SELECT r.qr_code FROM registrants r WHERE r.qr_code = $1${req.event ? ' AND r.event_id = $2' : ''} LIMIT 1`,
+      req.event ? [code, req.event.id] : [code]);
+    if (!rows.length) return res.status(404).end();
+    const png = await generateQrCodePng(rows[0].qr_code);
+    res.setHeader('Content-Type', 'image/png');
+    // Meta caches header images; let it, but not forever and not on our proxy.
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.send(png);
   } catch (err) { next(err); }
 });
 

@@ -6,6 +6,7 @@ import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.
 import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
+import { normalizePhone } from '../whatsapp.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
 
 // Default hold for a card checkout. Adapters override it: a bank transfer needs
@@ -367,9 +368,13 @@ export function paymentsPublicRoutes(pool) {
       await client.query('BEGIN');
       // reserved registrant (not confirmed until paid)
       const reg = (await client.query(
-        `INSERT INTO registrants (event_id, email, full_name, attendee_type_id, status, payment_status, qr_code, ticket_id, ip_address)
-         VALUES ($1,$2,$3,$4,'pending','pending',$5,$6,$7) RETURNING *`,
-        [ev.id, buyer.email, buyer.full_name, attendee_type_id || null, crypto.randomUUID(), lineItems[0].ticket_id, req.ip || null])).rows[0];
+        `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
+           attendee_type_id, status, payment_status, qr_code, ticket_id, ip_address)
+         VALUES ($1,$2,$3,$4,$5,$6,'pending','pending',$7,$8,$9) RETURNING *`,
+        // buyer.phone was gathered by the form and dropped on the floor here too.
+        [ev.id, buyer.email, buyer.full_name, normalizePhone(buyer.phone) || buyer.phone || null,
+         !!(buyer.whatsapp_opt_in && ev.whatsapp_enabled),
+         attendee_type_id || null, crypto.randomUUID(), lineItems[0].ticket_id, req.ip || null])).rows[0];
       for (const { field_id, value } of (responses || [])) {
         if (!field_id || value == null) continue;
         await client.query(`INSERT INTO registration_responses (registrant_id, field_id, value) VALUES ($1,$2,$3) ON CONFLICT (registrant_id, field_id) DO UPDATE SET value = EXCLUDED.value`, [reg.id, field_id, String(value)]);

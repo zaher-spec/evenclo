@@ -290,26 +290,40 @@ export default function formsRoutes(pool) {
   // ==================== FIELDS ====================
 
   // GET /events/:eventId/fields — all fields for this event
-  // Invariant: a form must always keep a way to reach the registrant, or the
-  // confirmation/QR ticket has nowhere to go. `pending` lets callers test a
-  // change (delete, or clearing `required`) BEFORE committing it.
+  // Invariant: a form must always keep a way to REACH the registrant. Not a way
+  // to identify them -- a way to actually deliver their ticket.
   //
-  // NOTE: this currently insists on a required EMAIL specifically, not
-  // "email or phone" as specced. Phone-only is blocked until ticket delivery
-  // for phone-only registrants is decided — checkout hard-requires buyer.email
-  // and the QR ticket is emailed. See CHANGES for the open decision.
-  const CONTACT_KEYS = ['email'];
+  // Email always counts. Phone counts ONLY when this event can genuinely send on
+  // WhatsApp: the feature switched on AND an approved confirmation template. A
+  // phone number with no approved template is a dead end that looks like a
+  // contact method, and the registrant finds out at the door.
+  async function eventCanWhatsApp(eventId) {
+    const { rows } = await pool.query(
+      `SELECT e.whatsapp_enabled,
+              EXISTS(SELECT 1 FROM whatsapp_templates t
+                      WHERE t.key = 'confirmation' AND t.status = 'approved'
+                        AND (t.event_id = e.id OR t.event_id IS NULL)) AS has_template
+       FROM events e WHERE e.id = $1`, [eventId]);
+    if (!rows.length) return false;
+    return !!(rows[0].whatsapp_enabled && rows[0].has_template);
+  }
+
   async function contactCheck(eventId, pending = {}) {
+    const waOk = await eventCanWhatsApp(eventId);
+    const keys = waOk ? ['email', 'phone'] : ['email'];
     const { rows } = await pool.query(
       `SELECT id, field_key, required FROM event_registration_fields
-       WHERE event_id = $1 AND field_key = ANY($2)`, [eventId, CONTACT_KEYS]);
+       WHERE event_id = $1 AND field_key = ANY($2)`, [eventId, keys]);
     const survives = rows.some(f => {
       if (pending.deleteId && f.id === pending.deleteId) return false;
       const required = (pending.updateId === f.id && 'required' in pending) ? !!pending.required : f.required;
       return required;
     });
     if (survives) return null;
-    return 'The form must keep a required Email field — that is where the confirmation and QR ticket are sent.';
+    return waOk
+      ? 'The form must keep either a required Email or a required Phone field — that is the only way to send someone their ticket.'
+      : 'The form must keep a required Email field — that is where the confirmation and QR ticket are sent. '
+        + 'Phone-only becomes possible once WhatsApp is switched on for this event and your confirmation template is approved by Meta.';
   }
 
   router.get('/events/:eventId/fields', requireTenantUser, async (req, res, next) => {
@@ -333,10 +347,25 @@ export default function formsRoutes(pool) {
       const {
         label, field_type, required, placeholder, helper_text,
         options, validation, logic_rules, visible_options,
-        attendee_type_ids, step_id,
+        attendee_type_ids, step_id, field_key,
       } = req.body;
 
       if (!label) return res.status(400).json({ error: 'label is required' });
+
+      // Only `phone` is creatable. full_name and email are seeded by migration
+      // 006; letting anyone mint a second one would break the unique index and
+      // make gatherBuyer's lookup ambiguous.
+      if (field_key !== undefined && field_key !== null && field_key !== '') {
+        if (field_key !== 'phone') {
+          return res.status(400).json({ error: `Only a phone field can be added by key. "${field_key}" is not allowed.` });
+        }
+        if (field_type !== 'phone') {
+          return res.status(400).json({ error: 'A phone field must have field_type "phone"' });
+        }
+        const { rows: dupe } = await pool.query(
+          `SELECT id FROM event_registration_fields WHERE event_id=$1 AND field_key='phone'`, [ev.id]);
+        if (dupe.length) return res.status(409).json({ error: 'This form already has a phone field' });
+      }
 
       // Validate step_id belongs to this event
       if (step_id) {
@@ -355,8 +384,9 @@ export default function formsRoutes(pool) {
       const { rows } = await pool.query(
         `INSERT INTO event_registration_fields
            (event_id, step_id, label, field_type, required, placeholder, helper_text,
-            options, validation, logic_rules, visible_options, attendee_type_ids, sort_order)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+            options, validation, logic_rules, visible_options, attendee_type_ids, sort_order,
+            field_key, is_built_in)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
         [
           ev.id, step_id ?? null, label, field_type || 'text', !!required,
           placeholder ?? null, helper_text ?? null,
@@ -366,6 +396,10 @@ export default function formsRoutes(pool) {
           JSON.stringify(visible_options ?? []),
           attendee_type_ids?.length ? attendee_type_ids : null,
           maxRow[0].n,
+          // Without this the route would accept field_key, validate it, and
+          // silently drop it -- a phone field that gathers nothing.
+          field_key || null,
+          !!field_key,
         ]
       );
       res.status(201).json(rows[0]);

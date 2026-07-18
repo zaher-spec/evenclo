@@ -4,6 +4,8 @@
 //   WHATSAPP_PHONE_NUMBER_ID  the sending number's id (evenclo shared)
 //   WHATSAPP_WABA_ID          WhatsApp Business Account id (template submission)
 //   WHATSAPP_VERIFY_TOKEN     any secret string; used for webhook GET verification
+import { validateTemplate, buildMetaPayload } from './whatsapp-template.js';
+
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
 export function waConfigured() {
@@ -42,8 +44,17 @@ export function buildVariables(variableMap, reg, ev) {
     .map(m => ({ type: 'text', text: String(tags[m.tag] ?? '').slice(0, 500) || '-' }));
 }
 
-export function qrImageUrl(reg) {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(reg.qr_code || '')}`;
+// Meta fetches the header image over HTTP, so unlike email this genuinely needs
+// a public URL -- `cid:` inline attachments are not an option here.
+//
+// It must still be OUR url. This previously pointed at api.qrserver.com, which
+// meant handing every attendee's check-in credential to a third party, and
+// depending on the same external service that already broke email campaigns
+// once. We generate QRs ourselves already (email.js/generateQrCodePng); this
+// serves the identical image from the event's own domain.
+export function qrImageUrl(reg, event) {
+  const host = event && event.slug ? `${event.slug}.evenclo.com` : 'evenclo.com';
+  return `https://${host}/qr/${encodeURIComponent(reg.qr_code || '')}.png`;
 }
 
 // Send an approved template message. Returns { ok, meta_message_id?, error? }.
@@ -69,27 +80,33 @@ export async function sendTemplate({ to, metaTemplateName, languageCode = 'en', 
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
-// Submit a template definition to Meta for approval (Phase 2 uses this from the UI).
-export async function submitTemplateToMeta({ metaTemplateName, languageCode = 'en', category = 'UTILITY', headerType = 'none', bodyText }) {
+// Submit a template definition to Meta for approval.
+//
+// The payload is built by whatsapp-template.js, which supplies `example.body_text`.
+// This function previously sent no examples at all -- Meta rejects any template
+// containing variables without them, so every confirmation template (which always
+// has at least {{1}}) would have failed submission.
+export async function submitTemplateToMeta(tpl) {
   if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_WABA_ID) {
     return { ok: false, error: 'WhatsApp not configured (set WHATSAPP_TOKEN / WHATSAPP_WABA_ID)' };
   }
-  const components = [];
-  if (headerType === 'image') components.push({ type: 'HEADER', format: 'IMAGE' });
-  components.push({ type: 'BODY', text: bodyText });
+  const v = validateTemplate(tpl);
+  if (!v.ok) return { ok: false, error: v.errors.join(' ') };
   try {
     const resp = await fetch(`${GRAPH}/${process.env.WHATSAPP_WABA_ID}/message_templates`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
-      body: JSON.stringify({ name: metaTemplateName, language: languageCode, category, components }),
+      body: JSON.stringify(buildMetaPayload(tpl)),
     });
     const data = await resp.json();
     if (!resp.ok) return { ok: false, error: JSON.stringify(data.error || data).slice(0, 400) };
+    // Meta returns the id and an initial status (usually PENDING).
     return { ok: true, meta_id: data.id, status: (data.status || 'PENDING').toLowerCase() };
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
-// Convenience: send the confirmation template (event override or base) to one registrant.
+// Send the confirmation to one registrant. Requires an APPROVED template --
+// Meta permits no freeform message outside a 24h customer-initiated window.
 export async function sendWhatsAppConfirmation(pool, ev, reg) {
   const to = normalizePhone(reg.phone);
   if (!to) return { ok: false, error: 'No valid phone number' };
@@ -104,7 +121,7 @@ export async function sendWhatsAppConfirmation(pool, ev, reg) {
     metaTemplateName: tpl.meta_template_name,
     languageCode: tpl.language_code,
     variables: buildVariables(tpl.variable_map, reg, ev),
-    headerImageUrl: tpl.header_type === 'image' ? qrImageUrl(reg) : null,
+    headerImageUrl: tpl.header_type === 'image' ? qrImageUrl(reg, ev) : null,
     phoneNumberId: ev.whatsapp_number_id || null,
   });
   await pool.query(

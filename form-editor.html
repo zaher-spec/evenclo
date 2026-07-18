@@ -693,11 +693,19 @@ function renderFieldList() {
 document.getElementById('add-field-btn').addEventListener('click', async () => {
   const type = document.getElementById('add-field-type').value;
   const label = FIELD_TYPE_LABELS[type] || type;
+  // The FIRST phone field on a form is the registrant's phone number, so key it.
+  // Without field_key it renders as a tel input named after a uuid: it collects
+  // a number that never reaches registrants.phone, so WhatsApp can never use it.
+  // A second phone field is just an ordinary question ("emergency contact") and
+  // stays unkeyed — the API rejects a duplicate key anyway.
+  const isFirstPhone = type === 'phone' && !fields.some(f => f.field_key === 'phone');
   try {
     const newField = await apiFetch(`/events/${EVENT_ID}/fields`, {
       method:'POST',
-      body:{ label, field_type: type, required: false },
+      body:{ label: isFirstPhone ? 'Phone number' : label, field_type: type, required: false,
+             ...(isFirstPhone ? { field_key: 'phone' } : {}) },
     });
+    if (isFirstPhone) showToast("Phone number added — it'll be saved to the attendee record");
     fields.push(newField);
     activeFieldId = newField.id;
     renderFieldList();

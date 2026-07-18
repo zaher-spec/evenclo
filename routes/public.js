@@ -1,5 +1,6 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
+import { normalizePhone } from '../whatsapp.js';
 import { sendConfirmationEmail } from '../email.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { readToken } from '../auth.js';
@@ -94,7 +95,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
 
   // ── register (public) ──
   router.post('/registrants', async (req, res, next) => {
-    const { email, full_name, attendee_type_id, responses } = req.body;
+    const { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses } = req.body;
     if (!email || !full_name) return res.status(400).json({ error: 'email and full_name are required' });
 
     const client = await pool.connect();
@@ -153,11 +154,20 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
       const initialStatus = typeRow[0]?.requires_approval ? 'pending' : 'confirmed';
 
       const { rows } = await client.query(
-        `INSERT INTO registrants (event_id, email, full_name, attendee_type_id, status, qr_code, ip_address)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
+        `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
+           attendee_type_id, status, qr_code, ip_address, consent_log)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
          RETURNING *`,
-        [req.event.id, email, full_name, attendee_type_id||null, initialStatus,
-         randomUUID(), req.ip || null]
+        // The form has always gathered a phone and never sent it, and this
+        // insert never read one. registrants.phone was empty for all 24 rows.
+        [req.event.id, email, full_name, normalizePhone(phone) || phone || null,
+         // Consent is only real if the event actually asked for it. Never trust
+         // a `true` from a client on an event with WhatsApp switched off.
+         !!(whatsapp_opt_in && req.event.whatsapp_enabled),
+         attendee_type_id||null, initialStatus, randomUUID(), req.ip || null,
+         JSON.stringify(whatsapp_opt_in && req.event.whatsapp_enabled
+           ? [{ type: 'whatsapp', granted: true, at: new Date().toISOString(), ip: req.ip || null }]
+           : [])]
       );
       const reg = rows[0];
 

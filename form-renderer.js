@@ -397,6 +397,10 @@ input[type=file] { padding: 8px; cursor: pointer; }
 .erf-heading-block { margin-bottom: 20px; margin-top: 8px; }
 .erf-heading { font-size: 17px; font-weight: 700; color: var(--erf-text); margin-bottom: 4px; }
 .erf-heading-sub { font-size: 13px; color: var(--erf-muted); }
+.erf-consent { margin-top: 4px; }
+.erf-check { display: flex; align-items: flex-start; gap: 9px; cursor: pointer; font-size: 13.5px; line-height: 1.5; }
+.erf-check input { margin-top: 3px; flex-shrink: 0; width: auto; }
+.erf-consent-note { font-size: 11.5px; opacity: .55; margin: 5px 0 0 26px; }
 .erf-error { font-size: 12px; color: #ff5e7e; margin-top: 4px; display: none; }
 .erf-field.has-error input, .erf-field.has-error select, .erf-field.has-error textarea { border-color: #ff5e7e; }
 .erf-field.has-error .erf-error { display: block; }
@@ -442,6 +446,25 @@ input[type=file] { padding: 8px; cursor: pointer; }
   .erf-type-selector { grid-template-columns: 1fr 1fr; }
 }
 `;
+
+// WhatsApp consent. Only rendered when the event has WhatsApp switched on AND
+// the form actually collects a phone -- asking permission to message a number
+// you never captured is theatre, and consent you can't act on is worse than none.
+function whatsappConsentHtml(event, fields, formId) {
+  if (!event.whatsapp_enabled) return '';
+  const hasPhone = (fields || []).some(f => f.field_key === 'phone' || f.field_type === 'phone');
+  if (!hasPhone) return '';
+  const label = event.whatsapp_consent_label
+    || `Send my ticket and event updates to me on WhatsApp`;
+  return `
+      <div class="erf-field erf-consent">
+        <label class="erf-check">
+          <input type="checkbox" id="${formId}_wa" name="whatsapp_opt_in" />
+          <span>${esc(label)}</span>
+        </label>
+        <p class="erf-consent-note">You can opt out at any time by replying STOP.</p>
+      </div>`;
+}
 
 export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '' }) {
   const primary  = event.primary_color  || '#6c47ff';
@@ -502,6 +525,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
       <div class="erf-step" data-step-idx="${steps.length}" id="${formId}_step_${steps.length}">
         <div class="erf-step-title">Additional information</div>
         ${unassigned.map(f => renderFieldHtml(f, '', { preview })).join('')}
+        ${whatsappConsentHtml(event, fields, formId)}
       </div>` : '';
 
     formBody = `${progress}${stepDivs}${unassignedHtml}
@@ -523,7 +547,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
       .filter(f => f.field_type === 'hidden')
       .map(f => renderFieldHtml(f, '', { preview }))
       .join('');
-    formBody = `${visibleHtml}${hiddenHtml}
+    formBody = `${visibleHtml}${whatsappConsentHtml(event, fields, formId)}${hiddenHtml}
       <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
       <button type="submit" class="erf-btn erf-btn-primary erf-btn-block" id="${formId}_submit">${submitLabel}</button>`;
   }
@@ -853,7 +877,8 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     fetch(API_BASE + '/api/checkout', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ attendee_type_id: selectedTypeId, provider_id: selProvider,
-        buyer: { full_name: buyerCache.full_name, email: buyerCache.email, phone: buyerCache.phone },
+        buyer: { full_name: buyerCache.full_name, email: buyerCache.email, phone: buyerCache.phone,
+          whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked },
         items: [{ ticket_id: selTicket.id, quantity: selQty }], responses: buyerCache.responses })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(res){ if (!res.ok) throw new Error(res.data.error || 'Could not start payment'); window.location.href = res.data.redirect_url; })
@@ -891,7 +916,12 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
     fetch(API_BASE + '/api/registrants', {
       method: 'POST', headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({ full_name: buyerCache.full_name, email: buyerCache.email, attendee_type_id: selectedTypeId, responses: buyerCache.responses })
+      // gatherBuyer() has always collected a phone; it was never sent, so
+      // registrants.phone was empty for every registration ever taken.
+      body: JSON.stringify({ full_name: buyerCache.full_name, email: buyerCache.email,
+        phone: buyerCache.phone || null,
+        whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked,
+        attendee_type_id: selectedTypeId, responses: buyerCache.responses })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
       if (!result.ok) throw new Error(result.data.error || 'Registration failed');

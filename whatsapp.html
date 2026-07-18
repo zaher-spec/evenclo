@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WhatsApp — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --wa:#25D366; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input[type=checkbox]{ width:auto; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-wa { background:var(--wa); border-color:var(--wa); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple2); }
+.spacer { flex:1; }
+.wrap { max-width:900px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; line-height:1.5; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
+.pill-approved { background:#e6f4ee; color:var(--ok); }
+.pill-pending { background:#fdf0e2; color:#b06d1a; }
+.pill-draft { background:#f3f1f7; color:var(--dim); }
+.pill-rejected { background:#fbe9ee; color:var(--danger); }
+.item { display:flex; align-items:flex-start; gap:12px; padding:12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
+.item .it-main { flex:1; min-width:0; }
+.it-name { font-weight:700; }
+.it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
+.it-body { font-size:12px; color:var(--text); background:var(--surface2); border-radius:7px; padding:8px 10px; margin-top:7px; line-height:1.5; white-space:pre-wrap; }
+.empty { text-align:center; color:var(--dim); padding:26px 12px; font-size:12.5px; }
+.check { display:flex; align-items:flex-start; gap:9px; padding:7px 0; font-size:12.5px; line-height:1.5; }
+.check .ic { flex-shrink:0; width:16px; font-weight:800; }
+.check.yes .ic { color:var(--ok); } .check.no .ic { color:var(--danger); }
+.check.no { color:var(--muted); }
+.check a { color:var(--purple2); font-weight:600; }
+.modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:30px 16px; overflow-y:auto; z-index:60; }
+.modal-bg.on { display:flex; }
+.modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:640px; }
+.modal h3 { font-size:15px; margin-bottom:4px; }
+.modal-foot { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; align-items:center; }
+.tagbar { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+.tagbtn { font-size:11px; font-weight:600; padding:3px 8px; border-radius:12px; border:1px solid var(--border); background:var(--bg2); cursor:pointer; color:var(--purple2); }
+.tagbtn:hover { border-color:var(--purple2); }
+.preview { background:#e5ddd5; border-radius:10px; padding:12px; margin-top:8px; }
+.bubble { background:#fff; border-radius:8px; padding:9px 11px; font-size:12.5px; line-height:1.5; white-space:pre-wrap; box-shadow:0 1px 1px rgba(0,0,0,.13); max-width:92%; position:relative; }
+.bubble .qr { background:var(--surface2); border-radius:5px; height:66px; display:flex; align-items:center; justify-content:center; font-size:10px; color:var(--dim); margin-bottom:7px; }
+.problems { border-radius:8px; padding:9px 11px; font-size:12px; margin-top:10px; line-height:1.55; display:none; }
+.problems.err { background:#fbe9ee; color:#9c2542; display:block; }
+.problems.warn { background:#fdf0e2; color:#8a5a12; display:block; }
+.problems ul { margin:3px 0 0 16px; }
+.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
+.toast.on { opacity:1; }
+.toast.err { background:var(--danger); }
+.banner { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:11px 13px; font-size:12.5px; margin-bottom:14px; line-height:1.55; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
+  <span style="font-weight:600;color:var(--muted)">WhatsApp</span>
+  <span class="spacer"></span>
+  <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
+</div>
+
+<div class="wrap">
+  <div id="banner"></div>
+
+  <div class="card">
+    <h3>Before anything can be sent</h3>
+    <p class="sub">All four have to be true. Meta allows no message without an approved template.</p>
+    <div id="ready"></div>
+  </div>
+
+  <div class="card">
+    <h3>Message templates</h3>
+    <p class="sub">Meta reviews every template, usually within a few hours. Once approved you can't edit it — you duplicate it and submit a new one.</p>
+    <div id="tpl-list"></div>
+    <button class="btn btn-primary btn-sm" id="new-tpl" style="margin-top:10px;">New template</button>
+  </div>
+
+  <div class="card">
+    <h3>Send a test</h3>
+    <p class="sub">Sends your approved confirmation template to one number. Costs a real message.</p>
+    <div class="row">
+      <div><input id="test-phone" placeholder="01001234567" /></div>
+      <div style="flex:0"><button class="btn btn-wa" id="test-btn">Send test</button></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="/shell.js"></script>
+<script>
+const EVENT_ID = new URLSearchParams(location.search).get('event');
+const state = { status:null, tags:[], categories:[], editing:null };
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT;
+function showToast(msg, err) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3200);
+}
+async function api(path, opts = {}) {
+  const res = await fetch('/dashboard/api' + path, { ...opts, credentials:'include',
+    headers:{ 'Content-Type':'application/json', ...(opts.headers||{}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { payload: data });
+  return data;
+}
+const closeModal = () => document.getElementById('modal-bg').classList.remove('on');
+function openModal(html) { document.getElementById('modal').innerHTML = html; document.getElementById('modal-bg').classList.add('on'); }
+document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+function wireModal() { document.querySelectorAll('#modal [data-close]').forEach(b => b.addEventListener('click', closeModal)); }
+
+// ── readiness ───────────────────────────────────────────
+function renderReady() {
+  const s = state.status, r = s.ready;
+  const rows = [
+    [r.server_configured, 'The Meta number is connected to this server',
+      "Not yet — this is set up by evenclo, not by you. The WHATSAPP_* environment variables aren't configured."],
+    [r.event_enabled, 'WhatsApp is switched on for this event', 'Switch it on below.'],
+    [r.approved_confirmation, 'You have an approved confirmation template',
+      'Create one below and submit it to Meta. This is what actually gets sent.'],
+    [r.has_audience, `${s.audience.opted_in} of ${s.audience.total} attendees have opted in`,
+      s.audience.with_phone === 0
+        ? "Nobody has given you a phone number. Add a Phone field to your registration form — until then there's nobody to message."
+        : `${s.audience.with_phone} have a phone number but none have opted in. The consent checkbox only appears once WhatsApp is switched on for this event.`],
+  ];
+  document.getElementById('ready').innerHTML = rows.map(([ok, yes, no]) =>
+    `<div class="check ${ok ? 'yes' : 'no'}"><span class="ic">${ok ? '✓' : '✕'}</span><span>${esc(ok ? yes : yes)}${ok ? '' : ` — <span style="opacity:.85">${esc(no)}</span>`}</span></div>`).join('')
+    + `<label class="check" style="margin-top:10px;cursor:pointer">
+         <input type="checkbox" id="wa-enable" ${s.enabled ? 'checked' : ''} ${s.configured ? '' : 'disabled'} />
+         <span>Switch WhatsApp on for this event${s.configured ? '' : ' (unavailable until the number is connected)'}</span>
+       </label>`;
+  const cb = document.getElementById('wa-enable');
+  if (cb) cb.addEventListener('change', async () => {
+    try { await api(`/events/${EVENT_ID}/whatsapp/settings`, { method:'PATCH', body:{ enabled: cb.checked } });
+      showToast(cb.checked ? 'WhatsApp on — the consent checkbox now shows on your form' : 'WhatsApp off'); await load();
+    } catch (e) { showToast(e.message, true); cb.checked = !cb.checked; }
+  });
+}
+
+// ── templates ───────────────────────────────────────────
+function renderTemplates() {
+  const el = document.getElementById('tpl-list');
+  const t = state.status.templates;
+  if (!t.length) { el.innerHTML = `<div class="empty">No templates yet. The confirmation template is the one that sends someone their ticket.</div>`; return; }
+  el.innerHTML = t.map(x => `
+    <div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(x.name)} <span class="pill pill-${esc(x.status)}">${esc(x.status)}</span>${x.key === 'confirmation' ? ' <span class="pill pill-draft">confirmation</span>' : ''}</div>
+        <div class="it-meta"><code>${esc(x.meta_template_name)}</code> · ${esc(x.category || 'UTILITY')} · ${esc(x.language_code)}</div>
+        <div class="it-body">${esc(x.preview || x.body_text)}</div>
+        ${x.reject_reason ? `<div class="it-meta" style="color:var(--danger)">Meta said: ${esc(x.reject_reason)}</div>` : ''}
+        ${x.status === 'pending' ? `<div class="it-meta">With Meta — usually reviewed within a few hours. The result arrives automatically.</div>` : ''}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        ${['draft','rejected'].includes(x.status)
+          ? `<button class="btn btn-sm" data-edit="${x.id}">Edit</button>
+             <button class="btn btn-sm btn-primary" data-submit="${x.id}">Submit to Meta</button>
+             <button class="btn btn-sm btn-danger" data-del="${x.id}">Delete</button>`
+          : `<button class="btn btn-sm" data-dup="${x.id}">Duplicate</button>`}
+      </div>
+    </div>`).join('');
+}
+
+document.getElementById('tpl-list').addEventListener('click', async e => {
+  const { edit, submit, del, dup } = e.target.dataset;
+  if (edit) return composer(state.status.templates.find(t => t.id === edit));
+  if (dup) {
+    const t = state.status.templates.find(x => x.id === dup);
+    return composer({ ...t, id:null, name:t.name + ' (copy)', meta_template_name:t.meta_template_name + '_v2', status:'draft' });
+  }
+  if (del) {
+    if (!confirm('Delete this draft?')) return;
+    try { await api(`/whatsapp/templates/${del}`, { method:'DELETE' }); await load(); showToast('Deleted'); }
+    catch (err) { showToast(err.message, true); }
+    return;
+  }
+  if (!submit) return;
+  if (!confirm("Send this to Meta for approval?\n\nOnce they have it you can't edit it — you'd duplicate it and submit a new one.")) return;
+  try {
+    await api(`/whatsapp/templates/${submit}/submit`, { method:'POST' });
+    await load(); showToast('Sent to Meta — usually reviewed within a few hours');
+  } catch (err) { showToast(err.message, true); await load(); }
+});
+
+document.getElementById('new-tpl').addEventListener('click', () => composer(null));
+
+function composer(tpl) {
+  const isNew = !tpl || !tpl.id;
+  const t = tpl || { name:'Ticket confirmation', key:'confirmation', meta_template_name:'', language_code:'en',
+    category:'UTILITY', header_type:'none',
+    body_text:'Hi {{1}}, your ticket for {{2}} on {{3}} is confirmed. Show the code above at the door.',
+    variable_map:[{pos:1,tag:'first_name'},{pos:2,tag:'event_title'},{pos:3,tag:'event_date'}] };
+
+  openModal(`<h3>${isNew ? 'New template' : 'Edit template'}</h3>
+    <p class="sub">Meta reviews this. Keep it factual — promotional wording in a UTILITY template gets it recategorised, which changes what each message costs.</p>
+    <div class="row">
+      <div><label>Name (yours)</label><input id="c-name" value="${esc(t.name)}" /></div>
+      <div><label>Name at Meta</label><input id="c-mtn" value="${esc(t.meta_template_name)}" placeholder="ticket_confirmation" />
+        <p class="hint">Lowercase, numbers and underscores only.</p></div>
+    </div>
+    <div class="row">
+      <div><label>Category</label><select id="c-cat">${['UTILITY','MARKETING','AUTHENTICATION'].map(c => `<option ${t.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
+      <div><label>Language</label><select id="c-lang">
+        <option value="en" ${t.language_code==='en'?'selected':''}>English</option>
+        <option value="ar" ${t.language_code==='ar'?'selected':''}>Arabic</option>
+        <option value="ar_EG" ${t.language_code==='ar_EG'?'selected':''}>Arabic (Egypt)</option>
+      </select></div>
+      <div><label>Header</label><select id="c-header">
+        <option value="none" ${t.header_type==='none'?'selected':''}>None</option>
+        <option value="image" ${t.header_type==='image'?'selected':''}>Their QR ticket</option>
+      </select></div>
+    </div>
+    <label>Used for</label>
+    <select id="c-key">
+      <option value="confirmation" ${t.key==='confirmation'?'selected':''}>Registration confirmation — sent automatically</option>
+      <option value="" ${!t.key?'selected':''}>Something else</option>
+    </select>
+    <label>Message</label>
+    <textarea id="c-body" rows="4">${esc(t.body_text)}</textarea>
+    <div class="tagbar" id="c-tags"></div>
+    <p class="hint">Click a field to insert it. It can't start or end with one — Meta rejects that.</p>
+    <div class="preview"><div class="bubble" id="c-prev"></div></div>
+    <div class="problems" id="c-prob"></div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="c-save">${isNew ? 'Save draft' : 'Save'}</button></div>`);
+  wireModal();
+
+  const body = document.getElementById('c-body');
+  document.getElementById('c-tags').innerHTML = state.tags.map(tg =>
+    `<button class="tagbtn" data-tag="${esc(tg.tag)}">${esc(tg.label)}</button>`).join('');
+
+  // The map is derived from the text, so the two can never disagree. Each tag
+  // gets the next free slot; renumbering happens automatically on every edit.
+  let vmap = (t.variable_map || []).slice();
+  function renumber() {
+    const nums = [...new Set([...body.value.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => Number(m[1])))].sort((a,b)=>a-b);
+    const byPos = new Map(vmap.map(m => [Number(m.pos), m.tag]));
+    vmap = nums.map((n, i) => ({ pos: i + 1, tag: byPos.get(n) || 'first_name' }));
+    // rewrite the body so placeholders are sequential from 1
+    let k = 0;
+    body.value = body.value.replace(/\{\{\s*\d+\s*\}\}/g, () => `{{${++k}}}`);
+  }
+  document.getElementById('c-tags').addEventListener('click', e => {
+    const tag = e.target.dataset.tag; if (!tag) return;
+    const nums = [...body.value.matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => Number(m[1]));
+    const next = (nums.length ? Math.max(...nums) : 0) + 1;
+    const at = body.selectionStart ?? body.value.length;
+    body.value = body.value.slice(0, at) + `{{${next}}}` + body.value.slice(at);
+    vmap.push({ pos: next, tag });
+    renumber(); refresh(); body.focus();
+  });
+
+  function refresh() {
+    const tags = Object.fromEntries(state.tags.map(x => [x.tag, x.example]));
+    const shown = body.value.replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => {
+      const m = vmap.find(v => Number(v.pos) === Number(n));
+      return m ? (tags[m.tag] || `{{${n}}}`) : `{{${n}}}`;
+    });
+    const hdr = document.getElementById('c-header').value === 'image'
+      ? '<div class="qr">their QR ticket</div>' : '';
+    document.getElementById('c-prev').innerHTML = hdr + esc(shown);
+  }
+  body.addEventListener('input', () => { renumber(); refresh(); });
+  document.getElementById('c-header').addEventListener('change', refresh);
+  refresh();
+
+  function problems(errors, warnings) {
+    const el = document.getElementById('c-prob');
+    el.className = 'problems' + (errors && errors.length ? ' err' : warnings && warnings.length ? ' warn' : '');
+    const list = (errors && errors.length ? errors : warnings) || [];
+    el.innerHTML = list.length ? `<b>${errors && errors.length ? "Meta would reject this" : 'Worth knowing'}</b><ul>${list.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '';
+  }
+
+  document.getElementById('c-save').addEventListener('click', async () => {
+    const payload = {
+      name: document.getElementById('c-name').value,
+      key: document.getElementById('c-key').value || null,
+      meta_template_name: document.getElementById('c-mtn').value || document.getElementById('c-name').value,
+      language_code: document.getElementById('c-lang').value,
+      category: document.getElementById('c-cat').value,
+      header_type: document.getElementById('c-header').value,
+      body_text: body.value,
+      variable_map: vmap,
+    };
+    try {
+      if (isNew) await api(`/events/${EVENT_ID}/whatsapp/templates`, { method:'POST', body: payload });
+      else await api(`/whatsapp/templates/${t.id}`, { method:'PATCH', body: payload });
+      closeModal(); await load(); showToast('Saved as a draft — submit it to Meta when you\'re happy');
+    } catch (e) {
+      problems(e.payload && e.payload.errors, e.payload && e.payload.warnings);
+      if (!e.payload || !e.payload.errors) showToast(e.message, true);
+    }
+  });
+}
+
+// ── test send ───────────────────────────────────────────
+document.getElementById('test-btn').addEventListener('click', async () => {
+  const phone = document.getElementById('test-phone').value;
+  if (!phone) return showToast('Enter a number first', true);
+  const b = document.getElementById('test-btn'); b.disabled = true; b.textContent = 'Sending…';
+  try { const r = await api(`/events/${EVENT_ID}/whatsapp/test`, { method:'POST', body:{ phone } });
+    showToast(r.ok === false ? (r.error || 'Failed') : 'Sent', r.ok === false);
+  } catch (e) { showToast(e.message, true); }
+  b.disabled = false; b.textContent = 'Send test';
+});
+
+// ── load ────────────────────────────────────────────────
+function renderBanner() {
+  const el = document.getElementById('banner');
+  el.innerHTML = state.status.configured ? '' :
+    `<div class="banner"><b>WhatsApp isn't connected yet.</b> The Meta business number and access token are configured on the server by evenclo, not from here. You can still write and save templates — you just can't submit or send until it's live.</div>`;
+}
+async function load() {
+  [state.status, { tags: state.tags, categories: state.categories }] = await Promise.all([
+    api(`/events/${EVENT_ID}/whatsapp/status`),
+    api(`/events/${EVENT_ID}/whatsapp/tags`),
+  ]);
+  renderBanner(); renderReady(); renderTemplates();
+}
+async function init() {
+  if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
+  try { await load(); } catch (e) { showToast('Load failed: ' + e.message, true); }
+}
+init();
+</script>
+</body>
+</html>
