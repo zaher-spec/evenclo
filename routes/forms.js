@@ -314,6 +314,18 @@ export default function formsRoutes(pool) {
     const { rows } = await pool.query(
       `SELECT id, field_key, required FROM event_registration_fields
        WHERE event_id = $1 AND field_key = ANY($2)`, [eventId, keys]);
+
+    // This invariant only cares about operations that TOUCH a contact field.
+    // Deleting or un-requiring anything else (a Company field, a dietary note)
+    // leaves the contact situation exactly as it was, so it must never be
+    // blocked here. Without this, a form whose Email field isn't currently
+    // marked required would refuse every unrelated delete — you'd be unable to
+    // remove a custom field until you first re-required Email, with an error
+    // message that names a field you weren't even touching.
+    const targetId = pending.deleteId || pending.updateId;
+    const touchesContact = targetId && rows.some(f => f.id === targetId);
+    if (!touchesContact) return null;
+
     const survives = rows.some(f => {
       if (pending.deleteId && f.id === pending.deleteId) return false;
       const required = (pending.updateId === f.id && 'required' in pending) ? !!pending.required : f.required;
