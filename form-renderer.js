@@ -189,7 +189,7 @@ function renderFieldHtml(field, value = '', opts = {}) {
     case 'email':
     case 'phone':
     case 'url':
-      input = `<input type="${field.field_type === 'phone' ? 'tel' : field.field_type}" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} autocomplete="${field.field_type === 'email' ? 'email' : 'off'}" />`;
+      input = `<input type="${field.field_type === 'phone' ? 'tel' : field.field_type}" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} autocomplete="${field.field_type === 'email' ? 'email' : field.field_key === 'full_name' ? 'name' : 'off'}" />`;
       break;
 
     case 'textarea':
@@ -906,6 +906,11 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     var full_name = byKey('full_name');
     var email = byKey('email');
     var phone = byKey('phone');
+    // Belt-and-suspenders: if a built-in lost its field_key, byKey can't find it
+    // by name. Fall back to the input's semantic type/autocomplete so the buyer
+    // details (and the payment path, which reuses this) still resolve.
+    if (!email) { var eEl = qs('input[type=email]', formEl); email = eEl ? eEl.value : ''; }
+    if (!full_name) { var nEl = qs('input[autocomplete=name]', formEl); full_name = nEl ? nEl.value : ''; }
     if (!phone) { var pEl = qs('input[type=tel]', formEl); phone = pEl ? pEl.value : ''; }
     var responses = FIELDS.filter(function(f){ return f.field_type !== 'heading' && f.field_type !== 'hidden'; })
       .map(function(f){ return { field_id: f.id, value: vals[f.id] || '' }; }).filter(function(r){ return r.value !== ''; });

@@ -95,8 +95,7 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
 
   // ── register (public) ──
   router.post('/registrants', async (req, res, next) => {
-    const { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses } = req.body;
-    if (!email || !full_name) return res.status(400).json({ error: 'email and full_name are required' });
+    let { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses } = req.body;
 
     const client = await pool.connect();
     try {
@@ -107,6 +106,23 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
         `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`,
         [req.event.id]
       );
+
+      // Recover the two built-ins from the field responses if the client didn't
+      // lift them to the top level. This happens when the email or full_name
+      // field has lost its field_key: the form can't identify it by name, so it
+      // submits an empty top-level value — but the real value is still there,
+      // under the field's own id. The data is present; find it rather than
+      // rejecting a submission that actually has an email in it.
+      if (!email || !full_name) {
+        const byId = new Map((responses || []).map(r => [String(r.field_id), r.value]));
+        const pick = (pred) => { const f = fields.find(pred); return f ? (byId.get(String(f.id)) || '') : ''; };
+        if (!email)     email     = pick(f => f.field_key === 'email' || f.field_type === 'email');
+        if (!full_name) full_name = pick(f => f.field_key === 'full_name');
+      }
+      if (!email || !full_name) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'email and full_name are required' });
+      }
 
       // Build values map for logic evaluation
       const vals = {};
