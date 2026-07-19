@@ -845,15 +845,19 @@ export default function registrantsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { key, name, subject, body_html } = req.body;
       if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
-      if (key && key !== 'confirmation') return res.status(400).json({ error: 'Unknown built-in key' });
+      // Built-in, keyed templates the email editor can manage. 'invitation' and
+      // 'invited_confirmation' are the invitation-workflow emails — first-class
+      // here so the editor can create/edit them like the confirmation template.
+      const BUILTIN_KEYS = ['confirmation', 'invitation', 'invited_confirmation'];
+      if (key && !BUILTIN_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown built-in key' });
       let row;
-      if (key === 'confirmation') {
+      if (key) {
         const { rows } = await pool.query(
           `INSERT INTO email_templates (event_id, key, name, subject, body_html)
-           VALUES ($1,'confirmation',$2,$3,$4)
+           VALUES ($1,$2,$3,$4,$5)
            ON CONFLICT (event_id, key) WHERE key IS NOT NULL
-           DO UPDATE SET name = $2, subject = $3, body_html = $4, updated_at = NOW()
-           RETURNING *`, [ev.id, name, subject, body_html]);
+           DO UPDATE SET name = $3, subject = $4, body_html = $5, updated_at = NOW()
+           RETURNING *`, [ev.id, key, name, subject, body_html]);
         row = rows[0];
       } else {
         const { rows } = await pool.query(
