@@ -224,6 +224,7 @@ textarea { resize: vertical; min-height: 60px; }
     </div>
     <div class="add-type-row">
       <select id="add-field-type">
+        <option value="full_name">Full name</option>
         <option value="text">Text</option>
         <option value="textarea">Long text</option>
         <option value="email">Email</option>
@@ -410,6 +411,7 @@ function showToast(msg, isErr=false) {
 }
 
 const FIELD_TYPE_LABELS = {
+  full_name:'Full name',
   text:'Text', textarea:'Long text', email:'Email', phone:'Phone', url:'URL',
   number:'Number', rating:'Rating', select:'Dropdown', multiselect:'Multi-select',
   checkbox:'Checkbox', radio:'Radio', date:'Date', daterange:'Date range', time:'Time',
@@ -655,6 +657,18 @@ async function initSortable() {
   });
 }
 
+// ── contact-field rules ────────────────────────────────────
+// full_name is always present and required. email and phone are the two
+// contact fields: at least one must be present AND required. Whichever is the
+// sole contact is locked (can't be removed or made optional); add the other and
+// the first unlocks. These mirror the server-side contact guard so the UI never
+// offers an action the API will reject.
+const isFullName = f => f.field_key === 'full_name';
+const isContact  = f => f.field_key === 'email' || f.field_key === 'phone' || f.field_type === 'email';
+const otherRequiredContact = f => fields.some(g => g.id !== f.id && isContact(g) && g.required);
+const fieldLocked   = f => isFullName(f) || (isContact(f) && !otherRequiredContact(f)); // can't delete
+const requiredLocked = f => (isFullName(f) && f.required) || (isContact(f) && f.required && !otherRequiredContact(f)); // can't un-require
+
 // ── field list ─────────────────────────────────────────────
 
 function renderFieldList() {
@@ -665,8 +679,8 @@ function renderFieldList() {
       <span class="drag-handle" title="Drag to reorder">⠿</span>
       <span class="field-name">${esc(f.label)}</span>
       <span class="field-type-badge">${esc(FIELD_TYPE_LABELS[f.field_type]||f.field_type)}</span>
-      ${f.is_built_in
-        ? `<span class="built-in-lock" title="Built-in field">🔒</span>`
+      ${fieldLocked(f)
+        ? `<span class="built-in-lock" title="Required field — can't be removed">🔒</span>`
         : `<button class="field-del" data-del="${esc(f.id)}" title="Delete">✕</button>`}
     </div>`).join('');
 
@@ -693,23 +707,39 @@ function renderFieldList() {
       } catch(err) { showToast(err.message, true); }
     });
   });
+
+  // Re-bind drag-to-reorder. renderFieldList() replaces the list's innerHTML,
+  // which detaches the previous Sortable instance — without re-initialising here,
+  // reordering silently stopped working after the first field click, add, or
+  // delete.
+  initSortable();
 }
 
 document.getElementById('add-field-btn').addEventListener('click', async () => {
   const type = document.getElementById('add-field-type').value;
   const label = FIELD_TYPE_LABELS[type] || type;
-  // The FIRST phone field on a form is the registrant's phone number, so key it.
-  // Without field_key it renders as a tel input named after a uuid: it collects
-  // a number that never reaches registrants.phone, so WhatsApp can never use it.
-  // A second phone field is just an ordinary question ("emergency contact") and
-  // stays unkeyed — the API rejects a duplicate key anyway.
-  const isFirstPhone = type === 'phone' && !fields.some(f => f.field_key === 'phone');
+
+  // Built-in contact/identity fields are keyed so the rest of the system can
+  // find them. "Full name" is a text field keyed full_name; picking "Email" when
+  // the form has none becomes the keyed email built-in; the first phone becomes
+  // the keyed phone (a second phone is just an ordinary question and stays
+  // unkeyed — the API rejects a duplicate key anyway).
+  if (fields.some(f => f.field_key === 'full_name') && type === 'full_name') {
+    showToast('This form already has a Full name field', true); return;
+  }
+  let body;
+  if (type === 'full_name') {
+    body = { label: 'Full name', field_type: 'text', field_key: 'full_name' };
+  } else if (type === 'email' && !fields.some(f => f.field_key === 'email' || f.field_type === 'email')) {
+    body = { label: 'Email', field_type: 'email', field_key: 'email' };
+  } else {
+    const isFirstPhone = type === 'phone' && !fields.some(f => f.field_key === 'phone');
+    body = { label: isFirstPhone ? 'Phone number' : label, field_type: type, required: false,
+             ...(isFirstPhone ? { field_key: 'phone' } : {}) };
+  }
+  const isFirstPhone = body.field_key === 'phone';
   try {
-    const newField = await apiFetch(`/events/${EVENT_ID}/fields`, {
-      method:'POST',
-      body:{ label: isFirstPhone ? 'Phone number' : label, field_type: type, required: false,
-             ...(isFirstPhone ? { field_key: 'phone' } : {}) },
-    });
+    const newField = await apiFetch(`/events/${EVENT_ID}/fields`, { method:'POST', body });
     if (isFirstPhone) showToast("Phone number added — it'll be saved to the attendee record");
     fields.push(newField);
     activeFieldId = newField.id;
@@ -742,7 +772,7 @@ function renderFieldSettings(field) {
       <!-- core fields -->
       <div class="field-group">
         <label class="field-label">Label</label>
-        <input type="text" id="fs-label" value="${esc(field.label)}" ${field.is_built_in&&field.field_type==='email'?'readonly':''} />
+        <input type="text" id="fs-label" value="${esc(field.label)}" ${['email','full_name','phone'].includes(field.field_key)?'readonly':''} />
       </div>
       ${field.field_type !== 'heading' && field.field_type !== 'hidden' ? `
       <div class="field-group">
@@ -757,10 +787,11 @@ function renderFieldSettings(field) {
       <div class="toggle-row">
         <span class="toggle-label">Required</span>
         <label class="toggle">
-          <input type="checkbox" id="fs-required" ${field.required?'checked':''} ${field.is_built_in?'disabled':''} />
+          <input type="checkbox" id="fs-required" ${field.required?'checked':''} ${requiredLocked(field)?'disabled':''} />
           <span class="toggle-track"></span><span class="toggle-thumb"></span>
         </label>
-      </div>` : ''}
+      </div>
+      ${requiredLocked(field) ? `<p class="field-hint" style="margin-top:-4px">${isFullName(field) ? 'The name field is always required.' : 'This is the only contact field — add a phone or email field to make this optional.'}</p>` : ''}` : ''}
 
       <!-- options -->
       ${hasOptions ? `

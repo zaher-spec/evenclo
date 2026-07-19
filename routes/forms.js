@@ -338,10 +338,57 @@ export default function formsRoutes(pool) {
         + 'Phone-only becomes possible once WhatsApp is switched on for this event and your confirmation template is approved by Meta.';
   }
 
+  // Guarantee the identity + ticket-delivery built-ins exist and are keyed.
+  // They can go missing (deleted, or an event predating the seed), which breaks
+  // gatherBuyer, the ticket check and the contact guard. This heals on load:
+  // re-key an existing but keyless email/full_name field rather than duplicating
+  // it, then create whichever is still absent. Idempotent — a healthy form is
+  // untouched.
+  async function ensureContactFields(eventId) {
+    const load = async () => (await pool.query(
+      `SELECT id, field_key, field_type, label, required FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [eventId])).rows;
+    let rows = await load();
+    const hasKey = (k) => rows.some(f => f.field_key === k);
+    const isContact = (f) => f.field_key === 'email' || f.field_key === 'phone' || f.field_type === 'email';
+
+    // Repair: an Email-typed field that lost its key is the email built-in —
+    // re-key it rather than duplicating. Same for a plainly-named full_name.
+    if (!hasKey('email')) {
+      const cand = rows.find(f => f.field_type === 'email' && !f.field_key);
+      if (cand) await pool.query(`UPDATE event_registration_fields SET field_key='email', is_built_in=true, required=true WHERE id=$1`, [cand.id]);
+    }
+    if (!hasKey('full_name')) {
+      const cand = rows.find(f => !f.field_key && /full\s*name|^\s*name\s*$/i.test(f.label || ''));
+      if (cand) await pool.query(`UPDATE event_registration_fields SET field_key='full_name', is_built_in=true, required=true WHERE id=$1`, [cand.id]);
+    }
+    rows = await load();
+
+    // What to create: full_name if missing, and — only if there is NO required
+    // contact at all — email as the contact. A form that already has a required
+    // phone is a valid phone-only form and must NOT have email forced back onto it.
+    const toCreate = [];
+    if (!rows.some(f => f.field_key === 'full_name')) toCreate.push({ key:'full_name', label:'Full name', type:'text' });
+    const hasRequiredContact = rows.some(f => isContact(f) && f.required);
+    if (!hasRequiredContact && !rows.some(f => f.field_key === 'email')) toCreate.push({ key:'email', label:'Email', type:'email' });
+    if (!toCreate.length) return;
+
+    // Lead the form: full_name first, then email, ahead of everything else.
+    const order = [{ key:'full_name' }, { key:'email' }];
+    toCreate.sort((a, b) => order.findIndex(o => o.key === a.key) - order.findIndex(o => o.key === b.key));
+    const lead = (await pool.query(`SELECT COALESCE(MIN(sort_order),0) AS m FROM event_registration_fields WHERE event_id=$1`, [eventId])).rows[0].m;
+    for (let i = 0; i < toCreate.length; i++) {
+      const f = toCreate[i];
+      await pool.query(
+        `INSERT INTO event_registration_fields (event_id, label, field_type, required, is_built_in, field_key, sort_order)
+         VALUES ($1,$2,$3,true,true,$4,$5)`, [eventId, f.label, f.type, f.key, lead - (toCreate.length - i)]);
+    }
+  }
+
   router.get('/events/:eventId/fields', requireTenantUser, async (req, res, next) => {
     try {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
+      await ensureContactFields(ev.id);
       const { rows } = await pool.query(
         `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`,
         [ev.id]
@@ -364,19 +411,24 @@ export default function formsRoutes(pool) {
 
       if (!label) return res.status(400).json({ error: 'label is required' });
 
-      // Only `phone` is creatable. full_name and email are seeded by migration
-      // 006; letting anyone mint a second one would break the unique index and
-      // make gatherBuyer's lookup ambiguous.
+      // Built-in keys. full_name, email and phone are the identity + contact
+      // fields the rest of the system looks up by key (gatherBuyer, the
+      // ticket-delivery gate, the required-contact guard). Any of them can be
+      // (re-)added here — keyed, typed correctly, marked built-in, and (for the
+      // identity/contact fields) required — so a deleted built-in is recoverable
+      // from the UI instead of only via raw SQL. A duplicate key is refused.
+      const BUILTIN_KEYS = { phone: 'phone', email: 'email', full_name: 'text' };
       if (field_key !== undefined && field_key !== null && field_key !== '') {
-        if (field_key !== 'phone') {
-          return res.status(400).json({ error: `Only a phone field can be added by key. "${field_key}" is not allowed.` });
+        if (!(field_key in BUILTIN_KEYS)) {
+          return res.status(400).json({ error: `"${field_key}" is not an allowed built-in field.` });
         }
-        if (field_type !== 'phone') {
-          return res.status(400).json({ error: 'A phone field must have field_type "phone"' });
+        const expectedType = BUILTIN_KEYS[field_key];
+        if (field_type && field_type !== expectedType) {
+          return res.status(400).json({ error: `A ${field_key} field must have field_type "${expectedType}".` });
         }
         const { rows: dupe } = await pool.query(
-          `SELECT id FROM event_registration_fields WHERE event_id=$1 AND field_key='phone'`, [ev.id]);
-        if (dupe.length) return res.status(409).json({ error: 'This form already has a phone field' });
+          `SELECT id FROM event_registration_fields WHERE event_id=$1 AND field_key=$2`, [ev.id, field_key]);
+        if (dupe.length) return res.status(409).json({ error: `This form already has a ${field_key.replace('_', ' ')} field.` });
       }
 
       // Validate step_id belongs to this event
@@ -410,6 +462,11 @@ export default function formsRoutes(pool) {
           `SELECT 1 FROM event_registration_fields WHERE event_id=$1 AND field_key='email' LIMIT 1`, [ev.id]);
         if (!hasEmail.length) { resolvedKey = 'email'; resolvedBuiltin = true; }
       }
+      // full_name and email are the identity + ticket-delivery contact: they are
+      // always required. (phone is a contact too, but optional until it's the
+      // only one — the contact guard enforces that at delete/unrequire time.)
+      const forcedRequired = resolvedKey === 'email' || resolvedKey === 'full_name';
+      const isRequired = forcedRequired ? true : !!required;
 
       const { rows } = await pool.query(
         `INSERT INTO event_registration_fields
@@ -418,7 +475,7 @@ export default function formsRoutes(pool) {
             field_key, is_built_in)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
         [
-          ev.id, step_id ?? null, label, field_type || 'text', !!required,
+          ev.id, step_id ?? null, label, field_type || 'text', isRequired,
           placeholder ?? null, helper_text ?? null,
           options      != null ? JSON.stringify(options)       : null,
           validation   != null ? JSON.stringify(validation)    : null,

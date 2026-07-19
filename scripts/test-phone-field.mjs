@@ -52,8 +52,10 @@ await t('an unkeyed second phone is fine — it is just a question', async () =>
   await pool.query(`DELETE FROM event_registration_fields WHERE id=$1`, [r.data.id]);
 });
 await t('nobody can mint a second email or full_name', async () => {
-  eq((await api('POST',`/events/${ev.id}/fields`,{ label:'X', field_type:'email', field_key:'email' })).status, 400);
-  eq((await api('POST',`/events/${ev.id}/fields`,{ label:'X', field_type:'text', field_key:'full_name' })).status, 400);
+  // A duplicate built-in is now refused with 409 (it already exists) rather than
+  // the old blanket 400 — still refused, just the correct status.
+  eq((await api('POST',`/events/${ev.id}/fields`,{ label:'X', field_type:'email', field_key:'email' })).status, 409);
+  eq((await api('POST',`/events/${ev.id}/fields`,{ label:'X', field_type:'text', field_key:'full_name' })).status, 409);
 });
 await t('field_key=phone with the wrong type is refused', async () => {
   eq((await api('POST',`/events/${ev.id}/fields`,{ label:'X', field_type:'text', field_key:'phone' })).status, 400);
