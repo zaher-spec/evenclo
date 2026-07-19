@@ -16,7 +16,8 @@
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Registration' },
     { key: 'tickets',   label: 'Tickets',      href: ev => `/tickets.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Registration' },
-    { key: 'attendees', label: 'Attendees',    href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin'] },
+    { key: 'attendees',   label: 'Attendees',   href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin'], group: 'Attendee Management' },
+    { key: 'invitations', label: 'Invitations', href: ev => `/invitations.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
     { key: 'exhibits',  label: 'Exhibits',     href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
@@ -32,6 +33,7 @@
     if (/exhibits\.html/.test(p)) return 'exhibits';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/attendees\.html/.test(p)) return 'attendees';
+    if (/invitations\.html/.test(p)) return 'invitations';
     if (/program\.html/.test(p)) return 'program';
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/admin\.html/.test(p)) {

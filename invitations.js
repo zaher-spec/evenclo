@@ -1,0 +1,275 @@
+// invitations.js — the invitation workflow.
+//
+// Invitees are people the organizer wants at the event who aren't attendees yet.
+// They receive an email (or WhatsApp) with Accept / Decline buttons. Accept runs
+// one of two flows, an event-level toggle (events.invitation_mode):
+//   auto_confirm  — become a confirmed attendee immediately, get the QR email;
+//   redirect_form — land on /register with name + email prefilled and locked.
+//
+// This module owns the data + flow. Email sending uses the same primitives the
+// rest of the app does; the accept/decline HTTP endpoints live in server.js and
+// call acceptInvitation()/declineInvitation() here.
+import { randomUUID, randomBytes } from 'crypto';
+import { sendRawEmail } from './email-templates.js';
+import { waConfigured, normalizePhone, sendTemplate } from './whatsapp.js';
+
+// ── default templates ───────────────────────────────────────
+// Editable per event via email_templates (keys below); these are the fallback
+// when no row exists, so a fresh event can invite people with zero setup.
+export const DEFAULT_INVITATION_TEMPLATE = {
+  key: 'invitation', name: 'Invitation',
+  subject: "You're invited to {{event_title}}",
+  body_html:
+    `<p>Hi {{full_name}},</p>` +
+    `<p>You're invited to <strong>{{event_title}}</strong>. We'd love for you to join us.</p>` +
+    `<p>Let us know if you can make it:</p>`,
+};
+export const DEFAULT_INVITED_CONFIRMATION_TEMPLATE = {
+  key: 'invited_confirmation', name: 'Invitation confirmed',
+  subject: "You're confirmed for {{event_title}}",
+  body_html:
+    `<p>Hi {{full_name}},</p>` +
+    `<p>Thanks for accepting — you're confirmed for <strong>{{event_title}}</strong>.</p>` +
+    `<p>Your ticket QR code is below. Have it ready at the door.</p>`,
+};
+
+// A small, self-contained merge — invitations aren't registrants, so the app's
+// registrant-shaped renderMergeTags doesn't apply. Only these tags are honoured.
+export function mergeInvite(text, vars = {}) {
+  return String(text || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (m, k) => (k in vars ? String(vars[k] ?? '') : m));
+}
+
+export function inviteUrls(event, token) {
+  const base = `https://${event.slug}.evenclo.com`;
+  return {
+    accept:   `${base}/invite/${encodeURIComponent(token)}/accept`,
+    decline:  `${base}/invite/${encodeURIComponent(token)}/decline`,
+    register: `${base}/register?invite=${encodeURIComponent(token)}`,
+  };
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+
+// Branded HTML shell around the (merged) template body, with the two buttons the
+// organizer can never break — they're rendered by us, not from the body.
+export function renderInvitationEmailHtml(event, bodyHtml, urls) {
+  const primary = event.primary_color || '#6c47ff';
+  const text = '#1a1526', muted = '#6b6478', bg = '#f4f2f8';
+  return `<!DOCTYPE html><html><body style="margin:0;background:${bg};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${text};">
+  <div style="max-width:560px;margin:0 auto;padding:32px 20px;">
+    <div style="background:#fff;border-radius:16px;padding:32px;">
+      <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:${muted};margin-bottom:6px;">${esc(event.title)}</div>
+      <div style="font-size:15px;line-height:1.6;color:${text};">${bodyHtml}</div>
+      <div style="margin:28px 0 8px;">
+        <a href="${esc(urls.accept)}" style="display:inline-block;background:${esc(primary)};color:#fff;text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;margin-right:10px;">Accept</a>
+        <a href="${esc(urls.decline)}" style="display:inline-block;background:${bg};color:${muted};text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;">Decline</a>
+      </div>
+    </div>
+    <div style="text-align:center;color:${muted};font-size:12px;margin-top:16px;">Sent via evenclo</div>
+  </div></body></html>`;
+}
+
+// ── templates from DB (with fallback) ───────────────────────
+export async function getInviteTemplate(pool, eventId, key, fallback) {
+  const { rows } = await pool.query(
+    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2`, [eventId, key]);
+  return rows[0] || fallback;
+}
+
+// ── create (one or bulk) ────────────────────────────────────
+// Upsert by (event, lower(email)). Re-adding an address refreshes name/phone and
+// keeps its token/status. Returns what happened per row so the UI can report.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export async function createInvitations(pool, eventId, list, createdBy) {
+  const seen = new Set();
+  const created = [], updated = [], skipped = [];
+  for (const raw of (list || [])) {
+    const email = String(raw.email || '').trim().toLowerCase();
+    const full_name = (raw.full_name || raw.name || '').trim() || null;
+    const phone = raw.phone ? (normalizePhone(raw.phone) || String(raw.phone).trim()) : null;
+    if (!EMAIL_RE.test(email)) { skipped.push({ email: raw.email || '', reason: 'invalid email' }); continue; }
+    if (seen.has(email)) { skipped.push({ email, reason: 'duplicate in list' }); continue; }
+    seen.add(email);
+    const token = randomBytes(24).toString('base64url');
+    const { rows } = await pool.query(
+      `INSERT INTO event_invitations (event_id, full_name, email, phone, token, status, created_by)
+       VALUES ($1,$2,$3,$4,$5,'pending',$6)
+       ON CONFLICT (event_id, lower(email)) DO UPDATE
+         SET full_name = COALESCE(EXCLUDED.full_name, event_invitations.full_name),
+             phone     = COALESCE(EXCLUDED.phone, event_invitations.phone),
+             updated_at = now()
+       RETURNING *, (xmax = 0) AS inserted`,
+      [eventId, full_name, email, phone, token, createdBy || null]);
+    (rows[0].inserted ? created : updated).push(rows[0]);
+  }
+  return { created, updated, skipped };
+}
+
+// ── send ────────────────────────────────────────────────────
+export async function sendInvitationEmail(pool, event, invite) {
+  const tpl = await getInviteTemplate(pool, event.id, 'invitation', DEFAULT_INVITATION_TEMPLATE);
+  const urls = inviteUrls(event, invite.token);
+  const vars = { full_name: invite.full_name || 'there', event_title: event.title, accept_url: urls.accept, decline_url: urls.decline };
+  const html = renderInvitationEmailHtml(event, mergeInvite(tpl.body_html, vars), urls);
+  const r = await sendRawEmail({ toEmail: invite.email, toName: invite.full_name || '', fromName: event.title,
+    subject: mergeInvite(tpl.subject, vars), html });
+  return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
+}
+
+// WhatsApp needs a Meta-approved template with two URL buttons (accept/decline).
+// If the event has an approved template keyed 'invitation', send it with the
+// invitee name + the two URLs as variables; otherwise say so honestly.
+export async function sendInvitationWhatsApp(pool, event, invite) {
+  if (!waConfigured() || !event.whatsapp_enabled) return { ok: false, error: 'WhatsApp is not enabled for this event.' };
+  const to = normalizePhone(invite.phone);
+  if (!to) return { ok: false, error: 'This invitee has no phone number.' };
+  const { rows } = await pool.query(
+    `SELECT meta_template_name, language_code FROM whatsapp_templates
+     WHERE event_id=$1 AND key='invitation' AND status='approved' LIMIT 1`, [event.id]);
+  if (!rows.length) return { ok: false, error: 'No approved WhatsApp "invitation" template. Create and get one approved, or invite by email.' };
+  const urls = inviteUrls(event, invite.token);
+  const r = await sendTemplate({
+    to, metaTemplateName: rows[0].meta_template_name, languageCode: rows[0].language_code,
+    variables: [invite.full_name || 'there', event.title],
+    // URL-button params are passed positionally by the template; accept then decline.
+    buttonUrlParams: [urls.accept, urls.decline],
+    phoneNumberId: event.whatsapp_number_id || null,
+  });
+  return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
+}
+
+export async function sendInvitation(pool, event, invite, channel) {
+  const r = channel === 'whatsapp' ? await sendInvitationWhatsApp(pool, event, invite)
+                                   : await sendInvitationEmail(pool, event, invite);
+  await pool.query(
+    `UPDATE event_invitations SET status = CASE WHEN $2 THEN 'sent' ELSE 'failed' END,
+        channel=$3, sent_at = CASE WHEN $2 THEN now() ELSE sent_at END,
+        error=$4, updated_at=now() WHERE id=$1`,
+    [invite.id, r.ok, channel, r.ok ? null : String(r.error || '').slice(0, 300)]);
+  return r;
+}
+
+// The QR confirmation an accepted invitee receives (auto_confirm flow, or after
+// they finish the form). Uses the editable invited_confirmation template.
+export async function sendInvitedConfirmation(pool, event, reg) {
+  const tpl = await getInviteTemplate(pool, event.id, 'invited_confirmation', DEFAULT_INVITED_CONFIRMATION_TEMPLATE);
+  const vars = { full_name: reg.full_name || 'there', event_title: event.title };
+  const inner = `<div style="font-size:15px;line-height:1.6;">${mergeInvite(tpl.body_html, vars)}</div>`;
+  const html = `<!DOCTYPE html><html><body style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
+    <div style="max-width:560px;margin:0 auto;padding:32px 20px;"><div style="background:#fff;border-radius:16px;padding:32px;">
+      <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6b6478;margin-bottom:6px;">${esc(event.title)}</div>
+      ${inner}
+    </div></div></body></html>`;
+  const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name || '', fromName: event.title,
+    subject: mergeInvite(tpl.subject, vars), html, qrCodeValue: reg.qr_code });
+  return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
+}
+
+// ── the registrant an accepted invite becomes ───────────────
+// Confirmed, with a QR code, mirroring the public register insert. Default
+// attendee type if the event has one.
+export async function createRegistrantFromInvitation(client, event, invite) {
+  const { rows: dft } = await client.query(
+    `SELECT id FROM event_attendee_types WHERE event_id=$1 AND is_default=true LIMIT 1`, [event.id]);
+  const typeId = dft[0]?.id || null;
+  const { rows } = await client.query(
+    `INSERT INTO registrants (event_id, email, full_name, phone, attendee_type_id, status, qr_code)
+     VALUES ($1,$2,$3,$4,$5,'confirmed',$6)
+     ON CONFLICT DO NOTHING
+     RETURNING *`,
+    [event.id, invite.email, invite.full_name, invite.phone || null, typeId, randomUUID()]);
+  if (rows[0]) return rows[0];
+  // Email already registered — link to that existing registrant instead.
+  const { rows: existing } = await client.query(
+    `SELECT * FROM registrants WHERE event_id=$1 AND lower(email)=lower($2) LIMIT 1`, [event.id, invite.email]);
+  return existing[0] || null;
+}
+
+// ── accept / decline (called by the public HTTP routes) ─────
+// `sendConfirmation(reg)` is injected so this stays independent of the email
+// stack and testable; the route passes the real sender.
+export async function acceptInvitation(pool, event, token, { sendConfirmation } = {}) {
+  const { rows } = await pool.query(
+    `SELECT * FROM event_invitations WHERE event_id=$1 AND token=$2`, [event.id, token]);
+  const invite = rows[0];
+  if (!invite) return { status: 'notfound' };
+
+  // Already completed → show their confirmation again (idempotent).
+  if (invite.registrant_id) {
+    const { rows: r } = await pool.query(`SELECT * FROM registrants WHERE id=$1`, [invite.registrant_id]);
+    return { status: 'confirmed', invite, reg: r[0], already: true };
+  }
+
+  // redirect_form: mark that they said yes, then send them to the form to finish.
+  if (event.invitation_mode === 'redirect_form') {
+    await pool.query(
+      `UPDATE event_invitations SET status='accepted', responded_at=COALESCE(responded_at, now()), updated_at=now() WHERE id=$1`,
+      [invite.id]);
+    return { status: 'redirect', url: inviteUrls(event, token).register, invite };
+  }
+
+  // auto_confirm: create the attendee now, send the QR confirmation.
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const reg = await createRegistrantFromInvitation(client, event, invite);
+    if (!reg) { await client.query('ROLLBACK'); return { status: 'error', error: 'Could not create the attendee.' }; }
+    await client.query(
+      `UPDATE event_invitations SET status='accepted', registrant_id=$2, responded_at=now(), updated_at=now() WHERE id=$1`,
+      [invite.id, reg.id]);
+    await client.query('COMMIT');
+    if (sendConfirmation) Promise.resolve(sendConfirmation(reg)).catch(e => console.error('invite confirm email:', e && e.message));
+    return { status: 'confirmed', invite, reg };
+  } catch (e) {
+    await client.query('ROLLBACK');
+    return { status: 'error', error: e.message };
+  } finally { client.release(); }
+}
+
+export async function declineInvitation(pool, event, token) {
+  const { rows } = await pool.query(
+    `UPDATE event_invitations SET status='declined', responded_at=now(), updated_at=now()
+     WHERE event_id=$1 AND token=$2 RETURNING *`, [event.id, token]);
+  return rows[0] ? { status: 'declined', invite: rows[0] } : { status: 'notfound' };
+}
+
+// Called from /api/registrants when the form carries an invite token: link the
+// finished registration back to the invitation and mark it accepted.
+export async function linkInvitationOnRegister(client, eventId, token, reg) {
+  if (!token) return null;
+  const { rows } = await client.query(
+    `UPDATE event_invitations SET status='accepted', registrant_id=$3,
+        responded_at=COALESCE(responded_at, now()), updated_at=now()
+     WHERE event_id=$1 AND token=$2 RETURNING *`, [eventId, token, reg.id]);
+  return rows[0] || null;
+}
+
+// A small standalone page shown after Accept (auto_confirm) / Decline / errors.
+export function renderInviteResultPage(event, kind, opts = {}) {
+  const primary = event.primary_color || '#6c47ff';
+  const bg = event.bg_color || '#0f0a1a', surface = event.surface_color || '#1a1030', text = event.text_color || '#ffffff';
+  const M = {
+    confirmed: { icon: '✓', title: "You're confirmed!", body: opts.message || 'Your ticket QR code is on its way to your inbox. See you there.' },
+    declined:  { icon: '—', title: 'Thanks for letting us know', body: 'You have declined this invitation. If you change your mind, use the Accept link in your invitation.' },
+    notfound:  { icon: '?', title: 'Invitation not found', body: 'This link may have expired or already been used.' },
+    error:     { icon: '!', title: 'Something went wrong', body: opts.message || 'Please try again, or contact the organizer.' },
+  }[kind] || { icon: '', title: '', body: '' };
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${esc(M.title)} — ${esc(event.title)}</title></head>
+  <body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:${bg};color:${text};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;padding:24px;">
+    <div style="max-width:440px;text-align:center;background:${surface};border-radius:20px;padding:44px 32px;">
+      <div style="width:64px;height:64px;border-radius:50%;background:${esc(primary)};color:#fff;font-size:30px;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;">${M.icon}</div>
+      <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;opacity:.6;margin-bottom:8px;">${esc(event.title)}</div>
+      <h1 style="font-size:24px;margin:0 0 12px;">${esc(M.title)}</h1>
+      <p style="opacity:.8;line-height:1.6;margin:0;">${esc(M.body)}</p>
+    </div>
+  </body></html>`;
+}
+
+// Look up an invite by token for the register-form prefill (name/email to lock).
+export async function inviteForPrefill(pool, eventId, token) {
+  if (!token) return null;
+  const { rows } = await pool.query(
+    `SELECT full_name, email, token FROM event_invitations WHERE event_id=$1 AND token=$2`, [eventId, token]);
+  return rows[0] || null;
+}

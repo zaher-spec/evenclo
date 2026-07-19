@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { normalizePhone } from '../whatsapp.js';
 import { sendConfirmationEmail } from '../email.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
+import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
 
@@ -95,11 +96,22 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
 
   // ── register (public) ──
   router.post('/registrants', async (req, res, next) => {
-    let { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses } = req.body;
+    let { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses, invite_token } = req.body;
 
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+
+      // Invited registration: trust the invitation, not the (locked, but
+      // client-side) form fields. Override name + email from the invite so a
+      // tampered form can't register someone else under this token.
+      let invite = null;
+      if (invite_token) {
+        const { rows: iv } = await client.query(
+          `SELECT * FROM event_invitations WHERE event_id=$1 AND token=$2`, [req.event.id, invite_token]);
+        invite = iv[0] || null;
+        if (invite) { email = invite.email; if (invite.full_name) full_name = invite.full_name; }
+      }
 
       // Load fields for server-side validation
       const { rows: fields } = await client.query(
@@ -196,6 +208,9 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
           [reg.id, field_id, String(value)]
         );
       }
+
+      // Mark the invitation accepted and linked to this registrant.
+      if (invite) await linkInvitationOnRegister(client, req.event.id, invite_token, reg);
 
       await client.query('COMMIT');
       res.status(201).json({ id: reg.id, status: reg.status, qr_code: reg.qr_code });

@@ -466,7 +466,7 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null }) {
   const primary  = event.primary_color  || '#6c47ff';
   const accent   = event.accent_color   || '#ffa345';
   const bg       = event.bg_color       || '#0f0a1a';
@@ -592,6 +592,27 @@ ${embed ? `<style>
 <script>
 ${clientJs}
 </script>
+${invite ? `<script>
+// Invited registration: name + email come from the invitation, prefilled and
+// locked. The server also overrides them from the invite on submit, so this is
+// UX, not the security boundary.
+window.__INVITE_TOKEN = ${JSON.stringify(invite.token)};
+(function(){
+  var pre = ${JSON.stringify({ full_name: invite.full_name || '', email: invite.email || '' })};
+  function lockField(selectors, val){
+    var el = null;
+    for (var i=0;i<selectors.length;i++){ el = document.querySelector(selectors[i]); if (el) break; }
+    if (!el) return;
+    if (val) el.value = val;
+    el.readOnly = true;
+    el.setAttribute('aria-readonly','true');
+    el.style.opacity = '0.72';
+    el.style.cursor = 'not-allowed';
+  }
+  lockField(['[name="full_name"]','input[autocomplete="name"]'], pre.full_name);
+  lockField(['[name="email"]','input[type="email"]'], pre.email);
+})();
+</script>` : ''}
 </body>
 </html>`;
 }
@@ -935,7 +956,8 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
       body: JSON.stringify({ full_name: buyerCache.full_name, email: buyerCache.email,
         phone: buyerCache.phone || null,
         whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked,
-        attendee_type_id: selectedTypeId, responses: buyerCache.responses })
+        attendee_type_id: selectedTypeId, responses: buyerCache.responses,
+        invite_token: (window.__INVITE_TOKEN || null) })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
       if (!result.ok) throw new Error(result.data.error || 'Registration failed');

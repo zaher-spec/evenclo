@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Invitations — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --wa:#25D366; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input[type=checkbox]{ width:auto; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-wa { background:var(--wa); border-color:var(--wa); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple2); }
+.spacer { flex:1; }
+.wrap { max-width:900px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; line-height:1.5; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; text-transform:capitalize; }
+.pill-pending { background:#f3f1f7; color:var(--dim); }
+.pill-sent { background:#e8eefc; color:#2f5bd0; }
+.pill-accepted { background:#e6f4ee; color:var(--ok); }
+.pill-declined { background:#f3f1f7; color:var(--muted); }
+.pill-failed { background:#fbe9ee; color:var(--danger); }
+.rep { display:flex; gap:16px; flex-wrap:wrap; margin-top:4px; }
+.rep b { display:block; font-size:16px; line-height:1.1; }
+.rep span { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+.rep .r-pending b{color:var(--dim);} .rep .r-sent b{color:#2f5bd0;} .rep .r-accepted b{color:var(--ok);} .rep .r-declined b{color:var(--muted);} .rep .r-failed b{color:var(--danger);}
+.mode { display:flex; gap:10px; margin-top:6px; }
+.mode-opt { flex:1; border:1.5px solid var(--border); border-radius:10px; padding:12px 13px; cursor:pointer; }
+.mode-opt.on { border-color:var(--purple2); background:var(--surface2); }
+.mode-opt .mt { font-weight:700; font-size:12.5px; display:flex; align-items:center; gap:7px; }
+.mode-opt .md { font-size:11.5px; color:var(--muted); margin-top:4px; line-height:1.5; }
+.dot { width:13px; height:13px; border-radius:50%; border:2px solid var(--border-lt); flex-shrink:0; }
+.mode-opt.on .dot { border-color:var(--purple2); background:var(--purple2); box-shadow:inset 0 0 0 2px #fff; }
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); padding:6px 8px; border-bottom:1px solid var(--border); }
+td { padding:9px 8px; border-bottom:1px solid var(--border); font-size:12.5px; vertical-align:middle; }
+tr:last-child td { border-bottom:none; }
+.iname { font-weight:600; } .iemail { color:var(--muted); font-size:11.5px; }
+.tools { display:flex; gap:6px; align-items:center; justify-content:flex-end; }
+.link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+.empty { text-align:center; color:var(--dim); padding:26px 12px; font-size:12.5px; }
+.bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+#modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.5); display:none; align-items:center; justify-content:center; z-index:90; padding:16px; }
+#modal-bg.on { display:flex; }
+#modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:560px; max-height:90vh; overflow:auto; }
+#modal h3 { font-size:15px; margin-bottom:12px; }
+.mfoot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="https://evenclo.com/dashboard.html">evenclo<span>.</span></a>
+  <div class="spacer"></div>
+  <button class="btn btn-sm" id="tpl-btn">Edit templates</button>
+</div>
+
+<div class="wrap">
+  <div class="card">
+    <h3>Invitations</h3>
+    <p class="sub">Invite people who aren't registered yet. They get an email or WhatsApp with <b>Accept</b> and <b>Decline</b> buttons.</p>
+    <div class="rep" id="counts"></div>
+  </div>
+
+  <div class="card">
+    <h3>What happens when someone accepts?</h3>
+    <p class="sub">Applies to every invitation for this event.</p>
+    <div class="mode" id="mode"></div>
+  </div>
+
+  <div class="card">
+    <h3>Add people</h3>
+    <p class="sub">Add one, or paste a list below — one per line as <code>Name, email, phone</code> (email is the only required part).</p>
+    <div class="row">
+      <div><label>Full name</label><input id="one-name" placeholder="Ahmed Hassan" /></div>
+      <div><label>Email</label><input id="one-email" type="email" placeholder="ahmed@example.com" /></div>
+      <div><label>Phone (for WhatsApp)</label><input id="one-phone" placeholder="+20 100 111 2222" /></div>
+      <div style="flex:0 0 auto; display:flex; align-items:flex-end;"><button class="btn btn-primary" id="add-one">Add</button></div>
+    </div>
+    <label style="margin-top:16px;">Or paste a list</label>
+    <textarea id="bulk" rows="4" placeholder="Ahmed Hassan, ahmed@example.com, +201001112222&#10;sara@example.com&#10;Mona Ali, mona@example.com"></textarea>
+    <div style="margin-top:8px;"><button class="btn" id="add-bulk">Add list</button></div>
+  </div>
+
+  <div class="card">
+    <div class="bar">
+      <h3 style="margin:0;">People</h3>
+      <div class="spacer"></div>
+      <button class="btn btn-sm" id="send-email">Send by email</button>
+      <button class="btn btn-sm btn-wa" id="send-wa" style="display:none;">Send by WhatsApp</button>
+    </div>
+    <p class="hint" id="send-hint" style="margin:-6px 0 12px;">Sends to everyone who hasn't accepted or declined yet. Tick rows to send to just those.</p>
+    <div id="list"></div>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="modal-bg"><div id="modal"></div></div>
+
+<script src="/shell.js"></script>
+<script>
+const EVENT_ID = new URLSearchParams(location.search).get('event');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const state = { mode:'auto_confirm', wa:false, counts:{}, invitations:[], sel:new Set() };
+let toastT;
+function showToast(msg, err) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3200);
+}
+async function api(path, opts = {}) {
+  const res = await fetch('/dashboard/api' + path, { ...opts, credentials:'include',
+    headers:{ 'Content-Type':'application/json', ...(opts.headers||{}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { payload: data });
+  return data;
+}
+const closeModal = () => document.getElementById('modal-bg').classList.remove('on');
+function openModal(html) { document.getElementById('modal').innerHTML = html; document.getElementById('modal-bg').classList.add('on'); }
+document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+
+// ── render ──────────────────────────────────────────────
+function renderCounts() {
+  const c = state.counts;
+  document.getElementById('counts').innerHTML = [
+    ['pending','Pending'],['sent','Sent'],['accepted','Accepted'],['declined','Declined'],['failed','Failed']
+  ].map(([k,l]) => `<div class="r-${k}"><b>${c[k]||0}</b><span>${l}</span></div>`).join('');
+}
+function renderMode() {
+  const opts = [
+    ['auto_confirm','Confirm immediately',"Accept makes them a confirmed attendee right away and emails their QR ticket. No form to fill."],
+    ['redirect_form','Send to the form',"Accept opens the registration form with their name and email already filled and locked — they complete the rest."],
+  ];
+  document.getElementById('mode').innerHTML = opts.map(([v,t,d]) =>
+    `<div class="mode-opt ${state.mode===v?'on':''}" data-mode="${v}"><div class="mt"><span class="dot"></span>${t}</div><div class="md">${d}</div></div>`).join('');
+  document.querySelectorAll('.mode-opt').forEach(el => el.addEventListener('click', async () => {
+    const m = el.dataset.mode; if (m === state.mode) return;
+    const prev = state.mode; state.mode = m; renderMode();
+    try { await api(`/events/${EVENT_ID}/invitations/settings`, { method:'PATCH', body:{ invitation_mode:m } }); showToast('Saved'); }
+    catch (e) { state.mode = prev; renderMode(); showToast(e.message, true); }
+  }));
+}
+function statusPill(s) { return `<span class="pill pill-${s}">${s}</span>`; }
+function renderList() {
+  const el = document.getElementById('list');
+  if (!state.invitations.length) { el.innerHTML = '<div class="empty">No one invited yet. Add people above.</div>'; return; }
+  el.innerHTML = `<table><thead><tr>
+      <th style="width:26px;"><input type="checkbox" id="sel-all" /></th>
+      <th>Name</th><th>Status</th><th>Channel</th><th></th></tr></thead><tbody>${
+    state.invitations.map(i => `<tr>
+      <td><input type="checkbox" class="rsel" data-id="${i.id}" ${state.sel.has(i.id)?'checked':''} /></td>
+      <td><div class="iname">${esc(i.full_name || '—')}</div><div class="iemail">${esc(i.email)}${i.phone?' · '+esc(i.phone):''}</div></td>
+      <td>${statusPill(i.status)}${i.registrant_id?' <span class="hint" style="display:inline;">registered</span>':''}</td>
+      <td class="iemail">${i.channel || '—'}</td>
+      <td><div class="tools">
+        ${i.status!=='accepted' ? `<button class="link" data-resend="${i.id}">${i.status==='pending'?'Send':'Resend'}</button>`:''}
+        <button class="link link-danger" data-del="${i.id}">Delete</button>
+      </div></td></tr>`).join('')}</tbody></table>`;
+
+  const selAll = document.getElementById('sel-all');
+  selAll && selAll.addEventListener('change', () => {
+    state.sel = selAll.checked ? new Set(state.invitations.map(i => i.id)) : new Set();
+    renderList();
+  });
+  el.querySelectorAll('.rsel').forEach(cb => cb.addEventListener('change', () => {
+    cb.checked ? state.sel.add(cb.dataset.id) : state.sel.delete(cb.dataset.id);
+  }));
+  el.querySelectorAll('[data-resend]').forEach(b => b.addEventListener('click', () => resendOne(b.dataset.resend)));
+  el.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => delOne(b.dataset.del)));
+}
+
+// ── actions ─────────────────────────────────────────────
+async function addOne() {
+  const full_name = document.getElementById('one-name').value.trim();
+  const email = document.getElementById('one-email').value.trim();
+  const phone = document.getElementById('one-phone').value.trim();
+  if (!email) return showToast('Enter an email', true);
+  try {
+    const r = await api(`/events/${EVENT_ID}/invitations`, { method:'POST', body:{ full_name, email, phone } });
+    document.getElementById('one-name').value = document.getElementById('one-email').value = document.getElementById('one-phone').value = '';
+    showToast(r.added ? 'Added' : 'Already on the list — updated');
+    await load();
+  } catch (e) { showToast(e.message, true); }
+}
+async function addBulk() {
+  const bulk = document.getElementById('bulk').value.trim();
+  if (!bulk) return showToast('Paste at least one line', true);
+  try {
+    const r = await api(`/events/${EVENT_ID}/invitations`, { method:'POST', body:{ bulk } });
+    document.getElementById('bulk').value = '';
+    const skip = r.skipped && r.skipped.length ? `, ${r.skipped.length} skipped` : '';
+    showToast(`${r.added} added${r.updated?`, ${r.updated} updated`:''}${skip}`);
+    await load();
+  } catch (e) { showToast(e.message, true); }
+}
+async function send(channel) {
+  const ids = [...state.sel];
+  const scope = ids.length ? `${ids.length} selected` : 'everyone pending';
+  if (!confirm(`Send the invitation by ${channel === 'whatsapp' ? 'WhatsApp' : 'email'} to ${scope}?`)) return;
+  try {
+    const r = await api(`/events/${EVENT_ID}/invitations/send`, { method:'POST', body:{ channel, ids: ids.length ? ids : undefined } });
+    let msg = `Sent ${r.sent}${r.failed?`, ${r.failed} failed`:''}`;
+    if (r.errors && r.errors.length) msg += ` — ${r.errors[0].error}`;
+    showToast(msg, r.failed > 0 && r.sent === 0);
+    state.sel.clear(); await load();
+  } catch (e) { showToast(e.message, true); }
+}
+async function resendOne(id) {
+  const channel = state.wa && confirm('Send by WhatsApp? (Cancel for email)') ? 'whatsapp' : 'email';
+  try { const r = await api(`/events/${EVENT_ID}/invitations/${id}/resend`, { method:'POST', body:{ channel } });
+    showToast(r.ok ? 'Sent' : (r.error || 'Failed'), !r.ok); await load();
+  } catch (e) { showToast(e.message, true); }
+}
+async function delOne(id) {
+  if (!confirm('Remove this invitation?')) return;
+  try { await api(`/events/${EVENT_ID}/invitations/${id}`, { method:'DELETE' }); state.sel.delete(id); showToast('Removed'); await load(); }
+  catch (e) { showToast(e.message, true); }
+}
+
+// ── templates modal ─────────────────────────────────────
+async function openTemplates() {
+  let tpls;
+  try { tpls = await api(`/events/${EVENT_ID}/invitations/templates`); } catch (e) { return showToast(e.message, true); }
+  const field = (key, t) => `
+    <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px;">
+      <div style="font-weight:700; margin-bottom:2px;">${key==='invitation'?'Invitation':'Confirmation (with QR)'}</div>
+      <div class="hint" style="margin-bottom:8px;">Tags: <code>{{full_name}}</code>, <code>{{event_title}}</code>.${key==='invitation'?' Accept / Decline buttons are added automatically.':' The QR code is added automatically.'}</div>
+      <label>Subject</label><input data-sub="${key}" value="${esc(t.subject)}" />
+      <label>Body (HTML)</label><textarea data-body="${key}" rows="4">${esc(t.body_html)}</textarea>
+    </div>`;
+  openModal(`<h3>Invitation emails</h3>${field('invitation', tpls.invitation)}${field('invited_confirmation', tpls.invited_confirmation)}
+    <div class="mfoot"><button class="btn" id="m-cancel">Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
+  document.getElementById('m-cancel').addEventListener('click', closeModal);
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      for (const key of ['invitation','invited_confirmation']) {
+        const subject = document.querySelector(`[data-sub="${key}"]`).value.trim();
+        const body_html = document.querySelector(`[data-body="${key}"]`).value.trim();
+        if (!subject || !body_html) { showToast('Subject and body are required', true); return; }
+        await api(`/events/${EVENT_ID}/invitations/templates/${key}`, { method:'PUT', body:{ subject, body_html } });
+      }
+      closeModal(); showToast('Templates saved');
+    } catch (e) { showToast(e.message, true); }
+  });
+}
+
+// ── load ────────────────────────────────────────────────
+async function load() {
+  const d = await api(`/events/${EVENT_ID}/invitations`);
+  state.mode = d.invitation_mode; state.wa = d.whatsapp_enabled; state.counts = d.counts; state.invitations = d.invitations;
+  document.getElementById('send-wa').style.display = state.wa ? '' : 'none';
+  renderCounts(); renderMode(); renderList();
+}
+
+document.getElementById('add-one').addEventListener('click', addOne);
+document.getElementById('add-bulk').addEventListener('click', addBulk);
+document.getElementById('send-email').addEventListener('click', () => send('email'));
+document.getElementById('send-wa').addEventListener('click', () => send('whatsapp'));
+document.getElementById('tpl-btn').addEventListener('click', openTemplates);
+
+(async () => {
+  if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
+  try { await load(); } catch (e) { showToast('Load failed: ' + e.message, true); }
+})();
+</script>
+</body>
+</html>
