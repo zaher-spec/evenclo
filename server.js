@@ -35,6 +35,8 @@ import { accountFor } from './payments/manual-transfer.js';
 import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
 import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
+import invitationsRoutes from './routes/invitations.js';
+import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
@@ -102,6 +104,7 @@ app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
+app.use('/dashboard/api', invitationsRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
@@ -209,6 +212,31 @@ app.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
+// Invitation Accept / Decline — the buttons in the invitation email/WhatsApp.
+app.get('/invite/:token/accept', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const result = await acceptInvitation(pool, req.event, req.params.token, {
+      sendConfirmation: (reg) => sendInvitedConfirmation(pool, req.event, reg),
+    });
+    if (result.status === 'redirect') return res.redirect(result.url);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (result.status === 'confirmed') return res.send(renderInviteResultPage(req.event, 'confirmed'));
+    if (result.status === 'notfound')  return res.status(404).send(renderInviteResultPage(req.event, 'notfound'));
+    return res.status(500).send(renderInviteResultPage(req.event, 'error', { message: result.error }));
+  } catch (err) { next(err); }
+});
+
+app.get('/invite/:token/decline', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const result = await declineInvitation(pool, req.event, req.params.token);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.status(result.status === 'notfound' ? 404 : 200)
+       .send(renderInviteResultPage(req.event, result.status === 'notfound' ? 'notfound' : 'declined'));
+  } catch (err) { next(err); }
+});
+
 // /register serves the CMS "register" page (built in the page builder) when one
 // exists — so its sections, content and styles actually go live. If there's no
 // such page, it falls back to the bare form. ?embed=1 is ALWAYS the bare form:
@@ -217,7 +245,13 @@ app.get('/', async (req, res, next) => {
 app.get('/register', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
-    if (req.query.embed !== '1') {
+    // An invited link renders the bare form directly with name + email prefilled
+    // and locked. We bypass the CMS register page here on purpose: the invitee is
+    // completing their registration, and the prefill must reach the actual form
+    // (not an iframed copy inside a page).
+    const invite = req.query.invite ? await inviteForPrefill(pool, req.event.id, req.query.invite) : null;
+
+    if (req.query.embed !== '1' && !invite) {
       const result = await loadPage(pool, req.event.id, 'register');
       if (result) {
         trackView(req, 'register');
@@ -234,7 +268,9 @@ app.get('/register', async (req, res, next) => {
     ]);
     trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, preview: false, embed: req.query.embed === '1' }));
+    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
+      preview: false, embed: req.query.embed === '1',
+      invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null }));
   } catch (err) { next(err); }
 });
 

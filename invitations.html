@@ -279,7 +279,19 @@ document.getElementById('tpl-btn').addEventListener('click', openTemplates);
 
 (async () => {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
-  try { await load(); } catch (e) { showToast('Load failed: ' + e.message, true); }
+  // Render the shell first (toggle, counts, list) with defaults so the page is
+  // never blank, then hydrate from the API. If the API can't be reached, the
+  // toggle still shows and we say what's wrong.
+  renderCounts(); renderMode(); renderList();
+  try {
+    await load();
+  } catch (e) {
+    const msg = /404/.test(e.message)
+      ? 'The invitations API isn\'t responding (404). If you just deployed, the server may need the new backend and a restart.'
+      : 'Load failed: ' + e.message;
+    showToast(msg, true);
+    document.getElementById('list').innerHTML = `<div class="empty">${esc(msg)}</div>`;
+  }
 })();
 </script>
 </body>
