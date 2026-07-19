@@ -393,6 +393,24 @@ export default function formsRoutes(pool) {
         [ev.id]
       );
 
+      // Recreate the canonical email built-in when it's missing. email and
+      // full_name are normally seeded by migration 006, but if that built-in was
+      // deleted (or the event predates the seed), the only Email field a user can
+      // add through this endpoint came back with a NULL key — and then every
+      // check that looks for field_key='email' (ticket-delivery gate, the
+      // required-contact guard, gatherBuyer's lift to the top-level email) failed,
+      // even though an Email field was plainly sitting in the form. So: if someone
+      // adds an Email-typed field and the form has no keyed email yet, make THIS
+      // the email field. Same reasoning could apply to full_name, but text fields
+      // aren't distinguishable by type, so only email is safely auto-keyable.
+      let resolvedKey = field_key || null;
+      let resolvedBuiltin = !!field_key;
+      if (!resolvedKey && field_type === 'email') {
+        const { rows: hasEmail } = await pool.query(
+          `SELECT 1 FROM event_registration_fields WHERE event_id=$1 AND field_key='email' LIMIT 1`, [ev.id]);
+        if (!hasEmail.length) { resolvedKey = 'email'; resolvedBuiltin = true; }
+      }
+
       const { rows } = await pool.query(
         `INSERT INTO event_registration_fields
            (event_id, step_id, label, field_type, required, placeholder, helper_text,
@@ -408,10 +426,8 @@ export default function formsRoutes(pool) {
           JSON.stringify(visible_options ?? []),
           attendee_type_ids?.length ? attendee_type_ids : null,
           maxRow[0].n,
-          // Without this the route would accept field_key, validate it, and
-          // silently drop it -- a phone field that gathers nothing.
-          field_key || null,
-          !!field_key,
+          resolvedKey,
+          resolvedBuiltin,
         ]
       );
       res.status(201).json(rows[0]);

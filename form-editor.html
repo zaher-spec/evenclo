@@ -500,7 +500,12 @@ function stageStatus(st) {
   if (st === 'steps')  return (ev && ev.form_mode === 'multi' && !steps.length)
     ? { ok: false, msg: 'Multi-step mode is on but there are no steps.' } : { ok: true };
   if (st === 'fields') {
-    const email = fields.find(f => f.field_key === 'email');
+    // Recognise the email field by key OR by type: a field the builder shows as
+    // "Email" is type 'email' even if it lost the 'email' key. The server now
+    // re-keys such a field on save, but detecting both keeps the warning honest
+    // in the meantime instead of claiming there's no email field when one is
+    // sitting right there.
+    const email = fields.find(f => f.field_key === 'email' || f.field_type === 'email');
     if (!email) return { ok: false, msg: 'The form has no Email field — registrants cannot be sent a ticket.' };
     if (!email.required) return { ok: false, msg: 'The Email field is not required.' };
     return { ok: true };
