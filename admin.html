@@ -1079,11 +1079,23 @@
       '<p class="sub" style="margin-top:10px;color:#3ecf8e;">All set — your event is ready to go live. 🎉</p>');
   }
   // ── Email editor panel ─────────────────────────────────
-  const DEFAULT_CONFIRMATION = {
-    key: 'confirmation', name: 'Confirmation / QR ticket',
-    subject: "Your ticket for {{event_title}}",
-    body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>",
-  };
+  // Built-in, keyed templates the editor manages. Each shows as its own row
+  // (default until customized). The order here is the order they appear in.
+  const BUILTIN_TEMPLATES = [
+    { key: 'confirmation', name: 'Confirmation / QR ticket',
+      hint: 'Sent when someone registers or completes a paid ticket (also used for approvals and waitlist promotions).',
+      subject: "Your ticket for {{event_title}}",
+      body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>" },
+    { key: 'invitation', name: 'Invitation',
+      hint: 'Sent from the Invitations page. The Accept and Decline buttons are added automatically.',
+      subject: "You're invited to {{event_title}}",
+      body_html: "<p>Hi {{full_name}},</p><p>You're invited to <strong>{{event_title}}</strong>. We'd love for you to join us.</p><p>Let us know if you can make it:</p>" },
+    { key: 'invited_confirmation', name: 'Invitation confirmed',
+      hint: 'Sent when an invitee accepts (auto-confirm mode). The QR code is added automatically.',
+      subject: "You're confirmed for {{event_title}}",
+      body_html: "<p>Hi {{full_name}},</p><p>Thanks for accepting — you're confirmed for <strong>{{event_title}}</strong>.</p><p>Your ticket QR code is below. Have it ready at the door.</p>" },
+  ];
+  const builtinByKey = k => BUILTIN_TEMPLATES.find(b => b.key === k);
   let emTemplates = [], emCurrent = null;
 
   async function loadEmailPanel() {
@@ -1091,36 +1103,54 @@
     try {
       const d = await api(`/events/${currentEvent.id}/email-templates`);
       emTemplates = d.templates;
-      const hasOverride = d.has_confirmation_override;
       const listEl = document.getElementById('em-list');
-      const builtinRow = `
-        <div class="ov-check" data-em="__confirmation" style="cursor:pointer;">
-          <span class="ov-tick" style="${hasOverride ? 'background:#FFA345;border-color:#FFA345;color:#2a1200;' : ''}">✉</span>
-          <span style="flex:1;">Confirmation / QR ticket <span class="sub">(${hasOverride ? 'customized' : 'default'})</span></span>
+      // "customized" means an edited row exists whose content differs from the
+      // built-in default (so an event seeded with the default text still reads
+      // "default").
+      const isCustomized = bt => {
+        const row = emTemplates.find(t => t.key === bt.key);
+        return !!row && (row.subject !== bt.subject || row.body_html !== bt.body_html);
+      };
+      const builtinRows = BUILTIN_TEMPLATES.map(bt => {
+        const customized = isCustomized(bt);
+        return `<div class="ov-check" data-em="__builtin:${bt.key}" style="cursor:pointer;">
+          <span class="ov-tick" style="${customized ? 'background:#FFA345;border-color:#FFA345;color:#2a1200;' : ''}">✉</span>
+          <span style="flex:1;">${escapeHtml(bt.name)} <span class="sub">(${customized ? 'customized' : 'default'})</span></span>
         </div>`;
-      listEl.innerHTML = builtinRow + emTemplates.filter(t => !t.key).map(t => `
+      }).join('');
+      const campaignRows = emTemplates.filter(t => !t.key).map(t => `
         <div class="ov-check" data-em="${t.id}" style="cursor:pointer;">
           <span class="ov-tick">✉</span>
           <span style="flex:1;">${escapeHtml(t.name)}</span>
         </div>`).join('');
+      listEl.innerHTML = builtinRows + (campaignRows ? `<div class="sub" style="margin:10px 2px 4px;">Your templates</div>${campaignRows}` : '');
       listEl.querySelectorAll('[data-em]').forEach(row => row.addEventListener('click', () => openTemplate(row.dataset.em)));
       const sel = document.getElementById('cp-template');
+      const confRow = emTemplates.find(t => t.key === 'confirmation');
       sel.innerHTML = '<option value="">Choose…</option>' +
         emTemplates.filter(t => !t.key).map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('') +
-        (hasOverride ? `<option value="${emTemplates.find(t => t.key === 'confirmation').id}">Confirmation / QR ticket</option>` : '');
+        (confRow ? `<option value="${confRow.id}">Confirmation / QR ticket</option>` : '');
       const types = await api(`/events/${currentEvent.id}/attendee-types2`).catch(() => []);
       document.getElementById('cp-type').innerHTML = '<option value="">Any</option>' + types.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
     } catch (err) { document.getElementById('em-list').innerHTML = `<p class="sub">${escapeHtml(err.message)}</p>`; }
   }
 
   function openTemplate(id) {
+    let builtin = null;
     if (id === '__new') emCurrent = { name: '', subject: '', body_html: '<p>Hi {{first_name}},</p><p></p>' };
-    else if (id === '__confirmation') emCurrent = emTemplates.find(t => t.key === 'confirmation') || { ...DEFAULT_CONFIRMATION, isDefault: true };
+    else if (id && id.indexOf('__builtin:') === 0) {
+      const key = id.slice('__builtin:'.length);
+      builtin = builtinByKey(key);
+      const existing = emTemplates.find(t => t.key === key);
+      emCurrent = existing ? { ...existing } : { key, name: builtin.name, subject: builtin.subject, body_html: builtin.body_html, isDefault: true };
+    }
     else emCurrent = emTemplates.find(t => t.id === id);
     if (!emCurrent) return;
-    const isBuiltin = emCurrent.key === 'confirmation' || emCurrent.isDefault;
-    document.getElementById('em-edit-title').textContent = isBuiltin ? 'Confirmation / QR ticket' : (emCurrent.id ? 'Edit template' : 'New template');
+    if (!builtin && emCurrent.key) builtin = builtinByKey(emCurrent.key);
+    const isBuiltin = !!emCurrent.key || emCurrent.isDefault;
+    document.getElementById('em-edit-title').textContent = builtin ? builtin.name : (emCurrent.id ? 'Edit template' : 'New template');
     document.getElementById('em-editor').innerHTML = `
+      ${builtin ? `<p class="sub" style="margin:0 0 8px;">${escapeHtml(builtin.hint)}</p>` : ''}
       ${isBuiltin ? '' : `<label class="ov-label">Template name</label><input type="text" id="em-name" class="ov-input" value="${escapeHtml(emCurrent.name || '')}" />`}
       <label class="ov-label">Subject</label>
       <input type="text" id="em-subject" class="ov-input" value="${escapeHtml(emCurrent.subject || '')}" />
@@ -1178,8 +1208,8 @@
       const msg = document.getElementById('em-msg');
       try {
         const body = {
-          key: isBuiltin ? 'confirmation' : undefined,
-          name: isBuiltin ? 'Confirmation / QR ticket' : document.getElementById('em-name').value.trim(),
+          key: isBuiltin ? emCurrent.key : undefined,
+          name: isBuiltin ? (builtin ? builtin.name : emCurrent.name) : document.getElementById('em-name').value.trim(),
           subject: document.getElementById('em-subject').value.trim(),
           body_html: emGetBody(),
         };
@@ -1191,7 +1221,7 @@
     });
     const resetBtn = document.getElementById('em-reset');
     if (resetBtn) resetBtn.addEventListener('click', async () => {
-      if (!confirm('Reset the confirmation email to the built-in default?')) return;
+      if (!confirm(`Reset “${builtin ? builtin.name : 'this email'}” to the built-in default?`)) return;
       await api(`/email-templates/${emCurrent.id}`, { method: 'DELETE' });
       document.getElementById('em-editor').innerHTML = '<p class="sub">Reset — using the default again.</p>';
       loadEmailPanel();

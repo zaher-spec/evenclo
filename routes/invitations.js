@@ -52,23 +52,11 @@ export default function invitationsRoutes(pool) {
              accepted: by.accepted||0, declined: by.declined||0, failed: by.failed||0 };
   };
 
-  // Make sure the two templates exist as rows so they also appear in the email
-  // editor. Idempotent; a no-op once seeded (migration seeds existing events).
-  async function ensureTemplates(eventId) {
-    for (const t of [DEFAULT_INVITATION_TEMPLATE, DEFAULT_INVITED_CONFIRMATION_TEMPLATE]) {
-      await pool.query(
-        `INSERT INTO email_templates (event_id, key, name, subject, body_html)
-         VALUES ($1,$2,$3,$4,$5) ON CONFLICT (event_id, key) WHERE key IS NOT NULL DO NOTHING`,
-        [eventId, t.key, t.name, t.subject, t.body_html]);
-    }
-  }
-
   // ── list + settings ─────────────────────────────────────
   router.get('/events/:eventId/invitations', adminOnly, async (req, res, next) => {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      await ensureTemplates(ev.id);
       const { rows } = await pool.query(
         `SELECT i.*, r.status AS registrant_status
            FROM event_invitations i LEFT JOIN registrants r ON r.id = i.registrant_id
