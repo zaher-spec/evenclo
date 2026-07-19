@@ -209,17 +209,24 @@ app.get('/', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Non-homepage CMS pages, e.g. summit.evenclo.com/speakers. Only reachable
-// for events using the new section system - legacy events have no concept
-// of additional pages, so this 404s for them rather than guessing.
-// /register renders THE form builder's renderer — the exact same
-// renderFormHtml the editor preview uses — so preview and live can never
-// diverge again. This intentionally shadows any CMS page with slug
-// 'register'; the legacy section-based form remains only for forms embedded
-// inline on other pages.
+// /register serves the CMS "register" page (built in the page builder) when one
+// exists — so its sections, content and styles actually go live. If there's no
+// such page, it falls back to the bare form. ?embed=1 is ALWAYS the bare form:
+// it's what the registration_form section iframes, and rendering the CMS page
+// there would recurse (page -> section -> page).
 app.get('/register', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
+    if (req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'register');
+      if (result) {
+        trackView(req, 'register');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPage(result.page, result.sections, req.event));
+      }
+      // No CMS 'register' page — fall through to the bare form below.
+    }
     const [types, steps, fields] = await Promise.all([
       pool.query(`SELECT * FROM event_attendee_types WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
       pool.query(`SELECT * FROM event_form_steps WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
