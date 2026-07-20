@@ -580,6 +580,9 @@ ${embed ? `<style>
   <h1 class="erf-title">${esc(event.title)}</h1>
   ${typeSelector}
   <form id="${formId}" novalidate style="${types.length > 1 ? 'display:none;' : ''}">
+    <div aria-hidden="true" style="position:absolute;left:-9999px;top:-9999px;height:0;width:0;overflow:hidden;">
+      <label>Company website<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
+    </div>
     ${formBody}
     <p class="erf-global-error" id="${formId}_global_err"></p>
   </form>
@@ -590,6 +593,7 @@ ${embed ? `<style>
   </div>
 </div>
 <script>
+window.__ERF_T0 = window.__ERF_T0 || Date.now();
 ${clientJs}
 </script>
 ${invite ? `<script>
@@ -798,6 +802,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
   var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : window.location.pathname.replace(/\\/register.*/, '');
   var CFG = null, TICKETS = [], payActive = false;
   var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
+  var appliedCode = '', discountAmt = 0;
   var ticketPhaseEl = null, payPhaseEl = null, loadingEl = null;
   function escHtml(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function currC(){ return (CFG && CFG.currency) || 'EGP'; }
@@ -889,14 +894,35 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
       else { var tax = sub * CFG.tax.rate / 100; taxLine = row(escHtml(CFG.tax.name) + ' (' + CFG.tax.rate + '%)', currC() + ' ' + moneyC(tax)); total = sub + tax; }
     }
     var methodHtml = methods.length > 1 ? methods.map(function(m, i){ return '<div class="erf-pay-method' + (i === 0 ? ' selected' : '') + '" data-pm="' + m.provider_id + '"><input type="radio" name="' + formId + '_pm" ' + (i === 0 ? 'checked' : '') + '/> ' + escHtml(m.label || m.provider) + '</div>'; }).join('') : '';
+    var grand = Math.max(0, total - discountAmt);
+    var discLine = discountAmt > 0 ? row('Discount', '− ' + currC() + ' ' + moneyC(discountAmt)) : '';
     payPhaseEl.innerHTML = '<div class="erf-step-title">Payment</div><div class="erf-pay-summary">'
-      + row(escHtml(selTicket.name) + ' × ' + selQty, currC() + ' ' + moneyC(sub)) + taxLine
-      + '<div class="erf-pay-total"><span>Total</span><span>' + currC() + ' ' + moneyC(total) + '</span></div></div>'
+      + row(escHtml(selTicket.name) + ' × ' + selQty, currC() + ' ' + moneyC(sub)) + taxLine + discLine
+      + '<div class="erf-pay-total"><span>Total</span><span>' + currC() + ' ' + moneyC(grand) + '</span></div></div>'
+      + '<div class="erf-promo" style="display:flex;gap:8px;margin-bottom:14px;">'
+      + '<input type="text" id="' + formId + '_promo" placeholder="Promo code" value="' + escHtml(appliedCode) + '" style="flex:1;text-transform:uppercase;" />'
+      + '<button type="button" class="erf-btn" id="' + formId + '_promo_apply" style="padding:11px 18px;">' + (discountAmt > 0 ? 'Remove' : 'Apply') + '</button></div>'
+      + '<p class="erf-promo-msg" id="' + formId + '_promo_msg" style="font-size:12.5px;margin:-8px 0 12px;"></p>'
       + (methodHtml ? '<div style="margin-bottom:16px">' + methodHtml + '</div>' : '')
-      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">Pay ' + currC() + ' ' + moneyC(total) + '</button>'
+      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">Pay ' + currC() + ' ' + moneyC(grand) + '</button>'
       + '<p class="erf-global-error" id="' + formId + '_pay_err"></p>';
     payPhaseEl.style.display = '';
     qsa('.erf-pay-method', payPhaseEl).forEach(function(m){ m.addEventListener('click', function(){ qsa('.erf-pay-method', payPhaseEl).forEach(function(x){ x.classList.remove('selected'); var r = x.querySelector('input'); if (r) r.checked = false; }); m.classList.add('selected'); var r = m.querySelector('input'); if (r) r.checked = true; selProvider = m.dataset.pm; }); });
+    qs('#' + formId + '_promo_apply').addEventListener('click', function(){
+      var msg = qs('#' + formId + '_promo_msg');
+      if (discountAmt > 0) { appliedCode = ''; discountAmt = 0; showPayPhase(); return; } // Remove
+      var code = (qs('#' + formId + '_promo').value || '').trim();
+      if (!code) return;
+      if (PREVIEW) { if (msg) { msg.style.color = 'var(--erf-muted,#888)'; msg.textContent = 'Preview: codes are checked at checkout.'; } return; }
+      fetch(API_BASE + '/api/apply-code', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: code, attendee_type_id: selectedTypeId, items: [{ ticket_id: selTicket.id, quantity: selQty }] }) })
+        .then(function(r){ return r.json(); })
+        .then(function(d){
+          if (d && d.valid) { appliedCode = code; discountAmt = Number(d.discount_amount) || 0; showPayPhase(); }
+          else if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = (d && d.message) || 'That code isn’t valid.'; }
+        })
+        .catch(function(){ if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = 'Could not check that code.'; } });
+    });
     qs('#' + formId + '_pay').addEventListener('click', doCheckout);
   }
   function doCheckout(){
@@ -909,7 +935,8 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
       body: JSON.stringify({ attendee_type_id: selectedTypeId, provider_id: selProvider,
         buyer: { full_name: buyerCache.full_name, email: buyerCache.email, phone: buyerCache.phone,
           whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked },
-        items: [{ ticket_id: selTicket.id, quantity: selQty }], responses: buyerCache.responses })
+        items: [{ ticket_id: selTicket.id, quantity: selQty }], responses: buyerCache.responses,
+        discount_code: appliedCode || null })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(res){ if (!res.ok) throw new Error(res.data.error || 'Could not start payment'); window.location.href = res.data.redirect_url; })
     .catch(function(e){ if (err){ err.textContent = e.message + ' Please try again.'; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = 'Retry payment'; } });
@@ -957,7 +984,9 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
         phone: buyerCache.phone || null,
         whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked,
         attendee_type_id: selectedTypeId, responses: buyerCache.responses,
-        invite_token: (window.__INVITE_TOKEN || null) })
+        invite_token: (window.__INVITE_TOKEN || null),
+        company_website: ((qs('[name=company_website]', formEl) || {}).value || ''),
+        form_elapsed_ms: (Date.now() - (window.__ERF_T0 || Date.now())) })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
       if (!result.ok) throw new Error(result.data.error || 'Registration failed');

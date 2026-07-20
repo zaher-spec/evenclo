@@ -84,6 +84,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 <div class="tabs">
   <div class="tab on" data-tab="payment">Payment methods</div>
   <div class="tab" data-tab="tickets">Tickets</div>
+  <div class="tab" data-tab="discounts">Discounts</div>
+  <div class="tab" data-tab="recon">Reconciliation</div>
 </div>
 
 <div class="wrap">
@@ -124,6 +126,29 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
     </div>
     <div id="tk-list"></div>
   </div>
+
+  <!-- DISCOUNTS -->
+  <div class="view" id="view-discounts">
+    <div class="card" style="margin-bottom:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div><h3 style="font-size:15px;">Discount codes</h3><p class="sub" style="color:var(--muted);font-size:12px;margin:0;">Promo codes attendees enter at checkout. A code that takes the total to zero registers them for free.</p></div>
+        <button class="btn btn-primary btn-sm" id="dc-add">+ New code</button>
+      </div>
+    </div>
+    <div id="dc-list"></div>
+  </div>
+
+  <!-- RECONCILIATION -->
+  <div class="view" id="view-recon">
+    <div class="card" style="margin-bottom:14px;display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+      <div><label class="lbl">From</label><input type="date" id="rc-from" /></div>
+      <div><label class="lbl">To</label><input type="date" id="rc-to" /></div>
+      <button class="btn btn-sm" id="rc-apply">Apply</button>
+      <div style="flex:1;"></div>
+      <button class="btn btn-sm" id="rc-csv">Export CSV</button>
+    </div>
+    <div id="rc-body"><p class="sub">Loading…</p></div>
+  </div>
 </div>
 
 <div class="modal-bg" id="modal"><div class="modal" id="modal-inner"></div></div>
@@ -150,6 +175,10 @@ async function init(){
     document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===t));
     $('view-payment').classList.toggle('on',t.dataset.tab==='payment');
     $('view-tickets').classList.toggle('on',t.dataset.tab==='tickets');
+    $('view-discounts').classList.toggle('on',t.dataset.tab==='discounts');
+    $('view-recon').classList.toggle('on',t.dataset.tab==='recon');
+    if(t.dataset.tab==='discounts') loadDiscounts();
+    if(t.dataset.tab==='recon') loadRecon();
   });
   $('s-tax').onchange=()=>{ $('tax-fields').style.display=$('s-tax').checked?'flex':'none'; };
   $('save-settings').onclick=persistSettings;
@@ -366,6 +395,109 @@ async function saveTicket(){
     closeModal(); await loadAll(); toast('Saved');
   }catch(e){ toast(e.message,1); }
 }
+
+// ── Discount codes ──
+function openModal(html){ $('modal-inner').innerHTML=html; $('modal').classList.add('on'); }
+async function loadDiscounts(){
+  const cur=(state.settings&&state.settings.currency)||'EGP';
+  let codes=[];
+  try{ codes=await api('/events/'+eventId+'/discount-codes'); }catch(e){ $('dc-list').innerHTML=`<p class="sub">${esc(e.message)}</p>`; return; }
+  if(!codes.length){ $('dc-list').innerHTML='<div class="card"><p class="sub" style="margin:0;">No codes yet. Create one to offer a discount at checkout.</p></div>'; }
+  else $('dc-list').innerHTML='<div class="card" style="padding:0;overflow:hidden;">'+codes.map(c=>{
+    const val=c.kind==='percent'?`${money(c.value)}% off`:`${esc(cur)} ${money(c.value)} off`;
+    const used=c.max_redemptions?`${c.redeemed_count}/${c.max_redemptions} used`:`${c.redeemed_count} used`;
+    const when=[c.starts_at?`from ${fmtDate(c.starts_at)}`:'',c.ends_at?`until ${fmtDate(c.ends_at)}`:''].filter(Boolean).join(' ');
+    const min=c.min_subtotal?` · min ${esc(cur)} ${money(c.min_subtotal)}`:'';
+    return `<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border);">
+      <div style="flex:1;">
+        <div style="font-weight:700;font-family:monospace;font-size:13px;">${esc(c.code)} ${c.active?'':'<span class="sub" style="font-weight:400;">(inactive)</span>'}</div>
+        <div class="sub" style="font-size:11.5px;">${val} · ${used}${min}${when?' · '+when:''}</div>
+      </div>
+      <button class="btn btn-sm" data-edit="${c.id}">Edit</button>
+      <button class="btn btn-sm" data-del="${c.id}" style="color:var(--danger);">Delete</button>
+    </div>`;}).join('')+'</div>';
+  $('dc-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>dcModal(codes.find(c=>c.id===b.dataset.edit)));
+  $('dc-list').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('Delete this code?'))return; try{await api('/discount-codes/'+b.dataset.del,{method:'DELETE'}); loadDiscounts();}catch(e){toast(e.message,1);} });
+}
+function dcModal(c){
+  const e=c||{code:'',kind:'percent',value:'',active:true};
+  const cur=(state.settings&&state.settings.currency)||'EGP';
+  openModal(`<h3 style="margin-bottom:12px;">${c?'Edit code':'New discount code'}</h3>
+    <label class="lbl">Code</label><input id="dc-code" value="${esc(e.code)}" placeholder="SAVE20" style="text-transform:uppercase;" />
+    <div style="display:flex;gap:10px;margin-top:10px;">
+      <div style="flex:1;"><label class="lbl">Type</label><select id="dc-kind"><option value="percent" ${e.kind==='percent'?'selected':''}>Percentage</option><option value="fixed" ${e.kind==='fixed'?'selected':''}>Fixed amount</option></select></div>
+      <div style="flex:1;"><label class="lbl">Value</label><input id="dc-value" type="number" step="0.01" value="${e.value}" /></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:10px;">
+      <div style="flex:1;"><label class="lbl">Max redemptions</label><input id="dc-max" type="number" value="${e.max_redemptions||''}" placeholder="unlimited" /></div>
+      <div style="flex:1;"><label class="lbl">Min order (${esc(cur)})</label><input id="dc-min" type="number" step="0.01" value="${e.min_subtotal||''}" placeholder="none" /></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:10px;">
+      <div style="flex:1;"><label class="lbl">Starts</label><input id="dc-start" type="date" value="${e.starts_at?String(e.starts_at).slice(0,10):''}" /></div>
+      <div style="flex:1;"><label class="lbl">Ends</label><input id="dc-end" type="date" value="${e.ends_at?String(e.ends_at).slice(0,10):''}" /></div>
+    </div>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12.5px;"><input type="checkbox" id="dc-active" ${e.active?'checked':''} style="width:auto;" /> Active</label>
+    <div class="modal-foot" style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="dc-save">${c?'Update':'Create'}</button></div>`);
+  $('dc-save').onclick=async()=>{
+    const body={ code:$('dc-code').value.trim(), kind:$('dc-kind').value, value:$('dc-value').value,
+      max_redemptions:$('dc-max').value||null, min_subtotal:$('dc-min').value||null,
+      starts_at:$('dc-start').value||null, ends_at:$('dc-end').value||null, active:$('dc-active').checked };
+    try{ if(c) await api('/discount-codes/'+c.id,{method:'PATCH',body}); else await api('/events/'+eventId+'/discount-codes',{method:'POST',body}); closeModal(); loadDiscounts(); toast('Saved'); }
+    catch(err){ toast(err.message,1); }
+  };
+}
+document.getElementById('dc-add').onclick=()=>dcModal(null);
+
+// ── Reconciliation ──
+function rcQS(){ const f=$('rc-from').value, tt=$('rc-to').value; const q=[]; if(f)q.push('from='+f); if(tt)q.push('to='+tt); return q.length?'?'+q.join('&'):''; }
+async function loadRecon(){
+  const cur=(state.settings&&state.settings.currency)||'EGP';
+  let d; try{ d=await api('/events/'+eventId+'/reconciliation'+rcQS()); }catch(e){ $('rc-body').innerHTML=`<p class="sub">${esc(e.message)}</p>`; return; }
+  const s=d.summary, C=v=>esc(cur)+' '+money(v);
+  const cards=[['Net collected',C(s.net),'var(--ok)'],['Gross paid',C(s.gross_paid),''],['Refunded',C(s.refunded_gross),'var(--danger)'],['Discounts given',C(s.discount_total),''],['Paid orders',s.paid_orders,''],['Pending',s.pending_orders,''],['Failed / expired',s.failed_orders,'']];
+  let html='<div class="card" style="margin-bottom:14px;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;">'
+    +cards.map(c=>`<div><div class="sub" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;">${c[0]}</div><div style="font-size:18px;font-weight:700;${c[2]?'color:'+c[2]:''}">${c[1]}</div></div>`).join('')+'</div></div>';
+  if(d.by_provider.length){ html+='<div class="card" style="margin-bottom:14px;"><h3 style="font-size:13px;margin-bottom:8px;">By payment method</h3>'
+    +d.by_provider.map(p=>`<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12.5px;"><span>${esc(p.provider)} <span class="sub">(${p.orders})</span></span><b>${C(p.gross)}</b></div>`).join('')+'</div>'; }
+  html+='<div class="card"><h3 style="font-size:13px;margin-bottom:8px;">Needs attention '+(d.discrepancies.length?`<span class="sub">(${d.discrepancies.length})</span>`:'')+'</h3>';
+  html+= d.discrepancies.length? d.discrepancies.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;"><span>${esc(x.invoice_number||x.id.slice(0,8))} · <span style="color:var(--danger)">${esc(x.issue)}</span></span><span class="sub">${esc(cur)} ${money(x.total)} · ${fmtDate(x.created_at)}</span></div>`).join('') : '<p class="sub" style="margin:0;">Everything reconciles. No discrepancies.</p>';
+  html+='</div>';
+  $('rc-body').innerHTML=html;
+  loadReconOrders(cur);
+}
+async function loadReconOrders(cur){
+  let orders; try{ orders=await api('/events/'+eventId+'/orders'); }catch(e){ return; }
+  const paid=orders.filter(o=>o.status==='paid'||o.status==='refunded');
+  const wrap=document.createElement('div'); wrap.className='card'; wrap.style.marginTop='14px';
+  wrap.innerHTML='<h3 style="font-size:13px;margin-bottom:8px;">Paid orders</h3>'+(paid.length?paid.map(o=>{
+    const refunded=Number(o.refunded_amount||0);
+    const refundable=o.status==='paid' && (Number(o.total)-refunded)>0.001;
+    const tag=o.status==='refunded'?'<span class="sub" style="color:var(--danger)">refunded</span>':(refunded>0?`<span class="sub">${esc(cur)} ${money(refunded)} refunded</span>`:'');
+    return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
+      <div style="flex:1;"><b>${esc(o.invoice_number||o.id.slice(0,8))}</b> · ${esc(o.buyer_email||'')} ${tag}</div>
+      <div>${esc(cur)} ${money(o.total)}</div>
+      ${refundable?`<button class="btn btn-sm" data-refund="${o.id}" data-total="${o.total}" data-ref="${refunded}" data-cur="${esc(cur)}" style="color:var(--danger)">Refund</button>`:''}
+    </div>`;}).join(''):'<p class="sub" style="margin:0;">No paid orders yet.</p>');
+  $('rc-body').appendChild(wrap);
+  wrap.querySelectorAll('[data-refund]').forEach(b=>b.onclick=()=>refundModal(b.dataset));
+}
+function refundModal(d){
+  const remaining=(Number(d.total)-Number(d.ref)).toFixed(2);
+  openModal(`<h3 style="margin-bottom:6px;">Refund order</h3>
+    <p class="sub" style="margin-bottom:12px;">Up to ${esc(d.cur)} ${money(remaining)} can be refunded. Leave the amount blank for a full refund (frees the seat and cancels the attendee).</p>
+    <label class="lbl">Amount (${esc(d.cur)})</label><input id="rf-amt" type="number" step="0.01" placeholder="${remaining} (full)" />
+    <label class="lbl">Reason (optional)</label><input id="rf-reason" placeholder="Customer request" />
+    <div class="modal-foot" style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="rf-go" style="background:var(--danger);border-color:var(--danger);">Refund</button></div>`);
+  $('rf-go').onclick=async()=>{
+    const amt=$('rf-amt').value.trim();
+    if(!confirm('Issue this refund? This cannot be undone.'))return;
+    $('rf-go').disabled=true;
+    try{ await api('/orders/'+d.refund+'/refund',{method:'POST',body:{amount:amt||null,reason:$('rf-reason').value.trim()||null}}); closeModal(); toast('Refund issued'); loadRecon(); }
+    catch(e){ $('rf-go').disabled=false; toast(e.message,1); }
+  };
+}
+$('rc-apply').onclick=loadRecon;
+$('rc-csv').onclick=()=>{ window.open(API+'/events/'+eventId+'/reconciliation.csv'+rcQS(),'_blank'); };
 </script>
 </body>
 </html>

@@ -1,0 +1,25 @@
+// Bot protection: DB-backed fixed-window rate limiting + honeypot/timing.
+import pg from 'pg';
+import { rateLimit, looksAutomated, sweepRateLimits, HONEYPOT_FIELD } from '../bot-protection.js';
+const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
+let ok = 0, fail = 0;
+const t = (n, c) => { if (c) { console.log('  ok  ' + n); ok++; } else { console.log('  FAIL ' + n); fail++; process.exitCode = 1; } };
+await pool.query(`DELETE FROM rate_limit_counters`);
+const key = '1.2.3.4';
+let r; for (let i = 0; i < 3; i++) r = await rateLimit(pool, { name: 'test', key, limit: 3, windowSec: 100 });
+t('at the limit still allowed', r.allowed && r.remaining === 0);
+r = await rateLimit(pool, { name: 'test', key, limit: 3, windowSec: 100 });
+t('over the limit blocked with Retry-After', !r.allowed && r.retryAfter > 0);
+t('a different IP is independent', (await rateLimit(pool, { name: 'test', key: '9.9.9.9', limit: 3, windowSec: 100 })).allowed);
+await pool.query(`UPDATE rate_limit_counters SET window_start=now()-interval '200 seconds' WHERE bucket='test:1.2.3.4'`);
+r = await rateLimit(pool, { name: 'test', key, limit: 3, windowSec: 100 });
+t('window resets and allows again', r.allowed && r.remaining === 2);
+t('honeypot filled → automated', looksAutomated({ [HONEYPOT_FIELD]: 'x' }) === true);
+t('too fast → automated', looksAutomated({ form_elapsed_ms: 200 }) === true);
+t('normal → human', looksAutomated({ form_elapsed_ms: 5000 }) === false);
+t('no timing field → human', looksAutomated({ full_name: 'A' }) === false);
+await pool.query(`UPDATE rate_limit_counters SET window_start=now()-interval '2 hours'`);
+t('sweep removes stale counters', (await sweepRateLimits(pool, 3600)) >= 1);
+await pool.query(`DELETE FROM rate_limit_counters`);
+console.log(`\n${ok} passed${fail ? ', ' + fail + ' failed' : ''}`);
+await pool.end();

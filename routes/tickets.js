@@ -8,6 +8,8 @@ import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
 import { normalizePhone } from '../whatsapp.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
+import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
+import { rateLimitMiddleware } from '../bot-protection.js';
 
 // Default hold for a card checkout. Adapters override it: a bank transfer needs
 // days, not minutes, because the buyer has to raise a PO and reach their bank.
@@ -266,15 +268,191 @@ export function ticketsAdminRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // ── discount codes (admin) ──
+  const ownDiscount = async (id, tenantId) => (await pool.query(
+    `SELECT dc.* FROM discount_codes dc JOIN events e ON e.id = dc.event_id
+      WHERE dc.id = $1 AND e.tenant_id = $2`, [id, tenantId])).rows[0] || null;
+
+  function cleanCodeBody(b) {
+    const kind = b.kind === 'fixed' ? 'fixed' : 'percent';
+    let value = Number(b.value);
+    if (!isFinite(value) || value <= 0) return { error: 'Value must be greater than 0.' };
+    if (kind === 'percent' && value > 100) return { error: 'A percentage can’t exceed 100.' };
+    return {
+      code: normalizeCode(b.code), kind, value,
+      max_redemptions: b.max_redemptions ? Math.max(1, parseInt(b.max_redemptions, 10)) : null,
+      min_subtotal: b.min_subtotal ? Math.max(0, Number(b.min_subtotal)) : null,
+      starts_at: b.starts_at || null, ends_at: b.ends_at || null,
+      active: b.active === undefined ? true : !!b.active,
+    };
+  }
+
+  router.get('/events/:eventId/discount-codes', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(`SELECT * FROM discount_codes WHERE event_id = $1 ORDER BY created_at DESC`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/discount-codes', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const c = cleanCodeBody(req.body);
+      if (c.error) return res.status(400).json({ error: c.error });
+      if (!c.code) return res.status(400).json({ error: 'Enter a code.' });
+      try {
+        const { rows } = await pool.query(
+          `INSERT INTO discount_codes (event_id, code, kind, value, max_redemptions, min_subtotal, starts_at, ends_at, active, created_by)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+          [ev.id, c.code, c.kind, c.value, c.max_redemptions, c.min_subtotal, c.starts_at, c.ends_at, c.active, req.user.id || null]);
+        res.status(201).json(rows[0]);
+      } catch (err) {
+        if (err.code === '23505') return res.status(409).json({ error: 'A code with that name already exists for this event.' });
+        throw err;
+      }
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/discount-codes/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const dc = await ownDiscount(req.params.id, req.user.tenant_id);
+      if (!dc) return res.status(404).json({ error: 'Code not found' });
+      const c = cleanCodeBody({ ...dc, ...req.body });
+      if (c.error) return res.status(400).json({ error: c.error });
+      try {
+        const { rows } = await pool.query(
+          `UPDATE discount_codes SET code=$2, kind=$3, value=$4, max_redemptions=$5, min_subtotal=$6, starts_at=$7, ends_at=$8, active=$9, updated_at=now()
+           WHERE id=$1 RETURNING *`,
+          [dc.id, c.code, c.kind, c.value, c.max_redemptions, c.min_subtotal, c.starts_at, c.ends_at, c.active]);
+        res.json(rows[0]);
+      } catch (err) {
+        if (err.code === '23505') return res.status(409).json({ error: 'A code with that name already exists for this event.' });
+        throw err;
+      }
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/discount-codes/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const dc = await ownDiscount(req.params.id, req.user.tenant_id);
+      if (!dc) return res.status(404).json({ error: 'Code not found' });
+      await pool.query(`DELETE FROM discount_codes WHERE id = $1`, [dc.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── refunds (admin) ──
+  router.get('/events/:eventId/orders/:id/refunds', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(`SELECT * FROM refunds WHERE order_id=$1 AND event_id=$2 ORDER BY created_at DESC`, [req.params.id, ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/orders/:id/refund', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT o.* FROM orders o JOIN events e ON e.id = o.event_id WHERE o.id = $1 AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      const order = rows[0];
+      if (!order) return res.status(404).json({ error: 'Order not found' });
+      const r = await refundOrder(pool, order, { amount: req.body.amount, reason: req.body.reason, by: req.user.id });
+      if (!r.ok) return res.status(400).json({ error: r.error });
+      res.json(r);
+    } catch (e) { next(e); }
+  });
+
+  // ── reconciliation (admin) ──
+  // Money view over orders: what was collected, refunded, still pending, and any
+  // rows that don't add up (a paid order with no gateway reference, a hold that
+  // should have expired, a paid order whose attendee never got confirmed).
+  function dateRange(q) {
+    const from = q.from ? new Date(q.from) : null;
+    const to = q.to ? new Date(q.to) : null;
+    const where = []; const vals = []; let i = 2; // $1 is always event_id
+    if (from && !isNaN(from)) { vals.push(from.toISOString()); where.push(`o.created_at >= $${i++}`); }
+    if (to && !isNaN(to)) { vals.push(to.toISOString()); where.push(`o.created_at <= $${i++}`); }
+    return { clause: where.length ? ' AND ' + where.join(' AND ') : '', vals };
+  }
+
+  router.get('/events/:eventId/reconciliation', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { clause, vals } = dateRange(req.query);
+      const base = `FROM orders o WHERE o.event_id = $1${clause}`;
+      const p = [ev.id, ...vals];
+
+      const summaryRows = (await pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status='paid')::int AS paid_orders,
+           COALESCE(SUM(total) FILTER (WHERE status IN ('paid','refunded')),0) AS gross_paid,
+           COALESCE(SUM(discount_amount) FILTER (WHERE status='paid'),0) AS discount_total,
+           COUNT(*) FILTER (WHERE refunded_amount > 0)::int AS refunded_orders,
+           COALESCE(SUM(refunded_amount),0) AS refunded_gross,
+           COUNT(*) FILTER (WHERE status='pending')::int AS pending_orders,
+           COUNT(*) FILTER (WHERE status IN ('failed','expired'))::int AS failed_orders,
+           MAX(currency) AS currency
+         ${base}`, p)).rows[0];
+      summaryRows.net = +(Number(summaryRows.gross_paid) - Number(summaryRows.refunded_gross)).toFixed(2);
+
+      const byProvider = (await pool.query(
+        `SELECT provider, COUNT(*)::int AS orders, COALESCE(SUM(total),0) AS gross
+         ${base} AND status='paid' GROUP BY provider ORDER BY gross DESC`, p)).rows;
+      const byDay = (await pool.query(
+        `SELECT to_char(date_trunc('day', created_at), 'YYYY-MM-DD') AS day, COUNT(*)::int AS orders, COALESCE(SUM(total),0) AS gross
+         ${base} AND status='paid' GROUP BY 1 ORDER BY 1 DESC LIMIT 90`, p)).rows;
+
+      const discrepancies = (await pool.query(
+        `SELECT o.id, o.invoice_number, o.status, o.total, o.provider, o.provider_payment_id, o.created_at,
+           CASE
+             WHEN o.status='pending' AND o.hold_expires_at < now() THEN 'hold expired but still pending'
+             WHEN o.status='paid' AND (o.provider_payment_id IS NULL OR o.provider_payment_id='') THEN 'paid without a gateway reference'
+             WHEN o.status='paid' AND (o.invoice_number IS NULL OR o.invoice_number='') THEN 'paid without an invoice number'
+             WHEN o.status='paid' AND r.status IS DISTINCT FROM 'confirmed' THEN 'paid but attendee not confirmed'
+           END AS issue
+         FROM orders o LEFT JOIN registrants r ON r.id = o.registrant_id
+         WHERE o.event_id = $1${clause}
+           AND ((o.status='pending' AND o.hold_expires_at < now())
+             OR (o.status='paid' AND (o.provider_payment_id IS NULL OR o.provider_payment_id=''))
+             OR (o.status='paid' AND (o.invoice_number IS NULL OR o.invoice_number=''))
+             OR (o.status='paid' AND r.status IS DISTINCT FROM 'confirmed'))
+         ORDER BY o.created_at DESC LIMIT 200`, p)).rows;
+
+      res.json({ currency: summaryRows.currency || 'EGP', summary: summaryRows, by_provider: byProvider, by_day: byDay, discrepancies });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/events/:eventId/reconciliation.csv', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { clause, vals } = dateRange(req.query);
+      const { rows } = await pool.query(
+        `SELECT o.created_at, o.invoice_number, o.buyer_name, o.buyer_email, o.status, o.provider,
+                o.provider_payment_id, o.currency, o.subtotal, o.discount_amount, o.tax_amount, o.total
+         FROM orders o WHERE o.event_id = $1${clause} ORDER BY o.created_at DESC LIMIT 10000`, [ev.id, ...vals]);
+      const cols = ['created_at','invoice_number','buyer_name','buyer_email','status','provider','provider_payment_id','currency','subtotal','discount_amount','tax_amount','total'];
+      const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const csv = [cols.join(',')].concat(rows.map(r => cols.map(c => esc(r[c])).join(','))).join('\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="reconciliation-${ev.id}.csv"`);
+      res.send(csv);
+    } catch (e) { next(e); }
+  });
+
   return router;
 }
-
-// ════════════════════════════════════════════════════════════════════════
-//  PUBLIC  (mounted at /api)
-// ════════════════════════════════════════════════════════════════════════
 export function paymentsPublicRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
+  const codeLimiter = rateLimitMiddleware(pool, { name: 'apply_code', limit: 20, windowSec: 600 });
+  const checkoutLimiter = rateLimitMiddleware(pool, { name: 'checkout', limit: 15, windowSec: 600 });
 
   // Config the public registration form needs: currency, where the ticket step
   // goes, tax, and which payment methods the attendee can choose from.
@@ -320,8 +498,37 @@ export function paymentsPublicRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // Validate a promo code against the current selection and preview the new
+  // total. Amounts are computed server-side; the client's are never trusted.
+  router.post('/apply-code', codeLimiter, withEvent, async (req, res, next) => {
+    try {
+      const ev = req.event;
+      const { attendee_type_id, items = [], code } = req.body;
+      if (!normalizeCode(code)) return res.status(400).json({ error: 'Enter a code.' });
+      if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Select a ticket first.' });
+      const settings = (await pool.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };
+      const now = new Date();
+      const lineItems = [];
+      for (const sel of items) {
+        const t = (await pool.query(`SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [sel.ticket_id, ev.id])).rows[0];
+        if (!t) return res.status(400).json({ error: 'Invalid ticket' });
+        const phases = (await pool.query(`SELECT * FROM ticket_price_phases WHERE ticket_id = $1`, [t.id])).rows;
+        const unit = t.kind === 'free' ? 0 : activePrice(t, phases, now);
+        lineItems.push({ ticket_id: t.id, ticket_name: t.name, unit_price: unit, quantity: Math.max(1, parseInt(sel.quantity, 10) || 1) });
+      }
+      const totals = computeOrder(lineItems, settings);
+      const d = await resolveDiscount(pool, ev.id, code, totals.total, now);
+      if (!d.ok) return res.status(200).json({ valid: false, message: d.error });
+      res.json({
+        valid: true, currency: settings.currency || 'EGP',
+        discount_amount: d.discount_amount, total_before: totals.total,
+        total_after: +Math.max(0, totals.total - d.discount_amount).toFixed(2),
+      });
+    } catch (e) { next(e); }
+  });
+
   // Create a pending order + reserved registrant, then hand off to the gateway.
-  router.post('/checkout', withEvent, async (req, res, next) => {
+  router.post('/checkout', checkoutLimiter, withEvent, async (req, res, next) => {
     const client = await pool.connect();
     try {
       const ev = req.event;
@@ -365,6 +572,17 @@ export function paymentsPublicRoutes(pool) {
       const totals = computeOrder(lineItems, settings);
       if (totals.total <= 0) return res.status(400).json({ error: 'This selection is free — use standard registration instead of checkout.' });
 
+      // Promo/discount code (optional). Applied to the order total. A code that
+      // takes the total to zero (e.g. 100% comp) settles the order immediately
+      // with no gateway hop.
+      let discountAmount = 0, discountCodeId = null;
+      if (normalizeCode(req.body.discount_code)) {
+        const d = await resolveDiscount(client, ev.id, req.body.discount_code, totals.total, now);
+        if (!d.ok) return res.status(400).json({ error: d.error });
+        discountAmount = d.discount_amount; discountCodeId = d.code_id;
+      }
+      const finalTotal = +Math.max(0, totals.total - discountAmount).toFixed(2);
+
       await client.query('BEGIN');
       // reserved registrant (not confirmed until paid)
       const reg = (await client.query(
@@ -381,20 +599,31 @@ export function paymentsPublicRoutes(pool) {
       }
       const holdExpires = new Date(now.getTime() + (adapter.holdMinutes || HOLD_MINUTES) * 60000);
       const order = (await client.query(
-        `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total, provider, provider_id, idempotency_key, hold_expires_at)
-         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
-        [ev.id, reg.id, buyer.full_name, buyer.email, settings.currency, totals.subtotal, totals.tax_amount, totals.total, prov.provider, prov.id, crypto.randomUUID(), holdExpires])).rows[0];
+        `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total, discount_code_id, discount_amount, provider, provider_id, idempotency_key, hold_expires_at)
+         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+        [ev.id, reg.id, buyer.full_name, buyer.email, settings.currency, totals.subtotal, totals.tax_amount, finalTotal, discountCodeId, discountAmount, prov.provider, prov.id, crypto.randomUUID(), holdExpires])).rows[0];
       for (const li of lineItems) await client.query(
         `INSERT INTO order_items (order_id, ticket_id, ticket_name, unit_price, quantity, line_total) VALUES ($1,$2,$3,$4,$5,$6)`,
         [order.id, li.ticket_id, li.ticket_name, li.unit_price, li.quantity, +(li.unit_price * li.quantity).toFixed(2)]);
       await client.query(`UPDATE registrants SET order_id = $1 WHERE id = $2`, [order.id, reg.id]);
       await client.query('COMMIT');
 
+      // Fully discounted → nothing to charge. Settle now and skip the gateway.
+      if (finalTotal <= 0) {
+        try {
+          await settlePaidOrder(pool, order, { status: 'paid', provider_payment_id: `discount:${discountCodeId}` });
+          return res.json({ order_id: order.id, redirect_url: `${publicOrigin(req) || ''}/payment/return?order=${order.id}` });
+        } catch (e) {
+          await pool.query(`UPDATE orders SET status='failed', error_message=$2, updated_at=now() WHERE id=$1`, [order.id, String(e.message).slice(0, 500)]);
+          return res.status(500).json({ error: 'Could not complete your free order. Please try again.' });
+        }
+      }
+
       // hand off to gateway (outside the txn)
       try {
         const creds = decryptJson(prov.credentials_enc);
         const checkout = await adapter.createCheckout({
-          creds, currency: settings.currency, amount: totals.total, merchantOrderId: order.id,
+          creds, currency: settings.currency, amount: finalTotal, merchantOrderId: order.id,
           buyer: { full_name: buyer.full_name, email: buyer.email, phone: buyer.phone }, items: lineItems,
           origin: publicOrigin(req),
         });
@@ -512,6 +741,8 @@ export async function settlePaidOrder(pool, order, verified) {
     await client.query(`UPDATE orders SET status = 'paid', provider_payment_id = $2, invoice_number = $3, updated_at = now() WHERE id = $1`,
       [order.id, verified.provider_payment_id || null, invoiceNo]);
     await client.query(`UPDATE registrants SET status = 'confirmed', payment_status = 'paid' WHERE id = $1`, [order.registrant_id]);
+    // Count the promo redemption exactly once, now that the order is really paid.
+    await recordRedemption(client, order);
     // Booth/sponsorship orders confirm their packages and allocate the floor.
     // No-op for ticket orders, which have no exhibitor_packages rows.
     await confirmExhibitorPackages(client, order.id);
@@ -540,7 +771,62 @@ export async function settlePaidOrder(pool, order, verified) {
   } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }
 }
 
-// Bank transfer has no webhook, so settlement is a human act. Same function,
+// ── refund a paid order (full or partial) ──
+// Calls the gateway for gateway-backed orders (skips it for offline/manual),
+// records the refund, updates the running refunded_amount, and on a FULL refund
+// flips the order to 'refunded' (freeing the seat), cancels the attendee, and
+// returns any promo redemption the order consumed.
+export async function refundOrder(pool, order, { amount, reason, by } = {}) {
+  if (order.status !== 'paid') return { ok: false, error: 'Only a paid order can be refunded.' };
+  const total = Number(order.total), already = Number(order.refunded_amount || 0);
+  const remaining = +(total - already).toFixed(2);
+  let amt = (amount == null || amount === '') ? remaining : Number(amount);
+  if (!(amt > 0)) return { ok: false, error: 'Enter a refund amount greater than zero.' };
+  if (amt > remaining + 0.001) return { ok: false, error: `You can refund at most ${remaining.toFixed(2)} ${order.currency || ''}.`.trim() };
+  amt = +amt.toFixed(2);
+
+  // Gateway call (offline/manual orders are settled by hand and refunded by hand).
+  let providerRefundId = null;
+  const adapter = getAdapter(order.provider);
+  const gatewayBacked = order.provider !== 'manual_transfer' && adapter && adapter.implemented;
+  if (gatewayBacked) {
+    const prov = (await pool.query(`SELECT * FROM tenant_payment_providers WHERE id = $1`, [order.provider_id])).rows[0];
+    if (!prov) return { ok: false, error: 'The payment provider for this order is no longer connected.' };
+    const gw = await adapter.refund({ creds: decryptJson(prov.credentials_enc), transactionId: order.provider_payment_id, amountCents: Math.round(amt * 100) });
+    if (!gw.ok) {
+      await pool.query(
+        `INSERT INTO refunds (order_id,event_id,amount,currency,reason,status,provider,error,created_by)
+         VALUES ($1,$2,$3,$4,$5,'failed',$6,$7,$8)`,
+        [order.id, order.event_id, amt, order.currency, reason || null, order.provider, String(gw.error).slice(0, 300), by || null]);
+      return { ok: false, error: gw.error };
+    }
+    providerRefundId = gw.provider_refund_id || null;
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [ref] } = await client.query(
+      `INSERT INTO refunds (order_id,event_id,amount,currency,reason,status,provider,provider_refund_id,created_by)
+       VALUES ($1,$2,$3,$4,$5,'succeeded',$6,$7,$8) RETURNING *`,
+      [order.id, order.event_id, amt, order.currency, reason || null, order.provider, providerRefundId, by || null]);
+    const newRefunded = +(already + amt).toFixed(2);
+    const full = newRefunded >= total - 0.001;
+    await client.query(
+      `UPDATE orders SET refunded_amount = $2, status = CASE WHEN $3 THEN 'refunded' ELSE status END, updated_at = now() WHERE id = $1`,
+      [order.id, newRefunded, full]);
+    if (full) {
+      if (order.registrant_id) await client.query(`UPDATE registrants SET status='cancelled', payment_status='refunded' WHERE id = $1`, [order.registrant_id]);
+      // A fully refunded order returns its promo redemption to the pool.
+      if (order.discount_code_id) {
+        const del = await client.query(`DELETE FROM discount_redemptions WHERE order_id = $1 RETURNING id`, [order.id]);
+        if (del.rows.length) await client.query(`UPDATE discount_codes SET redeemed_count = GREATEST(0, redeemed_count - 1) WHERE id = $1`, [order.discount_code_id]);
+      }
+    }
+    await client.query('COMMIT');
+    return { ok: true, refund: ref, refunded_amount: newRefunded, order_status: full ? 'refunded' : 'paid' };
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); return { ok: false, error: e.message }; } finally { client.release(); }
+}
 // same row lock, same idempotency, same invoice sequence -- only the trigger
 // differs. Duplicating the settlement logic for transfers would guarantee the
 // two paths drift.

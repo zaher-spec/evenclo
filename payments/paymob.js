@@ -202,4 +202,23 @@ export function verifyWebhook({ body, hmac, creds }) {
   };
 }
 
-export async function refund() { throw new Error('Paymob refund not implemented yet'); }
+// Refund (full or partial) a settled Paymob transaction. transactionId is what
+// we stored as provider_payment_id at settlement (obj.id from the callback).
+// amountCents is the amount to return. Returns { ok, provider_refund_id } or
+// { ok:false, error }. NOTE: verify against Paymob's sandbox before going live —
+// the acceptance refund endpoint and its auth are what this targets.
+export async function refund({ creds, transactionId, amountCents }) {
+  if (!transactionId) return { ok: false, error: 'This order has no Paymob transaction reference to refund.' };
+  try {
+    const res = await fetch(`${BASE}/api/acceptance/void_refund/refund`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Token ${creds.secret_key}` },
+      body: JSON.stringify({ transaction_id: transactionId, amount_cents: Math.round(amountCents) }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return { ok: false, error: data.detail || data.message || JSON.stringify(data).slice(0, 300) };
+    // Paymob returns the refund transaction. Treat an explicit success:false as a failure.
+    if (data && data.success === false) return { ok: false, error: data.data?.message || 'Paymob declined the refund.' };
+    return { ok: true, provider_refund_id: String(data.id || data.transaction_id || '') };
+  } catch (e) { return { ok: false, error: e.message }; }
+}

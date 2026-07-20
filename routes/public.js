@@ -6,6 +6,7 @@ import { sendConfirmationViaOverride } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
+import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 
 function requireAdmin(ADMIN_PASSWORD) {
   return (req, res, next) => {
@@ -95,7 +96,11 @@ export default function publicRoutes(pool, ADMIN_PASSWORD) {
   });
 
   // ── register (public) ──
-  router.post('/registrants', async (req, res, next) => {
+  // Abuse guard: cap registrations per IP, and silently drop obvious bots.
+  const registerLimiter = rateLimitMiddleware(pool, { name: 'register', limit: 15, windowSec: 600 });
+  router.post('/registrants', registerLimiter, async (req, res, next) => {
+    // Honeypot + timing. Return a benign 200 so bots don't learn they were caught.
+    if (looksAutomated(req.body)) return res.status(200).json({ ok: true });
     let { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses, invite_token } = req.body;
 
     const client = await pool.connect();
