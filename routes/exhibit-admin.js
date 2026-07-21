@@ -3,7 +3,7 @@
 // Mounted at /dashboard/api. Q6: admin covers floor space, no new role.
 
 import express from 'express';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, adminOrReadOnly } from '../auth.js';
 import { getAdapter } from '../payments/index.js';
 import { decryptJson } from '../crypto-util.js';
 import { streamPrivateFile } from '../private-upload.js';
@@ -17,7 +17,7 @@ const APPROVAL_DEADLINE_DAYS = 3;
 
 export default function exhibitAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  router.use(adminOrReadOnly(pool)); // admins manage; viewer/finance read
 
   async function ownEvent(id, tenantId) {
     return (await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`, [id, tenantId])).rows[0] || null;

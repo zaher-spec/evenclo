@@ -121,6 +121,32 @@ export function requireEmployee(req, res, next) {
 }
 
 // Role-based gate with a per-request DB check so deactivation and role
+// ── roles ───────────────────────────────────────────────────
+// The tenant role model, in one place so every router enforces the same thing.
+//   owner   — everything, including team management and destructive actions.
+//   admin   — everything except managing the team.
+//   finance — money: tickets/orders/refunds/reconciliation/discounts (and the
+//             read-only context they need), nothing else.
+//   checkin — exactly what the door needs: attendee lookup, scan, stats,
+//             fixing a name at the door. (Existed already; unchanged.)
+//   viewer  — read-only everywhere an admin can read; can change nothing.
+export const TENANT_ROLES = ['owner', 'admin', 'finance', 'checkin', 'viewer'];
+
+// Capability helpers routers compose with roleGate:
+export const can = {
+  manageTeam:   (role) => role === 'owner',
+  admin:        (role) => role === 'owner' || role === 'admin',
+  money:        (role) => role === 'owner' || role === 'admin' || role === 'finance',
+  read:         (role) => role === 'owner' || role === 'admin' || role === 'finance' || role === 'viewer',
+  checkin:      (role) => role === 'owner' || role === 'admin' || role === 'checkin',
+};
+
+// The common gate most content routers need: full access for admins, read-only
+// GET access for viewers (and finance, who need context like event data).
+export function adminOrReadOnly(pool) {
+  return roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role)));
+}
+
 // changes take effect immediately (the JWT alone would lag until expiry).
 // ruleFn(req, role) decides access; omit it to allow any active user.
 export function roleGate(pool, ruleFn) {

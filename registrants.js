@@ -1,0 +1,1279 @@
+import express from 'express';
+import crypto from 'crypto';
+import { requireTenantUser, roleGate, can } from '../auth.js';
+import { sendConfirmationEmail } from '../email.js';
+import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
+import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
+import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
+
+// Attendee Management v1 — dashboard-side registrant API.
+// Everything here requires a tenant session and event ownership.
+
+export default function registrantsRoutes(pool) {
+  const router = express.Router();
+
+  // Roles: owners/admins get everything. Check-in staff get exactly what the
+  // check-in page needs — attendee search, ticket types, scan, stats — and
+  // nothing else (no exports, emails, deletes, imports, GDPR, audit).
+  const CHECKIN_ALLOWED = [
+    { m: 'GET',   re: /^\/events\/[^/]+\/registrants2$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/attendee-types2$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/registration-fields2$/ },
+    { m: 'POST',  re: /^\/events\/[^/]+\/checkin$/ },
+    { m: 'POST',  re: /^\/events\/[^/]+\/checkin\/sync$/ },
+    { m: 'GET',   re: /^\/events\/[^/]+\/checkin\/stats$/ },
+    { m: 'PATCH', re: /^\/registrants2\/[^/]+$/ },   // staff may fix details at the door (no add/delete)
+  ];
+  router.use(roleGate(pool, (req, role) => {
+    if (can.admin(role)) return true;
+    if (role === 'checkin') return CHECKIN_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
+    // viewer/finance: read-only (GET) — lists, stats, exports pages they can see.
+    if (req.method === 'GET' && can.read(role)) return true;
+    return false;
+  }));
+
+  async function ownEvent(eventId, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [eventId, tenantId]);
+    return rows[0] || null;
+  }
+  async function ownRegistrant(regId, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT r.*, e.tenant_id FROM registrants r JOIN events e ON e.id = r.event_id
+       WHERE r.id = $1 AND e.tenant_id = $2`, [regId, tenantId]);
+    return rows[0] || null;
+  }
+  async function audit(req, eventId, action, targetType, targetId, meta) {
+    try {
+      await pool.query(
+        `INSERT INTO audit_log (tenant_id, event_id, user_id, action, target_type, target_id, meta)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [req.user.tenant_id, eventId || null, req.user.id || null, action,
+         targetType || null, targetId || null, JSON.stringify(meta || {})]);
+    } catch (e) { console.error('audit_log write failed:', e.message); }
+  }
+
+  const VALID_STATUSES = ['confirmed', 'waitlisted', 'rejected', 'cancelled', 'pending'];
+
+  // ---------- list (server-side pagination + filters) ----------
+  router.get('/events/:eventId/registrants2', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const perPage = Math.min(200, Math.max(10, parseInt(req.query.per_page, 10) || 50));
+      const where = ['r.event_id = $1'];
+      const vals = [ev.id];
+      let i = 2;
+      if (req.query.q) {
+        where.push(`(r.full_name ILIKE $${i} OR r.email ILIKE $${i})`);
+        vals.push(`%${req.query.q}%`); i++;
+      }
+      if (req.query.status && VALID_STATUSES.includes(req.query.status)) {
+        where.push(`r.status = $${i++}`); vals.push(req.query.status);
+      }
+      if (req.query.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(req.query.type); }
+      if (req.query.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
+      if (req.query.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+      if (req.query.checked_out === '1') where.push(`r.checked_out_at IS NOT NULL`);
+      if (req.query.checked_out === '0') where.push(`r.checked_out_at IS NULL`);
+      if (req.query.tag) { where.push(`$${i++} = ANY(r.tags)`); vals.push(req.query.tag); }
+      // custom registration-field filters: ?resp_<fieldId>=value (partial, case-insensitive)
+      for (const [k, v] of Object.entries(req.query)) {
+        if (!k.startsWith('resp_') || !v) continue;
+        const fieldId = k.slice(5);
+        if (!/^[0-9a-f-]{10,}$/i.test(fieldId)) continue;
+        where.push(`EXISTS (SELECT 1 FROM registration_responses rr
+                    WHERE rr.registrant_id = r.id AND rr.field_id = $${i++} AND rr.value::text ILIKE $${i++})`);
+        vals.push(fieldId, `%${v}%`);
+      }
+
+      const sortMap = { created_at: 'r.registered_at', name: 'lower(r.full_name)', email: 'lower(r.email)', status: 'r.status' };
+      const sortCol = sortMap[req.query.sort] || 'r.registered_at';
+      const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
+
+      const { rows: countRows } = await pool.query(
+        `SELECT COUNT(*) FROM registrants r WHERE ${where.join(' AND ')}`, vals);
+      const total = parseInt(countRows[0].count, 10);
+
+      const { rows } = await pool.query(
+        `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
+                r.checked_in_at, r.checked_out_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
+                t.name AS attendee_type_name
+                ${req.query.include === 'responses' ? `, COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
+                  FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS responses` : ''}
+         FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY ${sortCol} ${dir}
+         LIMIT ${perPage} OFFSET ${(page - 1) * perPage}`, vals);
+
+      res.json({ rows, total, page, per_page: perPage });
+    } catch (err) { next(err); }
+  });
+
+  // ---------- attendee types (for dropdowns) ----------
+  router.get('/events/:eventId/attendee-types2', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT id, name, is_default, capacity, confirmation_template_id FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- registration fields (for the app's dynamic filter UI) ----------
+  router.get('/events/:eventId/registration-fields2', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT id, label, type, options FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- create (admin add) ----------
+  router.post('/events/:eventId/registrants2', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { email, full_name, attendee_type_id, status, tags, notes, send_confirmation } = req.body;
+      if (!email || !full_name) return res.status(400).json({ error: 'email and full_name are required' });
+      const st = VALID_STATUSES.includes(status) ? status : 'confirmed';
+      const { rows: dup } = await pool.query(
+        `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [ev.id, email]);
+      if (dup.length) return res.status(409).json({ error: 'A registrant with this email already exists for this event' });
+      const { rows } = await pool.query(
+        `INSERT INTO registrants (event_id, email, full_name, attendee_type_id, status, qr_code, tags, notes)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [ev.id, email.trim(), full_name.trim(), attendee_type_id || null, st,
+         crypto.randomUUID(), Array.isArray(tags) ? tags : [], notes || null]);
+      const reg = rows[0];
+      if (send_confirmation) {
+        const r = await safeSendConfirmation(ev, reg);
+        await logComm(ev.id, reg.id, 'confirmation', `Your ticket for ${ev.title}`, r, req.user.id);
+      }
+      await audit(req, ev.id, 'registrant.create', 'registrant', reg.id, { email: reg.email });
+      res.status(201).json(reg);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- update ----------
+  router.patch('/registrants2/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const fields = []; const vals = []; let i = 1;
+      const b = req.body;
+      if (b.email !== undefined)            { fields.push(`email = $${i++}`); vals.push(String(b.email).trim()); }
+      if (b.full_name !== undefined)        { fields.push(`full_name = $${i++}`); vals.push(String(b.full_name).trim()); }
+      if (b.attendee_type_id !== undefined) { fields.push(`attendee_type_id = $${i++}`); vals.push(b.attendee_type_id || null); }
+      if (b.status !== undefined && VALID_STATUSES.includes(b.status)) { fields.push(`status = $${i++}`); vals.push(b.status); }
+      if (b.tags !== undefined)             { fields.push(`tags = $${i++}`); vals.push(Array.isArray(b.tags) ? b.tags : []); }
+      if (b.notes !== undefined)            { fields.push(`notes = $${i++}`); vals.push(b.notes || null); }
+      if (b.phone !== undefined)            { fields.push(`phone = $${i++}`); vals.push(normalizePhone(b.phone)); }
+      if (b.whatsapp_opt_in !== undefined)  { fields.push(`whatsapp_opt_in = $${i++}`); vals.push(!!b.whatsapp_opt_in); }
+      if (b.checked_in !== undefined)       { fields.push(`checked_in_at = ${b.checked_in ? 'NOW()' : 'NULL'}`); }
+      if (!fields.length) return res.status(400).json({ error: 'No valid fields' });
+      vals.push(req.params.id);
+      const { rows } = await pool.query(
+        `UPDATE registrants SET ${fields.join(', ')} WHERE id = $${i} RETURNING *`, vals);
+      // seat freed? (confirmed -> cancelled/rejected/waitlisted)
+      if (reg.status === 'confirmed' && rows[0].status !== 'confirmed') {
+        const ev = await ownEvent(reg.event_id, req.user.tenant_id);
+        if (ev) await promoteAfterFreedSeats(ev, [{ attendee_type_id: reg.attendee_type_id }], req.user.id);
+      }
+      await audit(req, reg.event_id, 'registrant.update', 'registrant', reg.id, { fields: Object.keys(b) });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/registrants2/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      await pool.query(`DELETE FROM registrants WHERE id = $1`, [req.params.id]);
+      if (reg.status === 'confirmed') {
+        const ev = await ownEvent(reg.event_id, req.user.tenant_id);
+        if (ev) await promoteAfterFreedSeats(ev, [{ attendee_type_id: reg.attendee_type_id }], req.user.id);
+      }
+      await audit(req, reg.event_id, 'registrant.delete', 'registrant', reg.id, { email: reg.email });
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // ---------- bulk actions ----------
+  router.post('/events/:eventId/registrants2/bulk', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { ids, action, value } = req.body;
+      if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ error: 'ids required' });
+      if (ids.length > 2000) return res.status(400).json({ error: 'Max 2000 ids per call' });
+      let result;
+      if (action === 'delete') {
+        const { rows: freed } = await pool.query(
+          `SELECT attendee_type_id FROM registrants WHERE event_id = $1 AND id = ANY($2::uuid[]) AND status = 'confirmed'`, [ev.id, ids]);
+        result = await pool.query(`DELETE FROM registrants WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids]);
+        await promoteAfterFreedSeats(ev, freed, req.user.id);
+      } else if (action === 'set_status' && VALID_STATUSES.includes(value)) {
+        const { rows: freed } = value !== 'confirmed'
+          ? await pool.query(`SELECT attendee_type_id FROM registrants WHERE event_id = $1 AND id = ANY($2::uuid[]) AND status = 'confirmed'`, [ev.id, ids])
+          : { rows: [] };
+        result = await pool.query(`UPDATE registrants SET status = $3 WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids, value]);
+        await promoteAfterFreedSeats(ev, freed, req.user.id);
+      } else if (action === 'add_tag' && value) {
+        result = await pool.query(
+          `UPDATE registrants SET tags = array_append(tags, $3) WHERE event_id = $1 AND id = ANY($2::uuid[]) AND NOT ($3 = ANY(tags))`,
+          [ev.id, ids, String(value)]);
+      } else if (action === 'remove_tag' && value) {
+        result = await pool.query(
+          `UPDATE registrants SET tags = array_remove(tags, $3) WHERE event_id = $1 AND id = ANY($2::uuid[])`,
+          [ev.id, ids, String(value)]);
+      } else if (action === 'check_in') {
+        result = await pool.query(`UPDATE registrants SET checked_in_at = NOW() WHERE event_id = $1 AND id = ANY($2::uuid[]) AND checked_in_at IS NULL`, [ev.id, ids]);
+      } else if (action === 'undo_check_in') {
+        result = await pool.query(`UPDATE registrants SET checked_in_at = NULL WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids]);
+      } else if (action === 'approve') {
+        const { rows: regs } = await pool.query(
+          `UPDATE registrants SET status = 'confirmed'
+           WHERE event_id = $1 AND id = ANY($2::uuid[]) AND status IN ('pending','waitlisted')
+           RETURNING *`, [ev.id, ids]);
+        for (const reg of regs) {
+          const r = await safeSendConfirmation(ev, reg);
+          await logComm(ev.id, reg.id, 'confirmation', `You're approved — ${ev.title}`, r, req.user.id);
+        }
+        result = { rowCount: regs.length };
+      } else {
+        return res.status(400).json({ error: 'Unknown action' });
+      }
+      await audit(req, ev.id, 'registrant.bulk', null, null, { action, value: value || null, count: ids.length, affected: result.rowCount });
+      res.json({ affected: result.rowCount });
+    } catch (err) { next(err); }
+  });
+
+  // ---------- CSV export (respects filters via same query params) ----------
+  router.get('/events/:eventId/registrants2/export.csv', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
+      if (req.query.q) { where.push(`(r.full_name ILIKE $${i} OR r.email ILIKE $${i})`); vals.push(`%${req.query.q}%`); i++; }
+      if (req.query.status && VALID_STATUSES.includes(req.query.status)) { where.push(`r.status = $${i++}`); vals.push(req.query.status); }
+      if (req.query.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(req.query.type); }
+      if (req.query.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
+      if (req.query.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+      if (req.query.tag) { where.push(`$${i++} = ANY(r.tags)`); vals.push(req.query.tag); }
+      if (req.query.ids) { where.push(`r.id = ANY($${i++}::uuid[])`); vals.push(String(req.query.ids).split(',')); }
+
+      const { rows: fields } = await pool.query(
+        `SELECT id, label FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+      const { rows } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name,
+                COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
+                          FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS resp
+         FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE ${where.join(' AND ')} ORDER BY r.registered_at DESC`, vals);
+
+      const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      const head = ['email','full_name','attendee_type','status','tags','notes','checked_in_at','registered_at',
+                    ...fields.map(f => f.label)];
+      const lines = [head.map(esc).join(',')];
+      for (const r of rows) {
+        lines.push([
+          r.email, r.full_name, r.attendee_type_name || '', r.status,
+          (r.tags || []).join('|'), r.notes || '',
+          r.checked_in_at ? new Date(r.checked_in_at).toISOString() : '',
+          new Date(r.registered_at).toISOString(),
+          ...fields.map(f => { const v = r.resp[f.id]; return Array.isArray(v) ? v.join('|') : (v == null ? '' : v); }),
+        ].map(esc).join(','));
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="registrants-${ev.slug || ev.id}.csv"`);
+      res.send('\uFEFF' + lines.join('\n'));   // BOM so Excel opens UTF-8 (Arabic names) correctly
+    } catch (err) { next(err); }
+  });
+
+  // ---------- import (upsert by email) ----------
+  router.post('/events/:eventId/registrants2/import', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: inRows, filename } = req.body;
+      if (!Array.isArray(inRows) || !inRows.length) return res.status(400).json({ error: 'rows required' });
+      if (inRows.length > 5000) return res.status(400).json({ error: 'Max 5000 rows per import' });
+
+      const { rows: types } = await client.query(
+        `SELECT id, name FROM event_attendee_types WHERE event_id = $1`, [ev.id]);
+      const typeByName = Object.fromEntries(types.map(t => [t.name.toLowerCase(), t.id]));
+      const typeIds = new Set(types.map(t => t.id));
+
+      await client.query('BEGIN');
+      const details = { created_ids: [], updated: [] };
+      let created = 0, updated = 0, skipped = 0;
+      const errors = [];
+
+      for (let idx = 0; idx < inRows.length; idx++) {
+        const r = inRows[idx];
+        const email = String(r.email || '').trim();
+        const name = String(r.full_name || '').trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name) {
+          skipped++; errors.push({ row: idx + 1, error: !name ? 'Missing name' : 'Invalid email' });
+          continue;
+        }
+        let typeId = null;
+        if (r.attendee_type) {
+          typeId = typeIds.has(r.attendee_type) ? r.attendee_type : (typeByName[String(r.attendee_type).toLowerCase()] || null);
+        }
+        const st = VALID_STATUSES.includes(r.status) ? r.status : 'confirmed';
+        const tags = Array.isArray(r.tags) ? r.tags : (r.tags ? String(r.tags).split('|').map(x => x.trim()).filter(Boolean) : []);
+
+        const { rows: existing } = await client.query(
+          `SELECT * FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [ev.id, email]);
+        if (existing.length) {
+          const prev = existing[0];
+          details.updated.push({ id: prev.id, prior: {
+            full_name: prev.full_name, attendee_type_id: prev.attendee_type_id,
+            status: prev.status, tags: prev.tags, notes: prev.notes } });
+          await client.query(
+            `UPDATE registrants SET full_name = $1, attendee_type_id = COALESCE($2, attendee_type_id),
+             status = $3, tags = $4, notes = COALESCE($5, notes) WHERE id = $6`,
+            [name, typeId, st, tags, r.notes || null, prev.id]);
+          updated++;
+        } else {
+          const { rows: ins } = await client.query(
+            `INSERT INTO registrants (event_id, email, full_name, attendee_type_id, status, qr_code, tags, notes)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+            [ev.id, email, name, typeId, st, crypto.randomUUID(), tags, r.notes || null]);
+          details.created_ids.push(ins[0].id);
+          created++;
+        }
+      }
+
+      const { rows: jobRows } = await client.query(
+        `INSERT INTO import_jobs (event_id, filename, created_count, updated_count, skipped_count, details, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, created_at`,
+        [ev.id, filename || null, created, updated, skipped, JSON.stringify(details), req.user.id]);
+      await client.query('COMMIT');
+      await audit(req, ev.id, 'registrant.import', 'import', jobRows[0].id, { created, updated, skipped, filename: filename || null });
+      res.json({ job_id: jobRows[0].id, created, updated, skipped, errors: errors.slice(0, 50) });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
+  });
+
+  router.post('/events/:eventId/imports/:jobId/revert', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: jobs } = await client.query(
+        `SELECT * FROM import_jobs WHERE id = $1 AND event_id = $2`, [req.params.jobId, ev.id]);
+      if (!jobs.length) return res.status(404).json({ error: 'Import not found' });
+      const job = jobs[0];
+      if (job.reverted_at) return res.status(400).json({ error: 'Already reverted' });
+      const details = typeof job.details === 'string' ? JSON.parse(job.details) : job.details;
+      await client.query('BEGIN');
+      if (details.created_ids && details.created_ids.length) {
+        await client.query(`DELETE FROM registrants WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, details.created_ids]);
+      }
+      for (const u of (details.updated || [])) {
+        await client.query(
+          `UPDATE registrants SET full_name = $1, attendee_type_id = $2, status = $3, tags = $4, notes = $5 WHERE id = $6 AND event_id = $7`,
+          [u.prior.full_name, u.prior.attendee_type_id, u.prior.status, u.prior.tags || [], u.prior.notes, u.id, ev.id]);
+      }
+      await client.query(`UPDATE import_jobs SET reverted_at = NOW() WHERE id = $1`, [job.id]);
+      await client.query('COMMIT');
+      res.json({ reverted: true });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
+  });
+
+  // ---------- bulk email ----------
+  async function safeSendConfirmation(ev, reg) {
+    try {
+      const viaOverride = await sendConfirmationViaOverride(pool, ev, reg);
+      if (viaOverride) return viaOverride;
+      return await sendConfirmationEmail({
+        toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
+        eventTitle: ev.title, eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
+        eventDate: ev.starts_at,
+      });
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+  async function logComm(eventId, regId, template, subject, result, userId) {
+    await pool.query(
+      `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error, sent_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [eventId, regId, template, subject, result && result.ok !== false ? 'sent' : 'failed',
+       result && result.error ? String(result.error).slice(0, 500) : null, userId || null]);
+  }
+  function mergeTags(str, reg, ev) {
+    const first = (reg.full_name || '').split(/\s+/)[0] || '';
+    const qrImg = reg.qr_code
+      ? `<img src="cid:qrcode" alt="Your ticket QR" width="220" height="220" style="display:block;" />` : '';
+    return String(str || '')
+      .replace(/\{\{\s*first_name\s*\}\}/gi, first)
+      .replace(/\{\{\s*full_name\s*\}\}/gi, reg.full_name || '')
+      .replace(/\{\{\s*email\s*\}\}/gi, reg.email || '')
+      .replace(/\{\{\s*ticket_type\s*\}\}/gi, reg.attendee_type_name || '')
+      .replace(/\{\{\s*event_title\s*\}\}/gi, ev.title || '')
+      .replace(/\{\{\s*event_date\s*\}\}/gi, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString() : '')
+      .replace(/\{\{\s*qr_image\s*\}\}/gi, qrImg)
+      .replace(/\{\{\s*qr_code\s*\}\}/gi, reg.qr_code || '');
+  }
+  async function sendCustomEmail(ev, reg, subject, bodyHtml) {
+    const apiKey = process.env.MANDRILL_API_KEY;
+    if (!apiKey) return { ok: false, error: 'Email not configured' };
+    try {
+      const html = mergeTags(bodyHtml, reg, ev).replace(/\n/g, '<br/>');
+      const images = await qrImagesFor(html, reg.qr_code);
+      const message = {
+        from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
+        from_name: process.env.MANDRILL_FROM_NAME || ev.title || 'evenclo.',
+        to: [{ email: reg.email, name: reg.full_name }],
+        subject: mergeTags(subject, reg, ev),
+        html,
+        track_opens: true,
+      };
+      if (images.length) message.images = images;
+      const resp = await fetch('https://mandrillapp.com/api/1.0/messages/send.json', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: apiKey, message }),
+      });
+      const data = await resp.json();
+      const status = Array.isArray(data) && data[0] ? data[0].status : 'unknown';
+      return ['sent', 'queued', 'scheduled'].includes(status) ? { ok: true } : { ok: false, error: JSON.stringify(data).slice(0, 300) };
+    } catch (e) { return { ok: false, error: e.message }; }
+  }
+
+  router.post('/events/:eventId/registrants2/email', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { ids, kind, subject, body } = req.body;
+      if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ error: 'ids required' });
+      if (ids.length > 500) return res.status(400).json({ error: 'Max 500 recipients per call — send in batches' });
+      if (kind === 'custom' && (!subject || !body)) return res.status(400).json({ error: 'subject and body required for custom emails' });
+
+      const { rows: regs } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE r.event_id = $1 AND r.id = ANY($2::uuid[])`, [ev.id, ids]);
+
+      let sent = 0, failed = 0;
+      for (const reg of regs) {
+        const result = kind === 'confirmation'
+          ? await safeSendConfirmation(ev, reg)
+          : await sendCustomEmail(ev, reg, subject, body);
+        await logComm(ev.id, reg.id, kind === 'confirmation' ? 'confirmation' : 'custom',
+          kind === 'confirmation' ? `Your ticket for ${ev.title}` : mergeTags(subject, reg, ev), result, req.user.id);
+        if (result.ok !== false) sent++; else failed++;
+      }
+      await audit(req, ev.id, 'registrant.email', null, null, { kind, sent, failed });
+      res.json({ sent, failed, total: regs.length });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/registrants2/:id/communications', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const { rows } = await pool.query(
+        `SELECT template, subject, status, error, sent_at FROM communications_log
+         WHERE registrant_id = $1 ORDER BY sent_at DESC LIMIT 50`, [req.params.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- badge sheet (print-ready HTML; browser prints to PDF/printer) ----------
+  router.get('/events/:eventId/registrants2/badges', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const ids = String(req.query.ids || '').split(',').filter(Boolean);
+      if (!ids.length || ids.length > 500) return res.status(400).json({ error: 'ids required (max 500)' });
+      const { rows: regs } = await pool.query(
+        `SELECT r.id, r.full_name, r.email, r.qr_code, t.name AS type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY lower(r.full_name)`, [ev.id, ids]);
+      await pool.query(`UPDATE registrants SET badge_printed_at = NOW() WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids]);
+
+      const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+      const TYPE_COLORS = ['#6c47ff','#e8590c','#0d8a72','#b02a5b','#5f3dc4','#946800'];
+      const typeNames = [...new Set(regs.map(r => r.type_name || 'Attendee'))];
+      const colorFor = t => TYPE_COLORS[typeNames.indexOf(t || 'Attendee') % TYPE_COLORS.length];
+
+      const badges = regs.map(r => `
+        <div class="badge">
+          <div class="stripe" style="background:${colorFor(r.type_name)};"></div>
+          <div class="ev">${escapeHtml(ev.title)}</div>
+          <div class="nm">${escapeHtml(r.full_name)}</div>
+          <div class="ty" style="color:${colorFor(r.type_name)};">${escapeHtml(r.type_name || 'Attendee')}</div>
+          <div class="qr" data-qr="${escapeHtml(r.qr_code)}"></div>
+        </div>`).join('');
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Badges — ${escapeHtml(ev.title)}</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #eee; }
+  .sheet { display: grid; grid-template-columns: repeat(2, 4in); justify-content: center; gap: 0; }
+  .badge { width: 4in; height: 3in; background: #fff; border: 1px dashed #bbb; position: relative;
+           padding: 16px 16px 16px 26px; display: flex; flex-direction: column; overflow: hidden; page-break-inside: avoid; }
+  .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; }
+  .ev { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #888; }
+  .nm { font-size: 24px; font-weight: 800; margin-top: 10px; color: #111; line-height: 1.15; }
+  .ty { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-top: 4px; }
+  .qr { position: absolute; right: 14px; bottom: 14px; width: 84px; height: 84px; }
+  .toolbar { padding: 14px; text-align: center; }
+  .toolbar button { padding: 10px 26px; font-size: 15px; font-weight: 700; cursor: pointer; }
+  @media print { .toolbar { display: none; } body { background: #fff; } .badge { border: 1px dashed #ddd; } }
+  @page { margin: 0.4in; }
+</style></head><body>
+<div class="toolbar"><button onclick="window.print()">Print ${regs.length} badge${regs.length === 1 ? '' : 's'}</button></div>
+<div class="sheet">${badges}</div>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"><\/script>
+<script>
+  document.querySelectorAll('.qr').forEach(function(el){
+    new QRCode(el, { text: el.getAttribute('data-qr'), width: 84, height: 84, correctLevel: QRCode.CorrectLevel.M });
+  });
+<\/script>
+</body></html>`);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- waitlist auto-promotion ----------
+  // When a confirmed seat frees up for an attendee type that has a capacity,
+  // promote the oldest waitlisted registrant of that type and email them.
+  async function promoteFromWaitlist(ev, attendeeTypeId, userId) {
+    if (!attendeeTypeId) return null;
+    const { rows: typeRows } = await pool.query(
+      `SELECT * FROM event_attendee_types WHERE id = $1 AND event_id = $2`, [attendeeTypeId, ev.id]);
+    const type = typeRows[0];
+    if (!type || type.capacity == null) return null;
+    const { rows: cnt } = await pool.query(
+      `SELECT COUNT(*) FROM registrants WHERE event_id = $1 AND attendee_type_id = $2 AND status = 'confirmed'`,
+      [ev.id, attendeeTypeId]);
+    if (parseInt(cnt[0].count, 10) >= type.capacity) return null;
+    const { rows: next } = await pool.query(
+      `UPDATE registrants SET status = 'confirmed',
+         tags = CASE WHEN 'auto-promoted' = ANY(tags) THEN tags ELSE array_append(tags, 'auto-promoted') END
+       WHERE id = (SELECT id FROM registrants
+                   WHERE event_id = $1 AND attendee_type_id = $2 AND status = 'waitlisted'
+                   ORDER BY registered_at ASC LIMIT 1)
+       RETURNING *`, [ev.id, attendeeTypeId]);
+    if (!next.length) return null;
+    const reg = next[0];
+    const r = await safeSendConfirmation(ev, reg);
+    await logComm(ev.id, reg.id, 'confirmation', `You're off the waitlist — ${ev.title}`, r, userId);
+    return reg;
+  }
+  async function promoteAfterFreedSeats(ev, freed, userId) {
+    // freed: array of { attendee_type_id } rows that left 'confirmed'
+    const promoted = [];
+    const seen = {};
+    for (const f of freed) {
+      if (!f.attendee_type_id) continue;
+      seen[f.attendee_type_id] = (seen[f.attendee_type_id] || 0) + 1;
+    }
+    for (const [typeId, n] of Object.entries(seen)) {
+      for (let k = 0; k < n; k++) {
+        const p = await promoteFromWaitlist(ev, typeId, userId);
+        if (!p) break;
+        promoted.push(p.id);
+      }
+    }
+    return promoted;
+  }
+
+  // ---------- check-in ----------
+  // POST { qr_code } (scanner) or { registrant_id } (manual search)
+  router.post('/events/:eventId/checkin', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { qr_code, registrant_id, undo, mode = 'in' } = req.body;
+      if (!qr_code && !registrant_id) return res.status(400).json({ error: 'qr_code or registrant_id required' });
+      const { rows } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE r.event_id = $1 AND ${qr_code ? 'r.qr_code = $2' : 'r.id = $2'}`,
+        [ev.id, qr_code || registrant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'No matching ticket for this event' });
+      const reg = rows[0];
+      if (undo) {
+        await pool.query(`UPDATE registrants SET ${mode === 'out' ? 'checked_out_at' : 'checked_in_at'} = NULL WHERE id = $1`, [reg.id]);
+        return res.json({ registrant: { ...reg, [mode === 'out' ? 'checked_out_at' : 'checked_in_at']: null }, undone: true });
+      }
+      const blocked = ['cancelled', 'rejected'].includes(reg.status);
+
+      if (mode === 'out') {
+        if (!reg.checked_in_at) return res.json({ registrant: reg, not_checked_in: true });
+        const already = !!reg.checked_out_at;
+        if (!already) {
+          const { rows: upd } = await pool.query(
+            `UPDATE registrants SET checked_out_at = NOW() WHERE id = $1 RETURNING checked_out_at`, [reg.id]);
+          reg.checked_out_at = upd[0].checked_out_at;
+        }
+        return res.json({ registrant: reg, already_checked_out: already });
+      }
+
+      const already = !!reg.checked_in_at && !reg.checked_out_at;
+      const reentry = !!reg.checked_in_at && !!reg.checked_out_at;
+      if (reentry && ev.allow_reentry === false) {
+        return res.json({ registrant: reg, blocked: true, reentry_denied: true });
+      }
+      if (!already && !blocked) {
+        const { rows: upd } = await pool.query(
+          `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, NOW()), checked_out_at = NULL
+           WHERE id = $1 RETURNING checked_in_at`, [reg.id]);
+        reg.checked_in_at = upd[0].checked_in_at;
+        reg.checked_out_at = null;
+      }
+      res.json({
+        registrant: reg,
+        already_checked_in: already,
+        reentry,
+        blocked,                              // cancelled/rejected — surfaced as a warning, not checked in
+        waitlisted: reg.status === 'waitlisted',
+      });
+    } catch (err) { next(err); }
+  });
+
+  // Offline sync: the app queues scans locally and reconciles here.
+  // First-scan-wins: a check-in only sets checked_in_at if it's still NULL,
+  // and the earliest client timestamp is preserved when provided.
+  router.post('/events/:eventId/checkin/sync', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { scans } = req.body;
+      if (!Array.isArray(scans) || !scans.length) return res.status(400).json({ error: 'scans required' });
+      if (scans.length > 1000) return res.status(400).json({ error: 'Max 1000 scans per sync' });
+      const results = [];
+      for (const s of scans) {
+        const key = s.qr_code || s.registrant_id;
+        if (!key) { results.push({ ok: false, error: 'missing key' }); continue; }
+        const at = s.scanned_at && !isNaN(Date.parse(s.scanned_at)) ? new Date(s.scanned_at) : new Date();
+        try {
+          if (s.mode === 'out') {
+            const { rowCount } = await pool.query(
+              `UPDATE registrants SET checked_out_at = COALESCE(checked_out_at, $3)
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL`,
+              [ev.id, key, at]);
+            results.push({ key, ok: rowCount > 0 });
+          } else {
+            const { rowCount } = await pool.query(
+              `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND status NOT IN ('cancelled','rejected')`,
+              [ev.id, key, at]);
+            results.push({ key, ok: rowCount > 0 });
+          }
+        } catch (e) { results.push({ key, ok: false, error: e.message }); }
+      }
+      res.json({ processed: results.length, results });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/events/:eventId/checkin/stats', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS checked_in,
+                COUNT(*) FILTER (WHERE checked_out_at IS NOT NULL) AS checked_out,
+                COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL AND checked_out_at IS NULL) AS currently_in,
+                COUNT(*) FILTER (WHERE status = 'confirmed') AS confirmed,
+                COUNT(*) AS total
+         FROM registrants WHERE event_id = $1`, [ev.id]);
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- duplicates: same email (legacy data) or same normalized name ----------
+  router.get('/events/:eventId/registrants2/duplicates', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: byEmail } = await pool.query(
+        `SELECT lower(email) AS k, jsonb_agg(jsonb_build_object('id', id, 'full_name', full_name, 'email', email,
+                 'status', status, 'created_at', registered_at, 'checked_in', checked_in_at IS NOT NULL) ORDER BY registered_at) AS members
+         FROM registrants WHERE event_id = $1 GROUP BY lower(email) HAVING COUNT(*) > 1`, [ev.id]);
+      const { rows: byName } = await pool.query(
+        `SELECT lower(regexp_replace(full_name, '\s+', ' ', 'g')) AS k,
+                jsonb_agg(jsonb_build_object('id', id, 'full_name', full_name, 'email', email,
+                 'status', status, 'created_at', registered_at, 'checked_in', checked_in_at IS NOT NULL) ORDER BY registered_at) AS members
+         FROM registrants WHERE event_id = $1
+         GROUP BY lower(regexp_replace(full_name, '\s+', ' ', 'g'))
+         HAVING COUNT(*) > 1 AND COUNT(DISTINCT lower(email)) > 1`, [ev.id]);
+      res.json({
+        same_email: byEmail.map(r => ({ key: r.k, members: r.members })),
+        same_name: byName.map(r => ({ key: r.k, members: r.members })),
+      });
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events/:eventId/registrants2/merge', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { keep_id, remove_ids } = req.body;
+      if (!keep_id || !Array.isArray(remove_ids) || !remove_ids.length) {
+        return res.status(400).json({ error: 'keep_id and remove_ids required' });
+      }
+      if (remove_ids.includes(keep_id)) return res.status(400).json({ error: 'keep_id cannot be in remove_ids' });
+      await client.query('BEGIN');
+      const { rows: keepRows } = await client.query(
+        `SELECT * FROM registrants WHERE id = $1 AND event_id = $2 FOR UPDATE`, [keep_id, ev.id]);
+      if (!keepRows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Keeper not found' }); }
+      const { rows: losers } = await client.query(
+        `SELECT * FROM registrants WHERE id = ANY($1::uuid[]) AND event_id = $2 FOR UPDATE`, [remove_ids, ev.id]);
+      // union tags, earliest check-in, keep notes concatenated
+      const keep = keepRows[0];
+      const tagSet = new Set(keep.tags || []);
+      let earliestCheckin = keep.checked_in_at;
+      const noteParts = keep.notes ? [keep.notes] : [];
+      for (const l of losers) {
+        (l.tags || []).forEach(t => tagSet.add(t));
+        if (l.checked_in_at && (!earliestCheckin || l.checked_in_at < earliestCheckin)) earliestCheckin = l.checked_in_at;
+        if (l.notes) noteParts.push(l.notes);
+      }
+      await client.query(`UPDATE communications_log SET registrant_id = $1 WHERE registrant_id = ANY($2::uuid[])`, [keep_id, remove_ids]);
+      await client.query(`UPDATE registration_responses SET registrant_id = $1 WHERE registrant_id = ANY($2::uuid[])
+                          AND field_id NOT IN (SELECT field_id FROM registration_responses WHERE registrant_id = $1)`, [keep_id, remove_ids]);
+      await client.query(`DELETE FROM registration_responses WHERE registrant_id = ANY($1::uuid[])`, [remove_ids]);
+      await client.query(`DELETE FROM registrants WHERE id = ANY($1::uuid[]) AND event_id = $2`, [remove_ids, ev.id]);
+      await client.query(
+        `UPDATE registrants SET tags = $2, checked_in_at = $3, notes = $4 WHERE id = $1`,
+        [keep_id, [...tagSet], earliestCheckin, noteParts.join('\n---\n') || null]);
+      await client.query('COMMIT');
+      await audit(req, ev.id, 'registrant.merge', 'registrant', keep_id, { removed: remove_ids.length });
+      res.json({ merged: losers.length });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
+  });
+
+  // ---------- GDPR: full data export for one registrant ----------
+  router.get('/registrants2/:id/gdpr-export', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const { rows: resp } = await pool.query(
+        `SELECT f.label, rr.value FROM registration_responses rr
+         JOIN event_registration_fields f ON f.id = rr.field_id
+         WHERE rr.registrant_id = $1`, [req.params.id]);
+      const { rows: comms } = await pool.query(
+        `SELECT template, subject, status, sent_at FROM communications_log WHERE registrant_id = $1 ORDER BY sent_at`, [req.params.id]);
+      delete reg.tenant_id;
+      await audit(req, reg.event_id, 'registrant.gdpr_export', 'registrant', reg.id, {});
+      res.setHeader('Content-Disposition', `attachment; filename="gdpr-export-${reg.id}.json"`);
+      res.json({ registrant: reg, form_responses: resp, communications: comms, exported_at: new Date().toISOString() });
+    } catch (err) { next(err); }
+  });
+
+  // ---------- GDPR: anonymize (erasure) ----------
+  router.post('/registrants2/:id/anonymize', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      await client.query('BEGIN');
+      await client.query(`DELETE FROM registration_responses WHERE registrant_id = $1`, [reg.id]);
+      await client.query(`DELETE FROM communications_log WHERE registrant_id = $1`, [reg.id]);
+      await client.query(
+        `UPDATE registrants SET full_name = 'Anonymized', email = $2, qr_code = $3,
+           tags = '{}', notes = NULL, ip_address = NULL WHERE id = $1`,
+        [reg.id, `anon-${reg.id.slice(0, 8)}@anonymized.invalid`, crypto.randomUUID()]);
+      await client.query('COMMIT');
+      await audit(req, reg.event_id, 'registrant.anonymize', 'registrant', reg.id, {});
+      res.json({ anonymized: true });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
+  });
+
+  // ---------- approval toggle per attendee type ----------
+  router.patch('/events/:eventId/attendee-types2/:typeId', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      // Assign (or clear) the confirmation email for this category. Only a
+      // template belonging to this event is allowed; null = use the default.
+      if (Object.prototype.hasOwnProperty.call(req.body, 'confirmation_template_id')) {
+        const tplId = req.body.confirmation_template_id || null;
+        if (tplId) {
+          const { rows: ok } = await pool.query(
+            `SELECT 1 FROM email_templates WHERE id = $1 AND event_id = $2`, [tplId, ev.id]);
+          if (!ok.length) return res.status(400).json({ error: 'That template does not belong to this event.' });
+        }
+        const { rows } = await pool.query(
+          `UPDATE event_attendee_types SET confirmation_template_id = $1 WHERE id = $2 AND event_id = $3
+           RETURNING id, name, confirmation_template_id`, [tplId, req.params.typeId, ev.id]);
+        if (!rows.length) return res.status(404).json({ error: 'Type not found' });
+        await audit(req, ev.id, 'attendee_type.confirmation_template', 'attendee_type', req.params.typeId, { confirmation_template_id: tplId });
+        return res.json(rows[0]);
+      }
+
+      const { rows } = await pool.query(
+        `UPDATE event_attendee_types SET requires_approval = $1 WHERE id = $2 AND event_id = $3 RETURNING id, name, requires_approval`,
+        [!!req.body.requires_approval, req.params.typeId, ev.id]);
+      if (!rows.length) return res.status(404).json({ error: 'Type not found' });
+      await audit(req, ev.id, 'attendee_type.approval_toggle', 'attendee_type', req.params.typeId, { requires_approval: !!req.body.requires_approval });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- audit log ----------
+  router.get('/events/:eventId/audit', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const per = 50;
+      const { rows } = await pool.query(
+        `SELECT a.action, a.target_type, a.target_id, a.meta, a.created_at,
+                u.email AS user_email
+         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+         WHERE a.event_id = $1 ORDER BY a.created_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`, [ev.id]);
+      res.json({ rows, page });
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ Delivery 3: email templates + campaigns ═══════════
+  const adminOnly = roleGate(pool, (req, role) => can.admin(role));
+
+  router.get('/events/:eventId/email-templates', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT id, key, name, subject, body_html, updated_at FROM email_templates
+         WHERE event_id = $1 ORDER BY (key IS NULL), updated_at DESC`, [ev.id]);
+      res.json({ templates: rows, has_confirmation_override: rows.some(t => t.key === 'confirmation') });
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events/:eventId/email-templates', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { key, name, subject, body_html } = req.body;
+      if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
+      // Built-in, keyed templates the email editor can manage. 'invitation' and
+      // 'invited_confirmation' are the invitation-workflow emails — first-class
+      // here so the editor can create/edit them like the confirmation template.
+      const BUILTIN_KEYS = ['confirmation', 'invitation', 'invited_confirmation'];
+      if (key && !BUILTIN_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown built-in key' });
+      let row;
+      if (key) {
+        const { rows } = await pool.query(
+          `INSERT INTO email_templates (event_id, key, name, subject, body_html)
+           VALUES ($1,$2,$3,$4,$5)
+           ON CONFLICT (event_id, key) WHERE key IS NOT NULL
+           DO UPDATE SET name = $3, subject = $4, body_html = $5, updated_at = NOW()
+           RETURNING *`, [ev.id, key, name, subject, body_html]);
+        row = rows[0];
+      } else {
+        const { rows } = await pool.query(
+          `INSERT INTO email_templates (event_id, name, subject, body_html) VALUES ($1,$2,$3,$4) RETURNING *`,
+          [ev.id, name, subject, body_html]);
+        row = rows[0];
+      }
+      await audit(req, ev.id, 'email_template.save', 'email_template', row.id, { key: key || null, name });
+      res.status(201).json(row);
+    } catch (err) { next(err); }
+  });
+
+  router.patch('/email-templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { name, subject, body_html } = req.body;
+      const { rows } = await pool.query(
+        `UPDATE email_templates t SET
+           name = COALESCE($1, t.name), subject = COALESCE($2, t.subject),
+           body_html = COALESCE($3, t.body_html), updated_at = NOW()
+         FROM events e WHERE t.id = $4 AND e.id = t.event_id AND e.tenant_id = $5
+         RETURNING t.*`, [name, subject, body_html, req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Template not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/email-templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM email_templates t USING events e
+         WHERE t.id = $1 AND e.id = t.event_id AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Template not found' });
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // Campaigns: send a template to an audience (or a single test address).
+  router.post('/events/:eventId/email-campaigns', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { template_id, audience = {}, test_to } = req.body;
+      const { rows: tpls } = await pool.query(
+        `SELECT * FROM email_templates WHERE id = $1 AND event_id = $2`, [template_id, ev.id]);
+      if (!tpls.length) return res.status(404).json({ error: 'Template not found' });
+      const tpl = tpls[0];
+
+      if (test_to) {
+        const fake = { full_name: 'Test Attendee', email: test_to, qr_code: 'TEST-QR', attendee_type_name: 'General' };
+        const r = await sendRawEmail({ toEmail: test_to, toName: 'Test', fromName: ev.title,
+          subject: '[TEST] ' + renderMergeTags(tpl.subject, fake, ev),
+          html: renderMergeTags(tpl.body_html, fake, ev), qrCodeValue: fake.qr_code });
+        return res.json({ test: true, sent: r.ok !== false ? 1 : 0, failed: r.ok === false ? 1 : 0, error: r.error });
+      }
+
+      const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
+      if (audience.status && VALID_STATUSES.includes(audience.status)) { where.push(`r.status = $${i++}`); vals.push(audience.status); }
+      if (audience.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(audience.type); }
+      if (audience.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
+      if (audience.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+      const { rows: regs } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
+      if (!regs.length) return res.json({ sent: 0, failed: 0, total: 0 });
+
+      let sent = 0, failed = 0;
+      for (const reg of regs) {
+        const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+          subject: renderMergeTags(tpl.subject, reg, ev),
+          html: renderMergeTags(tpl.body_html, reg, ev), qrCodeValue: reg.qr_code });
+        await logComm(ev.id, reg.id, 'campaign:' + tpl.name, renderMergeTags(tpl.subject, reg, ev), r, req.user.id);
+        if (r.ok !== false) sent++; else failed++;
+      }
+      await audit(req, ev.id, 'email.campaign', 'email_template', tpl.id, { name: tpl.name, sent, failed, audience });
+      res.json({ sent, failed, total: regs.length });
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ Delivery 4: scheduled emails ═══════════
+  router.get('/events/:eventId/scheduled-emails', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT s.id, s.trigger_type, s.send_at, s.audience, s.status, s.sent_count, s.failed_count, s.processed_at,
+                t.name AS template_name
+         FROM scheduled_emails s JOIN email_templates t ON t.id = s.template_id
+         WHERE s.event_id = $1 ORDER BY s.send_at ASC`, [ev.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events/:eventId/scheduled-emails', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { template_id, trigger_type, send_at, audience = {} } = req.body;
+      if (!template_id || !send_at || isNaN(Date.parse(send_at))) {
+        return res.status(400).json({ error: 'template_id and a valid send_at are required' });
+      }
+      if (!['before_start', 'day_of', 'after_end', 'custom'].includes(trigger_type)) {
+        return res.status(400).json({ error: 'Invalid trigger_type' });
+      }
+      const { rows: tpls } = await pool.query(
+        `SELECT id FROM email_templates WHERE id = $1 AND event_id = $2`, [template_id, ev.id]);
+      if (!tpls.length) return res.status(404).json({ error: 'Template not found' });
+      const { rows } = await pool.query(
+        `INSERT INTO scheduled_emails (event_id, template_id, trigger_type, send_at, audience, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [ev.id, template_id, trigger_type, send_at, JSON.stringify(audience), req.user.id]);
+      await audit(req, ev.id, 'email.schedule', 'scheduled_email', rows[0].id, { trigger_type, send_at });
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/scheduled-emails/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `UPDATE scheduled_emails s SET status = 'cancelled'
+         FROM events e WHERE s.id = $1 AND e.id = s.event_id AND e.tenant_id = $2 AND s.status = 'scheduled'`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found or already processed' });
+      res.status(204).end();
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ Delivery 5: analytics ═══════════
+  router.get('/events/:eventId/analytics', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const days = Math.min(90, Math.max(7, parseInt(req.query.days, 10) || 30));
+      const [tot, vDay, rDay, refs, utms] = await Promise.all([
+        pool.query(
+          `SELECT (SELECT COUNT(*) FROM page_views WHERE event_id = $1) AS views,
+                  (SELECT COUNT(*) FROM registrants WHERE event_id = $1) AS regs`, [ev.id]),
+        pool.query(
+          `SELECT date_trunc('day', created_at)::date AS d, COUNT(*) AS n FROM page_views
+           WHERE event_id = $1 AND created_at > NOW() - ($2 || ' days')::interval
+           GROUP BY 1 ORDER BY 1`, [ev.id, days]),
+        pool.query(
+          `SELECT date_trunc('day', registered_at)::date AS d, COUNT(*) AS n FROM registrants
+           WHERE event_id = $1 AND registered_at > NOW() - ($2 || ' days')::interval
+           GROUP BY 1 ORDER BY 1`, [ev.id, days]),
+        pool.query(
+          `SELECT COALESCE(NULLIF(referrer, ''), '(direct)') AS referrer, COUNT(*) AS n FROM page_views
+           WHERE event_id = $1 GROUP BY 1 ORDER BY n DESC LIMIT 10`, [ev.id]),
+        pool.query(
+          `SELECT utm_source, utm_medium, utm_campaign, COUNT(*) AS n FROM page_views
+           WHERE event_id = $1 AND utm_source IS NOT NULL GROUP BY 1,2,3 ORDER BY n DESC LIMIT 10`, [ev.id]),
+      ]);
+      const views = parseInt(tot.rows[0].views, 10), regs = parseInt(tot.rows[0].regs, 10);
+      res.json({
+        days,
+        views_total: views,
+        registrations_total: regs,
+        conversion_pct: views ? Math.round(regs / views * 1000) / 10 : null,
+        views_by_day: vDay.rows,
+        registrations_by_day: rDay.rows,
+        referrers: refs.rows,
+        utm: utms.rows,
+      });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/events/:eventId/analytics/export.csv', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const kind = req.query.kind === 'views' ? 'views' : 'summary';
+      const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      let lines;
+      if (kind === 'views') {
+        const { rows } = await pool.query(
+          `SELECT created_at, page_slug, referrer, utm_source, utm_medium, utm_campaign
+           FROM page_views WHERE event_id = $1 ORDER BY created_at DESC LIMIT 50000`, [ev.id]);
+        lines = ['timestamp,page,referrer,utm_source,utm_medium,utm_campaign',
+          ...rows.map(r => [new Date(r.created_at).toISOString(), r.page_slug, r.referrer, r.utm_source, r.utm_medium, r.utm_campaign].map(esc).join(','))];
+      } else {
+        const { rows } = await pool.query(
+          `SELECT d, SUM(views) AS views, SUM(regs) AS registrations FROM (
+             SELECT date_trunc('day', created_at)::date AS d, COUNT(*) AS views, 0 AS regs FROM page_views WHERE event_id = $1 GROUP BY 1
+             UNION ALL
+             SELECT date_trunc('day', registered_at)::date AS d, 0, COUNT(*) FROM registrants WHERE event_id = $1 GROUP BY 1
+           ) x GROUP BY d ORDER BY d`, [ev.id]);
+        lines = ['date,page_views,registrations',
+          ...rows.map(r => [r.d instanceof Date ? r.d.toISOString().slice(0, 10) : r.d, r.views, r.registrations].map(esc).join(','))];
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="analytics-${kind}-${ev.slug || ev.id}.csv"`);
+      res.send('\uFEFF' + lines.join('\n'));
+    } catch (err) { next(err); }
+  });
+
+  // ═══════════ WhatsApp Phase 0 ═══════════
+  router.get('/events/:eventId/whatsapp/status', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: tpls } = await pool.query(
+        `SELECT id, key, name, status, language_code, category, header_type, meta_template_name,
+                body_text, variable_map, reject_reason, meta_id, updated_at,
+                event_id IS NULL AS is_base
+         FROM whatsapp_templates WHERE event_id = $1 OR event_id IS NULL ORDER BY (event_id IS NULL), name`, [ev.id]);
+      const { rows: [audience] } = await pool.query(
+        `SELECT count(*)::int AS total,
+                count(*) FILTER (WHERE phone IS NOT NULL AND phone <> '')::int AS with_phone,
+                count(*) FILTER (WHERE whatsapp_opt_in)::int AS opted_in
+         FROM registrants WHERE event_id = $1 AND status <> 'cancelled'`, [ev.id]);
+      res.json({
+        configured: waConfigured(),
+        enabled: ev.whatsapp_enabled,
+        number_id: ev.whatsapp_number_id || null,
+        templates: tpls.map(t => ({ ...t, preview: previewBody(t.body_text, t.variable_map) })),
+        audience,
+        // Every one of these must be true before a single message can go out.
+        // Saying so up front beats an organizer discovering it one at a time.
+        ready: {
+          server_configured: waConfigured(),
+          event_enabled: !!ev.whatsapp_enabled,
+          approved_confirmation: tpls.some(t => t.key === 'confirmation' && t.status === 'approved'),
+          has_audience: audience.opted_in > 0,
+        },
+      });
+    } catch (err) { next(err); }
+  });
+
+  // Nothing could switch WhatsApp on. `whatsapp_enabled` gates the consent
+  // checkbox, the contact rule and the send loop -- and no route could ever set
+  // it to true, so all three were permanently dead.
+  router.patch('/events/:eventId/whatsapp/settings', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const enable = req.body.enabled;
+      if (enable === true && !waConfigured()) {
+        return res.status(400).json({ error: 'WhatsApp is not configured on this server yet — the Meta number has to be connected first.' });
+      }
+      const { rows } = await pool.query(
+        `UPDATE events SET whatsapp_enabled = COALESCE($2, whatsapp_enabled),
+           whatsapp_number_id = COALESCE($3, whatsapp_number_id)
+         WHERE id = $1 RETURNING whatsapp_enabled, whatsapp_number_id`,
+        [ev.id, typeof enable === 'boolean' ? enable : null, req.body.number_id ?? null]);
+      await audit(req, ev.id, 'whatsapp.settings', 'event', ev.id, { enabled: rows[0].whatsapp_enabled });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // Smoke test: send the approved confirmation template (with a sample QR) to any number.
+  // ── template composer ──────────────────────────────────
+  // Meta requires a pre-approved template for every message; this is the only
+  // way to create one, and until now nothing called submitTemplateToMeta at all.
+  router.get('/events/:eventId/whatsapp/tags', adminOnly, (req, res) => {
+    res.json({ tags: Object.entries(TEMPLATE_TAGS).map(([tag, v]) => ({ tag, ...v })), categories: CATEGORIES });
+  });
+
+  router.post('/events/:eventId/whatsapp/templates', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const tpl = {
+        name: req.body.name,
+        key: req.body.key || null,
+        meta_template_name: normalizeTemplateName(req.body.meta_template_name || req.body.name),
+        language_code: req.body.language_code || 'en',
+        category: req.body.category || 'UTILITY',
+        header_type: req.body.header_type || 'none',
+        body_text: req.body.body_text,
+        variable_map: req.body.variable_map || [],
+      };
+      const v = validateTemplate(tpl);
+      if (!v.ok) return res.status(400).json({ error: v.errors[0], errors: v.errors, warnings: v.warnings });
+      const { rows } = await pool.query(
+        `INSERT INTO whatsapp_templates (event_id, key, name, meta_template_name, language_code,
+           category, header_type, body_text, variable_map, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft') RETURNING *`,
+        [ev.id, tpl.key, tpl.name, tpl.meta_template_name, tpl.language_code,
+         tpl.category, tpl.header_type, tpl.body_text, JSON.stringify(tpl.variable_map)]);
+      res.status(201).json({ ...rows[0], warnings: v.warnings, preview: previewBody(tpl.body_text, tpl.variable_map) });
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'A template with that Meta name already exists' });
+      next(err);
+    }
+  });
+
+  router.patch('/whatsapp/templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rows: own } = await pool.query(
+        `SELECT t.* FROM whatsapp_templates t JOIN events e ON e.id = t.event_id
+         WHERE t.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!own.length) return res.status(404).json({ error: 'Template not found' });
+      // Meta owns a template once submitted; editing would silently diverge from
+      // what is actually approved and sending.
+      if (own[0].status !== 'draft' && own[0].status !== 'rejected') {
+        return res.status(409).json({ error: `This template is ${own[0].status} with Meta and can't be edited. Duplicate it instead.` });
+      }
+      const merged = { ...own[0], ...req.body };
+      merged.meta_template_name = normalizeTemplateName(merged.meta_template_name);
+      const v = validateTemplate(merged);
+      if (!v.ok) return res.status(400).json({ error: v.errors[0], errors: v.errors, warnings: v.warnings });
+      const { rows } = await pool.query(
+        `UPDATE whatsapp_templates SET name=$2, meta_template_name=$3, language_code=$4, category=$5,
+           header_type=$6, body_text=$7, variable_map=$8, status='draft', reject_reason=NULL, updated_at=now()
+         WHERE id=$1 RETURNING *`,
+        [own[0].id, merged.name, merged.meta_template_name, merged.language_code, merged.category,
+         merged.header_type, merged.body_text, JSON.stringify(merged.variable_map || [])]);
+      res.json({ ...rows[0], warnings: v.warnings, preview: previewBody(merged.body_text, merged.variable_map) });
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/whatsapp/templates/:id', adminOnly, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM whatsapp_templates t USING events e
+         WHERE t.event_id = e.id AND t.id = $1 AND e.tenant_id = $2 AND t.status IN ('draft','rejected')`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(400).json({ error: "Only drafts and rejected templates can be deleted. Anything Meta has approved has to be removed in WhatsApp Manager." });
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // Hand it to Meta. From here they own it — approval is theirs to grant, and
+  // the result arrives on the webhook, not in this response.
+  router.post('/whatsapp/templates/:id/submit', adminOnly, async (req, res, next) => {
+    try {
+      const { rows: own } = await pool.query(
+        `SELECT t.* FROM whatsapp_templates t JOIN events e ON e.id = t.event_id
+         WHERE t.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!own.length) return res.status(404).json({ error: 'Template not found' });
+      if (own[0].status === 'approved') return res.status(409).json({ error: 'Already approved' });
+      if (own[0].status === 'pending') return res.status(409).json({ error: 'Already with Meta — they usually review within a few hours.' });
+      if (!waConfigured()) return res.status(400).json({ error: 'WhatsApp is not configured on this server yet.' });
+
+      const r = await submitTemplateToMeta(own[0]);
+      if (!r.ok) {
+        await pool.query(`UPDATE whatsapp_templates SET status='rejected', reject_reason=$2, updated_at=now() WHERE id=$1`,
+          [own[0].id, String(r.error).slice(0, 500)]);
+        return res.status(400).json({ error: r.error });
+      }
+      const { rows } = await pool.query(
+        `UPDATE whatsapp_templates SET status=$2, meta_id=$3, reject_reason=NULL, updated_at=now() WHERE id=$1 RETURNING *`,
+        [own[0].id, r.status || 'pending', r.meta_id || null]);
+      await audit(req, own[0].event_id, 'whatsapp.template.submitted', 'whatsapp_template', own[0].id,
+        { meta_template_name: own[0].meta_template_name, category: own[0].category });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events/:eventId/whatsapp/test', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const to = normalizePhone(req.body.to);
+      if (!to) return res.status(400).json({ error: 'Provide a valid phone (e.g. +2010… or 010…)' });
+      const fake = { full_name: 'Test Attendee', email: 'test@example.com', qr_code: 'TEST-' + Date.now(),
+                     attendee_type_name: 'General', phone: to };
+      const r = await sendWhatsAppConfirmation(pool, ev, fake);
+      await audit(req, ev.id, 'whatsapp.test', null, null, { to, ok: r.ok !== false });
+      res.json(r);
+    } catch (err) { next(err); }
+  });
+
+  // Send confirmation via WhatsApp to selected registrants (opt-in + phone required).
+  router.post('/events/:eventId/whatsapp/send', adminOnly, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { ids } = req.body;
+      if (!Array.isArray(ids) || !ids.length || ids.length > 500) return res.status(400).json({ error: 'ids required (max 500)' });
+      const { rows: regs } = await pool.query(
+        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         WHERE r.event_id = $1 AND r.id = ANY($2::uuid[])`, [ev.id, ids]);
+      let sent = 0, skipped = 0, failed = 0;
+      for (const reg of regs) {
+        if (!reg.whatsapp_opt_in || !normalizePhone(reg.phone)) { skipped++; continue; }
+        const r = await sendWhatsAppConfirmation(pool, ev, reg);
+        if (r.ok !== false) sent++; else failed++;
+      }
+      await audit(req, ev.id, 'whatsapp.send', null, null, { count: ids.length, sent, failed, skipped });
+      res.json({ sent, failed, skipped, total: regs.length });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/registrants2/:id/whatsapp-messages', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const { rows } = await pool.query(
+        `SELECT template, to_phone, status, error, sent_at, status_at FROM whatsapp_messages
+         WHERE registrant_id = $1 ORDER BY sent_at DESC LIMIT 50`, [req.params.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  return router;
+}

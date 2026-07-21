@@ -1,0 +1,525 @@
+import express from 'express';
+import multer from 'multer';
+import path from 'path';
+import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, can, TENANT_ROLES } from '../auth.js';
+import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } from '../password-reset.js';
+import { sendRawEmail } from '../email-templates.js';
+import { rateLimitMiddleware } from '../bot-protection.js';
+import { defaultLandingPage } from '../landing-template.js';
+import { uploadEventImage, validateImageFile } from '../image-upload.js';
+import { seedDefaultTemplate } from '../section-renderer.js';
+import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
+
+// Memory storage, not disk - files arrive as in-memory buffers
+// (file.buffer), which is what uploadEventImage() expects to hand off
+// directly to GCS. Files are small (5MB cap) so buffering in memory
+// rather than streaming to disk first is fine.
+// The 5MB limit is enforced here too (not just in validateImageFile) as
+// defense in depth - Multer will reject an oversized upload before it
+// even reaches our route handler, avoiding wasted bandwidth/memory on
+// files we'd reject anyway.
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+});
+
+function handleUploadErrors(err, req, res, next) {
+  if (err && err.name === 'MulterError') {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(400).json({ error: 'File too large. Max size is 5MB.' });
+    }
+    return res.status(400).json({ error: `Upload error: ${err.message}` });
+  }
+  next(err);
+}
+
+export default function tenantRoutes(pool) {
+  const router = express.Router();
+
+  // ---------- tenant user auth ----------
+
+  router.post('/login', async (req, res, next) => {
+    try {
+      const { email, password } = req.body;
+      if (!email || !password) {
+        return res.status(400).json({ error: 'email and password are required' });
+      }
+      const { rows } = await pool.query(
+        `SELECT * FROM users WHERE email = $1`,
+        [email]
+      );
+      const user = rows[0];
+      const ok = user && await verifyPassword(password, user.password_hash);
+      if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+      if (user.is_active === false) return res.status(401).json({ error: 'This account has been deactivated' });
+      if (user.invite_token) return res.status(401).json({ error: 'Please set your password via the invite link first' });
+
+      const token = issueToken(res, {
+        type: 'tenant_user',
+        id: user.id,
+        tenant_id: user.tenant_id,
+        role: user.role,
+      }, req);
+      res.json({
+        token,   // for mobile clients (Authorization: Bearer); web keeps using the cookie
+        id: user.id,
+        tenant_id: user.tenant_id,
+        email: user.email,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        role: user.role,
+      });
+    } catch (err) { next(err); }
+  });
+
+  // ── password reset ──
+  const forgotLimiter = rateLimitMiddleware(pool, { name: 'forgot_pw', limit: 5, windowSec: 900 });
+  const resetLimiter = rateLimitMiddleware(pool, { name: 'reset_pw', limit: 10, windowSec: 900 });
+  function resetOrigin(req) {
+    const host = req.get('x-forwarded-host') || req.get('host');
+    return process.env.DASHBOARD_ORIGIN || (host ? `https://${host}` : '');
+  }
+
+  // Always 200 — never reveal whether an email is registered.
+  router.post('/account/forgot-password', forgotLimiter, async (req, res, next) => {
+    try {
+      const email = String(req.body.email || '').trim().toLowerCase();
+      if (email) {
+        const { rows } = await pool.query(
+          `SELECT id, email, first_name FROM users WHERE lower(email) = $1 AND COALESCE(is_active, true) = true`, [email]);
+        const user = rows[0];
+        if (user) {
+          const token = await createResetToken(pool, user.id);
+          const link = `${resetOrigin(req)}/reset-password.html?token=${token}`;
+          const r = await sendRawEmail({ toEmail: user.email, toName: user.first_name || '', fromName: 'evenclo.',
+            subject: 'Reset your evenclo password', html: resetEmailHtml(link, user.first_name) });
+          if (r && r.ok === false) console.error('reset email failed:', r.error);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // Check a token is still good (so the reset page can show a friendly error).
+  router.get('/account/reset-password/check', async (req, res, next) => {
+    try { const c = await checkResetToken(pool, req.query.token); res.json({ valid: c.ok, error: c.ok ? undefined : c.error }); }
+    catch (err) { next(err); }
+  });
+
+  router.post('/account/reset-password', resetLimiter, async (req, res, next) => {
+    const { token, password } = req.body;
+    if (!token || !password) return res.status(400).json({ error: 'token and password are required' });
+    if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    const client = await pool.connect();
+    try {
+      const c = await checkResetToken(pool, token);
+      if (!c.ok) return res.status(400).json({ error: c.error });
+      await client.query('BEGIN');
+      const hash = await hashPassword(password);
+      await client.query(`UPDATE users SET password_hash = $2, invite_token = NULL WHERE id = $1`, [c.user_id, hash]);
+      await consumeResetToken(client, c.id, c.user_id);
+      await client.query('COMMIT');
+      res.json({ ok: true });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); } finally { client.release(); }
+  });
+
+  router.post('/logout', requireTenantUser, (req, res) => {
+    clearToken(res, req);
+    res.status(204).end();
+  });
+
+  router.get('/me', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT id, tenant_id, email, first_name, last_name, role FROM users WHERE id = $1`,
+        [req.user.id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // ---------- role enforcement for everything below ----------
+  // Owners and admins get full access. Check-in staff may only list events
+  // (needed by the dashboard and the check-in page); every other management
+  // endpoint in this router is off-limits to them.
+  router.use(roleGate(pool, (req, role) =>
+    can.admin(role) ||
+    (req.method === 'GET' && req.path === '/events')  // every role needs the event list to open its page
+  ));
+
+  // ---------- event management, scoped to the logged-in user's tenant ----------
+
+  router.get('/events', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM events WHERE tenant_id = $1 ORDER BY created_at DESC`,
+        [req.user.tenant_id]
+      );
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  router.post('/events', requireTenantUser, async (req, res, next) => {
+    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template } = req.body;
+    if (!title || !slug) {
+      return res.status(400).json({ error: 'title and slug are required' });
+    }
+    // Which site template to seed. Unknown/missing values fall back to the
+    // default so this can never 500 on a bad key.
+    const templateKey = isValidTemplateKey(template) ? template : DEFAULT_TEMPLATE_KEY;
+    // Each template ships a theme (colors + font). We use it as the fallback
+    // for any design token the client didn't explicitly send, so picking a
+    // template gives an on-brand look out of the box while still letting the
+    // create form override individual colors.
+    const theme = getTemplate(templateKey).theme;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const { rows } = await client.query(
+        `INSERT INTO events
+           (tenant_id, title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, landing_page, primary_color, accent_color, bg_color, surface_color, text_color, font_family)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+         RETURNING *`,
+        [req.user.tenant_id, title, slug, status || 'draft', starts_at || null,
+         ends_at || null, timezone || 'UTC', venue_name || null, venue_city || null,
+         venue_address || null, JSON.stringify(defaultLandingPage()),
+         primary_color || theme.primary_color, accent_color || theme.accent_color,
+         bg_color || theme.bg_color, surface_color || theme.surface_color,
+         text_color || theme.text_color, font_family || theme.font_family]
+      );
+      const event = rows[0];
+
+      // Seed the chosen multi-page template (Home + Register, with all their
+      // sections) in the same transaction as event creation. If this fails,
+      // the whole event creation rolls back rather than leaving an event with
+      // a partial or missing template.
+      await seedDefaultTemplate(client, event.id, templateKey);
+
+      await client.query('COMMIT');
+      res.status(201).json(event);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      if (err.code === '23505') {
+        return res.status(409).json({ error: 'An event with that slug already exists (slugs must be globally unique since they map to subdomains)' });
+      }
+      next(err);
+    } finally {
+      client.release();
+    }
+  });
+
+  router.patch('/events/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      // Build the SET clause only from fields actually present in the
+      // request body, using COALESCE-free direct assignment for each.
+      // This matters because the dashboard UI sends venue_name/venue_city
+      // as explicit `null` when a user clears that field - COALESCE($n,
+      // existing_value) would have silently ignored that null and kept the
+      // old value, making "clear this field" impossible from the UI.
+      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family', 'rtl', 'locale', 'description'];
+      const setClauses = [];
+      const values = [];
+      let i = 1;
+      for (const field of allowedFields) {
+        if (Object.prototype.hasOwnProperty.call(req.body, field)) {
+          setClauses.push(`${field} = $${i}`);
+          values.push(req.body[field]);
+          i++;
+        }
+      }
+      if (!setClauses.length) {
+        return res.status(400).json({ error: 'No updatable fields provided' });
+      }
+      values.push(req.params.id, req.user.tenant_id);
+      const { rows } = await pool.query(
+        `UPDATE events
+         SET ${setClauses.join(', ')}
+         WHERE id = $${i} AND tenant_id = $${i + 1}
+         RETURNING *`,
+        values
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // Note: slug is intentionally NOT editable via PATCH here, since slug
+  // changes mean the subdomain changes too -- that needs its own deliberate
+  // flow later (re-provisioning, redirects from the old subdomain, etc.),
+  // not a silent side effect of a generic update endpoint.
+
+  router.delete('/events/:id', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const { rows } = await client.query(`SELECT id FROM events WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!rows.length) { res.status(204).end(); return; }
+      await client.query('BEGIN');
+      // Program tables aren't guaranteed to cascade from events, so clear them
+      // explicitly (sessions cascade to speaker-links/handouts/check-ins).
+      await client.query(`DELETE FROM sessions WHERE event_id = $1`, [req.params.id]);
+      await client.query(`DELETE FROM speakers WHERE event_id = $1`, [req.params.id]);
+      await client.query(`DELETE FROM tracks WHERE event_id = $1`, [req.params.id]);
+      await client.query(`DELETE FROM events WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      await client.query('COMMIT');
+      res.status(204).end();
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
+  });
+
+  // ---------- image upload ----------
+  // Reused for ALL image needs on an event: logo, sponsor logos, speaker
+  // photos, hero backgrounds, etc. - one upload mechanism, not one
+  // endpoint per use case (per the landing-page-builder spec).
+
+  router.post('/events/:id/images', requireTenantUser, upload.single('image'), handleUploadErrors, async (req, res, next) => {
+    try {
+      // Verify the event belongs to this tenant BEFORE uploading anything -
+      // otherwise a tenant could upload an image "for" an event_id that
+      // isn't theirs (the file would upload fine since GCS doesn't know
+      // about tenant ownership; only this check enforces it).
+      const { rows } = await pool.query(
+        `SELECT id FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+
+      const validation = validateImageFile(req.file);
+      if (!validation.ok) {
+        return res.status(400).json({ error: validation.error });
+      }
+
+      const url = await uploadEventImage(req.params.id, req.file);
+      res.status(201).json({ url });
+    } catch (err) { next(err); }
+  });
+
+  // ---------- media library ----------
+  // Images are scoped per-tenant (shared across all tenant events).
+  // Each upload is also tagged with the event_id it was uploaded from
+  // so the library can show "uploaded from Event X" metadata.
+
+  // GET /media — list all media for this tenant (optional ?event_id filter)
+  router.get('/media', requireTenantUser, async (req, res, next) => {
+    try {
+      const { event_id } = req.query;
+      let query = `SELECT * FROM tenant_media WHERE tenant_id = $1`;
+      const params = [req.user.tenant_id];
+      if (event_id) { query += ` AND event_id = $2`; params.push(event_id); }
+      query += ` ORDER BY uploaded_at DESC LIMIT 200`;
+      const { rows } = await pool.query(query, params);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // POST /media — upload a new image, optionally tagged to an event
+  router.post('/media', requireTenantUser, upload.single('image'), handleUploadErrors, async (req, res, next) => {
+    try {
+      const { event_id, label } = req.body;
+
+      // If event_id provided, verify it belongs to this tenant
+      if (event_id) {
+        const { rows } = await pool.query(
+          `SELECT id FROM events WHERE id = $1 AND tenant_id = $2`,
+          [event_id, req.user.tenant_id]
+        );
+        if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+      }
+
+      const validation = validateImageFile(req.file);
+      if (!validation.ok) return res.status(400).json({ error: validation.error });
+
+      // Upload to GCS under tenant/{tenantId}/{uuid}.ext so images are
+      // accessible across events but still namespaced per tenant.
+      const ext = path.extname(req.file.originalname) || guessExt(req.file.mimetype);
+      const { randomUUID } = await import('crypto');
+      const objectName = `tenants/${req.user.tenant_id}/${randomUUID()}${ext}`;
+      const { Storage } = await import('@google-cloud/storage');
+      const storage = new Storage();
+      const blob = storage.bucket('evenclo-event-assets').file(objectName);
+      await blob.save(req.file.buffer, { contentType: req.file.mimetype, resumable: false });
+      const url = `https://storage.googleapis.com/evenclo-event-assets/${objectName}`;
+
+      const { rows } = await pool.query(
+        `INSERT INTO tenant_media (tenant_id, event_id, url, filename, mimetype, size_bytes, label)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+        [req.user.tenant_id, event_id || null, url, req.file.originalname, req.file.mimetype, req.file.size, label || null]
+      );
+      res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // PATCH /media/:id — rename label
+  router.patch('/media/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { label } = req.body;
+      const { rows } = await pool.query(
+        `UPDATE tenant_media SET label = $1 WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+        [label, req.params.id, req.user.tenant_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // DELETE /media/:id
+  router.delete('/media/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `DELETE FROM tenant_media WHERE id = $1 AND tenant_id = $2 RETURNING url`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      // Best-effort GCS delete — don't fail the request if GCS errors
+      try {
+        const objectName = rows[0].url.replace('https://storage.googleapis.com/evenclo-event-assets/', '');
+        const { Storage } = await import('@google-cloud/storage');
+        await new Storage().bucket('evenclo-event-assets').file(objectName).delete();
+      } catch (_) {}
+      res.json({ deleted: true });
+    } catch (err) { next(err); }
+  });
+
+  function guessExt(mime) {
+    return { 'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','image/svg+xml':'.svg' }[mime] || '';
+  }
+
+  // ---------- event clone ----------
+  // Copies pages, sections, branding, and registration fields from one event
+  // to a new event (title/slug provided by client). The source event must
+  // belong to the same tenant.
+
+  router.post('/events/:id/clone', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const { title, slug } = req.body;
+      if (!title || !slug) return res.status(400).json({ error: 'title and slug are required' });
+
+      // Load source event
+      const { rows: srcRows } = await pool.query(
+        `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!srcRows.length) return res.status(404).json({ error: 'Source event not found' });
+      const src = srcRows[0];
+
+      await client.query('BEGIN');
+
+      // Create new event copying all branding/config columns, clearing dates
+      const { rows: newEvRows } = await client.query(
+        `INSERT INTO events
+           (tenant_id, title, slug, status, timezone, venue_name, venue_city, venue_address,
+            landing_page, logo_url, description, locale, rtl,
+            primary_color, accent_color, bg_color, surface_color, text_color, font_family)
+         VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         RETURNING *`,
+        [
+          req.user.tenant_id, title, slug, src.timezone,
+          src.venue_name, src.venue_city, src.venue_address,
+          src.landing_page || '{}', src.logo_url, src.description,
+          src.locale || 'en', src.rtl || false,
+          src.primary_color, src.accent_color, src.bg_color,
+          src.surface_color, src.text_color, src.font_family,
+        ]
+      );
+      const newEvent = newEvRows[0];
+
+      // Clone pages and sections
+      const { rows: srcPages } = await client.query(
+        `SELECT * FROM event_pages WHERE event_id = $1 ORDER BY sort_order`,
+        [src.id]
+      );
+      for (const page of srcPages) {
+        const { rows: newPageRows } = await client.query(
+          `INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order)
+           VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+          [newEvent.id, page.slug, page.title, page.is_homepage, page.sort_order]
+        );
+        const newPageId = newPageRows[0].id;
+
+        const { rows: srcSections } = await client.query(
+          `SELECT * FROM event_sections WHERE page_id = $1 ORDER BY sort_order`,
+          [page.id]
+        );
+        for (const sec of srcSections) {
+          await client.query(
+            `INSERT INTO event_sections
+               (page_id, type, sort_order, content, override_html, override_css, override_js, visible)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+            [newPageId, sec.type, sec.sort_order, sec.content,
+             sec.override_html, sec.override_css, sec.override_js, sec.visible]
+          );
+        }
+      }
+
+      // Clone registration fields
+      const { rows: srcFields } = await client.query(
+        `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`,
+        [src.id]
+      );
+      for (const f of srcFields) {
+        // is_built_in/field_key must survive the clone or the copy loses its
+        // name/email wiring and gatherBuyer() silently submits blanks.
+        await client.query(
+          `INSERT INTO event_registration_fields
+             (event_id, label, field_type, required, options, sort_order, is_built_in, field_key, placeholder, helper_text)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [newEvent.id, f.label, f.field_type, f.required, f.options, f.sort_order,
+           f.is_built_in || false, f.field_key || null, f.placeholder || null, f.helper_text || null]
+        );
+      }
+
+      await client.query('COMMIT');
+      res.status(201).json(newEvent);
+    } catch (err) {
+      await client.query('ROLLBACK');
+      if (err.code === '23505') return res.status(409).json({ error: 'Slug already in use for this tenant' });
+      next(err);
+    } finally {
+      client.release();
+    }
+  });
+
+  // ---------- landing page editor ----------
+
+  router.get('/events/:id/landing-page', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT landing_page FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+      res.json(rows[0].landing_page);
+    } catch (err) { next(err); }
+  });
+
+  router.patch('/events/:id/landing-page', requireTenantUser, async (req, res, next) => {
+    try {
+      const { html, css, js, mode } = req.body;
+      // Merge with existing content rather than requiring all fields on
+      // every save, so the editor can save just the HTML tab without
+      // resending CSS/JS it didn't touch.
+      const { rows: existingRows } = await pool.query(
+        `SELECT landing_page FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]
+      );
+      if (!existingRows.length) return res.status(404).json({ error: 'Event not found' });
+
+      const updated = {
+        ...existingRows[0].landing_page,
+        ...(html !== undefined && { html }),
+        ...(css !== undefined && { css }),
+        ...(js !== undefined && { js }),
+        ...(mode !== undefined && { mode }),
+      };
+
+      const { rows } = await pool.query(
+        `UPDATE events SET landing_page = $1 WHERE id = $2 AND tenant_id = $3 RETURNING landing_page`,
+        [JSON.stringify(updated), req.params.id, req.user.tenant_id]
+      );
+      res.json(rows[0].landing_page);
+    } catch (err) { next(err); }
+  });
+
+  return router;
+}

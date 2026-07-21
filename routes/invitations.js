@@ -1,7 +1,7 @@
 // routes/invitations.js — admin API for the invitation workflow.
 // Mounted at /dashboard/api. Depends only on auth + the invitations lib.
 import express from 'express';
-import { roleGate } from '../auth.js';
+import { roleGate, can } from '../auth.js';
 import {
   createInvitations, sendInvitation, getInviteTemplate,
   DEFAULT_INVITATION_TEMPLATE, DEFAULT_INVITED_CONFIRMATION_TEMPLATE,
@@ -12,7 +12,7 @@ const MODES = ['auto_confirm', 'redirect_form'];
 
 export default function invitationsRoutes(pool) {
   const router = express.Router();
-  const adminOnly = roleGate(pool, (req, role) => role === 'owner' || role === 'admin');
+  const adminOnly = roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role)));
 
   const ownEvent = async (eventId, tenantId) => {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`, [eventId, tenantId]);

@@ -1,7 +1,10 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import { verifyPassword, issueToken, clearToken, requireTenantUser, roleGate } from '../auth.js';
+import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate } from '../auth.js';
+import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } from '../password-reset.js';
+import { sendRawEmail } from '../email-templates.js';
+import { rateLimitMiddleware } from '../bot-protection.js';
 import { defaultLandingPage } from '../landing-template.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
@@ -67,6 +70,57 @@ export default function tenantRoutes(pool) {
         role: user.role,
       });
     } catch (err) { next(err); }
+  });
+
+  // ── password reset ──
+  const forgotLimiter = rateLimitMiddleware(pool, { name: 'forgot_pw', limit: 5, windowSec: 900 });
+  const resetLimiter = rateLimitMiddleware(pool, { name: 'reset_pw', limit: 10, windowSec: 900 });
+  function resetOrigin(req) {
+    const host = req.get('x-forwarded-host') || req.get('host');
+    return process.env.DASHBOARD_ORIGIN || (host ? `https://${host}` : '');
+  }
+
+  // Always 200 — never reveal whether an email is registered.
+  router.post('/account/forgot-password', forgotLimiter, async (req, res, next) => {
+    try {
+      const email = String(req.body.email || '').trim().toLowerCase();
+      if (email) {
+        const { rows } = await pool.query(
+          `SELECT id, email, first_name FROM users WHERE lower(email) = $1 AND COALESCE(is_active, true) = true`, [email]);
+        const user = rows[0];
+        if (user) {
+          const token = await createResetToken(pool, user.id);
+          const link = `${resetOrigin(req)}/reset-password.html?token=${token}`;
+          const r = await sendRawEmail({ toEmail: user.email, toName: user.first_name || '', fromName: 'evenclo.',
+            subject: 'Reset your evenclo password', html: resetEmailHtml(link, user.first_name) });
+          if (r && r.ok === false) console.error('reset email failed:', r.error);
+        }
+      }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // Check a token is still good (so the reset page can show a friendly error).
+  router.get('/account/reset-password/check', async (req, res, next) => {
+    try { const c = await checkResetToken(pool, req.query.token); res.json({ valid: c.ok, error: c.ok ? undefined : c.error }); }
+    catch (err) { next(err); }
+  });
+
+  router.post('/account/reset-password', resetLimiter, async (req, res, next) => {
+    const { token, password } = req.body;
+    if (!token || !password) return res.status(400).json({ error: 'token and password are required' });
+    if (String(password).length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    const client = await pool.connect();
+    try {
+      const c = await checkResetToken(pool, token);
+      if (!c.ok) return res.status(400).json({ error: c.error });
+      await client.query('BEGIN');
+      const hash = await hashPassword(password);
+      await client.query(`UPDATE users SET password_hash = $2, invite_token = NULL WHERE id = $1`, [c.user_id, hash]);
+      await consumeResetToken(client, c.id, c.user_id);
+      await client.query('COMMIT');
+      res.json({ ok: true });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); } finally { client.release(); }
   });
 
   router.post('/logout', requireTenantUser, (req, res) => {
