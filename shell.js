@@ -22,6 +22,8 @@
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
+    { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer.html?event=${ev.id}`,                roles: ['owner','admin'] },
+    { key: 'badge-kiosk',  label: 'Print kiosk', href: ev => `/badge-kiosk.html?event=${ev.id}`,                    roles: ['owner','admin','checkin'] },
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
@@ -39,6 +41,8 @@
     if (/invitations\.html/.test(p)) return 'invitations';
     if (/program\.html/.test(p)) return 'program';
     if (/checkin\.html/.test(p)) return 'checkin';
+    if (/badge-designer\.html/.test(p)) return 'badges';
+    if (/badge-kiosk\.html/.test(p)) return 'badge-kiosk';
     if (/team\.html/.test(p)) return 'team';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';

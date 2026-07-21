@@ -15,3 +15,5 @@ cloud-sql-proxy.exe
 Manage
 gcloud
 git
+.claude/settings.local.json
+ERROR*

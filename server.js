@@ -38,6 +38,7 @@ import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsa
 import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
 import invitationsRoutes from './routes/invitations.js';
 import leadsRoutes from './routes/leads.js';
+import badgeRoutes from './routes/badges.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
@@ -108,6 +109,7 @@ app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
 app.use('/dashboard/api', leadsRoutes(pool));
+app.use('/dashboard/api', badgeRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
