@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Badge designer — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; width:100%; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); margin:8px 0 3px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:7px 12px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-sm { padding:4px 9px; font-size:11px; border-radius:6px; }
+.btn:disabled { opacity:.5; cursor:default; }
+.layout { display:grid; grid-template-columns:230px 1fr 250px; gap:0; height:calc(100vh - 52px); }
+.panel { background:var(--surface); border-right:1px solid var(--border); overflow-y:auto; padding:14px; }
+.panel:last-child { border-right:none; border-left:1px solid var(--border); }
+.panel h4 { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--dim); margin:14px 0 8px; }
+.panel h4:first-child { margin-top:0; }
+.topbar { height:52px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; padding:0 14px; }
+.topbar .name { font-weight:700; }
+.canvas-wrap { display:flex; align-items:center; justify-content:center; overflow:auto; background:repeating-conic-gradient(#eceaf2 0% 25%, #f5f3f9 0% 50%) 50%/24px 24px; position:relative; }
+#stage { position:relative; background:#fff; box-shadow:0 6px 30px rgba(58,36,81,.18); }
+#stage .el { position:absolute; cursor:move; outline:1px dashed transparent; }
+#stage .el:hover { outline-color:rgba(98,65,133,.5); }
+#stage .el.sel { outline:1.5px solid var(--purple2); }
+#stage .el .rs { position:absolute; right:-5px; bottom:-5px; width:10px; height:10px; background:var(--purple2); border-radius:3px; cursor:nwse-resize; display:none; }
+#stage .el.sel .rs { display:block; }
+#stage .guide { position:absolute; pointer-events:none; }
+.tools { display:flex; gap:6px; flex-wrap:wrap; }
+.tool { flex:1 0 45%; text-align:center; }
+.tpl-row { display:flex; align-items:center; gap:6px; padding:7px 8px; border:1px solid var(--border); border-radius:8px; margin-bottom:6px; cursor:pointer; }
+.tpl-row.on { border-color:var(--purple2); background:var(--surface2); }
+.tpl-row .nm { flex:1; font-weight:600; font-size:12px; }
+.tag { font-size:9.5px; color:var(--dim); }
+.layer { display:flex; align-items:center; gap:6px; padding:5px 6px; border-radius:6px; cursor:pointer; font-size:11.5px; }
+.layer.sel { background:var(--surface2); }
+.layer .t { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.layer button { background:none; border:none; cursor:pointer; color:var(--dim); font-size:11px; padding:1px 3px; }
+.row2 { display:flex; gap:6px; } .row2 > * { flex:1; }
+#code-editor { display:none; position:absolute; inset:0; background:var(--surface); z-index:5; padding:14px; flex-direction:column; gap:10px; }
+#code-editor textarea { flex:1; font-family:ui-monospace,monospace; font-size:12px; resize:none; }
+#toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+.hint { font-size:10.5px; color:var(--dim); line-height:1.45; }
+.mtags { display:flex; flex-wrap:wrap; gap:4px; }
+.mtag { font-size:10px; font-family:ui-monospace,monospace; background:var(--surface2); border:1px solid var(--border); border-radius:5px; padding:2px 5px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="name">Badge designer</span>
+  <select id="tb-tpl" style="width:220px;"></select>
+  <button class="btn btn-sm" id="tb-new">+ New template</button>
+  <div style="flex:1;"></div>
+  <select id="tb-sample" style="width:190px;" title="Preview with attendee"></select>
+  <button class="btn btn-sm" id="tb-mode">Switch to HTML mode</button>
+  <button class="btn btn-sm" id="tb-print">Print test</button>
+  <button class="btn btn-sm" id="tb-pdf">Export PDF…</button>
+  <button class="btn btn-primary btn-sm" id="tb-save">Save</button>
+</div>
+
+<div class="layout">
+  <!-- LEFT: template setup + add elements -->
+  <div class="panel">
+    <h4>Media</h4>
+    <label>Name</label><input id="p-name" />
+    <label>Type</label>
+    <select id="p-media">
+      <option value="pvc">PVC card</option><option value="paper">Paper badge</option>
+      <option value="bracelet">Bracelet</option><option value="custom">Custom</option>
+    </select>
+    <div class="row2">
+      <div><label>Width (mm)</label><input id="p-w" type="number" step="0.5" /></div>
+      <div><label>Height (mm)</label><input id="p-h" type="number" step="0.5" /></div>
+    </div>
+    <div class="row2">
+      <div><label>Bleed (mm)</label><input id="p-bleed" type="number" step="0.5" /></div>
+      <div><label>Safe margin</label><input id="p-safe" type="number" step="0.5" /></div>
+    </div>
+    <label>Background (color or image URL)</label><input id="p-bg" />
+    <label style="display:flex;align-items:center;gap:6px;margin-top:10px;"><input type="checkbox" id="p-default" style="width:auto;" /> Default template for this event</label>
+
+    <h4>Add element</h4>
+    <div class="tools">
+      <button class="btn btn-sm tool" data-add="text">Text</button>
+      <button class="btn btn-sm tool" data-add="qr">QR code</button>
+      <button class="btn btn-sm tool" data-add="image">Image</button>
+      <button class="btn btn-sm tool" data-add="field_image">Attendee photo</button>
+      <button class="btn btn-sm tool" data-add="shape">Shape</button>
+    </div>
+
+    <h4>Merge tags</h4>
+    <div class="mtags" id="mtags"></div>
+    <p class="hint" style="margin-top:6px;">Click to copy. Any registration field with a key works, including uploaded images via the "Attendee photo" element.</p>
+
+    <h4>Category assignment</h4>
+    <div id="cat-assign"></div>
+
+    <h4>Print &amp; check-in</h4>
+    <label style="display:flex;align-items:flex-start;gap:6px;"><input type="checkbox" id="p-ci" style="width:auto;margin-top:2px;" /> <span>Print badge and check in simultaneously<br/><span class="hint">On-demand prints also mark the attendee as checked in. Batch PDF export never checks anyone in.</span></span></label>
+
+    <h4>Danger</h4>
+    <button class="btn btn-sm" id="p-delete" style="color:var(--danger);">Delete template</button>
+  </div>
+
+  <!-- CENTER: canvas -->
+  <div class="canvas-wrap" id="canvas-wrap">
+    <div id="stage"></div>
+    <div id="code-editor">
+      <p class="hint">Raw HTML mode — this exact markup prints. Merge tags work here too; <code>{{qr_image}}</code> inserts the QR. Sized by the media dimensions on the left.</p>
+      <textarea id="code-html" spellcheck="false"></textarea>
+    </div>
+  </div>
+
+  <!-- RIGHT: layers + selected element properties -->
+  <div class="panel">
+    <h4>Layers</h4>
+    <div id="layers"></div>
+    <h4>Selected element</h4>
+    <div id="props"><p class="hint">Select an element on the canvas.</p></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT; const toast=(m,e)=>{const el=$('toast');el.textContent=m;el.classList.toggle('err',!!e);el.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>el.classList.remove('on'),3000);};
+const qsParam=new URLSearchParams(location.search); const eventId=qsParam.get('event');
+async function api(p,o={}){const r=await fetch('/dashboard/api'+p,{...o,credentials:'include',headers:{'Content-Type':'application/json',...(o.headers||{})},body:o.body&&typeof o.body!=='string'?JSON.stringify(o.body):o.body});const ct=r.headers.get('content-type')||'';const d=ct.includes('json')?await r.json().catch(()=>({})):await r.text();if(!r.ok)throw new Error(d.error||('HTTP '+r.status));return d;}
+
+// ── state ──
+let templates=[], cur=null, sel=null, types=[], fields=[], regs=[], PPMM=4; // px per mm (zoom)
+const BUILTIN_TAGS=['full_name','first_name','email','phone','ticket_type','event_title','event_date','event_venue','qr_code'];
+
+function newId(){return 'e'+Math.random().toString(36).slice(2,8);}
+function design(){ if(typeof cur.design_json==='string') cur.design_json=JSON.parse(cur.design_json||'{"elements":[]}'); cur.design_json=cur.design_json||{elements:[]}; cur.design_json.elements=cur.design_json.elements||[]; return cur.design_json; }
+
+// ── boot ──
+(async()=>{
+  if(!eventId){ document.body.innerHTML='<p style="padding:30px;">Open this page from an event (missing ?event=).</p>'; return; }
+  const [tpls, ts, fs, rg] = await Promise.all([
+    api(`/events/${eventId}/badge-templates`),
+    api(`/events/${eventId}/attendee-types2`).catch(()=>[]),
+    api(`/events/${eventId}/registration-fields2`).catch(()=>[]),
+    api(`/events/${eventId}/registrants2?limit=30`).catch(()=>[]),
+  ]);
+  templates=tpls; types=ts; fields=Array.isArray(fs)?fs:(fs.fields||[]); regs=Array.isArray(rg)?rg:(rg.registrants||rg.rows||[]);
+  renderTags(); renderSamples(); await loadSettings();
+  if(!templates.length){ await createTemplate('Badge'); } else { selectTemplate(templates[0].id); }
+})();
+
+function renderTags(){
+  const keys=[...BUILTIN_TAGS, ...fields.map(f=>f.field_key).filter(k=>k&&!BUILTIN_TAGS.includes(k))];
+  $('mtags').innerHTML=keys.map(k=>`<span class="mtag" data-k="{{${k}}}">{{${k}}}</span>`).join('');
+  $('mtags').querySelectorAll('.mtag').forEach(m=>m.onclick=()=>{navigator.clipboard.writeText(m.dataset.k).then(()=>toast('Copied '+m.dataset.k));});
+}
+function renderSamples(){
+  $('tb-sample').innerHTML='<option value="">Sample attendee</option>'+regs.map(r=>`<option value="${r.id}">${esc(r.full_name||r.email)}</option>`).join('');
+}
+async function loadSettings(){
+  try{ const s=await api(`/events/${eventId}/badge-settings`); $('p-ci').checked=!!s.check_in_on_print; }catch(e){}
+  $('p-ci').onchange=async()=>{ try{ await api(`/events/${eventId}/badge-settings`,{method:'PUT',body:{check_in_on_print:$('p-ci').checked}}); toast($('p-ci').checked?'Prints will also check attendees in':'Prints will not check anyone in'); }catch(e){ toast(e.message,1); $('p-ci').checked=!$('p-ci').checked; } };
+}
+
+async function createTemplate(name){
+  const t=await api(`/events/${eventId}/badge-templates`,{method:'POST',body:{name,is_default:templates.length===0}});
+  templates.push(t); selectTemplate(t.id); toast('Template created');
+}
+function selectTemplate(id){
+  cur=templates.find(t=>t.id===id); if(!cur) return; sel=null;
+  $('tb-tpl').innerHTML=templates.map(t=>`<option value="${t.id}" ${t.id===cur.id?'selected':''}>${esc(t.name)}${t.is_default?' ★':''}</option>`).join('');
+  $('p-name').value=cur.name; $('p-media').value=cur.media_type; $('p-w').value=cur.width_mm; $('p-h').value=cur.height_mm;
+  $('p-bleed').value=cur.bleed_mm; $('p-safe').value=cur.safe_margin_mm; $('p-bg').value=cur.background; $('p-default').checked=!!cur.is_default;
+  $('tb-mode').textContent = cur.mode==='html' ? 'Switch to visual mode' : 'Switch to HTML mode';
+  $('code-editor').style.display = cur.mode==='html' ? 'flex' : 'none';
+  $('code-html').value = cur.html || '';
+  renderCatAssign(); draw();
+}
+
+// ── canvas ──
+function draw(){
+  const stage=$('stage');
+  const W=Number($('p-w').value)||86, H=Number($('p-h').value)||54;
+  // fit zoom
+  const wrap=$('canvas-wrap'); PPMM=Math.max(2,Math.min(8,Math.floor(Math.min((wrap.clientWidth-80)/W,(wrap.clientHeight-80)/H))));
+  stage.style.width=(W*PPMM)+'px'; stage.style.height=(H*PPMM)+'px';
+  const bg=$('p-bg').value||'#fff';
+  stage.style.background=/^(https?:|data:)/i.test(bg)?`url('${bg}') center/cover`:bg;
+  if(cur.mode==='html'){ stage.innerHTML=''; renderLayers(); return; }
+  const safe=Number($('p-safe').value)||0;
+  stage.innerHTML=`<div class="guide" style="inset:${safe*PPMM}px;outline:1px dashed rgba(31,157,104,.5);"></div>`;
+  for(const el of design().elements.slice().sort((a,b)=>(a.z||0)-(b.z||0))){
+    const d=document.createElement('div'); d.className='el'+(sel===el.id?' sel':''); d.dataset.id=el.id;
+    d.style.cssText=`left:${el.x_mm*PPMM}px;top:${el.y_mm*PPMM}px;width:${el.w_mm*PPMM}px;height:${el.h_mm*PPMM}px;z-index:${el.z||0};${el.rotation?`transform:rotate(${el.rotation}deg);`:''}`;
+    d.innerHTML=elPreview(el)+'<span class="rs"></span>';
+    stage.appendChild(d);
+    hookDrag(d, el);
+  }
+  renderLayers(); renderProps();
+}
+function elPreview(el){
+  const s=el.style||{};
+  if(el.type==='text') return `<div style="width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column;justify-content:${s.valign==='middle'?'center':s.valign==='bottom'?'flex-end':'flex-start'};font-family:${esc(s.font_family||'Arial')};font-size:${(s.font_size_pt||12)*PPMM/2.83}px;font-weight:${s.font_weight||'normal'};${s.italic?'font-style:italic;':''}color:${s.color||'#000'};text-align:${s.align||'left'};line-height:${s.line_height||1.2};${s.uppercase?'text-transform:uppercase;':''}"><div>${esc(el.content||'')}</div></div>`;
+  if(el.type==='qr') return `<div style="width:100%;height:100%;background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/25% 25%;opacity:.85;border:2px solid #000;"></div>`;
+  if(el.type==='image') return el.src?`<img src="${esc(el.src)}" style="width:100%;height:100%;object-fit:${el.fit==='cover'?'cover':'contain'};opacity:${el.opacity??1};" />`:'<div style="width:100%;height:100%;background:#eee;display:flex;align-items:center;justify-content:center;color:#999;font-size:10px;">image</div>';
+  if(el.type==='field_image') return `<div style="width:100%;height:100%;background:#e6e0f0;display:flex;align-items:center;justify-content:center;color:${'#6f6591'};font-size:9px;border-radius:${(el.radius_mm||0)*PPMM}px;">{{${esc(el.field_key||'photo')}}}</div>`;
+  if(el.type==='shape'){ const st=el.stroke?`border:${(el.stroke_width_mm||0.3)*PPMM}px solid ${el.stroke};`:''; if(el.shape==='ellipse')return `<div style="width:100%;height:100%;background:${el.fill||'transparent'};${st}border-radius:50%;"></div>`; return `<div style="width:100%;height:100%;background:${el.fill||'transparent'};${st}border-radius:${(el.radius_mm||0)*PPMM}px;"></div>`; }
+  return '';
+}
+function hookDrag(d, el){
+  d.addEventListener('mousedown',e=>{
+    if(e.target.classList.contains('rs')){ // resize
+      e.preventDefault(); sel=el.id; draw();
+      const sw=el.w_mm, sh=el.h_mm, sx=e.clientX, sy=e.clientY;
+      const mv=ev=>{ el.w_mm=Math.max(2,+(sw+(ev.clientX-sx)/PPMM).toFixed(1)); el.h_mm=Math.max(2,+(sh+(ev.clientY-sy)/PPMM).toFixed(1)); draw(); };
+      const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
+      document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up); return;
+    }
+    e.preventDefault(); sel=el.id; draw();
+    const ox=el.x_mm, oy=el.y_mm, sx=e.clientX, sy=e.clientY;
+    const mv=ev=>{ el.x_mm=+(ox+(ev.clientX-sx)/PPMM).toFixed(1); el.y_mm=+(oy+(ev.clientY-sy)/PPMM).toFixed(1); draw(); };
+    const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);};
+    document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
+  });
+}
+document.addEventListener('keydown',e=>{
+  if(!sel||cur?.mode==='html'||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+  const el=design().elements.find(x=>x.id===sel); if(!el)return;
+  const step=e.shiftKey?1:0.5;
+  if(e.key==='ArrowLeft'){el.x_mm-=step;draw();e.preventDefault();}
+  if(e.key==='ArrowRight'){el.x_mm+=step;draw();e.preventDefault();}
+  if(e.key==='ArrowUp'){el.y_mm-=step;draw();e.preventDefault();}
+  if(e.key==='ArrowDown'){el.y_mm+=step;draw();e.preventDefault();}
+  if(e.key==='Delete'||e.key==='Backspace'){ design().elements=design().elements.filter(x=>x.id!==sel); sel=null; draw(); e.preventDefault(); }
+});
+
+// ── layers + props ──
+function renderLayers(){
+  const els=design().elements.slice().sort((a,b)=>(b.z||0)-(a.z||0));
+  $('layers').innerHTML=els.length?els.map(el=>`
+    <div class="layer ${sel===el.id?'sel':''}" data-l="${el.id}">
+      <span class="t">${esc(el.type==='text'?(el.content||'text'):el.type)}</span>
+      <button data-up="${el.id}" title="Raise">▲</button><button data-dn="${el.id}" title="Lower">▼</button>
+      <button data-del="${el.id}" title="Delete" style="color:var(--danger)">✕</button>
+    </div>`).join(''):'<p class="hint">No elements yet — add one on the left.</p>';
+  $('layers').querySelectorAll('[data-l]').forEach(x=>x.onclick=e=>{ if(e.target.tagName==='BUTTON')return; sel=x.dataset.l; draw(); });
+  $('layers').querySelectorAll('[data-up]').forEach(b=>b.onclick=()=>{const el=design().elements.find(x=>x.id===b.dataset.up);el.z=(el.z||0)+1;draw();});
+  $('layers').querySelectorAll('[data-dn]').forEach(b=>b.onclick=()=>{const el=design().elements.find(x=>x.id===b.dataset.dn);el.z=(el.z||0)-1;draw();});
+  $('layers').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{design().elements=design().elements.filter(x=>x.id!==b.dataset.del);if(sel===b.dataset.del)sel=null;draw();});
+}
+function inp(l,id,v,type='text',extra=''){return `<label>${l}</label><input id="${id}" type="${type}" value="${esc(v??'')}" ${extra}/>`;}
+function renderProps(){
+  const el=design().elements.find(x=>x.id===sel);
+  if(!el){ $('props').innerHTML='<p class="hint">Select an element on the canvas.</p>'; return; }
+  const s=el.style=el.style||{};
+  let h=`<div class="row2">${inp('X mm','pr-x',el.x_mm,'number')}${inp('Y mm','pr-y',el.y_mm,'number')}</div>
+         <div class="row2">${inp('W mm','pr-w',el.w_mm,'number')}${inp('H mm','pr-h',el.h_mm,'number')}</div>
+         ${inp('Rotation °','pr-rot',el.rotation||0,'number')}`;
+  if(el.type==='text') h+=`<label>Text (merge tags ok)</label><textarea id="pr-content" rows="3">${esc(el.content||'')}</textarea>
+    <div class="row2">${inp('Font size pt','pr-fs',s.font_size_pt||12,'number')}${inp('Color','pr-color',s.color||'#000000','color')}</div>
+    <div class="row2"><div><label>Weight</label><select id="pr-fw"><option value="normal" ${s.font_weight!=='700'?'selected':''}>Normal</option><option value="700" ${s.font_weight==='700'?'selected':''}>Bold</option></select></div>
+    <div><label>Align</label><select id="pr-al"><option ${!s.align||s.align==='left'?'selected':''}>left</option><option ${s.align==='center'?'selected':''}>center</option><option ${s.align==='right'?'selected':''}>right</option></select></div></div>
+    <div class="row2"><div><label>V-align</label><select id="pr-va"><option ${!s.valign||s.valign==='top'?'selected':''}>top</option><option ${s.valign==='middle'?'selected':''}>middle</option><option ${s.valign==='bottom'?'selected':''}>bottom</option></select></div>
+    <div><label>Font</label><input id="pr-ff" value="${esc(s.font_family||'Arial, sans-serif')}" /></div></div>
+    <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pr-up" style="width:auto;" ${s.uppercase?'checked':''}/> Uppercase</label>`;
+  if(el.type==='qr') h+=`<label>Encodes</label><select id="pr-src"><option value="qr_code" ${el.source!=='url'?'selected':''}>Check-in token (scans at the door)</option><option value="url" ${el.source==='url'?'selected':''}>Custom URL template</option></select>
+    <div id="pr-urlwrap" style="${el.source==='url'?'':'display:none;'}">${inp('URL template','pr-url',el.url_template||'https://example.com/a/{{qr_code}}')}</div>
+    <div class="row2">${inp('Foreground','pr-fg',el.fg||'#000000','color')}${inp('Background','pr-bg2',el.bg||'#ffffff','color')}</div>`;
+  if(el.type==='image') h+=`${inp('Image URL','pr-srcimg',el.src||'')}
+    <div class="row2"><div><label>Fit</label><select id="pr-fit"><option ${el.fit!=='cover'?'selected':''}>contain</option><option ${el.fit==='cover'?'selected':''}>cover</option></select></div>${inp('Radius mm','pr-rad',el.radius_mm||0,'number')}</div>
+    ${inp('Opacity 0–1','pr-op',el.opacity??1,'number','step="0.05" min="0" max="1"')}`;
+  if(el.type==='field_image'){ const imgFields=fields.filter(f=>f.field_key); h+=`<label>Registration field</label><select id="pr-fk">${imgFields.map(f=>`<option value="${esc(f.field_key)}" ${el.field_key===f.field_key?'selected':''}>${esc(f.label||f.field_key)}</option>`).join('')}</select>
+    <div class="row2"><div><label>Fit</label><select id="pr-fit"><option ${el.fit!=='cover'?'selected':''}>contain</option><option ${el.fit==='cover'?'selected':''}>cover</option></select></div>${inp('Radius mm','pr-rad',el.radius_mm||0,'number')}</div>
+    <p class="hint">Prints the image this attendee uploaded in that field (e.g. their photo).</p>`; }
+  if(el.type==='shape') h+=`<label>Shape</label><select id="pr-shape"><option ${el.shape!=='ellipse'&&el.shape!=='line'?'selected':''}>rect</option><option ${el.shape==='ellipse'?'selected':''}>ellipse</option><option ${el.shape==='line'?'selected':''}>line</option></select>
+    <div class="row2">${inp('Fill','pr-fill',el.fill||'#624185','color')}${inp('Radius mm','pr-rad',el.radius_mm||0,'number')}</div>
+    <div class="row2">${inp('Stroke','pr-stroke',el.stroke||'','text','placeholder="none"')}${inp('Stroke mm','pr-sw',el.stroke_width_mm||0.3,'number')}</div>`;
+  $('props').innerHTML=h;
+  const bind=(id,fn)=>{const n=$(id); if(n) n.oninput=()=>{fn(n.value);draw();};};
+  bind('pr-x',v=>el.x_mm=+v); bind('pr-y',v=>el.y_mm=+v); bind('pr-w',v=>el.w_mm=+v); bind('pr-h',v=>el.h_mm=+v); bind('pr-rot',v=>el.rotation=+v);
+  bind('pr-content',v=>el.content=v); bind('pr-fs',v=>s.font_size_pt=+v); bind('pr-color',v=>s.color=v); bind('pr-ff',v=>s.font_family=v);
+  const bsel=(id,fn)=>{const n=$(id); if(n) n.onchange=()=>{fn(n.value);draw();};};
+  bsel('pr-fw',v=>s.font_weight=v); bsel('pr-al',v=>s.align=v); bsel('pr-va',v=>s.valign=v);
+  const up=$('pr-up'); if(up) up.onchange=()=>{s.uppercase=up.checked;draw();};
+  bsel('pr-src',v=>{el.source=v; $('pr-urlwrap').style.display=v==='url'?'':'none'; if(v!=='url')delete el.url_template;});
+  bind('pr-url',v=>el.url_template=v); bind('pr-fg',v=>el.fg=v); bind('pr-bg2',v=>el.bg=v);
+  bind('pr-srcimg',v=>el.src=v); bsel('pr-fit',v=>el.fit=v); bind('pr-rad',v=>el.radius_mm=+v); bind('pr-op',v=>el.opacity=+v);
+  bsel('pr-fk',v=>el.field_key=v); bsel('pr-shape',v=>el.shape=v); bind('pr-fill',v=>el.fill=v); bind('pr-stroke',v=>el.stroke=v); bind('pr-sw',v=>el.stroke_width_mm=+v);
+}
+
+// ── add elements ──
+document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{
+  if(cur.mode==='html'){toast('Switch to visual mode to add elements',1);return;}
+  const W=Number($('p-w').value)||86, H=Number($('p-h').value)||54;
+  const base={id:newId(),x_mm:+(W/4).toFixed(1),y_mm:+(H/4).toFixed(1),z:(design().elements.length?Math.max(...design().elements.map(e=>e.z||0)):0)+1};
+  const t=b.dataset.add;
+  const el = t==='text'?{...base,type:'text',content:'{{full_name}}',w_mm:+(W/2).toFixed(1),h_mm:10,style:{font_size_pt:14}}
+    : t==='qr'?{...base,type:'qr',source:'qr_code',w_mm:16,h_mm:16}
+    : t==='image'?{...base,type:'image',src:'',w_mm:20,h_mm:20}
+    : t==='field_image'?{...base,type:'field_image',field_key:(fields.find(f=>f.field_type==='file')||fields[0]||{}).field_key||'photo',w_mm:18,h_mm:22}
+    : {...base,type:'shape',shape:'rect',fill:'#624185',w_mm:20,h_mm:8};
+  design().elements.push(el); sel=el.id; draw();
+});
+
+// ── media inputs redraw ──
+['p-w','p-h','p-bleed','p-safe','p-bg'].forEach(id=>$(id).addEventListener('input',draw));
+
+// ── category assignment ──
+function renderCatAssign(){
+  if(!types.length){ $('cat-assign').innerHTML='<p class="hint">No categories on this event.</p>'; return; }
+  $('cat-assign').innerHTML=types.map(t=>`
+    <label>${esc(t.name)}</label>
+    <select class="cat-sel" data-t="${t.id}">
+      <option value="">Event default</option>
+      ${templates.map(tp=>`<option value="${tp.id}" ${t.badge_template_id===tp.id?'selected':''}>${esc(tp.name)}</option>`).join('')}
+    </select>`).join('');
+  $('cat-assign').querySelectorAll('.cat-sel').forEach(sl=>sl.onchange=async()=>{
+    try{ await api(`/events/${eventId}/attendee-types2/${sl.dataset.t}`,{method:'PATCH',body:{badge_template_id:sl.value||null}});
+      const ty=types.find(x=>x.id===sl.dataset.t); ty.badge_template_id=sl.value||null; toast('Assignment saved'); }
+    catch(e){ toast(e.message,1); }
+  });
+}
+
+// ── topbar actions ──
+$('tb-tpl').onchange=()=>selectTemplate($('tb-tpl').value);
+$('tb-new').onclick=()=>{const n=prompt('Template name','Badge');if(n)createTemplate(n);};
+$('tb-mode').onclick=()=>{ cur.mode=cur.mode==='html'?'visual':'html'; if(cur.mode==='html'&&!cur.html) cur.html=`<div style="position:absolute;inset:0;padding:4mm;font-family:Arial;">\n  <div style="font-size:18pt;font-weight:700;text-align:center;margin-top:10mm;">{{full_name}}</div>\n  <div style="font-size:11pt;text-align:center;color:#624185;">{{ticket_type}}</div>\n  <div style="position:absolute;left:36mm;bottom:3mm;width:14mm;height:14mm;">{{qr_image}}</div>\n</div>`; selectTemplate(cur.id); };
+$('code-html').addEventListener('input',()=>{cur.html=$('code-html').value;});
+$('p-delete').onclick=async()=>{ if(templates.length<=1){toast('Keep at least one template',1);return;} if(!confirm('Delete this template?'))return;
+  try{ await api(`/badge-templates/${cur.id}`,{method:'DELETE'}); templates=templates.filter(t=>t.id!==cur.id); selectTemplate(templates[0].id); toast('Deleted'); }catch(e){ toast(e.message,1); } };
+
+function collect(){ return { name:$('p-name').value.trim()||'Badge', media_type:$('p-media').value,
+  width_mm:+$('p-w').value||86, height_mm:+$('p-h').value||54, bleed_mm:+$('p-bleed').value||0, safe_margin_mm:+$('p-safe').value||0,
+  background:$('p-bg').value||'#ffffff', is_default:$('p-default').checked, mode:cur.mode, design_json:design(), html:cur.html||null }; }
+
+$('tb-save').onclick=async()=>{ try{ const t=await api(`/badge-templates/${cur.id}`,{method:'PATCH',body:collect()});
+  Object.assign(cur,t); templates=templates.map(x=>x.id===t.id?cur:x); selectTemplate(cur.id); toast('Saved'); }catch(e){ toast(e.message,1); } };
+
+// live preview in a new tab (uses the SAME renderer as printing)
+async function previewHtml(){ const r=await fetch(`/dashboard/api/events/${eventId}/badge-preview`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({template:collect(),registrant_id:$('tb-sample').value||undefined,guides:false})}); if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error||'Preview failed'); return await r.text(); }
+$('tb-print').onclick=async()=>{ try{ const html=await previewHtml(); const w=window.open('','_blank'); w.document.write(html); w.document.close();
+  w.onload=()=>setTimeout(()=>w.print(),300);
+  await api(`/events/${eventId}/badge-prints`,{method:'POST',body:{registrant_id:$('tb-sample').value||null,template_id:cur.id,method:'browser',check_in:false}}).catch(()=>{});
+  toast('Print window opened — set scale to 100%, margins to none'); }catch(e){ toast(e.message,1); } };
+$('tb-pdf').onclick=async()=>{ try{
+  const body={template_id:cur.id, filter:{status:'confirmed'}};
+  const r=await fetch(`/dashboard/api/events/${eventId}/badge-pdf`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.error||'PDF failed'); }
+  const blob=await r.blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='badges.pdf'; a.click();
+  toast('PDF downloaded (all confirmed attendees)'); }catch(e){ toast(e.message,1); } };
+window.addEventListener('resize',()=>cur&&draw());
+</script>
+</body>
+</html>

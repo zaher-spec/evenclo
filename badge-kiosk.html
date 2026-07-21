@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Badge kiosk — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#1a1526; --surface:#241d33; --border:#3a2f52;
+  --text:#f3f0fa; --muted:#a99fc4; --ok:#3ddc84; --danger:#ff5c7c; --warn:#ffb454; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; overflow:hidden; }
+.topbar { display:flex; align-items:center; gap:14px; padding:14px 20px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; color:#fff; }
+.topbar .sp { flex:1; }
+.status-chip { font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#2e2742; color:var(--muted); }
+.status-chip.on { background:rgba(61,220,132,.16); color:var(--ok); }
+.status-chip.off { background:rgba(255,92,124,.16); color:var(--danger); }
+.ci-banner { text-align:center; font-size:13px; font-weight:700; padding:8px; letter-spacing:.02em; }
+.ci-banner.on { background:rgba(61,220,132,.14); color:var(--ok); }
+.ci-banner.off { background:#2e2742; color:var(--muted); }
+.stage { display:flex; flex-direction:column; align-items:center; justify-content:center; height:calc(100vh - 118px); padding:20px; text-align:center; transition:background .3s; }
+.stage.flash-ok { background:rgba(61,220,132,.10); } .stage.flash-err { background:rgba(255,92,124,.10); }
+.big { font-size:min(9vw,84px); font-weight:800; line-height:1.05; margin-bottom:10px; }
+.sub { font-size:min(4vw,26px); color:var(--muted); }
+.hint { color:var(--muted); font-size:15px; margin-top:26px; max-width:520px; line-height:1.5; }
+.scan-in { position:absolute; opacity:0; pointer-events:none; }
+.result-name { font-size:min(7vw,64px); font-weight:800; }
+.result-cat { display:inline-block; margin-top:10px; font-size:20px; font-weight:700; color:#fff; background:var(--purple2); padding:4px 16px; border-radius:20px; }
+.tick { font-size:80px; line-height:1; }
+.controls { position:fixed; bottom:0; left:0; right:0; display:flex; gap:10px; align-items:center; padding:12px 20px; background:var(--surface); border-top:1px solid var(--border); }
+.btn { border:1px solid var(--border); background:#2e2742; color:var(--text); padding:9px 14px; border-radius:9px; font-size:13px; font-weight:600; cursor:pointer; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+select { background:#2e2742; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px; }
+label.tog { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--muted); cursor:pointer; }
+.queue { font-size:12px; color:var(--muted); }
+video { display:none; }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <span class="brand">Badge kiosk</span>
+  <span class="status-chip" id="qz-chip">Printer: connecting…</span>
+  <select id="printer-sel" title="Printer" style="display:none;"></select>
+  <div class="sp"></div>
+  <label class="tog"><input type="checkbox" id="cam-toggle" /> Camera scan</label>
+  <span class="queue" id="queue"></span>
+</div>
+<div class="ci-banner off" id="ci-banner">Check-in on print: OFF</div>
+
+<div class="stage" id="stage">
+  <div class="big" id="msg">Ready to scan</div>
+  <div class="sub" id="msg2">Scan an attendee's QR code to print their badge.</div>
+  <p class="hint" id="hint"></p>
+</div>
+
+<div class="controls">
+  <label class="tog"><input type="checkbox" id="ci-override" /> Check in on print (this lane)</label>
+  <div class="sp" style="flex:1;"></div>
+  <button class="btn" id="reprint" style="display:none;">Reprint anyway</button>
+  <button class="btn btn-primary" id="focus-btn">Ready for next scan</button>
+</div>
+
+<input class="scan-in" id="scan-in" autocomplete="off" />
+<video id="video" playsinline></video>
+<audio id="beep-ok" preload="auto"></audio>
+<script src="/shell.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const qs=new URLSearchParams(location.search); const eventId=qs.get('event');
+let CERT='', settings={check_in_on_print:false,reprint_policy:'allow',dedupe_seconds:10};
+let qzReady=false, busy=false, lastResolve=null, printer=null;
+let localSeen=new Map();       // qr -> ts, client-side dedupe
+let queue=[];                  // offline print queue
+
+async function api(p,o={}){const r=await fetch('/dashboard/api'+p,{...o,credentials:'include',headers:{'Content-Type':'application/json',...(o.headers||{})},body:o.body&&typeof o.body!=='string'?JSON.stringify(o.body):o.body});const ct=r.headers.get('content-type')||'';const d=ct.includes('json')?await r.json().catch(()=>({})):await r.text();if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;e.body=d;throw e;}return d;}
+
+function show(msg, sub, cls){ $('msg').textContent=msg; $('msg2').innerHTML=sub||''; const st=$('stage'); st.classList.remove('flash-ok','flash-err'); if(cls)st.classList.add(cls); }
+function flash(ok){ const st=$('stage'); st.classList.remove('flash-ok','flash-err'); st.classList.add(ok?'flash-ok':'flash-err'); setTimeout(()=>st.classList.remove('flash-ok','flash-err'),700); }
+function beep(good){ try{ const a=new AudioContext(); const o=a.createOscillator(); const g=a.createGain(); o.connect(g); g.connect(a.destination); o.frequency.value=good?880:220; g.gain.value=.12; o.start(); setTimeout(()=>{o.stop();a.close();},good?120:300);}catch(e){} }
+function setQueue(){ $('queue').textContent = queue.length ? `${queue.length} queued (offline)` : ''; }
+
+// ── QZ Tray ──
+async function initQZ(){
+  try{ CERT = await (await fetch('/dashboard/api/badge/qz-cert',{credentials:'include'})).text(); }catch(e){}
+  if(typeof qz==='undefined'){ $('qz-chip').textContent='Printer: install QZ Tray'; $('qz-chip').className='status-chip off'; return; }
+  qz.security.setCertificatePromise(res=>res(CERT));
+  qz.security.setSignaturePromise(toSign=>async(resolve,reject)=>{
+    try{ const r=await api('/badge/sign',{method:'POST',body:{request:toSign}}); resolve(r.signature); }catch(e){ reject(e); }
+  });
+  try{
+    if(!qz.websocket.isActive()) await qz.websocket.connect();
+    qzReady=true;
+    const printers=await qz.printers.find();
+    printer = localStorage.getItem('badge_printer_'+eventId) || (Array.isArray(printers)?printers[0]:printers);
+    const sel=$('printer-sel'); sel.style.display=''; sel.innerHTML=(Array.isArray(printers)?printers:[printers]).map(p=>`<option ${p===printer?'selected':''}>${p}</option>`).join('');
+    sel.onchange=()=>{ printer=sel.value; localStorage.setItem('badge_printer_'+eventId,printer); };
+    $('qz-chip').textContent='Printer: '+printer; $('qz-chip').className='status-chip on';
+    flushQueue();
+  }catch(e){ $('qz-chip').textContent='Printer: not connected'; $('qz-chip').className='status-chip off'; }
+}
+
+async function printHtml(html){
+  if(!qzReady) throw new Error('Printer not connected');
+  const cfg=qz.configs.create(printer,{rasterize:true,scaleContent:true});
+  await qz.print(cfg,[{type:'html',format:'plain',data:html}]);
+}
+
+// ── scan handling ──
+async function handleScan(code){
+  code=(code||'').trim(); if(!code||busy) return;
+  const now=Date.now();
+  if(localSeen.has(code) && now-localSeen.get(code) < settings.dedupe_seconds*1000){ return; } // silent client dedupe
+  localSeen.set(code, now);
+  busy=true; show('Looking up…','',''); 
+  try{
+    const override = $('reprint').dataset.for===code;
+    const res=await api(`/events/${eventId}/badge/kiosk-resolve`,{method:'POST',body:{qr_code:code, override}});
+    lastResolve=res; $('reprint').style.display='none'; delete $('reprint').dataset.for;
+    const checkIn = $('ci-override').checked;
+    // fetch the badge HTML (same renderer as everything else)
+    const html = await api(`/events/${eventId}/registrants/${res.registrant.id}/badge.html?template=${res.template_id}`);
+    // print (or queue if the printer's momentarily gone)
+    let printed=true;
+    try{ await printHtml(html); }
+    catch(e){ queue.push({html,reg:res.registrant.id}); setQueue(); printed=false; }
+    // record + optional check-in (server is source of truth for check-in)
+    let rec=null;
+    try{ rec=await api(`/events/${eventId}/badge-prints`,{method:'POST',body:{registrant_id:res.registrant.id,template_id:res.template_id,method:'kiosk',check_in:checkIn}}); }catch(e){}
+    const ci = rec && rec.checked_in_now;
+    show('', '', 'flash-ok'); flash(true); beep(true);
+    $('msg').innerHTML=`<span class="tick">✓</span>`;
+    $('msg2').innerHTML=`<div class="result-name">${escapeHtml(res.registrant.full_name)}</div>`
+      + (res.registrant.attendee_type_name?`<div class="result-cat">${escapeHtml(res.registrant.attendee_type_name)}</div>`:'')
+      + `<div style="margin-top:16px;font-size:17px;color:var(--muted)">${printed?'Badge printing':'Queued (printer offline)'}${ci?' · checked in':''}${res.already_printed?' · reprint':''}</div>`;
+    resetSoon();
+  }catch(e){
+    beep(false); flash(false);
+    if(e.status===429){ busy=false; return; } // dedupe bounce, stay ready
+    show('✕', escapeHtml(e.message||'Could not print'), 'flash-err');
+    if(e.body && e.body.can_override){ const rb=$('reprint'); rb.style.display=''; rb.dataset.for=code; $('msg2').innerHTML+='<div style="margin-top:10px;font-size:15px;">Tap “Reprint anyway” to override.</div>'; }
+    resetSoon(2600);
+  } finally { busy=false; }
+}
+function resetSoon(ms=2200){ clearTimeout(window._rt); window._rt=setTimeout(()=>{ if(!busy){ show('Ready to scan','Scan a QR code to print the badge.',''); focusScan(); } }, ms); }
+
+async function flushQueue(){
+  if(!qzReady||!queue.length) return;
+  const pending=queue.slice(); queue=[]; setQueue();
+  for(const job of pending){ try{ await printHtml(job.html); }catch(e){ queue.push(job); } }
+  setQueue();
+}
+setInterval(flushQueue, 8000);
+
+// ── inputs: hardware wedge scanner (keyboard) + optional camera ──
+function focusScan(){ if(!$('cam-toggle').checked) $('scan-in').focus(); }
+$('focus-btn').onclick=focusScan;
+$('scan-in').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const v=$('scan-in').value; $('scan-in').value=''; handleScan(v); } });
+$('scan-in').addEventListener('blur',()=>{ if(!$('cam-toggle').checked) setTimeout(focusScan,150); });
+$('reprint').onclick=()=>{ const code=$('reprint').dataset.for; if(code) handleScan(code); };
+
+// camera (BarcodeDetector where available)
+let camStream=null, camTimer=null;
+$('cam-toggle').addEventListener('change', async ()=>{
+  if($('cam-toggle').checked){
+    if(!('BarcodeDetector' in window)){ show('Camera scanning not supported','Use a hardware scanner instead.',''); $('cam-toggle').checked=false; return; }
+    try{
+      camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+      $('video').srcObject=camStream; await $('video').play();
+      const det=new BarcodeDetector({formats:['qr_code']});
+      camTimer=setInterval(async()=>{ if(busy)return; try{ const codes=await det.detect($('video')); if(codes[0]) handleScan(codes[0].rawValue); }catch(e){} }, 400);
+    }catch(e){ show('Camera unavailable',escapeHtml(e.message),''); $('cam-toggle').checked=false; }
+  }else{ if(camTimer)clearInterval(camTimer); if(camStream)camStream.getTracks().forEach(t=>t.stop()); focusScan(); }
+});
+
+$('ci-override').addEventListener('change',()=>{ updateBanner($('ci-override').checked); });
+function updateBanner(on){ const b=$('ci-banner'); b.textContent='Check-in on print: '+(on?'ON':'OFF'); b.className='ci-banner '+(on?'on':'off'); }
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+// ── boot ──
+(async()=>{
+  if(!eventId){ document.body.innerHTML='<p style="padding:30px;">Open from an event (missing ?event=).</p>'; return; }
+  try{ settings=await api(`/events/${eventId}/badge-settings`); }catch(e){}
+  $('ci-override').checked=!!settings.check_in_on_print; updateBanner(!!settings.check_in_on_print);
+  // load QZ Tray client library if present on the origin; otherwise degrade
+  const s=document.createElement('script'); s.src='/qz-tray.js'; s.onload=initQZ; s.onerror=()=>{ $('qz-chip').textContent='Printer: QZ Tray script missing'; $('qz-chip').className='status-chip off'; initQZ(); }; document.head.appendChild(s);
+  focusScan();
+  window.addEventListener('online', flushQueue);
+})();
+</script>
+</body>
+</html>

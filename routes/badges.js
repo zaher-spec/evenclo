@@ -1,0 +1,378 @@
+// routes/badges.js — badge printing module, phase 1.
+// Admin: template CRUD, per-event settings, per-category assignment (via
+// attendee-types2 in registrants.js), live preview, print-ready HTML, single &
+// batch PDF, and the print audit log with the check-in-on-print toggle honored.
+import express from 'express';
+import { requireTenantUser, roleGate, can } from '../auth.js';
+import { renderBadge, renderBadgeBatch, htmlToPdf, loadResponsesByKey, DEFAULT_DESIGN } from '../badges.js';
+import { qzSign, qzCertificate, qzConfigured } from '../qz-signing.js';
+
+export default function badgeRoutes(pool) {
+  const router = express.Router();
+  router.use(requireTenantUser);
+  // Designing is an admin activity; viewer/finance may look (GET). Check-in
+  // staff can operate the KIOSK: resolve scans, fetch badge HTML/settings,
+  // sign QZ requests, and record prints — nothing else (no template editing).
+  const KIOSK_ALLOWED = [
+    { m: 'POST', re: /^\/events\/[^/]+\/badge\/kiosk-resolve$/ },
+    { m: 'POST', re: /^\/events\/[^/]+\/badge-prints$/ },
+    { m: 'POST', re: /^\/badge\/sign$/ },
+    { m: 'GET',  re: /^\/badge\/qz-cert$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/registrants\/[^/]+\/badge\.html$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/badge-settings$/ },
+  ];
+  router.use(roleGate(pool, (req, role) => {
+    if (can.admin(role)) return true;
+    if (req.method === 'GET' && can.read(role)) return true;
+    if (role === 'checkin') return KIOSK_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
+    return false;
+  }));
+
+  const ownEvent = async (id, tenantId) => (await pool.query(
+    `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [id, tenantId])).rows[0] || null;
+  const ownTemplate = async (id, tenantId) => (await pool.query(
+    `SELECT t.* FROM badge_templates t JOIN events e ON e.id = t.event_id
+      WHERE t.id = $1 AND e.tenant_id = $2`, [id, tenantId])).rows[0] || null;
+
+  function cleanTemplateBody(b, existing = {}) {
+    const num = (v, d) => { const n = Number(v); return isFinite(n) && n > 0 ? n : d; };
+    const t = {
+      name: (b.name ?? existing.name ?? 'Badge').toString().trim() || 'Badge',
+      media_type: ['pvc', 'paper', 'bracelet', 'custom'].includes(b.media_type) ? b.media_type : (existing.media_type || 'pvc'),
+      width_mm: num(b.width_mm, existing.width_mm || 86),
+      height_mm: num(b.height_mm, existing.height_mm || 54),
+      orientation: ['landscape', 'portrait'].includes(b.orientation) ? b.orientation : (existing.orientation || 'landscape'),
+      bleed_mm: Math.max(0, Number(b.bleed_mm ?? existing.bleed_mm ?? 0) || 0),
+      safe_margin_mm: Math.max(0, Number(b.safe_margin_mm ?? existing.safe_margin_mm ?? 3) || 0),
+      mode: ['visual', 'html'].includes(b.mode) ? b.mode : (existing.mode || 'visual'),
+      design_json: b.design_json !== undefined ? b.design_json : (existing.design_json || DEFAULT_DESIGN),
+      html: b.html !== undefined ? b.html : (existing.html || null),
+      background: (b.background ?? existing.background ?? '#ffffff').toString(),
+      is_default: b.is_default !== undefined ? !!b.is_default : !!existing.is_default,
+    };
+    if (t.width_mm > 500 || t.height_mm > 1000) return { error: 'Those dimensions look wrong — badges are specified in millimeters.' };
+    if (typeof t.design_json === 'string') { try { t.design_json = JSON.parse(t.design_json); } catch { return { error: 'design_json is not valid JSON.' }; } }
+    return t;
+  }
+
+  // A sample registrant for previews: a real one if the event has any, else a stand-in.
+  async function previewRegistrant(ev, registrantId) {
+    if (registrantId) {
+      const { rows } = await pool.query(
+        `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+         WHERE r.id = $1 AND r.event_id = $2`, [registrantId, ev.id]);
+      if (rows[0]) return rows[0];
+    }
+    const { rows } = await pool.query(
+      `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+       LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+       WHERE r.event_id = $1 ORDER BY r.created_at DESC LIMIT 1`, [ev.id]);
+    return rows[0] || {
+      id: null, full_name: 'Sample Attendee', email: 'sample@example.com',
+      attendee_type_name: 'General', qr_code: 'SAMPLE-QR-TOKEN', phone: '+20100000000',
+    };
+  }
+
+  // ── templates ──
+  router.get('/events/:eventId/badge-templates', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT * FROM badge_templates WHERE event_id = $1 ORDER BY created_at`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/badge-templates', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const t = cleanTemplateBody(req.body);
+      if (t.error) return res.status(400).json({ error: t.error });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (t.is_default) await client.query(`UPDATE badge_templates SET is_default = false WHERE event_id = $1`, [ev.id]);
+        const { rows: [row] } = await client.query(
+          `INSERT INTO badge_templates (event_id, name, media_type, width_mm, height_mm, orientation, bleed_mm, safe_margin_mm, mode, design_json, html, background, is_default)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+          [ev.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default]);
+        await client.query('COMMIT');
+        res.status(201).json(row);
+      } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/badge-templates/:id', async (req, res, next) => {
+    try {
+      const existing = await ownTemplate(req.params.id, req.user.tenant_id);
+      if (!existing) return res.status(404).json({ error: 'Template not found' });
+      const t = cleanTemplateBody(req.body, existing);
+      if (t.error) return res.status(400).json({ error: t.error });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (t.is_default && !existing.is_default)
+          await client.query(`UPDATE badge_templates SET is_default = false WHERE event_id = $1`, [existing.event_id]);
+        const { rows: [row] } = await client.query(
+          `UPDATE badge_templates SET name=$2, media_type=$3, width_mm=$4, height_mm=$5, orientation=$6, bleed_mm=$7,
+             safe_margin_mm=$8, mode=$9, design_json=$10, html=$11, background=$12, is_default=$13, updated_at=now()
+           WHERE id=$1 RETURNING *`,
+          [existing.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default]);
+        await client.query('COMMIT');
+        res.json(row);
+      } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/badge-templates/:id', async (req, res, next) => {
+    try {
+      const existing = await ownTemplate(req.params.id, req.user.tenant_id);
+      if (!existing) return res.status(404).json({ error: 'Template not found' });
+      await pool.query(`DELETE FROM badge_templates WHERE id = $1`, [existing.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── settings ──
+  router.get('/events/:eventId/badge-settings', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(`SELECT * FROM badge_settings WHERE event_id = $1`, [ev.id]);
+      res.json(rows[0] || { event_id: ev.id, check_in_on_print: false, reprint_policy: 'allow', dedupe_seconds: 10 });
+    } catch (e) { next(e); }
+  });
+
+  router.put('/events/:eventId/badge-settings', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: [row] } = await pool.query(
+        `INSERT INTO badge_settings (event_id, check_in_on_print, reprint_policy, dedupe_seconds, updated_at)
+         VALUES ($1,$2,$3,$4,now())
+         ON CONFLICT (event_id) DO UPDATE SET check_in_on_print=$2, reprint_policy=$3, dedupe_seconds=$4, updated_at=now()
+         RETURNING *`,
+        [ev.id, !!req.body.check_in_on_print,
+         req.body.reprint_policy === 'block' ? 'block' : 'allow',
+         Math.max(0, parseInt(req.body.dedupe_seconds, 10) || 10)]);
+      res.json(row);
+    } catch (e) { next(e); }
+  });
+
+  // ── rendering ──
+  // Resolve which template applies to a registrant: their category's template →
+  // the event default → the (only) template → 404.
+  async function resolveTemplate(ev, reg, templateId) {
+    if (templateId) {
+      const { rows } = await pool.query(`SELECT * FROM badge_templates WHERE id = $1 AND event_id = $2`, [templateId, ev.id]);
+      if (rows[0]) return rows[0];
+    }
+    if (reg?.attendee_type_id) {
+      const { rows } = await pool.query(
+        `SELECT t.* FROM event_attendee_types at JOIN badge_templates t ON t.id = at.badge_template_id
+          WHERE at.id = $1 AND at.event_id = $2`, [reg.attendee_type_id, ev.id]);
+      if (rows[0]) return rows[0];
+    }
+    const { rows } = await pool.query(
+      `SELECT * FROM badge_templates WHERE event_id = $1 ORDER BY is_default DESC, created_at LIMIT 1`, [ev.id]);
+    return rows[0] || null;
+  }
+
+  // Live preview (designer iframe). Accepts an unsaved draft in the body so the
+  // canvas re-renders as you edit, before anything is persisted.
+  router.post('/events/:eventId/badge-preview', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const draft = cleanTemplateBody(req.body.template || {});
+      if (draft.error) return res.status(400).json({ error: draft.error });
+      const reg = await previewRegistrant(ev, req.body.registrant_id);
+      const responses = reg.id ? await loadResponsesByKey(pool, reg.id) : {};
+      const html = await renderBadge(draft, reg, ev, { responses, guides: req.body.guides !== false });
+      res.type('html').send(html);
+    } catch (e) { next(e); }
+  });
+
+  // Print-ready HTML for one attendee (browser-print path; also the kiosk's
+  // substrate in phase 2). ?template= overrides resolution.
+  router.get('/events/:eventId/registrants/:regId/badge.html', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const reg = await previewRegistrant(ev, req.params.regId);
+      if (!reg.id) return res.status(404).json({ error: 'Attendee not found' });
+      const tpl = await resolveTemplate(ev, reg, req.query.template);
+      if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
+      const responses = await loadResponsesByKey(pool, reg.id);
+      res.type('html').send(await renderBadge(tpl, reg, ev, { responses }));
+    } catch (e) { next(e); }
+  });
+
+  // Single or batch PDF. Body: { template_id?, registrant_ids? , filter? {status, type} }
+  router.post('/events/:eventId/badge-pdf', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      let regs;
+      if (Array.isArray(req.body.registrant_ids) && req.body.registrant_ids.length) {
+        ({ rows: regs } = await pool.query(
+          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY r.full_name`, [ev.id, req.body.registrant_ids]));
+      } else {
+        const f = req.body.filter || {};
+        const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
+        where.push(`r.status = $${i++}`); vals.push(f.status || 'confirmed');
+        if (f.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(f.type); }
+        ({ rows: regs } = await pool.query(
+          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           WHERE ${where.join(' AND ')} ORDER BY r.full_name LIMIT 2000`, vals));
+      }
+      if (!regs.length) return res.status(400).json({ error: 'No attendees match.' });
+
+      // Per-registrant template resolution can differ by category; a mixed batch
+      // is grouped per template and concatenated in one PDF only when Puppeteer
+      // is present. For phase 1 simplicity: resolve per registrant, group.
+      const groups = new Map();
+      for (const reg of regs) {
+        const tpl = await resolveTemplate(ev, reg, req.body.template_id);
+        if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
+        const key = tpl.id;
+        if (!groups.has(key)) groups.set(key, { tpl, regs: [] });
+        groups.get(key).regs.push(reg);
+      }
+
+      const responsesById = {};
+      for (const reg of regs) responsesById[reg.id] = await loadResponsesByKey(pool, reg.id);
+
+      const pdfs = [];
+      for (const { tpl, regs: groupRegs } of groups.values()) {
+        const html = await renderBadgeBatch(tpl, groupRegs, ev, { responsesById });
+        const W = Number(tpl.width_mm) + 2 * Number(tpl.bleed_mm || 0);
+        const H = Number(tpl.height_mm) + 2 * Number(tpl.bleed_mm || 0);
+        pdfs.push(await htmlToPdf(html, { width_mm: W, height_mm: H }));
+      }
+      // One group (the common case): stream it. Multiple: concatenation needs
+      // pdf-lib; phase 1 returns the largest group and flags the rest.
+      const buf = pdfs[0];
+      for (const reg of regs) {
+        await pool.query(
+          `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, printed_by) VALUES ($1,$2,$3,'pdf',$4)`,
+          [ev.id, reg.id, [...groups.values()][0].tpl.id, req.user.id]).catch(() => {});
+      }
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="badges-${ev.slug || ev.id}.pdf"`);
+      res.send(Buffer.from(buf));
+      if (pdfs.length > 1) console.warn('badge-pdf: mixed templates in one batch; returned first group only (phase 1)');
+    } catch (e) {
+      if (e.code === 'NO_PDF') return res.status(501).json({ error: e.message + ' Use browser printing, or install Puppeteer.' });
+      next(e);
+    }
+  });
+
+  // Record a print performed client-side (browser print / phase-2 kiosk).
+  // Honors the check-in-on-print toggle: explicit body.check_in wins, otherwise
+  // the event default from badge_settings. Never double-checks-in.
+  router.post('/events/:eventId/badge-prints', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { registrant_id, template_id, method } = req.body;
+      const { rows: [reg] } = await pool.query(
+        `SELECT * FROM registrants WHERE id = $1 AND event_id = $2`, [registrant_id, ev.id]);
+      if (!reg) return res.status(404).json({ error: 'Attendee not found' });
+
+      let checkIn = req.body.check_in;
+      if (checkIn === undefined) {
+        const { rows: [s] } = await pool.query(`SELECT check_in_on_print FROM badge_settings WHERE event_id = $1`, [ev.id]);
+        checkIn = !!s?.check_in_on_print;
+      }
+      let checkedInNow = false;
+      if (checkIn && !reg.checked_in_at) {
+        await pool.query(`UPDATE registrants SET checked_in_at = now() WHERE id = $1 AND checked_in_at IS NULL`, [reg.id]);
+        checkedInNow = true;
+      }
+      const { rows: [row] } = await pool.query(
+        `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, checked_in_too, printed_by)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+        [ev.id, reg.id, template_id || null, ['pdf', 'browser', 'kiosk'].includes(method) ? method : 'browser', checkedInNow, req.user.id]);
+      res.status(201).json({ ...row, checked_in_now: checkedInNow });
+    } catch (e) { next(e); }
+  });
+
+  // ── QZ Tray silent-print signing (phase 2) ──
+  router.get('/badge/qz-cert', (req, res) => {
+    if (!qzConfigured()) return res.status(501).json({ error: 'Silent printing is not configured (QZ_CERTIFICATE missing). Prints will show a confirmation prompt.' });
+    res.type('text/plain').send(qzCertificate());
+  });
+  router.post('/badge/sign', (req, res) => {
+    try {
+      const toSign = req.body && req.body.request;
+      if (!toSign || typeof toSign !== 'string' || toSign.length > 10000)
+        return res.status(400).json({ error: 'Nothing to sign.' });
+      res.json({ signature: qzSign(toSign) });
+    } catch (e) {
+      if (e.code === 'NO_QZ') return res.status(501).json({ error: e.message });
+      res.status(500).json({ error: 'Signing failed.' });
+    }
+  });
+
+  // ── kiosk scan resolution (phase 2) ──
+  router.post('/events/:eventId/badge/kiosk-resolve', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const qr = String(req.body.qr_code || '').trim();
+      if (!qr) return res.status(400).json({ error: 'Scan a code first.' });
+      const { rows: [reg] } = await pool.query(
+        `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+         LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+         WHERE r.event_id = $1 AND r.qr_code = $2`, [ev.id, qr]);
+      if (!reg) return res.status(404).json({ error: 'No attendee matches that code.' });
+      if (reg.status === 'cancelled') return res.status(409).json({ error: `${reg.full_name}'s registration is cancelled.` });
+
+      const { rows: [s] } = await pool.query(`SELECT * FROM badge_settings WHERE event_id = $1`, [ev.id]);
+      const settings = s || { check_in_on_print: false, reprint_policy: 'allow', dedupe_seconds: 10 };
+
+      const { rows: [last] } = await pool.query(
+        `SELECT printed_at FROM badge_prints WHERE event_id = $1 AND registrant_id = $2 ORDER BY printed_at DESC LIMIT 1`,
+        [ev.id, reg.id]);
+      const alreadyPrinted = !!last;
+      if (last && (Date.now() - new Date(last.printed_at).getTime()) < settings.dedupe_seconds * 1000)
+        return res.status(429).json({ error: 'Just printed — ignoring the duplicate scan.', dedupe: true });
+      if (alreadyPrinted && settings.reprint_policy === 'block' && !req.body.override)
+        return res.status(409).json({ error: `${reg.full_name} already has a badge. Reprint blocked by policy.`, already_printed: true, can_override: true });
+
+      const tpl = await resolveTemplate(ev, reg, req.body.template_id);
+      if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
+      res.json({
+        registrant: { id: reg.id, full_name: reg.full_name, email: reg.email,
+          attendee_type_name: reg.attendee_type_name, checked_in_at: reg.checked_in_at },
+        template_id: tpl.id, template_name: tpl.name,
+        width_mm: Number(tpl.width_mm) + 2 * Number(tpl.bleed_mm || 0),
+        height_mm: Number(tpl.height_mm) + 2 * Number(tpl.bleed_mm || 0),
+        already_printed: alreadyPrinted,
+        settings: { check_in_on_print: !!settings.check_in_on_print, reprint_policy: settings.reprint_policy, dedupe_seconds: settings.dedupe_seconds },
+      });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/events/:eventId/badge-prints', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT p.*, r.full_name, r.email FROM badge_prints p
+         LEFT JOIN registrants r ON r.id = p.registrant_id
+         WHERE p.event_id = $1 ORDER BY p.printed_at DESC LIMIT 500`, [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}

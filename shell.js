@@ -25,7 +25,7 @@
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
-    { key: 'team',      label: 'Team',         href: ev => `/team.html`,                                          roles: ['owner','admin'] },
+    { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
   ];
   function currentKey() {
     const p = location.pathname;
@@ -98,12 +98,12 @@
     document.getElementById('es-home').addEventListener('click', (e) => {
       e.preventDefault();
       if (eventObj) location.href = `https://${eventObj.slug}.evenclo.com/admin.html`;
-      else location.href = 'https://evenclo.com/dashboard.html';
+      else location.href = '/dashboard.html';
     });
     document.getElementById('es-logout').addEventListener('click', async () => {
       try { await fetch(DASH + '/logout', { method: 'POST', credentials: 'include' }); } catch (e) {}
       // On admin, return to admin's own login; elsewhere, to the dashboard.
-      location.href = /admin\.html/.test(location.pathname) ? '/admin.html' : 'https://evenclo.com/dashboard.html';
+      location.href = /admin\.html/.test(location.pathname) ? '/admin.html' : '/dashboard.html';
     });
     render();
   }
@@ -113,9 +113,18 @@
     if (me) { roleEl.style.display = ''; roleEl.textContent = me.role || ''; }
     document.getElementById('es-event').textContent = eventObj ? eventObj.title : '';
     const links = document.getElementById('es-links');
-    if (!eventObj) { links.innerHTML = ''; return; }
     const role = me ? me.role : 'admin';
     const cur = currentKey();
+    // Tenant-level pages (e.g. team.html) have no event in scope. Rather than a
+    // blank panel, show the surfaces that make sense without one.
+    if (!eventObj) {
+      const tenantItems = [`<a href="/dashboard.html">← Dashboard</a>`];
+      if (role === 'owner' || role === 'admin') {
+        tenantItems.push(`<a href="/team.html" class="${cur === 'team' ? 'es-active' : ''}">Team</a>`);
+      }
+      links.innerHTML = tenantItems.join('');
+      return;
+    }
     const list = SURFACES.filter(s => s.roles.includes(role));
     const nodes = []; const groups = {};
     for (const s of list) {

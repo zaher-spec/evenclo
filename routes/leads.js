@@ -41,7 +41,7 @@ export default function leadsRoutes(pool) {
         [ev.id])).rows[0];
       // The registration fields the organizer can choose to share.
       const regFields = (await pool.query(
-        `SELECT id::text AS key, label FROM registration_fields WHERE event_id = $1 ORDER BY sort_order NULLS LAST, label`,
+        `SELECT id::text AS key, label FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order NULLS LAST, label`,
         [ev.id])).rows;
       res.json({
         enabled: s ? s.enabled : true,

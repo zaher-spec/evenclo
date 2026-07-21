@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, can } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
 import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
@@ -25,8 +25,10 @@ export default function registrantsRoutes(pool) {
     { m: 'PATCH', re: /^\/registrants2\/[^/]+$/ },   // staff may fix details at the door (no add/delete)
   ];
   router.use(roleGate(pool, (req, role) => {
-    if (role === 'owner' || role === 'admin') return true;
+    if (can.admin(role)) return true;
     if (role === 'checkin') return CHECKIN_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
+    // viewer/finance: read-only (GET) — lists, stats, exports pages they can see.
+    if (req.method === 'GET' && can.read(role)) return true;
     return false;
   }));
 
@@ -117,7 +119,7 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT id, name, is_default, capacity FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+        `SELECT id, name, is_default, capacity, confirmation_template_id, badge_template_id FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
       res.json(rows);
     } catch (err) { next(err); }
   });
@@ -800,6 +802,40 @@ export default function registrantsRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      // Assign (or clear) the badge template for this category; null = event default.
+      if (Object.prototype.hasOwnProperty.call(req.body, 'badge_template_id')) {
+        const tplId = req.body.badge_template_id || null;
+        if (tplId) {
+          const { rows: ok } = await pool.query(
+            `SELECT 1 FROM badge_templates WHERE id = $1 AND event_id = $2`, [tplId, ev.id]);
+          if (!ok.length) return res.status(400).json({ error: 'That badge template does not belong to this event.' });
+        }
+        const { rows } = await pool.query(
+          `UPDATE event_attendee_types SET badge_template_id = $1 WHERE id = $2 AND event_id = $3
+           RETURNING id, name, badge_template_id`, [tplId, req.params.typeId, ev.id]);
+        if (!rows.length) return res.status(404).json({ error: 'Type not found' });
+        await audit(req, ev.id, 'attendee_type.badge_template', 'attendee_type', req.params.typeId, { badge_template_id: tplId });
+        return res.json(rows[0]);
+      }
+
+      // Assign (or clear) the confirmation email for this category. Only a
+      // template belonging to this event is allowed; null = use the default.
+      if (Object.prototype.hasOwnProperty.call(req.body, 'confirmation_template_id')) {
+        const tplId = req.body.confirmation_template_id || null;
+        if (tplId) {
+          const { rows: ok } = await pool.query(
+            `SELECT 1 FROM email_templates WHERE id = $1 AND event_id = $2`, [tplId, ev.id]);
+          if (!ok.length) return res.status(400).json({ error: 'That template does not belong to this event.' });
+        }
+        const { rows } = await pool.query(
+          `UPDATE event_attendee_types SET confirmation_template_id = $1 WHERE id = $2 AND event_id = $3
+           RETURNING id, name, confirmation_template_id`, [tplId, req.params.typeId, ev.id]);
+        if (!rows.length) return res.status(404).json({ error: 'Type not found' });
+        await audit(req, ev.id, 'attendee_type.confirmation_template', 'attendee_type', req.params.typeId, { confirmation_template_id: tplId });
+        return res.json(rows[0]);
+      }
+
       const { rows } = await pool.query(
         `UPDATE event_attendee_types SET requires_approval = $1 WHERE id = $2 AND event_id = $3 RETURNING id, name, requires_approval`,
         [!!req.body.requires_approval, req.params.typeId, ev.id]);
@@ -826,7 +862,7 @@ export default function registrantsRoutes(pool) {
   });
 
   // ═══════════ Delivery 3: email templates + campaigns ═══════════
-  const adminOnly = roleGate(pool, (req, role) => role === 'owner' || role === 'admin');
+  const adminOnly = roleGate(pool, (req, role) => can.admin(role));
 
   router.get('/events/:eventId/email-templates', adminOnly, async (req, res, next) => {
     try {

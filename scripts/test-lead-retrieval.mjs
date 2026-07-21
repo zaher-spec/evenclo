@@ -28,7 +28,7 @@ await pool.query(`
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid, email text, role text, is_active boolean DEFAULT true);
   CREATE TABLE IF NOT EXISTS event_attendee_types (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_id uuid, name text);
-  CREATE TABLE IF NOT EXISTS registration_fields (
+  CREATE TABLE IF NOT EXISTS event_registration_fields (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_id uuid, label text, sort_order int);
   CREATE TABLE IF NOT EXISTS registrants (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(), event_id uuid, exhibitor_id uuid,
@@ -57,7 +57,7 @@ const { rows: [admin] } = await pool.query(
 const { rows: [vip] } = await pool.query(
   `INSERT INTO event_attendee_types (event_id, name) VALUES ($1,'VIP') RETURNING *`, [ev.id]);
 const { rows: [companyField] } = await pool.query(
-  `INSERT INTO registration_fields (event_id, label, sort_order) VALUES ($1,'Company',1) RETURNING *`, [ev.id]);
+  `INSERT INTO event_registration_fields (event_id, label, sort_order) VALUES ($1,'Company',1) RETURNING *`, [ev.id]);
 
 async function mkExhibitor(name) {
   const { rows: [x] } = await pool.query(

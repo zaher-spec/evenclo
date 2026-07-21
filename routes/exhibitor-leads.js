@@ -45,7 +45,7 @@ export default function exhibitorLeadsRoutes(pool) {
   // Field labels for any registration-field tokens in share_fields.
   async function fieldLabels(eventId) {
     const { rows } = await pool.query(
-      `SELECT id::text AS id, label FROM registration_fields WHERE event_id = $1`, [eventId]);
+      `SELECT id::text AS id, label FROM event_registration_fields WHERE event_id = $1`, [eventId]);
     const map = {};
     for (const r of rows) map[r.id] = r.label;
     return map;
