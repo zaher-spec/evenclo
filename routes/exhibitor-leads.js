@@ -1,0 +1,402 @@
+// routes/exhibitor-leads.js
+// The booth's view. Mounted at /api by server.js, event-subdomain only.
+// Every route is scoped to req.exhibitor from the SESSION — never from the URL
+// or body — mirroring routes/exhibitor-portal.js. An exhibitor can only ever
+// see and touch their own leads and their own private qualifiers.
+
+import express from 'express';
+import { resolveEvent } from '../auth.js';
+import { requireExhibitor } from '../exhibitor-auth.js';
+import {
+  DEFAULT_SHARE_FIELDS, buildContactSnapshot, snapshotToPairs,
+  normalizeRating, normalizeTemperature, coerceAnswer, csvRow,
+} from '../lead-retrieval.js';
+
+export default function exhibitorLeadsRoutes(pool) {
+  const router = express.Router();
+  const withEvent = resolveEvent(pool);
+  const gate = requireExhibitor(pool);
+
+  // ---- shared loaders -----------------------------------------------------
+
+  async function loadSettings(eventId) {
+    const { rows } = await pool.query(
+      `SELECT enabled, share_fields, consent_note FROM lead_capture_settings WHERE event_id = $1`,
+      [eventId]);
+    const s = rows[0];
+    return {
+      enabled: s ? s.enabled : true,
+      share_fields: s && s.share_fields ? s.share_fields : DEFAULT_SHARE_FIELDS,
+      consent_note: s ? s.consent_note : null,
+    };
+  }
+
+  // Event-wide questions (exhibitor_id NULL) + this exhibitor's private ones.
+  async function applicableQualifiers(eventId, exhibitorId) {
+    const { rows } = await pool.query(
+      `SELECT id, label, kind, options, required, sort_order,
+              (exhibitor_id IS NOT NULL) AS own
+       FROM lead_qualifiers
+       WHERE event_id = $1 AND active AND (exhibitor_id IS NULL OR exhibitor_id = $2)
+       ORDER BY own, sort_order, created_at`, [eventId, exhibitorId]);
+    return rows;
+  }
+
+  // Field labels for any registration-field tokens in share_fields.
+  async function fieldLabels(eventId) {
+    const { rows } = await pool.query(
+      `SELECT id::text AS id, label FROM registration_fields WHERE event_id = $1`, [eventId]);
+    const map = {};
+    for (const r of rows) map[r.id] = r.label;
+    return map;
+  }
+
+  async function resolveAttendee(eventId, { qr_code, registrant_id }) {
+    const { rows } = await pool.query(
+      `SELECT r.id, r.full_name, r.email, r.phone, r.status, r.lead_opt_out,
+              r.attendee_type_id, t.name AS attendee_type_name
+       FROM registrants r
+       LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+       WHERE r.event_id = $1 AND ${qr_code ? 'r.qr_code = $2' : 'r.id = $2'}`,
+      [eventId, qr_code || registrant_id]);
+    return rows[0] || null;
+  }
+
+  async function responsesFor(registrantId) {
+    const { rows } = await pool.query(
+      `SELECT field_id::text AS field_id, value FROM registration_responses WHERE registrant_id = $1`,
+      [registrantId]);
+    const map = {};
+    for (const r of rows) map[r.field_id] = r.value;
+    return map;
+  }
+
+  async function answersFor(leadId) {
+    const { rows } = await pool.query(
+      `SELECT qualifier_id::text AS qualifier_id, value FROM lead_answers WHERE lead_id = $1`, [leadId]);
+    const map = {};
+    for (const r of rows) map[r.qualifier_id] = r.value;
+    return map;
+  }
+
+  function serializeLead(row, answers) {
+    return {
+      id: row.id,
+      registrant_id: row.registrant_id,
+      rating: row.rating,
+      temperature: row.temperature,
+      notes: row.notes || '',
+      contact: row.contact_snapshot || {},
+      display: snapshotToPairs(row.contact_snapshot),
+      answers: answers || {},
+      captured_at: row.captured_at,
+      updated_at: row.updated_at,
+    };
+  }
+
+  // Core upsert: create or update this exhibitor's lead for an attendee, then
+  // apply the given answers. Idempotent on (exhibitor, registrant) and on
+  // (exhibitor, client_ref). Only the keys PRESENT in `payload` are written, so
+  // a scan (payload has none of rating/temperature/notes) never clobbers a
+  // qualification the staffer already entered. Returns { lead, existed }.
+  async function upsertLead(client, { event, exhibitor, user, attendee, settings, labels }, payload) {
+    const { answers, client_ref, captured_at } = payload;
+    const responses = await responsesForClient(client, attendee.id);
+    const snapshot = buildContactSnapshot(attendee, settings.share_fields, { responses, fieldLabels: labels });
+    const at = captured_at && !isNaN(Date.parse(captured_at)) ? new Date(captured_at) : new Date();
+
+    // Find an existing live lead by attendee first, then by client_ref.
+    let existing = (await client.query(
+      `SELECT id FROM leads WHERE exhibitor_id = $1 AND registrant_id = $2 AND deleted_at IS NULL`,
+      [exhibitor.id, attendee.id])).rows[0];
+    if (!existing && client_ref) {
+      existing = (await client.query(
+        `SELECT id FROM leads WHERE exhibitor_id = $1 AND client_ref = $2 AND deleted_at IS NULL`,
+        [exhibitor.id, client_ref])).rows[0];
+    }
+
+    let lead;
+    if (existing) {
+      // Build a partial update from only the keys the caller sent.
+      const sets = ['contact_snapshot = $2', 'updated_at = now()'];
+      const vals = [existing.id, JSON.stringify(snapshot)];
+      let i = 3;
+      if ('rating' in payload)      { sets.push(`rating = $${i++}`);      vals.push(normalizeRating(payload.rating)); }
+      if ('temperature' in payload) { sets.push(`temperature = $${i++}`); vals.push(normalizeTemperature(payload.temperature)); }
+      if ('notes' in payload)       { sets.push(`notes = $${i++}`);       vals.push(payload.notes == null ? null : String(payload.notes)); }
+      lead = (await client.query(
+        `UPDATE leads SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals)).rows[0];
+    } else {
+      lead = (await client.query(
+        `INSERT INTO leads (event_id, exhibitor_id, registrant_id, captured_by,
+           rating, temperature, notes, contact_snapshot, client_ref, captured_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [event.id, exhibitor.id, attendee.id, user.id,
+         normalizeRating(payload.rating), normalizeTemperature(payload.temperature),
+         payload.notes == null ? null : String(payload.notes), JSON.stringify(snapshot),
+         client_ref || null, at])).rows[0];
+    }
+    lead.__existed = !!existing;
+
+    if (Array.isArray(answers) && answers.length) {
+      const quals = await applicableQualifiersClient(client, event.id, exhibitor.id);
+      const byId = new Map(quals.map(q => [String(q.id), q]));
+      for (const a of answers) {
+        const q = byId.get(String(a.qualifier_id));
+        if (!q) continue; // ignore answers to unknown/foreign qualifiers
+        const c = coerceAnswer(q, a.value);
+        if (!c.ok) continue;
+        if (c.value == null) {
+          await client.query(`DELETE FROM lead_answers WHERE lead_id = $1 AND qualifier_id = $2`, [lead.id, q.id]);
+        } else {
+          await client.query(
+            `INSERT INTO lead_answers (lead_id, qualifier_id, value) VALUES ($1,$2,$3)
+             ON CONFLICT (lead_id, qualifier_id) DO UPDATE SET value = EXCLUDED.value`,
+            [lead.id, q.id, JSON.stringify(c.value)]);
+        }
+      }
+    }
+    return lead;
+  }
+
+  // client-bound variants (used inside a transaction)
+  async function responsesForClient(client, registrantId) {
+    const { rows } = await client.query(
+      `SELECT field_id::text AS field_id, value FROM registration_responses WHERE registrant_id = $1`,
+      [registrantId]);
+    const map = {}; for (const r of rows) map[r.field_id] = r.value; return map;
+  }
+  async function applicableQualifiersClient(client, eventId, exhibitorId) {
+    const { rows } = await client.query(
+      `SELECT id, kind, options FROM lead_qualifiers
+       WHERE event_id = $1 AND active AND (exhibitor_id IS NULL OR exhibitor_id = $2)`,
+      [eventId, exhibitorId]);
+    return rows;
+  }
+
+  // ---- config -------------------------------------------------------------
+
+  router.get('/exhibitor/leads/config', withEvent, gate, async (req, res, next) => {
+    try {
+      const settings = await loadSettings(req.event.id);
+      const qualifiers = await applicableQualifiers(req.event.id, req.exhibitor.id);
+      const captured = (await pool.query(
+        `SELECT COUNT(*)::int AS n FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL`,
+        [req.exhibitor.id])).rows[0].n;
+      res.json({
+        enabled: settings.enabled,
+        consent_note: settings.consent_note,
+        qualifiers,
+        captured_count: captured,
+        exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
+        event: { title: req.event.title, slug: req.event.slug },
+      });
+    } catch (e) { next(e); }
+  });
+
+  // ---- scan: resolve + capture immediately --------------------------------
+  // Capturing on scan (not on save) is the whole point: the contact is secured
+  // even if the booth staffer never fills in the qualifiers. Returns any
+  // existing lead so the form can pre-fill on a re-scan.
+  router.post('/exhibitor/leads/scan', withEvent, gate, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const settings = await loadSettings(req.event.id);
+      if (!settings.enabled) return res.status(403).json({ error: 'Lead capture is off for this event' });
+
+      const attendee = await resolveAttendee(req.event.id, req.body || {});
+      if (!attendee) return res.status(404).json({ error: 'No matching badge for this event' });
+      if (attendee.lead_opt_out) {
+        return res.status(403).json({ error: 'This attendee has opted out of lead sharing', opted_out: true });
+      }
+
+      const labels = await fieldLabels(req.event.id);
+      await client.query('BEGIN');
+      const lead = await upsertLead(client,
+        { event: req.event, exhibitor: req.exhibitor, user: req.exhibitorUser, attendee, settings, labels },
+        { client_ref: (req.body || {}).client_ref });
+      await client.query('COMMIT');
+
+      const answers = await answersFor(lead.id);
+      res.status(201).json({ lead: serializeLead(lead, answers), new: !lead.__existed });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  // ---- full upsert (save the qualification form) --------------------------
+  router.post('/exhibitor/leads', withEvent, gate, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const settings = await loadSettings(req.event.id);
+      if (!settings.enabled) return res.status(403).json({ error: 'Lead capture is off for this event' });
+
+      const b = req.body || {};
+      let attendee;
+      if (b.lead_id) {
+        const owned = (await pool.query(
+          `SELECT registrant_id FROM leads WHERE id = $1 AND exhibitor_id = $2 AND deleted_at IS NULL`,
+          [b.lead_id, req.exhibitor.id])).rows[0];
+        if (!owned) return res.status(404).json({ error: 'Lead not found' });
+        attendee = await resolveAttendee(req.event.id, { registrant_id: owned.registrant_id });
+      } else {
+        attendee = await resolveAttendee(req.event.id, b);
+      }
+      if (!attendee) return res.status(404).json({ error: 'No matching badge for this event' });
+      if (attendee.lead_opt_out) return res.status(403).json({ error: 'This attendee has opted out of lead sharing', opted_out: true });
+
+      const labels = await fieldLabels(req.event.id);
+      await client.query('BEGIN');
+      const lead = await upsertLead(client,
+        { event: req.event, exhibitor: req.exhibitor, user: req.exhibitorUser, attendee, settings, labels }, b);
+      await client.query('COMMIT');
+      const answers = await answersFor(lead.id);
+      res.status(201).json({ lead: serializeLead(lead, answers) });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  // ---- offline queue sync -------------------------------------------------
+  // The app queues scans/edits locally and reconciles here. Each item is
+  // upserted independently; one bad item never fails the batch.
+  router.post('/exhibitor/leads/sync', withEvent, gate, async (req, res, next) => {
+    try {
+      const settings = await loadSettings(req.event.id);
+      if (!settings.enabled) return res.status(403).json({ error: 'Lead capture is off for this event' });
+      const items = (req.body || {}).leads;
+      if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'leads required' });
+      if (items.length > 1000) return res.status(400).json({ error: 'Max 1000 leads per sync' });
+      const labels = await fieldLabels(req.event.id);
+
+      const results = [];
+      for (const item of items) {
+        const client = await pool.connect();
+        try {
+          const attendee = await resolveAttendee(req.event.id, item);
+          if (!attendee) { results.push({ client_ref: item.client_ref, ok: false, error: 'not found' }); continue; }
+          if (attendee.lead_opt_out) { results.push({ client_ref: item.client_ref, ok: false, error: 'opted out' }); continue; }
+          await client.query('BEGIN');
+          const lead = await upsertLead(client,
+            { event: req.event, exhibitor: req.exhibitor, user: req.exhibitorUser, attendee, settings, labels }, item);
+          await client.query('COMMIT');
+          results.push({ client_ref: item.client_ref, ok: true, id: lead.id });
+        } catch (e) {
+          await client.query('ROLLBACK').catch(() => {});
+          results.push({ client_ref: item.client_ref, ok: false, error: e.message });
+        } finally { client.release(); }
+      }
+      res.json({ processed: results.length, results });
+    } catch (e) { next(e); }
+  });
+
+  // ---- list / edit / delete ----------------------------------------------
+
+  router.get('/exhibitor/leads', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL ORDER BY captured_at DESC`,
+        [req.exhibitor.id]);
+      const out = [];
+      for (const r of rows) out.push(serializeLead(r, await answersFor(r.id)));
+      res.json({ leads: out });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/exhibitor/leads/:id', withEvent, gate, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const owned = (await pool.query(
+        `SELECT registrant_id FROM leads WHERE id = $1 AND exhibitor_id = $2 AND deleted_at IS NULL`,
+        [req.params.id, req.exhibitor.id])).rows[0];
+      if (!owned) return res.status(404).json({ error: 'Lead not found' });
+      const settings = await loadSettings(req.event.id);
+      const attendee = await resolveAttendee(req.event.id, { registrant_id: owned.registrant_id });
+      const labels = await fieldLabels(req.event.id);
+      await client.query('BEGIN');
+      const lead = await upsertLead(client,
+        { event: req.event, exhibitor: req.exhibitor, user: req.exhibitorUser, attendee, settings, labels }, req.body || {});
+      await client.query('COMMIT');
+      res.json({ lead: serializeLead(lead, await answersFor(lead.id)) });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  router.delete('/exhibitor/leads/:id', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `UPDATE leads SET deleted_at = now() WHERE id = $1 AND exhibitor_id = $2 AND deleted_at IS NULL`,
+        [req.params.id, req.exhibitor.id]);
+      if (!rowCount) return res.status(404).json({ error: 'Lead not found' });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ---- export -------------------------------------------------------------
+
+  router.get('/exhibitor/leads/export.csv', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL ORDER BY captured_at`,
+        [req.exhibitor.id]);
+      const quals = await applicableQualifiers(req.event.id, req.exhibitor.id);
+      const head = ['name', 'email'];
+      // union of snapshot field labels across leads keeps columns stable
+      const extraLabels = [];
+      for (const r of rows) for (const f of (r.contact_snapshot?.fields || []))
+        if (!extraLabels.includes(f.label)) extraLabels.push(f.label);
+      head.push(...extraLabels, 'rating', 'temperature', 'notes', 'captured_at');
+      const qHead = quals.map(q => q.label);
+      head.push(...qHead);
+
+      const lines = [csvRow(head)];
+      for (const r of rows) {
+        const snap = r.contact_snapshot || {};
+        const fmap = {}; for (const f of (snap.fields || [])) fmap[f.label] = f.value;
+        const answers = await answersFor(r.id);
+        const cells = [snap.name || '', snap.email || ''];
+        for (const l of extraLabels) cells.push(fmap[l] ?? '');
+        cells.push(r.rating, r.temperature || '', r.notes || '',
+                   r.captured_at ? new Date(r.captured_at).toISOString() : '');
+        for (const q of quals) {
+          const v = answers[String(q.id)];
+          cells.push(Array.isArray(v) ? v.join('; ') : (v == null ? '' : v));
+        }
+        lines.push(csvRow(cells));
+      }
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="my-leads.csv"');
+      res.send(lines.join('\n'));
+    } catch (e) { next(e); }
+  });
+
+  // ---- exhibitor's own private qualifiers ---------------------------------
+
+  router.post('/exhibitor/leads/qualifiers', withEvent, gate, async (req, res, next) => {
+    try {
+      const { label, kind = 'select', options = [], required = false } = req.body || {};
+      if (!String(label || '').trim()) return res.status(400).json({ error: 'Label is required' });
+      const k = ['select', 'multiselect', 'text', 'boolean', 'rating'].includes(kind) ? kind : 'select';
+      const so = (await pool.query(
+        `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM lead_qualifiers WHERE event_id=$1 AND exhibitor_id=$2`,
+        [req.event.id, req.exhibitor.id])).rows[0].n;
+      const { rows } = await pool.query(
+        `INSERT INTO lead_qualifiers (event_id, exhibitor_id, label, kind, options, required, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id, label, kind, options, required, sort_order`,
+        [req.event.id, req.exhibitor.id, String(label).trim(), k,
+         JSON.stringify(Array.isArray(options) ? options.map(String) : []), !!required, so]);
+      res.status(201).json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/exhibitor/leads/qualifiers/:id', withEvent, gate, async (req, res, next) => {
+    try {
+      // Can only deactivate OWN qualifiers, never the event-wide ones.
+      const { rowCount } = await pool.query(
+        `UPDATE lead_qualifiers SET active = false WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found' });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}

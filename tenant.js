@@ -1,7 +1,7 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, can, TENANT_ROLES } from '../auth.js';
+import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate } from '../auth.js';
 import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } from '../password-reset.js';
 import { sendRawEmail } from '../email-templates.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
@@ -128,7 +128,12 @@ export default function tenantRoutes(pool) {
     res.status(204).end();
   });
 
-  router.get('/me', requireTenantUser, async (req, res, next) => {
+  // Current signed-in tenant user. `/me2` is a long-standing alias the web app
+  // calls in several places (shell.js nav, admin.html, dashboard.html,
+  // create-event.html). It was never defined server-side, so those pages saw a
+  // 404 and behaved as logged-out: the nav hid itself and every refresh bounced
+  // to the login screen. Both names now share ONE handler so they can't drift.
+  const meHandler = async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT id, tenant_id, email, first_name, last_name, role FROM users WHERE id = $1`,
@@ -137,15 +142,17 @@ export default function tenantRoutes(pool) {
       if (!rows.length) return res.status(404).json({ error: 'Not found' });
       res.json(rows[0]);
     } catch (err) { next(err); }
-  });
+  };
+  router.get('/me', requireTenantUser, meHandler);
+  router.get('/me2', requireTenantUser, meHandler);
 
   // ---------- role enforcement for everything below ----------
   // Owners and admins get full access. Check-in staff may only list events
   // (needed by the dashboard and the check-in page); every other management
   // endpoint in this router is off-limits to them.
   router.use(roleGate(pool, (req, role) =>
-    can.admin(role) ||
-    (req.method === 'GET' && req.path === '/events')  // every role needs the event list to open its page
+    role === 'owner' || role === 'admin' ||
+    (role === 'checkin' && req.method === 'GET' && req.path === '/events')
   ));
 
   // ---------- event management, scoped to the logged-in user's tenant ----------

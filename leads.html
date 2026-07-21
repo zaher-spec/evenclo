@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Leads — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; --warm:#e08a1e; --cold:#3f7cc4; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+.top a { color:var(--text); text-decoration:none; font-weight:800; }
+.top a span { color:var(--purple); }
+.ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.wrap { max-width:920px; margin:0 auto; padding:18px 16px 40px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+h2 { font-size:15px; margin-bottom:4px; }
+.sub { font-size:12.5px; color:var(--text-muted); margin-bottom:14px; }
+.stats { display:grid; grid-template-columns:repeat(6,1fr); gap:10px; margin-bottom:14px; }
+.stat { background:var(--surface2); border-radius:12px; padding:12px 8px; text-align:center; }
+.stat b { display:block; font-size:22px; }
+.stat span { font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted); }
+.stat.hot b { color:var(--danger); } .stat.warm b { color:var(--warm); } .stat.cold b { color:var(--cold); }
+table { width:100%; border-collapse:collapse; font-size:13.5px; }
+th,td { text-align:start; padding:9px 10px; border-bottom:1px solid var(--border); }
+th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
+tr:last-child td { border-bottom:none; }
+.toggle { display:inline-flex; align-items:center; gap:10px; font-weight:700; font-size:14px; cursor:pointer; }
+.switch { width:44px; height:26px; border-radius:20px; background:var(--border); position:relative; transition:.15s; }
+.switch.on { background:var(--ok); }
+.switch::after { content:''; position:absolute; width:20px; height:20px; border-radius:50%; background:#fff; top:3px; left:3px; transition:.15s; }
+.switch.on::after { left:21px; }
+.fields { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 14px; }
+.fld { display:inline-flex; align-items:center; gap:7px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); cursor:pointer; font-size:13.5px; }
+.fld.on { border-color:var(--purple); background:#efeaf6; }
+.fld.locked { opacity:.7; cursor:not-allowed; background:var(--surface2); }
+textarea,input,select { font-family:inherit; font-size:14px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); width:100%; }
+textarea { min-height:56px; resize:vertical; }
+.btn { padding:10px 16px; border:none; border-radius:10px; font-weight:700; cursor:pointer; font-size:14px; }
+.btn.primary { background:var(--purple); color:#fff; }
+.btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+.btn.sm { padding:7px 11px; font-size:13px; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.qitem { display:flex; align-items:center; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); }
+.qitem .qn { font-weight:700; } .qitem .qk { font-size:12px; color:var(--text-muted); }
+.qadd { display:grid; grid-template-columns:1fr 150px 1fr auto; gap:8px; margin-top:12px; align-items:center; }
+.pill { font-size:11px; font-weight:800; padding:3px 8px; border-radius:20px; text-transform:uppercase; }
+.pill.hot { background:#fbe1e8; color:var(--danger); } .pill.warm { background:#fbeecf; color:var(--warm); } .pill.cold { background:#e2edfb; color:var(--cold); }
+.muted { color:var(--text-muted); font-size:13px; padding:14px 4px; }
+.right { margin-inline-start:auto; }
+.save-row { display:flex; align-items:center; gap:12px; margin-top:12px; }
+.saved-tick { color:var(--ok); font-weight:700; font-size:13px; opacity:0; transition:.2s; }
+.saved-tick.on { opacity:1; }
+a.export { color:var(--purple); font-weight:700; text-decoration:none; font-size:13px; border:1px solid var(--border); padding:8px 12px; border-radius:10px; }
+@media (max-width:680px){ .stats{ grid-template-columns:repeat(3,1fr); } .qadd{ grid-template-columns:1fr 1fr; } }
+</style>
+</head>
+<body>
+<script src="/shell.js"></script>
+<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+<div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
+
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
+  const r=await fetch(DASH+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',body:m!=='GET'&&o.body!==undefined?JSON.stringify(o.body):undefined});
+  let d=null; try{ d=await r.json(); }catch{} if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')')); return d; }
+
+let SETTINGS=null, share=new Set(), curExhibitor='';
+
+(async function init(){
+  if(!eventId){ $('wrap').innerHTML='<div class="muted">Missing ?event= parameter.</div>'; return; }
+  try{
+    const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+    if(ev){ $('ev').textContent=ev.title; document.title=ev.title+' — Leads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
+    render();
+    await Promise.all([loadSettings(), loadQualifiers(), loadDashboard(), loadLeads()]);
+  }catch(err){ $('wrap').innerHTML='<div class="muted">'+esc(err.message)+'</div>'; }
+})();
+
+function render(){
+  $('wrap').innerHTML=`
+    <div class="card" id="c-settings"><h2>Capture settings</h2><div class="sub">Control whether booths can scan, what attendee data they receive, and the consent reminder they see.</div><div id="settings-body" class="muted">…</div></div>
+    <div class="card"><h2>Qualification questions</h2><div class="sub">Shared across every booth. Exhibitors can also add their own private questions.</div><div id="qual-body" class="muted">…</div></div>
+    <div class="card"><div class="row"><h2>Dashboard</h2><a class="export right" id="exp" href="${DASH}/events/${encodeURIComponent(eventId)}/leads/export.csv">Export all leads (CSV)</a></div><div class="sub">Live totals across all exhibitors.</div><div id="dash-body" class="muted">…</div></div>
+    <div class="card"><div class="row"><h2>All leads</h2><select id="filter" class="right" style="width:auto"><option value="">All exhibitors</option></select></div><div id="leads-body" class="muted">…</div></div>`;
+}
+
+async function loadSettings(){
+  SETTINGS=await api('/events/'+eventId+'/lead-settings');
+  share=new Set(SETTINGS.share_fields||[]);
+  const af=SETTINGS.available_fields;
+  const fld=(f,locked)=>`<label class="fld ${locked?'locked':(share.has(f.key)?'on':'')}" data-k="${esc(f.key)}" ${locked?'':'role="button"'}>
+    <input type="checkbox" ${locked||share.has(f.key)?'checked':''} ${locked?'disabled':''} style="pointer-events:none"> ${esc(f.label)}</label>`;
+  $('settings-body').classList.remove('muted');
+  $('settings-body').innerHTML=`
+    <div class="toggle" id="en"><div class="switch ${SETTINGS.enabled?'on':''}" id="sw"></div><span>${SETTINGS.enabled?'Capture is ON':'Capture is OFF'}</span></div>
+    <div class="sub" style="margin-top:14px">Fields shared with exhibitors on scan <b>(name &amp; email always shared)</b></div>
+    <div class="fields">
+      ${af.always.map(f=>fld(f,true)).join('')}
+      ${af.standard.map(f=>fld(f,false)).join('')}
+      ${af.registration.map(f=>fld(f,false)).join('')}
+    </div>
+    <div class="sub" style="margin-top:4px">Consent reminder shown to booth staff</div>
+    <textarea id="consent" placeholder="e.g. Attendees agreed at registration to share their badge with exhibitors they visit.">${esc(SETTINGS.consent_note||'')}</textarea>
+    <div class="save-row"><button class="btn primary" id="save-settings">Save settings</button><span class="saved-tick" id="tick">Saved ✓</span></div>`;
+  $('sw').addEventListener('click',()=>{ SETTINGS.enabled=!SETTINGS.enabled; $('sw').classList.toggle('on',SETTINGS.enabled); $('en').querySelector('span').textContent=SETTINGS.enabled?'Capture is ON':'Capture is OFF'; });
+  $('settings-body').querySelectorAll('.fld:not(.locked)').forEach(el=>el.addEventListener('click',()=>{
+    const k=el.dataset.k; if(share.has(k)){ share.delete(k); el.classList.remove('on'); el.querySelector('input').checked=false; }
+    else { share.add(k); el.classList.add('on'); el.querySelector('input').checked=true; }
+  }));
+  $('save-settings').addEventListener('click',async()=>{
+    await api('/events/'+eventId+'/lead-settings',{method:'PATCH',body:{enabled:SETTINGS.enabled,share_fields:[...share],consent_note:$('consent').value}});
+    const t=$('tick'); t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),1500);
+  });
+}
+
+async function loadQualifiers(){
+  const d=await api('/events/'+eventId+'/lead-qualifiers');
+  const body=$('qual-body'); body.classList.remove('muted');
+  const rows=(d.qualifiers||[]).map(q=>`<div class="qitem"><div><div class="qn">${esc(q.label)}${q.required?' *':''}</div>
+    <div class="qk">${esc(q.kind)}${(q.options&&q.options.length)?' · '+q.options.map(esc).join(', '):''}</div></div>
+    <button class="btn ghost sm right" data-del="${q.id}">Remove</button></div>`).join('');
+  body.innerHTML=(rows||'<div class="muted">No shared questions yet.</div>')+`
+    <div class="qadd">
+      <input id="q-label" placeholder="Question label (e.g. Budget)" />
+      <select id="q-kind"><option value="select">Single choice</option><option value="multiselect">Multi choice</option><option value="rating">Rating 1–5</option><option value="boolean">Yes / No</option><option value="text">Free text</option></select>
+      <input id="q-opts" placeholder="Options, comma-separated" />
+      <button class="btn primary" id="q-add">Add</button>
+    </div>`;
+  body.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async()=>{ await api('/lead-qualifiers/'+b.dataset.del,{method:'DELETE'}); loadQualifiers(); }));
+  $('q-add').addEventListener('click',async()=>{
+    const label=$('q-label').value.trim(); if(!label) return;
+    const kind=$('q-kind').value; const options=$('q-opts').value.split(',').map(s=>s.trim()).filter(Boolean);
+    await api('/events/'+eventId+'/lead-qualifiers',{method:'POST',body:{label,kind,options}});
+    loadQualifiers();
+  });
+}
+
+async function loadDashboard(){
+  const d=await api('/events/'+eventId+'/leads/stats');
+  const t=d.totals; const body=$('dash-body'); body.classList.remove('muted');
+  const filter=$('filter');
+  const opts=['<option value="">All exhibitors</option>'].concat((d.per_exhibitor||[]).map(x=>`<option value="${x.exhibitor_id}">${esc(x.company_name)}</option>`));
+  if(filter) filter.innerHTML=opts.join('');
+  filter&&filter.addEventListener('change',()=>{ curExhibitor=filter.value; loadLeads(); });
+  body.innerHTML=`
+    <div class="stats">
+      <div class="stat"><b>${t.total}</b><span>Total</span></div>
+      <div class="stat hot"><b>${t.hot}</b><span>Hot</span></div>
+      <div class="stat warm"><b>${t.warm}</b><span>Warm</span></div>
+      <div class="stat cold"><b>${t.cold}</b><span>Cold</span></div>
+      <div class="stat"><b>${t.exhibitors_capturing}</b><span>Booths</span></div>
+      <div class="stat"><b>${t.unique_attendees}</b><span>Attendees</span></div>
+    </div>
+    <table><thead><tr><th>Exhibitor</th><th>Leads</th><th>Avg rating</th><th>Last capture</th></tr></thead><tbody>
+    ${(d.per_exhibitor||[]).map(x=>`<tr><td>${esc(x.company_name)}</td><td>${x.leads}</td><td>${x.avg_rating??'—'}</td><td>${x.last_capture?new Date(x.last_capture).toLocaleString():'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">No captures yet.</td></tr>'}
+    </tbody></table>`;
+}
+
+async function loadLeads(){
+  const d=await api('/events/'+eventId+'/leads?per_page=100'+(curExhibitor?'&exhibitor_id='+encodeURIComponent(curExhibitor):''));
+  const body=$('leads-body'); body.classList.remove('muted');
+  const pairVal=(row,label)=>{ const p=(row.display||[]).find(x=>x.label===label); return p?p.value:''; };
+  body.innerHTML=`<table><thead><tr><th>Attendee</th><th>Email</th><th>Exhibitor</th><th>Rating</th><th>Temp</th></tr></thead><tbody>
+    ${(d.rows||[]).map(r=>`<tr>
+      <td>${esc(pairVal(r,'Name')||'—')}</td>
+      <td>${esc(pairVal(r,'Email')||'—')}</td>
+      <td>${esc(r.company_name)}</td>
+      <td style="color:var(--accent)">${'★'.repeat(r.rating||0)||'—'}</td>
+      <td>${r.temperature?'<span class="pill '+r.temperature+'">'+r.temperature+'</span>':'—'}</td>
+    </tr>`).join('')||'<tr><td colspan="5" class="muted">No leads yet.</td></tr>'}
+    </tbody></table>${d.total>d.rows.length?`<div class="sub" style="margin-top:10px">Showing ${d.rows.length} of ${d.total}.</div>`:''}`;
+}
+</script>
+</body>
+</html>

@@ -25,6 +25,7 @@ import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
+import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
 import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
@@ -36,6 +37,7 @@ import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
 import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
 import invitationsRoutes from './routes/invitations.js';
+import leadsRoutes from './routes/leads.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
@@ -105,6 +107,7 @@ app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
+app.use('/dashboard/api', leadsRoutes(pool));
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
@@ -162,6 +165,7 @@ app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
+app.use('/api', exhibitorLeadsRoutes(pool));
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if

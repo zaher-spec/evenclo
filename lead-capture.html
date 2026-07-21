@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<title>Lead capture — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; --warm:#e08a1e; --cold:#3f7cc4; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
+.top { padding:12px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+.brand { font-weight:800; color:var(--purple); }
+.brand span { color:var(--accent); }
+.co { font-size:13px; color:var(--text-muted); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
+.tabs { display:flex; background:var(--surface); border-bottom:1px solid var(--border); position:sticky; top:49px; z-index:9; }
+.tabs button { flex:1; padding:12px; border:none; background:none; font:700 14px inherit; color:var(--text-muted); cursor:pointer; border-bottom:2px solid transparent; }
+.tabs button.on { color:var(--purple); border-bottom-color:var(--accent); }
+.wrap { flex:1; padding:16px; max-width:640px; width:100%; margin:0 auto; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:16px; margin-bottom:12px; }
+.scan-big { width:100%; padding:18px; font-size:17px; font-weight:800; background:var(--purple); color:#fff; border:none; border-radius:14px; cursor:pointer; }
+.scan-big.stop { background:var(--danger); }
+#reader { margin-top:12px; border-radius:14px; overflow:hidden; display:none; border:1px solid var(--border); }
+.manual { display:flex; gap:8px; margin-top:12px; }
+.manual input { flex:1; font-size:16px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); }
+.manual button { padding:0 16px; font-weight:700; border:1px solid var(--border); background:var(--surface2); border-radius:10px; cursor:pointer; }
+.pending { display:none; background:#fff6e9; border:1px solid var(--accent); border-radius:10px; padding:10px 12px; font-size:13px; margin-bottom:12px; align-items:center; gap:10px; }
+.pending.on { display:flex; }
+.pending button { margin-inline-start:auto; padding:8px 12px; border:none; background:var(--accent); color:#2a1200; font-weight:800; border-radius:8px; cursor:pointer; }
+.attn-name { font-size:20px; font-weight:800; }
+.attn-row { font-size:13px; color:var(--text-muted); margin-top:3px; }
+.kv { display:flex; gap:8px; font-size:13px; padding:3px 0; }
+.kv b { color:var(--text-muted); font-weight:600; min-width:90px; }
+.lbl { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); margin:14px 0 6px; }
+.stars { display:flex; gap:6px; }
+.stars span { font-size:30px; cursor:pointer; color:var(--border); line-height:1; }
+.stars span.on { color:var(--accent); }
+.temps { display:flex; gap:8px; }
+.temps button { flex:1; padding:11px; border:1px solid var(--border); background:var(--surface); border-radius:10px; font-weight:700; cursor:pointer; }
+.temps button.hot.on { background:var(--danger); color:#fff; border-color:var(--danger); }
+.temps button.warm.on { background:var(--warm); color:#fff; border-color:var(--warm); }
+.temps button.cold.on { background:var(--cold); color:#fff; border-color:var(--cold); }
+textarea, select, .opt-in { width:100%; font-size:15px; padding:11px; border:1px solid var(--border); border-radius:10px; background:var(--surface); font-family:inherit; }
+textarea { min-height:64px; resize:vertical; }
+.q { margin-bottom:12px; }
+.q .qlabel { font-weight:700; font-size:14px; margin-bottom:6px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; }
+.chip { padding:9px 13px; border:1px solid var(--border); border-radius:20px; background:var(--surface); cursor:pointer; font-size:14px; }
+.chip.on { background:var(--purple); color:#fff; border-color:var(--purple); }
+.save { width:100%; padding:15px; font-size:16px; font-weight:800; background:var(--ok); color:#fff; border:none; border-radius:12px; cursor:pointer; margin-top:8px; }
+.save.saved { background:var(--purple); }
+.muted { color:var(--text-muted); text-align:center; padding:26px 12px; font-size:14px; }
+.lead-item { display:flex; align-items:center; gap:12px; }
+.lead-item .nm { font-weight:700; }
+.lead-item .em { font-size:12px; color:var(--text-muted); }
+.pill { font-size:11px; font-weight:800; padding:3px 8px; border-radius:20px; text-transform:uppercase; }
+.pill.hot { background:#fbe1e8; color:var(--danger); } .pill.warm { background:#fbeecf; color:var(--warm); } .pill.cold { background:#e2edfb; color:var(--cold); }
+.row-actions { margin-inline-start:auto; display:flex; gap:6px; }
+.row-actions button { border:1px solid var(--border); background:var(--surface); border-radius:8px; padding:7px 10px; cursor:pointer; font-size:13px; }
+.toolbar { display:flex; gap:8px; margin-bottom:12px; }
+.toolbar a, .toolbar .cnt { font-size:13px; }
+.toolbar a { margin-inline-start:auto; color:var(--purple); font-weight:700; text-decoration:none; padding:8px 12px; border:1px solid var(--border); border-radius:10px; }
+.flash { position:fixed; left:50%; transform:translateX(-50%); bottom:20px; background:var(--purple); color:#fff; padding:12px 18px; border-radius:12px; font-weight:700; z-index:60; opacity:0; transition:opacity .2s; pointer-events:none; }
+.flash.on { opacity:1; }
+.hidden { display:none; }
+.consent { font-size:12px; color:var(--text-muted); background:var(--surface2); border-radius:10px; padding:10px; margin-bottom:12px; }
+</style>
+</head>
+<body>
+<div class="top"><span class="brand">evenclo<span>.</span></span><span class="co" id="co">…</span></div>
+<div class="tabs"><button id="tab-cap" class="on">Capture</button><button id="tab-list">My leads <span id="cnt"></span></button></div>
+
+<div class="wrap">
+  <div class="pending" id="pending"><span id="pending-txt"></span><button id="sync-btn">Sync now</button></div>
+
+  <!-- CAPTURE -->
+  <div id="view-cap">
+    <div class="card">
+      <button class="scan-big" id="scan">Scan a badge</button>
+      <div id="reader"></div>
+      <div class="manual"><input id="code" placeholder="…or type the badge code" autocomplete="off" /><button id="code-go">Find</button></div>
+    </div>
+    <div class="consent hidden" id="consent"></div>
+    <div class="card hidden" id="form">
+      <div class="attn-name" id="a-name"></div>
+      <div id="a-fields"></div>
+      <div class="lbl">Rating</div>
+      <div class="stars" id="stars"></div>
+      <div class="lbl">Temperature</div>
+      <div class="temps">
+        <button class="hot" data-t="hot">Hot</button><button class="warm" data-t="warm">Warm</button><button class="cold" data-t="cold">Cold</button>
+      </div>
+      <div id="qualifiers"></div>
+      <div class="lbl">Notes</div>
+      <textarea id="notes" placeholder="What did you talk about?"></textarea>
+      <button class="save" id="save">Save lead</button>
+    </div>
+  </div>
+
+  <!-- LIST -->
+  <div id="view-list" class="hidden">
+    <div class="toolbar"><span class="cnt" id="list-cnt"></span><a id="export" href="/api/exhibitor/leads/export.csv">Export CSV</a></div>
+    <div id="leads"></div>
+  </div>
+</div>
+
+<div class="flash" id="flash"></div>
+
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uuid=()=> (crypto.randomUUID?crypto.randomUUID():'r'+Date.now()+Math.random().toString(16).slice(2));
+async function api(p,o={}){
+  const m=(o.method||'GET').toUpperCase();
+  const r=await fetch('/api'+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',
+    body:m!=='GET'&&o.body!==undefined?JSON.stringify(o.body):undefined});
+  let d=null; try{ d=await r.json(); }catch{}
+  if(!r.ok){ const e=new Error((d&&d.error)||('Request failed ('+r.status+')')); e.status=r.status; e.data=d; throw e; }
+  return d;
+}
+let CFG={enabled:true,qualifiers:[],consent_note:null};
+let EVENT_KEY='default';
+const QKEY=()=>'evenclo_lead_queue_'+EVENT_KEY;
+function queue(){ try{ return JSON.parse(localStorage.getItem(QKEY())||'[]'); }catch{ return []; } }
+function setQueue(q){ localStorage.setItem(QKEY(), JSON.stringify(q)); renderPending(); }
+function enqueue(item){ const q=queue(); q.push(item); setQueue(q); }
+
+let cur=null; // current lead being edited: { id?, client_ref, qr_code, rating, temperature, notes, answers }
+let scanner=null, scanBusy=false;
+
+function flash(msg){ const f=$('flash'); f.textContent=msg; f.classList.add('on'); setTimeout(()=>f.classList.remove('on'),1600); if(navigator.vibrate)navigator.vibrate(50); }
+
+(async function init(){
+  try {
+    CFG = await api('/exhibitor/leads/config');
+    EVENT_KEY = (CFG.event&&CFG.event.slug)||'default';
+    localStorage.setItem('evenclo_lead_cfg_'+EVENT_KEY, JSON.stringify(CFG));
+    $('co').textContent = (CFG.exhibitor&&CFG.exhibitor.company_name||'')+' · '+(CFG.event&&CFG.event.title||'');
+    if(CFG.consent_note){ $('consent').textContent=CFG.consent_note; }
+    if(!CFG.enabled){ $('view-cap').innerHTML='<div class="muted">Lead capture is turned off for this event. Ask the organizer to enable it.</div>'; }
+  } catch(err){
+    if(err.status===401){ document.querySelector('.wrap').innerHTML='<div class="muted">Please open your exhibitor portal link to sign in, then reload this page.</div>'; return; }
+    // Offline: fall back to cached config so the booth keeps working.
+    const cached=localStorage.getItem('evenclo_lead_cfg_'+EVENT_KEY);
+    if(cached){ CFG=JSON.parse(cached); $('co').textContent=(CFG.exhibitor&&CFG.exhibitor.company_name||'')+' · offline'; }
+  }
+  buildStars();
+  $('scan').addEventListener('click', toggleScan);
+  $('code-go').addEventListener('click', ()=>{ const c=$('code').value.trim(); if(c) resolve(c); });
+  $('code').addEventListener('keydown', e=>{ if(e.key==='Enter'){ const c=$('code').value.trim(); if(c) resolve(c); }});
+  $('tab-cap').addEventListener('click', ()=>showTab('cap'));
+  $('tab-list').addEventListener('click', ()=>{ showTab('list'); loadLeads(); });
+  $('save').addEventListener('click', save);
+  $('sync-btn').addEventListener('click', sync);
+  document.querySelectorAll('.temps button').forEach(b=>b.addEventListener('click',()=>{
+    const t=b.dataset.t; cur.temperature = cur.temperature===t?null:t; paintTemp();
+  }));
+  renderPending();
+  window.addEventListener('online', sync);
+})();
+
+function showTab(which){
+  $('tab-cap').classList.toggle('on', which==='cap');
+  $('tab-list').classList.toggle('on', which==='list');
+  $('view-cap').classList.toggle('hidden', which!=='cap');
+  $('view-list').classList.toggle('hidden', which!=='list');
+}
+
+function buildStars(){
+  const s=$('stars'); s.innerHTML='';
+  for(let i=1;i<=5;i++){ const el=document.createElement('span'); el.textContent='★';
+    el.addEventListener('click',()=>{ cur.rating = cur.rating===i?0:i; paintStars(); }); s.appendChild(el); }
+}
+function paintStars(){ [...$('stars').children].forEach((el,i)=>el.classList.toggle('on', i < (cur.rating||0))); }
+function paintTemp(){ document.querySelectorAll('.temps button').forEach(b=>b.classList.toggle('on', b.dataset.t===cur.temperature)); }
+
+async function toggleScan(){
+  if(scanner){ await scanner.stop().catch(()=>{}); scanner=null; $('reader').style.display='none'; $('scan').textContent='Scan a badge'; $('scan').classList.remove('stop'); return; }
+  $('reader').style.display='block'; $('scan').textContent='Stop scanning'; $('scan').classList.add('stop');
+  scanner=new Html5Qrcode('reader');
+  try{
+    await scanner.start({facingMode:'environment'},{fps:8,qrbox:{width:230,height:230}}, async text=>{
+      if(scanBusy) return; scanBusy=true; await resolve(text); setTimeout(()=>{scanBusy=false;},1600);
+    });
+  }catch(err){ $('reader').style.display='none'; $('scan').textContent='Scan a badge'; $('scan').classList.remove('stop'); scanner=null; flash('Camera unavailable — use HTTPS + grant permission'); }
+}
+
+async function resolve(code){
+  if(navigator.onLine===false){ offlineCapture(code); return; }
+  try{
+    const d=await api('/exhibitor/leads/scan',{method:'POST',body:{qr_code:code}});
+    openForm(d.lead); flash(d.new?'Captured ✓':'Already captured — open to edit');
+  }catch(err){
+    if(err.status===403 && err.data && err.data.opted_out){ flash('Attendee opted out of lead sharing'); return; }
+    if(err.status===404){ flash('No matching badge'); return; }
+    if(err.status===403){ flash(err.message); return; }
+    offlineCapture(code); // network error → queue
+  }
+}
+function offlineCapture(code){
+  cur={ client_ref:uuid(), qr_code:code, rating:0, temperature:null, notes:'', answers:{} };
+  enqueue({ client_ref:cur.client_ref, qr_code:code, captured_at:new Date().toISOString() });
+  $('a-name').textContent='Queued (offline)';
+  $('a-fields').innerHTML='<div class="attn-row">Code '+esc(code)+' — details fill in on sync</div>';
+  $('consent').classList.toggle('hidden', !CFG.consent_note);
+  renderQualifiers(); paintStars(); paintTemp(); $('notes').value=''; $('form').classList.remove('hidden'); $('save').textContent='Save (offline)';
+  flash('Saved offline — will sync');
+}
+
+function openForm(lead){
+  cur={ id:lead.id, client_ref:uuid(), qr_code:null, rating:lead.rating||0, temperature:lead.temperature||null, notes:lead.notes||'', answers:{...(lead.answers||{})} };
+  $('a-name').textContent=lead.contact.name||'Attendee';
+  $('a-fields').innerHTML = (lead.display||[]).filter(p=>p.label!=='Name').map(p=>'<div class="kv"><b>'+esc(p.label)+'</b><span>'+esc(p.value||'—')+'</span></div>').join('');
+  $('consent').classList.toggle('hidden', !CFG.consent_note);
+  renderQualifiers(); paintStars(); paintTemp(); $('notes').value=cur.notes; $('save').textContent='Save lead'; $('save').classList.remove('saved');
+  $('form').classList.remove('hidden'); window.scrollTo({top:$('form').offsetTop-60,behavior:'smooth'});
+}
+
+function renderQualifiers(){
+  const wrap=$('qualifiers'); wrap.innerHTML='';
+  for(const q of (CFG.qualifiers||[])){
+    const v=cur.answers[q.id];
+    const box=document.createElement('div'); box.className='q';
+    let inner='<div class="qlabel">'+esc(q.label)+(q.required?' *':'')+'</div>';
+    if(q.kind==='select'){
+      inner+='<div class="chips">'+(q.options||[]).map(o=>'<span class="chip '+(v===o?'on':'')+'" data-v="'+esc(o)+'">'+esc(o)+'</span>').join('')+'</div>';
+    } else if(q.kind==='multiselect'){
+      const arr=Array.isArray(v)?v:[];
+      inner+='<div class="chips">'+(q.options||[]).map(o=>'<span class="chip '+(arr.includes(o)?'on':'')+'" data-v="'+esc(o)+'">'+esc(o)+'</span>').join('')+'</div>';
+    } else if(q.kind==='boolean'){
+      inner+='<div class="chips"><span class="chip '+(v===true?'on':'')+'" data-b="1">Yes</span><span class="chip '+(v===false?'on':'')+'" data-b="0">No</span></div>';
+    } else if(q.kind==='rating'){
+      inner+='<div class="chips">'+[1,2,3,4,5].map(n=>'<span class="chip '+(v===n?'on':'')+'" data-n="'+n+'">'+n+'</span>').join('')+'</div>';
+    } else {
+      inner+='<input class="opt-in q-text" placeholder="Type an answer" value="'+esc(v||'')+'" />';
+    }
+    box.innerHTML=inner; wrap.appendChild(box);
+    box.querySelectorAll('.chip').forEach(ch=>ch.addEventListener('click',()=>{
+      if(q.kind==='multiselect'){ let a=Array.isArray(cur.answers[q.id])?cur.answers[q.id].slice():[]; const val=ch.dataset.v;
+        a.includes(val)?a=a.filter(x=>x!==val):a.push(val); cur.answers[q.id]=a; renderQualifiers();
+      } else if(q.kind==='boolean'){ cur.answers[q.id]= ch.dataset.b==='1'; renderQualifiers();
+      } else if(q.kind==='rating'){ cur.answers[q.id]= Number(ch.dataset.n); renderQualifiers();
+      } else { cur.answers[q.id]= cur.answers[q.id]===ch.dataset.v?null:ch.dataset.v; renderQualifiers(); }
+    }));
+    const txt=box.querySelector('.q-text'); if(txt) txt.addEventListener('input',()=>{ cur.answers[q.id]=txt.value; });
+  }
+}
+
+function answersArray(){
+  return Object.keys(cur.answers).filter(k=>cur.answers[k]!==null&&cur.answers[k]!==undefined&&cur.answers[k]!=='')
+    .map(k=>({qualifier_id:k, value:cur.answers[k]}));
+}
+
+async function save(){
+  cur.notes=$('notes').value;
+  const payload={ rating:cur.rating, temperature:cur.temperature, notes:cur.notes, answers:answersArray() };
+  if(cur.id) payload.lead_id=cur.id; else payload.qr_code=cur.qr_code;
+  payload.client_ref=cur.client_ref;
+  if(navigator.onLine===false){ queueEdit(payload); return; }
+  try{
+    const d=await api('/exhibitor/leads',{method:'POST',body:payload});
+    cur.id=d.lead.id; $('save').textContent='Saved ✓'; $('save').classList.add('saved'); flash('Lead saved');
+    setTimeout(()=>{ $('form').classList.add('hidden'); }, 700);
+  }catch(err){
+    if(err.status){ flash(err.message); return; }
+    queueEdit(payload); // network error
+  }
+}
+function queueEdit(payload){
+  const q=queue(); const i=q.findIndex(x=>x.client_ref===payload.client_ref);
+  const item={...(i>=0?q[i]:{}), ...payload, qr_code:payload.qr_code||(i>=0?q[i].qr_code:cur.qr_code)};
+  if(i>=0) q[i]=item; else q.push(item); setQueue(q);
+  $('save').textContent='Saved (offline)'; flash('Saved offline — will sync'); setTimeout(()=>$('form').classList.add('hidden'),700);
+}
+
+function renderPending(){
+  const q=queue(); const p=$('pending');
+  if(!q.length){ p.classList.remove('on'); return; }
+  p.classList.add('on'); $('pending-txt').textContent=q.length+' lead'+(q.length>1?'s':'')+' waiting to sync';
+}
+async function sync(){
+  const q=queue(); if(!q.length) return;
+  try{
+    const d=await api('/exhibitor/leads/sync',{method:'POST',body:{leads:q}});
+    const okRefs=new Set(d.results.filter(r=>r.ok).map(r=>r.client_ref));
+    setQueue(q.filter(x=>!okRefs.has(x.client_ref)));
+    flash(okRefs.size+' synced'); if($('view-list').offsetParent!==null) loadLeads();
+  }catch(err){ flash('Still offline'); }
+}
+
+async function loadLeads(){
+  try{
+    const d=await api('/exhibitor/leads');
+    $('cnt').textContent='('+d.leads.length+')'; $('list-cnt').textContent=d.leads.length+' captured';
+    $('leads').innerHTML = d.leads.length ? d.leads.map(cardHtml).join('') : '<div class="muted">No leads yet. Scan a badge to start.</div>';
+    d.leads.forEach(l=>{
+      $('edit-'+l.id).addEventListener('click',()=>{ showTab('cap'); openForm(l); });
+      $('del-'+l.id).addEventListener('click',async()=>{ if(!confirm('Delete this lead?'))return; await api('/exhibitor/leads/'+l.id,{method:'DELETE'}); loadLeads(); });
+    });
+  }catch(err){ $('leads').innerHTML='<div class="muted">'+esc(err.message)+'</div>'; }
+}
+function cardHtml(l){
+  const c=l.contact||{}; const stars='★'.repeat(l.rating||0)+'☆'.repeat(5-(l.rating||0));
+  const pill=l.temperature?'<span class="pill '+l.temperature+'">'+l.temperature+'</span>':'';
+  return '<div class="card lead-item"><div><div class="nm">'+esc(c.name||'Attendee')+'</div>'+
+    '<div class="em">'+esc(c.email||'')+'</div><div class="em" style="color:var(--accent)">'+stars+'</div></div>'+
+    '<div class="row-actions">'+pill+'<button id="edit-'+l.id+'">Edit</button><button id="del-'+l.id+'">✕</button></div></div>';
+}
+</script>
+</body>
+</html>
