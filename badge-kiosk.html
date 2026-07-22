@@ -62,6 +62,7 @@ video { display:none; }
 
 <input class="scan-in" id="scan-in" autocomplete="off" />
 <video id="video" playsinline></video>
+<div id="reader" style="max-width:360px;margin:8px auto 0;"></div>
 <audio id="beep-ok" preload="auto"></audio>
 <script src="/shell.js"></script>
 <script>
@@ -158,18 +159,41 @@ $('scan-in').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const v=$('sca
 $('scan-in').addEventListener('blur',()=>{ if(!$('cam-toggle').checked) setTimeout(focusScan,150); });
 $('reprint').onclick=()=>{ const code=$('reprint').dataset.for; if(code) handleScan(code); };
 
-// camera (BarcodeDetector where available)
-let camStream=null, camTimer=null;
+// camera: native BarcodeDetector (fast, Chrome/Android) with an html5-qrcode
+// fallback for the browsers that lack it (Firefox, Safari, most desktops).
+let camStream=null, camTimer=null, qrScanner=null;
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load failed')); document.head.appendChild(s); }); }
+async function startCamera(){
+  // Camera needs a secure context (https or localhost).
+  if(!window.isSecureContext || !navigator.mediaDevices){ show('Camera needs HTTPS','Open this page over https, or use a hardware scanner.',''); return false; }
+  if('BarcodeDetector' in window){
+    camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
+    $('video').style.display=''; $('reader').style.display='none';
+    $('video').srcObject=camStream; await $('video').play();
+    const det=new BarcodeDetector({formats:['qr_code']});
+    camTimer=setInterval(async()=>{ if(busy)return; try{ const codes=await det.detect($('video')); if(codes[0]) handleScan(codes[0].rawValue); }catch(e){} }, 400);
+    return true;
+  }
+  // fallback: html5-qrcode manages its own <video> inside #reader
+  if(typeof Html5Qrcode==='undefined'){ await loadScript('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'); }
+  $('video').style.display='none'; $('reader').style.display='';
+  qrScanner=new Html5Qrcode('reader',{verbose:false});
+  let last=0;
+  await qrScanner.start({facingMode:'environment'},{fps:10,qrbox:220},
+    (txt)=>{ const now=Date.now(); if(busy||now-last<1200)return; last=now; handleScan(txt); },()=>{});
+  return true;
+}
+async function stopCamera(){
+  if(camTimer){ clearInterval(camTimer); camTimer=null; }
+  if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
+  if(qrScanner){ try{ await qrScanner.stop(); qrScanner.clear(); }catch(e){} qrScanner=null; }
+  $('reader').style.display='none';
+}
 $('cam-toggle').addEventListener('change', async ()=>{
   if($('cam-toggle').checked){
-    if(!('BarcodeDetector' in window)){ show('Camera scanning not supported','Use a hardware scanner instead.',''); $('cam-toggle').checked=false; return; }
-    try{
-      camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-      $('video').srcObject=camStream; await $('video').play();
-      const det=new BarcodeDetector({formats:['qr_code']});
-      camTimer=setInterval(async()=>{ if(busy)return; try{ const codes=await det.detect($('video')); if(codes[0]) handleScan(codes[0].rawValue); }catch(e){} }, 400);
-    }catch(e){ show('Camera unavailable',escapeHtml(e.message),''); $('cam-toggle').checked=false; }
-  }else{ if(camTimer)clearInterval(camTimer); if(camStream)camStream.getTracks().forEach(t=>t.stop()); focusScan(); }
+    try{ const ok=await startCamera(); if(!ok) $('cam-toggle').checked=false; }
+    catch(e){ show('Camera unavailable',escapeHtml(e.message),''); $('cam-toggle').checked=false; }
+  }else{ await stopCamera(); focusScan(); }
 });
 
 $('ci-override').addEventListener('change',()=>{ updateBanner($('ci-override').checked); });

@@ -9,6 +9,8 @@ import {
   STANDARD_SHARE_FIELDS, DEFAULT_SHARE_FIELDS, QUALIFIER_KINDS,
   normalizeShareFields, snapshotToPairs, csvRow,
 } from '../lead-retrieval.js';
+import { issueMagicLink } from '../packages/sales.js';
+import { sendLeadCaptureLink, captureLinkFor } from '../exhibitor-emails.js';
 
 export default function leadsRoutes(pool) {
   const router = express.Router();
@@ -243,6 +245,78 @@ export default function leadsRoutes(pool) {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="leads-${ev.slug || 'event'}.csv"`);
       res.send(lines.join('\n'));
+    } catch (e) { next(e); }
+  });
+
+  // ---- share the capture link with exhibitors ------------------------------
+  // The one thing missing between "capture is on" and a booth actually
+  // scanning: getting the link into exhibitors' hands. The roster feeds the UI;
+  // the send endpoint emails each exhibitor a personal magic link that drops
+  // them straight on the scanner.
+
+  // The event fields the exhibitor email shell needs (colours, logo, dates).
+  async function fullEvent(eventId, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [eventId, tenantId]);
+    return rows[0] || null;
+  }
+  // Best contact for an exhibitor: the primary user, else the earliest one.
+  async function primaryContact(exhibitorId) {
+    const { rows } = await pool.query(
+      `SELECT id, email, name FROM exhibitor_users
+       WHERE exhibitor_id = $1
+       ORDER BY (role = 'primary') DESC, created_at ASC NULLS LAST
+       LIMIT 1`, [exhibitorId]);
+    return rows[0] || null;
+  }
+
+  router.get('/events/:eventId/lead-exhibitors', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT x.id, x.company_name, x.lead_capture_link_sent_at,
+           (SELECT email FROM exhibitor_users eu WHERE eu.exhibitor_id = x.id
+             ORDER BY (eu.role = 'primary') DESC, eu.created_at ASC NULLS LAST LIMIT 1) AS contact_email,
+           (SELECT count(*)::int FROM leads l WHERE l.exhibitor_id = x.id AND l.deleted_at IS NULL) AS leads
+         FROM exhibitors x
+         WHERE x.event_id = $1 AND x.status = 'active'
+         ORDER BY x.company_name`, [ev.id]);
+      res.json({ exhibitors: rows });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/leads/send-capture-link', async (req, res, next) => {
+    try {
+      const ev = await fullEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      const one = (req.body || {}).exhibitor_id;
+      const { rows: targets } = await pool.query(
+        one
+          ? `SELECT id, company_name FROM exhibitors WHERE id = $1 AND event_id = $2 AND status = 'active'`
+          : `SELECT id, company_name FROM exhibitors WHERE event_id = $2 AND status = 'active' ORDER BY company_name`,
+        one ? [one, ev.id] : [null, ev.id]);
+      if (!targets.length) return res.status(404).json({ error: one ? 'Exhibitor not found' : 'No active exhibitors yet' });
+
+      const results = [];
+      for (const x of targets) {
+        try {
+          const contact = await primaryContact(x.id);
+          if (!contact || !contact.email) { results.push({ exhibitor_id: x.id, company_name: x.company_name, ok: false, error: 'No contact email' }); continue; }
+          const { token } = await issueMagicLink(pool, contact.id, 'login');
+          await sendLeadCaptureLink({
+            event: ev, to: { email: contact.email, name: contact.name },
+            companyName: x.company_name, captureUrl: captureLinkFor(ev, token),
+          });
+          await pool.query(`UPDATE exhibitors SET lead_capture_link_sent_at = now() WHERE id = $1`, [x.id]);
+          results.push({ exhibitor_id: x.id, company_name: x.company_name, ok: true, email: contact.email });
+        } catch (err) {
+          results.push({ exhibitor_id: x.id, company_name: x.company_name, ok: false, error: err.message });
+        }
+      }
+      const sent = results.filter(r => r.ok).length;
+      res.json({ sent, failed: results.length - sent, results });
     } catch (e) { next(e); }
   });
 

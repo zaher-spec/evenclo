@@ -275,6 +275,54 @@ export default function badgeRoutes(pool) {
     }
   });
 
+  // Browser-print sheet: same attendee selection as badge-pdf, but returns
+  // print-ready HTML the operator prints (or "Save as PDF") straight from the
+  // browser — no server-side Chromium. This is the default "Export PDF" path;
+  // the PDF endpoint above is only used when Puppeteer is deliberately installed.
+  router.post('/events/:eventId/badge-sheet', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      let regs;
+      if (Array.isArray(req.body.registrant_ids) && req.body.registrant_ids.length) {
+        ({ rows: regs } = await pool.query(
+          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY r.full_name`, [ev.id, req.body.registrant_ids]));
+      } else {
+        const f = req.body.filter || {};
+        const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
+        where.push(`r.status = $${i++}`); vals.push(f.status || 'confirmed');
+        if (f.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(f.type); }
+        ({ rows: regs } = await pool.query(
+          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           WHERE ${where.join(' AND ')} ORDER BY r.full_name LIMIT 2000`, vals));
+      }
+      if (!regs.length) return res.status(400).json({ error: 'No attendees match.' });
+
+      // One template drives the sheet's page size (the common case is a single
+      // design). Explicit template_id wins, else the per-category/default one.
+      const tpl = await resolveTemplate(ev, regs[0], req.body.template_id);
+      if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
+
+      const responsesById = {};
+      for (const reg of regs) responsesById[reg.id] = await loadResponsesByKey(pool, reg.id);
+
+      let html = await renderBadgeBatch(tpl, regs, ev, { responsesById });
+      html = html.replace('</body>',
+        '<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},400);});</script></body>');
+
+      for (const reg of regs) {
+        await pool.query(
+          `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, printed_by) VALUES ($1,$2,$3,'browser',$4)`,
+          [ev.id, reg.id, tpl.id, req.user.id]).catch(() => {});
+      }
+      res.json({ html, count: regs.length });
+    } catch (e) { next(e); }
+  });
+
   // Record a print performed client-side (browser print / phase-2 kiosk).
   // Honors the check-in-on-print toggle: explicit body.check_in wins, otherwise
   // the event default from badge_settings. Never double-checks-in.

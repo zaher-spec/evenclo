@@ -60,7 +60,7 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
   <select id="tb-sample" style="width:190px;" title="Preview with attendee"></select>
   <button class="btn btn-sm" id="tb-mode">Switch to HTML mode</button>
   <button class="btn btn-sm" id="tb-print">Print test</button>
-  <button class="btn btn-sm" id="tb-pdf">Export PDF…</button>
+  <button class="btn btn-sm" id="tb-pdf">Print all / PDF…</button>
   <button class="btn btn-primary btn-sm" id="tb-save">Save</button>
 </div>
 
@@ -350,10 +350,12 @@ $('tb-print').onclick=async()=>{ try{ const html=await previewHtml(); const w=wi
   toast('Print window opened — set scale to 100%, margins to none'); }catch(e){ toast(e.message,1); } };
 $('tb-pdf').onclick=async()=>{ try{
   const body={template_id:cur.id, filter:{status:'confirmed'}};
-  const r=await fetch(`/dashboard/api/events/${eventId}/badge-pdf`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.error||'PDF failed'); }
-  const blob=await r.blob(); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='badges.pdf'; a.click();
-  toast('PDF downloaded (all confirmed attendees)'); }catch(e){ toast(e.message,1); } };
+  const r=await fetch(`/dashboard/api/events/${eventId}/badge-sheet`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.error||'Sheet failed'); }
+  const {html,count}=await r.json();
+  const w=window.open('','_blank'); if(!w){ toast('Allow pop-ups to print/save the sheet',1); return; }
+  w.document.write(html); w.document.close();
+  toast(count+' badges opened — choose "Save as PDF" or a printer (scale 100%, margins none)'); }catch(e){ toast(e.message,1); } };
 window.addEventListener('resize',()=>cur&&draw());
 </script>
 </body>

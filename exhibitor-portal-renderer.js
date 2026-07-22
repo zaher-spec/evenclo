@@ -143,6 +143,12 @@ export function renderExhibitorPortalHtml({ event }) {
     }).join('') : '<div class="empty">Nothing yet.</div>';
     h += '</div>';
 
+    // The door to lead capture. Without this the scanner is unreachable from the
+    // portal — an exhibitor would have to be told the URL out of band.
+    h += '<div class="card"><h2>Capture leads</h2>' +
+         '<p class="sub">Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.</p>' +
+         '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">Open lead capture →</a></div>';
+
     var confirmed = d.packages.some(function(p){ return p.status === 'confirmed'; });
     if (confirmed) {
       h += '<div class="card"><h2>What we need from you</h2><p class="sub">Deadlines are set by the organizer.</p>';

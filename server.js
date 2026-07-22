@@ -348,7 +348,11 @@ app.get('/exhibitor', async (req, res, next) => {
         return res.status(403).send(renderExhibitorGateHtml({ event: req.event, error: 'That link belongs to a different event.' }));
       }
       issueExhibitorSession(res, req, { userId: r.user.id, exhibitorId: r.exhibitor_id, eventId: r.event_id });
-      return res.redirect('/exhibitor');
+      // Deep-link support: ?to=leads lands the exhibitor straight on the badge
+      // scanner. Whitelist destinations so the param can't be used as an open
+      // redirect.
+      const dest = req.query.to === 'leads' ? '/lead-capture.html' : '/exhibitor';
+      return res.redirect(dest);
     }
     const session = readExhibitorToken(req);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
