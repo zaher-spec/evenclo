@@ -143,22 +143,34 @@ export async function sendTransferInstructions({ event, to, companyName, payUrl,
   });
 }
 
-// Lead capture is opt-in from the organizer's side and easy to miss from the
-// exhibitor's — there's no obvious door to it in the portal until they're told.
-// This is that telling. The CTA is a magic link that signs them in AND lands
-// them straight on the capture screen (?to=leads), so a booth staffer can go
-// from email to scanning in one tap on their phone.
-export async function sendLeadCaptureLink({ event, to, companyName, captureUrl }) {
+// Self-service sign-in link, requested from the mobile app (or a "resend link"
+// on the web). Unlike sendBoothConfirmed this carries no booth news — it exists
+// only to get an existing exhibitor back into their portal.
+//
+// Two links, deliberately:
+//   - the https portal URL is the CTA, because it works in every mail client
+//     and on desktop;
+//   - the evenclo:// link opens the native app directly.
+// Many mail clients refuse to linkify a custom scheme, which is exactly why the
+// app also accepts a pasted https link — the token is the same either way.
+export async function sendExhibitorLoginLink({ event, to, token, expiresAt }) {
+  const webUrl = portalUrlFor(event, token);
+  const appUrl = appLinkFor(event, token);
+  const when = expiresAt
+    ? new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    : null;
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
-    subject: `Capture leads at ${event.title}`,
+    toEmail: to.email, toName: to.name || to.email,
+    subject: `Your sign-in link — ${event.title}`,
     html: shell({
       event,
-      heading: 'Scan badges, capture leads',
-      body: `<p>You're set up to capture leads at <strong>${esc(event.title)}</strong>.</p>
-             <p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>`,
-      cta: 'Open lead capture', ctaUrl: captureUrl,
-      footNote: `This link is personal to ${esc(companyName)} — don't forward it. You'll also find <strong>Capture leads</strong> any time inside your exhibitor portal.`,
+      heading: 'Sign in to your exhibitor portal',
+      body: `<p>Use the button below to open your booth for <strong>${esc(event.title)}</strong> — no password needed.</p>
+             <p style="margin-top:18px;">On your phone with the <strong>evenclo</strong> app installed?
+               <a href="${esc(appUrl)}" style="color:${event.primary_color || '#6c47ff'};font-weight:700;text-decoration:none;">Open in the app</a>.
+               If that link doesn't open, copy the address under the button and paste it into the app's sign-in screen.</p>`,
+      cta: 'Open your exhibitor portal', ctaUrl: webUrl,
+      footNote: `${when ? `This link works until ${esc(when)}. ` : ''}It's personal to you — anyone with it can manage your booth, so don't forward it. Didn't request it? Ignore this email.`,
     }),
   });
 }
@@ -166,11 +178,13 @@ export async function sendLeadCaptureLink({ event, to, companyName, captureUrl }
 export function portalUrlFor(event, token) {
   return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
 }
-// Same magic link, but tells the portal to bounce the signed-in exhibitor
-// straight to the capture screen instead of the portal home.
-export function captureLinkFor(event, token) {
-  return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}&to=leads`;
-}
 export function payUrlFor(event, token) {
   return `${origin(event)}/exhibit/pay?t=${encodeURIComponent(token)}`;
+}
+
+// Native-app deep link. The scheme must match `scheme` in the mobile app.json,
+// and the event slug rides along so the app knows which host to authenticate
+// against — it has no cookie or subdomain context of its own.
+export function appLinkFor(event, token) {
+  return `evenclo://exhibitor?t=${encodeURIComponent(token)}&event=${encodeURIComponent(event.slug)}`;
 }

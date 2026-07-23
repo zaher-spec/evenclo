@@ -77,7 +77,15 @@ export function clearExhibitorSession(res) {
 }
 
 export function readExhibitorToken(req) {
-  const raw = req.cookies?.[COOKIE_NAME];
+  // The web portal sends the session as a cookie scoped to the event subdomain.
+  // A native app has no cookie jar, so it stores the same JWT and sends it as a
+  // Bearer header. Both are the SAME token, with the same audience — accepting
+  // the header widens how it arrives, not who it lets in.
+  let raw = req.cookies?.[COOKIE_NAME];
+  if (!raw) {
+    const h = req.headers?.authorization || '';
+    if (h.startsWith('Bearer ')) raw = h.slice(7).trim();
+  }
   if (!raw) return null;
   try {
     // audience is what stops a tenant_user JWT — signed with the same secret —
