@@ -26,6 +26,7 @@ import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
 import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
+import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
 import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
@@ -169,6 +170,7 @@ app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
+app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
 app.use('/api', exhibitorMobileAuthRoutes(pool));
 
 // Serve the event's public page(s). Two systems coexist:

@@ -175,6 +175,39 @@ export async function sendExhibitorLoginLink({ event, to, token, expiresAt }) {
   });
 }
 
+// Sent when an exhibitor asks to set or reset their password from the app.
+// Exhibitor accounts start with no password, so this is also the first-time
+// setup path — the same email covers "I'm new" and "I forgot".
+//
+// The button points at the https portal, not the evenclo:// deep link, because
+// Gmail and Outlook routinely refuse to render custom schemes and the exhibitor
+// would just see dead text. The token is identical in both, and the app accepts
+// a pasted https link, so every combination of mail client and device works.
+export async function sendExhibitorPasswordLink({ event, to, token, expiresAt }) {
+  const webUrl = portalUrlFor(event, token);
+  const appUrl = appLinkFor(event, token, 'password');
+  const accent = event.primary_color || '#6c47ff';
+  const when = expiresAt
+    ? new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    : null;
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || to.email,
+    subject: `Set your password — ${event.title}`,
+    html: shell({
+      event,
+      heading: 'Set your exhibitor password',
+      body: `<p>You asked to set a password for your booth at <strong>${esc(event.title)}</strong>. Use it to sign in to the <strong>evenclo</strong> app from then on.</p>
+             <p style="margin-top:18px;"><strong>On your phone:</strong>
+               <a href="${esc(appUrl)}" style="color:${accent};font-weight:700;text-decoration:none;">tap here to set it in the app</a>.
+               If nothing opens, copy the web address under the button below and paste it into the app's
+               &ldquo;Set or reset password&rdquo; screen — it works the same way.</p>
+             <p style="margin-top:18px;"><strong>On a computer:</strong> the button opens your portal directly, no password needed.</p>`,
+      cta: 'Open your exhibitor portal', ctaUrl: webUrl,
+      footNote: `${when ? `This link works until ${esc(when)} and can only be used once. ` : 'This link can only be used once. '}Anyone with it can manage your booth, so don't forward it. Didn't ask for it? Ignore this email — your current password stays unchanged.`,
+    }),
+  });
+}
+
 export function portalUrlFor(event, token) {
   return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
 }
@@ -185,6 +218,7 @@ export function payUrlFor(event, token) {
 // Native-app deep link. The scheme must match `scheme` in the mobile app.json,
 // and the event slug rides along so the app knows which host to authenticate
 // against — it has no cookie or subdomain context of its own.
-export function appLinkFor(event, token) {
-  return `evenclo://exhibitor?t=${encodeURIComponent(token)}&event=${encodeURIComponent(event.slug)}`;
+export function appLinkFor(event, token, mode) {
+  const m = mode ? `&mode=${encodeURIComponent(mode)}` : '';
+  return `evenclo://exhibitor?t=${encodeURIComponent(token)}&event=${encodeURIComponent(event.slug)}${m}`;
 }
