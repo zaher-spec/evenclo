@@ -164,6 +164,7 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
   var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : '';
   var PACKAGES = ${JSON.stringify(packages)};
   var METHODS = [];
+  var FIELDS = [];
   var sel = { pkg: null, unit: null };
 
   function qs(s, r){ return (r||document).querySelector(s); }
@@ -181,6 +182,54 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
       .then(function(r){ return r.ok ? r.json() : {}; })
       .then(function(c){ METHODS = (c && c.payment_methods) || []; })
       .catch(function(){ METHODS = []; });
+  }
+
+  // Organizer's custom application questions, if any — collected alongside
+  // company/contact info, same modal (see fieldInput/collectAnswers below).
+  function loadFormFields(){
+    return fetch(API_BASE + '/api/exhibit/form-fields', { credentials:'include' })
+      .then(function(r){ return r.ok ? r.json() : {}; })
+      .then(function(d){ FIELDS = (d && d.fields) || []; })
+      .catch(function(){ FIELDS = []; });
+  }
+
+  function fieldInput(f){
+    var id = 'ff-' + f.id;
+    var req = f.required ? ' *' : '';
+    var opts = f.options || [];
+    if (f.kind === 'select') {
+      return '<label>' + esc(f.label) + req + '</label><select id="' + id + '"><option value="">Choose…</option>' +
+        opts.map(function(o){ return '<option value="' + escAttr(o) + '">' + esc(o) + '</option>'; }).join('') + '</select>';
+    }
+    if (f.kind === 'multiselect') {
+      return '<label>' + esc(f.label) + req + '</label>' +
+        opts.map(function(o){ return '<label class="exb-terms" style="margin-top:6px"><input type="checkbox" name="' + id + '" value="' + escAttr(o) + '" /><span>' + esc(o) + '</span></label>'; }).join('');
+    }
+    if (f.kind === 'boolean') {
+      return '<label class="exb-terms"><input type="checkbox" id="' + id + '" /><span>' + esc(f.label) + req + '</span></label>';
+    }
+    if (f.kind === 'rating') {
+      return '<label>' + esc(f.label) + req + '</label><select id="' + id + '"><option value="">—</option>' +
+        [1,2,3,4,5].map(function(n){ return '<option value="' + n + '">' + n + '</option>'; }).join('') + '</select>';
+    }
+    return '<label>' + esc(f.label) + req + '</label><input type="text" id="' + id + '" />';
+  }
+  function escAttr(s){ return esc(s).replace(/"/g, '&quot;'); }
+
+  function collectAnswers(){
+    var out = {};
+    FIELDS.forEach(function(f){
+      var id = 'ff-' + f.id;
+      if (f.kind === 'multiselect') {
+        var boxes = modal.querySelectorAll('input[name="' + id + '"]:checked');
+        out[f.id] = Array.prototype.slice.call(boxes).map(function(b){ return b.value; });
+      } else if (f.kind === 'boolean') {
+        var el = qs('#' + id); out[f.id] = !!(el && el.checked);
+      } else {
+        var el2 = qs('#' + id); out[f.id] = el2 ? el2.value : '';
+      }
+    });
+    return out;
   }
 
   document.addEventListener('click', function(e){
@@ -238,6 +287,7 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
         '<div><label>Phone</label><input type="tel" id="f-phone" autocomplete="tel" /></div>' +
         (apply ? '' : '<div><label>Tax ID</label><input type="text" id="f-tax" /></div>') +
       '</div>' +
+      (apply ? FIELDS.map(fieldInput).join('') : '') +
       (apply ? '' :
         '<label>Commercial register</label><input type="text" id="f-cr" />' +
         '<label>How would you like to pay?</label><select id="f-prov">' +
@@ -269,7 +319,8 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
         event_package_id: sel.pkg.id,
         preferred_unit_ids: sel.unit ? [sel.unit] : [],
         company_name: (qs('#f-co')||{}).value, contact_name: (qs('#f-name')||{}).value,
-        contact_email: (qs('#f-email')||{}).value, contact_phone: (qs('#f-phone')||{}).value
+        contact_email: (qs('#f-email')||{}).value, contact_phone: (qs('#f-phone')||{}).value,
+        form_response: collectAnswers()
       })
     }).then(function(r){ return r.json().then(function(d){ return { ok:r.ok, d:d }; }); })
       .then(function(x){
@@ -304,6 +355,7 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
   }
 
   loadMethods();
+  loadFormFields();
 })();
 </script>
 </body>

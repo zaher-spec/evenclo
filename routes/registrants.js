@@ -882,9 +882,14 @@ export default function registrantsRoutes(pool) {
       const { key, name, subject, body_html } = req.body;
       if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
       // Built-in, keyed templates the email editor can manage. 'invitation' and
-      // 'invited_confirmation' are the invitation-workflow emails — first-class
-      // here so the editor can create/edit them like the confirmation template.
-      const BUILTIN_KEYS = ['confirmation', 'invitation', 'invited_confirmation'];
+      // 'invited_confirmation' are the invitation-workflow emails; the three
+      // exhibitor_application_* keys are the booth application lifecycle
+      // (exhibitor-emails.js) — first-class here so the editor can create/edit
+      // them like the confirmation template.
+      const BUILTIN_KEYS = [
+        'confirmation', 'invitation', 'invited_confirmation',
+        'exhibitor_application_pending', 'exhibitor_application_approved', 'exhibitor_application_rejected',
+      ];
       if (key && !BUILTIN_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown built-in key' });
       let row;
       if (key) {

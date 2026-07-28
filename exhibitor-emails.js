@@ -7,8 +7,44 @@
 // through the normal registrant path.
 
 import { sendRawEmail } from './email-templates.js';
+import { mergeInvite as merge } from './invitations.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ── default templates ───────────────────────────────────────
+// Editable per event via email_templates (same mechanism/UI as
+// DEFAULT_INVITATION_TEMPLATE in invitations.js); these are the fallback body
+// when no override row exists, so a fresh event needs zero setup. The CTA
+// button/link is never part of the editable body — it's rendered by shell()
+// from a fixed param, same as invitations' Accept/Decline buttons.
+export const DEFAULT_APPLICATION_PENDING_TEMPLATE = {
+  key: 'exhibitor_application_pending', name: 'Exhibitor application received',
+  subject: "We've received your application — {{event_title}}",
+  body_html:
+    `<p>Thanks — we have your application for <strong>{{package_name}}</strong> at {{event_title}}.</p>` +
+    `<p>The organizer will review it and email you a payment link if you're approved. <strong>Nothing has been charged</strong> and no space is reserved yet.</p>`,
+};
+export const DEFAULT_APPLICATION_APPROVED_TEMPLATE = {
+  key: 'exhibitor_application_approved', name: 'Exhibitor application approved',
+  subject: "You're approved for {{event_title}} — complete your booking{{deadline_suffix}}",
+  body_html:
+    `<p><strong>{{package_name}}</strong>{{booth_line}} is being held for {{company_name}}.</p>` +
+    `{{deadline_line}}`,
+};
+export const DEFAULT_APPLICATION_REJECTED_TEMPLATE = {
+  key: 'exhibitor_application_rejected', name: 'Exhibitor application rejected',
+  subject: 'Your application for {{event_title}}',
+  body_html:
+    `<p>Thank you for your interest in <strong>{{package_name}}</strong> at {{event_title}}.</p>` +
+    `<p>We're not able to move forward with this application.{{note_line}}</p>` +
+    `<p>Nothing has been charged.</p>`,
+};
+
+async function getExhibitorTemplate(pool, eventId, key, fallback) {
+  const { rows } = await pool.query(
+    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2`, [eventId, key]);
+  return rows[0] || fallback;
+}
 
 // One shell so every exhibitor email looks like the event, not like evenclo.
 function shell({ event, heading, body, cta, ctaUrl, footNote }) {
@@ -45,15 +81,16 @@ const origin = (event) => `https://${event.slug}.evenclo.com`;
 
 // Application received — approval_first only. Deliberately says nothing is owed
 // yet, because the biggest support question here is "have I paid?".
-export async function sendApplicationReceived({ event, to, companyName, packageName }) {
+export async function sendApplicationReceived({ pool, event, to, companyName, packageName }) {
+  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_pending', DEFAULT_APPLICATION_PENDING_TEMPLATE);
+  const vars = { company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title) };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
-    subject: `We've received your application — ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: 'Application received',
-      body: `<p>Thanks — we have your application for <strong>${esc(packageName)}</strong> at ${esc(event.title)}.</p>
-             <p>The organizer will review it and email you a payment link if you're approved. <strong>Nothing has been charged</strong> and no space is reserved yet.</p>`,
+      body: merge(tpl.body_html, vars),
       footNote: `Applied as ${esc(companyName)}.`,
     }),
   });
@@ -61,32 +98,41 @@ export async function sendApplicationReceived({ event, to, companyName, packageN
 
 // Approved — this email IS the reservation. The deadline is the whole point, so
 // it appears in the subject, the body and the footer.
-export async function sendApplicationApproved({ event, to, companyName, packageName, boothCode, payUrl, deadline }) {
+export async function sendApplicationApproved({ pool, event, to, companyName, packageName, boothCode, payUrl, deadline }) {
   const when = deadline ? new Date(deadline).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : null;
+  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_approved', DEFAULT_APPLICATION_APPROVED_TEMPLATE);
+  const vars = {
+    company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
+    booth_line: boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : '',
+    deadline_line: when ? `<p>Complete payment by <strong>${esc(when)}</strong>. After that the space is released and offered to someone else.</p>` : '',
+    deadline_suffix: when ? ` by ${when}` : '',
+  };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
-    subject: `You're approved for ${event.title} — complete your booking${when ? ` by ${when}` : ''}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: "You're approved",
-      body: `<p><strong>${esc(packageName)}</strong>${boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : ''} is being held for ${esc(companyName)}.</p>
-             ${when ? `<p>Complete payment by <strong>${esc(when)}</strong>. After that the space is released and offered to someone else.</p>` : ''}`,
+      body: merge(tpl.body_html, vars),
       cta: 'Complete payment', ctaUrl: payUrl,
       footNote: when ? `This link expires ${esc(when)}.` : null,
     }),
   });
 }
 
-export async function sendApplicationRejected({ event, to, companyName, packageName, note }) {
+export async function sendApplicationRejected({ pool, event, to, companyName, packageName, note }) {
+  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_rejected', DEFAULT_APPLICATION_REJECTED_TEMPLATE);
+  const vars = {
+    company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
+    note_line: note ? ` ${esc(note)}` : '',
+  };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
-    subject: `Your application for ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: 'About your application',
-      body: `<p>Thank you for your interest in <strong>${esc(packageName)}</strong> at ${esc(event.title)}.</p>
-             <p>We're not able to move forward with this application.${note ? ` ${esc(note)}` : ''}</p>
-             <p>Nothing has been charged.</p>`,
+      body: merge(tpl.body_html, vars),
     }),
   });
 }

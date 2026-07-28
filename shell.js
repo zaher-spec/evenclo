@@ -18,7 +18,7 @@
     { key: 'tickets',   label: 'Tickets',      href: ev => `/tickets.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Registration' },
     { key: 'attendees',   label: 'Attendees',   href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'invitations', label: 'Invitations', href: ev => `/invitations.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
-    { key: 'exhibits',  label: 'Exhibits',     href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
+    { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },

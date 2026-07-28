@@ -78,9 +78,11 @@ tr:last-child td { border-bottom:none; }
 </div>
 <div class="tabs">
   <div class="tab on" data-tab="packages">Packages</div>
-  <div class="tab" data-tab="apps">Applications <span class="badge" id="apps-count"></span></div>
+  <div class="tab" data-tab="form">Registration form</div>
+  <div class="tab" data-tab="apps">Pending <span class="badge" id="apps-count"></span></div>
   <div class="tab" data-tab="payments">Payments <span class="badge" id="pay-count"></span></div>
   <div class="tab" data-tab="exhibitors">Exhibitors</div>
+  <div class="tab" data-tab="rejected">Rejected</div>
   <div class="tab" data-tab="floor">Floor plan</div>
   <div class="tab" data-tab="catalog">Catalog</div>
 </div>
@@ -96,12 +98,30 @@ tr:last-child td { border-bottom:none; }
     </div>
   </div>
 
-  <!-- ── APPLICATIONS ── -->
+  <!-- ── REGISTRATION FORM ── -->
+  <div class="view" id="view-form">
+    <div class="card">
+      <h3>Registration form</h3>
+      <p class="sub">Extra questions collected on the public apply form, alongside company and contact info.</p>
+      <div id="form-fields-body"></div>
+    </div>
+  </div>
+
+  <!-- ── PENDING APPLICATIONS ── -->
   <div class="view" id="view-apps">
     <div class="card">
-      <h3>Applications</h3>
+      <h3>Pending applications</h3>
       <p class="sub">Nobody is holding a booth yet — approving is what reserves it and starts their payment clock.</p>
       <div id="apps-list"></div>
+    </div>
+  </div>
+
+  <!-- ── REJECTED APPLICATIONS ── -->
+  <div class="view" id="view-rejected">
+    <div class="card">
+      <h3>Rejected applications</h3>
+      <p class="sub">Turned down applications. Reconsider one if circumstances change — approving works the same as from Pending.</p>
+      <div id="rejected-list"></div>
     </div>
   </div>
 
@@ -159,7 +179,7 @@ tr:last-child td { border-bottom:none; }
 <script src="/shell.js"></script>
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
-const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], editing:null };
+const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], formFields:[], editing:null };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => Number(n || 0).toLocaleString();
@@ -620,31 +640,109 @@ function addRequirement(pkgId) {
   });
 }
 
-// ── APPLICATIONS ────────────────────────────────────────
+// ── REGISTRATION FORM (custom questions) ────────────────
+// Flat question list collected on the public apply form, alongside company
+// and contact info. Mirrors the qualifier-question editor in leads.html.
+function renderFormFields() {
+  const body = document.getElementById('form-fields-body');
+  const rows = state.formFields.map(f => `<div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(f.label)}${f.required ? ' *' : ''}</div>
+        <div class="it-meta">${esc(f.kind)}${(f.options && f.options.length) ? ' · ' + f.options.map(esc).join(', ') : ''}</div>
+      </div>
+      <button class="btn btn-sm btn-danger" data-field-del="${f.id}">Remove</button>
+    </div>`).join('');
+  body.innerHTML = (rows || `<div class="empty">No custom questions yet.</div>`) + `
+    <div class="row" style="margin-top:12px">
+      <div><label>Question label</label><input id="ff-label" placeholder="e.g. Number of staff at the booth" /></div>
+      <div><label>Type</label><select id="ff-kind">
+        <option value="text">Free text</option><option value="select">Single choice</option>
+        <option value="multiselect">Multi choice</option><option value="boolean">Yes / No</option><option value="rating">Rating 1–5</option>
+      </select></div>
+    </div>
+    <div class="row">
+      <div><label>Options <span class="opt">(comma-separated, for choice types)</span></label><input id="ff-opts" placeholder="Option A, Option B" /></div>
+      <div class="inline" style="margin-top:26px"><input type="checkbox" id="ff-required" /><label style="margin:0">Required</label></div>
+    </div>
+    <button class="btn btn-primary btn-sm" id="ff-add" style="margin-top:6px">Add question</button>`;
+  body.querySelectorAll('[data-field-del]').forEach(b => b.addEventListener('click', async () => {
+    await api(`/exhibitor-form-fields/${b.dataset.fieldDel}`, { method: 'DELETE' });
+    state.formFields = (await api(`/events/${EVENT_ID}/exhibitor-form-fields`)).fields || [];
+    renderFormFields();
+  }));
+  document.getElementById('ff-add').addEventListener('click', async () => {
+    const label = document.getElementById('ff-label').value.trim();
+    if (!label) return;
+    const kind = document.getElementById('ff-kind').value;
+    const options = document.getElementById('ff-opts').value.split(',').map(s => s.trim()).filter(Boolean);
+    const required = document.getElementById('ff-required').checked;
+    await api(`/events/${EVENT_ID}/exhibitor-form-fields`, { method: 'POST', body: { label, kind, options, required } });
+    state.formFields = (await api(`/events/${EVENT_ID}/exhibitor-form-fields`)).fields || [];
+    renderFormFields();
+  });
+}
+
+// ── APPLICATIONS (pending / rejected) ───────────────────
+// The submitted custom-question answers (form_response, keyed by
+// exhibitor_form_fields id) so the tenant can review everything before
+// approving or rejecting — not just company/contact info.
+function formAnswersHtml(a) {
+  const fr = a.form_response || {};
+  const keys = Object.keys(fr).filter(k => fr[k] !== null && fr[k] !== '' && !(Array.isArray(fr[k]) && !fr[k].length));
+  if (!keys.length) return '';
+  const rows = keys.map(fid => {
+    const f = state.formFields.find(x => x.id === fid);
+    const label = f ? f.label : 'Question';
+    const raw = fr[fid];
+    const val = Array.isArray(raw) ? raw.join(', ') : (raw === true ? 'Yes' : raw === false ? 'No' : raw);
+    return `<div class="it-meta"><b>${esc(label)}:</b> ${esc(val)}</div>`;
+  }).join('');
+  return `<details style="margin-top:4px"><summary style="cursor:pointer;color:var(--muted);font-size:11px;">Application details</summary>${rows}</details>`;
+}
+
 function renderApps() {
   const el = document.getElementById('apps-list');
   const open = state.apps.filter(a => a.status === 'submitted');
   document.getElementById('apps-count').textContent = open.length || '';
-  if (!state.apps.length) { el.innerHTML = `<div class="empty">No applications yet.</div>`; return; }
-  el.innerHTML = state.apps.map(a => {
+  if (!open.length) { el.innerHTML = `<div class="empty">No pending applications.</div>`; return; }
+  el.innerHTML = open.map(a => {
     const units = (a.preferred_units || []).map(u => esc(u.code)).join(', ');
-    const done = a.status !== 'submitted';
     return `<div class="item">
       <div class="it-main">
         <div class="it-name">${esc(a.company_name)}
-          ${done ? `<span class="pill pill-${a.status === 'approved' ? 'available' : 'blocked'}">${esc(a.status)}</span>` : ''}
           ${Number(a.competing) ? `<span class="compete">${a.competing} other${Number(a.competing) > 1 ? 's' : ''} want${Number(a.competing) > 1 ? '' : 's'} this booth</span>` : ''}
         </div>
         <div class="it-meta">${esc(a.package_name)}${units ? ` · asked for ${units}` : ''} · ${esc(a.contact_email)} · ${new Date(a.created_at).toLocaleDateString()}</div>
-        ${a.review_note ? `<div class="it-meta" style="font-style:italic">${esc(a.review_note)}</div>` : ''}
+        ${formAnswersHtml(a)}
       </div>
-      ${done ? '' : `<button class="btn btn-sm btn-primary" data-app-ok="${a.id}">Approve</button>
-                     <button class="btn btn-sm btn-danger" data-app-no="${a.id}">Reject</button>`}
+      <button class="btn btn-sm btn-primary" data-app-ok="${a.id}">Approve</button>
+      <button class="btn btn-sm btn-danger" data-app-no="${a.id}">Reject</button>
     </div>`;
   }).join('');
 }
 
-document.getElementById('apps-list').addEventListener('click', async e => {
+function renderRejected() {
+  const el = document.getElementById('rejected-list');
+  const rejected = state.apps.filter(a => a.status === 'rejected');
+  if (!rejected.length) { el.innerHTML = `<div class="empty">No rejected applications.</div>`; return; }
+  el.innerHTML = rejected.map(a => {
+    const units = (a.preferred_units || []).map(u => esc(u.code)).join(', ');
+    return `<div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(a.company_name)} <span class="pill pill-blocked">rejected</span></div>
+        <div class="it-meta">${esc(a.package_name)}${units ? ` · asked for ${units}` : ''} · ${esc(a.contact_email)} · ${new Date(a.created_at).toLocaleDateString()}</div>
+        ${a.review_note ? `<div class="it-meta" style="font-style:italic">${esc(a.review_note)}</div>` : ''}
+        ${formAnswersHtml(a)}
+      </div>
+      <button class="btn btn-sm btn-primary" data-app-ok="${a.id}">Reconsider</button>
+    </div>`;
+  }).join('');
+}
+
+// Approve/reject actions are identical whether triggered from Pending or
+// Rejected (a rejected application can be reconsidered and approved), so both
+// lists share this one delegated handler.
+async function handleAppAction(e) {
   const ok = e.target.dataset.appOk, no = e.target.dataset.appNo;
   if (ok) {
     const a = state.apps.find(x => x.id === ok);
@@ -688,7 +786,9 @@ document.getElementById('apps-list').addEventListener('click', async e => {
     try { await api(`/exhibit-applications/${no}/reject`, { method:'POST', body:{ note: document.getElementById('m-note').value || null } });
       closeModal(); await loadSales(); showToast('Rejected'); } catch (err) { showToast(err.message, true); }
   });
-});
+}
+document.getElementById('apps-list').addEventListener('click', handleAppAction);
+document.getElementById('rejected-list').addEventListener('click', handleAppAction);
 
 // ── PAYMENTS / RECONCILE ────────────────────────────────
 function renderProofs() {
@@ -801,12 +901,14 @@ document.getElementById('comp-btn').addEventListener('click', () => {
 });
 
 async function loadSales() {
-  [state.apps, state.proofs, state.exhibitors] = await Promise.all([
+  const [apps, proofs, exhibitors, fields] = await Promise.all([
     api(`/events/${EVENT_ID}/exhibit-applications`),
     api(`/events/${EVENT_ID}/payment-proofs`),
     api(`/events/${EVENT_ID}/exhibitors`),
+    api(`/events/${EVENT_ID}/exhibitor-form-fields`),
   ]);
-  renderApps(); renderProofs(); renderExhibitors();
+  state.apps = apps; state.proofs = proofs; state.exhibitors = exhibitors; state.formFields = fields.fields || [];
+  renderApps(); renderProofs(); renderExhibitors(); renderRejected(); renderFormFields();
 }
 
 // ── VENUES ──────────────────────────────────────────────

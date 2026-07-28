@@ -65,7 +65,9 @@ export default function exhibitAdminRoutes(pool) {
         `SELECT a.*, e.tenant_id FROM package_applications a JOIN events e ON e.id = a.event_id
          WHERE a.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id])).rows[0];
       if (!app) return res.status(404).json({ error: 'Application not found' });
-      if (app.status !== 'submitted') return res.status(409).json({ error: `Already ${app.status}` });
+      // A rejected application can be reconsidered and approved later; anything
+      // already approved (or beyond) can't be re-approved.
+      if (!['submitted', 'rejected'].includes(app.status)) return res.status(409).json({ error: `Already ${app.status}` });
 
       const ev = await ownEvent(app.event_id, req.user.tenant_id);
       const ep = (await pool.query(
@@ -125,13 +127,13 @@ export default function exhibitAdminRoutes(pool) {
       // Mail outside the transaction: a bounced email must not roll back a hold.
       try {
         await sendApplicationApproved({
-          event: ev, to: { email: app.contact_email, name: app.contact_name },
+          pool, event: ev, to: { email: app.contact_email, name: app.contact_name },
           companyName: app.company_name, packageName: ep.name,
           boothCode: unit ? unit.code : null, payUrl: payUrlFor(ev, token), deadline,
         });
         for (const l of losers.rows) {
           await sendApplicationRejected({
-            event: ev, to: { email: l.contact_email, name: l.contact_name },
+            pool, event: ev, to: { email: l.contact_email, name: l.contact_name },
             companyName: l.company_name, packageName: ep.name, note: l.review_note,
           }).catch(() => {});
         }
@@ -158,9 +160,85 @@ export default function exhibitAdminRoutes(pool) {
         `SELECT p.name FROM event_packages ep JOIN exhibit_packages p ON p.id=ep.package_id WHERE ep.id=$1`,
         [app.event_package_id])).rows[0];
       sendApplicationRejected({
-        event: ev, to: { email: app.contact_email, name: app.contact_name },
+        pool, event: ev, to: { email: app.contact_email, name: app.contact_name },
         companyName: app.company_name, packageName: ep ? ep.name : 'your package', note: req.body.note,
       }).catch(e => console.error('rejection email', e.message));
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── exhibitor registration form (custom questions) ─────
+  // Flat, admin-configurable question list collected alongside company/contact
+  // info on the public apply form. Mirrors lead_qualifiers (routes/leads.js) —
+  // this codebase's established pattern for a per-event question list.
+  const EXHIBITOR_FIELD_KINDS = ['text', 'select', 'multiselect', 'boolean', 'rating'];
+
+  async function ownFormField(id, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT f.* FROM exhibitor_form_fields f JOIN events e ON e.id = f.event_id
+       WHERE f.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
+    return rows[0] || null;
+  }
+
+  router.get('/events/:eventId/exhibitor-form-fields', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT id, label, kind, options, required, sort_order, active
+         FROM exhibitor_form_fields WHERE event_id = $1 ORDER BY sort_order, created_at`, [ev.id]);
+      res.json({ fields: rows });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/exhibitor-form-fields', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { label, kind = 'text', options = [], required = false } = req.body || {};
+      if (!String(label || '').trim()) return res.status(400).json({ error: 'Label is required' });
+      const k = EXHIBITOR_FIELD_KINDS.includes(kind) ? kind : 'text';
+      const so = (await pool.query(
+        `SELECT COALESCE(MAX(sort_order),0)+1 AS n FROM exhibitor_form_fields WHERE event_id=$1`,
+        [ev.id])).rows[0].n;
+      const { rows } = await pool.query(
+        `INSERT INTO exhibitor_form_fields (event_id, label, kind, options, required, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         RETURNING id, label, kind, options, required, sort_order, active`,
+        [ev.id, String(label).trim(), k,
+         JSON.stringify(Array.isArray(options) ? options.map(String) : []), !!required, so]);
+      res.status(201).json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/exhibitor-form-fields/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const f = await ownFormField(req.params.id, req.user.tenant_id);
+      if (!f) return res.status(404).json({ error: 'Not found' });
+      const b = req.body || {};
+      const kind = b.kind !== undefined && EXHIBITOR_FIELD_KINDS.includes(b.kind) ? b.kind : f.kind;
+      const { rows } = await pool.query(
+        `UPDATE exhibitor_form_fields SET
+           label = COALESCE($2, label), kind = $3,
+           options = COALESCE($4, options),
+           required = COALESCE($5, required),
+           sort_order = COALESCE($6, sort_order),
+           active = COALESCE($7, active)
+         WHERE id = $1 RETURNING id, label, kind, options, required, sort_order, active`,
+        [f.id, b.label ? String(b.label).trim() : null, kind,
+         b.options !== undefined ? JSON.stringify((b.options || []).map(String)) : null,
+         b.required === undefined ? null : !!b.required,
+         b.sort_order === undefined ? null : Number(b.sort_order),
+         b.active === undefined ? null : !!b.active]);
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/exhibitor-form-fields/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const f = await ownFormField(req.params.id, req.user.tenant_id);
+      if (!f) return res.status(404).json({ error: 'Not found' });
+      await pool.query(`DELETE FROM exhibitor_form_fields WHERE id = $1`, [f.id]);
       res.json({ ok: true });
     } catch (e) { next(e); }
   });

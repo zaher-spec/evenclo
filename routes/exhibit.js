@@ -16,6 +16,8 @@ import {
   snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser,
   issueMagicLink, packageTaken,
 } from '../packages/sales.js';
+import { coerceAnswer } from '../lead-retrieval.js';
+import { sendApplicationReceived } from '../exhibitor-emails.js';
 
 const HOLD_DEFAULT_MINUTES = 30;
 
@@ -121,6 +123,17 @@ export default function exhibitRoutes(pool) {
     catch (e) { next(e); }
   });
 
+  // ── GET /exhibit/form-fields ── custom questions on the apply form
+  router.get('/exhibit/form-fields', withEvent, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT id, label, kind, options, required, sort_order
+         FROM exhibitor_form_fields WHERE event_id = $1 AND active = true
+         ORDER BY sort_order, created_at`, [req.event.id]);
+      res.json({ fields: rows });
+    } catch (e) { next(e); }
+  });
+
   // ── POST /exhibit/apply ── approval_first: no money, no hold
   router.post('/exhibit/apply', withEvent, async (req, res, next) => {
     try {
@@ -129,6 +142,22 @@ export default function exhibitRoutes(pool) {
               preferred_unit_ids = [], form_response = {} } = req.body;
       if (!String(company_name || '').trim()) return res.status(400).json({ error: 'Company name is required' });
       if (!String(contact_email || '').trim()) return res.status(400).json({ error: 'Contact email is required' });
+
+      // Validate the submitted answers against the organizer's configured
+      // questions — never trust the shape of form_response off the wire.
+      const fields = (await pool.query(
+        `SELECT id, label, kind, options, required FROM exhibitor_form_fields
+         WHERE event_id = $1 AND active = true`, [ev.id])).rows;
+      const answers = {};
+      for (const f of fields) {
+        const raw = (form_response || {})[f.id];
+        if (f.required && (raw == null || raw === '' || (Array.isArray(raw) && !raw.length))) {
+          return res.status(400).json({ error: `${f.label} is required` });
+        }
+        const { ok, value } = coerceAnswer(f, raw);
+        if (!ok) return res.status(400).json({ error: `Invalid answer for ${f.label}` });
+        if (value !== null) answers[f.id] = value;
+      }
 
       const ep = (await pool.query(
         `SELECT * FROM event_packages WHERE id = $1 AND event_id = $2`, [event_package_id, ev.id])).rows[0];
@@ -151,8 +180,17 @@ export default function exhibitRoutes(pool) {
            (event_id, event_package_id, preferred_unit_ids, company_name, contact_name, contact_email, contact_phone, form_response)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, status, created_at`,
         [ev.id, ep.id, prefs.length ? prefs : null, company_name.trim(), contact_name || null,
-         contact_email.trim(), contact_phone || null, JSON.stringify(form_response)])).rows[0];
+         contact_email.trim(), contact_phone || null, JSON.stringify(answers)])).rows[0];
+      const pkg = (await pool.query(
+        `SELECT p.name FROM exhibit_packages p WHERE p.id = $1`, [ep.package_id])).rows[0];
       res.status(201).json({ application_id: app.id, status: app.status });
+
+      // Mail after responding: a bounced/slow send must not hold up the
+      // applicant's confirmation.
+      sendApplicationReceived({
+        pool, event: ev, to: { email: contact_email.trim(), name: contact_name },
+        companyName: company_name.trim(), packageName: pkg ? pkg.name : 'your package',
+      }).catch(e => console.error('application received email', app.id, e.message));
     } catch (e) { next(e); }
   });
 
