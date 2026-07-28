@@ -24,6 +24,9 @@ import { ticketsAdminRoutes, paymentsPublicRoutes } from './routes/tickets.js';
 import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
+import realEstateRoutes, { loadRealEstateProjects } from './routes/real-estate.js';
+import realEstateAdminRoutes from './routes/real-estate-admin.js';
+import { renderRealEstateHtml } from './real-estate-renderer.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
 import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
 import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
@@ -111,6 +114,7 @@ app.use('/dashboard/api', programRoutes(pool));
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
+app.use('/dashboard/api', realEstateAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
 app.use('/dashboard/api', leadsRoutes(pool));
@@ -189,6 +193,7 @@ app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
+app.use('/api', realEstateRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
 app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
@@ -299,7 +304,7 @@ app.get('/register', async (req, res, next) => {
     trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
-      preview: false, embed: req.query.embed === '1',
+      preview: false, embed: req.query.embed === '1', query: req.query,
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null }));
   } catch (err) { next(err); }
 });
@@ -329,6 +334,30 @@ app.get('/exhibit', async (req, res, next) => {
     trackView(req, 'exhibit');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderExhibitHtml({ event: req.event, packages, embed: req.query.embed === '1' }));
+  } catch (err) { next(err); }
+});
+
+// Public 3D compound/unit explorer. Same subdomain rule and CMS-page-first
+// pattern as /register and /exhibit — a CMS 'explore' page wins if one
+// exists, otherwise this falls back to the bare widget. ?embed=1 is ALWAYS
+// the bare widget, what the real_estate_explorer section iframes.
+app.get('/explore', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    if (req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'explore');
+      if (result) {
+        trackView(req, 'explore');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPage(result.page, result.sections, req.event));
+      }
+      // No CMS 'explore' page — fall through to the bare widget below.
+    }
+    const projects = await loadRealEstateProjects(pool, req.event);
+    trackView(req, 'explore');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderRealEstateHtml({ event: req.event, projects, embed: req.query.embed === '1' }));
   } catch (err) { next(err); }
 });
 

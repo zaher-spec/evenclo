@@ -491,6 +491,30 @@ function renderExhibitApply(content, event) {
 </script>`;
 }
 
+function renderRealEstateExplorer(content, event) {
+  // Same reasoning as renderRegistrationForm/renderExhibitApply: this section
+  // IS the live 3D compound/unit explorer. It embeds /explore — the exact
+  // same renderRealEstateHtml the public /explore page and the editor
+  // preview use — so there is exactly one explorer, never a drifted copy.
+  //
+  // Unlike the form/apply sections, this does NOT auto-fit height to
+  // content: a 3D viewport wants a real fixed height, not "however tall the
+  // content is" — and since the embedded page sizes itself in vh units
+  // relative to the iframe's own box, measuring its scrollHeight to then
+  // resize that same box would be circular. Fixed height it is.
+  const id = `evc-re-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/explore?embed=1" title="3D compound explorer"
+            loading="lazy"
+            style="width:100%;border:0;display:block;height:640px;"></iframe>
+  </div>
+</section>`;
+}
+
 function renderFooter(content, event) {
   const logo = event.logo_url
     ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-footer-logo" />`
@@ -1036,6 +1060,7 @@ const SECTION_RENDERERS = {
   registration_cta:   renderRegistrationCta,
   registration_form:  renderRegistrationForm,
   exhibit_apply:      renderExhibitApply,
+  real_estate_explorer: renderRealEstateExplorer,
   footer:             renderFooter,
   // legacy
   header:             renderNavbar,

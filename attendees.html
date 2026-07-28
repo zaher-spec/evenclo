@@ -118,6 +118,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
       <th data-sort="email">Email</th>
       <th>Ticket type</th>
       <th data-sort="status">Status</th>
+      <th>Interested unit</th>
       <th>Tags</th>
       <th>Checked in</th>
       <th data-sort="created_at">Registered ▾</th>
@@ -214,6 +215,7 @@ function renderRows(){
       <td style="cursor:pointer;" class="open-cell">${esc(r.email)}</td>
       <td>${esc(r.attendee_type_name||'—')}</td>
       <td><span class="chip ${esc(r.status)}">${esc(r.status)}</span></td>
+      <td>${esc(r.interested_unit_code||'—')}</td>
       <td>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</td>
       <td>${r.checked_in_at ? '<span class="ok-dot">✓</span> ' + new Date(r.checked_in_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : ''}</td>
       <td style="color:var(--text-dim);">${new Date(r.created_at).toLocaleDateString()}</td>

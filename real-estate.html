@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Real Estate — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-primary:disabled { opacity:.5; cursor:default; }
+.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple2); }
+.spacer { flex:1; }
+.tabs { display:flex; gap:2px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.tab { padding:12px 16px; font-size:12.5px; font-weight:700; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
+.tab.on { color:var(--purple2); border-bottom-color:var(--purple2); }
+.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+.view { display:none; } .view.on { display:block; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+.item { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; cursor:pointer; }
+.item:hover { border-color:var(--border-lt); }
+.item.active { border-color:var(--purple2); background:var(--surface2); }
+.item .it-main { flex:1; min-width:0; }
+.item .it-name { font-weight:700; }
+.item .it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
+.empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
+.pill-ready { background:#e6f4ee; color:var(--ok); }
+.pill-translating, .pill-pending { background:#fdf0e2; color:#b06d1a; }
+.pill-failed { background:#fbe9ee; color:var(--danger); }
+.modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
+.modal-bg.on { display:flex; }
+.modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:640px; }
+.modal h3 { font-size:15px; margin-bottom:14px; }
+.modal-foot { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
+.toast.on { opacity:1; }
+.toast.err { background:var(--danger); }
+.back-link { color:var(--muted); font-size:12px; cursor:pointer; margin-bottom:10px; display:inline-block; }
+#viewer-stage { width:100%; height:420px; background:#10131a; border-radius:10px; position:relative; overflow:hidden; }
+.viewer-hint { position:absolute; top:10px; left:10px; z-index:5; background:rgba(0,0,0,.6); color:#fff; font-size:11.5px; padding:6px 10px; border-radius:6px; }
+</style>
+<link rel="stylesheet" href="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/style.min.css" type="text/css" />
+<script src="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/viewer3D.min.js"></script>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
+  <span class="spacer"></span>
+</div>
+<div class="tabs">
+  <div class="tab on" data-tab="projects">Projects</div>
+</div>
+
+<div class="wrap">
+  <!-- ── PROJECT LIST ── -->
+  <div class="view on" id="view-projects">
+    <div class="card">
+      <h3>Compounds</h3>
+      <p class="sub">A compound is created once and can be shown at any of your events.</p>
+      <div id="proj-list"></div>
+      <button class="btn btn-primary btn-sm" id="proj-add" style="margin-top:10px;">New compound</button>
+    </div>
+  </div>
+
+  <!-- ── PROJECT DETAIL ── -->
+  <div class="view" id="view-project">
+    <span class="back-link" id="proj-back">← All compounds</span>
+    <div class="card">
+      <h3 id="proj-name">…</h3>
+      <div class="row">
+        <div><label>Name</label><input id="proj-name-input" /></div>
+        <div><label>Description</label><input id="proj-desc-input" /></div>
+      </div>
+      <button class="btn btn-sm" id="proj-save" style="margin-top:8px;">Save</button>
+    </div>
+
+    <div class="card">
+      <h3>Overview model <span id="proj-overview-status"></span></h3>
+      <p class="sub">The whole-compound 3D model (Revit/AutoCAD). Uploaded once, translated by Autodesk, then explorable on your event page.</p>
+      <input type="file" id="overview-file" accept=".rvt,.rfa,.dwg,.dxf,.nwd,.ifc" />
+      <button class="btn btn-primary btn-sm" id="overview-upload-btn" style="margin-top:8px;">Upload &amp; translate</button>
+      <p class="sub" id="overview-progress" style="margin-top:8px;"></p>
+    </div>
+
+    <div class="card">
+      <h3>Hotspot placement</h3>
+      <p class="sub">Pick a unit below, then click its location on the model to place its hotspot. Requires the overview model to be ready.</p>
+      <div class="row" style="margin-bottom:10px;">
+        <div><label>Unit</label><select id="hotspot-unit-select"></select></div>
+        <div style="flex:none; align-self:flex-end;"><button class="btn btn-sm" id="hotspot-place-btn">Place hotspot</button></div>
+      </div>
+      <div id="viewer-stage"><div class="viewer-hint" id="viewer-hint" style="display:none;">Click anywhere on the model to place the pin</div></div>
+    </div>
+
+    <div class="card">
+      <h3>Unit types</h3>
+      <p class="sub">The thing that's actually translated/rendered — a repeated floor plan needs only one type, even if many physical units use it.</p>
+      <div id="type-list"></div>
+      <button class="btn btn-primary btn-sm" id="type-add" style="margin-top:10px;">Add unit type</button>
+    </div>
+
+    <div class="card">
+      <h3>Units</h3>
+      <p class="sub">The physical, sellable units — what a visitor picks in the explorer.</p>
+      <div id="unit-list"></div>
+      <button class="btn btn-primary btn-sm" id="unit-add" style="margin-top:10px;">Add unit</button>
+    </div>
+
+    <div class="card">
+      <h3>Shown at events</h3>
+      <div id="event-bind-list"></div>
+      <div class="row" style="margin-top:10px;">
+        <div><select id="event-bind-select"></select></div>
+        <div style="flex:none;"><button class="btn btn-sm" id="event-bind-add">Add to event</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="/shell.js"></script>
+<script>
+'use strict';
+const DASH = '/dashboard/api';
+const state = { projects: [], project: null, events: [] };
+
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+async function api(path, opts = {}) {
+  const res = await fetch(DASH + path, {
+    ...opts, credentials:'include',
+    headers:{ 'Content-Type':'application/json', ...(opts.headers||{}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+function toast(msg, isErr){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.toggle('err',!!isErr); t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),2500); }
+function openModal(html){ document.getElementById('modal').innerHTML = html; document.getElementById('modal-bg').classList.add('on'); }
+function closeModal(){ document.getElementById('modal-bg').classList.remove('on'); }
+document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+function wireModal(){ document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal)); }
+function statusPill(s){ return `<span class="pill pill-${esc(s)}">${esc(s)}</span>`; }
+
+// ── chunked direct-to-APS upload (server never sees the file bytes) ──
+const UPLOAD_PART_BYTES = 95 * 1024 * 1024; // stays under S3's ~100MB single-PUT ceiling
+async function uploadAndTranslate(basePath, file, onProgress) {
+  const partCount = Math.max(1, Math.ceil(file.size / UPLOAD_PART_BYTES));
+  onProgress('Requesting upload…');
+  const { object_key, upload_key, urls } = await api(`${basePath}/upload-url`, { method:'POST', body:{ file_name: file.name, part_count: partCount } });
+  for (let i = 0; i < urls.length; i++) {
+    onProgress(`Uploading part ${i+1}/${urls.length}…`);
+    const start = i * UPLOAD_PART_BYTES, end = Math.min(file.size, start + UPLOAD_PART_BYTES);
+    const putRes = await fetch(urls[i], { method:'PUT', body: file.slice(start, end) });
+    if (!putRes.ok) throw new Error(`Upload failed on part ${i+1}`);
+  }
+  onProgress('Finalizing…');
+  const row = await api(`${basePath}/complete`, { method:'POST', body:{ object_key, upload_key } });
+  onProgress('Translating — this can take a minute or two…');
+  return pollStatus(basePath, onProgress);
+}
+async function pollStatus(basePath, onProgress) {
+  for (let i = 0; i < 60; i++) {
+    const { status, progress } = await api(`${basePath}/status`);
+    if (status === 'ready') { onProgress('Ready'); return status; }
+    if (status === 'failed') { onProgress('Translation failed'); return status; }
+    onProgress(`Translating${progress ? ' (' + progress + ')' : ''}…`);
+    await new Promise(r => setTimeout(r, 5000));
+  }
+  onProgress('Still translating — check back shortly.');
+  return 'translating';
+}
+
+// ── projects ──────────────────────────────────────────────
+async function loadProjects() {
+  state.projects = await api('/real-estate-projects');
+  renderProjectList();
+}
+function renderProjectList() {
+  const el = document.getElementById('proj-list');
+  if (!state.projects.length) { el.innerHTML = '<div class="empty">No compounds yet.</div>'; return; }
+  el.innerHTML = state.projects.map(p => `
+    <div class="item" data-open="${p.id}">
+      <div class="it-main"><div class="it-name">${esc(p.name)}</div>
+        <div class="it-meta">${statusPill(p.overview_status)}</div></div>
+    </div>`).join('');
+  el.querySelectorAll('[data-open]').forEach(x => x.addEventListener('click', () => openProject(x.dataset.open)));
+}
+document.getElementById('proj-add').addEventListener('click', async () => {
+  const name = prompt('Compound name?');
+  if (!name) return;
+  try { const p = await api('/real-estate-projects', { method:'POST', body:{ name } }); await loadProjects(); openProject(p.id); }
+  catch (e) { toast(e.message, true); }
+});
+document.getElementById('proj-back').addEventListener('click', () => { setTab('projects'); loadProjects(); });
+
+async function openProject(id) {
+  state.project = await api(`/real-estate-projects/${id}`);
+  setTab('project');
+  renderProjectDetail();
+}
+function setTab(tab) {
+  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + tab));
+}
+
+function renderProjectDetail() {
+  const p = state.project;
+  document.getElementById('proj-name').textContent = p.name;
+  document.getElementById('proj-name-input').value = p.name;
+  document.getElementById('proj-desc-input').value = p.description || '';
+  document.getElementById('proj-overview-status').innerHTML = statusPill(p.overview_status);
+  renderTypeList();
+  renderUnitList();
+  renderHotspotUnitSelect();
+  renderEventBinds();
+}
+
+document.getElementById('proj-save').addEventListener('click', async () => {
+  try {
+    const body = { name: document.getElementById('proj-name-input').value.trim(), description: document.getElementById('proj-desc-input').value };
+    const p = await api(`/real-estate-projects/${state.project.id}`, { method:'PATCH', body });
+    Object.assign(state.project, p);
+    renderProjectDetail();
+    toast('Saved');
+  } catch (e) { toast(e.message, true); }
+});
+
+// ── overview model upload ──────────────────────────────────
+document.getElementById('overview-upload-btn').addEventListener('click', async () => {
+  const file = document.getElementById('overview-file').files[0];
+  if (!file) return toast('Choose a file first', true);
+  const btn = document.getElementById('overview-upload-btn'); btn.disabled = true;
+  const progressEl = document.getElementById('overview-progress');
+  try {
+    const status = await uploadAndTranslate(`/real-estate-projects/${state.project.id}/overview`, file, msg => progressEl.textContent = msg);
+    state.project.overview_status = status;
+    document.getElementById('proj-overview-status').innerHTML = statusPill(status);
+    toast(status === 'ready' ? 'Overview model ready' : 'Upload complete — ' + status);
+  } catch (e) { toast(e.message, true); }
+  finally { btn.disabled = false; }
+});
+
+// ── unit types ──────────────────────────────────────────────
+function renderTypeList() {
+  const el = document.getElementById('type-list');
+  const types = state.project.unit_types || [];
+  if (!types.length) { el.innerHTML = '<div class="empty">No unit types yet.</div>'; return; }
+  el.innerHTML = types.map(t => `
+    <div class="item">
+      <div class="it-main"><div class="it-name">${esc(t.name)} ${statusPill(t.status)}</div>
+        <div class="it-meta">${(t.specs||[]).length} spec${(t.specs||[]).length===1?'':'s'}</div></div>
+      <input type="file" style="width:auto;display:none" class="type-file" data-type="${t.id}" accept=".rvt,.rfa,.dwg,.dxf,.nwd,.ifc" />
+      <button class="btn btn-sm" data-upload-type="${t.id}">Upload model</button>
+      <button class="btn btn-sm btn-danger" data-del-type="${t.id}">Remove</button>
+    </div>`).join('');
+  el.querySelectorAll('[data-upload-type]').forEach(b => b.addEventListener('click', () => {
+    el.querySelector(`.type-file[data-type="${b.dataset.uploadType}"]`).click();
+  }));
+  el.querySelectorAll('.type-file').forEach(inp => inp.addEventListener('change', async () => {
+    const file = inp.files[0]; if (!file) return;
+    const typeId = inp.dataset.type;
+    try {
+      const status = await uploadAndTranslate(`/unit-types/${typeId}/model`, file, msg => toast(msg));
+      const t = state.project.unit_types.find(x => x.id === typeId); if (t) t.status = status;
+      renderTypeList();
+    } catch (e) { toast(e.message, true); }
+  }));
+  el.querySelectorAll('[data-del-type]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Remove this unit type?')) return;
+    await api(`/unit-types/${b.dataset.delType}`, { method:'DELETE' });
+    state.project.unit_types = state.project.unit_types.filter(t => t.id !== b.dataset.delType);
+    renderTypeList(); renderHotspotUnitSelect();
+  }));
+}
+document.getElementById('type-add').addEventListener('click', async () => {
+  const name = prompt('Unit type name? (e.g. "Type A — 2BR")');
+  if (!name) return;
+  try {
+    const t = await api(`/real-estate-projects/${state.project.id}/unit-types`, { method:'POST', body:{ name } });
+    state.project.unit_types = state.project.unit_types || [];
+    state.project.unit_types.push(t);
+    renderTypeList();
+  } catch (e) { toast(e.message, true); }
+});
+
+// ── units ──────────────────────────────────────────────────
+function renderUnitList() {
+  const el = document.getElementById('unit-list');
+  const units = state.project.units || [];
+  if (!units.length) { el.innerHTML = '<div class="empty">No units yet.</div>'; return; }
+  el.innerHTML = units.map(u => {
+    const type = (state.project.unit_types||[]).find(t => t.id === u.unit_type_id);
+    return `<div class="item">
+      <div class="it-main"><div class="it-name">${esc(u.unit_code)} <span class="pill pill-${u.status==='available'?'ready':u.status==='sold'?'failed':'translating'}">${esc(u.status)}</span></div>
+        <div class="it-meta">${esc(type ? type.name : 'No type assigned')}${u.price?' · '+esc(u.currency||'')+' '+Number(u.price).toLocaleString():''}${u.hotspot_position?' · hotspot placed':' · no hotspot yet'}</div></div>
+      <button class="btn btn-sm" data-edit-unit="${u.id}">Edit</button>
+      <button class="btn btn-sm btn-danger" data-del-unit="${u.id}">Remove</button>
+    </div>`;
+  }).join('');
+  el.querySelectorAll('[data-edit-unit]').forEach(b => b.addEventListener('click', () => editUnitModal(b.dataset.editUnit)));
+  el.querySelectorAll('[data-del-unit]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Remove this unit?')) return;
+    await api(`/units/${b.dataset.delUnit}`, { method:'DELETE' });
+    state.project.units = state.project.units.filter(u => u.id !== b.dataset.delUnit);
+    renderUnitList(); renderHotspotUnitSelect();
+  }));
+}
+document.getElementById('unit-add').addEventListener('click', async () => {
+  const unit_code = prompt('Unit code? (e.g. "A-101")');
+  if (!unit_code) return;
+  try {
+    const u = await api(`/real-estate-projects/${state.project.id}/units`, { method:'POST', body:{ unit_code } });
+    state.project.units = state.project.units || [];
+    state.project.units.push(u);
+    renderUnitList(); renderHotspotUnitSelect();
+  } catch (e) { toast(e.message, true); }
+});
+function editUnitModal(id) {
+  const u = state.project.units.find(x => x.id === id);
+  const typeOpts = (state.project.unit_types||[]).map(t => `<option value="${t.id}"${t.id===u.unit_type_id?' selected':''}>${esc(t.name)}</option>`).join('');
+  openModal(`<h3>Edit ${esc(u.unit_code)}</h3>
+    <label>Unit type</label><select id="m-type"><option value="">— none —</option>${typeOpts}</select>
+    <div class="row">
+      <div><label>Building</label><input id="m-building" value="${esc(u.building||'')}" /></div>
+      <div><label>Floor</label><input id="m-floor" value="${esc(u.floor||'')}" /></div>
+    </div>
+    <div class="row">
+      <div><label>Price</label><input id="m-price" type="number" value="${u.price!=null?u.price:''}" /></div>
+      <div><label>Currency</label><input id="m-currency" value="${esc(u.currency||'USD')}" /></div>
+    </div>
+    <label>Status</label>
+    <select id="m-status">
+      <option value="available"${u.status==='available'?' selected':''}>Available</option>
+      <option value="reserved"${u.status==='reserved'?' selected':''}>Reserved</option>
+      <option value="sold"${u.status==='sold'?' selected':''}>Sold</option>
+    </select>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    try {
+      const body = {
+        unit_type_id: document.getElementById('m-type').value || null,
+        building: document.getElementById('m-building').value,
+        floor: document.getElementById('m-floor').value,
+        price: document.getElementById('m-price').value ? Number(document.getElementById('m-price').value) : null,
+        currency: document.getElementById('m-currency').value,
+        status: document.getElementById('m-status').value,
+      };
+      const updated = await api(`/units/${id}`, { method:'PATCH', body });
+      Object.assign(u, updated);
+      closeModal(); renderUnitList();
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+// ── hotspot placement (Autodesk Viewer) ─────────────────────
+let hotspotViewer = null;
+function renderHotspotUnitSelect() {
+  const sel = document.getElementById('hotspot-unit-select');
+  sel.innerHTML = (state.project.units||[]).map(u => `<option value="${u.id}">${esc(u.unit_code)}${u.hotspot_position?' (placed)':''}</option>`).join('');
+}
+// NOTE: viewer.hitTest(x, y, ignoreTransparent) -> {point:{x,y,z}, dbId} is the
+// standard documented way to get a 3D world point from a canvas click in the
+// Autodesk Viewer SDK. This can't be exercised without real APS credentials —
+// verify the exact method/return shape against Autodesk's current docs during
+// the first real integration pass.
+document.getElementById('hotspot-place-btn').addEventListener('click', async () => {
+  if (state.project.overview_status !== 'ready') return toast('Overview model isn\'t translated yet', true);
+  const unitId = document.getElementById('hotspot-unit-select').value;
+  if (!unitId) return toast('Add a unit first', true);
+  document.getElementById('viewer-hint').style.display = '';
+  if (!hotspotViewer) await initHotspotViewer();
+  const canvas = hotspotViewer.container;
+  const clickHandler = function(evt) {
+    const rect = canvas.getBoundingClientRect();
+    const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
+    const hit = hotspotViewer.hitTest(x, y, true);
+    if (!hit || !hit.point) return;
+    canvas.removeEventListener('click', clickHandler);
+    document.getElementById('viewer-hint').style.display = 'none';
+    savHotspot(unitId, { x: hit.point.x, y: hit.point.y, z: hit.point.z, dbId: hit.dbId || null });
+  };
+  canvas.addEventListener('click', clickHandler);
+});
+async function savHotspot(unitId, pos) {
+  try {
+    const updated = await api(`/units/${unitId}`, { method:'PATCH', body:{ hotspot_position: pos } });
+    const u = state.project.units.find(x => x.id === unitId); if (u) Object.assign(u, updated);
+    renderUnitList(); renderHotspotUnitSelect();
+    toast('Hotspot placed for ' + updated.unit_code);
+  } catch (e) { toast(e.message, true); }
+}
+function initHotspotViewer() {
+  return new Promise(resolve => {
+    const options = {
+      env: 'AutodeskProduction2', api: 'streamingV2',
+      getAccessToken: function(onSuccess) {
+        api('/real-estate/viewer-token').then(d => onSuccess(d.access_token, 3600)).catch(() => {});
+      },
+    };
+    Autodesk.Viewing.Initializer(options, function () {
+      hotspotViewer = new Autodesk.Viewing.GuiViewer3D(document.getElementById('viewer-stage'));
+      hotspotViewer.start();
+      Autodesk.Viewing.Document.load('urn:' + state.project.overview_urn, function (doc) {
+        const viewable = doc.getRoot().getDefaultGeometry();
+        hotspotViewer.loadDocumentNode(doc, viewable).then(() => resolve());
+      }, function () { toast('Could not load the model', true); resolve(); });
+    });
+  });
+}
+
+// ── event bindings ──────────────────────────────────────────
+async function renderEventBinds() {
+  const events = state.events.length ? state.events : await api('/events');
+  state.events = events;
+  const sel = document.getElementById('event-bind-select');
+  sel.innerHTML = events.map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join('');
+  // Bindings are event-scoped in the API (no cross-event list endpoint), so
+  // check each event this tenant has for whether this project is bound.
+  const list = document.getElementById('event-bind-list');
+  list.innerHTML = '<div class="empty">Loading…</div>';
+  const rows = [];
+  for (const ev of events) {
+    try {
+      const erps = await api(`/events/${ev.id}/real-estate-projects`);
+      const hit = erps.find(x => x.project_id === state.project.id);
+      if (hit) rows.push({ ...hit, event_title: ev.title });
+    } catch (e) { /* ignore events this admin can't see */ }
+  }
+  list.innerHTML = rows.length ? rows.map(r => `
+    <div class="item"><div class="it-main"><div class="it-name">${esc(r.event_title)}</div></div>
+      <button class="btn btn-sm btn-danger" data-unbind="${r.id}">Remove</button></div>`).join('')
+    : '<div class="empty">Not shown at any event yet.</div>';
+  list.querySelectorAll('[data-unbind]').forEach(b => b.addEventListener('click', async () => {
+    await api(`/event-real-estate-projects/${b.dataset.unbind}`, { method:'DELETE' });
+    renderEventBinds();
+  }));
+}
+document.getElementById('event-bind-add').addEventListener('click', async () => {
+  const eventId = document.getElementById('event-bind-select').value;
+  if (!eventId) return;
+  try {
+    await api(`/events/${eventId}/real-estate-projects`, { method:'POST', body:{ project_id: state.project.id } });
+    toast('Added'); renderEventBinds();
+  } catch (e) { toast(e.message, true); }
+});
+
+loadProjects();
+</script>
+</body>
+</html>

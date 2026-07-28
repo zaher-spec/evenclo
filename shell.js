@@ -29,6 +29,7 @@
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads.html?event=${ev.id}`,                       roles: ['owner','admin'] },
+    { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate.html?event=${ev.id}`,                   roles: ['owner','admin'] },
   ];
   function currentKey() {
     const p = location.pathname;
@@ -46,6 +47,7 @@
     if (/badge-kiosk\.html/.test(p)) return 'badge-kiosk';
     if (/team\.html/.test(p)) return 'team';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
+    if (/real-estate\.html/.test(p)) return 'real-estate';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';
       if (location.hash === '#analytics') return 'analytics';

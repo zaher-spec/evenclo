@@ -314,7 +314,12 @@ function renderFieldHtml(field, value = '', opts = {}) {
     }
 
     case 'hidden':
-      return `<input type="hidden" name="${name}" value="${escAttr(value)}" />`;
+      // Must still go through wrapField()'s data-field-id/data-field-type
+      // wrapper — that's what getVal()/fieldEl() key off of to read this
+      // field's value back out on submit. Returning bare <input> here (as
+      // this used to) meant the value could never actually be collected.
+      input = `<input type="hidden" id="${id}" name="${name}"${valAttr} />`;
+      break;
 
     default:
       input = `<input type="text" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} />`;
@@ -324,6 +329,9 @@ function renderFieldHtml(field, value = '', opts = {}) {
 }
 
 function wrapField(field, inputHtml, id, { hideLabel = false } = {}) {
+  if (field.field_type === 'hidden') {
+    return `<div class="erf-field" data-field-id="${escAttr(field.id)}" data-field-type="${escAttr(field.field_type)}" style="display:none">${inputHtml}</div>`;
+  }
   const req = field.required ? `<span class="erf-req" aria-hidden="true">*</span>` : '';
   const label = hideLabel ? '' : `<label class="erf-label" for="${id}">${esc(field.label)}${req}</label>`;
   const helper = field.helper_text && field.field_type !== 'consent'
@@ -466,7 +474,12 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {} }) {
+  // A field whose field_key matches a query param gets that param's value as
+  // its initial value — e.g. ?unit=<id> populates the auto-provisioned
+  // 'interested_unit' hidden field. Additive: nothing was ever prefilled
+  // this way before, so no existing field's behavior changes.
+  const prefillValue = (f) => (f.field_key && query[f.field_key] != null) ? String(query[f.field_key]) : '';
   const primary  = event.primary_color  || '#6c47ff';
   const accent   = event.accent_color   || '#ffa345';
   const bg       = event.bg_color       || '#0f0a1a';
@@ -511,7 +524,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
 
     const stepDivs = steps.map((s, i) => {
       const stepFields = fields.filter(f => f.step_id === s.id);
-      const fieldsHtml = stepFields.map(f => renderFieldHtml(f, '', { preview })).join('');
+      const fieldsHtml = stepFields.map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('');
       return `
         <div class="erf-step${i===0?' active':''}" data-step-idx="${i}" id="${formId}_step_${i}">
           <div class="erf-step-title">${esc(s.title)}</div>
@@ -524,11 +537,19 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
     const unassignedHtml = unassigned.length ? `
       <div class="erf-step" data-step-idx="${steps.length}" id="${formId}_step_${steps.length}">
         <div class="erf-step-title">Additional information</div>
-        ${unassigned.map(f => renderFieldHtml(f, '', { preview })).join('')}
+        ${unassigned.map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('')}
         ${whatsappConsentHtml(event, fields, formId)}
       </div>` : '';
+    // A hidden field with no (or a dangling) step_id must still exist in the
+    // DOM for getVal() to find it — but rendering it inside the "Additional
+    // information" step would spuriously create a visible-but-empty extra
+    // step when it's the only unassigned field. It's display:none regardless
+    // of where it sits, so render it outside the step system entirely.
+    const hiddenOrphansHtml = fields
+      .filter(f => f.field_type === 'hidden' && !steps.some(s => s.id === f.step_id))
+      .map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('');
 
-    formBody = `${progress}${stepDivs}${unassignedHtml}
+    formBody = `${progress}${stepDivs}${unassignedHtml}${hiddenOrphansHtml}
       <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
       <div class="erf-nav" id="${formId}_nav">
         <button type="button" class="erf-btn erf-btn-secondary" id="${formId}_back" style="display:none;">← Back</button>
@@ -541,11 +562,11 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
     // editable and reorderable, and what lets gatherBuyer() find them.
     const visibleHtml = fields
       .filter(f => f.field_type !== 'hidden')
-      .map(f => renderFieldHtml(f, '', { preview }))
+      .map(f => renderFieldHtml(f, prefillValue(f), { preview }))
       .join('');
     const hiddenHtml = fields
       .filter(f => f.field_type === 'hidden')
-      .map(f => renderFieldHtml(f, '', { preview }))
+      .map(f => renderFieldHtml(f, prefillValue(f), { preview }))
       .join('');
     formBody = `${visibleHtml}${whatsappConsentHtml(event, fields, formId)}${hiddenHtml}
       <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
@@ -960,7 +981,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     if (!email) { var eEl = qs('input[type=email]', formEl); email = eEl ? eEl.value : ''; }
     if (!full_name) { var nEl = qs('input[autocomplete=name]', formEl); full_name = nEl ? nEl.value : ''; }
     if (!phone) { var pEl = qs('input[type=tel]', formEl); phone = pEl ? pEl.value : ''; }
-    var responses = FIELDS.filter(function(f){ return f.field_type !== 'heading' && f.field_type !== 'hidden'; })
+    var responses = FIELDS.filter(function(f){ return f.field_type !== 'heading'; })
       .map(function(f){ return { field_id: f.id, value: vals[f.id] || '' }; }).filter(function(r){ return r.value !== ''; });
     return { full_name: full_name, email: email, phone: phone, responses: responses };
   }

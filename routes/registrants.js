@@ -100,11 +100,14 @@ export default function registrantsRoutes(pool) {
       const { rows } = await pool.query(
         `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
                 r.checked_in_at, r.checked_out_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
-                t.name AS attendee_type_name
+                t.name AS attendee_type_name, reu.unit_code AS interested_unit_code
                 ${req.query.include === 'responses' ? `, COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
                   FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS responses` : ''}
          FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         LEFT JOIN event_registration_fields erf ON erf.event_id = r.event_id AND erf.field_key = 'interested_unit'
+         LEFT JOIN registration_responses irr ON irr.registrant_id = r.id AND irr.field_id = erf.id
+         LEFT JOIN real_estate_units reu ON reu.id::text = irr.value
          WHERE ${where.join(' AND ')}
          ORDER BY ${sortCol} ${dir}
          LIMIT ${perPage} OFFSET ${(page - 1) * perPage}`, vals);
@@ -270,7 +273,18 @@ export default function registrantsRoutes(pool) {
       if (req.query.ids) { where.push(`r.id = ANY($${i++}::uuid[])`); vals.push(String(req.query.ids).split(',')); }
 
       const { rows: fields } = await pool.query(
-        `SELECT id, label FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+        `SELECT id, label, field_key FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+      // The interested_unit field's stored value is the unit's raw uuid — swap
+      // in the human-readable code so the CSV is actually useful to sales.
+      const unitField = fields.find(f => f.field_key === 'interested_unit');
+      let unitCodes = {};
+      if (unitField) {
+        const { rows: units } = await pool.query(
+          `SELECT reu.id, reu.unit_code FROM real_estate_units reu
+           JOIN event_real_estate_projects erp ON erp.project_id = reu.project_id
+           WHERE erp.event_id = $1`, [ev.id]);
+        unitCodes = Object.fromEntries(units.map(u => [u.id, u.unit_code]));
+      }
       const { rows } = await pool.query(
         `SELECT r.*, t.name AS attendee_type_name,
                 COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
@@ -289,7 +303,11 @@ export default function registrantsRoutes(pool) {
           (r.tags || []).join('|'), r.notes || '',
           r.checked_in_at ? new Date(r.checked_in_at).toISOString() : '',
           new Date(r.registered_at).toISOString(),
-          ...fields.map(f => { const v = r.resp[f.id]; return Array.isArray(v) ? v.join('|') : (v == null ? '' : v); }),
+          ...fields.map(f => {
+            const v = r.resp[f.id];
+            if (unitField && f.id === unitField.id) return (v && unitCodes[v]) || v || '';
+            return Array.isArray(v) ? v.join('|') : (v == null ? '' : v);
+          }),
         ].map(esc).join(','));
       }
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
