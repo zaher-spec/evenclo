@@ -889,6 +889,7 @@ export default function registrantsRoutes(pool) {
       const BUILTIN_KEYS = [
         'confirmation', 'invitation', 'invited_confirmation',
         'exhibitor_application_pending', 'exhibitor_application_approved', 'exhibitor_application_rejected',
+        'exhibitor_staff_badge_ready',
       ];
       if (key && !BUILTIN_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown built-in key' });
       let row;

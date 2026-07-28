@@ -17,3 +17,7 @@ gcloud
 git
 .claude/settings.local.json
 ERROR*
+.claude/
+CLAUDE.md
+migrations/
+

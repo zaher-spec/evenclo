@@ -71,6 +71,35 @@ export async function findOrCreateExhibitor(client, { eventId, tenantId, company
   return { exhibitor, company, created: true };
 }
 
+// Exhibitor staff badges (routes/exhibitor-portal.js) need an attendee type
+// and a badge template to print against. Rather than make the tenant set
+// this up by hand, the first exhibit package created for an event provisions
+// both — idempotent, so later exhibit-package creations just find them.
+export async function ensureExhibitorAttendeeType(pool, eventId) {
+  const existing = (await pool.query(
+    `SELECT * FROM event_attendee_types WHERE event_id = $1 AND name = 'Exhibitor'`, [eventId])).rows[0];
+  if (existing) return existing;
+
+  const template = (await pool.query(
+    `INSERT INTO badge_templates (event_id, name, mode, design_json, is_default)
+     VALUES ($1, 'Exhibitor badge', 'visual', $2, false) RETURNING id`,
+    [eventId, JSON.stringify({
+      elements: [
+        { id: 'e-photo', type: 'field_image', x_mm: 6, y_mm: 6, w_mm: 20, h_mm: 20, z: 1, field_key: 'photo_url', radius_mm: 2 },
+        { id: 'e-name', type: 'text', x_mm: 6, y_mm: 30, w_mm: 74, h_mm: 12, z: 2,
+          content: '{{full_name}}', style: { font_size_pt: 16, font_weight: 'bold', align: 'left', color: '#1a1a1a' } },
+        { id: 'e-company', type: 'text', x_mm: 6, y_mm: 41, w_mm: 74, h_mm: 8, z: 2,
+          content: '{{company_name}}', style: { font_size_pt: 11, align: 'left', color: '#624185', uppercase: true } },
+        { id: 'e-qr', type: 'qr', x_mm: 63, y_mm: 6, w_mm: 17, h_mm: 17, z: 3, source: 'qr_code' },
+      ],
+    })])).rows[0];
+
+  return (await pool.query(
+    `INSERT INTO event_attendee_types (event_id, name, price, requires_approval, is_default, badge_template_id)
+     VALUES ($1, 'Exhibitor', 0, false, false, $2) RETURNING *`,
+    [eventId, template.id])).rows[0];
+}
+
 export async function ensureExhibitorUser(client, exhibitorId, { email, name, role = 'primary' }) {
   const hit = (await client.query(
     `SELECT * FROM exhibitor_users WHERE exhibitor_id = $1 AND lower(email) = lower($2)`,

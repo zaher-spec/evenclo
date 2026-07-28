@@ -12,6 +12,7 @@ import {
   validateEntitlement, validateRequirement, hasBoothSpace,
 } from '../packages/spec.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
+import { ensureExhibitorAttendeeType } from '../packages/sales.js';
 
 export default function packagesRoutes(pool) {
   const router = express.Router();
@@ -322,6 +323,9 @@ export default function packagesRoutes(pool) {
         `INSERT INTO event_packages (event_id, package_id, price, currency, sales_mode, quantity_limit)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
         [req.params.eventId, package_id, price, currency, sales_mode, quantity_limit ?? null]);
+      // First exhibit package on this event — make sure staff badges (routes/
+      // exhibitor-portal.js) have an attendee type + template to print against.
+      await ensureExhibitorAttendeeType(pool, req.params.eventId);
       res.status(201).json(rows[0]);
     } catch (e) {
       if (e.code === '23505') return res.status(400).json({ error: 'That package is already priced at this event' });

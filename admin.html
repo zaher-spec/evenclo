@@ -1099,13 +1099,17 @@
       subject: "We've received your application — {{event_title}}",
       body_html: "<p>Thanks — we have your application for <strong>{{package_name}}</strong> at {{event_title}}.</p><p>The organizer will review it and email you a payment link if you're approved. <strong>Nothing has been charged</strong> and no space is reserved yet.</p>" },
     { key: 'exhibitor_application_approved', name: 'Exhibitor application approved', group: 'Exhibitor emails',
-      hint: 'Sent when you approve an application. The payment button is added automatically.',
-      subject: "You're approved for {{event_title}} — complete your booking{{deadline_suffix}}",
-      body_html: "<p><strong>{{package_name}}</strong>{{booth_line}} is being held for {{company_name}}.</p>{{deadline_line}}" },
+      hint: 'Sent when you approve an application. The exhibitor is confirmed immediately (no payment step) and this points them to their portal.',
+      subject: "You're confirmed for {{event_title}}",
+      body_html: "<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p><p>Next: set up your password (needed for the mobile app), add a badge photo, and check what else we need from you — it's all in your exhibitor portal.</p>" },
     { key: 'exhibitor_application_rejected', name: 'Exhibitor application rejected', group: 'Exhibitor emails',
       hint: 'Sent when you reject an application (or when a competing applicant wins a shared booth).',
       subject: 'Your application for {{event_title}}',
       body_html: "<p>Thank you for your interest in <strong>{{package_name}}</strong> at {{event_title}}.</p><p>We're not able to move forward with this application.{{note_line}}</p><p>Nothing has been charged.</p>" },
+    { key: 'exhibitor_staff_badge_ready', name: 'Staff badge ready', group: 'Exhibitor emails',
+      hint: 'Sent whenever an exhibitor adds a stand staff member from their portal — includes their badge QR and a mobile-app login link.',
+      subject: 'Your badge is ready — {{event_title}}',
+      body_html: "<p>You're all set for <strong>{{company_name}}</strong> at {{event_title}}.</p><p>Your badge QR code is below — bring it (printed or on your phone) to check in.</p>{{qr_image}}<p>Set up a password so you can sign in on the <strong>evenclo</strong> mobile app — that's also where you'll capture leads at the booth.</p>" },
   ];
   const builtinByKey = k => BUILTIN_TEMPLATES.find(b => b.key === k);
   let emTemplates = [], emCurrent = null;

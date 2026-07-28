@@ -4,12 +4,15 @@
 
 import express from 'express';
 import multer from 'multer';
+import crypto from 'crypto';
 import { resolveEvent } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { mergeRequirements, mergeEntitlements, describeSpec } from '../packages/spec.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
-import { sendTransferReceived } from '../exhibitor-emails.js';
+import { sendTransferReceived, sendStaffBadgeReady } from '../exhibitor-emails.js';
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
+import { uploadEventImage, validateImageFile } from '../image-upload.js';
+import { ensureExhibitorAttendeeType, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
 
 export default function exhibitorPortalRoutes(pool) {
   const router = express.Router();
@@ -89,7 +92,7 @@ export default function exhibitorPortalRoutes(pool) {
     const ents = mergeEntitlements(packages.map(p => ({ entitlements: p.entitlements })));
     const badgeAllowance = (ents.find(e => e.kind === 'staff_badges') || {}).quantity || 0;
     const staff = (await pool.query(
-      `SELECT id, full_name, email, status FROM registrants WHERE exhibitor_id = $1 AND status <> 'cancelled' ORDER BY registered_at`,
+      `SELECT id, full_name, email, status, photo_url FROM registrants WHERE exhibitor_id = $1 AND status <> 'cancelled' ORDER BY registered_at`,
       [exhibitor.id])).rows;
 
     return {
@@ -177,12 +180,59 @@ export default function exhibitorPortalRoutes(pool) {
         `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [req.event.id, email])).rows[0];
       if (dupe) return res.status(409).json({ error: 'Someone is already registered with that email' });
 
+      const attendeeType = await ensureExhibitorAttendeeType(pool, req.event.id);
       const r = (await pool.query(
-        `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status, payment_status)
-         VALUES ($1,$2,$3,$4,'confirmed','paid') RETURNING id, full_name, email, status`,
-        [req.event.id, req.exhibitor.id, full_name.trim(), email.trim()])).rows[0];
+        `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status, payment_status, qr_code, attendee_type_id)
+         VALUES ($1,$2,$3,$4,'confirmed','paid',$5,$6) RETURNING id, full_name, email, status, qr_code`,
+        [req.event.id, req.exhibitor.id, full_name.trim(), email.trim(), crypto.randomUUID(), attendeeType.id])).rows[0];
+
+      // Each badge holder gets their own portal/app login too — not just the
+      // original applicant — so every staff member can use the lead-capture app.
+      const user = await ensureExhibitorUser(pool, req.exhibitor.id, { email: email.trim(), name: full_name.trim(), role: 'staff' });
+      const { token } = await issueMagicLink(pool, user.id, 'set_password', 30);
+      sendStaffBadgeReady({
+        pool, event: req.event, to: { email: r.email, name: r.full_name },
+        companyName: req.exhibitor.company_name, qrCode: r.qr_code, token,
+      }).catch(e => console.error('staff badge email', r.id, e.message));
+
       res.status(201).json(r);
-    } catch (e) { next(e); }
+    } catch (e) {
+      if (e.code === '23505') return res.status(409).json({ error: 'Someone is already registered with that email' });
+      next(e);
+    }
+  });
+
+  // Edit a staff badge's details, or add/replace their badge photo. Multipart
+  // so the photo can ride along with name/email in one request; the photo
+  // itself is optional (per the badge photo being optional).
+  const uploadImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+  router.patch('/exhibitor/staff/:id', withEvent, gate, uploadImage.single('photo'), async (req, res, next) => {
+    try {
+      const existing = (await pool.query(
+        `SELECT * FROM registrants WHERE id = $1 AND exhibitor_id = $2 AND status <> 'cancelled'`,
+        [req.params.id, req.exhibitor.id])).rows[0];
+      if (!existing) return res.status(404).json({ error: 'Not found' });
+
+      let photo_url = existing.photo_url;
+      if (req.file) {
+        const validation = validateImageFile(req.file);
+        if (!validation.ok) return res.status(400).json({ error: validation.error });
+        photo_url = await uploadEventImage(req.event.id, req.file);
+      }
+      const full_name = req.body.full_name !== undefined ? String(req.body.full_name).trim() : existing.full_name;
+      const email = req.body.email !== undefined ? String(req.body.email).trim() : existing.email;
+      if (!full_name) return res.status(400).json({ error: 'Name is required' });
+      if (!email) return res.status(400).json({ error: 'Email is required for the badge' });
+
+      const r = (await pool.query(
+        `UPDATE registrants SET full_name = $1, email = $2, photo_url = $3 WHERE id = $4
+         RETURNING id, full_name, email, status, qr_code, photo_url`,
+        [full_name, email, photo_url, existing.id])).rows[0];
+      res.json(r);
+    } catch (e) {
+      if (e.code === '23505') return res.status(409).json({ error: 'Someone is already registered with that email' });
+      next(e);
+    }
   });
 
   router.delete('/exhibitor/staff/:id', withEvent, gate, async (req, res, next) => {

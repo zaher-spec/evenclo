@@ -150,6 +150,28 @@ export default function leadsRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // PATCH /events/:eventId/lead-qualifiers/reorder
+  router.patch('/events/:eventId/lead-qualifiers/reorder', async (req, res, next) => {
+    try {
+      if (!can.admin(req.user.role)) return res.status(403).json({ error: "Your role can't change this" });
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body; // [{id, sort_order}]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order } of order) {
+          await client.query(
+            `UPDATE lead_qualifiers SET sort_order=$1 WHERE id=$2 AND event_id=$3 AND exhibitor_id IS NULL`,
+            [sort_order, id, ev.id]);
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
   // ---- attendee opt-out (PDPL) -------------------------------------------
 
   router.patch('/events/:eventId/registrants/:id/lead-opt-out', async (req, res, next) => {

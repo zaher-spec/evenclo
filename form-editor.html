@@ -206,6 +206,12 @@ textarea { resize: vertical; min-height: 60px; }
   </div>
 </div>
 
+<div class="tabs" id="form-mode-tabs">
+  <button class="tab active" data-form-mode="registration">Registration form</button>
+  <button class="tab" data-form-mode="exhibitor">Exhibitor application</button>
+  <button class="tab" data-form-mode="leads">Lead capture questions</button>
+</div>
+
 <div class="wiz-rail" id="wiz-rail">
   <button class="wstep active" data-stage="types"><span class="wnum">1</span><span class="wlbl">Attendee types</span></button>
   <button class="wstep" data-stage="steps"><span class="wnum">2</span><span class="wlbl">Form steps</span></button>
@@ -275,6 +281,22 @@ textarea { resize: vertical; min-height: 60px; }
   <button class="btn btn-secondary" id="wiz-back">← Back</button>
   <span class="wiz-hint" id="wiz-hint"></span>
   <button class="btn btn-primary" id="wiz-next">Next →</button>
+</div>
+
+<!-- FLAT FORM VIEW (exhibitor application / lead capture questions) -->
+<div class="body" id="flat-view" style="display:none;grid-template-columns:260px 1fr;">
+  <div class="fields-col" id="flat-fields-col">
+    <div class="fields-scroll" id="flat-fields-list">
+      <p class="empty-fields">Loading…</p>
+    </div>
+    <div class="add-type-row">
+      <select id="flat-add-type"></select>
+      <button class="btn btn-primary btn-block btn-sm" id="flat-add-btn">+ Add question</button>
+    </div>
+  </div>
+  <div class="settings-col" id="flat-settings-col">
+    <div class="settings-empty">← Select a question to edit it</div>
+  </div>
 </div>
 
 <!-- ATTENDEE TYPES TAB PANEL -->
@@ -1258,8 +1280,193 @@ async function refreshPreview() {
   } catch(_) {}
 }
 
+// ── flat form modes (exhibitor application / lead capture) ─
+// These two are simple, admin-configurable question lists — no steps, no
+// conditional logic, no attendee-type targeting — so they get a lighter
+// sibling view instead of being forced into the registration wizard above.
+const FLAT_KIND_LABELS = { text:'Free text', select:'Single choice', multiselect:'Multi choice', boolean:'Yes / No', rating:'Rating 1–5' };
+const FLAT_MODES = {
+  exhibitor: {
+    label: 'Exhibitor application',
+    listPath: `/events/${EVENT_ID}/exhibitor-form-fields`, listKey: 'fields',
+    createPath: `/events/${EVENT_ID}/exhibitor-form-fields`,
+    itemPath: id => `/exhibitor-form-fields/${id}`,
+    reorderPath: `/events/${EVENT_ID}/exhibitor-form-fields/reorder`,
+  },
+  leads: {
+    label: 'Lead capture questions',
+    listPath: `/events/${EVENT_ID}/lead-qualifiers`, listKey: 'qualifiers',
+    createPath: `/events/${EVENT_ID}/lead-qualifiers`,
+    itemPath: id => `/lead-qualifiers/${id}`,
+    reorderPath: `/events/${EVENT_ID}/lead-qualifiers/reorder`,
+  },
+};
+let formMode = 'registration';
+let flatFields = [];
+let activeFlatId = null;
+let sortableFlat = null;
+
+function debounce(fn, ms) {
+  let t;
+  return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
+}
+
+function setFormMode(mode) {
+  formMode = mode;
+  document.querySelectorAll('#form-mode-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.formMode === mode));
+  try { history.replaceState(null, '', '?event=' + EVENT_ID + '&type=' + mode); } catch (e) {}
+  if (mode === 'registration') {
+    document.getElementById('wiz-rail').style.display = '';
+    document.getElementById('wiz-foot').style.display = '';
+    document.getElementById('flat-view').style.display = 'none';
+    showStage(stage);
+    return;
+  }
+  document.getElementById('wiz-rail').style.display = 'none';
+  document.getElementById('wiz-foot').style.display = 'none';
+  ['edit-view', 'types-panel', 'steps-panel', 'tickets-panel', 'publish-panel', 'settings-panel'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.style.display = 'none';
+  });
+  document.getElementById('flat-view').style.display = 'grid';
+  loadFlatMode(mode);
+}
+
+async function loadFlatMode(mode) {
+  const cfg = FLAT_MODES[mode];
+  activeFlatId = null;
+  document.getElementById('flat-settings-col').innerHTML = '<div class="settings-empty">← Select a question to edit it</div>';
+  document.getElementById('flat-add-type').innerHTML =
+    Object.entries(FLAT_KIND_LABELS).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('');
+  try {
+    const d = await apiFetch(cfg.listPath);
+    flatFields = d[cfg.listKey] || [];
+    renderFlatList(mode);
+    initFlatSortable(mode);
+  } catch (err) { showToast('Load failed: ' + err.message, true); }
+}
+
+function renderFlatList(mode) {
+  const wrap = document.getElementById('flat-fields-list');
+  if (!flatFields.length) { wrap.innerHTML = '<p class="empty-fields">No questions yet. Add one below.</p>'; return; }
+  wrap.innerHTML = flatFields.map(f => `
+    <div class="field-row${f.id === activeFlatId ? ' active' : ''}" data-field-id="${esc(f.id)}">
+      <span class="drag-handle" title="Drag to reorder">⠿</span>
+      <span class="field-name">${esc(f.label)}${f.required ? ' *' : ''}</span>
+      <span class="field-type-badge">${esc(FLAT_KIND_LABELS[f.kind] || f.kind)}</span>
+      <button class="field-del" data-del="${esc(f.id)}" title="Delete">✕</button>
+    </div>`).join('');
+
+  const cfg = FLAT_MODES[mode];
+  wrap.querySelectorAll('.field-row').forEach(row => {
+    row.addEventListener('click', e => {
+      if (e.target.closest('.field-del,.drag-handle')) return;
+      activeFlatId = row.dataset.fieldId;
+      renderFlatList(mode);
+      renderFlatSettings(mode, flatFields.find(f => f.id === activeFlatId));
+    });
+    const delBtn = row.querySelector('.field-del');
+    if (delBtn) delBtn.addEventListener('click', async e => {
+      e.stopPropagation();
+      if (!confirm('Delete this question?')) return;
+      try {
+        await apiFetch(cfg.itemPath(delBtn.dataset.del), { method: 'DELETE' });
+        flatFields = flatFields.filter(f => f.id !== delBtn.dataset.del);
+        if (activeFlatId === delBtn.dataset.del) {
+          activeFlatId = null;
+          document.getElementById('flat-settings-col').innerHTML = '<div class="settings-empty">← Select a question to edit it</div>';
+        }
+        renderFlatList(mode);
+      } catch (err) { showToast(err.message, true); }
+    });
+  });
+}
+
+async function initFlatSortable(mode) {
+  await loadSortable();
+  const listEl = document.getElementById('flat-fields-list');
+  if (sortableFlat) sortableFlat.destroy();
+  const cfg = FLAT_MODES[mode];
+  sortableFlat = new Sortable(listEl, {
+    handle: '.drag-handle', animation: 150, ghostClass: 'sortable-ghost', filter: '.empty-fields',
+    onEnd: async () => {
+      const rows = [...listEl.querySelectorAll('.field-row')];
+      const order = rows.map((r, i) => ({ id: r.dataset.fieldId, sort_order: i }));
+      try {
+        await apiFetch(cfg.reorderPath, { method: 'PATCH', body: { order } });
+        flatFields.sort((a, b) => order.findIndex(o => o.id === a.id) - order.findIndex(o => o.id === b.id));
+      } catch (err) { showToast('Reorder failed: ' + err.message, true); renderFlatList(mode); }
+    },
+  });
+}
+
+function renderFlatSettings(mode, f) {
+  const cfg = FLAT_MODES[mode];
+  const col = document.getElementById('flat-settings-col');
+  const isChoice = f.kind === 'select' || f.kind === 'multiselect';
+  col.innerHTML = `<div class="settings-inner">
+    <div class="settings-top"><span class="settings-title">Edit question</span><span class="save-status" id="flat-save-status"></span></div>
+    <div class="field-group"><label class="field-label">Label</label><input type="text" id="flat-f-label" value="${esc(f.label)}" /></div>
+    <div class="field-group"><label class="field-label">Type</label>
+      <select id="flat-f-kind">${Object.entries(FLAT_KIND_LABELS).map(([k, l]) => `<option value="${k}"${k === f.kind ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    </div>
+    <div class="field-group" id="flat-f-opts-group" style="${isChoice ? '' : 'display:none'}">
+      <label class="field-label">Options (one per line)</label>
+      <textarea id="flat-f-opts" rows="4">${esc((f.options || []).join('\n'))}</textarea>
+    </div>
+    <div class="field-group"><label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:500;">
+      <input type="checkbox" id="flat-f-required" style="width:auto" ${f.required ? 'checked' : ''} /> Required</label>
+    </div>
+  </div>`;
+  const save = debounce(async () => {
+    const status = document.getElementById('flat-save-status');
+    if (status) { status.textContent = 'Saving…'; status.className = 'save-status saving'; }
+    const kind = document.getElementById('flat-f-kind').value;
+    const body = {
+      label: document.getElementById('flat-f-label').value.trim(),
+      kind,
+      required: document.getElementById('flat-f-required').checked,
+      options: (kind === 'select' || kind === 'multiselect')
+        ? document.getElementById('flat-f-opts').value.split('\n').map(s => s.trim()).filter(Boolean) : [],
+    };
+    try {
+      await apiFetch(cfg.itemPath(f.id), { method: 'PATCH', body });
+      Object.assign(f, body);
+      renderFlatList(mode);
+      if (status) { status.textContent = 'Saved'; status.className = 'save-status saved'; }
+    } catch (err) { if (status) { status.textContent = 'Error'; status.className = 'save-status error'; } showToast(err.message, true); }
+  }, 500);
+  col.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener('input', save));
+  document.getElementById('flat-f-kind').addEventListener('change', () => {
+    const k = document.getElementById('flat-f-kind').value;
+    document.getElementById('flat-f-opts-group').style.display = (k === 'select' || k === 'multiselect') ? '' : 'none';
+  });
+}
+
+document.getElementById('flat-add-btn').addEventListener('click', async () => {
+  const cfg = FLAT_MODES[formMode];
+  if (!cfg) return;
+  const kind = document.getElementById('flat-add-type').value;
+  try {
+    const created = await apiFetch(cfg.createPath, { method: 'POST', body: { label: 'New question', kind } });
+    flatFields.push(created);
+    activeFlatId = created.id;
+    renderFlatList(formMode);
+    renderFlatSettings(formMode, created);
+  } catch (err) { showToast(err.message, true); }
+});
+
+document.querySelectorAll('#form-mode-tabs .tab').forEach(b => b.addEventListener('click', () => setFormMode(b.dataset.formMode)));
+
 // ── boot ──────────────────────────────────────────────────
-init();
+// init() ends by calling showStage() once its own fetches resolve, so the
+// ?type= deep link is applied AFTER init() finishes — otherwise a slow
+// registration-data fetch could win the race and stomp the flat-mode view
+// back to the wizard.
+(async () => {
+  await init();
+  const wantMode = new URLSearchParams(location.search).get('type');
+  if (wantMode && FLAT_MODES[wantMode]) setFormMode(wantMode);
+})();
 </script>
 </body>
 </html>

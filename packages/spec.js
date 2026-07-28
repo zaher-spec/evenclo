@@ -22,6 +22,11 @@ export const ENTITLEMENT_KINDS = {
   bag_insert:     { label: 'Bag insert', fields: [] },
 };
 
+// Staff badges are deliberately NOT a requirement kind here — the exhibitor
+// portal's own "Stand staff" card (routes/exhibitor-portal.js) already owns
+// that roster end-to-end (allowance, add/remove, badge/QR creation), so a
+// separate "badges" requirement would just be a second, unsynced place to
+// manage the same thing.
 export const REQUIREMENT_KINDS = {
   graphic_print:   { label: 'Print graphic', file: true },
   graphic_digital: { label: 'Screen graphic', file: true },
@@ -30,7 +35,6 @@ export const REQUIREMENT_KINDS = {
   document:        { label: 'Document', file: true },
   text:            { label: 'Text', file: false },
   contact:         { label: 'Contact', file: false },
-  badges:          { label: 'Staff badges', file: false },
   url:             { label: 'Link', file: false },
   acknowledgement: { label: 'Acknowledgement', file: false },
 };

@@ -172,8 +172,10 @@ export function renderExhibitorPortalHtml({ event }) {
       h += '<div class="card"><h2>Stand staff</h2><p class="sub">' + b.used + ' of ' + b.allowance + ' badges used</p>' +
            '<div class="bar"><i style="width:' + (b.allowance ? Math.min(100, b.used/b.allowance*100) : 0) + '%"></i></div>' +
            (b.staff.length ? b.staff.map(function(s){
-             return '<div class="task"><div class="task-main"><div class="task-name">' + esc(s.full_name) + '</div>' +
+             return '<div class="task"><div class="task-main"><div class="task-name">' + esc(s.full_name) +
+                    (s.photo_url ? '' : ' <span class="note" style="font-weight:400">(no photo)</span>') + '</div>' +
                     '<div class="task-spec">' + esc(s.email) + '</div></div>' +
+                    '<button class="ghost" data-editstaff="' + esc(s.id) + '">Edit</button>' +
                     '<button class="ghost" data-rmstaff="' + esc(s.id) + '">Remove</button></div>';
            }).join('') : '<div class="empty">No staff added yet.</div>') +
            (b.used < b.allowance ? '<button class="btn" id="addstaff" style="margin-top:12px">Add staff member</button>'
@@ -198,6 +200,7 @@ export function renderExhibitorPortalHtml({ event }) {
       fetch('/api/exhibitor/staff/' + t.dataset.rmstaff, { method:'DELETE', credentials:'include' }).then(load);
       return;
     }
+    if (t.dataset && t.dataset.editstaff) return editStaffModal(t.dataset.editstaff);
     if (t.id === 'addstaff') return staffModal();
     if (t.hasAttribute && t.hasAttribute('data-close')) close();
   });
@@ -253,6 +256,32 @@ export function renderExhibitorPortalHtml({ event }) {
       qs('#go').disabled = true;
       fetch('/api/exhibitor/staff', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include',
         body: JSON.stringify({ full_name: qs('#n').value, email: qs('#em').value }) })
+        .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); }); })
+        .then(function(){ close(); return load(); })
+        .catch(function(err){ fail(err.message); qs('#go').disabled = false; });
+    });
+  }
+
+  function editStaffModal(id){
+    var s = D.badges.staff.filter(function(x){ return x.id === id; })[0];
+    if (!s) return;
+    open('<h3>Edit staff badge</h3>' +
+      '<label>Full name *</label><input type="text" id="n" value="' + esc(s.full_name) + '" />' +
+      '<label>Email *</label><input type="email" id="em" value="' + esc(s.email) + '" />' +
+      '<label>Badge photo <span class="note" style="font-weight:400">(optional)</span></label>' +
+      (s.photo_url ? '<img src="' + esc(s.photo_url) + '" style="width:64px;height:64px;object-fit:cover;border-radius:8px;margin-bottom:8px;display:block" />' : '') +
+      '<input type="file" id="ph" accept="image/png,image/jpeg,image/webp" />' +
+      '<div class="err" id="e"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
+      '<button class="btn" id="go" style="flex:1">Save</button></div>');
+    qs('#go').addEventListener('click', function(){
+      qs('#go').disabled = true;
+      var fd = new FormData();
+      fd.append('full_name', qs('#n').value);
+      fd.append('email', qs('#em').value);
+      var f = qs('#ph').files[0];
+      if (f) fd.append('photo', f);
+      fetch('/api/exhibitor/staff/' + id, { method:'PATCH', credentials:'include', body: fd })
         .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); }); })
         .then(function(){ close(); return load(); })
         .catch(function(err){ fail(err.message); qs('#go').disabled = false; });

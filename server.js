@@ -304,16 +304,31 @@ app.get('/register', async (req, res, next) => {
   } catch (err) { next(err); }
 });
 
-// Public vendor-facing exhibit page. Same subdomain rule as /register.
+// Public vendor-facing exhibit page. Same subdomain rule and CMS-page-first
+// pattern as /register: a CMS 'exhibit' page (built in the page builder) wins
+// when one exists, so its sections/content/styles go live; otherwise this
+// falls back to the bare widget. ?embed=1 is ALWAYS the bare widget — it's
+// what the exhibit_apply section iframes, and rendering the CMS page there
+// would recurse (page -> section -> page).
 app.get('/exhibit', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
+    if (req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'exhibit');
+      if (result) {
+        trackView(req, 'exhibit');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPage(result.page, result.sections, req.event));
+      }
+      // No CMS 'exhibit' page — fall through to the bare widget below.
+    }
     // Call the same function the API uses, so the page and /api/exhibit/packages
     // can never disagree about what's on sale or what's still available.
     const packages = await listExhibitPackages(pool, req.event);
     trackView(req, 'exhibit');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderExhibitHtml({ event: req.event, packages }));
+    res.send(renderExhibitHtml({ event: req.event, packages, embed: req.query.embed === '1' }));
   } catch (err) { next(err); }
 });
 

@@ -59,14 +59,16 @@ export default function badgeRoutes(pool) {
   async function previewRegistrant(ev, registrantId) {
     if (registrantId) {
       const { rows } = await pool.query(
-        `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+        `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
          LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+         LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE r.id = $1 AND r.event_id = $2`, [registrantId, ev.id]);
       if (rows[0]) return rows[0];
     }
     const { rows } = await pool.query(
-      `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+      `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
        LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+       LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
        WHERE r.event_id = $1 ORDER BY r.created_at DESC LIMIT 1`, [ev.id]);
     return rows[0] || {
       id: null, full_name: 'Sample Attendee', email: 'sample@example.com',
@@ -220,8 +222,9 @@ export default function badgeRoutes(pool) {
       let regs;
       if (Array.isArray(req.body.registrant_ids) && req.body.registrant_ids.length) {
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY r.full_name`, [ev.id, req.body.registrant_ids]));
       } else {
         const f = req.body.filter || {};
@@ -229,8 +232,9 @@ export default function badgeRoutes(pool) {
         where.push(`r.status = $${i++}`); vals.push(f.status || 'confirmed');
         if (f.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(f.type); }
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE ${where.join(' AND ')} ORDER BY r.full_name LIMIT 2000`, vals));
       }
       if (!regs.length) return res.status(400).json({ error: 'No attendees match.' });
@@ -287,8 +291,9 @@ export default function badgeRoutes(pool) {
       let regs;
       if (Array.isArray(req.body.registrant_ids) && req.body.registrant_ids.length) {
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY r.full_name`, [ev.id, req.body.registrant_ids]));
       } else {
         const f = req.body.filter || {};
@@ -296,8 +301,9 @@ export default function badgeRoutes(pool) {
         where.push(`r.status = $${i++}`); vals.push(f.status || 'confirmed');
         if (f.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(f.type); }
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE ${where.join(' AND ')} ORDER BY r.full_name LIMIT 2000`, vals));
       }
       if (!regs.length) return res.status(400).json({ error: 'No attendees match.' });
@@ -378,8 +384,9 @@ export default function badgeRoutes(pool) {
       const qr = String(req.body.qr_code || '').trim();
       if (!qr) return res.status(400).json({ error: 'Scan a code first.' });
       const { rows: [reg] } = await pool.query(
-        `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+        `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
          LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+         LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE r.event_id = $1 AND r.qr_code = $2`, [ev.id, qr]);
       if (!reg) return res.status(404).json({ error: 'No attendee matches that code.' });
       if (reg.status === 'cancelled') return res.status(409).json({ error: `${reg.full_name}'s registration is cancelled.` });

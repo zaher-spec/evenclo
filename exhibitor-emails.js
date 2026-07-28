@@ -26,10 +26,10 @@ export const DEFAULT_APPLICATION_PENDING_TEMPLATE = {
 };
 export const DEFAULT_APPLICATION_APPROVED_TEMPLATE = {
   key: 'exhibitor_application_approved', name: 'Exhibitor application approved',
-  subject: "You're approved for {{event_title}} — complete your booking{{deadline_suffix}}",
+  subject: "You're confirmed for {{event_title}}",
   body_html:
-    `<p><strong>{{package_name}}</strong>{{booth_line}} is being held for {{company_name}}.</p>` +
-    `{{deadline_line}}`,
+    `<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p>` +
+    `<p>Next: set up your password (needed for the mobile app), add a badge photo, and check what else we need from you — it's all in your exhibitor portal.</p>`,
 };
 export const DEFAULT_APPLICATION_REJECTED_TEMPLATE = {
   key: 'exhibitor_application_rejected', name: 'Exhibitor application rejected',
@@ -97,25 +97,23 @@ export async function sendApplicationReceived({ pool, event, to, companyName, pa
 }
 
 // Approved — this email IS the reservation. The deadline is the whole point, so
-// it appears in the subject, the body and the footer.
-export async function sendApplicationApproved({ pool, event, to, companyName, packageName, boothCode, payUrl, deadline }) {
-  const when = deadline ? new Date(deadline).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) : null;
+// it appears in the subject, the body and the footer. No payment step: the CTA
+// takes them to their portal to set a password, add a badge photo, and see
+// what else is needed — approving a package no longer runs a charge.
+export async function sendApplicationApproved({ pool, event, to, companyName, packageName, boothCode, portalUrl }) {
   const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_approved', DEFAULT_APPLICATION_APPROVED_TEMPLATE);
   const vars = {
     company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
     booth_line: boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : '',
-    deadline_line: when ? `<p>Complete payment by <strong>${esc(when)}</strong>. After that the space is released and offered to someone else.</p>` : '',
-    deadline_suffix: when ? ` by ${when}` : '',
   };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
     subject: merge(tpl.subject, vars),
     html: shell({
       event,
-      heading: "You're approved",
+      heading: "You're confirmed",
       body: merge(tpl.body_html, vars),
-      cta: 'Complete payment', ctaUrl: payUrl,
-      footNote: when ? `This link expires ${esc(when)}.` : null,
+      cta: 'Open your exhibitor portal', ctaUrl: portalUrl,
     }),
   });
 }
@@ -205,6 +203,40 @@ export async function sendLeadCaptureLink({ event, to, companyName, captureUrl }
              <p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>`,
       cta: 'Open lead capture', ctaUrl: captureUrl,
       footNote: `This link is personal to ${esc(companyName)} — don't forward it. You'll also find <strong>Capture leads</strong> any time inside your exhibitor portal.`,
+    }),
+  });
+}
+
+export const DEFAULT_STAFF_BADGE_READY_TEMPLATE = {
+  key: 'exhibitor_staff_badge_ready', name: 'Staff badge ready',
+  subject: 'Your badge is ready — {{event_title}}',
+  body_html:
+    `<p>You're all set for <strong>{{company_name}}</strong> at {{event_title}}.</p>` +
+    `<p>Your badge QR code is below — bring it (printed or on your phone) to check in.</p>` +
+    `{{qr_image}}` +
+    `<p>Set up a password so you can sign in on the <strong>evenclo</strong> mobile app — that's also where you'll capture leads at the booth.</p>`,
+};
+
+// Sent when the exhibitor's own portal creates a new staff badge
+// (routes/exhibitor-portal.js POST /exhibitor/staff). Every named staff
+// member gets their own login (not just the original applicant), so each of
+// them gets this — their QR code plus a way to set up the mobile app.
+export async function sendStaffBadgeReady({ pool, event, to, companyName, qrCode, token }) {
+  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_staff_badge_ready', DEFAULT_STAFF_BADGE_READY_TEMPLATE);
+  const qrImage = qrCode ? `<img src="cid:qrcode" alt="Your badge QR" width="180" height="180" style="display:block;margin:16px 0;" />` : '';
+  const vars = { company_name: esc(companyName), event_title: esc(event.title), qr_image: qrImage };
+  const webUrl = portalUrlFor(event, token);
+  const appUrl = appLinkFor(event, token, 'password');
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: merge(tpl.subject, vars),
+    qrCodeValue: qrCode,
+    html: shell({
+      event,
+      heading: 'Your badge is ready',
+      body: merge(tpl.body_html, vars),
+      cta: 'Set up your app login', ctaUrl: webUrl,
+      footNote: `On your phone with the <strong>evenclo</strong> app installed? <a href="${esc(appUrl)}" style="color:${event.primary_color || '#6c47ff'};font-weight:700;text-decoration:none;">Open in the app</a>.`,
     }),
   });
 }

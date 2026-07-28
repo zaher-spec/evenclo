@@ -97,7 +97,7 @@ function entitlementLine(e) {
   }
 }
 
-export function renderExhibitHtml({ event, packages = [], preview = false, previewApiBase = '' }) {
+export function renderExhibitHtml({ event, packages = [], preview = false, previewApiBase = '', embed = false }) {
   const primary = event.primary_color || '#6c47ff';
   const accent  = event.accent_color  || '#ffa345';
   const bg      = event.bg_color      || '#0f0a1a';
@@ -145,6 +145,13 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
 <style>${css}</style>
+${embed ? `<style>
+  /* Embedded inside a page-builder section: sit flush and inherit the page's
+     own background instead of painting a full panel, and drop the second
+     event title (the host page already shows one). */
+  html, body { background: transparent !important; min-height: 0 !important; }
+  .exb-head { display: none !important; }
+</style>` : ''}
 </head>
 <body>
 <div class="exb-wrap">

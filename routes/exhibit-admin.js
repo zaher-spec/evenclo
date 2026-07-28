@@ -10,10 +10,8 @@ import { streamPrivateFile } from '../private-upload.js';
 import { computeOrder } from '../payments/pricing.js';
 import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
 import {
-  sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, payUrlFor, portalUrlFor,
+  sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, portalUrlFor,
 } from '../exhibitor-emails.js';
-
-const APPROVAL_DEADLINE_DAYS = 3;
 
 export default function exhibitAdminRoutes(pool) {
   const router = express.Router();
@@ -55,9 +53,11 @@ export default function exhibitAdminRoutes(pool) {
     } catch (e) { next(e); }
   });
 
-  // Approve: THIS is what creates the hold. Applications hold nothing, so several
-  // vendors can want A-12 and the organizer picks — the losers are auto-rejected
-  // here rather than left hanging.
+  // Approve: confirms the exhibitor immediately (no payment step for
+  // applications — same pattern the comp/barter grant below already uses).
+  // This is also what creates the booth hold. Applications hold nothing, so
+  // several vendors can want A-12 and the organizer picks — the losers are
+  // auto-rejected here rather than left hanging.
   router.post('/exhibit-applications/:id/approve', requireTenantUser, async (req, res, next) => {
     const client = await pool.connect();
     try {
@@ -75,7 +75,6 @@ export default function exhibitAdminRoutes(pool) {
          JOIN exhibit_packages p ON p.id = ep.package_id WHERE ep.id = $1`, [app.event_package_id])).rows[0];
 
       const unitId = req.body.event_booth_unit_id || (app.preferred_unit_ids || [])[0] || null;
-      const deadline = new Date(Date.now() + (Number(req.body.deadline_days) || APPROVAL_DEADLINE_DAYS) * 86400000);
 
       await client.query('BEGIN');
       let unit = null;
@@ -92,21 +91,22 @@ export default function exhibitAdminRoutes(pool) {
       const user = await ensureExhibitorUser(client, exhibitor.id, {
         email: app.contact_email, name: app.contact_name, role: 'primary',
       });
+      // list_price records what was listed; charged_price is 0 since approving
+      // an application no longer runs a payment through the platform (any
+      // collection happens outside evenclo, same as a comp/barter grant).
       const xp = (await client.query(
-        `INSERT INTO exhibitor_packages (exhibitor_id, event_package_id, event_booth_unit_id, status, acquisition, list_price, currency)
-         VALUES ($1,$2,$3,'awaiting_payment','paid',$4,$5) RETURNING *`,
+        `INSERT INTO exhibitor_packages (exhibitor_id, event_package_id, event_booth_unit_id, status, acquisition, list_price, charged_price, currency)
+         VALUES ($1,$2,$3,'confirmed','approved',$4,0,$5) RETURNING *`,
         [exhibitor.id, ep.id, unitId, ep.price, ep.currency])).rows[0];
       await snapshotEntitlements(client, xp.id, ep.catalog_id);
 
       if (unit) {
-        await client.query(
-          `UPDATE event_booth_units SET status='awaiting_payment', reserved_until=$2, updated_at=now() WHERE id=$1`,
-          [unit.id, deadline]);
+        await client.query(`UPDATE event_booth_units SET status='sold', updated_at=now() WHERE id=$1`, [unit.id]);
       }
       await client.query(
         `UPDATE package_applications SET status='approved', reviewed_by=$2, reviewed_at=now(),
-           review_note=$3, exhibitor_id=$4, payment_deadline_at=$5 WHERE id=$1`,
-        [app.id, req.user.id, req.body.note || null, exhibitor.id, deadline]);
+           review_note=$3, exhibitor_id=$4 WHERE id=$1`,
+        [app.id, req.user.id, req.body.note || null, exhibitor.id]);
 
       // Everyone else who wanted this exact booth is now blocked by it. Leaving
       // them "submitted" forever is how vendors end up chasing you.
@@ -118,18 +118,18 @@ export default function exhibitAdminRoutes(pool) {
            WHERE event_id=$3 AND status='submitted' AND id <> $1 AND $4 = ANY(preferred_unit_ids)
            RETURNING *`, [app.id, req.user.id, ev.id, unitId]);
       }
-      const { token } = await issueMagicLink(client, user.id, 'payment', 30);
+      const { token } = await issueMagicLink(client, user.id, 'login');
       await client.query('COMMIT');
 
       await audit(req, ev, 'exhibit.application.approved', 'package_application', app.id,
-        { booth: unit ? unit.code : null, deadline, auto_rejected: losers.rows.length });
+        { booth: unit ? unit.code : null, auto_rejected: losers.rows.length });
 
       // Mail outside the transaction: a bounced email must not roll back a hold.
       try {
         await sendApplicationApproved({
           pool, event: ev, to: { email: app.contact_email, name: app.contact_name },
           companyName: app.company_name, packageName: ep.name,
-          boothCode: unit ? unit.code : null, payUrl: payUrlFor(ev, token), deadline,
+          boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token),
         });
         for (const l of losers.rows) {
           await sendApplicationRejected({
@@ -139,7 +139,7 @@ export default function exhibitAdminRoutes(pool) {
         }
       } catch (e) { console.error('approval email failed', app.id, e.message); }
 
-      res.json({ ok: true, exhibitor_id: exhibitor.id, deadline, auto_rejected: losers.rows.length });
+      res.json({ ok: true, exhibitor_id: exhibitor.id, auto_rejected: losers.rows.length });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
     finally { client.release(); }
   });
@@ -239,6 +239,27 @@ export default function exhibitAdminRoutes(pool) {
       const f = await ownFormField(req.params.id, req.user.tenant_id);
       if (!f) return res.status(404).json({ error: 'Not found' });
       await pool.query(`DELETE FROM exhibitor_form_fields WHERE id = $1`, [f.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // PATCH /events/:eventId/exhibitor-form-fields/reorder
+  router.patch('/events/:eventId/exhibitor-form-fields/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body; // [{id, sort_order}]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order } of order) {
+          await client.query(
+            `UPDATE exhibitor_form_fields SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
+            [sort_order, id, ev.id]);
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
       res.json({ ok: true });
     } catch (e) { next(e); }
   });

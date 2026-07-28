@@ -51,6 +51,8 @@ function valueMap(reg, ev, responses) {
     attendee_type_name: reg.attendee_type_name || '',
     event_title: ev && ev.title ? ev.title : '',
     qr_code: reg.qr_code || '',
+    company_name: reg.company_name || '',
+    photo_url: reg.photo_url || '',
   };
   // Registration answers, keyed by field_key, override/extend the built-ins.
   for (const [k, v] of Object.entries(responses || {})) if (k) m[k] = v;

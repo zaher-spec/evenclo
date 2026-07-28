@@ -91,7 +91,7 @@ let SETTINGS=null, share=new Set(), curExhibitor='', EVENT=null;
     const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
     if(ev){ EVENT=ev; $('ev').textContent=ev.title; document.title=ev.title+' — Leads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
     render();
-    await Promise.all([loadSettings(), loadShare(), loadQualifiers(), loadDashboard(), loadLeads()]);
+    await Promise.all([loadSettings(), loadShare(), loadDashboard(), loadLeads()]);
   }catch(err){ $('wrap').innerHTML='<div class="muted">'+esc(err.message)+'</div>'; }
 })();
 
@@ -99,7 +99,7 @@ function render(){
   $('wrap').innerHTML=`
     <div class="card" id="c-settings"><h2>Capture settings</h2><div class="sub">Control whether booths can scan, what attendee data they receive, and the consent reminder they see.</div><div id="settings-body" class="muted">…</div></div>
     <div class="card" id="c-share"><h2>Share with exhibitors</h2><div class="sub">Exhibitors capture leads from their phone at the booth. Send them the link — it signs them in and opens the scanner straight away. They'll also find <b>Capture leads</b> in their portal.</div><div id="share-body" class="muted">…</div></div>
-    <div class="card"><h2>Qualification questions</h2><div class="sub">Shared across every booth. Exhibitors can also add their own private questions.</div><div id="qual-body" class="muted">…</div></div>
+    <div class="card"><h2>Qualification questions</h2><div class="sub">Shared across every booth (exhibitors can also add their own private questions). Edited in the Form Builder, alongside your other forms.</div><a class="btn primary sm" href="/form-editor.html?event=${encodeURIComponent(eventId)}&type=leads">Edit qualification questions ↗</a></div>
     <div class="card"><div class="row"><h2>Dashboard</h2><a class="export right" id="exp" href="${DASH}/events/${encodeURIComponent(eventId)}/leads/export.csv">Export all leads (CSV)</a></div><div class="sub">Live totals across all exhibitors.</div><div id="dash-body" class="muted">…</div></div>
     <div class="card"><div class="row"><h2>All leads</h2><select id="filter" class="right" style="width:auto"><option value="">All exhibitors</option></select></div><div id="leads-body" class="muted">…</div></div>`;
 }
@@ -205,28 +205,6 @@ async function sendCapture(exhibitorId,btn){
   }catch(err){ btn.textContent='Failed'; }
   // On success, refresh the roster so the "Sent …" stamps and Resend labels update.
   setTimeout(()=>{ if(ok) loadShare(); else { btn.textContent=label; btn.disabled=false; } },1800);
-}
-
-async function loadQualifiers(){
-  const d=await api('/events/'+eventId+'/lead-qualifiers');
-  const body=$('qual-body'); body.classList.remove('muted');
-  const rows=(d.qualifiers||[]).map(q=>`<div class="qitem"><div><div class="qn">${esc(q.label)}${q.required?' *':''}</div>
-    <div class="qk">${esc(q.kind)}${(q.options&&q.options.length)?' · '+q.options.map(esc).join(', '):''}</div></div>
-    <button class="btn ghost sm right" data-del="${q.id}">Remove</button></div>`).join('');
-  body.innerHTML=(rows||'<div class="muted">No shared questions yet.</div>')+`
-    <div class="qadd">
-      <input id="q-label" placeholder="Question label (e.g. Budget)" />
-      <select id="q-kind"><option value="select">Single choice</option><option value="multiselect">Multi choice</option><option value="rating">Rating 1–5</option><option value="boolean">Yes / No</option><option value="text">Free text</option></select>
-      <input id="q-opts" placeholder="Options, comma-separated" />
-      <button class="btn primary" id="q-add">Add</button>
-    </div>`;
-  body.querySelectorAll('[data-del]').forEach(b=>b.addEventListener('click',async()=>{ await api('/lead-qualifiers/'+b.dataset.del,{method:'DELETE'}); loadQualifiers(); }));
-  $('q-add').addEventListener('click',async()=>{
-    const label=$('q-label').value.trim(); if(!label) return;
-    const kind=$('q-kind').value; const options=$('q-opts').value.split(',').map(s=>s.trim()).filter(Boolean);
-    await api('/events/'+eventId+'/lead-qualifiers',{method:'POST',body:{label,kind,options}});
-    loadQualifiers();
-  });
 }
 
 async function loadDashboard(){

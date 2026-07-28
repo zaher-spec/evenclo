@@ -78,7 +78,6 @@ tr:last-child td { border-bottom:none; }
 </div>
 <div class="tabs">
   <div class="tab on" data-tab="packages">Packages</div>
-  <div class="tab" data-tab="form">Registration form</div>
   <div class="tab" data-tab="apps">Pending <span class="badge" id="apps-count"></span></div>
   <div class="tab" data-tab="payments">Payments <span class="badge" id="pay-count"></span></div>
   <div class="tab" data-tab="exhibitors">Exhibitors</div>
@@ -96,14 +95,10 @@ tr:last-child td { border-bottom:none; }
       <div id="ep-list"></div>
       <button class="btn btn-primary btn-sm" id="ep-add" style="margin-top:10px;">Add a package</button>
     </div>
-  </div>
-
-  <!-- ── REGISTRATION FORM ── -->
-  <div class="view" id="view-form">
     <div class="card">
-      <h3>Registration form</h3>
-      <p class="sub">Extra questions collected on the public apply form, alongside company and contact info.</p>
-      <div id="form-fields-body"></div>
+      <h3>Application questions</h3>
+      <p class="sub">Extra questions collected on the public apply form, alongside company and contact info. Edited in the Form Builder, alongside your registration form.</p>
+      <a class="btn btn-sm" id="form-fields-link" href="#">Edit application questions ↗</a>
     </div>
   </div>
 
@@ -111,7 +106,7 @@ tr:last-child td { border-bottom:none; }
   <div class="view" id="view-apps">
     <div class="card">
       <h3>Pending applications</h3>
-      <p class="sub">Nobody is holding a booth yet — approving is what reserves it and starts their payment clock.</p>
+      <p class="sub">Nobody is holding a booth yet — approving confirms them immediately and reserves it. No payment step.</p>
       <div id="apps-list"></div>
     </div>
   </div>
@@ -640,46 +635,13 @@ function addRequirement(pkgId) {
   });
 }
 
-// ── REGISTRATION FORM (custom questions) ────────────────
-// Flat question list collected on the public apply form, alongside company
-// and contact info. Mirrors the qualifier-question editor in leads.html.
+// Application questions are now edited in the Form Builder (form-editor.html,
+// "Exhibitor application" mode) — state.formFields is still loaded here
+// because formAnswersHtml() (below) needs the field labels to render what an
+// applicant submitted.
 function renderFormFields() {
-  const body = document.getElementById('form-fields-body');
-  const rows = state.formFields.map(f => `<div class="item">
-      <div class="it-main">
-        <div class="it-name">${esc(f.label)}${f.required ? ' *' : ''}</div>
-        <div class="it-meta">${esc(f.kind)}${(f.options && f.options.length) ? ' · ' + f.options.map(esc).join(', ') : ''}</div>
-      </div>
-      <button class="btn btn-sm btn-danger" data-field-del="${f.id}">Remove</button>
-    </div>`).join('');
-  body.innerHTML = (rows || `<div class="empty">No custom questions yet.</div>`) + `
-    <div class="row" style="margin-top:12px">
-      <div><label>Question label</label><input id="ff-label" placeholder="e.g. Number of staff at the booth" /></div>
-      <div><label>Type</label><select id="ff-kind">
-        <option value="text">Free text</option><option value="select">Single choice</option>
-        <option value="multiselect">Multi choice</option><option value="boolean">Yes / No</option><option value="rating">Rating 1–5</option>
-      </select></div>
-    </div>
-    <div class="row">
-      <div><label>Options <span class="opt">(comma-separated, for choice types)</span></label><input id="ff-opts" placeholder="Option A, Option B" /></div>
-      <div class="inline" style="margin-top:26px"><input type="checkbox" id="ff-required" /><label style="margin:0">Required</label></div>
-    </div>
-    <button class="btn btn-primary btn-sm" id="ff-add" style="margin-top:6px">Add question</button>`;
-  body.querySelectorAll('[data-field-del]').forEach(b => b.addEventListener('click', async () => {
-    await api(`/exhibitor-form-fields/${b.dataset.fieldDel}`, { method: 'DELETE' });
-    state.formFields = (await api(`/events/${EVENT_ID}/exhibitor-form-fields`)).fields || [];
-    renderFormFields();
-  }));
-  document.getElementById('ff-add').addEventListener('click', async () => {
-    const label = document.getElementById('ff-label').value.trim();
-    if (!label) return;
-    const kind = document.getElementById('ff-kind').value;
-    const options = document.getElementById('ff-opts').value.split(',').map(s => s.trim()).filter(Boolean);
-    const required = document.getElementById('ff-required').checked;
-    await api(`/events/${EVENT_ID}/exhibitor-form-fields`, { method: 'POST', body: { label, kind, options, required } });
-    state.formFields = (await api(`/events/${EVENT_ID}/exhibitor-form-fields`)).fields || [];
-    renderFormFields();
-  });
+  const link = document.getElementById('form-fields-link');
+  if (link) link.href = `/form-editor.html?event=${EVENT_ID}&type=exhibitor`;
 }
 
 // ── APPLICATIONS (pending / rejected) ───────────────────
@@ -749,29 +711,26 @@ async function handleAppAction(e) {
     const free = state.units.filter(u => u.status === 'available');
     const pref = (a.preferred_units || []).filter(u => u.status === 'available');
     openModal(`<h3>Approve ${esc(a.company_name)}</h3>
-      <p class="sub">This holds the booth and emails them a payment link. Anyone else who asked for the same booth is turned down automatically.</p>
+      <p class="sub">This confirms them immediately and holds the booth — no payment step. Anyone else who asked for the same booth is turned down automatically.</p>
       <label>Booth</label>
       <select id="m-unit">
         <option value="">No specific booth</option>
         ${pref.length ? `<optgroup label="They asked for">${pref.map(u => `<option value="${u.id}" selected>${esc(u.code)}</option>`).join('')}</optgroup>` : ''}
         <optgroup label="Other available">${free.filter(u => !pref.some(p => p.id === u.id)).map(u => `<option value="${u.id}">${esc(u.code)}</option>`).join('')}</optgroup>
       </select>
-      <label>Days to pay</label><input id="m-days" type="number" min="1" value="3" />
-      <p class="hint">After this the hold lapses and the booth goes back on sale.</p>
       <label>Note to them <span class="opt">(optional)</span></label><textarea id="m-note" rows="2"></textarea>
-      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Approve &amp; send link</button></div>`);
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Approve &amp; confirm</button></div>`);
     wireModal();
     document.getElementById('m-save').addEventListener('click', async () => {
       const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Approving…';
       try {
         const r = await api(`/exhibit-applications/${ok}/approve`, { method:'POST', body:{
           event_booth_unit_id: document.getElementById('m-unit').value || null,
-          deadline_days: Number(document.getElementById('m-days').value) || 3,
           note: document.getElementById('m-note').value || null,
         }});
         closeModal(); await loadSales(); await loadEvent();
-        showToast(r.auto_rejected ? `Approved — ${r.auto_rejected} other application(s) turned down` : 'Approved, payment link sent');
-      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Approve & send link'; }
+        showToast(r.auto_rejected ? `Approved — ${r.auto_rejected} other application(s) turned down` : 'Approved and confirmed');
+      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Approve & confirm'; }
     });
     return;
   }

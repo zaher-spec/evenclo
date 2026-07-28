@@ -459,6 +459,38 @@ function renderRegistrationForm(content, event) {
 </script>`;
 }
 
+function renderExhibitApply(content, event) {
+  // Same reasoning as renderRegistrationForm: this section IS the live
+  // exhibit-application widget. It embeds /exhibit — the exact same
+  // renderExhibitHtml the public /exhibit page and the editor preview use —
+  // so there is exactly one apply/checkout flow, never a second drifted copy.
+  const id = `evc-ea-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/exhibit?embed=1" title="Exhibit application"
+            loading="lazy" scrolling="no"
+            style="width:100%;border:0;display:block;min-height:520px;"></iframe>
+  </div>
+</section>
+<script>
+(function(){
+  var frame=document.getElementById('${id}').querySelector('.evc-reg-frame');
+  function fit(){
+    try{
+      var doc=frame.contentWindow.document;
+      var h=Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+      if(h>0) frame.style.height=h+'px';
+    }catch(e){/* not ready yet */}
+  }
+  frame.addEventListener('load',function(){ fit(); setInterval(fit,600); });
+  window.addEventListener('resize',fit);
+})();
+</script>`;
+}
+
 function renderFooter(content, event) {
   const logo = event.logo_url
     ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-footer-logo" />`
@@ -1003,6 +1035,7 @@ const SECTION_RENDERERS = {
   faq_accordion:      renderFaqAccordion,
   registration_cta:   renderRegistrationCta,
   registration_form:  renderRegistrationForm,
+  exhibit_apply:      renderExhibitApply,
   footer:             renderFooter,
   // legacy
   header:             renderNavbar,
