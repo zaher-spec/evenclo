@@ -286,8 +286,11 @@ textarea { resize: vertical; min-height: 60px; }
 <!-- FLAT FORM VIEW (exhibitor application / lead capture questions) -->
 <div class="body" id="flat-view" style="display:none;grid-template-columns:260px 1fr;">
   <div class="fields-col" id="flat-fields-col">
-    <div class="fields-scroll" id="flat-fields-list">
-      <p class="empty-fields">Loading…</p>
+    <div class="fields-scroll">
+      <div id="flat-builtins"></div>
+      <div id="flat-fields-list">
+        <p class="empty-fields">Loading…</p>
+      </div>
     </div>
     <div class="add-type-row">
       <select id="flat-add-type"></select>
@@ -624,9 +627,13 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
     document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     const isPreview = btn.dataset.mode === 'preview';
-    document.getElementById('edit-view').className = isPreview ? 'body preview-only' : 'body';
-    document.getElementById('fields-col').style.display   = isPreview ? 'none' : '';
-    document.getElementById('settings-col').style.display = isPreview ? 'none' : '';
+    const inFlat = formMode !== 'registration';
+    const view = document.getElementById(inFlat ? 'flat-view' : 'edit-view');
+    view.className = isPreview ? 'body preview-only' : 'body';
+    if (inFlat) view.style.gridTemplateColumns = isPreview ? '1fr' : '260px 340px 1fr';
+    ['fields-col', 'settings-col', 'flat-fields-col', 'flat-settings-col'].forEach(id => {
+      const el = document.getElementById(id); if (el) el.style.display = isPreview ? 'none' : '';
+    });
     if (isPreview) schedulePreviewRefresh();
   });
 });
@@ -1270,12 +1277,30 @@ function schedulePreviewRefresh() {
   previewDebounce = setTimeout(refreshPreview, 500);
 }
 
+// Preview always shows whatever mode is being edited, not just the attendee form.
+function previewUrl() {
+  if (formMode === 'exhibitor') return `/dashboard/api/events/${EVENT_ID}/exhibit/preview`;
+  if (formMode === 'leads')     return `/lead-capture.html?preview=${EVENT_ID}`;
+  return `/dashboard/api/events/${EVENT_ID}/form/preview`;
+}
+
 async function refreshPreview() {
   const frame = document.getElementById('preview-frame');
   if (!frame) return;
+  const url = previewUrl();
+  const link = document.getElementById('topbar-preview-link');
+  if (link) link.href = url;
+  // lead-capture.html is a real page that fetches on its own origin, so it has
+  // to load as a document — srcdoc would give it a null origin.
+  if (formMode === 'leads') {
+    frame.removeAttribute('srcdoc');
+    frame.src = url + '&_=' + Date.now();
+    return;
+  }
   try {
-    const res = await fetch(`/dashboard/api/events/${EVENT_ID}/form/preview`, { credentials:'include' });
+    const res = await fetch(url, { credentials:'include' });
     if (!res.ok) return;
+    frame.removeAttribute('src');
     frame.srcdoc = await res.text();
   } catch(_) {}
 }
@@ -1292,6 +1317,14 @@ const FLAT_MODES = {
     createPath: `/events/${EVENT_ID}/exhibitor-form-fields`,
     itemPath: id => `/exhibitor-form-fields/${id}`,
     reorderPath: `/events/${EVENT_ID}/exhibitor-form-fields/reorder`,
+    // Collected by the application widget itself (exhibit-renderer.js) — shown
+    // here so the list is the whole form, not just the custom half.
+    builtins: [
+      { label: 'Company name', required: true },
+      { label: 'Your name' },
+      { label: 'Email', required: true },
+      { label: 'Phone' },
+    ],
   },
   leads: {
     label: 'Lead capture questions',
@@ -1299,6 +1332,13 @@ const FLAT_MODES = {
     createPath: `/events/${EVENT_ID}/lead-qualifiers`,
     itemPath: id => `/lead-qualifiers/${id}`,
     reorderPath: `/events/${EVENT_ID}/lead-qualifiers/reorder`,
+    // Always on the badge-scan screen (lead-capture.html).
+    builtins: [
+      { label: 'Attendee details', note: 'from badge scan' },
+      { label: 'Rating', note: '1–5 stars' },
+      { label: 'Temperature', note: 'hot / warm / cold' },
+      { label: 'Notes' },
+    ],
   },
 };
 let formMode = 'registration';
@@ -1315,11 +1355,16 @@ function setFormMode(mode) {
   formMode = mode;
   document.querySelectorAll('#form-mode-tabs .tab').forEach(b => b.classList.toggle('active', b.dataset.formMode === mode));
   try { history.replaceState(null, '', '?event=' + EVENT_ID + '&type=' + mode); } catch (e) {}
+  // One preview pane, shared between the wizard and the flat views — moved
+  // rather than duplicated so the device buttons keep driving the same iframe.
+  const previewCol = document.getElementById('preview-col');
   if (mode === 'registration') {
+    document.getElementById('edit-view').appendChild(previewCol);
     document.getElementById('wiz-rail').style.display = '';
     document.getElementById('wiz-foot').style.display = '';
     document.getElementById('flat-view').style.display = 'none';
     showStage(stage);
+    schedulePreviewRefresh();
     return;
   }
   document.getElementById('wiz-rail').style.display = 'none';
@@ -1327,8 +1372,12 @@ function setFormMode(mode) {
   ['edit-view', 'types-panel', 'steps-panel', 'tickets-panel', 'publish-panel', 'settings-panel'].forEach(id => {
     const el = document.getElementById(id); if (el) el.style.display = 'none';
   });
-  document.getElementById('flat-view').style.display = 'grid';
+  const flat = document.getElementById('flat-view');
+  flat.appendChild(previewCol);
+  flat.style.gridTemplateColumns = '260px 340px 1fr';
+  flat.style.display = 'grid';
   loadFlatMode(mode);
+  schedulePreviewRefresh();
 }
 
 async function loadFlatMode(mode) {
@@ -1340,14 +1389,26 @@ async function loadFlatMode(mode) {
   try {
     const d = await apiFetch(cfg.listPath);
     flatFields = d[cfg.listKey] || [];
+    renderFlatBuiltins(mode);
     renderFlatList(mode);
     initFlatSortable(mode);
   } catch (err) { showToast('Load failed: ' + err.message, true); }
 }
 
+function renderFlatBuiltins(mode) {
+  const wrap = document.getElementById('flat-builtins');
+  const builtins = FLAT_MODES[mode].builtins || [];
+  wrap.innerHTML = builtins.map(b => `
+    <div class="field-row" style="opacity:.6;cursor:default;">
+      <span class="drag-handle" style="visibility:hidden;">⠿</span>
+      <span class="field-name">${esc(b.label)}${b.required ? ' *' : ''}${b.note ? ` <span style="opacity:.7;font-weight:400;">— ${esc(b.note)}</span>` : ''}</span>
+      <span class="field-type-badge" title="Built in — always collected, can't be edited or removed">🔒 Built-in</span>
+    </div>`).join('');
+}
+
 function renderFlatList(mode) {
   const wrap = document.getElementById('flat-fields-list');
-  if (!flatFields.length) { wrap.innerHTML = '<p class="empty-fields">No questions yet. Add one below.</p>'; return; }
+  if (!flatFields.length) { wrap.innerHTML = '<p class="empty-fields">No extra questions yet. Add one below.</p>'; return; }
   wrap.innerHTML = flatFields.map(f => `
     <div class="field-row${f.id === activeFlatId ? ' active' : ''}" data-field-id="${esc(f.id)}">
       <span class="drag-handle" title="Drag to reorder">⠿</span>

@@ -1288,17 +1288,35 @@ function openPageSettingsDrawer() {
   });
 }
 
+// Starter recipes for the pages that back a built-in route: /exhibit, /register
+// and /explore only render their CMS page when one exists, so an event seeded
+// before those routes existed has no way to reach them except from here.
+const PAGE_PRESETS = {
+  blank:    { label: 'Blank page',           title: '',         slug: '',         types: [] },
+  exhibit:  { label: 'Exhibit application',  title: 'Exhibit',  slug: 'exhibit',  types: ['navbar', 'exhibit_apply', 'footer'] },
+  register: { label: 'Registration',         title: 'Register', slug: 'register', types: ['navbar', 'registration_form', 'footer'] },
+  explore:  { label: '3D Compound Explorer', title: 'Explore',  slug: 'explore',  types: ['navbar', 'real_estate_explorer', 'footer'] },
+};
+
 function openNewPageDrawer() {
   selectedId = null; renderRail();
   openDrawerShell('newpage', 'New page', 'Adds a page to this event site', false);
   const body = $('drawer-body');
   body.innerHTML = `
+    <label>Start from</label>
+    <select id="np-preset">
+      ${Object.entries(PAGE_PRESETS).map(([k, p]) => `<option value="${k}">${escapeHtml(p.label)}</option>`).join('')}
+    </select>
     <label>Page title</label>
     <input type="text" id="np-title" placeholder="e.g. Speakers" />
     <label>Slug (URL path)</label>
     <input type="text" id="np-slug" placeholder="e.g. speakers" />
     <p class="field-note">The page will live at ${escapeHtml(event_.slug || 'your-event')}.evenclo.com/&lt;slug&gt;. It stays unlisted until you link to it and publish.</p>
     <button class="btn btn-primary" id="np-create" style="margin-top:14px;width:100%;justify-content:center;">Create page</button>`;
+  $('np-preset').addEventListener('change', () => {
+    const p = PAGE_PRESETS[$('np-preset').value];
+    $('np-title').value = p.title; $('np-slug').value = p.slug;
+  });
   $('np-title').addEventListener('input', () => {
     $('np-slug').value = $('np-title').value.toLowerCase().trim().replace(/[^a-z0-9\s-]/g, '').replace(/\s+/g, '-').slice(0, 40);
   });
@@ -1306,14 +1324,21 @@ function openNewPageDrawer() {
     const title = $('np-title').value.trim();
     const slug = $('np-slug').value.trim();
     if (!title || !slug) { toast('Title and slug are required', true); return; }
+    const preset = PAGE_PRESETS[$('np-preset').value] || PAGE_PRESETS.blank;
     try {
       const created = await api(`/events/${eventId}/pages`, { method: 'POST', body: { title, slug } });
+      for (let i = 0; i < preset.types.length; i++) {
+        await api(`/pages/${created.id}/sections`, {
+          method: 'POST',
+          body: { type: preset.types[i], content: SEC[preset.types[i]].defaults || {}, sort_order: i },
+        });
+      }
       pages.push(created);
       activePage = created;
       closeDrawer(); renderPageTabs();
       await loadSections();
       markDirty();
-      toast('Page created — add sections to it.');
+      toast(preset.types.length ? 'Page created — edit its sections.' : 'Page created — add sections to it.');
     } catch (err) { toast(err.message, true); }
   });
 }

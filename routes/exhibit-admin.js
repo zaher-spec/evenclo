@@ -8,6 +8,8 @@ import { getAdapter } from '../payments/index.js';
 import { decryptJson } from '../crypto-util.js';
 import { streamPrivateFile } from '../private-upload.js';
 import { computeOrder } from '../payments/pricing.js';
+import { listExhibitPackages } from './exhibit.js';
+import { renderExhibitHtml } from '../exhibit-renderer.js';
 import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
 import {
   sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, portalUrlFor,
@@ -179,6 +181,22 @@ export default function exhibitAdminRoutes(pool) {
        WHERE f.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
     return rows[0] || null;
   }
+
+  // GET /events/:eventId/exhibit/preview — the real vendor widget, rendered for
+  // the Form Builder's preview iframe. Same function /exhibit uses, so the
+  // preview can't drift from what vendors actually see.
+  router.get('/events/:eventId/exhibit/preview', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const packages = await listExhibitPackages(pool, ev);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(renderExhibitHtml({
+        event: ev, packages, embed: true,
+        preview: true, previewApiBase: ev.slug ? `https://${ev.slug}.evenclo.com` : '',
+      }));
+    } catch (e) { next(e); }
+  });
 
   router.get('/events/:eventId/exhibitor-form-fields', requireTenantUser, async (req, res, next) => {
     try {

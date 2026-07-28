@@ -132,7 +132,29 @@ let scanner=null, scanBusy=false;
 
 function flash(msg){ const f=$('flash'); f.textContent=msg; f.classList.add('on'); setTimeout(()=>f.classList.remove('on'),1600); if(navigator.vibrate)navigator.vibrate(50); }
 
+// ?preview=<eventId> — the Form Builder iframes this page to show organizers
+// the real capture screen. No exhibitor session, no scanning, no saving: the
+// qualifiers come from the dashboard API and the attendee is a stand-in.
+const PREVIEW_EVENT = new URLSearchParams(location.search).get('preview');
+
 (async function init(){
+  if(PREVIEW_EVENT){
+    try{
+      const r=await fetch('/dashboard/api/events/'+encodeURIComponent(PREVIEW_EVENT)+'/lead-qualifiers',{credentials:'include'});
+      const d=await r.json();
+      CFG={enabled:true, qualifiers:(d.qualifiers||[]), consent_note:null};
+    }catch{ CFG={enabled:true,qualifiers:[],consent_note:null}; }
+    $('co').textContent='Preview';
+    document.querySelector('.tabs').classList.add('hidden');
+    $('scan').closest('.card').classList.add('hidden');
+    buildStars();
+    document.querySelectorAll('.temps button').forEach(b=>b.addEventListener('click',()=>{
+      const t=b.dataset.t; cur.temperature = cur.temperature===t?null:t; paintTemp();
+    }));
+    openForm({ contact:{name:'Sample Attendee'}, display:[{label:'Company',value:'Acme Inc.'},{label:'Job title',value:'Head of Procurement'}] });
+    $('save').disabled=true; $('save').textContent='Save lead (disabled in preview)';
+    return;
+  }
   try {
     CFG = await api('/exhibitor/leads/config');
     EVENT_KEY = (CFG.event&&CFG.event.slug)||'default';
