@@ -132,7 +132,7 @@ app.post('/internal/webhooks/whatsapp', (req, res) => {
 // ── Scheduled emails processor ──
 // Primary: Cloud Scheduler POSTs here every 10 min with the shared secret.
 app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
   try { res.json({ processed: await processScheduledEmails(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
@@ -142,7 +142,7 @@ app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
 // secret; the dispatcher claims due campaigns one at a time (FOR UPDATE SKIP
 // LOCKED) and sends, skipping anyone already messaged so retries never double up.
 app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
   try { res.json({ dispatched: await dispatchDueCampaigns(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
