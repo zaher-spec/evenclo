@@ -12,7 +12,7 @@ import cookieParser from 'cookie-parser';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { resolveEvent } from './auth.js';
+import { resolveEvent, requireTenantUser, roleGate } from './auth.js';
 import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
 import pagesRoutes from './routes/pages.js';
@@ -40,6 +40,10 @@ import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
 import invitationsRoutes from './routes/invitations.js';
 import leadsRoutes from './routes/leads.js';
 import badgeRoutes from './routes/badges.js';
+import { createMetaRouter } from './routes/meta.js';
+import { createMetaReadRouter } from './routes/meta-read.js';
+import { createMetaWriteRouter } from './routes/meta-write.js';
+import { makeRequireMetaEnabled } from './lib/meta/index.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
@@ -111,6 +115,24 @@ app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
 app.use('/dashboard/api', leadsRoutes(pool));
 app.use('/dashboard/api', badgeRoutes(pool));
+
+// Meta (Facebook/Instagram) ads integration — only mounts if the Meta app
+// secrets are configured (lib/meta/config.js#assertMetaConfig); missing
+// config disables the feature instead of crashing the server on boot.
+try {
+  const metaDeps = {
+    db: pool,
+    requireAuth: (req, res, next) => requireTenantUser(req, res, () => { req.tenantId = req.user.tenant_id; next(); }),
+    requireRole: (...roles) => roleGate(pool, (req, role) => roles.includes(role) || role === 'owner'),
+    requireMetaEnabled: makeRequireMetaEnabled(pool),
+  };
+  app.use('/dashboard/api/meta', createMetaRouter(metaDeps));
+  app.use('/dashboard/api/meta', createMetaReadRouter(metaDeps));
+  app.use('/dashboard/api/meta', createMetaWriteRouter(metaDeps));
+  console.log('Meta ads integration mounted at /dashboard/api/meta');
+} catch (err) {
+  console.warn('Meta ads integration disabled:', err.message);
+}
 
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts

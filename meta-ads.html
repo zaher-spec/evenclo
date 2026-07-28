@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Meta Ads — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+.top a { color:var(--text); text-decoration:none; font-weight:800; }
+.top a span { color:var(--purple); }
+.ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.wrap { max-width:920px; margin:0 auto; padding:18px 16px 40px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+h2 { font-size:15px; margin-bottom:4px; }
+.sub { font-size:12.5px; color:var(--text-muted); margin-bottom:14px; }
+.btn { padding:10px 16px; border:none; border-radius:10px; font-weight:700; cursor:pointer; font-size:14px; }
+.btn.primary { background:var(--purple); color:#fff; }
+.btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+.btn:disabled { opacity:.5; cursor:default; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.muted { color:var(--text-muted); font-size:13px; padding:14px 4px; }
+.pill { font-size:11px; font-weight:800; padding:3px 8px; border-radius:20px; text-transform:uppercase; }
+.pill.on { background:#e2f6ec; color:var(--ok); }
+.pill.off { background:#fbe1e8; color:var(--danger); }
+table { width:100%; border-collapse:collapse; font-size:13.5px; }
+th,td { text-align:start; padding:9px 10px; border-bottom:1px solid var(--border); }
+th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
+tr:last-child td { border-bottom:none; }
+.kv { display:grid; grid-template-columns:140px 1fr; gap:6px 12px; font-size:13px; margin-top:10px; }
+.kv b { color:var(--text-muted); font-weight:600; }
+.banner { padding:10px 14px; border-radius:10px; font-size:13px; margin-bottom:16px; }
+.banner.ok { background:#e2f6ec; color:var(--ok); }
+.banner.err { background:#fbe1e8; color:var(--danger); }
+</style>
+</head>
+<body>
+<script src="/shell.js"></script>
+<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+<div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
+
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
+  const r=await fetch(DASH+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',body:m!=='GET'&&o.body!==undefined?JSON.stringify(o.body):undefined});
+  let d=null; try{ d=await r.json(); }catch{} if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')')); return d; }
+
+(async function init(){
+  if(eventId){
+    try{
+      const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+      if(ev){ $('ev').textContent=ev.title; document.title=ev.title+' — Meta Ads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
+    }catch(e){}
+  } else { $('back').href='/'; }
+  render();
+})();
+
+function banner(){
+  const p=new URLSearchParams(location.search);
+  const meta=p.get('meta');
+  if(meta==='connected') return '<div class="banner ok">Meta account connected.</div>';
+  if(meta==='error') return '<div class="banner err">Connection failed: '+esc(p.get('reason')||'unknown error')+'</div>';
+  return '';
+}
+
+async function render(){
+  $('wrap').innerHTML=banner()+`
+    <div class="card"><h2>Connection</h2><div class="sub">Connect a Meta Business account to sync ad campaigns into evenclo.</div><div id="conn-body" class="muted">…</div></div>
+    <div class="card"><div class="row"><h2>Campaigns</h2><button class="btn ghost sm right" id="sync-btn" style="margin-inline-start:auto" disabled>Sync now</button></div><div class="sub">Pulled from your connected ad account.</div><div id="camp-body" class="muted">…</div></div>`;
+  await loadStatus();
+}
+
+async function loadStatus(){
+  const body=$('conn-body');
+  let s={connected:false};
+  try{ s=await api('/meta/status'); }
+  catch(e){
+    body.innerHTML='<div class="muted">'+esc(e.message==='Not authenticated'||e.message==='meta_disabled'?'Meta ads isn’t enabled for this account yet — ask evenclo support to turn it on.':e.message)+'</div>';
+    return;
+  }
+  if(!s.connected){
+    body.innerHTML=`<div class="row"><span class="pill off">Not connected</span></div>
+      <div class="row" style="margin-top:12px"><button class="btn primary" id="connect-btn">Connect Meta account</button></div>`;
+    $('connect-btn').addEventListener('click',connect);
+    return;
+  }
+  body.innerHTML=`<div class="row"><span class="pill on">Connected</span></div>
+    <div class="kv">
+      <b>Ad account</b><span>${esc(s.adAccountId||'—')}</span>
+      <b>Page</b><span>${esc(s.pageId||'—')}</span>
+      <b>Instagram</b><span>${esc(s.igUserId||'—')}</span>
+      <b>Scopes</b><span>${esc((s.scopes||[]).join(', ')||'—')}</span>
+    </div>
+    <div class="row" style="margin-top:14px"><button class="btn ghost" id="disconnect-btn">Disconnect</button></div>`;
+  $('disconnect-btn').addEventListener('click',disconnect);
+  $('sync-btn').disabled=false;
+  $('sync-btn').addEventListener('click',sync);
+  loadCampaigns();
+}
+
+async function connect(){
+  try{ const {url}=await api('/meta/connect'+(eventId?('?event='+encodeURIComponent(eventId)):'')); location.href=url; }
+  catch(e){ alert(e.message); }
+}
+
+async function disconnect(){
+  if(!confirm('Disconnect this Meta account? Existing campaigns stop syncing.')) return;
+  try{ await api('/meta/disconnect',{method:'POST'}); render(); }
+  catch(e){ alert(e.message); }
+}
+
+async function sync(){
+  const btn=$('sync-btn'); btn.disabled=true; btn.textContent='Syncing…';
+  try{ await api('/meta/sync',{method:'POST'}); await loadCampaigns(); }
+  catch(e){ alert(e.message); }
+  finally{ btn.disabled=false; btn.textContent='Sync now'; }
+}
+
+async function loadCampaigns(){
+  const body=$('camp-body');
+  try{
+    const {campaigns}=await api('/meta/campaigns');
+    if(!campaigns||!campaigns.length){ body.innerHTML='<div class="muted">No campaigns synced yet — click Sync now.</div>'; return; }
+    body.innerHTML=`<table><thead><tr><th>Name</th><th>Objective</th><th>Status</th><th>Daily budget</th></tr></thead><tbody>
+      ${campaigns.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc(c.objective||'—')}</td><td>${esc(c.effective_status||c.status||'—')}</td><td>${c.daily_budget?esc(c.daily_budget):'—'}</td></tr>`).join('')}
+      </tbody></table>`;
+  }catch(e){ body.innerHTML='<div class="muted">'+esc(e.message)+'</div>'; }
+}
+</script>
+</body>
+</html>

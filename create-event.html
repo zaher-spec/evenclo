@@ -107,6 +107,11 @@
       <div><label for="f-venue">Venue name</label><input id="f-venue" placeholder="The Grand Pavilion" /></div>
       <div><label for="f-city">City</label><input id="f-city" placeholder="Cairo" /></div>
     </div>
+    <label style="display:flex; align-items:center; gap:8px; margin-top:18px;">
+      <input id="f-meta-ads" type="checkbox" style="width:auto;" />
+      <span style="font-weight:600; color:var(--text);">Enable Meta Ads</span>
+    </label>
+    <div class="sub" style="margin-top:2px;">Lets this account connect a Meta (Facebook/Instagram) ad account and sync campaigns. Applies to your whole account, not just this event.</div>
     <div class="err" id="e1"></div>
     <div class="foot">
       <a class="btn btn-ghost" href="/dashboard.html">Cancel</a>
@@ -257,6 +262,8 @@ async function boot() {
   if (me.role === 'checkin') { location.href = '/dashboard.html'; return; }
   canInvite = me.role === 'owner';
   renderTemplates();
+  // Pre-check the box if Meta ads is already enabled for this account.
+  api('/meta/status').then(() => { $('f-meta-ads').checked = true; }).catch(() => {});
   if (!canInvite) { $('owner-notice').style.display = 'block'; $('invites-wrap').style.display = 'none'; }
   else addInvite();
   wire();
@@ -336,7 +343,7 @@ async function createEvent(withInvites) {
     ends_at: endRaw ? new Date(endRaw).toISOString() : null,
     venue_name: val('f-venue') || null, venue_city: val('f-city') || null,
     primary_color: val('f-primary') || state.primary, accent_color: val('f-accent') || state.accent,
-    template: state.template,
+    template: state.template, meta_ads_enabled: $('f-meta-ads').checked,
   };
 
   let event;

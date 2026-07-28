@@ -28,6 +28,7 @@
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
+    { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads.html?event=${ev.id}`,                       roles: ['owner','admin'] },
   ];
   function currentKey() {
     const p = location.pathname;
@@ -44,6 +45,7 @@
     if (/badge-designer\.html/.test(p)) return 'badges';
     if (/badge-kiosk\.html/.test(p)) return 'badge-kiosk';
     if (/team\.html/.test(p)) return 'team';
+    if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';
       if (location.hash === '#analytics') return 'analytics';

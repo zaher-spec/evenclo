@@ -168,7 +168,7 @@ export default function tenantRoutes(pool) {
   });
 
   router.post('/events', requireTenantUser, async (req, res, next) => {
-    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template } = req.body;
+    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template, meta_ads_enabled } = req.body;
     if (!title || !slug) {
       return res.status(400).json({ error: 'title and slug are required' });
     }
@@ -202,6 +202,14 @@ export default function tenantRoutes(pool) {
       // the whole event creation rolls back rather than leaving an event with
       // a partial or missing template.
       await seedDefaultTemplate(client, event.id, templateKey);
+
+      // meta_ads_enabled toggles the tenant-wide Meta ads capability (there's
+      // one Meta ad account connection per tenant, not per event — see
+      // lib/meta/require-meta-enabled.js). Only touch it if the form actually
+      // sent the field, so other callers of this endpoint can't reset it.
+      if (typeof meta_ads_enabled === 'boolean') {
+        await client.query(`UPDATE tenants SET meta_enabled = $1 WHERE id = $2`, [meta_ads_enabled, req.user.tenant_id]);
+      }
 
       await client.query('COMMIT');
       res.status(201).json(event);

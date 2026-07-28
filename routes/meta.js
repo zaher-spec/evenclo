@@ -31,11 +31,22 @@ export function createMetaRouter({
   const gate = requireRole('admin', 'marketing');
   const guard = [requireAuth, requireMetaEnabled, gate];
 
-  // GET /meta/connect → returns the Facebook Login for Business URL.
+  // GET /meta/connect[?event=] → returns the Facebook Login for Business URL.
+  // The event id (if given) rides along in the CSRF state so the callback can
+  // send the browser back to the event the user started from instead of a
+  // bare, context-less admin page.
   router.get('/connect', ...guard, async (req, res, next) => {
     try {
+      let eventId = null;
+      if (req.query.event) {
+        const { rows } = await db.query(
+          `SELECT id FROM events WHERE id = $1 AND tenant_id = $2`,
+          [req.query.event, req.tenantId],
+        );
+        eventId = rows[0] ? rows[0].id : null;
+      }
       const nonce = newStateNonce();
-      await stateStore.put(nonce, req.tenantId);
+      await stateStore.put(nonce, req.tenantId, eventId);
       res.json({ url: buildLoginUrl(nonce) });
     } catch (e) {
       next(e);
@@ -44,6 +55,7 @@ export function createMetaRouter({
 
   // GET /meta/callback → code exchange, resolve assets, persist connection.
   router.get('/callback', async (req, res) => {
+    let returnQuery = '';
     try {
       const {
         code, state, error, error_description: errorDescription,
@@ -51,7 +63,9 @@ export function createMetaRouter({
       if (error) {
         return res.redirect(`${META_ADMIN_RETURN_URL}?meta=error&reason=${encodeURIComponent(errorDescription || error)}`);
       }
-      const tenantId = state && (await stateStore.take(state));
+      const stateData = state && (await stateStore.take(state));
+      const tenantId = stateData && stateData.tenantId;
+      returnQuery = stateData && stateData.eventId ? `&event=${encodeURIComponent(stateData.eventId)}` : '';
       if (!tenantId) {
         return res.redirect(`${META_ADMIN_RETURN_URL}?meta=error&reason=invalid_state`);
       }
@@ -85,9 +99,9 @@ export function createMetaRouter({
         connectedBy: null,
       });
 
-      return res.redirect(`${META_ADMIN_RETURN_URL}?meta=connected`);
+      return res.redirect(`${META_ADMIN_RETURN_URL}?meta=connected${returnQuery}`);
     } catch (e) {
-      return res.redirect(`${META_ADMIN_RETURN_URL}?meta=error&reason=${encodeURIComponent(e.message)}`);
+      return res.redirect(`${META_ADMIN_RETURN_URL}?meta=error&reason=${encodeURIComponent(e.message)}${returnQuery}`);
     }
   });
 
@@ -147,13 +161,13 @@ export function createMetaRouter({
 function defaultStateStore() {
   const map = new Map();
   return {
-    async put(nonce, tenantId) { map.set(nonce, { tenantId, ts: Date.now() }); },
+    async put(nonce, tenantId, eventId = null) { map.set(nonce, { tenantId, eventId, ts: Date.now() }); },
     async take(nonce) {
       const v = map.get(nonce);
       if (!v) return null;
       map.delete(nonce);
       if (Date.now() - v.ts > 10 * 60 * 1000) return null;
-      return v.tenantId;
+      return { tenantId: v.tenantId, eventId: v.eventId };
     },
   };
 }
