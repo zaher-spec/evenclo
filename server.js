@@ -45,7 +45,6 @@ import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPage, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
-import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -171,7 +170,6 @@ app.use('/api', exhibitRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
 app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
-app.use('/api', exhibitorMobileAuthRoutes(pool));
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if

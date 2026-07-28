@@ -143,6 +143,26 @@ export async function sendTransferInstructions({ event, to, companyName, payUrl,
   });
 }
 
+// Lead capture is opt-in from the organizer's side and easy to miss from the
+// exhibitor's — there's no obvious door to it in the portal until they're told.
+// This is that telling. The CTA is a magic link that signs them in AND lands
+// them straight on the capture screen (?to=leads), so a booth staffer can go
+// from email to scanning in one tap on their phone.
+export async function sendLeadCaptureLink({ event, to, companyName, captureUrl }) {
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: `Capture leads at ${event.title}`,
+    html: shell({
+      event,
+      heading: 'Scan badges, capture leads',
+      body: `<p>You're set up to capture leads at <strong>${esc(event.title)}</strong>.</p>
+             <p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>`,
+      cta: 'Open lead capture', ctaUrl: captureUrl,
+      footNote: `This link is personal to ${esc(companyName)} — don't forward it. You'll also find <strong>Capture leads</strong> any time inside your exhibitor portal.`,
+    }),
+  });
+}
+
 // Self-service sign-in link, requested from the mobile app (or a "resend link"
 // on the web). Unlike sendBoothConfirmed this carries no booth news — it exists
 // only to get an existing exhibitor back into their portal.
@@ -210,6 +230,11 @@ export async function sendExhibitorPasswordLink({ event, to, token, expiresAt })
 
 export function portalUrlFor(event, token) {
   return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
+}
+// Same magic link, but tells the portal to bounce the signed-in exhibitor
+// straight to the capture screen instead of the portal home.
+export function captureLinkFor(event, token) {
+  return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}&to=leads`;
 }
 export function payUrlFor(event, token) {
   return `${origin(event)}/exhibit/pay?t=${encodeURIComponent(token)}`;
