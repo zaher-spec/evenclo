@@ -81,6 +81,14 @@
         inset-inline-end: 0; padding: 0 8px; overflow-x: auto; }
       #evenshell .es-brand { margin: 0; font-size: 14px; }
       #evenshell .es-event, #evenshell .es-role { display: none; }
+      #evenshell a, #evenshell button, #evenshell .es-group { flex-shrink: 0; }
+      /* The bar scrolls horizontally, so an inline dropdown would be clipped —
+         position:fixed escapes the ancestor's overflow. */
+      #evenshell .es-group.es-open .es-group-body {
+        display: flex; gap: 4px; position: fixed; top: 46px; inset-inline-start: 0; inset-inline-end: 0;
+        margin: 0; padding: 6px 8px; background: #3a2451; border-inline-start: none;
+        border-top: 1px solid rgba(255,255,255,.14); box-shadow: 0 10px 24px rgba(0,0,0,.35);
+        overflow-x: auto; z-index: 501; }
     }
     #evenshell .es-group-head { display: flex; align-items: center; justify-content: space-between; width: 100%; }
     #evenshell .es-caret { font-size: 9px; opacity: .6; transition: transform .15s; }

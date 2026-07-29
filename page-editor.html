@@ -133,6 +133,25 @@ textarea.code { font-family: 'SF Mono', Consolas, Monaco, monospace; font-size: 
 #toast.on { opacity: 1; }
 #toast.err { border-color: var(--danger); }
 .center-msg { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--text-muted); text-align: center; line-height: 1.7; }
+
+@media (max-width: 760px) {
+  .topbar { height: auto; flex-wrap: wrap; padding: 8px 10px; gap: 6px; }
+  .spacer { display: none; }
+  .page-tabs { max-width: 100%; }
+  .event-name { max-width: 45vw; }
+  /* section list on top, preview below — never side by side */
+  .editor-body { flex-direction: column; }
+  .rail { width: auto; max-height: 34vh; border-inline-end: none; border-bottom: 1px solid var(--border); }
+  .canvas { padding: 10px; }
+  /* settings drawer becomes a bottom sheet */
+  .drawer { position: fixed; inset-inline: 0; bottom: 0; top: auto; width: auto; height: 0;
+    border-inline-start: none; border-top: 1px solid var(--border); z-index: 40;
+    transition: height .18s ease; box-shadow: 0 -10px 30px rgba(42,33,64,.22); }
+  .drawer.open { width: auto; height: 82vh; }
+  .drawer-head, .drawer-tabs, .drawer-body { min-width: 0; }
+  .palette-grid { grid-template-columns: 1fr 1fr; }
+  input, select, textarea { font-size: 16px; }   /* no iOS zoom-on-focus */
+}
 </style>
 </head>
 <body>

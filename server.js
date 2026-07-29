@@ -369,7 +369,7 @@ app.get('/explore', async (req, res, next) => {
 });
 
 // Public interactive floor plan. Same subdomain rule and CMS-page-first pattern
-// as /exhibit and /explore. ?pick=<event_package_id> is the vendor-facing
+// as /exhibit and /explore. ?pick=any (or =<event_package_id>) is the vendor-facing
 // variant the apply widget iframes — it selects a booth and postMessages it
 // back, it never sells anything itself.
 app.get('/floorplan', async (req, res, next) => {

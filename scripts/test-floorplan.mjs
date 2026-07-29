@@ -7,6 +7,7 @@
 
 import assert from 'assert';
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
+import { renderExhibitHtml } from '../exhibit-renderer.js';
 import { normalizeProfile } from '../packages/sales.js';
 
 const event = { title: 'Expo', primary_color: '#624185', accent_color: '#FFA345' };
@@ -53,6 +54,40 @@ function scriptOf(html) {
   // A vendor picking a stand still sees the whole hall, sold neighbours included.
   assert.ok(js.includes('A-2'), 'pick mode shows booths it cannot sell too');
   console.log('ok  pick mode wires the booth choice back to the apply widget');
+}
+
+// ── plan-first pick mode (?pick=any) ───────────────────────
+{
+  const html = renderFloorPlanHtml({ event, halls, booths, pick: 'any', embed: true });
+  const js = scriptOf(html);
+  assert.match(js, /var PICK\s*=\s*"any"/, 'plan-first mode carries the "any" sentinel');
+  assert.match(js, /PICK === 'any'/, 'every free booth must be pickable, not just one package');
+  assert.match(js, /pkg: b\.event_package_id/, 'the pick must report which package the booth belongs to');
+}
+
+// ── the two exhibit flows ──────────────────────────────────
+{
+  const pkgs = [
+    { id: 'ep1', name: 'Standard booth', kind: 'booth', price: 5000, currency: 'EGP',
+      sales_mode: 'approval_first', selection_mode: 'unit', units: [{ id: 'b1', code: 'A-1' }],
+      includes: [], requirements: [] },
+    { id: 'ep2', name: 'Gold sponsor', kind: 'sponsorship', price: 20000, currency: 'EGP',
+      sales_mode: 'approval_first', selection_mode: null, units: [], includes: [], requirements: [] },
+  ];
+  // plan off: every package is a card, nothing embeds the plan
+  const off = renderExhibitHtml({ event: { ...event, floorplan_in_apply: false }, packages: pkgs });
+  new Function(off.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  assert.ok(off.includes('data-pick="ep1"') && off.includes('data-pick="ep2"'), 'list view cards every package');
+  assert.ok(!off.includes('/floorplan?pick='), 'list view must not embed the plan');
+
+  // plan on: the plan is the landing view, unit packages are picked off it,
+  // and only the packages with no stand to pick stay as cards.
+  const on = renderExhibitHtml({ event: { ...event, floorplan_in_apply: true }, packages: pkgs });
+  new Function(on.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  assert.ok(on.includes('/floorplan?pick=any&amp;embed=1'), 'plan-first embeds the plan as chooser');
+  assert.ok(!on.includes(`data-pick="ep1"`), "unit packages are picked on the plan, not carded");
+  assert.ok(on.includes(`data-pick="ep2"`), "packages with no stands must stay reachable");
+  console.log('ok  exhibit flow: plan-first vs list view');
 }
 
 // ── empty plan ─────────────────────────────────────────────

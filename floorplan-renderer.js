@@ -8,8 +8,10 @@
 // Two modes, one file:
 //   public  — attendees browse; taken booths show the exhibitor's name, logo,
 //             description, links and handouts. No reserve anything.
-//   pick    — rendered inside the exhibit apply widget (?pick=<event_package_id>).
-//             Available booths are selectable; picking one postMessages the
+//   pick    — rendered inside the exhibit apply widget. ?pick=any is the plan-first
+//             flow (the plan IS the package chooser — every free booth is
+//             selectable and the pick reports its package back); ?pick=<event_package_id>
+//             narrows it to one package. Either way picking postMessages the
 //             booth back to the parent widget, which owns the actual
 //             application/checkout. The plan never touches money.
 
@@ -166,10 +168,11 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
     var b = BOOTHS.filter(function(x){ return x.id === id; })[0];
     if (!b || b.status === 'blocked') return;
     var co = b.company;
-    // Pickable only if it's free AND part of the package being applied for —
-    // the vendor still sees every other stand, because who is next door is
-    // half of why anyone picks a spot.
-    var canPick = !!PICK && b.status === 'available' && b.event_package_id === PICK;
+    // Pickable only if it's free and — unless we're the package chooser
+    // ('any') — part of the package being applied for. The vendor still sees
+    // every other stand, because who is next door is half of why anyone picks
+    // a spot.
+    var canPick = !!PICK && b.status === 'available' && (PICK === 'any' || b.event_package_id === PICK);
     qs('#fp-panel').innerHTML =
       '<button class="fp-close" data-close>\\u00d7</button>' +
       '<h3>' + esc(b.code) + '</h3>' +
@@ -197,7 +200,8 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
       picked = b.id;
       // The plan reports the choice; the apply widget owns the application and
       // the money. Two flows here would be two ways to double-sell a booth.
-      try { parent.postMessage({ type: 'evc-booth-pick', id: b.id, code: b.code }, '*'); } catch (e) {}
+      try { parent.postMessage({ type: 'evc-booth-pick', id: b.id, code: b.code,
+                                 pkg: b.event_package_id }, '*'); } catch (e) {}
       close(); render();
     });
   }

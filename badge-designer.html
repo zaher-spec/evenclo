@@ -49,6 +49,18 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
 .hint { font-size:10.5px; color:var(--dim); line-height:1.45; }
 .mtags { display:flex; flex-wrap:wrap; gap:4px; }
 .mtag { font-size:10px; font-family:ui-monospace,monospace; background:var(--surface2); border:1px solid var(--border); border-radius:5px; padding:2px 5px; cursor:pointer; }
+
+@media (max-width:760px) {
+  .topbar { height:auto; flex-wrap:wrap; padding:8px 10px; gap:6px; }
+  .topbar select { width:100% !important; }
+  /* canvas first, then setup panel, then layers/props — stacked, page scrolls */
+  .layout { grid-template-columns:1fr; height:auto; }
+  .canvas-wrap { order:-1; min-height:52vh; padding:10px 0; }
+  .panel { border-right:none; border-bottom:1px solid var(--border); overflow:visible; }
+  .panel:last-child { border-left:none; border-bottom:none; }
+  #code-editor { position:fixed; inset:46px 0 0; }
+  input, select, textarea { font-size:16px; }   /* no iOS zoom-on-focus */
+}
 </style>
 </head>
 <body>

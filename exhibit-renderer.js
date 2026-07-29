@@ -6,8 +6,13 @@
 // a template literal. Served at /exhibit; the editor preview uses the same
 // renderer — never fork them.
 //
-// Flow: pick a package -> pick a booth (only when selection_mode = 'unit')
-//       -> company details -> terms -> apply OR pay.
+// Two flows, chosen by events.floorplan_in_apply:
+//   plan off — pick a package -> pick a booth (only when selection_mode =
+//              'unit') -> company details -> terms -> apply OR pay.
+//   plan on  — the floor plan IS the landing view: tap a free stand -> that
+//              booth's package -> company details -> terms -> apply OR pay.
+//              Packages with no individual stands (sponsorships, ads) still
+//              list as cards underneath, otherwise they'd be unreachable.
 
 import { describeSpec } from './packages/spec.js';
 import { scriptJson } from './script-json.js';
@@ -67,7 +72,8 @@ input[type=text], input[type=email], input[type=tel], select { width: 100%; back
 input:focus, select:focus { outline: none; border-color: var(--exb-primary); }
 .exb-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .exb-row > div { flex: 1; min-width: 150px; }
-.exb-plan { width: 100%; height: 440px; border: 1px solid var(--exb-line); border-radius: 10px; display: block; margin-top: 6px; }
+.exb-plan { width: 100%; height: 72vh; min-height: 420px; border: 1px solid var(--exb-line); border-radius: 14px; display: block; background: var(--exb-surface); }
+.exb-more { font-size: 16px; font-weight: 800; margin: 36px 0 14px; }
 .exb-units { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin-top: 6px; max-height: 220px; overflow-y: auto; padding: 2px; }
 .exb-unit { border: 1px solid var(--exb-line); background: var(--exb-bg); color: var(--exb-text); border-radius: 9px; padding: 10px 6px; font-size: 13px; font-weight: 700; text-align: center; }
 .exb-unit small { display: block; font-size: 10px; font-weight: 500; color: var(--exb-dim); margin-top: 2px; }
@@ -113,7 +119,13 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
     .replace('BG', bg).replace('SURFACE', surface)
     .replace('TEXT', text).replace('FONT', `'${font}', sans-serif`);
 
-  const cards = packages.map(p => {
+  // With the plan on, stands are picked off the plan — so the cards are only
+  // for what has no stand to pick (sponsorships, ad placements, model booths).
+  const usePlan = !!event.floorplan_in_apply;
+  const apiBase = preview ? (previewApiBase || '') : '';
+  const carded = usePlan ? packages.filter(p => p.selection_mode !== 'unit') : packages;
+
+  const cards = carded.map(p => {
     const apply = p.sales_mode === 'approval_first';
     const reqs = (p.requirements || []).length ? `
       <details class="exb-reqs">
@@ -133,9 +145,13 @@ export function renderExhibitHtml({ event, packages = [], preview = false, previ
     </div>`;
   }).join('');
 
-  const body = packages.length
-    ? `<div class="exb-grid">${cards}</div>`
-    : `<div class="exb-empty"><p>Exhibiting isn't open for this event yet.</p></div>`;
+  const body = usePlan
+    ? `<iframe class="exb-plan" src="${escAttr(apiBase)}/floorplan?pick=any&amp;embed=1" title="Floor plan"></iframe>
+       <p class="exb-note" style="text-align:center">Tap an available stand to apply for it.</p>
+       ${cards ? `<h2 class="exb-more">Other packages</h2><div class="exb-grid">${cards}</div>` : ''}`
+    : packages.length
+      ? `<div class="exb-grid">${cards}</div>`
+      : `<div class="exb-empty"><p>Exhibiting isn't open for this event yet.</p></div>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -160,7 +176,7 @@ ${embed ? `<style>
   <div class="exb-head">
     ${event.logo_url ? `<img class="exb-logo" src="${escAttr(event.logo_url)}" alt="${escAttr(event.title || '')}" />` : ''}
     <h1 class="exb-title">Exhibit at ${esc(event.title || 'our event')}</h1>
-    <p class="exb-sub">Choose a package to get started.</p>
+    <p class="exb-sub">${usePlan ? 'Pick your stand on the floor plan.' : 'Choose a package to get started.'}</p>
   </div>
   ${body}
 </div>
@@ -174,18 +190,21 @@ ${embed ? `<style>
   var PACKAGES = ${scriptJson(packages)};
   var METHODS = [];
   var FIELDS = [];
-  var USE_PLAN = ${!!event.floorplan_in_apply};
-  var sel = { pkg: null, unit: null };
+  var PLAN_FIRST = ${!!event.floorplan_in_apply};
+  var sel = { pkg: null, unit: null, code: null };
 
-  // The plan reports which booth was tapped. The id is untrusted either way —
-  // /exhibit/apply and /exhibit/checkout both re-check it belongs to this
-  // package and is still available, so this only drives the UI.
+  // The plan reports which booth was tapped, and which package it belongs to.
+  // Both ids are untrusted — /exhibit/apply and /exhibit/checkout re-check that
+  // the booth belongs to the package and is still free, so this only drives the
+  // UI. Tapping a stand goes straight to the application form.
   window.addEventListener('message', function(e){
     if (!e.data || e.data.type !== 'evc-booth-pick') return;
-    var out = qs('#exb-picked'); if (!out) return;
-    sel.unit = e.data.id;
-    out.textContent = 'Booth ' + e.data.code + ' selected.';
-    var go = qs('#exb-go'); if (go) go.disabled = false;
+    var p = PACKAGES.filter(function(x){ return x.id === e.data.pkg; })[0];
+    if (!p) return open('<h3>Not available</h3>' +
+      '<p class="exb-sub">That stand isn\\'t on sale right now. Please pick another one.</p>' +
+      '<button class="exb-ghost" data-close>Close</button>');
+    sel.pkg = p; sel.unit = e.data.id; sel.code = e.data.code;
+    stepDetails();
   });
 
   function qs(s, r){ return (r||document).querySelector(s); }
@@ -193,7 +212,7 @@ ${embed ? `<style>
   function money(n){ return Number(n||0).toLocaleString(); }
   var bg = qs('#exb-modal-bg'), modal = qs('#exb-modal');
   function open(html){ modal.innerHTML = html; bg.classList.add('on'); }
-  function close(){ bg.classList.remove('on'); sel = { pkg:null, unit:null }; }
+  function close(){ bg.classList.remove('on'); sel = { pkg:null, unit:null, code:null }; }
   bg.addEventListener('click', function(e){ if (e.target === bg) close(); });
 
   // Payment methods are only needed for a real purchase, so don't block the
@@ -270,31 +289,15 @@ ${embed ? `<style>
   function pickPackage(id){
     sel.pkg = PACKAGES.filter(function(p){ return p.id === id; })[0];
     if (!sel.pkg) return;
-    sel.unit = null;
+    sel.unit = null; sel.code = null;
     if (sel.pkg.selection_mode === 'unit' && sel.pkg.units.length) return stepUnits();
     stepDetails();
   }
 
-  // The organizer chooses between the plain list of codes and the interactive
-  // floor plan (events.floorplan_in_apply). The plan is the SAME /floorplan
-  // renderer attendees see, embedded with ?pick — it reports a booth back and
-  // nothing more, so there is still exactly one place a booth gets sold.
+  // Only reached with the plan off — with it on, stands are picked off the plan
+  // itself and unit packages are not carded at all.
   function stepUnits(){
     var p = sel.pkg;
-    if (USE_PLAN) {
-      open(
-        '<h3>Pick your booth</h3>' +
-        '<p class="exb-sub">' + esc(p.name) + ' — tap an available stand</p>' +
-        '<iframe class="exb-plan" src="' + API_BASE + '/floorplan?pick=' + encodeURIComponent(p.id) + '"></iframe>' +
-        '<div class="exb-sub" id="exb-picked">Nothing picked yet.</div>' +
-        '<div class="exb-total"><span>' + esc(p.currency) + '</span><b>' + money(p.price) + '</b></div>' +
-        '<div style="display:flex;gap:8px;margin-top:16px;">' +
-          '<button class="exb-ghost" data-close>Cancel</button>' +
-          '<button class="exb-cta" id="exb-go" disabled style="flex:1">Continue</button>' +
-        '</div>');
-      qs('#exb-go').addEventListener('click', stepDetails);
-      return;
-    }
     open(
       '<h3>Pick your booth</h3>' +
       '<p class="exb-sub">' + esc(p.name) + ' — ' + p.units.length + ' available</p>' +
@@ -313,7 +316,7 @@ ${embed ? `<style>
   function stepDetails(){
     var p = sel.pkg;
     var apply = p.sales_mode === 'approval_first';
-    var picked = sel.unit ? (p.units.filter(function(u){ return u.id === sel.unit; })[0] || {}).code : null;
+    var picked = sel.code || (sel.unit ? (p.units.filter(function(u){ return u.id === sel.unit; })[0] || {}).code : null);
     open(
       '<h3>' + (apply ? 'Apply for ' : 'Buy ') + esc(p.name) + '</h3>' +
       '<p class="exb-sub">' + (picked ? 'Booth ' + esc(picked) + ' · ' : '') + esc(p.currency) + ' ' + money(p.price) + '</p>' +

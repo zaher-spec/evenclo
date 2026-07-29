@@ -68,6 +68,26 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
 .mini-btn { all:unset; cursor:pointer; padding:3px 7px; border-radius:5px; color:var(--text-muted); font-size:12px; }
 .mini-btn:hover { background:var(--surface2); color:var(--text); }
 .note { font-size:11px; color:var(--text-dim); line-height:1.5; margin-top:5px; }
+
+@media (max-width:760px) {
+  /* page scrolls instead of a locked viewport; the table scrolls sideways */
+  body { height:auto; min-height:100vh; overflow:visible; }
+  .topbar { height:auto; flex-wrap:wrap; padding:8px 10px; gap:6px; }
+  .event-name { max-width:100%; }
+  .filters { padding:8px 10px; }
+  .filters input[type="search"] { width:100%; }
+  .filters select, .filters input[type="text"] { flex:1 1 45%; width:auto !important; }
+  .count-pill { margin-inline-start:0; width:100%; }
+  input, select, textarea { font-size:16px; }   /* no iOS zoom-on-focus */
+  .table-wrap { overflow-x:auto; }
+  th, td { padding:7px 8px; }
+  /* least-useful columns on a phone: ticket type, interested unit, tags */
+  th:nth-child(4), td:nth-child(4), th:nth-child(6), td:nth-child(6),
+  th:nth-child(7), td:nth-child(7) { display:none; }
+  .drawer { width:100%; max-width:100%; }
+  .modal { width:100%; max-width:100%; padding:14px; }
+  .map-row { grid-template-columns:1fr; }
+}
 </style>
 </head>
 <body>
