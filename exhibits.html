@@ -157,6 +157,7 @@ tr:last-child td { border-bottom:none; }
       </div>
       <div class="fp-bar">
         <select id="fp-hall" style="width:auto;"></select>
+        <button class="btn btn-sm" id="fp-move">Move to hall…</button>
         <button class="btn btn-sm" id="fp-bg">Background image</button>
         <span class="hint" id="fp-hint" style="margin:0;"></span>
         <button class="btn btn-primary btn-sm" id="bulk-btn" style="margin-left:auto;">Generate booths</button>
@@ -389,7 +390,7 @@ function renderFloor() {
   document.getElementById('fp-bg').disabled = !hall;
   document.getElementById('fp-hint').textContent = hall
     ? (hall.plan_image_url ? 'Background set. Drag booths onto it.' : 'No background image — booths sit on a blank plan.')
-    : 'Assign these booths to a hall (in Catalog → Venues) to give them a background image.';
+    : 'These booths aren’t in a hall yet — use “Move to hall” to put them in one (halls are created in Catalog → Venues).';
 
   const canvas = document.getElementById('fp-canvas');
   canvas.style.aspectRatio = String((hall && Number(hall.plan_aspect)) || 1.5);
@@ -475,6 +476,29 @@ document.getElementById('fp-tray').addEventListener('click', async e => {
 
 document.getElementById('fp-hall').addEventListener('change', e => { fpHall = e.target.value || null; renderFloor(); });
 
+// Booths are generated before anyone has drawn a hall, so they land unassigned
+// — this is how a whole run gets moved into one. Positions are per booth, so
+// moving keeps whatever layout is already there.
+document.getElementById('fp-move').addEventListener('click', () => {
+  const halls = allHalls(), units = fpUnits();
+  if (!halls.length) return toast('Create a hall first: Catalog → Venues', true);
+  if (!units.length) return toast('No booths in this view to move', true);
+  openModal(`<h3>Move ${units.length} booth${units.length > 1 ? 's' : ''}</h3>
+    <p class="sub">Every booth currently shown moves to the hall you pick. The hall is what carries the background image and its shape.</p>
+    <label>Hall</label>
+    <select id="m-hall"><option value="">Unassigned</option>${halls.map(h =>
+      `<option value="${h.id}"${h.id === fpHall ? ' selected' : ''}>${esc(h.venue)} — ${esc(h.name)}</option>`).join('')}</select>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Move</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const hall_id = document.getElementById('m-hall').value || null;
+    try {
+      const r = await api(`/events/${EVENT_ID}/booth-units/assign-hall`, { method:'POST', body:{ ids: units.map(u => u.id), hall_id } });
+      fpHall = hall_id; closeModal(); await loadEvent(); toast(`Moved ${r.moved}`);
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
 ['fp-public','fp-apply'].forEach(id => document.getElementById(id).addEventListener('change', async e => {
   const field = id === 'fp-public' ? 'floorplan_public' : 'floorplan_in_apply';
   try {
@@ -545,6 +569,9 @@ function boothModal(id) {
     <label>Package</label>
     <select id="m-pkg"><option value="">Unassigned — not sellable</option>${boothPkgs.map(p =>
       `<option value="${p.id}"${p.id===u.event_package_id?' selected':''}>${esc(p.name)}</option>`).join('')}</select>
+    <label>Hall</label>
+    <select id="m-hall"><option value="">Unassigned</option>${allHalls().map(h =>
+      `<option value="${h.id}"${h.id===u.hall_id?' selected':''}>${esc(h.venue)} — ${esc(h.name)}</option>`).join('')}</select>
     <label>Specs &amp; requirements <span class="opt">one per line: Label | Value</span></label>
     <textarea id="m-specs" rows="4" placeholder="Size | 3×3 m&#10;Power | 16A single phase&#10;Corner | Two open sides">${esc(specs)}</textarea>
     <p class="hint">Shown to a vendor before they reserve, and to attendees on the public plan.</p>
@@ -570,6 +597,7 @@ function boothModal(id) {
       await api(`/booth-units/${u.id}`, { method:'PATCH', body:{
         code: document.getElementById('m-code').value.trim(),
         event_package_id: document.getElementById('m-pkg').value || null,
+        hall_id: document.getElementById('m-hall').value || null,
         price_override: document.getElementById('m-price').value === '' ? null : Number(document.getElementById('m-price').value),
         specs: parseKV(document.getElementById('m-specs').value),
       }});

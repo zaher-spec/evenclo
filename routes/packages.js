@@ -432,12 +432,30 @@ export default function packagesRoutes(pool) {
     finally { client.release(); }
   });
 
+  // Moving a generated run into a hall is not a one-booth-at-a-time job either,
+  // and until booths are in a hall the plan has no background to sit on.
+  router.post('/events/:eventId/booth-units/assign-hall', requireTenantUser, async (req, res, next) => {
+    try {
+      if (!await ownEvent(req.params.eventId, req.user.tenant_id)) return res.status(404).json({ error: 'Event not found' });
+      const { ids, hall_id = null } = req.body;
+      if (!Array.isArray(ids) || !ids.length) return res.status(400).json({ error: 'No booths to move' });
+      if (hall_id && !await ownHall(hall_id, req.user.tenant_id)) return res.status(404).json({ error: 'Hall not found' });
+      const { rowCount } = await pool.query(
+        `UPDATE event_booth_units SET hall_id=$1, updated_at=now()
+         WHERE event_id=$2 AND id = ANY($3)`, [hall_id, req.params.eventId, ids]);
+      res.json({ moved: rowCount });
+    } catch (e) { next(e); }
+  });
+
   router.patch('/booth-units/:id', requireTenantUser, async (req, res, next) => {
     try {
       const { rows: own } = await pool.query(
         `SELECT u.* FROM event_booth_units u JOIN events e ON e.id=u.event_id
          WHERE u.id=$1 AND e.tenant_id=$2`, [req.params.id, req.user.tenant_id]);
       if (!own.length) return res.status(404).json({ error: 'Booth not found' });
+      // A hall belongs to a tenant, not to this event — check it the same way
+      // the bulk create does, or a booth can be parked in someone else's venue.
+      if (req.body.hall_id && !await ownHall(req.body.hall_id, req.user.tenant_id)) return res.status(404).json({ error: 'Hall not found' });
       if (req.body.status && !['available', 'blocked'].includes(req.body.status) && own[0].status !== req.body.status) {
         // held/awaiting_payment/sold are owned by the sales flow, not the console.
         return res.status(400).json({ error: 'Only available and blocked can be set by hand; the rest follow the sale' });

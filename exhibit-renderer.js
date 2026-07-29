@@ -72,7 +72,11 @@ input[type=text], input[type=email], input[type=tel], select { width: 100%; back
 input:focus, select:focus { outline: none; border-color: var(--exb-primary); }
 .exb-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .exb-row > div { flex: 1; min-width: 150px; }
-.exb-plan { width: 100%; height: 72vh; min-height: 420px; border: 1px solid var(--exb-line); border-radius: 14px; display: block; background: var(--exb-surface); }
+/* Fixed px, not vh: embedded in a page section this widget is itself inside an
+   iframe that resizes to its content, and a vh height there feeds back on
+   itself every fit() pass. */
+.exb-plan { width: 100%; height: 640px; border: 1px solid var(--exb-line); border-radius: 14px; display: block; background: var(--exb-surface); }
+@media (max-width: 700px) { .exb-plan { height: 460px; } }
 .exb-more { font-size: 16px; font-weight: 800; margin: 36px 0 14px; }
 .exb-units { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin-top: 6px; max-height: 220px; overflow-y: auto; padding: 2px; }
 .exb-unit { border: 1px solid var(--exb-line); background: var(--exb-bg); color: var(--exb-text); border-radius: 9px; padding: 10px 6px; font-size: 13px; font-weight: 700; text-align: center; }
