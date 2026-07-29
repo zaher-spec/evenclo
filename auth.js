@@ -97,13 +97,44 @@ export function readToken(req) {
 
 // ---------- route guards ----------
 
-export function requireEmployee(req, res, next) {
-  const payload = readToken(req);
-  if (!payload || payload.type !== 'employee') {
-    return res.status(401).json({ error: 'Unauthorized' });
+// Employee gate. Takes a pool so it can re-check the account on every request,
+// exactly as roleGate does for tenant users — the JWT alone would keep a
+// deactivated or deleted employee working until it expired, which with a 30-day
+// TTL is a month of full platform access after someone leaves.
+//
+// Called with (pool) it returns middleware. Called directly as middleware
+// (legacy 3-arg form) it still verifies the token but cannot check the DB, so
+// it warns rather than silently degrading.
+export function requireEmployee(poolOrReq, res, next) {
+  if (res !== undefined && next !== undefined) {
+    console.warn('requireEmployee used without a pool — no deactivation check on this route');
+    const payload = readToken(poolOrReq);
+    if (!payload || payload.type !== 'employee') {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
+    poolOrReq.employee = payload;
+    return next();
   }
-  req.employee = payload;
-  next();
+  const pool = poolOrReq;
+  return async (req, res2, next2) => {
+    const payload = readToken(req);
+    if (!payload || payload.type !== 'employee') {
+      return res2.status(401).json({ error: 'Unauthorized' });
+    }
+    try {
+      const { rows } = await pool.query(
+        `SELECT COALESCE(is_active, TRUE) AS is_active, role FROM employees WHERE id = $1`,
+        [payload.id]
+      );
+      if (!rows.length || !rows[0].is_active) {
+        clearToken(res2, req);
+        return res2.status(401).json({ error: 'This account has been deactivated' });
+      }
+      // Role comes from the DB, not the token, so a demotion takes effect now.
+      req.employee = { ...payload, role: rows[0].role };
+      next2();
+    } catch (err) { next2(err); }
+  };
 }
 
 // Role-based gate with a per-request DB check so deactivation and role
@@ -201,9 +232,25 @@ export function resolveEvent(pool, fallbackEventId) {
 
   return async (req, res, next) => {
     try {
-      // 1. X-Event-ID header override
+      // 1. X-Event-ID header override.
+      //
+      // This used to bind ANY request to ANY event, unauthenticated — pick a
+      // UUID, become that tenant. Every route downstream of resolveEvent then
+      // trusted req.event/req.tenant. It is now honoured only for evenclo
+      // employees (a real support need: reaching an event without its
+      // subdomain), or when ALLOW_EVENT_ID_HEADER is set, which is how the
+      // scripts/test-*.mjs suites drive the public routers over localhost
+      // where no subdomain exists. Never set that flag in production.
+      //
+      // Anything else falls through to subdomain resolution as if the header
+      // were absent, rather than erroring — a stale header from an old client
+      // should not break an otherwise valid request.
       const headerEventId = req.headers['x-event-id'];
-      if (headerEventId) {
+      const headerAllowed = headerEventId && (
+        process.env.ALLOW_EVENT_ID_HEADER === '1' ||
+        readToken(req)?.type === 'employee'
+      );
+      if (headerAllowed) {
         const { rows } = await pool.query(
           `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
                   t.plan AS t_plan, t.country AS t_country

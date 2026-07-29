@@ -11,11 +11,11 @@
 import express from 'express';
 import { roleGate, can } from '../auth.js';
 import {
-  waConfigured,
   previewCampaignAudience,
   campaignReport,
   dispatchDueCampaigns,
 } from '../whatsapp.js';
+import { whatsappAvailability } from '../lib/whatsapp/credentials.js';
 
 const EDITABLE = ['draft', 'scheduled', 'paused'];      // states an organizer may still change
 const DELETABLE = ['draft', 'cancelled', 'failed'];     // nothing that is or was live
@@ -30,7 +30,7 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
   };
   const ownCampaign = async (id, tenantId) => {
     const { rows } = await pool.query(
-      `SELECT c.*, e.tenant_id, e.slug, e.whatsapp_enabled
+      `SELECT c.*, e.tenant_id, e.slug, e.whatsapp_enabled, e.whatsapp_number_id
          FROM whatsapp_campaigns c JOIN events e ON e.id = c.event_id
         WHERE c.id=$1 AND e.tenant_id=$2`, [id, tenantId]);
     return rows[0] || null;
@@ -65,8 +65,13 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
       const { rows } = await pool.query(`SELECT status FROM whatsapp_templates WHERE id=$1`, [campaign.template_id]);
       templateApproved = rows.length && rows[0].status === 'approved';
     }
+    // "Can this campaign send?" is now a per-tenant question — their connected
+    // number, or the shared one if an employee granted it.
+    const avail = await whatsappAvailability(pool, ev);
     return {
-      server_configured: waConfigured(),
+      server_configured: avail.available,
+      sending_source: avail.source,
+      not_configured_reason: avail.reason,
       event_enabled: !!ev.whatsapp_enabled,
       template_approved: !!templateApproved,
       has_recipients: preview.eligible > 0,
@@ -96,7 +101,9 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
       const campaigns = await Promise.all(rows.map(withReport));
       const { rows: types } = await pool.query(
         `SELECT id, name FROM event_attendee_types WHERE event_id=$1 ORDER BY name`, [ev.id]);
-      res.json({ configured: waConfigured(), enabled: ev.whatsapp_enabled,
+      const avail = await whatsappAvailability(pool, ev);
+      res.json({ configured: avail.available, not_configured_reason: avail.reason,
+                 sending_source: avail.source, enabled: ev.whatsapp_enabled,
                  templates: await approvedTemplates(ev.id), attendee_types: types, campaigns });
     } catch (err) { next(err); }
   });
@@ -141,7 +148,7 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
     try {
       const c = await ownCampaign(req.params.id, req.user.tenant_id);
       if (!c) return res.status(404).json({ error: 'Campaign not found' });
-      const ev = { id: c.event_id, whatsapp_enabled: c.whatsapp_enabled };
+      const ev = { id: c.event_id, tenant_id: c.tenant_id, whatsapp_enabled: c.whatsapp_enabled, whatsapp_number_id: c.whatsapp_number_id };
       res.json({ ...(await withReport(c)), readiness: await readinessFor(ev, c) });
     } catch (err) { next(err); }
   });
@@ -188,7 +195,7 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
       }
       if (!c.template_id) return res.status(400).json({ error: 'Choose a template first.' });
 
-      const ev = { id: c.event_id, whatsapp_enabled: c.whatsapp_enabled };
+      const ev = { id: c.event_id, tenant_id: c.tenant_id, whatsapp_enabled: c.whatsapp_enabled, whatsapp_number_id: c.whatsapp_number_id };
       const r = await readinessFor(ev, c);
       const b = blockers(r);
       if (b.length) return res.status(400).json({ error: b[0], blockers: b, readiness: r });

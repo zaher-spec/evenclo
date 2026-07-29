@@ -8,18 +8,21 @@ import { readToken } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 
-function requireAdmin(ADMIN_PASSWORD) {
-  return (req, res, next) => {
-    if (req.headers['x-admin-password'] === ADMIN_PASSWORD) return next();
-    res.status(401).json({ error: 'Unauthorized' });
-  };
-}
-
-function requireEventAccess(ADMIN_PASSWORD) {
+// Access to an event's attendee data on the public router.
+//
+// This used to also accept a platform-wide `x-admin-password` header, which
+// skipped every tenant check. Combined with the X-Event-ID override in
+// resolveEvent, one static secret read every attendee record — name, email,
+// phone, QR credential, IP, consent log — for every tenant on the platform.
+// Nothing sent that header; it is gone, along with the /auth endpoint that let
+// anyone test guesses at it for free.
+//
+// The only ways in now: an evenclo employee, or a tenant user whose tenant owns
+// the event actually in scope.
+function requireEventAccess() {
   return (req, res, next) => {
     const payload = readToken(req);
     if (payload && payload.type === 'employee') { req.employee = payload; return next(); }
-    if (req.headers['x-admin-password'] === ADMIN_PASSWORD) return next();
     if (!payload || payload.type !== 'tenant_user') return res.status(401).json({ error: 'Unauthorized' });
     if (!req.event || payload.tenant_id !== req.event.tenant_id) return res.status(403).json({ error: 'Forbidden' });
     req.user = payload;
@@ -27,14 +30,9 @@ function requireEventAccess(ADMIN_PASSWORD) {
   };
 }
 
-export default function publicRoutes(pool, ADMIN_PASSWORD) {
+export default function publicRoutes(pool) {
   const router = express.Router();
-  const eventAccessGuard = requireEventAccess(ADMIN_PASSWORD);
-
-  router.post('/auth', (req, res) => {
-    if (req.body.password === ADMIN_PASSWORD) res.json({ ok: true });
-    else res.status(401).json({ ok: false, error: 'Wrong password' });
-  });
+  const eventAccessGuard = requireEventAccess();
 
   router.get('/event', eventAccessGuard, async (req, res, next) => {
     try {

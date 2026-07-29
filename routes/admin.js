@@ -1,12 +1,24 @@
 import express from 'express';
 import { hashPassword, verifyPassword, issueToken, clearToken, requireEmployee } from '../auth.js';
+import { rateLimitMiddleware } from '../bot-protection.js';
 
 export default function adminRoutes(pool) {
   const router = express.Router();
+  const employeeGate = requireEmployee(pool);
 
   // ---------- employee auth ----------
 
-  router.post('/login', async (req, res, next) => {
+  // The most privileged login on the platform — an employee can create and
+  // delete tenants — and it had no throttle at all. Tighter than the tenant
+  // limits: there are a handful of employees and none of them log in 20 times
+  // in ten minutes.
+  const loginIpLimiter = rateLimitMiddleware(pool, { name: 'employee-login-ip', limit: 10, windowSec: 600 });
+  const loginAccountLimiter = rateLimitMiddleware(pool, {
+    name: 'employee-login-account', limit: 5, windowSec: 600,
+    keyFn: (req) => String(req.body?.email || '').trim().toLowerCase() || 'anonymous',
+  });
+
+  router.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res, next) => {
     try {
       const { email, password } = req.body;
       if (!email || !password) {
@@ -19,6 +31,9 @@ export default function adminRoutes(pool) {
       const employee = rows[0];
       const ok = employee && await verifyPassword(password, employee.password_hash);
       if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+      // Verified before issuing, and again on every request in requireEmployee —
+      // deactivating someone must not wait out a 30-day token.
+      if (employee.is_active === false) return res.status(401).json({ error: 'This account has been deactivated' });
 
       issueToken(res, { type: 'employee', id: employee.id, role: employee.role }, req);
       res.json({
@@ -31,12 +46,12 @@ export default function adminRoutes(pool) {
     } catch (err) { next(err); }
   });
 
-  router.post('/logout', requireEmployee, (req, res) => {
+  router.post('/logout', employeeGate, (req, res) => {
     clearToken(res, req);
     res.status(204).end();
   });
 
-  router.get('/me', requireEmployee, async (req, res, next) => {
+  router.get('/me', employeeGate, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT id, email, first_name, last_name, role FROM employees WHERE id = $1`,
@@ -49,7 +64,7 @@ export default function adminRoutes(pool) {
 
   // ---------- tenant management ----------
 
-  router.get('/tenants', requireEmployee, async (req, res, next) => {
+  router.get('/tenants', employeeGate, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT * FROM tenants ORDER BY created_at DESC`
@@ -58,7 +73,7 @@ export default function adminRoutes(pool) {
     } catch (err) { next(err); }
   });
 
-  router.post('/tenants', requireEmployee, async (req, res, next) => {
+  router.post('/tenants', employeeGate, async (req, res, next) => {
     try {
       const { name, slug, plan, country } = req.body;
       if (!name || !slug) {
@@ -79,7 +94,22 @@ export default function adminRoutes(pool) {
     }
   });
 
-  router.delete('/tenants/:id', requireEmployee, async (req, res, next) => {
+  // Let a managed tenant send on evenclo's own WhatsApp number instead of
+  // connecting their own. Off by default and deliberately employee-only: it
+  // puts a tenant's attendee messages on an evenclo-branded sender, which is a
+  // commercial decision, not a self-service toggle.
+  router.patch('/tenants/:id/whatsapp-shared-number', employeeGate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `UPDATE tenants SET whatsapp_shared_number_allowed = $2
+         WHERE id = $1 RETURNING id, name, whatsapp_shared_number_allowed`,
+        [req.params.id, !!req.body.allowed]);
+      if (!rows.length) return res.status(404).json({ error: 'Tenant not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  router.delete('/tenants/:id', employeeGate, async (req, res, next) => {
     try {
       await pool.query(`DELETE FROM tenants WHERE id = $1`, [req.params.id]);
       res.status(204).end();
@@ -88,7 +118,7 @@ export default function adminRoutes(pool) {
 
   // Create the first tenant user so someone can log into the tenant dashboard.
   // Employees do this immediately after creating a tenant.
-  router.post('/tenants/:id/users', requireEmployee, async (req, res, next) => {
+  router.post('/tenants/:id/users', employeeGate, async (req, res, next) => {
     try {
       const { email, password, first_name, last_name, role } = req.body;
       if (!email || !password || !first_name || !last_name) {
@@ -112,7 +142,7 @@ export default function adminRoutes(pool) {
     }
   });
 
-  router.get('/tenants/:id/users', requireEmployee, async (req, res, next) => {
+  router.get('/tenants/:id/users', employeeGate, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT id, tenant_id, email, first_name, last_name, role, created_at
@@ -125,7 +155,7 @@ export default function adminRoutes(pool) {
 
   // ---------- event oversight (employees can view/create on a tenant's behalf) ----------
 
-  router.get('/tenants/:id/events', requireEmployee, async (req, res, next) => {
+  router.get('/tenants/:id/events', employeeGate, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
         `SELECT * FROM events WHERE tenant_id = $1 ORDER BY created_at DESC`,
@@ -135,7 +165,7 @@ export default function adminRoutes(pool) {
     } catch (err) { next(err); }
   });
 
-  router.post('/tenants/:id/events', requireEmployee, async (req, res, next) => {
+  router.post('/tenants/:id/events', employeeGate, async (req, res, next) => {
     try {
       const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city } = req.body;
       if (!title || !slug) {

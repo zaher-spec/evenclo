@@ -350,6 +350,11 @@ export default function badgeRoutes(pool) {
       if (checkIn && !reg.checked_in_at) {
         await pool.query(`UPDATE registrants SET checked_in_at = now() WHERE id = $1 AND checked_in_at IS NULL`, [reg.id]);
         checkedInNow = true;
+        // Same ledger the check-in reports read — a print-triggered check-in is
+        // still a check-in and must not be invisible there.
+        await pool.query(
+          `INSERT INTO checkin_scans (event_id, registrant_id, action, method, scanned_by) VALUES ($1,$2,'in','badge_print',$3)`,
+          [ev.id, reg.id, req.user.id]).catch(() => {});
       }
       const { rows: [row] } = await pool.query(
         `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, checked_in_too, printed_by)

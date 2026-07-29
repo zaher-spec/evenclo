@@ -5,6 +5,10 @@ import { ticketsAdminRoutes, paymentsPublicRoutes } from '../routes/tickets.js';
 import { resolveDiscount, recordRedemption } from '../discounts.js';
 
 process.env.JWT_SECRET = 'test-secret';
+// These tests drive the public routers over localhost, where there is no
+// <slug>.evenclo.com to resolve an event from, so they pass X-Event-Id.
+// resolveEvent only honours that header for employees or under this flag.
+process.env.ALLOW_EVENT_ID_HEADER = '1';
 const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
 const app = express(); app.use(express.json());
 app.use('/dashboard/api', ticketsAdminRoutes(pool));

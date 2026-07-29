@@ -41,10 +41,14 @@ import { decryptJson } from './crypto-util.js';
 import { accountFor } from './payments/manual-transfer.js';
 import { processScheduledEmails } from './email-templates.js';
 import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
+import { verifyWebhookSignature as waVerifyWebhookSignature } from './lib/whatsapp/onboarding.js';
+import { allowedOrigin, parseExtraOrigins } from './lib/cors-origin.js';
 import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
 import invitationsRoutes from './routes/invitations.js';
 import leadsRoutes from './routes/leads.js';
 import badgeRoutes from './routes/badges.js';
+import reportsRoutes from './routes/reports.js';
+import whatsappConnectRoutes from './routes/whatsapp-connect.js';
 import { createMetaRouter } from './routes/meta.js';
 import { createMetaReadRouter } from './routes/meta-read.js';
 import { createMetaWriteRouter } from './routes/meta-write.js';
@@ -74,15 +78,39 @@ pool.query('SELECT NOW()', (err, res) => {
 // the *.run.app URL, localhost) - keeps the existing live event working
 // without interruption while the multi-tenant layer is built on top.
 const FALLBACK_EVENT_ID = process.env.EVENT_ID;
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'evenclo-demo';
+// ADMIN_PASSWORD is deliberately gone. It was a single platform-wide secret
+// that bypassed tenant scoping on the public router, and it defaulted to the
+// literal string 'evenclo-demo' whenever the env var was absent. The
+// `admin-password` entry in Secret Manager and cloudbuild.yaml can be retired.
 
 // Cloud Run sits behind a load balancer that terminates TLS. Without this,
 // req.protocol is always 'http' and req.ip is the LB's address rather than the
 // visitor's — which was silently writing the wrong IP onto every registrant.
 app.set('trust proxy', true);
 
-app.use(cors({ credentials: true, origin: true }));
-app.use(express.json());
+// CORS was `origin: true`, which reflects whatever Origin the caller sends and,
+// with credentials:true, lets ANY website read authenticated responses from our
+// API. Now an allowlist: our own domains, the Cloud Run URL, and localhost for
+// development. Requests with no Origin (server-to-server, curl, native mobile
+// apps using the Bearer scheme) are unaffected — CORS is a browser control.
+//
+// NOTE: this does NOT stop a tenant's own subdomain, which is deliberately
+// allowed here and is same-site with the dashboard. See SECURITY-NOTES.md —
+// closing that needs the public pages moved to a separate domain.
+const CORS_EXTRA = parseExtraOrigins(process.env.CORS_ALLOWED_ORIGINS);
+app.use(cors({
+  credentials: true,
+  // Reject by omitting the header, not by erroring — an error here turns every
+  // blocked cross-origin call into a 500 in our logs.
+  origin: (origin, cb) => cb(null, allowedOrigin(origin, CORS_EXTRA)),
+}));
+// Keep the raw body for the Meta webhook only — its X-Hub-Signature-256 is an
+// HMAC over the exact bytes, so a re-serialized req.body would never match.
+app.use(express.json({
+  verify: (req, res, buf) => {
+    if (req.originalUrl && req.originalUrl.startsWith('/internal/webhooks/whatsapp')) req.rawBody = buf;
+  },
+}));
 app.use(cookieParser());
 
 // ---------- www -> bare domain redirect ----------
@@ -121,6 +149,8 @@ app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
 app.use('/dashboard/api', leadsRoutes(pool));
 app.use('/dashboard/api', badgeRoutes(pool));
+app.use('/dashboard/api', reportsRoutes(pool));
+app.use('/dashboard/api', whatsappConnectRoutes(pool));
 
 // Meta (Facebook/Instagram) ads integration — only mounts if the Meta app
 // secrets are configured (lib/meta/config.js#assertMetaConfig); missing
@@ -153,6 +183,16 @@ app.get('/internal/webhooks/whatsapp', (req, res) => {
 });
 app.post('/internal/webhooks/whatsapp', (req, res) => {
   res.status(200).end();                       // ack fast; Meta retries otherwise
+  // This endpoint is public and unauthenticated. Now that a payload can mark
+  // ANY tenant's templates approved or rejected, an unsigned body must not be
+  // trusted — verify Meta's HMAC before applying anything. If the app secret
+  // isn't configured we can't verify, so we don't apply.
+  if (!waVerifyWebhookSignature(req.rawBody, req.get('x-hub-signature-256'))) {
+    console.warn(process.env.META_APP_SECRET
+      ? 'wa webhook: rejected payload with a bad X-Hub-Signature-256'
+      : 'wa webhook: META_APP_SECRET is not set, so no payload can be verified — every receipt and template update is being dropped. Set it to enable the webhook.');
+    return;
+  }
   waHandleWebhook(pool, req.body || {});
 });
 
@@ -197,7 +237,7 @@ app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in 
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
-app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
+app.use('/api', publicRoutes(pool));
 app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));

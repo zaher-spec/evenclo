@@ -257,6 +257,9 @@
       <div class="section-title">Events</div>
       <div id="events-table-wrap"></div>
       <button class="btn-secondary" id="open-create-event" style="margin-top:10px;">+ Add event</button>
+
+      <div class="section-title">WhatsApp</div>
+      <div id="wa-shared-wrap"></div>
     </div>
   </main>
 </div>
@@ -488,9 +491,36 @@ async function openTenantDetail(tenantId) {
     activeTenant.events = events;
     renderUsersTable();
     renderEventsTable();
+    renderWhatsAppShared();
   } catch (err) {
     showToast(`Couldn't load tenant details: ${err.message}`);
   }
+}
+
+// Tenants normally connect their own WhatsApp Business number. This lets a
+// managed tenant send on evenclo's number instead — off by default, because it
+// puts their attendee messages on an evenclo-branded sender.
+function renderWhatsAppShared() {
+  const wrap = document.getElementById('wa-shared-wrap');
+  const on = !!activeTenant.whatsapp_shared_number_allowed;
+  wrap.innerHTML = `
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;">
+      <input type="checkbox" id="wa-shared" ${on ? 'checked' : ''} />
+      <span>Allow this tenant to send on evenclo's shared WhatsApp number</span>
+    </label>
+    <p style="font-size:12.5px;color:#6f6591;margin:0;">
+      Leave off unless you're running their WhatsApp for them. If they connect their own number, it takes precedence.
+    </p>`;
+  document.getElementById('wa-shared').addEventListener('change', async (e) => {
+    const allowed = e.target.checked;
+    try {
+      const r = await api(`/tenants/${activeTenant.id}/whatsapp-shared-number`, { method: 'PATCH', body: { allowed } });
+      activeTenant.whatsapp_shared_number_allowed = r.whatsapp_shared_number_allowed;
+      const t = tenants.find(x => x.id === activeTenant.id);
+      if (t) t.whatsapp_shared_number_allowed = r.whatsapp_shared_number_allowed;
+      showToast(allowed ? 'Shared number allowed' : 'Shared number revoked');
+    } catch (err) { e.target.checked = !allowed; showToast(err.message); }
+  });
 }
 
 function renderUsersTable() {

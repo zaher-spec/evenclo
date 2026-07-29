@@ -11,7 +11,8 @@
 // call acceptInvitation()/declineInvitation() here.
 import { randomUUID, randomBytes } from 'crypto';
 import { sendRawEmail } from './email-templates.js';
-import { waConfigured, normalizePhone, sendTemplate } from './whatsapp.js';
+import { normalizePhone, sendTemplate } from './whatsapp.js';
+import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 
 // ── default templates ───────────────────────────────────────
 // Editable per event via email_templates (keys below); these are the fallback
@@ -120,7 +121,9 @@ export async function sendInvitationEmail(pool, event, invite) {
 // If the event has an approved template keyed 'invitation', send it with the
 // invitee name + the two URLs as variables; otherwise say so honestly.
 export async function sendInvitationWhatsApp(pool, event, invite) {
-  if (!waConfigured() || !event.whatsapp_enabled) return { ok: false, error: 'WhatsApp is not enabled for this event.' };
+  if (!event.whatsapp_enabled) return { ok: false, error: 'WhatsApp is not enabled for this event.' };
+  const creds = await resolveWhatsAppCreds(pool, event);
+  if (!creds.ok) return { ok: false, error: creds.error };
   const to = normalizePhone(invite.phone);
   if (!to) return { ok: false, error: 'This invitee has no phone number.' };
   const { rows } = await pool.query(
@@ -133,7 +136,7 @@ export async function sendInvitationWhatsApp(pool, event, invite) {
     variables: [invite.full_name || 'there', event.title],
     // URL-button params are passed positionally by the template; accept then decline.
     buttonUrlParams: [urls.accept, urls.decline],
-    phoneNumberId: event.whatsapp_number_id || null,
+    creds,
   });
   return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
 }

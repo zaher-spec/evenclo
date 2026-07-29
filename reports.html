@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Reports — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --brand:#624185; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+.top a { color:var(--text); text-decoration:none; font-weight:800; }
+.top a span { color:var(--purple); }
+.ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.wrap { max-width:1180px; margin:0 auto; padding:18px 16px 40px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+h1 { font-size:19px; margin-bottom:4px; }
+h2 { font-size:15px; margin-bottom:4px; }
+.sub { font-size:12.5px; color:var(--text-muted); }
+.muted { color:var(--text-muted); font-size:13px; padding:14px 4px; }
+.right { margin-inline-start:auto; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+
+/* report picker */
+.picker { display:flex; flex-wrap:wrap; gap:18px; }
+.pgroup { min-width:150px; }
+.pgroup h3 { font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); margin-bottom:7px; }
+.pbtn { display:block; width:100%; text-align:start; padding:7px 11px; margin-bottom:4px; border:1px solid transparent;
+  border-radius:9px; background:none; font:600 13.5px/1.2 inherit; color:var(--text); cursor:pointer; }
+.pbtn:hover { background:var(--surface2); }
+.pbtn.on { background:var(--brand); color:#fff; }
+
+/* filters */
+input,select { font-family:inherit; font-size:13.5px; padding:8px 10px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); }
+.btn { padding:8px 14px; border:none; border-radius:9px; font-weight:700; cursor:pointer; font-size:13.5px; text-decoration:none; display:inline-block; }
+.btn.primary { background:var(--brand); color:#fff; }
+.btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+.btn:disabled { opacity:.5; cursor:default; }
+
+/* tiles */
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-bottom:16px; }
+.stat { background:var(--surface2); border-radius:12px; padding:13px 10px; text-align:center; }
+.stat b { display:block; font-size:23px; line-height:1.2; }
+.stat span { font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted); }
+
+/* charts */
+.charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+.chart h3 { font-size:12.5px; margin-bottom:10px; font-weight:700; }
+.chart svg { display:block; width:100%; height:auto; overflow:visible; }
+.hbar { display:flex; align-items:center; gap:9px; margin-bottom:6px; font-size:12.5px; }
+.hbar .k { width:38%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); }
+.hbar .t { flex:1; background:var(--surface2); border-radius:5px; height:15px; overflow:hidden; }
+.hbar .t i { display:block; height:100%; background:var(--brand); border-radius:5px; }
+.hbar .n { width:52px; text-align:end; font-weight:700; font-variant-numeric:tabular-nums; }
+
+/* table */
+.tscroll { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:13px; white-space:nowrap; }
+th,td { text-align:start; padding:8px 10px; border-bottom:1px solid var(--border); }
+th { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); position:sticky; top:0; background:var(--surface); }
+td.num { text-align:end; font-variant-numeric:tabular-nums; }
+tr:last-child td { border-bottom:none; }
+.note { font-size:12px; color:var(--text-muted); margin-top:10px; }
+.err { color:var(--danger); font-size:13px; }
+@media (max-width:680px){ .picker{ flex-direction:column; gap:10px; } }
+</style>
+</head>
+<body>
+<script src="/shell.js"></script>
+<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+
+<div class="wrap">
+  <div class="card">
+    <h1>Reports</h1>
+    <p class="sub" style="margin-bottom:14px;">Every report on this page exports to CSV exactly as you see it — same rows, same filters.</p>
+    <div class="picker" id="picker"><div class="muted">Loading…</div></div>
+  </div>
+  <div id="report"></div>
+</div>
+
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(p){ const r=await fetch(DASH+p,{credentials:'include'});
+  let d=null; try{ d=await r.json(); }catch{} if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')')); return d; }
+
+let CATALOG=[], current=null, from='', to='';
+
+// ── value formatting ─────────────────────────────────────────────────────
+const nf=new Intl.NumberFormat();
+function fmt(v,kind){
+  if(v==null||v==='') return '';
+  if(kind==='datetime'){ const d=new Date(v); return isNaN(d)?String(v):d.toLocaleString(); }
+  if(kind==='bool') return v?'Yes':'No';
+  if(kind==='pct'){ const n=Number(v); return isNaN(n)?String(v):n+'%'; }
+  if(kind==='num'){ const n=Number(v); return isNaN(n)?String(v):nf.format(n); }
+  return String(v);
+}
+// Charts bucket by hour or day server-side; show whichever the key looks like.
+function bucketLabel(k){
+  const d=new Date(k);
+  if(isNaN(d)) return k;
+  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? d.toLocaleDateString(undefined,{month:'short',day:'numeric'})
+                                       : d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric'});
+}
+
+// ── charts: inline SVG, no libraries ─────────────────────────────────────
+function lineChart(points){
+  if(!points.length) return '<p class="sub">No data in this range.</p>';
+  const W=560,H=140,P=4;
+  const max=Math.max(1,...points.map(p=>p.n));
+  const step=points.length>1?(W-P*2)/(points.length-1):0;
+  const xy=points.map((p,i)=>[P+i*step, H-P-(p.n/max)*(H-P*2)]);
+  const line=xy.map((c,i)=>(i?'L':'M')+c[0].toFixed(1)+' '+c[1].toFixed(1)).join(' ');
+  const area=line+` L${(P+(points.length-1)*step).toFixed(1)} ${H-P} L${P} ${H-P} Z`;
+  const dots=points.length<=60?xy.map((c,i)=>
+    `<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="2.5" fill="var(--brand)"><title>${esc(bucketLabel(points[i].k))}: ${nf.format(points[i].n)}</title></circle>`).join(''):'';
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img">
+    <path d="${area}" fill="rgba(98,65,133,.12)"/>
+    <path d="${line}" fill="none" stroke="var(--brand)" stroke-width="2" stroke-linejoin="round"/>
+    ${dots}</svg>
+    <div class="row" style="justify-content:space-between;font-size:11px;color:var(--text-muted);margin-top:6px;">
+      <span>${esc(bucketLabel(points[0].k))}</span><span>peak ${nf.format(max)}</span><span>${esc(bucketLabel(points[points.length-1].k))}</span>
+    </div>`;
+}
+function barChart(points){
+  if(!points.length) return '<p class="sub">No data in this range.</p>';
+  const max=Math.max(1,...points.map(p=>p.n));
+  return points.map(p=>`<div class="hbar">
+    <span class="k" title="${esc(p.k)}">${esc(p.k)}</span>
+    <span class="t"><i style="width:${Math.max(2,Math.round(p.n/max*100))}%"></i></span>
+    <span class="n">${nf.format(p.n)}</span></div>`).join('');
+}
+
+// ── render ───────────────────────────────────────────────────────────────
+function renderPicker(){
+  const groups=[];
+  for(const r of CATALOG){ let g=groups.find(x=>x.name===r.group); if(!g) groups.push(g={name:r.group,items:[]}); g.items.push(r); }
+  $('picker').innerHTML=groups.map(g=>`<div class="pgroup"><h3>${esc(g.name)}</h3>${
+    g.items.map(r=>`<button class="pbtn${r.key===current?' on':''}" data-key="${r.key}">${esc(r.label)}</button>`).join('')
+  }</div>`).join('');
+  $('picker').querySelectorAll('.pbtn').forEach(b=>b.onclick=()=>{ current=b.dataset.key; from=to=''; renderPicker(); load(); });
+}
+
+function qs(){ const p=[]; if(from) p.push('from='+encodeURIComponent(from)); if(to) p.push('to='+encodeURIComponent(to)); return p.length?'?'+p.join('&'):''; }
+
+async function load(){
+  $('report').innerHTML='<div class="card"><div class="muted">Loading…</div></div>';
+  let d;
+  try{ d=await api(`/events/${eventId}/reports/${current}${qs()}`); }
+  catch(e){ $('report').innerHTML=`<div class="card"><p class="err">${esc(e.message)}</p></div>`; return; }
+
+  const csv=`${DASH}/events/${eventId}/reports/${current}/export.csv${qs()}`;
+  const filters=d.date_col?`<span class="sub">From</span><input type="date" id="f-from" value="${esc(from)}">
+      <span class="sub">to</span><input type="date" id="f-to" value="${esc(to)}">
+      <button class="btn ghost" id="f-clear">Clear</button>`:'';
+
+  $('report').innerHTML=`
+    <div class="card">
+      <div class="row" style="margin-bottom:12px;">
+        <div><h2>${esc(d.label)}</h2><p class="sub">${esc(d.hint||'')}</p></div>
+        <div class="right row">${filters}<a class="btn primary" href="${csv}">Export CSV</a></div>
+      </div>
+      ${d.tiles.length?`<div class="stats">${d.tiles.map(t=>
+        `<div class="stat"><b>${t.value==null?'—':esc(fmt(t.value,t.fmt))}</b><span>${esc(t.label)}</span></div>`).join('')}</div>`:''}
+      ${d.charts.length?`<div class="charts">${d.charts.map(c=>
+        `<div class="chart"><h3>${esc(c.label)}</h3>${c.kind==='line'?lineChart(c.points):barChart(c.points)}</div>`).join('')}</div>`:''}
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px;">
+        <h2>Rows</h2>
+        <span class="sub right">${nf.format(d.total)} total${d.truncated?` · showing the first ${nf.format(d.rows.length)}`:''}</span>
+      </div>
+      <div class="tscroll">
+        <table><thead><tr>${d.columns.map(c=>`<th>${esc(c.label)}</th>`).join('')}</tr></thead>
+        <tbody>${d.rows.length?d.rows.map(r=>`<tr>${d.columns.map(c=>
+          `<td class="${c.fmt==='num'||c.fmt==='pct'?'num':''}">${esc(fmt(r[c.key],c.fmt))}</td>`).join('')}</tr>`).join('')
+          :`<tr><td colspan="${d.columns.length}" class="muted">Nothing to show yet.</td></tr>`}</tbody></table>
+      </div>
+      ${d.truncated?'<p class="note">The table caps at 2,000 rows so the page stays fast. The CSV export contains every row.</p>':''}
+    </div>`;
+
+  if(d.date_col){
+    $('f-from').onchange=()=>{ from=$('f-from').value; load(); };
+    $('f-to').onchange=()=>{ to=$('f-to').value; load(); };
+    $('f-clear').onclick=()=>{ from=to=''; load(); };
+  }
+}
+
+(async function init(){
+  if(!eventId){ $('picker').innerHTML='<div class="muted">Missing ?event= parameter.</div>'; return; }
+  try{
+    const d=await api(`/events/${eventId}/reports`);
+    CATALOG=d.reports; current=CATALOG[0].key;
+    $('ev').textContent=d.event.title||'';
+    $('back').href=`https://${d.event.slug}.evenclo.com/admin.html`;
+    renderPicker();
+    load();
+  }catch(e){ $('picker').innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>

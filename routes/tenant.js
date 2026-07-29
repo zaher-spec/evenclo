@@ -38,7 +38,17 @@ export default function tenantRoutes(pool) {
 
   // ---------- tenant user auth ----------
 
-  router.post('/login', async (req, res, next) => {
+  // Two limiters, because the two attacks look different. The IP one stops a
+  // single host grinding through passwords; the account one stops credential
+  // stuffing spread across many IPs from concentrating on one inbox, which the
+  // IP limiter alone never sees. Both must pass.
+  const loginIpLimiter = rateLimitMiddleware(pool, { name: 'tenant-login-ip', limit: 20, windowSec: 600 });
+  const loginAccountLimiter = rateLimitMiddleware(pool, {
+    name: 'tenant-login-account', limit: 10, windowSec: 600,
+    keyFn: (req) => String(req.body?.email || '').trim().toLowerCase() || 'anonymous',
+  });
+
+  router.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res, next) => {
     try {
       const { email, password } = req.body;
       if (!email || !password) {

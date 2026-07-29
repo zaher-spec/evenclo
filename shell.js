@@ -27,6 +27,7 @@
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
+    { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate.html?event=${ev.id}`,                   roles: ['owner','admin'] },
@@ -45,6 +46,7 @@
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/badge-designer\.html/.test(p)) return 'badges';
     if (/badge-kiosk\.html/.test(p)) return 'badge-kiosk';
+    if (/reports\.html/.test(p)) return 'reports';
     if (/team\.html/.test(p)) return 'team';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/real-estate\.html/.test(p)) return 'real-estate';

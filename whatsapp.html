@@ -94,6 +94,12 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
   <div id="banner"></div>
 
   <div class="card">
+    <h3>Your WhatsApp number</h3>
+    <p class="sub">Messages go out from your own WhatsApp Business number, so attendees see your brand — not evenclo's.</p>
+    <div id="conn"></div>
+  </div>
+
+  <div class="card">
     <h3>Before anything can be sent</h3>
     <p class="sub">All four have to be true. Meta allows no message without an approved template.</p>
     <div id="ready"></div>
@@ -154,8 +160,9 @@ function wireModal() { document.querySelectorAll('#modal [data-close]').forEach(
 function renderReady() {
   const s = state.status, r = s.ready;
   const rows = [
-    [r.server_configured, 'The Meta number is connected to this server',
-      "Not yet — this is set up by evenclo, not by you. The WHATSAPP_* environment variables aren't configured."],
+    [r.server_configured, s.sending_source === 'platform'
+      ? 'Sending on evenclo’s shared number' : 'Your WhatsApp Business number is connected',
+      s.not_configured_reason || 'Connect your number above.'],
     [r.event_enabled, 'WhatsApp is switched on for this event', 'Switch it on below.'],
     [r.approved_confirmation, 'You have an approved confirmation template',
       'Create one below and submit it to Meta. This is what actually gets sent.'],
@@ -168,7 +175,7 @@ function renderReady() {
     `<div class="check ${ok ? 'yes' : 'no'}"><span class="ic">${ok ? '✓' : '✕'}</span><span>${esc(ok ? yes : yes)}${ok ? '' : ` — <span style="opacity:.85">${esc(no)}</span>`}</span></div>`).join('')
     + `<label class="check" style="margin-top:10px;cursor:pointer">
          <input type="checkbox" id="wa-enable" ${s.enabled ? 'checked' : ''} ${s.configured ? '' : 'disabled'} />
-         <span>Switch WhatsApp on for this event${s.configured ? '' : ' (unavailable until the number is connected)'}</span>
+         <span>Switch WhatsApp on for this event${s.configured ? '' : ' (unavailable until a number is connected)'}</span>
        </label>`;
   const cb = document.getElementById('wa-enable');
   if (cb) cb.addEventListener('change', async () => {
@@ -536,14 +543,118 @@ document.getElementById('test-btn').addEventListener('click', async () => {
 function renderBanner() {
   const el = document.getElementById('banner');
   el.innerHTML = state.status.configured ? '' :
-    `<div class="banner"><b>WhatsApp isn't connected yet.</b> The Meta business number and access token are configured on the server by evenclo, not from here. You can still write and save templates — you just can't submit or send until it's live.</div>`;
+    `<div class="banner"><b>WhatsApp isn't connected yet.</b> ${esc(state.status.not_configured_reason || 'Connect your WhatsApp Business number below.')} You can still write and save templates — you just can't submit or send until a number is connected.</div>`;
 }
+
+// ── connection ──────────────────────────────────────────
+function renderConnection() {
+  const el = document.getElementById('conn');
+  const c = state.conn || {};
+  const conn = c.connection;
+
+  if (!c.encryption_ready) {
+    el.innerHTML = `<div class="banner">Credential encryption isn't configured on this server (PAYMENT_ENC_KEY), so a number can't be stored yet. This is an evenclo-side setting.</div>`;
+    return;
+  }
+
+  if (conn) {
+    const nums = conn.numbers || [];
+    el.innerHTML = `
+      <div class="row" style="align-items:flex-start;gap:14px;">
+        <div style="flex:1">
+          <div style="font-weight:700">${esc(conn.label || 'WhatsApp Business Account')}
+            <span class="pill" style="background:${conn.status === 'active' ? 'var(--wa)' : 'var(--danger)'};color:#fff">${esc(conn.status)}</span></div>
+          <div class="sub">WABA ${esc(conn.waba_id)} · connected via ${conn.source === 'embedded_signup' ? 'Facebook' : 'manual credentials'}${conn.expires_at ? ` · token expires ${new Date(conn.expires_at).toLocaleDateString()}` : ''}</div>
+          ${conn.error_detail ? `<div class="sub" style="color:var(--danger)">${esc(conn.error_detail)}</div>` : ''}
+        </div>
+        <button class="btn btn-sm" id="conn-sync">Re-sync numbers</button>
+        <button class="btn btn-sm" id="conn-remove">Disconnect</button>
+      </div>
+      <div style="margin-top:12px">
+        ${nums.length ? nums.map(n => `
+          <div class="row" style="padding:7px 0;border-top:1px solid var(--border)">
+            <div style="flex:1">
+              <b>${esc(n.display_phone_number || n.phone_number_id)}</b>
+              <span class="sub">${esc(n.verified_name || '')}${n.quality_rating ? ` · quality ${esc(n.quality_rating)}` : ''}${n.status ? ` · ${esc(n.status)}` : ''}</span>
+            </div>
+            <label class="sub" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+              <input type="radio" name="wa-num" value="${esc(n.phone_number_id)}"
+                ${state.status.number_id === n.phone_number_id || (!state.status.number_id && n.is_default) ? 'checked' : ''} />
+              Use for this event
+            </label>
+          </div>`).join('')
+        : `<p class="sub">This account has no numbers yet. Add one in Meta Business Manager, then re-sync.</p>`}
+      </div>`;
+
+    document.getElementById('conn-sync').addEventListener('click', async (e) => {
+      e.target.disabled = true;
+      try { await api('/whatsapp/connection/sync', { method: 'POST' }); showToast('Numbers re-synced'); await load(); }
+      catch (err) { showToast(err.message, true); e.target.disabled = false; }
+    });
+    document.getElementById('conn-remove').addEventListener('click', async () => {
+      if (!confirm('Disconnect this WhatsApp account? WhatsApp will be switched off for every event in this account.')) return;
+      try { await api('/whatsapp/connection', { method: 'DELETE' }); showToast('Disconnected'); await load(); }
+      catch (err) { showToast(err.message, true); }
+    });
+    el.querySelectorAll('input[name=wa-num]').forEach(r => r.addEventListener('change', async () => {
+      try {
+        await api(`/events/${EVENT_ID}/whatsapp/settings`, { method: 'PATCH', body: { number_id: r.value } });
+        showToast('This event now sends from ' + r.closest('.row').querySelector('b').textContent);
+        await load();
+      } catch (err) { showToast(err.message, true); }
+    }));
+    return;
+  }
+
+  // Not connected yet.
+  el.innerHTML = `
+    ${c.shared_number_allowed ? `<div class="sub" style="margin-bottom:10px">Your account is approved to send on evenclo's shared number${c.shared_number_configured ? '' : ' (not configured on the server yet)'}. Connecting your own number replaces it.</div>` : ''}
+    ${c.embedded_signup_available
+      ? `<button class="btn btn-wa" id="conn-fb">Connect with Facebook</button>
+         <p class="sub" style="margin-top:8px">Signs you in to Meta and links your WhatsApp Business Account in one step. Nothing to copy or paste.</p>`
+      : `<div class="banner">One-click Facebook signup isn't available on this server yet${c.embedded_signup_missing?.length ? ` (missing ${esc(c.embedded_signup_missing.join(', '))})` : ''}. Use manual credentials below.</div>`}
+    <details style="margin-top:14px">
+      <summary style="cursor:pointer;font-weight:600;font-size:13px">Connect manually with a system user token</summary>
+      <p class="sub" style="margin-top:8px">In Meta Business Manager create a system user with access to your WhatsApp Business Account, generate a permanent token with <b>whatsapp_business_management</b> and <b>whatsapp_business_messaging</b>, and paste it here.</p>
+      <div style="display:grid;gap:8px;margin-top:8px">
+        <input id="conn-token" placeholder="Permanent access token" />
+        <input id="conn-waba" placeholder="WhatsApp Business Account ID (optional — we'll detect it)" />
+        <div><button class="btn btn-wa" id="conn-save">Verify &amp; connect</button></div>
+      </div>
+    </details>`;
+
+  const fb = document.getElementById('conn-fb');
+  if (fb) fb.addEventListener('click', async () => {
+    try {
+      const { url } = await api('/whatsapp/connection/signup-url');
+      window.open(url, 'wa-signup', 'width=650,height=760');
+    } catch (err) { showToast(err.message, true); }
+  });
+  document.getElementById('conn-save').addEventListener('click', async (e) => {
+    const token = document.getElementById('conn-token').value.trim();
+    if (!token) return showToast('Paste the access token first', true);
+    e.target.disabled = true;
+    try {
+      const r = await api('/whatsapp/connection', { method: 'POST',
+        body: { access_token: token, waba_id: document.getElementById('conn-waba').value.trim() || undefined } });
+      showToast(r.warning || 'WhatsApp connected', !!r.warning);
+      await load();
+    } catch (err) { showToast(err.message, true); e.target.disabled = false; }
+  });
+}
+
+// The Embedded Signup popup posts back when it finishes.
+window.addEventListener('message', (e) => {
+  if (e.data && typeof e.data === 'object' && 'evencloWhatsApp' in e.data) load().catch(() => {});
+});
+
 async function load() {
-  [state.status, { tags: state.tags, categories: state.categories }] = await Promise.all([
+  [state.status, { tags: state.tags, categories: state.categories }, state.conn] = await Promise.all([
     api(`/events/${EVENT_ID}/whatsapp/status`),
     api(`/events/${EVENT_ID}/whatsapp/tags`),
+    api('/whatsapp/connection'),
   ]);
-  renderBanner(); renderReady(); renderTemplates();
+  renderBanner(); renderConnection(); renderReady(); renderTemplates();
   await loadCampaigns();
 }
 async function init() {

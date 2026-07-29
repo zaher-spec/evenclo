@@ -3,7 +3,8 @@ import crypto from 'crypto';
 import { requireTenantUser, roleGate, can } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
-import { waConfigured, normalizePhone, sendTemplate, buildVariables, qrImageUrl, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
+import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
+import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
@@ -610,13 +611,25 @@ export default function registrantsRoutes(pool) {
   }
 
   // ---------- check-in ----------
+  // Every scan appends to checkin_scans. registrants.checked_in_at is state
+  // (overwritten on re-entry); this is the history the reports read.
+  async function logScan(eventId, regId, action, method, userId, gate, at) {
+    try {
+      await pool.query(
+        `INSERT INTO checkin_scans (event_id, registrant_id, action, method, scanned_by, gate, scanned_at)
+         VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7, now()))`,
+        [eventId, regId, action, method, userId || null, gate || null, at || null]);
+    } catch (e) { /* the ledger must never block a scan at the door */ }
+  }
+
   // POST { qr_code } (scanner) or { registrant_id } (manual search)
   router.post('/events/:eventId/checkin', requireTenantUser, async (req, res, next) => {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { qr_code, registrant_id, undo, mode = 'in' } = req.body;
+      const { qr_code, registrant_id, undo, mode = 'in', gate } = req.body;
       if (!qr_code && !registrant_id) return res.status(400).json({ error: 'qr_code or registrant_id required' });
+      const how = qr_code ? 'scan' : 'manual';
       const { rows } = await pool.query(
         `SELECT r.*, t.name AS attendee_type_name FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
@@ -626,6 +639,7 @@ export default function registrantsRoutes(pool) {
       const reg = rows[0];
       if (undo) {
         await pool.query(`UPDATE registrants SET ${mode === 'out' ? 'checked_out_at' : 'checked_in_at'} = NULL WHERE id = $1`, [reg.id]);
+        await logScan(ev.id, reg.id, mode === 'out' ? 'undo_out' : 'undo_in', how, req.user.id, gate);
         return res.json({ registrant: { ...reg, [mode === 'out' ? 'checked_out_at' : 'checked_in_at']: null }, undone: true });
       }
       const blocked = ['cancelled', 'rejected'].includes(reg.status);
@@ -637,6 +651,7 @@ export default function registrantsRoutes(pool) {
           const { rows: upd } = await pool.query(
             `UPDATE registrants SET checked_out_at = NOW() WHERE id = $1 RETURNING checked_out_at`, [reg.id]);
           reg.checked_out_at = upd[0].checked_out_at;
+          await logScan(ev.id, reg.id, 'out', how, req.user.id, gate);
         }
         return res.json({ registrant: reg, already_checked_out: already });
       }
@@ -644,6 +659,7 @@ export default function registrantsRoutes(pool) {
       const already = !!reg.checked_in_at && !reg.checked_out_at;
       const reentry = !!reg.checked_in_at && !!reg.checked_out_at;
       if (reentry && ev.allow_reentry === false) {
+        await logScan(ev.id, reg.id, 'denied', how, req.user.id, gate);
         return res.json({ registrant: reg, blocked: true, reentry_denied: true });
       }
       if (!already && !blocked) {
@@ -652,6 +668,9 @@ export default function registrantsRoutes(pool) {
            WHERE id = $1 RETURNING checked_in_at`, [reg.id]);
         reg.checked_in_at = upd[0].checked_in_at;
         reg.checked_out_at = null;
+        await logScan(ev.id, reg.id, reentry ? 'reentry' : 'in', how, req.user.id, gate);
+      } else if (blocked) {
+        await logScan(ev.id, reg.id, 'denied', how, req.user.id, gate);
       }
       res.json({
         registrant: reg,
@@ -679,19 +698,15 @@ export default function registrantsRoutes(pool) {
         if (!key) { results.push({ ok: false, error: 'missing key' }); continue; }
         const at = s.scanned_at && !isNaN(Date.parse(s.scanned_at)) ? new Date(s.scanned_at) : new Date();
         try {
-          if (s.mode === 'out') {
-            const { rowCount } = await pool.query(
-              `UPDATE registrants SET checked_out_at = COALESCE(checked_out_at, $3)
-               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL`,
-              [ev.id, key, at]);
-            results.push({ key, ok: rowCount > 0 });
-          } else {
-            const { rowCount } = await pool.query(
-              `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL
-               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND status NOT IN ('cancelled','rejected')`,
-              [ev.id, key, at]);
-            results.push({ key, ok: rowCount > 0 });
-          }
+          const out = s.mode === 'out';
+          const { rows: upd } = await pool.query(out
+            ? `UPDATE registrants SET checked_out_at = COALESCE(checked_out_at, $3)
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL RETURNING id`
+            : `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND status NOT IN ('cancelled','rejected') RETURNING id`,
+            [ev.id, key, at]);
+          if (upd[0]) await logScan(ev.id, upd[0].id, out ? 'out' : 'in', 'sync', req.user.id, s.gate, at);
+          results.push({ key, ok: upd.length > 0 });
         } catch (e) { results.push({ key, ok: false, error: e.message }); }
       }
       res.json({ processed: results.length, results });
@@ -1129,8 +1144,16 @@ export default function registrantsRoutes(pool) {
                 count(*) FILTER (WHERE phone IS NOT NULL AND phone <> '')::int AS with_phone,
                 count(*) FILTER (WHERE whatsapp_opt_in)::int AS opted_in
          FROM registrants WHERE event_id = $1 AND status <> 'cancelled'`, [ev.id]);
+      // "Configured" now means THIS tenant can send — their own connected
+      // number, or the shared one if an employee granted it. The platform env
+      // vars alone no longer make an event sendable.
+      const avail = await whatsappAvailability(pool, ev);
+      const connection = await getConnectionPublic(pool, req.user.tenant_id);
       res.json({
-        configured: waConfigured(),
+        configured: avail.available,
+        sending_source: avail.source,          // 'tenant' | 'platform' | null
+        not_configured_reason: avail.reason,
+        connection,                            // null until they connect (no token in here)
         enabled: ev.whatsapp_enabled,
         number_id: ev.whatsapp_number_id || null,
         templates: tpls.map(t => ({ ...t, preview: previewBody(t.body_text, t.variable_map) })),
@@ -1138,7 +1161,7 @@ export default function registrantsRoutes(pool) {
         // Every one of these must be true before a single message can go out.
         // Saying so up front beats an organizer discovering it one at a time.
         ready: {
-          server_configured: waConfigured(),
+          server_configured: avail.available,
           event_enabled: !!ev.whatsapp_enabled,
           approved_confirmation: tpls.some(t => t.key === 'confirmation' && t.status === 'approved'),
           has_audience: audience.opted_in > 0,
@@ -1155,8 +1178,17 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const enable = req.body.enabled;
-      if (enable === true && !waConfigured()) {
-        return res.status(400).json({ error: 'WhatsApp is not configured on this server yet — the Meta number has to be connected first.' });
+      if (enable === true) {
+        const avail = await whatsappAvailability(pool, ev);
+        if (!avail.available) return res.status(400).json({ error: avail.reason });
+      }
+      // A number can only be chosen from the ones this tenant actually connected.
+      // Without this an event could point at any phone_number_id on Meta.
+      if (req.body.number_id) {
+        const { rows: own } = await pool.query(
+          `SELECT 1 FROM tenant_whatsapp_numbers WHERE tenant_id = $1 AND phone_number_id = $2`,
+          [req.user.tenant_id, String(req.body.number_id)]);
+        if (!own.length) return res.status(400).json({ error: 'That number is not on your connected WhatsApp account.' });
       }
       const { rows } = await pool.query(
         `UPDATE events SET whatsapp_enabled = COALESCE($2, whatsapp_enabled),
@@ -1251,9 +1283,14 @@ export default function registrantsRoutes(pool) {
       if (!own.length) return res.status(404).json({ error: 'Template not found' });
       if (own[0].status === 'approved') return res.status(409).json({ error: 'Already approved' });
       if (own[0].status === 'pending') return res.status(409).json({ error: 'Already with Meta — they usually review within a few hours.' });
-      if (!waConfigured()) return res.status(400).json({ error: 'WhatsApp is not configured on this server yet.' });
 
-      const r = await submitTemplateToMeta(own[0]);
+      // Templates are approved per WhatsApp Business Account, so this goes to
+      // the tenant's own WABA — not a shared one.
+      const { rows: [tev] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [own[0].event_id]);
+      const creds = await resolveWhatsAppCreds(pool, tev, { requireNumber: false });
+      if (!creds.ok) return res.status(400).json({ error: creds.error });
+
+      const r = await submitTemplateToMeta(own[0], creds);
       if (!r.ok) {
         await pool.query(`UPDATE whatsapp_templates SET status='rejected', reject_reason=$2, updated_at=now() WHERE id=$1`,
           [own[0].id, String(r.error).slice(0, 500)]);

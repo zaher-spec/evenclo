@@ -6,7 +6,7 @@ import {
   createInvitations, sendInvitation, getInviteTemplate,
   DEFAULT_INVITATION_TEMPLATE, DEFAULT_INVITED_CONFIRMATION_TEMPLATE,
 } from '../invitations.js';
-import { waConfigured } from '../whatsapp.js';
+import { whatsappAvailability } from '../lib/whatsapp/credentials.js';
 
 const MODES = ['auto_confirm', 'redirect_form'];
 
@@ -63,7 +63,7 @@ export default function invitationsRoutes(pool) {
           WHERE i.event_id=$1 ORDER BY i.created_at DESC`, [ev.id]);
       res.json({
         invitation_mode: ev.invitation_mode || 'auto_confirm',
-        whatsapp_enabled: !!ev.whatsapp_enabled && waConfigured(),
+        whatsapp_enabled: !!ev.whatsapp_enabled && (await whatsappAvailability(pool, ev)).available,
         counts: await counts(ev.id),
         invitations: rows,
       });

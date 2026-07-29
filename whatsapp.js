@@ -1,16 +1,18 @@
-// WhatsApp Cloud API integration (Phase 0).
-// Env (placeholders until the Meta number is live):
-//   WHATSAPP_TOKEN            permanent system-user access token
-//   WHATSAPP_PHONE_NUMBER_ID  the sending number's id (evenclo shared)
-//   WHATSAPP_WABA_ID          WhatsApp Business Account id (template submission)
-//   WHATSAPP_VERIFY_TOKEN     any secret string; used for webhook GET verification
+// WhatsApp Cloud API integration.
+//
+// Sending identity is per-tenant: each tenant connects their own WhatsApp
+// Business Account and every send resolves its token + number through
+// lib/whatsapp/credentials.js#resolveWhatsAppCreds. Nothing in this file reads
+// WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID / WHATSAPP_WABA_ID directly — those
+// are now just evenclo's own number, offered only to tenants an employee has
+// explicitly opted in (tenants.whatsapp_shared_number_allowed).
+//
+// Env still used here:
+//   WHATSAPP_VERIFY_TOKEN  webhook GET verification (app-level, one URL)
 import { validateTemplate, buildMetaPayload } from './whatsapp-template.js';
+import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
-
-export function waConfigured() {
-  return !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID);
-}
 
 // Egypt-friendly E.164 normalizer: '01001234567' -> '+201001234567'.
 // Returns null when the number can't be made plausible.
@@ -57,16 +59,20 @@ export function qrImageUrl(reg, event) {
   return `https://${host}/qr/${encodeURIComponent(reg.qr_code || '')}.png`;
 }
 
-// Send an approved template message. Returns { ok, meta_message_id?, error? }.
-export async function sendTemplate({ to, metaTemplateName, languageCode = 'en', variables = [], headerImageUrl = null, phoneNumberId = null }) {
-  if (!waConfigured()) return { ok: false, error: 'WhatsApp not configured (set WHATSAPP_TOKEN / WHATSAPP_PHONE_NUMBER_ID)' };
+// Send an approved template message through a resolved sending identity.
+// `creds` comes from resolveWhatsAppCreds — { token, phoneNumberId }.
+// Returns { ok, meta_message_id?, error? }.
+export async function sendTemplate({ to, metaTemplateName, languageCode = 'en', variables = [], headerImageUrl = null, creds }) {
+  if (!creds || !creds.token || !creds.phoneNumberId) {
+    return { ok: false, error: (creds && creds.error) || 'No WhatsApp number connected.' };
+  }
   const components = [];
   if (headerImageUrl) components.push({ type: 'header', parameters: [{ type: 'image', image: { link: headerImageUrl } }] });
   if (variables.length) components.push({ type: 'body', parameters: variables });
   try {
-    const resp = await fetch(`${GRAPH}/${phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+    const resp = await fetch(`${GRAPH}/${creds.phoneNumberId}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${creds.token}` },
       body: JSON.stringify({
         messaging_product: 'whatsapp',
         to: to.replace(/^\+/, ''),
@@ -86,16 +92,18 @@ export async function sendTemplate({ to, metaTemplateName, languageCode = 'en', 
 // This function previously sent no examples at all -- Meta rejects any template
 // containing variables without them, so every confirmation template (which always
 // has at least {{1}}) would have failed submission.
-export async function submitTemplateToMeta(tpl) {
-  if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_WABA_ID) {
-    return { ok: false, error: 'WhatsApp not configured (set WHATSAPP_TOKEN / WHATSAPP_WABA_ID)' };
+// Templates are approved per WhatsApp Business Account, so this submits to the
+// TENANT's WABA — `creds` is { token, wabaId } from resolveWhatsAppCreds.
+export async function submitTemplateToMeta(tpl, creds) {
+  if (!creds || !creds.token || !creds.wabaId) {
+    return { ok: false, error: (creds && creds.error) || 'No WhatsApp Business Account connected.' };
   }
   const v = validateTemplate(tpl);
   if (!v.ok) return { ok: false, error: v.errors.join(' ') };
   try {
-    const resp = await fetch(`${GRAPH}/${process.env.WHATSAPP_WABA_ID}/message_templates`, {
+    const resp = await fetch(`${GRAPH}/${creds.wabaId}/message_templates`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${creds.token}` },
       body: JSON.stringify(buildMetaPayload(tpl)),
     });
     const data = await resp.json();
@@ -110,6 +118,8 @@ export async function submitTemplateToMeta(tpl) {
 export async function sendWhatsAppConfirmation(pool, ev, reg) {
   const to = normalizePhone(reg.phone);
   if (!to) return { ok: false, error: 'No valid phone number' };
+  const creds = await resolveWhatsAppCreds(pool, ev);
+  if (!creds.ok) return { ok: false, error: creds.error };
   const { rows } = await pool.query(
     `SELECT * FROM whatsapp_templates
      WHERE key = 'confirmation' AND status = 'approved' AND (event_id = $1 OR event_id IS NULL)
@@ -122,7 +132,7 @@ export async function sendWhatsAppConfirmation(pool, ev, reg) {
     languageCode: tpl.language_code,
     variables: buildVariables(tpl.variable_map, reg, ev),
     headerImageUrl: tpl.header_type === 'image' ? qrImageUrl(reg, ev) : null,
-    phoneNumberId: ev.whatsapp_number_id || null,
+    creds,
   });
   await pool.query(
     `INSERT INTO whatsapp_messages (event_id, registrant_id, to_phone, template, status, meta_message_id, error)
@@ -259,15 +269,18 @@ async function claimDueCampaign(pool, now, exclude = []) {
 
 async function runCampaign(pool, campaign, { perTick, send }) {
   // Re-check the gates at send time — approval can lapse, the event can be
-  // switched off, the server can be misconfigured. None of these should send.
-  if (!waConfigured()) {
-    // Not the campaign's fault; leave it claimable so it goes out once the
-    // number is connected, rather than marking it failed forever.
-    await pool.query(`UPDATE whatsapp_campaigns SET status='scheduled', updated_at=now() WHERE id=$1`, [campaign.id]);
-    return { id: campaign.id, deferred: 'server not configured' };
-  }
+  // switched off, the number can be disconnected. None of these should send.
   const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE id=$1`, [campaign.event_id]);
   if (!ev || !ev.whatsapp_enabled) return fail(pool, campaign, 'WhatsApp is switched off for this event.');
+
+  const creds = await resolveWhatsAppCreds(pool, ev);
+  if (!creds.ok) {
+    // Not the campaign's fault; leave it claimable so it goes out once the
+    // number is connected, rather than marking it failed forever.
+    await pool.query(`UPDATE whatsapp_campaigns SET status='scheduled', error=$2, updated_at=now() WHERE id=$1`,
+      [campaign.id, String(creds.error).slice(0, 400)]);
+    return { id: campaign.id, deferred: creds.error };
+  }
 
   const { rows: [tpl] } = await pool.query(`SELECT * FROM whatsapp_templates WHERE id=$1`, [campaign.template_id]);
   if (!tpl) return fail(pool, campaign, 'The template was deleted.');
@@ -309,7 +322,7 @@ async function runCampaign(pool, campaign, { perTick, send }) {
       languageCode: tpl.language_code,
       variables: buildVariables(tpl.variable_map, reg, ev),
       headerImageUrl: tpl.header_type === 'image' ? qrImageUrl(reg, ev) : null,
-      phoneNumberId: ev.whatsapp_number_id || null,
+      creds,
     });
     await pool.query(
       `INSERT INTO whatsapp_messages (event_id, registrant_id, campaign_id, to_phone, template, status, meta_message_id, error)
@@ -358,9 +371,32 @@ async function fail(pool, campaign, reason) {
 }
 
 // Webhook: delivery/read receipts + template approval updates.
+//
+// Every tenant's WABA posts to this one app-level URL, so each entry must be
+// attributed before anything is written. `entry.id` is the WABA id — that maps
+// to exactly one tenant via tenant_whatsapp_connections.
+//
+// Message receipts key off meta_message_id, which is globally unique, so they
+// need no scoping. Template updates key off the template NAME, which is only
+// unique within a WABA — two tenants can both own a `confirmation_en`. Those
+// MUST be scoped to the owning tenant or one tenant's rejection would mark
+// another tenant's template rejected.
 export async function handleWebhook(pool, body) {
   try {
     for (const entry of body.entry || []) {
+      const wabaId = entry.id ? String(entry.id) : null;
+      let tenantId = null;
+      if (wabaId) {
+        const { rows } = await pool.query(
+          `SELECT tenant_id FROM tenant_whatsapp_connections WHERE waba_id = $1`, [wabaId]);
+        tenantId = rows.length ? rows[0].tenant_id : null;
+      }
+      // An entry we can't attribute to a tenant is only trusted when it is
+      // evenclo's own WABA; anything else is dropped rather than applied broadly.
+      const isPlatform = !tenantId && wabaId && process.env.WHATSAPP_WABA_ID
+        && wabaId === String(process.env.WHATSAPP_WABA_ID);
+      if (!tenantId && !isPlatform) continue;
+
       for (const change of entry.changes || []) {
         const v = change.value || {};
         for (const st of v.statuses || []) {
@@ -371,12 +407,21 @@ export async function handleWebhook(pool, body) {
             [st.status, st.errors ? JSON.stringify(st.errors).slice(0, 400) : null, st.id]);
         }
         if (change.field === 'message_template_status_update') {
-          const status = String(v.event || '').toLowerCase();  // approved | rejected | ...
-          await pool.query(
-            `UPDATE whatsapp_templates SET status = $1, reject_reason = $2, updated_at = NOW()
-             WHERE meta_template_name = $3`,
-            [status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'pending',
-             v.reason || null, v.message_template_name]);
+          const raw = String(v.event || '').toLowerCase();  // approved | rejected | ...
+          const status = raw === 'approved' ? 'approved' : raw === 'rejected' ? 'rejected' : 'pending';
+          if (tenantId) {
+            await pool.query(
+              `UPDATE whatsapp_templates t SET status = $1, reject_reason = $2, updated_at = NOW()
+               FROM events e
+               WHERE t.event_id = e.id AND e.tenant_id = $4 AND t.meta_template_name = $3`,
+              [status, v.reason || null, v.message_template_name, tenantId]);
+          } else {
+            // Platform WABA owns the shared, event-less base templates.
+            await pool.query(
+              `UPDATE whatsapp_templates SET status = $1, reject_reason = $2, updated_at = NOW()
+               WHERE meta_template_name = $3 AND event_id IS NULL`,
+              [status, v.reason || null, v.message_template_name]);
+          }
         }
       }
     }

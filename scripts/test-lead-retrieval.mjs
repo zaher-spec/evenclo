@@ -13,6 +13,10 @@ import leadsRoutes from '../routes/leads.js';
 import exhibitorLeadsRoutes from '../routes/exhibitor-leads.js';
 
 process.env.JWT_SECRET = 'test-secret';
+// Drives the public routers over localhost, where there is no
+// <slug>.evenclo.com to resolve an event from, so it passes X-Event-Id.
+// resolveEvent only honours that header for employees or under this flag.
+process.env.ALLOW_EVENT_ID_HEADER = '1';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
 
