@@ -111,7 +111,7 @@ textarea { min-height:64px; resize:vertical; }
 'use strict';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const uuid=()=> (crypto.randomUUID?crypto.randomUUID():'r'+Date.now()+Math.random().toString(16).slice(2));
+const uuid=()=> crypto.randomUUID();
 async function api(p,o={}){
   const m=(o.method||'GET').toUpperCase();
   const r=await fetch('/api'+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',

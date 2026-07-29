@@ -2244,10 +2244,6 @@ ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
   return html;
 }
 
-export function renderPage(page, sections, event) {
-  return renderPageHtml(page, event, sections);
-}
-
 // Load the live program (visible tracks, sessions with speaker names +
 // handouts, and speakers) for a data-bound render. Attach the result to
 // `event.program` before calling renderPage/renderPageHtml so the Speakers

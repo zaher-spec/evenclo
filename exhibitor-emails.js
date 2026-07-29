@@ -314,14 +314,10 @@ export function portalUrlFor(event, token) {
 export function captureLinkFor(event, token) {
   return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}&to=leads`;
 }
-export function payUrlFor(event, token) {
-  return `${origin(event)}/exhibit/pay?t=${encodeURIComponent(token)}`;
-}
-
 // Native-app deep link. The scheme must match `scheme` in the mobile app.json,
 // and the event slug rides along so the app knows which host to authenticate
 // against — it has no cookie or subdomain context of its own.
-export function appLinkFor(event, token, mode) {
+function appLinkFor(event, token, mode) {
   const m = mode ? `&mode=${encodeURIComponent(mode)}` : '';
   return `evenclo://exhibitor?t=${encodeURIComponent(token)}&event=${encodeURIComponent(event.slug)}${m}`;
 }

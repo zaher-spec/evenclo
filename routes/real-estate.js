@@ -3,7 +3,8 @@
 // event-subdomain only. Mirrors routes/exhibit.js's shape.
 import express from 'express';
 import { resolveEvent } from '../auth.js';
-import { assertApsConfig, getViewerToken } from '../lib/aps/index.js';
+import { assertApsConfig } from '../lib/aps/config.js';
+import { getViewerToken } from '../lib/aps/auth.js';
 
 // Every compound bound + visible for this event, with its unit types and
 // units — everything the public explorer widget needs in one call. Shared by

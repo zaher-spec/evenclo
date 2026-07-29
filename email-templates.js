@@ -38,7 +38,7 @@ export async function qrImagesFor(html, qrCodeValue) {
   }
 }
 
-export async function getConfirmationOverride(pool, eventId) {
+async function getConfirmationOverride(pool, eventId) {
   const { rows } = await pool.query(
     `SELECT subject, body_html FROM email_templates WHERE event_id = $1 AND key = 'confirmation'`, [eventId]);
   return rows[0] || null;

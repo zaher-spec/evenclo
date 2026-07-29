@@ -77,7 +77,7 @@ function evalRuleGroup(conditions, match, vals) {
  * @param {string}   attendeeTypeId
  * @returns {{ visibleIds: Set<string>, requiredIds: Set<string> }}
  */
-export function evaluateLogic(fields, vals, attendeeTypeId) {
+function evaluateLogic(fields, vals, attendeeTypeId) {
   const visibleIds  = new Set();
   const requiredIds = new Set();
 

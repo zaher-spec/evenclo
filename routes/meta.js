@@ -15,9 +15,11 @@ import express from 'express';
 import {
   buildLoginUrl, exchangeCode, getLongLivedToken, debugToken,
   listGrantedAssets, newStateNonce,
+} from '../lib/meta/oauth.js';
+import {
   getConnection, upsertConnection, getDecryptedToken, deleteConnection,
-  META_ADMIN_RETURN_URL, assertMetaConfig,
-} from '../lib/meta/index.js';
+} from '../lib/meta/connections.js';
+import { META_ADMIN_RETURN_URL, assertMetaConfig } from '../lib/meta/config.js';
 
 export function createMetaRouter({
   db,

@@ -7,7 +7,9 @@
 import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate } from '../auth.js';
-import { assertApsConfig, getUploadUrls, completeUpload, objectUrn, startTranslation, getTranslationStatus } from '../lib/aps/index.js';
+import { assertApsConfig } from '../lib/aps/config.js';
+import { getUploadUrls, completeUpload, objectUrn } from '../lib/aps/oss.js';
+import { startTranslation, getTranslationStatus } from '../lib/aps/derivative.js';
 
 export default function realEstateAdminRoutes(pool) {
   const router = express.Router();
@@ -324,7 +326,7 @@ export default function realEstateAdminRoutes(pool) {
 
 // Exported so routes/real-estate-admin.js's event-binding handler and any
 // future caller can ensure the field exists without duplicating the query.
-export async function ensureInterestedUnitField(pool, eventId) {
+async function ensureInterestedUnitField(pool, eventId) {
   const existing = (await pool.query(
     `SELECT id FROM event_registration_fields WHERE event_id=$1 AND field_key='interested_unit'`, [eventId])).rows[0];
   if (existing) return existing;

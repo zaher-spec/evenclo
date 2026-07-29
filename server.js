@@ -46,11 +46,11 @@ import badgeRoutes from './routes/badges.js';
 import { createMetaRouter } from './routes/meta.js';
 import { createMetaReadRouter } from './routes/meta-read.js';
 import { createMetaWriteRouter } from './routes/meta-write.js';
-import { makeRequireMetaEnabled } from './lib/meta/index.js';
+import { makeRequireMetaEnabled } from './lib/meta/require-meta-enabled.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
 import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
-import { renderPage, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
+import { renderPageHtml, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -187,6 +187,11 @@ app.use((req, res, next) => {
   next();
 });
 
+// Exhibitor app sign-in is NOT event-scoped — the account says which event it
+// belongs to — so it mounts above resolveEvent and answers on any host,
+// including dashboard.evenclo.com where no event resolves.
+app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
+
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
@@ -196,7 +201,6 @@ app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
-app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if
@@ -239,7 +243,7 @@ app.get('/', async (req, res, next) => {
       }
       [req.event.program, req.event.exhibit] = await Promise.all([
         loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-      return res.send(renderPage(result.page, result.sections, req.event));
+      return res.send(renderPageHtml(result.page, req.event, result.sections));
     }
     // No rows in event_pages at all - this event hasn't been migrated,
     // use the legacy single-blob renderer.
@@ -292,7 +296,7 @@ app.get('/register', async (req, res, next) => {
         trackView(req, 'register');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPage(result.page, result.sections, req.event));
+        return res.send(renderPageHtml(result.page, req.event, result.sections));
       }
       // No CMS 'register' page — fall through to the bare form below.
     }
@@ -324,7 +328,7 @@ app.get('/exhibit', async (req, res, next) => {
         trackView(req, 'exhibit');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPage(result.page, result.sections, req.event));
+        return res.send(renderPageHtml(result.page, req.event, result.sections));
       }
       // No CMS 'exhibit' page — fall through to the bare widget below.
     }
@@ -350,7 +354,7 @@ app.get('/explore', async (req, res, next) => {
         trackView(req, 'explore');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPage(result.page, result.sections, req.event));
+        return res.send(renderPageHtml(result.page, req.event, result.sections));
       }
       // No CMS 'explore' page — fall through to the bare widget below.
     }
@@ -454,7 +458,7 @@ app.get('/:pageSlug', async (req, res, next) => {
     if (!result) return next(); // fall through to express.static / 404
     [req.event.program, req.event.exhibit] = await Promise.all([
         loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-    res.send(renderPage(result.page, result.sections, req.event));
+    res.send(renderPageHtml(result.page, req.event, result.sections));
   } catch (err) { next(err); }
 });
 

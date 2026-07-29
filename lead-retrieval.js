@@ -17,7 +17,7 @@ export const STANDARD_SHARE_FIELDS = [
 export const DEFAULT_SHARE_FIELDS = ['phone', 'attendee_type'];
 
 export const QUALIFIER_KINDS = ['select', 'multiselect', 'text', 'boolean', 'rating'];
-export const TEMPERATURES = ['hot', 'warm', 'cold'];
+const TEMPERATURES = ['hot', 'warm', 'cold'];
 
 export function normalizeRating(v) {
   const n = Math.round(Number(v));
@@ -107,7 +107,7 @@ export function coerceAnswer(qualifier, raw) {
 }
 
 // CSV escaping shared by both export endpoints.
-export function csvCell(v) {
+function csvCell(v) {
   if (v == null) return '';
   const s = Array.isArray(v) ? v.join('; ') : String(v);
   return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;

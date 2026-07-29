@@ -32,10 +32,12 @@ function getJwtSecret() {
 export async function redeemToken(pool, rawToken) {
   if (!rawToken) return { ok: false, error: 'Missing link token' };
   const { rows } = await pool.query(
-    `SELECT t.*, eu.exhibitor_id, eu.email, eu.name, x.event_id, x.status AS exhibitor_status
+    `SELECT t.*, eu.exhibitor_id, eu.email, eu.name, x.event_id, x.status AS exhibitor_status,
+            e.slug AS event_slug
      FROM exhibitor_tokens t
      JOIN exhibitor_users eu ON eu.id = t.exhibitor_user_id
      JOIN exhibitors x ON x.id = eu.exhibitor_id
+     JOIN events e ON e.id = x.event_id
      WHERE t.token_hash = $1`, [hashToken(rawToken)]);
   const t = rows[0];
   // Same message for "no such token" and "expired": a probe must not learn
@@ -51,7 +53,7 @@ export async function redeemToken(pool, rawToken) {
   return {
     ok: true,
     user: { id: t.exhibitor_user_id, email: t.email, name: t.name },
-    exhibitor_id: t.exhibitor_id, event_id: t.event_id, purpose: t.purpose,
+    exhibitor_id: t.exhibitor_id, event_id: t.event_id, event_slug: t.event_slug, purpose: t.purpose,
   };
 }
 
@@ -124,5 +126,3 @@ export function requireExhibitor(pool) {
     } catch (err) { next(err); }
   };
 }
-
-export const EXHIBITOR_COOKIE = COOKIE_NAME;

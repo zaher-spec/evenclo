@@ -2,7 +2,8 @@
 // Validates each Meta connection's token and updates its status. Run on a
 // schedule via Cloud Scheduler (same mechanism as evenclo's scheduled emails),
 // e.g. an authenticated internal route that calls runMetaTokenHealth(db).
-import { debugToken, getDecryptedToken, markConnectionStatus } from '../lib/meta/index.js';
+import { debugToken } from '../lib/meta/oauth.js';
+import { getDecryptedToken, markConnectionStatus } from '../lib/meta/connections.js';
 
 const EXPIRY_WARN_DAYS = 7;
 const DAY_MS = 86400000;

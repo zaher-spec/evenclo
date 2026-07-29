@@ -146,7 +146,7 @@ const CAMPAIGN_STATUSES = ['confirmed', 'waitlisted', 'rejected', 'pending', 'ca
 // numbering at $startIdx. `consentRequired` toggles the opt-in/phone gates:
 // the send path always requires them; the "how many match the filter at all"
 // preview turns them off so an organizer can see WHY the eligible count is low.
-export function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = true } = {}) {
+function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = true } = {}) {
   const parts = [];
   const params = [];
   let i = startIdx;

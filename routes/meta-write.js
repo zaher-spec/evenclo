@@ -5,7 +5,7 @@
 //   app.use('/dashboard/api/meta', createMetaWriteRouter(deps));  // phase 3
 // Distinct methods/subpaths from earlier phases, so it's purely additive.
 import express from 'express';
-import { getConnection, getDecryptedToken } from '../lib/meta/index.js';
+import { getConnection, getDecryptedToken } from '../lib/meta/connections.js';
 import {
   createCampaign, updateCampaign, setCampaignStatus,
   createAdSet, updateAdSet, setAdSetStatus,

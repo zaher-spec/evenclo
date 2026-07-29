@@ -4,7 +4,7 @@
 //   app.use('/dashboard/api/meta', createMetaReadRouter({ ... }));   // phase 2
 // Express tries each router in turn, so this is purely additive — Phase 1 is untouched.
 import express from 'express';
-import { getConnection, getDecryptedToken } from '../lib/meta/index.js';
+import { getConnection, getDecryptedToken } from '../lib/meta/connections.js';
 import { syncAdAccount } from '../lib/meta/sync.js';
 import { fetchInsights } from '../lib/meta/insights.js';
 import {
