@@ -517,6 +517,36 @@
 .em-grid { grid-template-columns: 300px 1fr; align-items: start; }
 @media (max-width: 900px) { .em-grid { grid-template-columns: 1fr; } }
 
+/* ── Mobile (breakpoint matches shell.js's nav flip) ── */
+@media (max-width: 760px) {
+  .content { padding: 18px 14px; }
+  .panel-header { flex-wrap: wrap; gap: 10px; }
+  .panel-header > div { margin-inline-start: 0 !important; }
+  /* inline grid-template-columns on .ov-row2 needs !important to lose */
+  .ov-grid, .em-grid, .ov-row2 { grid-template-columns: 1fr !important; }
+  .ov-row2 > * { grid-column: auto !important; }   /* kill "span 2" -> implicit 2nd col */
+  .ov-stats { flex-wrap: wrap; }
+  .ov-stat { min-width: 88px; }
+  input, textarea, select, .ov-input { font-size: 16px; }  /* stop iOS zoom-on-focus */
+  #cp-test-email { width: 100% !important; }
+
+  /* Page editor modal: full screen, panes stacked */
+  #page-editor-backdrop { padding: 0; }
+  .page-editor-modal { height: 100vh; max-width: none; border-radius: 0; padding: 12px; }
+  .editor-body, .section-editor-body { flex-direction: column; overflow-y: auto; }
+  .editor-pane, .preview-pane { min-height: 260px; }
+  .section-list-pane { width: auto; max-height: 40vh; border-right: none;
+    border-bottom: 1px solid var(--gray-2); padding: 0 0 12px; }
+  .section-form-pane { padding: 12px 0 0; }
+  .modal-footer, .page-editor-modal .modal-actions { flex-wrap: wrap; }
+
+  /* Form builder modal: 3 columns -> stacked, page scrolls */
+  .fb-body { grid-template-columns: 1fr; overflow-y: auto; }
+  .fb-fields-col, .fb-settings-col { border-right: none; border-bottom: 1px solid var(--fb-border); }
+  .fb-preview-col { min-height: 420px; }
+  .fb-tabs, .fb-topbar { overflow-x: auto; }
+}
+
 .an-chart { height: 120px; }
 .an-bars { display: flex; align-items: flex-end; gap: 2px; height: 110px; }
 .an-bar { flex: 1; border-radius: 2px 2px 0 0; min-height: 3px; opacity: .9; }

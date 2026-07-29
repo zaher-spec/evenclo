@@ -149,6 +149,18 @@ export function renderExhibitorPortalHtml({ event }) {
          '<p class="sub">Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.</p>' +
          '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">Open lead capture →</a></div>';
 
+    // What attendees see when they tap this stand on the floor plan. Edited
+    // here, live immediately — the organizer can override it if it's off-brand.
+    var x = d.exhibitor;
+    h += '<div class="card"><h2>Your stand listing</h2>' +
+         '<p class="sub">Shown to attendees when they tap your booth on the floor plan.</p>' +
+         '<div class="task"><div class="task-main">' +
+           (x.logo_url ? '<img src="' + esc(x.logo_url) + '" style="max-width:96px;max-height:56px;object-fit:contain;display:block;margin-bottom:8px" />' : '') +
+           '<div class="task-spec">' + (x.description ? esc(x.description) : 'No description yet.') + '</div>' +
+           '<div class="task-spec">' + (x.links.length ? x.links.length + ' link(s)' : 'No links') + ' · ' +
+             (x.handouts.length ? x.handouts.length + ' handout(s)' : 'No handouts') + '</div>' +
+         '</div><button class="ghost" id="editprofile">Edit</button></div></div>';
+
     var confirmed = d.packages.some(function(p){ return p.status === 'confirmed'; });
     if (confirmed) {
       h += '<div class="card"><h2>What we need from you</h2><p class="sub">Deadlines are set by the organizer.</p>';
@@ -202,6 +214,7 @@ export function renderExhibitorPortalHtml({ event }) {
     }
     if (t.dataset && t.dataset.editstaff) return editStaffModal(t.dataset.editstaff);
     if (t.id === 'addstaff') return staffModal();
+    if (t.id === 'editprofile') return profileModal();
     if (t.hasAttribute && t.hasAttribute('data-close')) close();
   });
 
@@ -283,6 +296,55 @@ export function renderExhibitorPortalHtml({ event }) {
       if (f) fd.append('photo', f);
       fetch('/api/exhibitor/staff/' + id, { method:'PATCH', credentials:'include', body: fd })
         .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); }); })
+        .then(function(){ close(); return load(); })
+        .catch(function(err){ fail(err.message); qs('#go').disabled = false; });
+    });
+  }
+
+  // Links and handouts are edited as plain lines rather than a repeater widget —
+  // "Label | https://…" per line is the whole UI, and a vendor filling this in
+  // once a year doesn't need a drag-reorder list.
+  function profileModal(){
+    var x = D.exhibitor;
+    var lines = function(arr, k){ return arr.map(function(i){ return (i[k]||'') + ' | ' + i.url; }).join('\\n'); };
+    open('<h3>Your stand listing</h3><p class="sub">This is public — attendees see it on the floor plan.</p>' +
+      '<label>Logo</label>' +
+      (x.logo_url ? '<img id="lg" src="' + esc(x.logo_url) + '" style="max-width:120px;max-height:64px;object-fit:contain;display:block;margin-bottom:8px" />' : '<img id="lg" style="display:none" />') +
+      '<input type="file" id="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" />' +
+      '<label>About your company</label><textarea id="ds" rows="4">' + esc(x.description || '') + '</textarea>' +
+      '<label>Links <span class="note" style="font-weight:400">one per line: Label | https://…</span></label>' +
+      '<textarea id="lk" rows="3">' + esc(lines(x.links, 'label')) + '</textarea>' +
+      '<label>Handouts <span class="note" style="font-weight:400">brochures attendees can download</span></label>' +
+      (x.handouts.length ? '<div class="note">' + x.handouts.map(function(d){ return esc(d.name); }).join(', ') + '</div>' : '') +
+      '<input type="file" id="doc" />' +
+      '<div class="err" id="e"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
+      '<button class="btn" id="go" style="flex:1">Save</button></div>');
+
+    function upload(file, kind){
+      var fd = new FormData(); fd.append('file', file);
+      return fetch('/api/exhibitor/profile/upload?kind=' + kind, { method:'POST', credentials:'include', body: fd })
+        .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); return d; }); });
+    }
+    qs('#go').addEventListener('click', function(){
+      qs('#go').disabled = true;
+      var body = {
+        description: qs('#ds').value,
+        links: qs('#lk').value.split('\\n').map(function(l){
+          var p = l.split('|'); var url = (p.length > 1 ? p.slice(1).join('|') : p[0]).trim();
+          return url ? { label: p.length > 1 ? p[0].trim() : '', url: url } : null;
+        }).filter(Boolean),
+      };
+      var logoFile = qs('#logo').files[0], docFile = qs('#doc').files[0];
+      Promise.resolve()
+        .then(function(){ return logoFile ? upload(logoFile, 'logo').then(function(r){ body.logo_url = r.url; }) : null; })
+        .then(function(){ return docFile ? upload(docFile, 'handout').then(function(r){
+          body.handouts = x.handouts.concat([{ name: r.name, url: r.url }]); }) : null; })
+        .then(function(){
+          return fetch('/api/exhibitor/profile', { method:'PATCH', headers:{'Content-Type':'application/json'},
+            credentials:'include', body: JSON.stringify(body) })
+            .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); }); });
+        })
         .then(function(){ close(); return load(); })
         .catch(function(err){ fail(err.message); qs('#go').disabled = false; });
     });

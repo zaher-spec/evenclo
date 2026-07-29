@@ -10,6 +10,7 @@
 //       -> company details -> terms -> apply OR pay.
 
 import { describeSpec } from './packages/spec.js';
+import { scriptJson } from './script-json.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escAttr = esc;
@@ -66,6 +67,7 @@ input[type=text], input[type=email], input[type=tel], select { width: 100%; back
 input:focus, select:focus { outline: none; border-color: var(--exb-primary); }
 .exb-row { display: flex; gap: 12px; flex-wrap: wrap; }
 .exb-row > div { flex: 1; min-width: 150px; }
+.exb-plan { width: 100%; height: 440px; border: 1px solid var(--exb-line); border-radius: 10px; display: block; margin-top: 6px; }
 .exb-units { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin-top: 6px; max-height: 220px; overflow-y: auto; padding: 2px; }
 .exb-unit { border: 1px solid var(--exb-line); background: var(--exb-bg); color: var(--exb-text); border-radius: 9px; padding: 10px 6px; font-size: 13px; font-weight: 700; text-align: center; }
 .exb-unit small { display: block; font-size: 10px; font-weight: 500; color: var(--exb-dim); margin-top: 2px; }
@@ -168,11 +170,23 @@ ${embed ? `<style>
 <script>
 (function(){
   var PREVIEW = ${preview};
-  var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : '';
-  var PACKAGES = ${JSON.stringify(packages)};
+  var API_BASE = PREVIEW ? ${scriptJson(previewApiBase || '')} : '';
+  var PACKAGES = ${scriptJson(packages)};
   var METHODS = [];
   var FIELDS = [];
+  var USE_PLAN = ${!!event.floorplan_in_apply};
   var sel = { pkg: null, unit: null };
+
+  // The plan reports which booth was tapped. The id is untrusted either way —
+  // /exhibit/apply and /exhibit/checkout both re-check it belongs to this
+  // package and is still available, so this only drives the UI.
+  window.addEventListener('message', function(e){
+    if (!e.data || e.data.type !== 'evc-booth-pick') return;
+    var out = qs('#exb-picked'); if (!out) return;
+    sel.unit = e.data.id;
+    out.textContent = 'Booth ' + e.data.code + ' selected.';
+    var go = qs('#exb-go'); if (go) go.disabled = false;
+  });
 
   function qs(s, r){ return (r||document).querySelector(s); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
@@ -261,8 +275,26 @@ ${embed ? `<style>
     stepDetails();
   }
 
+  // The organizer chooses between the plain list of codes and the interactive
+  // floor plan (events.floorplan_in_apply). The plan is the SAME /floorplan
+  // renderer attendees see, embedded with ?pick — it reports a booth back and
+  // nothing more, so there is still exactly one place a booth gets sold.
   function stepUnits(){
     var p = sel.pkg;
+    if (USE_PLAN) {
+      open(
+        '<h3>Pick your booth</h3>' +
+        '<p class="exb-sub">' + esc(p.name) + ' — tap an available stand</p>' +
+        '<iframe class="exb-plan" src="' + API_BASE + '/floorplan?pick=' + encodeURIComponent(p.id) + '"></iframe>' +
+        '<div class="exb-sub" id="exb-picked">Nothing picked yet.</div>' +
+        '<div class="exb-total"><span>' + esc(p.currency) + '</span><b>' + money(p.price) + '</b></div>' +
+        '<div style="display:flex;gap:8px;margin-top:16px;">' +
+          '<button class="exb-ghost" data-close>Cancel</button>' +
+          '<button class="exb-cta" id="exb-go" disabled style="flex:1">Continue</button>' +
+        '</div>');
+      qs('#exb-go').addEventListener('click', stepDetails);
+      return;
+    }
     open(
       '<h3>Pick your booth</h3>' +
       '<p class="exb-sub">' + esc(p.name) + ' — ' + p.units.length + ' available</p>' +

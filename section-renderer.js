@@ -491,6 +491,25 @@ function renderExhibitApply(content, event) {
 </script>`;
 }
 
+function renderFloorPlan(content, event) {
+  // Same reasoning as renderExhibitApply: this section IS the live floor plan.
+  // It embeds /floorplan — the same renderFloorPlanHtml the vendor apply widget
+  // and the mobile app's data feed sit on — with no reserve flow, because the
+  // public plan is read-only by definition. Fixed height for the same reason
+  // the explorer is: the plan sizes itself to its own box.
+  const id = `evc-fp-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/floorplan?embed=1" title="Floor plan"
+            loading="lazy"
+            style="width:100%;border:0;display:block;height:720px;"></iframe>
+  </div>
+</section>`;
+}
+
 function renderRealEstateExplorer(content, event) {
   // Same reasoning as renderRegistrationForm/renderExhibitApply: this section
   // IS the live 3D compound/unit explorer. It embeds /explore — the exact
@@ -1061,6 +1080,7 @@ const SECTION_RENDERERS = {
   registration_form:  renderRegistrationForm,
   exhibit_apply:      renderExhibitApply,
   real_estate_explorer: renderRealEstateExplorer,
+  floor_plan:         renderFloorPlan,
   footer:             renderFooter,
   // legacy
   header:             renderNavbar,

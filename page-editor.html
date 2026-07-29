@@ -418,6 +418,11 @@ const SEC = {
     note:'This shows the real exhibit application flow exactly as vendors see it at /exhibit. The packages, booths and custom questions are managed in the Exhibitors and Registration Form pages — only the optional heading above it is set here.',
     fields:[
       { key:'heading', label:'Heading above the widget (optional)', type:'text' } ] },
+  floor_plan: { label:'Floor Plan', icon:'🗺️', desc:'Embeds your live interactive floor plan — attendees click a booth to see who is standing there, with their logo, links and handouts.',
+    defaults:{ heading:'' },
+    note:'This shows the real floor plan exactly as attendees see it at /floorplan. Booths are laid out in the Exhibits page — and the plan only goes live once you switch "Show the floor plan publicly" on there.',
+    fields:[
+      { key:'heading', label:'Heading above the plan (optional)', type:'text' } ] },
   real_estate_explorer: { label:'3D Compound Explorer', icon:'🏗️', desc:'Embeds your live 3D compound/unit explorer — visitors click a unit to see its own model, specs and a registration CTA.',
     defaults:{ heading:'' },
     note:'This shows the real 3D explorer exactly as visitors see it at /explore. The compound, unit types and units are managed in the Real Estate page — only the optional heading above it is set here.',
@@ -442,7 +447,7 @@ const SEC = {
         { key:'icon', label:'Icon (emoji)', type:'text' },
         { key:'url', label:'URL', type:'url' } ] } ] },
 };
-const SEC_ORDER = ['navbar','hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply','real_estate_explorer','custom','footer'];
+const SEC_ORDER = ['navbar','hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply','floor_plan','real_estate_explorer','custom','footer'];
 
 const ANIM_GROUPS = [ ['heading','Headings'], ['text','Text'], ['image','Images'], ['button','Buttons'], ['item','Cards & items'] ];
 const ANIM_PRESETS = [ ['none','None'], ['fade','Fade'], ['fade-up','Fade up'], ['fade-down','Fade down'], ['slide-start','Slide in (start)'], ['slide-end','Slide in (end)'], ['zoom-in','Zoom in'], ['blur-in','Blur in'] ];
@@ -1296,6 +1301,7 @@ const PAGE_PRESETS = {
   exhibit:  { label: 'Exhibit application',  title: 'Exhibit',  slug: 'exhibit',  types: ['navbar', 'exhibit_apply', 'footer'] },
   register: { label: 'Registration',         title: 'Register', slug: 'register', types: ['navbar', 'registration_form', 'footer'] },
   explore:  { label: '3D Compound Explorer', title: 'Explore',  slug: 'explore',  types: ['navbar', 'real_estate_explorer', 'footer'] },
+  floorplan:{ label: 'Floor plan',           title: 'Floor plan', slug: 'floorplan', types: ['navbar', 'floor_plan', 'footer'] },
 };
 
 function openNewPageDrawer() {

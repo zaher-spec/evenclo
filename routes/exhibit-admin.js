@@ -10,7 +10,7 @@ import { streamPrivateFile } from '../private-upload.js';
 import { computeOrder } from '../payments/pricing.js';
 import { listExhibitPackages } from './exhibit.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
-import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
+import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink, normalizeProfile } from '../packages/sales.js';
 import {
   sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, portalUrlFor,
 } from '../exhibitor-emails.js';
@@ -425,7 +425,7 @@ export default function exhibitAdminRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT x.*, 
+        `SELECT x.*,
            (SELECT json_agg(json_build_object('package', p.name, 'status', xp.status,
               'acquisition', xp.acquisition, 'booth', u.code, 'charged', xp.charged_price))
             FROM exhibitor_packages xp
@@ -437,6 +437,31 @@ export default function exhibitAdminRoutes(pool) {
          FROM exhibitors x WHERE x.event_id = $1 AND x.status = 'active'
          ORDER BY x.company_name`, [ev.id]);
       res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  // The organizer's override of an exhibitor's public profile. Exhibitors edit
+  // this themselves in their portal and it goes live immediately — this is how
+  // the organizer fixes a broken logo or an off-brand blurb after the fact.
+  // Same columns, same shape, one source of truth for the floor plan.
+  router.patch('/exhibitors/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const x = (await pool.query(
+        `SELECT x.*, e.tenant_id FROM exhibitors x JOIN events e ON e.id = x.event_id
+         WHERE x.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id])).rows[0];
+      if (!x) return res.status(404).json({ error: 'Exhibitor not found' });
+      const p = normalizeProfile(req.body);
+      if (!p.ok) return res.status(400).json({ error: p.error });
+      const { rows } = await pool.query(
+        `UPDATE exhibitors SET
+           logo_url    = COALESCE($2, logo_url),
+           description = COALESCE($3, description),
+           links       = COALESCE($4, links),
+           handouts    = COALESCE($5, handouts),
+           updated_at  = now()
+         WHERE id = $1 RETURNING id, company_name, logo_url, description, links, handouts`,
+        [x.id, p.logo_url, p.description, p.links, p.handouts]);
+      res.json(rows[0]);
     } catch (e) { next(e); }
   });
 

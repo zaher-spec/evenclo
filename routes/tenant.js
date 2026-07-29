@@ -232,7 +232,10 @@ export default function tenantRoutes(pool) {
       // as explicit `null` when a user clears that field - COALESCE($n,
       // existing_value) would have silently ignored that null and kept the
       // old value, making "clear this field" impossible from the UI.
-      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family', 'rtl', 'locale', 'description'];
+      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family', 'rtl', 'locale', 'description',
+        // Two independent floor-plan switches: publishing the plan to attendees
+        // is not the same decision as letting vendors reserve off it.
+        'floorplan_public', 'floorplan_in_apply'];
       const setClauses = [];
       const values = [];
       let i = 1;

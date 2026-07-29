@@ -12,7 +12,8 @@ import { buildArtworkTemplate } from '../packages/artwork-template.js';
 import { sendTransferReceived, sendStaffBadgeReady } from '../exhibitor-emails.js';
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
-import { ensureExhibitorAttendeeType, ensureExhibitorUser, issueMagicLink } from '../packages/sales.js';
+import { uploadHandoutFile, validateHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
+import { ensureExhibitorAttendeeType, ensureExhibitorUser, issueMagicLink, normalizeProfile } from '../packages/sales.js';
 
 export default function exhibitorPortalRoutes(pool) {
   const router = express.Router();
@@ -22,6 +23,10 @@ export default function exhibitorPortalRoutes(pool) {
   // server. Print artwork is NOT, and must not reuse this path: Cloud Run caps
   // request bodies at 32MB.
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: PRIVATE_MAX_BYTES } });
+  // Public profile assets (logo, brochures) allow more than a receipt does —
+  // a 20MB PDF brochure is normal, and multer's own limit has to agree with
+  // validateHandoutFile's or the file dies before the friendly error.
+  const uploadPublic = multer({ storage: multer.memoryStorage(), limits: { fileSize: HANDOUT_MAX_BYTES } });
 
   // Everything this exhibitor holds, owes and can do.
   async function loadPortal(exhibitor, event) {
@@ -96,7 +101,12 @@ export default function exhibitorPortalRoutes(pool) {
       [exhibitor.id])).rows;
 
     return {
-      exhibitor: { id: exhibitor.id, company_name: exhibitor.company_name, company_tax_id: exhibitor.company_tax_id },
+      exhibitor: {
+        id: exhibitor.id, company_name: exhibitor.company_name, company_tax_id: exhibitor.company_tax_id,
+        // What attendees see on the floor plan — edited below, live immediately.
+        logo_url: exhibitor.logo_url, description: exhibitor.description,
+        links: exhibitor.links || [], handouts: exhibitor.handouts || [],
+      },
       event: { title: event.title, starts_at: event.starts_at, slug: event.slug },
       packages, tasks,
       badges: { allowance: badgeAllowance, used: staff.length, staff },
@@ -245,15 +255,48 @@ export default function exhibitorPortalRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // Billing details plus the public profile the floor plan renders. Goes live
+  // immediately — the organizer can override it from the Exhibits console if a
+  // vendor puts something off-brand up.
   router.patch('/exhibitor/profile', withEvent, gate, async (req, res, next) => {
     try {
       const { company_tax_id, commercial_register } = req.body;
+      const p = normalizeProfile(req.body);
+      if (!p.ok) return res.status(400).json({ error: p.error });
       const { rows } = await pool.query(
         `UPDATE exhibitors SET company_tax_id = COALESCE($2, company_tax_id),
-           commercial_register = COALESCE($3, commercial_register), updated_at = now()
-         WHERE id = $1 RETURNING company_name, company_tax_id, commercial_register`,
-        [req.exhibitor.id, company_tax_id ?? null, commercial_register ?? null]);
+           commercial_register = COALESCE($3, commercial_register),
+           logo_url = COALESCE($4, logo_url), description = COALESCE($5, description),
+           links = COALESCE($6, links), handouts = COALESCE($7, handouts),
+           updated_at = now()
+         WHERE id = $1
+         RETURNING company_name, company_tax_id, commercial_register, logo_url, description, links, handouts`,
+        [req.exhibitor.id, company_tax_id ?? null, commercial_register ?? null,
+         p.logo_url, p.description, p.links, p.handouts]);
+      // Carry the logo/blurb forward so next year's event seeds from it.
+      if (p.logo_url || p.description) {
+        await pool.query(
+          `UPDATE tenant_companies SET logo_url = COALESCE($2, logo_url),
+             description = COALESCE($3, description), updated_at = now()
+           WHERE id = (SELECT tenant_company_id FROM exhibitors WHERE id = $1)`,
+          [req.exhibitor.id, p.logo_url || null, p.description || null]);
+      }
       res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // Logo and public handouts: same public bucket the event's own images use.
+  // (Payment proofs stay on the private path — that's a bank document.)
+  router.post('/exhibitor/profile/upload', withEvent, gate, uploadPublic.single('file'), async (req, res, next) => {
+    try {
+      const isDoc = req.query.kind === 'handout';
+      const v = isDoc ? validateHandoutFile(req.file) : validateImageFile(req.file);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      if (isDoc) {
+        const up = await uploadHandoutFile(req.event.id, req.file);
+        return res.status(201).json({ url: up.file_url, name: up.file_name });
+      }
+      res.status(201).json({ url: await uploadEventImage(req.event.id, req.file), name: req.file.originalname });
     } catch (e) { next(e); }
   });
 

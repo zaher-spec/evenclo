@@ -64,11 +64,48 @@ export async function findOrCreateExhibitor(client, { eventId, tenantId, company
     `SELECT * FROM exhibitors WHERE event_id = $1 AND tenant_company_id = $2 AND status = 'active' LIMIT 1`,
     [eventId, company.id])).rows[0];
   if (existing) return { exhibitor: existing, company, created: false };
+  // Logo and blurb are SEEDED from the company record, not referenced: last
+  // year's exhibitor shouldn't re-upload their logo, but this year's booth
+  // description is this year's. Editing either afterwards only touches the
+  // event they edited it at.
   const exhibitor = (await client.query(
-    `INSERT INTO exhibitors (event_id, tenant_company_id, company_name, company_tax_id, commercial_register)
-     VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-    [eventId, company.id, companyName, taxId || null, commercialRegister || null])).rows[0];
+    `INSERT INTO exhibitors (event_id, tenant_company_id, company_name, company_tax_id, commercial_register, logo_url, description)
+     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    [eventId, company.id, companyName, taxId || null, commercialRegister || null,
+     company.logo_url || null, company.description || null])).rows[0];
   return { exhibitor, company, created: true };
+}
+
+// The public face of an exhibitor: what the floor plan, the exhibitor directory
+// and the attendee mobile app all render. Written from two places — the vendor's
+// own portal and the organizer's override — so it's validated in exactly one.
+//
+// `undefined` means "not sent, leave it alone"; an empty string means "clear it".
+export function normalizeProfile(body = {}) {
+  const text = (v, max) => v === undefined ? null : String(v ?? '').trim().slice(0, max);
+  let bad = null;
+  const list = (v, max, build) => {
+    if (v === undefined) return null;
+    const out = (Array.isArray(v) ? v : []).slice(0, max).map(item => {
+      const url = safeUrl(item && item.url);
+      if (!url) { bad = bad || `“${(item && item.url) || ''}” isn't a valid web address`; return null; }
+      return build(item, url);
+    }).filter(Boolean);
+    return JSON.stringify(out);
+  };
+  const links    = list(body.links, 8, (l, url) => ({ label: String(l.label || '').trim().slice(0, 60) || url, url }));
+  const handouts = list(body.handouts, 12, (d, url) => ({ name: String(d.name || 'Download').trim().slice(0, 120), url }));
+  const logo     = text(body.logo_url, 500);
+  if (logo && !safeUrl(logo)) bad = bad || "That logo address isn't a valid web address";
+  if (bad) return { ok: false, error: bad };
+  return { ok: true, logo_url: logo, description: text(body.description, 2000), links, handouts };
+}
+
+// http(s) only. These end up as hrefs on a public page and the vendor types
+// them, so a `javascript:` entry here is stored XSS on the organizer's site.
+function safeUrl(u) {
+  try { const p = new URL(String(u)); return /^https?:$/.test(p.protocol) ? p.href : null; }
+  catch { return null; }
 }
 
 // Exhibitor staff badges (routes/exhibitor-portal.js) need an attendee type

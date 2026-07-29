@@ -25,6 +25,8 @@ import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
 import realEstateRoutes, { loadRealEstateProjects } from './routes/real-estate.js';
+import floorPlanRoutes, { loadFloorPlan } from './routes/floorplan.js';
+import { renderFloorPlanHtml } from './floorplan-renderer.js';
 import realEstateAdminRoutes from './routes/real-estate-admin.js';
 import { renderRealEstateHtml } from './real-estate-renderer.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
@@ -199,6 +201,7 @@ app.use('/api', publicRoutes(pool, ADMIN_PASSWORD));
 app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));
+app.use('/api', floorPlanRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
 
@@ -362,6 +365,36 @@ app.get('/explore', async (req, res, next) => {
     trackView(req, 'explore');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderRealEstateHtml({ event: req.event, projects, embed: req.query.embed === '1' }));
+  } catch (err) { next(err); }
+});
+
+// Public interactive floor plan. Same subdomain rule and CMS-page-first pattern
+// as /exhibit and /explore. ?pick=<event_package_id> is the vendor-facing
+// variant the apply widget iframes — it selects a booth and postMessages it
+// back, it never sells anything itself.
+app.get('/floorplan', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const pick = req.query.pick || null;
+    // The two switches are independent: showing attendees the plan is not the
+    // same decision as letting vendors reserve off it.
+    if (pick ? !req.event.floorplan_in_apply : !req.event.floorplan_public) {
+      return res.status(404).send('No floor plan is published for this event.');
+    }
+    if (!pick && req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'floorplan');
+      if (result) {
+        trackView(req, 'floorplan');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPageHtml(result.page, req.event, result.sections));
+      }
+      // No CMS 'floorplan' page — fall through to the bare plan below.
+    }
+    const { halls, booths } = await loadFloorPlan(pool, req.event);
+    if (!pick) trackView(req, 'floorplan');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, embed: req.query.embed === '1' }));
   } catch (err) { next(err); }
 });
 

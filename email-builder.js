@@ -94,6 +94,16 @@
   .evb-tags button { font-size:10px; border:1px solid var(--evb-b); background:#faf8fc; border-radius:20px; padding:2px 7px; cursor:pointer; color:#4b4660; }
   [contenteditable]:focus { outline:2px solid rgba(98,65,133,.3); border-radius:4px; }
   .evb-ph-img { background:#efeaf6; color:var(--evb-m); text-align:center; padding:24px; border-radius:6px; font-size:12px; }
+  @media (max-width:760px) {
+    .evb-wrap { height:auto; }
+    .evb { flex-direction:column; }
+    .evb-palette { width:auto; flex-direction:row; flex-wrap:wrap; padding:0 0 2px; }
+    .evb-pi { flex:1 1 auto; padding:7px 9px; font-size:12px; }
+    .evb-canvas, .evb-preview { min-height:340px; }
+    .evb-inspector { width:auto; }
+    .evb-toolbar { flex-wrap:wrap; }
+    .evb-inspector input, .evb-inspector select, .evb-inspector textarea { font-size:16px; }
+  }
   `;
 
   function EvEmailBuilder(container, initialHtml) {

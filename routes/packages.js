@@ -59,7 +59,8 @@ export default function packagesRoutes(pool) {
   router.get('/venues', requireTenantUser, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
-        `SELECT v.*, COALESCE(json_agg(json_build_object('id',h.id,'name',h.name,'sort_order',h.sort_order)
+        `SELECT v.*, COALESCE(json_agg(json_build_object('id',h.id,'name',h.name,'sort_order',h.sort_order,
+                         'plan_image_url',h.plan_image_url,'plan_aspect',h.plan_aspect)
                        ORDER BY h.sort_order) FILTER (WHERE h.id IS NOT NULL), '[]') AS halls
          FROM tenant_venues v LEFT JOIN tenant_venue_halls h ON h.venue_id=v.id
          WHERE v.tenant_id=$1 GROUP BY v.id ORDER BY v.name`, [req.user.tenant_id]);
@@ -95,6 +96,26 @@ export default function packagesRoutes(pool) {
         `INSERT INTO tenant_venue_halls (venue_id, name, sort_order) VALUES ($1,$2,$3) RETURNING *`,
         [req.params.venueId, name.trim(), Number(sort_order) || 0]);
       res.status(201).json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // The hall carries the floor plan's canvas: its background image and the
+  // aspect that image was drawn at. Storing the aspect (rather than measuring
+  // the image at render time) is what makes the editor and every viewer agree
+  // on where a booth sits — percentage geometry needs a fixed box to mean
+  // anything.
+  router.patch('/halls/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      if (!await ownHall(req.params.id, req.user.tenant_id)) return res.status(404).json({ error: 'Hall not found' });
+      const sets = [], vals = []; let i = 1;
+      for (const f of ['name', 'plan_image_url', 'plan_aspect', 'sort_order']) {
+        if (req.body[f] !== undefined) { sets.push(`${f}=$${i++}`); vals.push(req.body[f]); }
+      }
+      if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
+      vals.push(req.params.id);
+      const { rows } = await pool.query(
+        `UPDATE tenant_venue_halls SET ${sets.join(', ')} WHERE id=$${i} RETURNING *`, vals);
+      res.json(rows[0]);
     } catch (e) { next(e); }
   });
 
@@ -363,11 +384,20 @@ export default function packagesRoutes(pool) {
     try {
       if (!await ownEvent(req.params.eventId, req.user.tenant_id)) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT u.*, p.name AS package_name, h.name AS hall_name
+        // Who is standing on it, so the plan editor can show the same logo the
+        // public plan does rather than a code the organizer has to cross-check.
+        `SELECT u.*, p.name AS package_name, h.name AS hall_name,
+                x.company_name, x.logo_url AS company_logo
          FROM event_booth_units u
          LEFT JOIN event_packages ep ON ep.id=u.event_package_id
          LEFT JOIN exhibit_packages p ON p.id=ep.package_id
          LEFT JOIN tenant_venue_halls h ON h.id=u.hall_id
+         LEFT JOIN LATERAL (
+           SELECT ex.company_name, ex.logo_url FROM exhibitor_packages xp
+           JOIN exhibitors ex ON ex.id = xp.exhibitor_id
+           WHERE xp.event_booth_unit_id = u.id AND xp.status <> 'cancelled'
+           ORDER BY xp.created_at DESC LIMIT 1
+         ) x ON true
          WHERE u.event_id=$1 ORDER BY u.sort_order, u.code`, [req.params.eventId]);
       res.json(rows);
     } catch (e) { next(e); }
@@ -413,10 +443,10 @@ export default function packagesRoutes(pool) {
         return res.status(400).json({ error: 'Only available and blocked can be set by hand; the rest follow the sale' });
       }
       const sets = [], vals = []; let i = 1;
-      for (const f of ['code', 'status', 'hall_id', 'event_package_id', 'price_override', 'geometry', 'notes', 'sort_order']) {
+      for (const f of ['code', 'status', 'hall_id', 'event_package_id', 'price_override', 'geometry', 'specs', 'notes', 'sort_order']) {
         if (req.body[f] !== undefined) {
           sets.push(`${f}=$${i++}`);
-          vals.push(f === 'geometry' ? JSON.stringify(req.body[f]) : req.body[f]);
+          vals.push(f === 'geometry' || f === 'specs' ? JSON.stringify(req.body[f]) : req.body[f]);
         }
       }
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });

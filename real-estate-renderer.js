@@ -16,6 +16,8 @@
 // can't be exercised end-to-end without real APS credentials — verify
 // against Autodesk's docs during the first real integration pass.
 
+import { scriptJson } from './script-json.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escAttr = esc;
 
@@ -115,8 +117,8 @@ ${embed ? `<style>
 <script>
 (function(){
   var PREVIEW = ${preview};
-  var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : '';
-  var PROJECT = ${JSON.stringify(project)};
+  var API_BASE = PREVIEW ? ${scriptJson(previewApiBase || '')} : '';
+  var PROJECT = ${scriptJson(project)};
   var mainViewer = null, panelViewer = null;
   var hotspots = [];
 
