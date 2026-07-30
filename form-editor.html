@@ -718,6 +718,9 @@ function renderFieldList() {
   wrap.querySelectorAll('.field-row').forEach(row => {
     row.addEventListener('click', e => {
       if (e.target.closest('.field-del,.drag-handle')) return;
+      // Save any in-flight edit while the drawer still holds ITS field's DOM.
+      // Must run before activeFieldId moves.
+      flushPendingFieldSave();
       activeFieldId = row.dataset.fieldId;
       renderFieldList();
       renderFieldSettings(fields.find(f=>f.id===activeFieldId));
@@ -747,6 +750,9 @@ function renderFieldList() {
 }
 
 document.getElementById('add-field-btn').addEventListener('click', async () => {
+  // Adding replaces the drawer, so flush the current field's pending edit first
+  // — otherwise its autosave fires against the new field's DOM.
+  flushPendingFieldSave();
   const type = document.getElementById('add-field-type').value;
   const label = FIELD_TYPE_LABELS[type] || type;
 
@@ -1043,9 +1049,47 @@ function wireSettingsDrawer(field) {
   // Save
   col.querySelector('#field-save-btn').addEventListener('click', () => saveField(field));
 
-  // Auto-save on input change (debounced)
-  col.addEventListener('input', () => { clearTimeout(col._saveDeb); col._saveDeb = setTimeout(() => saveField(field, true), 800); });
-  col.addEventListener('change', () => { clearTimeout(col._saveDeb); col._saveDeb = setTimeout(() => saveField(field, true), 800); });
+  // Auto-save on input change (debounced).
+  //
+  // The timer lives on #settings-col, which PERSISTS across renders — this
+  // function only swaps its innerHTML. So a timer scheduled for one field used
+  // to survive switching fields, still close over the old `field`, and then
+  // read the NEW drawer's DOM: it PATCHed the old field's id with the new
+  // field's label and required flag. Landing on Email after touching another
+  // field rewrote that field's label to "Email" and forced it required.
+  //
+  // Two fixes: bind once (these were re-added every render, so N renders meant
+  // N handlers), and resolve the field at FIRE time from activeFieldId, which
+  // always matches the DOM currently in the drawer.
+  // Stamps which field the drawer currently shows, so saveField can refuse to
+  // write one field's DOM into another's record.
+  col.dataset.fieldId = field.id;
+
+  if (!col._saveBound) {
+    col._saveBound = true;
+    const sched = () => {
+      clearTimeout(col._saveDeb);
+      col._saveDeb = setTimeout(() => {
+        col._saveDeb = null;
+        const f = fields.find(x => x.id === activeFieldId);
+        if (f) saveField(f, true);
+      }, 800);
+    };
+    col.addEventListener('input', sched);
+    col.addEventListener('change', sched);
+  }
+}
+
+// Flush a pending autosave while the drawer still holds ITS field's DOM.
+// Called before the drawer is re-rendered for a different field, so switching
+// fields mid-edit saves the edit instead of discarding it.
+function flushPendingFieldSave() {
+  const col = document.getElementById('settings-col');
+  if (!col || !col._saveDeb) return;
+  clearTimeout(col._saveDeb);
+  col._saveDeb = null;
+  const f = fields.find(x => x.id === activeFieldId);
+  if (f) saveField(f, true);
 }
 
 function wireRuleCardEvents(card, ri, field) {
@@ -1141,6 +1185,13 @@ function collectFieldSettings(field) {
 }
 
 async function saveField(field, silent = false) {
+  // collectFieldSettings reads whatever the drawer currently shows, so saving a
+  // field the drawer has moved past would copy one field's values onto another.
+  // This is what corrupted built-in labels: a debounced save closing over the
+  // previous field read the next field's DOM.
+  const drawer = document.getElementById('settings-col');
+  if (drawer?.dataset.fieldId && drawer.dataset.fieldId !== field.id) return;
+
   const statusEl = document.getElementById('field-save-status');
   if (statusEl) { statusEl.textContent = 'Saving…'; statusEl.className = 'save-status saving'; }
   const body = collectFieldSettings(field);
