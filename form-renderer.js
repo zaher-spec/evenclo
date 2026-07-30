@@ -518,6 +518,11 @@ function whatsappConsentHtml(event, fields, formId) {
 }
 
 export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en' }) {
+  // The Exhibitor category belongs to the exhibitor portal's staff-badge flow,
+  // never to the attendee form — otherwise a brand-new event whose only
+  // category is Exhibitor silently registers every attendee as one. Filtered
+  // here so /register, the ?embed=1 section and the editor preview all agree.
+  types = (types || []).filter(t => !t.is_exhibitor);
   // An event that opted out of Arabic never serves an Arabic form.
   LANG = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   // A field whose field_key matches a query param gets that param's value as

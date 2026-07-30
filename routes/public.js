@@ -55,7 +55,7 @@ export default function publicRoutes(pool) {
       );
       const { rows: types } = await pool.query(
         `SELECT id, name, description, color, price, early_price, early_cutoff, capacity, is_default, sort_order
-         FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`,
+         FROM event_attendee_types WHERE event_id = $1 AND NOT is_exhibitor ORDER BY sort_order`,
         [req.event.id]
       );
       const { rows: steps } = await pool.query(
@@ -156,7 +156,9 @@ export default function publicRoutes(pool) {
       // Verify attendee type belongs to this event
       if (attendee_type_id) {
         const { rows: typeRows } = await client.query(
-          `SELECT * FROM event_attendee_types WHERE id=$1 AND event_id=$2`,
+          // NOT is_exhibitor: exhibitor staff badges are issued from the
+          // exhibitor portal, never by posting that type id at this endpoint.
+          `SELECT * FROM event_attendee_types WHERE id=$1 AND event_id=$2 AND NOT is_exhibitor`,
           [attendee_type_id, req.event.id]
         );
         if (!typeRows.length) {

@@ -9,6 +9,7 @@ import { defaultLandingPage } from '../landing-template.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
+import { ensureDefaultAttendeeType } from '../attendee-types.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
 // (file.buffer), which is what uploadEventImage() expects to hand off
@@ -212,6 +213,10 @@ export default function tenantRoutes(pool) {
       // the whole event creation rolls back rather than leaving an event with
       // a partial or missing template.
       await seedDefaultTemplate(client, event.id, templateKey);
+
+      // Registrations need a category and a badge to print from day one, even
+      // if the tenant never opens Categories or the badge designer.
+      await ensureDefaultAttendeeType(client, event.id);
 
       // meta_ads_enabled toggles the tenant-wide Meta ads capability (there's
       // one Meta ad account connection per tenant, not per event — see
@@ -496,6 +501,10 @@ export default function tenantRoutes(pool) {
            f.is_built_in || false, f.field_key || null, f.placeholder || null, f.helper_text || null]
         );
       }
+
+      // Attendee types/badge templates aren't cloned — the copy gets its own
+      // defaults, same as a fresh event.
+      await ensureDefaultAttendeeType(client, newEvent.id);
 
       await client.query('COMMIT');
       res.status(201).json(newEvent);

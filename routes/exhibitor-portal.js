@@ -13,7 +13,8 @@ import { sendTransferReceived, sendStaffBadgeReady } from '../exhibitor-emails.j
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { uploadHandoutFile, validateHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
-import { ensureExhibitorAttendeeType, ensureExhibitorUser, issueMagicLink, normalizeProfile } from '../packages/sales.js';
+import { ensureExhibitorUser, issueMagicLink, normalizeProfile } from '../packages/sales.js';
+import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 
 export default function exhibitorPortalRoutes(pool) {
   const router = express.Router();

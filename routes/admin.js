@@ -1,6 +1,7 @@
 import express from 'express';
 import { hashPassword, verifyPassword, issueToken, clearToken, requireEmployee } from '../auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { ensureDefaultAttendeeType } from '../attendee-types.js';
 
 export default function adminRoutes(pool) {
   const router = express.Router();
@@ -179,6 +180,7 @@ export default function adminRoutes(pool) {
         [req.params.id, title, slug, status || 'draft', starts_at || null,
          ends_at || null, timezone || 'UTC', venue_name || null, venue_city || null]
       );
+      await ensureDefaultAttendeeType(pool, rows[0].id);
       res.status(201).json(rows[0]);
     } catch (err) {
       if (err.code === '23505') {

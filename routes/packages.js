@@ -12,7 +12,7 @@ import {
   validateEntitlement, validateRequirement, hasBoothSpace,
 } from '../packages/spec.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
-import { ensureExhibitorAttendeeType } from '../packages/sales.js';
+import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 
 export default function packagesRoutes(pool) {
   const router = express.Router();
