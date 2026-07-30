@@ -194,43 +194,140 @@ function renderCountdown(content, event) {
 </section>`;
 }
 
+// Four categorically different speaker layouts share one data pipeline, one
+// detail modal and one animation config: every item keeps the
+// .evc-speaker-card class, which is what ANIMATION_SCRIPT's `item` group
+// already targets, so entrance animations work on all four for free.
+const SPEAKER_LAYOUTS = ['grid', 'spotlight', 'mosaic', 'roster'];
+
+function speakerPhoto(p, cls) {
+  return p.photo_url
+    ? `<img src="${escapeAttr(p.photo_url)}" alt="${escapeAttr(p.name || '')}" class="${cls}" loading="lazy" />`
+    : `<div class="${cls} evc-speaker-placeholder" aria-hidden="true"></div>`;
+}
+
+// Hidden <template> carrying the full profile. The shared modal script clones
+// it on click; template content is inert, so it never affects layout, the
+// animation observer or the editor's inline-edit bridge.
+function speakerDetailTpl(p) {
+  const socials = (p.social_links || []).map(s =>
+    `<a href="${escapeAttr(s.url)}" class="evc-social-link" target="_blank" rel="noopener">${escapeHtml(s.platform || '↗')}</a>`).join('');
+  return `<template class="evc-detail">
+        <div class="evc-modal-head">
+          ${speakerPhoto(p, 'evc-modal-img')}
+          <div>
+            <h3 class="evc-modal-title">${escapeHtml(p.name || '')}</h3>
+            ${p.title ? `<p class="evc-modal-role">${escapeHtml(p.title)}</p>` : ''}
+            ${p.company ? `<p class="evc-modal-company">${escapeHtml(p.company)}</p>` : ''}
+          </div>
+        </div>
+        ${p.bio ? `<p class="evc-modal-bio">${escapeHtml(p.bio)}</p>` : ''}
+        ${socials ? `<div class="evc-speaker-socials">${socials}</div>` : ''}
+      </template>`;
+}
+
 function renderSpeakers(content, event) {
   const live = content.source === 'live';
   const peopleData = live
     ? (((event && event.program && event.program.speakers) || []).map(sp => ({
         name: sp.full_name, title: sp.title, company: sp.organization, bio: sp.bio, photo_url: sp.photo_url, _live: true })))
     : (content.people || []);
+  const layout = SPEAKER_LAYOUTS.includes(content.layout) ? content.layout : 'grid';
+  const railId = `evc-rail-${Math.random().toString(36).slice(2, 8)}`;
+  const moreLabel = T(content.detail_label || 'View profile');
+
   const people = peopleData.map((p, pi) => {
     const F = (k) => (live ? '' : ef(`people.${pi}.${k}`));
+    // Only worth a modal when it holds something the card doesn't already show.
+    const hasDetail = !!(p.bio || (p.social_links || []).length);
+    const tag = hasDetail ? 'button' : 'div';
+    const attrs = hasDetail ? ` type="button" data-evc-detail aria-label="${escapeAttr(`${moreLabel}: ${p.name || ''}`)}"` : '';
+    const open = (extra) => `<${tag} class="evc-speaker-card ${extra}"${attrs}>`;
+    const close = `${hasDetail ? speakerDetailTpl(p) : ''}</${tag}>`;
+
+    if (layout === 'spotlight') {
+      return `
+      ${open('evc-sp-slide')}
+        <div class="evc-sp-slide-media">${speakerPhoto(p, 'evc-speaker-img')}</div>
+        <div class="evc-sp-slide-caption">
+          <h3 class="evc-speaker-name"${F('name')}>${escapeHtml(p.name || '')}</h3>
+          ${p.title ? `<p class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</p>` : ''}
+          ${p.company ? `<p class="evc-speaker-company"${F('company')}>${escapeHtml(p.company)}</p>` : ''}
+          ${hasDetail ? `<span class="evc-sp-more">${escapeHtml(moreLabel)} →</span>` : ''}
+        </div>
+      ${close}`;
+    }
+    if (layout === 'mosaic') {
+      // Every 5th tile is promoted to a 2×2 feature, which is what gives the
+      // grid its editorial rhythm without any per-speaker configuration.
+      return `
+      ${open(`evc-sp-tile${pi % 5 === 0 ? ' evc-sp-tile--feature' : ''}`)}
+        ${speakerPhoto(p, 'evc-speaker-img')}
+        <div class="evc-sp-tile-overlay">
+          <h3 class="evc-speaker-name"${F('name')}>${escapeHtml(p.name || '')}</h3>
+          ${p.title ? `<p class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</p>` : ''}
+          ${p.bio ? `<p class="evc-sp-tile-bio">${escapeHtml(p.bio)}</p>` : ''}
+        </div>
+      ${close}`;
+    }
+    if (layout === 'roster') {
+      return `
+      ${open('evc-sp-row')}
+        <span class="evc-sp-row-num" aria-hidden="true">${String(pi + 1).padStart(2, '0')}</span>
+        <span class="evc-sp-row-name"${F('name')}>${escapeHtml(p.name || '')}</span>
+        <span class="evc-sp-row-meta">
+          ${p.title ? `<span class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</span>` : ''}
+          ${p.company ? `<span class="evc-speaker-company"${F('company')}>${escapeHtml(p.company)}</span>` : ''}
+        </span>
+        <span class="evc-sp-row-thumb">${speakerPhoto(p, 'evc-speaker-img')}</span>
+        ${hasDetail ? `<span class="evc-sp-row-arrow" aria-hidden="true">→</span>` : ''}
+      ${close}`;
+    }
     return `
-    <div class="evc-speaker-card">
-      <div class="evc-speaker-img-wrap">
-        ${p.photo_url
-          ? `<img src="${escapeAttr(p.photo_url)}" alt="${escapeAttr(p.name)}" class="evc-speaker-img" loading="lazy" />`
-          : `<div class="evc-speaker-img evc-speaker-placeholder" aria-hidden="true"></div>`}
-      </div>
-      <div class="evc-speaker-info">
-        <h3 class="evc-speaker-name"${F('name')}>${escapeHtml(p.name)}</h3>
-        ${p.title ? `<p class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</p>` : ''}
-        ${p.company ? `<p class="evc-speaker-company"${F('company')}>${escapeHtml(p.company)}</p>` : ''}
-        ${p.bio ? `<p class="evc-speaker-bio"${F('bio')}>${escapeHtml(p.bio)}</p>` : ''}
-        ${(p.social_links || []).length ? `<div class="evc-speaker-socials">${(p.social_links||[]).map(s=>`<a href="${escapeAttr(s.url)}" class="evc-social-link" aria-label="${escapeHtml(s.platform)}">${escapeHtml(s.platform||'↗')}</a>`).join('')}</div>` : ''}
+      ${open('evc-sp-card')}
+        <div class="evc-speaker-img-wrap">${speakerPhoto(p, 'evc-speaker-img')}</div>
+        <div class="evc-speaker-info">
+          <h3 class="evc-speaker-name"${F('name')}>${escapeHtml(p.name || '')}</h3>
+          ${p.title ? `<p class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</p>` : ''}
+          ${p.company ? `<p class="evc-speaker-company"${F('company')}>${escapeHtml(p.company)}</p>` : ''}
+          ${p.bio ? `<p class="evc-speaker-bio"${F('bio')}>${escapeHtml(p.bio)}</p>` : ''}
+          ${hasDetail ? `<span class="evc-sp-more">${escapeHtml(moreLabel)} →</span>` : ''}
+        </div>
+      ${close}`;
+  }).join('');
+
+  let body;
+  if (layout === 'spotlight') {
+    body = `<div class="evc-sp-rail-wrap">
+      <div class="evc-sp-rail" id="${railId}">${people}</div>
+      <div class="evc-sp-rail-nav">
+        <button type="button" class="evc-rail-btn" data-evc-rail-nav="${railId}" data-dir="prev" aria-label="${escapeAttr(T('Previous'))}">←</button>
+        <button type="button" class="evc-rail-btn" data-evc-rail-nav="${railId}" data-dir="next" aria-label="${escapeAttr(T('Next'))}">→</button>
       </div>
     </div>`;
-  }).join('');
+  } else if (layout === 'mosaic') {
+    body = `<div class="evc-sp-mosaic">${people}</div>`;
+  } else if (layout === 'roster') {
+    body = `<div class="evc-sp-roster">${people}</div>`;
+  } else {
+    body = `<div class="evc-speakers-grid">${people}</div>`;
+  }
+
   const emptyNote = (live && !peopleData.length)
     ? `<p class="evc-empty-note">${EDITOR_MODE ? 'No speakers yet — add them in the Program tab.' : ''}</p>` : '';
   const manageNote = (EDITOR_MODE && live)
     ? `<p class="evc-live-note">◆ Speakers are managed in the <strong>Program</strong> tab. Edits there appear here automatically.</p>` : '';
-  return `<section class="evc-speakers" id="speakers">
+  return `<section class="evc-speakers evc-sp--${layout}" id="speakers">
   <div class="evc-container">
     <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Meet the Speakers'))}</p>
     <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Speakers'))}</h2>
     ${manageNote}
-    <div class="evc-speakers-grid">${people}</div>${emptyNote}
+    ${body}${emptyNote}
   </div>
 </section>`;
 }
+
+const SCHEDULE_LAYOUTS = ['tabs', 'timeline', 'board', 'accordion'];
 
 function renderScheduleAgenda(content, event) {
   const live = content.source === 'live';
@@ -259,37 +356,131 @@ function renderScheduleAgenda(content, event) {
     days = (content.days || []);
   }
 
-  const tabsHtml = days.map((day, i) =>
-    `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${escapeHtml(day.label ? T(day.label) : `${T('Day')} ${i+1}`)}</button>`
-  ).join('');
-  const daysHtml = days.map((day, i) => `
-    <div class="evc-tab-panel${i===0?' evc-active':''}" data-day="${i}">
-      ${(day.sessions||[]).map((s,si)=>{
-        const F = (k) => (live ? '' : ef(`days.${i}.sessions.${si}.${k}`));
-        const handouts = (s.handouts && s.handouts.length)
-          ? `<div class="evc-session-handouts">${s.handouts.map(h=>`<a class="evc-session-handout" href="${escapeAttr(h.file_url)}" target="_blank" rel="noopener">↓ ${escapeHtml(h.file_name)}</a>`).join('')}</div>` : '';
-        return `
-        <div class="evc-session">
-          <div class="evc-session-time"${F('time')}>${escapeHtml(s.time||'')}</div>
-          <div class="evc-session-body">
+  const layout = SCHEDULE_LAYOUTS.includes(content.layout) ? content.layout : 'tabs';
+  const dayLabel = (day, i) => escapeHtml(day.label ? T(day.label) : `${T('Day')} ${i + 1}`);
+  // Per-session pieces every layout draws from; `F` keeps the editor's
+  // inline-edit binding attached wherever the field is actually rendered.
+  const parts = (s, i, si) => {
+    const F = (k) => (live ? '' : ef(`days.${i}.sessions.${si}.${k}`));
+    return {
+      F,
+      handouts: (s.handouts && s.handouts.length)
+        ? `<div class="evc-session-handouts">${s.handouts.map(h => `<a class="evc-session-handout" href="${escapeAttr(h.file_url)}" target="_blank" rel="noopener">↓ ${escapeHtml(h.file_name)}</a>`).join('')}</div>` : '',
+      hasDetail: !!(s.description || (s.handouts && s.handouts.length)),
+    };
+  };
+
+  let body;
+  if (layout === 'timeline') {
+    // One continuous rail across every day — no switching, the whole
+    // programme reads top to bottom. Expansion is native <details>, no JS.
+    body = `<div class="evc-sc-timeline">${days.map((day, i) => `
+      <div class="evc-sc-tl-day">
+        <p class="evc-sc-tl-daylabel">${dayLabel(day, i)}</p>
+        ${(day.sessions || []).map((s, si) => {
+          const { F, handouts, hasDetail } = parts(s, i, si);
+          const head = `
+            <span class="evc-session-time"${F('time')}>${escapeHtml(s.time || '')}</span>
+            <span class="evc-session-body">
+              ${s.track ? `<span class="evc-session-track"${F('track')}>${escapeHtml(s.track)}</span>` : ''}
+              <span class="evc-session-title"${F('title')}>${escapeHtml(s.title || '')}</span>
+              ${s.speaker ? `<span class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</span>` : ''}
+            </span>`;
+          if (!hasDetail) return `<div class="evc-session evc-sc-tl-item">${head}</div>`;
+          return `
+          <details class="evc-session evc-sc-tl-item">
+            <summary class="evc-sc-tl-summary">${head}<span class="evc-sc-chev" aria-hidden="true">⌄</span></summary>
+            <div class="evc-sc-tl-detail">
+              ${s.description ? `<p class="evc-session-desc"${F('description')}>${escapeHtml(s.description)}</p>` : ''}
+              ${handouts}
+            </div>
+          </details>`;
+        }).join('')}
+      </div>`).join('')}</div>`;
+  } else if (layout === 'board') {
+    // Parallel columns, one per day/track, so the whole programme is
+    // comparable side by side. Details open in the shared modal.
+    body = `<div class="evc-sc-board">${days.map((day, i) => `
+      <div class="evc-sc-col">
+        <p class="evc-sc-col-head">${dayLabel(day, i)}</p>
+        <div class="evc-sc-col-body">${(day.sessions || []).map((s, si) => {
+          const { F, handouts, hasDetail } = parts(s, i, si);
+          const tag = hasDetail ? 'button' : 'div';
+          const attrs = hasDetail ? ` type="button" data-evc-detail` : '';
+          return `
+          <${tag} class="evc-session evc-sc-card"${attrs}>
+            <span class="evc-session-time"${F('time')}>${escapeHtml(s.time || '')}</span>
             ${s.track ? `<span class="evc-session-track"${F('track')}>${escapeHtml(s.track)}</span>` : ''}
-            <h3 class="evc-session-title"${F('title')}>${escapeHtml(s.title||'')}</h3>
-            ${s.speaker ? `<p class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</p>` : ''}
-            ${s.description ? `<p class="evc-session-desc"${F('description')}>${escapeHtml(s.description)}</p>` : ''}
-            ${handouts}
-          </div>
-        </div>`;
-      }).join('')}
-    </div>`).join('');
+            <span class="evc-session-title"${F('title')}>${escapeHtml(s.title || '')}</span>
+            ${s.speaker ? `<span class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</span>` : ''}
+            ${hasDetail ? `<template class="evc-detail">
+              <h3 class="evc-modal-title">${escapeHtml(s.title || '')}</h3>
+              <p class="evc-modal-role">${escapeHtml([s.time, s.track].filter(Boolean).join(' · '))}</p>
+              ${s.speaker ? `<p class="evc-modal-company">${escapeHtml(s.speaker)}</p>` : ''}
+              ${s.description ? `<p class="evc-modal-bio">${escapeHtml(s.description)}</p>` : ''}
+              ${handouts}
+            </template>` : ''}
+          </${tag}>`;
+        }).join('')}</div>
+      </div>`).join('')}</div>`;
+  } else if (layout === 'accordion') {
+    // Whole days collapse — the layout for a long multi-day programme where
+    // the tab strip would overflow. First day open, rest closed.
+    body = `<div class="evc-sc-accordion">${days.map((day, i) => `
+      <details class="evc-sc-acc-day"${i === 0 ? ' open' : ''}>
+        <summary class="evc-sc-acc-head">
+          <span>${dayLabel(day, i)}</span>
+          <span class="evc-sc-acc-count">${(day.sessions || []).length} ${escapeHtml(T('sessions'))}</span>
+          <span class="evc-sc-chev" aria-hidden="true">⌄</span>
+        </summary>
+        <div class="evc-sc-acc-body">${(day.sessions || []).map((s, si) => {
+          const { F, handouts } = parts(s, i, si);
+          return `
+          <div class="evc-session evc-sc-acc-row">
+            <div class="evc-session-time"${F('time')}>${escapeHtml(s.time || '')}</div>
+            <div class="evc-session-body">
+              ${s.track ? `<span class="evc-session-track"${F('track')}>${escapeHtml(s.track)}</span>` : ''}
+              <h3 class="evc-session-title"${F('title')}>${escapeHtml(s.title || '')}</h3>
+              ${s.speaker ? `<p class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</p>` : ''}
+              ${s.description ? `<p class="evc-session-desc"${F('description')}>${escapeHtml(s.description)}</p>` : ''}
+              ${handouts}
+            </div>
+          </div>`;
+        }).join('')}</div>
+      </details>`).join('')}</div>`;
+  } else {
+    const tabsHtml = days.map((day, i) =>
+      `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${dayLabel(day, i)}</button>`
+    ).join('');
+    const daysHtml = days.map((day, i) => `
+      <div class="evc-tab-panel${i===0?' evc-active':''}" data-day="${i}">
+        ${(day.sessions||[]).map((s,si)=>{
+          const { F, handouts } = parts(s, i, si);
+          return `
+          <div class="evc-session">
+            <div class="evc-session-time"${F('time')}>${escapeHtml(s.time||'')}</div>
+            <div class="evc-session-body">
+              ${s.track ? `<span class="evc-session-track"${F('track')}>${escapeHtml(s.track)}</span>` : ''}
+              <h3 class="evc-session-title"${F('title')}>${escapeHtml(s.title||'')}</h3>
+              ${s.speaker ? `<p class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</p>` : ''}
+              ${s.description ? `<p class="evc-session-desc"${F('description')}>${escapeHtml(s.description)}</p>` : ''}
+              ${handouts}
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`).join('');
+    body = `<div class="evc-tabs-nav">${tabsHtml}</div>
+    <div class="evc-tabs-body">${daysHtml}</div>`;
+  }
+
   const manageNote = (EDITOR_MODE && live)
     ? `<p class="evc-live-note">◆ The agenda is managed in the <strong>Program</strong> tab. Edits there appear here automatically.</p>` : '';
-  return `<section class="evc-schedule" id="schedule">
+  return `<section class="evc-schedule evc-sc--${layout}" id="schedule">
   <div class="evc-container">
     <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Program'))}</p>
     <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Schedule & Agenda'))}</h2>
     ${manageNote}
-    <div class="evc-tabs-nav">${tabsHtml}</div>
-    <div class="evc-tabs-body">${daysHtml}</div>
+    ${body}
   </div>
 </section>`;
 }
@@ -1509,6 +1700,125 @@ p  { color: var(--ev-text-muted); }
 .evc-speaker-socials { display: flex; gap: 8px; flex-wrap: wrap; }
 .evc-social-link { font-size: 0.8125rem; color: var(--ev-accent); text-decoration: none; padding: 3px 8px; border: 1px solid var(--ev-border); border-radius: 4px; }
 
+/* Cards that open the detail modal are real <button>s (keyboard + screen
+   reader for free), so strip the UA button chrome back to a plain block. */
+button.evc-speaker-card, button.evc-session {
+  font: inherit; color: inherit; text-align: inherit; cursor: pointer;
+  appearance: none; -webkit-appearance: none; width: 100%;
+}
+.evc-speaker-card:focus-visible, .evc-session:focus-visible,
+.evc-rail-btn:focus-visible { outline: 2px solid var(--ev-accent); outline-offset: 3px; }
+.evc-sp-more {
+  display: inline-block; margin-top: 4px;
+  font-size: 0.8125rem; font-weight: 600; color: var(--ev-accent);
+  opacity: 0.75; transition: opacity 0.2s, transform 0.2s;
+}
+.evc-speaker-card:hover .evc-sp-more { opacity: 1; transform: translateX(3px); }
+[dir="rtl"] .evc-speaker-card:hover .evc-sp-more { transform: translateX(-3px); }
+
+/* ── Speakers · grid (default) ──────────────────────────── */
+.evc-sp-card .evc-speaker-bio {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ── Speakers · spotlight (horizontal cinematic rail) ───── */
+.evc-sp-rail-wrap { position: relative; }
+.evc-sp-rail {
+  display: flex; gap: 20px;
+  overflow-x: auto; scroll-snap-type: x mandatory;
+  padding-bottom: 12px; scrollbar-width: thin;
+}
+.evc-sp-slide {
+  position: relative; flex: 0 0 clamp(240px, 30vw, 340px);
+  scroll-snap-align: start;
+  aspect-ratio: 3 / 4;
+  border: 0; padding: 0; overflow: hidden;
+  border-radius: var(--ev-radius-lg);
+  background: var(--ev-surface);
+  transition: transform 0.35s cubic-bezier(.22,.61,.36,1), box-shadow 0.35s;
+}
+.evc-sp-slide:hover { transform: translateY(-6px) scale(1.015); box-shadow: var(--ev-shadow); }
+.evc-sp-slide-media { position: absolute; inset: 0; }
+.evc-sp-slide-media .evc-speaker-img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.6s cubic-bezier(.22,.61,.36,1); }
+.evc-sp-slide:hover .evc-sp-slide-media .evc-speaker-img { transform: scale(1.07); }
+.evc-sp-slide-caption {
+  position: absolute; inset-inline: 0; bottom: 0; z-index: 1;
+  padding: 20px;
+  background: linear-gradient(to top, rgba(0,0,0,0.88), rgba(0,0,0,0.5) 45%, transparent);
+  color: #fff;
+}
+.evc-sp-slide-caption .evc-speaker-name { color: #fff; }
+.evc-sp-slide-caption .evc-speaker-company { color: rgba(255,255,255,0.7); }
+.evc-sp-rail-nav { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+.evc-rail-btn {
+  width: 40px; height: 40px; border-radius: 50%;
+  background: transparent; border: 1px solid var(--ev-border);
+  color: var(--ev-text); font-size: 1rem; cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.evc-rail-btn:hover { background: var(--ev-primary); border-color: var(--ev-primary); }
+
+/* ── Speakers · mosaic (full-bleed editorial tiles) ─────── */
+.evc-sp-mosaic {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-auto-rows: 200px;
+  gap: 12px;
+}
+.evc-sp-tile {
+  position: relative; overflow: hidden;
+  border: 0; padding: 0;
+  border-radius: var(--ev-radius);
+  background: var(--ev-surface);
+}
+.evc-sp-tile--feature { grid-column: span 2; grid-row: span 2; }
+.evc-sp-tile .evc-speaker-img {
+  width: 100%; height: 100%; object-fit: cover; display: block;
+  filter: grayscale(1) contrast(1.05);
+  transition: filter 0.5s, transform 0.6s cubic-bezier(.22,.61,.36,1);
+}
+.evc-sp-tile:hover .evc-speaker-img { filter: none; transform: scale(1.06); }
+.evc-sp-tile-overlay {
+  position: absolute; inset-inline: 0; bottom: 0;
+  padding: 16px;
+  color: #fff;
+  background: linear-gradient(to top, rgba(0,0,0,0.9), transparent);
+  transform: translateY(calc(100% - 4.2em));
+  transition: transform 0.4s cubic-bezier(.22,.61,.36,1);
+}
+.evc-sp-tile:hover .evc-sp-tile-overlay,
+.evc-sp-tile:focus-visible .evc-sp-tile-overlay { transform: translateY(0); }
+.evc-sp-tile-overlay .evc-speaker-name { color: #fff; }
+.evc-sp-tile-bio {
+  font-size: 0.8125rem; line-height: 1.5; margin-top: 8px; color: rgba(255,255,255,0.85);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+/* ── Speakers · roster (typographic index) ──────────────── */
+.evc-sp-roster { border-top: 1px solid var(--ev-border); }
+.evc-sp-row {
+  display: grid;
+  grid-template-columns: 3ch 1fr auto 56px 1.5em;
+  align-items: center; gap: 20px;
+  padding: 18px 8px;
+  background: transparent; border: 0;
+  border-bottom: 1px solid var(--ev-border);
+  border-radius: 0;
+  transition: background 0.25s, padding-inline 0.25s;
+}
+.evc-sp-row:hover { background: color-mix(in srgb, var(--ev-accent) 8%, transparent); padding-inline: 16px; }
+.evc-sp-row-num { font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--ev-text-muted); }
+.evc-sp-row-name { font-size: clamp(1.05rem, 2vw, 1.5rem); font-weight: 700; color: var(--ev-text); }
+.evc-sp-row-meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 0.8125rem; }
+.evc-sp-row-thumb { width: 56px; height: 56px; border-radius: 50%; overflow: hidden; opacity: 0; transform: scale(0.7); transition: opacity 0.3s, transform 0.3s cubic-bezier(.22,.61,.36,1); }
+.evc-sp-row:hover .evc-sp-row-thumb { opacity: 1; transform: scale(1); }
+.evc-sp-row-thumb .evc-speaker-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.evc-sp-row-arrow { color: var(--ev-accent); opacity: 0; transition: opacity 0.25s, transform 0.25s; }
+.evc-sp-row:hover .evc-sp-row-arrow { opacity: 1; transform: translateX(4px); }
+[dir="rtl"] .evc-sp-row-arrow { display: inline-block; transform: scaleX(-1); }
+[dir="rtl"] .evc-sp-row:hover .evc-sp-row-arrow { transform: scaleX(-1) translateX(4px); }
+
 /* ── Schedule ───────────────────────────────────────────── */
 .evc-tabs-nav { display: flex; gap: 4px; margin-bottom: 32px; flex-wrap: wrap; }
 .evc-tab-btn {
@@ -1546,6 +1856,113 @@ p  { color: var(--ev-text-muted); }
 .evc-session-handout:hover { background: color-mix(in srgb, var(--ev-accent) 12%, transparent); }
 .evc-live-note { font-size: 0.8rem; color: var(--ev-text-muted); border: 1px dashed var(--ev-border); border-radius: 8px; padding: 8px 12px; margin: 0 auto 20px; max-width: 520px; }
 .evc-empty-note { font-size: 0.9rem; color: var(--ev-text-muted); text-align: center; }
+
+/* ── Schedule · timeline (one continuous rail) ──────────── */
+.evc-sc-timeline { position: relative; }
+.evc-sc-tl-day { position: relative; padding-inline-start: 32px; }
+.evc-sc-tl-day::before {
+  content: ''; position: absolute; inset-block: 0; inset-inline-start: 7px;
+  width: 2px; background: linear-gradient(to bottom, var(--ev-primary), color-mix(in srgb, var(--ev-accent) 60%, transparent));
+}
+.evc-sc-tl-daylabel {
+  position: relative; margin: 28px 0 14px;
+  font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em;
+  color: var(--ev-accent);
+}
+.evc-sc-tl-day:first-child .evc-sc-tl-daylabel { margin-top: 0; }
+.evc-sc-tl-item {
+  display: block; position: relative;
+  margin-bottom: 12px; padding: 16px 20px;
+}
+.evc-sc-tl-item::before {
+  content: ''; position: absolute; inset-inline-start: -32px; top: 22px;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--ev-bg); border: 3px solid var(--ev-primary);
+  transition: background 0.25s, transform 0.25s;
+}
+.evc-sc-tl-item[open]::before, .evc-sc-tl-item:hover::before { background: var(--ev-accent); transform: scale(1.15); }
+.evc-sc-tl-summary {
+  display: grid; grid-template-columns: 90px 1fr 1.2em; gap: 16px;
+  align-items: center; cursor: pointer; list-style: none;
+}
+.evc-sc-tl-summary::-webkit-details-marker { display: none; }
+.evc-sc-tl-item .evc-session-body { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.evc-sc-tl-item .evc-session-title { font-size: 1rem; font-weight: 700; color: var(--ev-text); }
+.evc-sc-chev { color: var(--ev-text-muted); transition: transform 0.25s; }
+[open] > .evc-sc-tl-summary .evc-sc-chev, [open] > .evc-sc-acc-head .evc-sc-chev { transform: rotate(180deg); }
+.evc-sc-tl-detail {
+  padding-top: 12px; margin-top: 12px;
+  border-top: 1px solid var(--ev-border);
+  animation: evc-sc-reveal 0.3s cubic-bezier(.22,.61,.36,1);
+}
+@keyframes evc-sc-reveal { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+
+/* ── Schedule · board (parallel day columns) ────────────── */
+.evc-sc-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px; align-items: start;
+}
+.evc-sc-col { min-width: 0; }
+.evc-sc-col-head {
+  position: sticky; top: 0; z-index: 1;
+  padding: 10px 14px; margin-bottom: 12px;
+  background: var(--ev-primary); color: var(--ev-text);
+  border-radius: var(--ev-radius);
+  font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+}
+.evc-sc-col-body { display: flex; flex-direction: column; gap: 10px; }
+.evc-sc-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  grid-template-columns: none;
+  padding: 14px 16px;
+  transition: transform 0.25s cubic-bezier(.22,.61,.36,1), border-color 0.25s, box-shadow 0.25s;
+}
+.evc-sc-card:hover { transform: translateY(-3px); border-color: var(--ev-accent); box-shadow: var(--ev-shadow); }
+.evc-sc-card .evc-session-title { font-size: 0.9375rem; font-weight: 700; color: var(--ev-text); }
+
+/* ── Schedule · accordion (collapsible days) ────────────── */
+.evc-sc-acc-day { border: 1px solid var(--ev-border); border-radius: var(--ev-radius); margin-bottom: 10px; overflow: hidden; }
+.evc-sc-acc-head {
+  display: flex; align-items: center; gap: 14px;
+  padding: 16px 20px; cursor: pointer; list-style: none;
+  font-weight: 700; color: var(--ev-text);
+  background: var(--ev-surface);
+  transition: background 0.2s;
+}
+.evc-sc-acc-head::-webkit-details-marker { display: none; }
+.evc-sc-acc-head:hover { background: color-mix(in srgb, var(--ev-accent) 10%, var(--ev-surface)); }
+.evc-sc-acc-count { margin-inline-start: auto; font-size: 0.75rem; font-weight: 500; color: var(--ev-text-muted); }
+.evc-sc-acc-body { display: flex; flex-direction: column; gap: 1px; padding: 4px; animation: evc-sc-reveal 0.3s cubic-bezier(.22,.61,.36,1); }
+.evc-sc-acc-row { border: 0; border-radius: 0; background: transparent; transition: background 0.2s; }
+.evc-sc-acc-row:hover { background: color-mix(in srgb, var(--ev-accent) 7%, transparent); }
+
+/* ── Shared detail modal (speakers + board sessions) ────── */
+dialog.evc-modal {
+  width: min(560px, calc(100vw - 32px));
+  padding: 0; border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius-lg);
+  background: var(--ev-surface); color: var(--ev-text);
+  font-family: var(--ev-font);
+  box-shadow: 0 24px 70px rgba(0,0,0,0.5);
+}
+dialog.evc-modal::backdrop { background: rgba(0,0,0,0.65); backdrop-filter: blur(3px); }
+dialog.evc-modal[open] { animation: evc-modal-in 0.28s cubic-bezier(.22,.61,.36,1); }
+@keyframes evc-modal-in { from { opacity: 0; transform: translateY(16px) scale(0.97); } to { opacity: 1; transform: none; } }
+.evc-modal-body { padding: 28px; }
+.evc-modal-close {
+  position: absolute; top: 10px; inset-inline-end: 10px; z-index: 2;
+  width: 34px; height: 34px; border-radius: 50%;
+  background: var(--ev-bg); border: 1px solid var(--ev-border);
+  color: var(--ev-text); font-size: 1.1rem; line-height: 1; cursor: pointer;
+}
+.evc-modal-close:hover { background: var(--ev-primary); }
+.evc-modal-head { display: flex; gap: 18px; align-items: center; margin-bottom: 18px; }
+.evc-modal-img { width: 96px; height: 96px; border-radius: var(--ev-radius); object-fit: cover; flex: 0 0 auto; }
+.evc-modal-title { font-size: 1.25rem; font-weight: 800; color: var(--ev-text); }
+.evc-modal-role { font-size: 0.9rem; color: var(--ev-accent); }
+.evc-modal-company { font-size: 0.85rem; color: var(--ev-text-muted); }
+.evc-modal-bio { font-size: 0.9375rem; line-height: 1.7; margin-bottom: 16px; white-space: pre-wrap; }
 
 /* ── Sponsors ───────────────────────────────────────────── */
 .evc-sponsor-tier { margin-bottom: 48px; }
@@ -1815,6 +2232,20 @@ p  { color: var(--ev-text-muted); }
   .evc-cd-unit { padding: 0 12px; }
   .evc-session { grid-template-columns: 80px 1fr; gap: 12px; }
   .evc-footer-bottom-inner { flex-direction: column; text-align: center; }
+
+  /* Layout variants: collapse to a single column; the spotlight rail stays
+     horizontal because a swipeable rail is the right mobile affordance. */
+  .evc-sp-mosaic { grid-auto-rows: 160px; grid-template-columns: 1fr 1fr; }
+  .evc-sp-tile--feature { grid-column: span 2; grid-row: span 1; }
+  .evc-sp-row { grid-template-columns: 2.5ch 1fr auto; gap: 12px; }
+  .evc-sp-row-thumb, .evc-sp-row-arrow { display: none; }
+  .evc-sp-row-meta { align-items: flex-end; text-align: end; }
+  .evc-sc-tl-summary { grid-template-columns: 70px 1fr 1.2em; gap: 10px; }
+  .evc-sc-tl-day { padding-inline-start: 24px; }
+  .evc-sc-tl-item::before { inset-inline-start: -24px; width: 12px; height: 12px; }
+  .evc-sc-acc-row { grid-template-columns: 1fr; }
+  .evc-modal-head { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .evc-modal-body { padding: 22px; }
 }
 
 /* ══ Split ("editorial") layout ═══════════════════════════════════
@@ -2014,6 +2445,42 @@ const SCHEDULE_SCRIPT = `
         btn.classList.add('evc-active');
         body.querySelector('[data-day="'+day+'"]').classList.add('evc-active');
       });
+    });
+  });
+})();`;
+
+// Shared detail popup for the speaker and session layouts. Each trigger holds
+// its own inert <template class="evc-detail">; clicking clones it into one
+// <dialog>, so Esc, focus trapping and backdrop dismissal come from the
+// platform rather than from us. Also drives the spotlight rail's arrows.
+const DETAIL_MODAL_SCRIPT = `
+(function(){
+  var trigs = document.querySelectorAll('[data-evc-detail]');
+  if (trigs.length && typeof HTMLDialogElement !== 'undefined') {
+    var dlg = document.createElement('dialog');
+    dlg.className = 'evc-modal';
+    dlg.innerHTML = '<button class="evc-modal-close" type="button" aria-label="Close">\\u00d7</button><div class="evc-modal-body"></div>';
+    document.body.appendChild(dlg);
+    var body = dlg.querySelector('.evc-modal-body');
+    dlg.querySelector('.evc-modal-close').addEventListener('click', function(){ dlg.close(); });
+    dlg.addEventListener('click', function(e){ if (e.target === dlg) dlg.close(); });
+    dlg.addEventListener('close', function(){ body.innerHTML = ''; });
+    trigs.forEach(function(trig){
+      trig.addEventListener('click', function(){
+        var tpl = trig.querySelector('template.evc-detail');
+        if (!tpl) return;
+        body.innerHTML = '';
+        body.appendChild(tpl.content.cloneNode(true));
+        dlg.showModal();
+      });
+    });
+  }
+  document.querySelectorAll('[data-evc-rail-nav]').forEach(function(btn){
+    var rail = document.getElementById(btn.getAttribute('data-evc-rail-nav'));
+    if (!rail) return;
+    btn.addEventListener('click', function(){
+      var step = Math.max(240, rail.clientWidth * 0.8);
+      rail.scrollBy({ left: (btn.getAttribute('data-dir') === 'prev' ? -step : step), behavior: 'smooth' });
     });
   });
 })();`;
@@ -2292,6 +2759,7 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   const activeSections = EDITOR_MODE ? sections : sections.filter(s => s.visible !== false);
   const needsCountdown = activeSections.some(s => s.type === 'countdown' && !s.override_html && event.starts_at);
   const needsSchedule  = activeSections.some(s => s.type === 'schedule_agenda' && !s.override_html);
+  const needsDetail    = activeSections.some(s => (s.type === 'speakers' || s.type === 'schedule_agenda') && !s.override_html);
   const needsFaq       = activeSections.some(s => s.type === 'faq_accordion' && !s.override_html);
   const needsWebgl     = activeSections.some(s => s.type === 'webgl_hero' && !s.override_html);
   // An Arabic render is RTL by definition; otherwise the event's own setting
@@ -2334,6 +2802,7 @@ ${sectionsHtml}
 <script>${NAVBAR_SCRIPT}</script>
 ${needsCountdown ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
 ${needsSchedule  ? `<script>${SCHEDULE_SCRIPT}</script>`  : ''}
+${needsDetail    ? `<script>${DETAIL_MODAL_SCRIPT}</script>` : ''}
 ${needsFaq       ? `<script>${FAQ_SCRIPT}</script>`       : ''}
 ${needsWebgl     ? `<script>${WEBGL_HERO_SCRIPT}</script>` : ''}
 <script>${ANIMATION_SCRIPT}</script>

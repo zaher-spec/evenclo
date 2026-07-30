@@ -361,18 +361,29 @@ const SEC = {
       { key:'stats', label:'Statistics', type:'list', itemLabel:'Stat', itemFields:[
         { key:'value', label:'Value (e.g. "2,400")', type:'text' },
         { key:'label', label:'Label', type:'text' } ] } ] },
-  speakers: { label:'Speakers', icon:'🎤', desc:'Grid of speaker cards — data comes from the Program module.',
+  speakers: { label:'Speakers', icon:'🎤', desc:'Speaker cards in one of four layouts — data comes from the Program module.',
     manageTab:'Speakers',
-    defaults:{ label:'Meet the Speakers', heading:'Speakers', source:'live' },
+    defaults:{ label:'Meet the Speakers', heading:'Speakers', source:'live', layout:'grid' },
     fields:[
       { key:'label', label:'Small label', type:'text' },
-      { key:'heading', label:'Heading', type:'text' } ] },
-  schedule_agenda: { label:'Schedule & Agenda', icon:'🗓', desc:'Tabbed agenda by track — data comes from the Program module.',
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'layout', label:'Layout', type:'select', options:[
+        ['grid','Grid — photo cards side by side'],
+        ['spotlight','Spotlight — swipeable cinematic rail'],
+        ['mosaic','Mosaic — full-bleed image tiles'],
+        ['roster','Roster — typographic numbered list'] ] },
+      { key:'detail_label', label:'Detail link label', type:'text' } ] },
+  schedule_agenda: { label:'Schedule & Agenda', icon:'🗓', desc:'Agenda in one of four layouts — data comes from the Program module.',
     manageTab:'Agenda',
-    defaults:{ label:'Program', heading:'Schedule & Agenda', source:'live' },
+    defaults:{ label:'Program', heading:'Schedule & Agenda', source:'live', layout:'tabs' },
     fields:[
       { key:'label', label:'Small label', type:'text' },
-      { key:'heading', label:'Heading', type:'text' } ] },
+      { key:'heading', label:'Heading', type:'text' },
+      { key:'layout', label:'Layout', type:'select', options:[
+        ['tabs','Tabs — one day at a time'],
+        ['timeline','Timeline — one rail, expandable sessions'],
+        ['board','Board — days as parallel columns'],
+        ['accordion','Accordion — collapsible day groups'] ] } ] },
   workshops_services: { label:'Workshops & Services', icon:'🛠', desc:'Cards for workshops or paid add-ons.',
     defaults:{ heading:'Workshops', subtitle:'', workshops:[] },
     fields:[

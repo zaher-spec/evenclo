@@ -92,6 +92,12 @@ const AR = {
   'Seconds': 'ثوانٍ',
   'Day': 'يوم',
 
+  // ── program layout variants ────────────────────────────────────────
+  'View profile': 'عرض الملف',
+  'sessions': 'جلسة',
+  'Previous': 'السابق',
+  'Next': 'التالي',
+
   // ── sections ───────────────────────────────────────────────────────
   'Meet the Speakers': 'تعرّف على المتحدثين',
   'Schedule & Agenda': 'البرنامج وجدول الأعمال',
