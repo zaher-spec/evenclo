@@ -88,7 +88,7 @@ export default function leadsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT id, label, kind, options, required, sort_order, active
+        `SELECT id, label, kind, options, required, sort_order, active, i18n
          FROM lead_qualifiers WHERE event_id = $1 AND exhibitor_id IS NULL
          ORDER BY sort_order, created_at`, [ev.id]);
       res.json({ qualifiers: rows });
@@ -129,13 +129,15 @@ export default function leadsRoutes(pool) {
            options = COALESCE($4, options),
            required = COALESCE($5, required),
            sort_order = COALESCE($6, sort_order),
-           active = COALESCE($7, active)
-         WHERE id = $1 RETURNING id, label, kind, options, required, sort_order, active`,
+           active = COALESCE($7, active),
+           i18n = COALESCE($8, i18n)
+         WHERE id = $1 RETURNING id, label, kind, options, required, sort_order, active, i18n`,
         [q.id, b.label ? String(b.label).trim() : null, kind,
          b.options !== undefined ? JSON.stringify((b.options || []).map(String)) : null,
          b.required === undefined ? null : !!b.required,
          b.sort_order === undefined ? null : Number(b.sort_order),
-         b.active === undefined ? null : !!b.active]);
+         b.active === undefined ? null : !!b.active,
+         b.i18n === undefined ? null : JSON.stringify(b.i18n)]);
       res.json(rows[0]);
     } catch (e) { next(e); }
   });

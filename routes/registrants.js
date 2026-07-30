@@ -421,6 +421,7 @@ export default function registrantsRoutes(pool) {
         toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
         eventTitle: ev.title, eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
         eventDate: ev.starts_at,
+        lang: reg.lang,
       });
     } catch (e) { return { ok: false, error: e.message }; }
   }
@@ -902,9 +903,13 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT id, key, name, subject, body_html, updated_at FROM email_templates
-         WHERE event_id = $1 ORDER BY (key IS NULL), updated_at DESC`, [ev.id]);
-      res.json({ templates: rows, has_confirmation_override: rows.some(t => t.key === 'confirmation') });
+        `SELECT id, key, name, subject, body_html, lang, updated_at FROM email_templates
+         WHERE event_id = $1 ORDER BY (key IS NULL), lang, updated_at DESC`, [ev.id]);
+      // has_confirmation_override stays keyed on the English row: that is the one
+      // the send path falls back to, so an Arabic-only override is not a
+      // complete override.
+      res.json({ templates: rows,
+        has_confirmation_override: rows.some(t => t.key === 'confirmation' && t.lang === 'en') });
     } catch (err) { next(err); }
   });
 
@@ -913,6 +918,8 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { key, name, subject, body_html } = req.body;
+      // Each language is its own row, so the same key can exist twice.
+      const lang = req.body.lang === 'ar' ? 'ar' : 'en';
       if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
       // Built-in, keyed templates the email editor can manage. 'invitation' and
       // 'invited_confirmation' are the invitation-workflow emails; the three
@@ -928,19 +935,19 @@ export default function registrantsRoutes(pool) {
       let row;
       if (key) {
         const { rows } = await pool.query(
-          `INSERT INTO email_templates (event_id, key, name, subject, body_html)
-           VALUES ($1,$2,$3,$4,$5)
-           ON CONFLICT (event_id, key) WHERE key IS NOT NULL
+          `INSERT INTO email_templates (event_id, key, name, subject, body_html, lang)
+           VALUES ($1,$2,$3,$4,$5,$6)
+           ON CONFLICT (event_id, key, lang) WHERE key IS NOT NULL
            DO UPDATE SET name = $3, subject = $4, body_html = $5, updated_at = NOW()
-           RETURNING *`, [ev.id, key, name, subject, body_html]);
+           RETURNING *`, [ev.id, key, name, subject, body_html, lang]);
         row = rows[0];
       } else {
         const { rows } = await pool.query(
-          `INSERT INTO email_templates (event_id, name, subject, body_html) VALUES ($1,$2,$3,$4) RETURNING *`,
-          [ev.id, name, subject, body_html]);
+          `INSERT INTO email_templates (event_id, name, subject, body_html, lang) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+          [ev.id, name, subject, body_html, lang]);
         row = rows[0];
       }
-      await audit(req, ev.id, 'email_template.save', 'email_template', row.id, { key: key || null, name });
+      await audit(req, ev.id, 'email_template.save', 'email_template', row.id, { key: key || null, name, lang });
       res.status(201).json(row);
     } catch (err) { next(err); }
   });

@@ -11,6 +11,7 @@ import { resolveEvent } from '../auth.js';
 import { getAdapter } from '../payments/index.js';
 import { computeOrder } from '../payments/pricing.js';
 import { decryptJson } from '../crypto-util.js';
+import { t, localize } from '../i18n.js';
 import { hasBoothSpace, describeSpec } from '../packages/spec.js';
 import {
   snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser,
@@ -127,10 +128,25 @@ export default function exhibitRoutes(pool) {
   router.get('/exhibit/form-fields', withEvent, async (req, res, next) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id, label, kind, options, required, sort_order
+        `SELECT id, label, kind, options, required, sort_order, i18n
          FROM exhibitor_form_fields WHERE event_id = $1 AND active = true
          ORDER BY sort_order, created_at`, [req.event.id]);
-      res.json({ fields: rows });
+      // Localized here rather than in the widget: these questions are fetched at
+      // runtime, so the widget has no dictionary to resolve them with. Options
+      // are bare strings whose English value IS the submitted answer, so only
+      // the displayed label list is translated — `options` is left untouched and
+      // `options_display` carries the Arabic, matched by index.
+      const lang = req.lang === 'ar' ? 'ar' : 'en';
+      res.json({
+        fields: rows.map(f => {
+          const out = localize(f, lang, ['label']);
+          const tr = (lang !== 'en' && f.i18n && f.i18n.ar && f.i18n.ar.options) || null;
+          const opts = Array.isArray(f.options) ? f.options : [];
+          out.options_display = opts.map((o, i) => (tr && tr[i]) || t(lang, o));
+          delete out.i18n;
+          return out;
+        }),
+      });
     } catch (e) { next(e); }
   });
 

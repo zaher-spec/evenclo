@@ -72,9 +72,14 @@ async function renderElement(el, values) {
     const s = el.style || {};
     const sizeMm = ((Number(s.font_size_pt) || 12) / PT_PER_MM).toFixed(3);
     const justify = s.valign === 'middle' ? 'center' : s.valign === 'bottom' ? 'flex-end' : 'flex-start';
+    // Arabic-capable fallbacks are appended to whatever the tenant picked, so a
+    // Latin face plus an Arabic attendee name still renders real glyphs instead
+    // of tofu — the browser falls through per-character.
+    const family = esc(s.font_family || 'Arial, Helvetica, sans-serif')
+      + ", 'Noto Naskh Arabic', 'Segoe UI', Tahoma, sans-serif";
     const style = box
       + 'overflow:hidden;display:flex;flex-direction:column;justify-content:' + justify + ';'
-      + 'font-family:' + esc(s.font_family || 'Arial, Helvetica, sans-serif') + ';'
+      + 'font-family:' + family + ';'
       + 'font-size:' + sizeMm + 'mm;'
       + 'font-weight:' + (s.font_weight === 'bold' ? 'bold' : (s.font_weight || 'normal')) + ';'
       + (s.italic ? 'font-style:italic;' : '')
@@ -82,7 +87,12 @@ async function renderElement(el, values) {
       + 'text-align:' + esc(s.align || 'left') + ';'
       + 'line-height:' + (Number(s.line_height) || 1.2) + ';'
       + (s.uppercase ? 'text-transform:uppercase;' : '');
-    return '<div style="' + style + '"><div>' + fillTags(el.content || '', values) + '</div></div>';
+    // dir="auto" is the whole of Arabic support here: the browser picks the
+    // element's direction from its first strong character, so an Arabic name
+    // right-aligns, a Latin one left-aligns, and a mixed "أحمد / Ahmed" string
+    // shapes correctly — per element, with no template setting and no change to
+    // valueMap/fillTags. An explicit style.align still overrides it.
+    return '<div dir="auto" style="' + style + '"><div>' + fillTags(el.content || '', values) + '</div></div>';
   }
 
   if (el.type === 'qr') {
@@ -144,8 +154,33 @@ async function renderCard(template, reg, ev, responses, { guides = false } = {})
     + esc(template.background || '#ffffff') + ';overflow:hidden;box-sizing:border-box;">' + inner + guideHtml + '</div>';
 }
 
-function pageShell(bodyHtml, pageW, pageH) {
+// Google Fonts families this shell may need to load. Only web fonts belong here;
+// a generic stack like "Arial, Helvetica, sans-serif" resolves locally.
+const LOCAL_FONT_STACKS = /^(arial|helvetica|times|courier|georgia|verdana|tahoma|impact|serif|sans-serif|monospace|system-ui|-apple-system)/i;
+
+// Which web fonts a design actually uses. The shell used to load NONE, so any
+// element set to a Google font (Latin or Arabic) silently printed in the
+// browser's default face — and Arabic text printed as tofu boxes wherever the
+// printing machine had no Arabic font at all.
+function webFontsUsed(design) {
+  const out = new Set();
+  for (const el of (design.elements || [])) {
+    const fam = String((el.style && el.style.font_family) || '').split(',')[0].trim().replace(/['"]/g, '');
+    if (fam && !LOCAL_FONT_STACKS.test(fam)) out.add(fam);
+  }
+  return [...out];
+}
+
+function pageShell(bodyHtml, pageW, pageH, fonts = []) {
+  // One request for every family in the design. Puppeteer's setContent waits for
+  // networkidle0, so the PDF path blocks on this too rather than racing it.
+  const link = fonts.length
+    ? '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?'
+      + fonts.map(f => 'family=' + encodeURIComponent(f).replace(/%20/g, '+') + ':wght@400;700').join('&')
+      + '&display=swap">'
+    : '';
   return '<!DOCTYPE html><html><head><meta charset="utf-8">'
+    + link
     + '<style>'
     + '@page{size:' + pageW + 'mm ' + pageH + 'mm;margin:0;}'
     + '*{box-sizing:border-box;}html,body{margin:0;padding:0;}'
@@ -163,10 +198,19 @@ function pageSize(template) {
   };
 }
 
+// A template's web fonts, for pageShell to load. Empty in raw-HTML mode, where
+// the tenant owns the whole document and their own <link> tags.
+function templateFonts(template) {
+  if (template.mode === 'html') return [];
+  const design = typeof template.design_json === 'string'
+    ? JSON.parse(template.design_json || '{}') : (template.design_json || {});
+  return webFontsUsed(design);
+}
+
 export async function renderBadge(template, reg, ev, opts = {}) {
   const { W, H } = pageSize(template);
   const card = await renderCard(template, reg, ev, opts.responses || {}, { guides: opts.guides });
-  return pageShell('<div class="badge-page">' + card + '</div>', W, H);
+  return pageShell('<div class="badge-page">' + card + '</div>', W, H, templateFonts(template));
 }
 
 export async function renderBadgeBatch(template, regs, ev, opts = {}) {
@@ -177,7 +221,7 @@ export async function renderBadgeBatch(template, regs, ev, opts = {}) {
     const card = await renderCard(template, reg, ev, byId[reg.id] || {}, { guides: false });
     pages.push('<div class="badge-page">' + card + '</div>');
   }
-  return pageShell(pages.join(''), W, H);
+  return pageShell(pages.join(''), W, H, templateFonts(template));
 }
 
 // { field_key: value } for a registrant's saved registration answers.
@@ -203,6 +247,12 @@ export async function htmlToPdf(html, { width_mm, height_mm } = {}) {
     e.code = 'NO_PDF';
     throw e;
   }
+  // ponytail: fonts come from the Google Fonts <link> in pageShell, and
+  // networkidle0 below is what makes that safe. If Puppeteer is ever added to
+  // package.json, also install an Arabic font in the image (e.g. apt-get
+  // fonts-noto-core) — node:20-slim has none, so the local fallback stack in
+  // renderElement would resolve to nothing and Arabic would print as tofu on
+  // any design that doesn't pick a Google Arabic family.
   const browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] });
   try {
     const page = await browser.newPage();

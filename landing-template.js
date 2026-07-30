@@ -1321,10 +1321,13 @@ export function renderLandingPage(landingPage, event) {
     // Process additional sections from landing page if using unlayer design
     const additionalSectionsHtml = landingPage && landingPage.unlayer_design ? landingPage.unlayer_design : '';
 
-    // Return the complete HTML document with all values substituted
+    // Return the complete HTML document with all values substituted.
+    // This is the pre-event_pages fallback and its copy is fixed English, so it
+    // gets direction and language only — an event still on this renderer has no
+    // Arabic page. Migrating it to the page builder is what gives it one.
     return `
     <!DOCTYPE html>
-    <html lang="en">
+    <html lang="${escapeHtml(event.locale || 'en')}" dir="${event.rtl ? 'rtl' : 'ltr'}">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">

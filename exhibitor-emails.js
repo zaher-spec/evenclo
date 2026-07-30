@@ -40,9 +40,14 @@ export const DEFAULT_APPLICATION_REJECTED_TEMPLATE = {
     `<p>Nothing has been charged.</p>`,
 };
 
+// email_templates is keyed (event_id, key, lang) since migration 030, so this
+// must pin a language or it returns two rows and picks one at random. Exhibitors
+// have no recorded language yet — unlike registrants, they never go through the
+// public form — so this stays English until they do.
 async function getExhibitorTemplate(pool, eventId, key, fallback) {
   const { rows } = await pool.query(
-    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2`, [eventId, key]);
+    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2 AND lang='en'`,
+    [eventId, key]);
   return rows[0] || fallback;
 }
 

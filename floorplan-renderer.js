@@ -18,6 +18,7 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escAttr = esc;
 import { scriptJson } from './script-json.js';
+import { t, dirFor, fontFor } from './i18n.js';
 
 const PLAN_CSS = `
 :root {
@@ -35,7 +36,7 @@ html, body { margin: 0; padding: 0; background: var(--fp-bg); color: var(--fp-te
 .fp-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .fp-hall { border: 1px solid var(--fp-line); background: transparent; color: var(--fp-text); border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
 .fp-hall.on { background: var(--fp-primary); border-color: var(--fp-primary); color: #fff; }
-.fp-zoom { margin-left: auto; display: flex; gap: 6px; }
+.fp-zoom { margin-inline-start: auto; display: flex; gap: 6px; }
 .fp-zoom button { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--fp-line); background: var(--fp-surface); color: var(--fp-text); font-size: 17px; font-weight: 700; cursor: pointer; line-height: 1; }
 .fp-scroll { overflow: auto; border: 1px solid var(--fp-line); border-radius: 14px; background: var(--fp-surface); -webkit-overflow-scrolling: touch; }
 .fp-canvas { position: relative; aspect-ratio: 1.5; background-size: contain; background-position: center; background-repeat: no-repeat; }
@@ -47,7 +48,7 @@ html, body { margin: 0; padding: 0; background: var(--fp-bg); color: var(--fp-te
 .fp-booth.blocked   { background: repeating-linear-gradient(45deg, transparent, transparent 4px, color-mix(in srgb, var(--fp-text) 12%, transparent) 4px, color-mix(in srgb, var(--fp-text) 12%, transparent) 8px); color: var(--fp-muted); cursor: default; }
 .fp-booth.picked    { outline: 3px solid var(--fp-accent); outline-offset: 1px; }
 .fp-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: var(--fp-muted); }
-.fp-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.fp-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-inline-end: 6px; vertical-align: -1px; }
 .fp-legend .l-available::before { background: #1f9d68; }
 .fp-legend .l-reserved::before  { background: #e08a1e; }
 .fp-legend .l-sold::before      { background: var(--fp-primary); }
@@ -81,17 +82,45 @@ html, body { margin: 0; padding: 0; background: var(--fp-bg); color: var(--fp-te
 .fp-docs a { border-radius: 8px; }
 .fp-cta { display: block; width: 100%; text-align: center; background: var(--fp-primary); color: #fff; border: none; border-radius: 10px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; margin-top: 6px; }
 .fp-cta:disabled { opacity: .45; cursor: default; }
-.fp-close { position: absolute; top: 10px; right: 14px; background: none; border: none; font-size: 24px; color: var(--fp-muted); cursor: pointer; line-height: 1; }
+.fp-close { position: absolute; inset-block-start: 10px; inset-inline-end: 14px; background: none; border: none; font-size: 24px; color: var(--fp-muted); cursor: pointer; line-height: 1; }
+
+/* The plan mirrors a physical hall: booth A-12 is where it is in the building,
+   so the drawing must NOT flip when the page is RTL. Booth positions use the
+   physical left property, which never mirrors — but the scroll container would
+   otherwise start scrolled to the right edge under RTL, so it is pinned to LTR.
+   Only the surrounding chrome (bar, legend, panel) mirrors. */
+.fp-scroll { direction: ltr; }
 `;
 
-export function renderFloorPlanHtml({ event, halls = [], booths = [], embed = false, pick = null }) {
+export function renderFloorPlanHtml({ event, halls = [], booths = [], embed = false, pick = null, lang = 'en' }) {
+  // dir does not inherit across an iframe boundary, so an embedded plan has to
+  // be told the language explicitly — the host page appends &lang= to its src.
+  const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
+  const T = (s) => t(L, s);
   const primary = event.primary_color || '#624185';
   const accent  = event.accent_color  || '#FFA345';
   const bg      = event.bg_color      || '#ffffff';
   const surface = event.surface_color || '#f7f7fa';
   const text    = event.text_color    || '#1a1a1a';
-  const font    = event.font_family   || 'Inter';
+  const font    = fontFor(L, event.font_family || 'Inter');
   const gfUrl   = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
+
+  // The whole UI is built by client-side string concatenation, so the strings
+  // are resolved here and handed over as one object rather than interpolated
+  // one by one. Only resolved strings cross to the browser, never the dictionary.
+  const STR = {
+    empty: T('No booths have been laid out yet.'),
+    available: T('Available'), reserved: T('Reserved'), taken: T('Taken'),
+    unplaced: T('Not placed on the plan'),
+    download: T('Download'),
+    choose: T('Choose this booth'),
+    otherPackage: T('Part of a different package'),
+    alreadyTaken: T('Already taken'),
+    close: T('Close'),
+    // Booth status comes back as a raw DB enum, so it needs an explicit map
+    // rather than being printed straight into the badge.
+    status: { available: T('Available'), reserved: T('Reserved'), sold: T('Taken'), blocked: T('Blocked') },
+  };
 
   const css = PLAN_CSS
     .replace(/PRIMARY/g, primary).replace(/ACCENT/g, accent)
@@ -99,11 +128,11 @@ export function renderFloorPlanHtml({ event, halls = [], booths = [], embed = fa
     .replace(/TEXT/g, text).replace('FONT', `'${font}', sans-serif`);
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escAttr(L)}" dir="${dirFor(L)}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Floor plan — ${esc(event.title || '')}</title>
+<title>${esc(T('Floor plan'))} — ${esc(event.title || '')}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
@@ -119,6 +148,7 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
   var HALLS  = ${scriptJson(halls)};
   var BOOTHS = ${scriptJson(booths)};
   var PICK   = ${scriptJson(pick)};   // event_package_id, or null for the public plan
+  var S      = ${scriptJson(STR)};    // resolved UI strings for this language
   var hall   = HALLS.length ? HALLS[0].id : undefined;
   var zoom   = 1, picked = null;
 
@@ -129,7 +159,7 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
 
   function render(){
     var wrap = qs('#fp-wrap');
-    if (!BOOTHS.length) { wrap.innerHTML = '<div class="fp-empty">No booths have been laid out yet.</div>'; return; }
+    if (!BOOTHS.length) { wrap.innerHTML = '<div class="fp-empty">' + esc(S.empty) + '</div>'; return; }
     var h = HALLS.filter(function(x){ return (x.id||null) === (hall||null); })[0] || HALLS[0] || {};
     var mine = BOOTHS.filter(inHall);
     var placed = mine.filter(function(b){ return b.geometry && b.geometry.w; });
@@ -147,8 +177,8 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
         'width:' + (zoom * 100) + '%;' +
         (h.plan_image_url ? 'background-image:url(' + esc(h.plan_image_url).replace(/[()]/g,'') + ');' : '') +
       '">' + placed.map(boothHtml).join('') + '</div></div>' +
-      '<div class="fp-legend"><span class="l-available">Available</span><span class="l-reserved">Reserved</span><span class="l-sold">Taken</span></div>' +
-      (loose.length ? '<div class="fp-unplaced"><h4>Not placed on the plan</h4><div class="fp-unplaced-grid">' +
+      '<div class="fp-legend"><span class="l-available">' + esc(S.available) + '</span><span class="l-reserved">' + esc(S.reserved) + '</span><span class="l-sold">' + esc(S.taken) + '</span></div>' +
+      (loose.length ? '<div class="fp-unplaced"><h4>' + esc(S.unplaced) + '</h4><div class="fp-unplaced-grid">' +
         loose.map(function(b){ return '<button class="fp-chip" data-booth="' + esc(b.id) + '">' + esc(b.code) + '</button>'; }).join('') +
       '</div></div>' : '');
   }
@@ -174,10 +204,10 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
     // a spot.
     var canPick = !!PICK && b.status === 'available' && (PICK === 'any' || b.event_package_id === PICK);
     qs('#fp-panel').innerHTML =
-      '<button class="fp-close" data-close>\\u00d7</button>' +
+      '<button class="fp-close" data-close aria-label="' + esc(S.close) + '">\\u00d7</button>' +
       '<h3>' + esc(b.code) + '</h3>' +
       (b.package_name ? '<div class="fp-sub">' + esc(b.package_name) + '</div>' : '') +
-      '<span class="fp-status ' + esc(b.status) + '">' + esc(b.status === 'sold' ? 'taken' : b.status) + '</span>' +
+      '<span class="fp-status ' + esc(b.status) + '">' + esc(S.status[b.status] || b.status) + '</span>' +
       (b.status === 'available' && b.price != null ? '<div class="fp-price">' + esc(b.currency||'') + ' ' + money(b.price) + '</div>' : '') +
       (b.specs.length ? '<div class="fp-specs">' + b.specs.map(function(s){
           return '<div><b>' + esc(s.label) + '</b>' + esc(s.value) + '</div>'; }).join('') + '</div>' : '') +
@@ -188,12 +218,12 @@ ${embed ? `<style>html, body { background: transparent !important; } .fp-wrap { 
         (co.links.length ? '<div class="fp-links">' + co.links.map(function(l){
             return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || l.url) + '</a>'; }).join('') + '</div>' : '') +
         (co.handouts.length ? '<div class="fp-docs">' + co.handouts.map(function(d){
-            return '<a href="' + esc(d.url) + '" target="_blank" rel="noopener noreferrer">\\u2193 ' + esc(d.name || 'Download') + '</a>'; }).join('') + '</div>' : '') +
+            return '<a href="' + esc(d.url) + '" target="_blank" rel="noopener noreferrer">\\u2193 ' + esc(d.name || S.download) + '</a>'; }).join('') + '</div>' : '') +
       '</div>' : '') +
       (PICK ? '<button class="fp-cta" id="fp-pick"' + (canPick ? '' : ' disabled') + '>' +
-        (canPick ? 'Choose this booth'
-         : b.status === 'available' ? 'Part of a different package'
-         : b.status === 'reserved' ? 'Reserved' : 'Already taken') + '</button>' : '');
+        esc(canPick ? S.choose
+         : b.status === 'available' ? S.otherPackage
+         : b.status === 'reserved' ? S.reserved : S.alreadyTaken) + '</button>' : '');
     qs('#fp-panel-bg').classList.add('on');
     qs('[data-close]').addEventListener('click', close);
     if (canPick) qs('#fp-pick').addEventListener('click', function(){

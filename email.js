@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { t, dirFor } from './i18n.js';
 
 const MANDRILL_API_URL = 'https://mandrillapp.com/api/1.0/messages/send.json';
 
@@ -20,13 +21,25 @@ export async function generateQrCodePng(qrCodeValue) {
   });
 }
 
-function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate }) {
-  const firstName = (fullName || '').trim().split(' ')[0] || 'there';
+function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en' }) {
+  // T() returns our own dictionary copy (or the English source), never user
+  // input, so it is not escaped — escaping it would only turn apostrophes into
+  // entities. Everything from the event or registrant still goes through
+  // escapeHtml below.
+  const T = (s) => t(lang, s);
+  const firstName = (fullName || '').trim().split(' ')[0] || T('there');
+  // Email clients strip most CSS and many ignore `dir` on <html>, so direction
+  // is set on the <body> AND on each text cell, and alignment is inlined.
+  const dir = dirFor(lang);
+  const align = lang === 'ar' ? 'right' : 'left';
+  const font = lang === 'ar'
+    ? "'Segoe UI','Tahoma',Arial,sans-serif"   // widely installed, has Arabic
+    : "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif";
   return `
 <!DOCTYPE html>
-<html>
-<body style="margin:0; padding:0; background:#f7f6f9; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f7f6f9; padding:32px 16px;">
+<html lang="${escapeHtml(lang)}" dir="${dir}">
+<body dir="${dir}" style="margin:0; padding:0; background:#f7f6f9; font-family:${font};">
+  <table width="100%" cellpadding="0" cellspacing="0" dir="${dir}" style="background:#f7f6f9; padding:32px 16px;">
     <tr>
       <td align="center">
         <table width="480" cellpadding="0" cellspacing="0" style="background:#ffffff; border-radius:8px; overflow:hidden;">
@@ -36,21 +49,21 @@ function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate }) 
             </td>
           </tr>
           <tr>
-            <td style="padding:32px;">
-              <h1 style="margin:0 0 8px; font-size:20px; color:#1d1a24;">You're registered, ${escapeHtml(firstName)}!</h1>
-              <p style="margin:0 0 24px; color:#6b6577; font-size:14px; line-height:1.6;">
-                Thanks for registering for <strong>${escapeHtml(eventTitle)}</strong>${eventVenue ? ` at ${escapeHtml(eventVenue)}` : ''}${eventDate ? ` on ${escapeHtml(eventDate)}` : ''}.
+            <td dir="${dir}" style="padding:32px; text-align:${align};">
+              <h1 style="margin:0 0 8px; font-size:20px; color:#1d1a24;">${T("You're registered,")} ${escapeHtml(firstName)}!</h1>
+              <p style="margin:0 0 24px; color:#6b6577; font-size:14px; line-height:1.7;">
+                ${T('Thanks for registering for')} <strong>${escapeHtml(eventTitle)}</strong>${eventVenue ? ` ${T('at')} ${escapeHtml(eventVenue)}` : ''}${eventDate ? ` ${T('on')} ${escapeHtml(eventDate)}` : ''}.
               </p>
               <table width="100%" cellpadding="0" cellspacing="0" style="background:#f7f6f9; border-radius:8px; padding:24px; text-align:center;">
                 <tr>
                   <td align="center" style="padding:8px 0 16px;">
-                    <p style="margin:0 0 12px; font-size:12px; font-weight:600; color:#6b6577; text-transform:uppercase; letter-spacing:0.04em;">Your check-in code</p>
-                    <img src="cid:qrcode" width="200" height="200" alt="QR code" style="display:block; margin:0 auto; border-radius:6px;" />
+                    <p style="margin:0 0 12px; font-size:12px; font-weight:600; color:#6b6577; letter-spacing:0.04em;">${T('Your check-in code')}</p>
+                    <img src="cid:qrcode" width="200" height="200" alt="${T('QR code')}" style="display:block; margin:0 auto; border-radius:6px;" />
                   </td>
                 </tr>
               </table>
-              <p style="margin:24px 0 0; color:#6b6577; font-size:13px; line-height:1.6;">
-                Show this code at check-in. You can also keep this email on your phone — no need to print it.
+              <p dir="${dir}" style="margin:24px 0 0; color:#6b6577; font-size:13px; line-height:1.7; text-align:${align};">
+                ${T('Show this code at check-in. You can also keep this email on your phone — no need to print it.')}
               </p>
             </td>
           </tr>
@@ -88,6 +101,7 @@ export async function sendConfirmationEmail({
   eventTitle,
   eventVenue,
   eventDate,
+  lang = 'en',
 }) {
   const apiKey = process.env.MANDRILL_API_KEY;
   const fromEmail = process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com';
@@ -102,13 +116,13 @@ export async function sendConfirmationEmail({
     const qrPng = await generateQrCodePng(qrCodeValue);
     const qrBase64 = qrPng.toString('base64');
 
-    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate });
+    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang });
 
     const body = {
       key: apiKey,
       message: {
         html,
-        subject: `You're registered for ${eventTitle}`,
+        subject: `${t(lang, "You're registered for")} ${eventTitle}`,
         from_email: fromEmail,
         from_name: fromName,
         to: [{ email: toEmail, name: toName, type: 'to' }],

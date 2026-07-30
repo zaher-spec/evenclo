@@ -3,15 +3,48 @@
 // so the page itself carries no exhibitor data — a cached HTML page can't leak
 // another company's booth.
 
+import { t, dirFor, fontFor } from './i18n.js';
+import { scriptJson } from './script-json.js';
+
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function css(event) {
+// Every string the client script needs, resolved server-side. Listed rather than
+// scraped so a translation that goes missing is visible here, and so the
+// dictionary itself never ships to the browser.
+const PORTAL_STRINGS = [
+  'Sign out', 'Loading…', 'Cancel', 'Save', 'Submit', 'Send', 'Add', 'Edit', 'Remove',
+  'approved', 'in review', 'needs changes', 'optional', 'to do',
+  'confirmed', 'awaiting payment',
+  'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.',
+  'Capture leads', 'Open lead capture',
+  'Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.',
+  'Your stand listing', 'Shown to attendees when they tap your booth on the floor plan.',
+  'No description yet.', 'link(s)', 'No links', 'handout(s)', 'No handouts',
+  'What we need from you', 'Deadlines are set by the organizer.',
+  'Overdue by', 'Due in', 'days', 'Upload', 'Replace', 'Nothing outstanding.',
+  'Stand staff', '{used} of {total} badges used', '(no photo)', 'No staff added yet.',
+  'Add staff member', "You've used all your badges. Ask the organizer if you need more.",
+  'Remove this staff member?',
+  'Download the template',
+  'it has the trim, bleed and safe zone already marked. Design into it and your artwork will be the right size.',
+  'File', "Large print files can take a while. Don't close this tab until it finishes.",
+  'Your answer', 'Choose a file first.', 'Enter something first.',
+  'They get a badge and can scan in at the door.', 'Full name', 'Email',
+  'Edit staff badge', 'Badge photo', '(optional)',
+  'This is public — attendees see it on the floor plan.', 'Logo', 'About your company',
+  'Links', 'one per line: Label | https://…', 'Handouts', 'brochures attendees can download',
+  'Send your transfer receipt', 'Reference', 'Receipt', 'Amount sent', 'Transfer date',
+  'Reference you quoted', 'Attach the receipt.',
+  "We'll check it against our bank statement and confirm by email. Your space stays held meanwhile.",
+];
+
+function css(event, lang = 'en') {
   const primary = event.primary_color || '#6c47ff';
   const accent  = event.accent_color  || '#ffa345';
   const bg      = event.bg_color      || '#0f0a1a';
   const surface = event.surface_color || '#1a1030';
   const text    = event.text_color    || '#ffffff';
-  const font    = event.font_family   || 'Inter';
+  const font    = fontFor(lang, event.font_family || 'Inter');
   return `
 :root { --p:${primary}; --a:${accent}; --bg:${bg}; --s:${surface}; --t:${text};
   --muted:color-mix(in srgb,${text} 62%,transparent); --dim:color-mix(in srgb,${text} 40%,transparent);
@@ -68,38 +101,48 @@ input:focus,textarea:focus { outline:none; border-color:var(--p); }
 `;
 }
 
-export function renderExhibitorGateHtml({ event, error }) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />
+export function renderExhibitorGateHtml({ event, error, lang = 'en' }) {
+  const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
+  const T = (x) => t(L, x);
+  return `<!DOCTYPE html><html lang="${esc(L)}" dir="${dirFor(L)}"><head><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Exhibitor portal — ${esc(event.title || '')}</title>
-<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(event.font_family || 'Inter')}:wght@400;600;700;800&display=swap" rel="stylesheet" />
-<style>${css(event)}</style></head><body>
+<title>${esc(T('Exhibitor portal'))} — ${esc(event.title || '')}</title>
+<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFor(L, event.font_family || 'Inter'))}:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>${css(event, L)}</style></head><body>
 <div class="gate">
   ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="" style="max-height:44px;margin-bottom:18px;" />` : ''}
-  <h1>${error ? 'This link didn\'t work' : 'Exhibitor portal'}</h1>
-  <p>${error ? esc(error) : 'Open the personal link the organizer emailed you to sign in. There is no password.'}</p>
+  <h1>${esc(T(error ? "This link didn't work" : 'Exhibitor portal'))}</h1>
+  <p>${error ? esc(error) : esc(T('Open the personal link the organizer emailed you to sign in. There is no password.'))}</p>
 </div></body></html>`;
 }
 
-export function renderExhibitorPortalHtml({ event }) {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" />
+export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
+  const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
+  const T = (x) => t(L, x);
+  // The whole portal body is built by client-side string concatenation, so its
+  // strings are resolved here and passed over as one object. Only resolved
+  // strings reach the browser, never the dictionary.
+  const S = {};
+  for (const k of PORTAL_STRINGS) S[k] = T(k);
+  return `<!DOCTYPE html><html lang="${esc(L)}" dir="${dirFor(L)}"><head><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Exhibitor portal — ${esc(event.title || '')}</title>
-<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(event.font_family || 'Inter')}:wght@400;600;700;800&display=swap" rel="stylesheet" />
-<style>${css(event)}</style></head><body>
+<title>${esc(T('Exhibitor portal'))} — ${esc(event.title || '')}</title>
+<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFor(L, event.font_family || 'Inter'))}:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>${css(event, L)}</style></head><body>
 <div class="w">
   <div class="top">
     ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="" />` : ''}
-    <h1>Exhibitor portal</h1>
+    <h1>${esc(T('Exhibitor portal'))}</h1>
     <span class="co" id="co"></span>
-    <button class="ghost" id="out">Sign out</button>
+    <button class="ghost" id="out">${esc(T('Sign out'))}</button>
   </div>
-  <div id="app"><div class="empty">Loading…</div></div>
+  <div id="app"><div class="empty">${esc(T('Loading…'))}</div></div>
 </div>
 <div class="modal-bg" id="mb"><div class="modal" id="m"></div></div>
 <script>
 (function(){
   var D = null;
+  var S = ${scriptJson(S)};   // resolved UI strings for this language
   function qs(s,r){ return (r||document).querySelector(s); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function money(n){ return Number(n||0).toLocaleString(); }
@@ -114,11 +157,11 @@ export function renderExhibitorPortalHtml({ event }) {
   function daysLeft(d){ return Math.ceil((new Date(d) - new Date()) / 86400000); }
 
   function taskChip(t){
-    if (t.status === 'approved') return '<span class="chip chip-ok">approved</span>';
-    if (t.status === 'submitted') return '<span class="chip chip-wait">in review</span>';
-    if (t.status === 'rejected') return '<span class="chip chip-due">needs changes</span>';
-    if (!t.required) return '<span class="chip chip-dim">optional</span>';
-    return '<span class="chip chip-due">to do</span>';
+    if (t.status === 'approved') return '<span class="chip chip-ok">' + esc(S['approved']) + '</span>';
+    if (t.status === 'submitted') return '<span class="chip chip-wait">' + esc(S['in review']) + '</span>';
+    if (t.status === 'rejected') return '<span class="chip chip-due">' + esc(S['needs changes']) + '</span>';
+    if (!t.required) return '<span class="chip chip-dim">' + esc(S['optional']) + '</span>';
+    return '<span class="chip chip-due">' + esc(S['to do']) + '</span>';
   }
 
   function render(){
@@ -126,72 +169,72 @@ export function renderExhibitorPortalHtml({ event }) {
     qs('#co').textContent = d.exhibitor.company_name;
     var h = '';
 
-    h += '<div class="card"><h2>What you have</h2><p class="sub">Your booking for ' + esc(d.event.title) + '</p>';
+    h += '<div class="card"><h2>' + esc(S['What you have']) + '</h2><p class="sub">' + esc(S['Your booking for']) + ' ' + esc(d.event.title) + '</p>';
     h += d.packages.length ? d.packages.map(function(p){
       var meta = [];
-      if (p.booth_code) meta.push('Booth <b>' + esc(p.booth_code) + '</b>' + (p.hall_name ? ' · ' + esc(p.hall_name) : ''));
+      if (p.booth_code) meta.push(esc(S['Booth']) + ' <b>' + esc(p.booth_code) + '</b>' + (p.hall_name ? ' · ' + esc(p.hall_name) : ''));
       meta.push(p.acquisition === 'paid' ? esc(p.currency||'') + ' ' + money(p.charged_price) : esc(p.acquisition));
-      var chip = p.status === 'confirmed' ? '<span class="chip chip-ok">confirmed</span>'
-               : p.status === 'awaiting_payment' ? '<span class="chip chip-wait">awaiting payment</span>'
-               : '<span class="chip chip-dim">' + esc(p.status) + '</span>';
+      var chip = p.status === 'confirmed' ? '<span class="chip chip-ok">' + esc(S['confirmed']) + '</span>'
+               : p.status === 'awaiting_payment' ? '<span class="chip chip-wait">' + esc(S['awaiting payment']) + '</span>'
+               : '<span class="chip chip-dim">' + esc(S[p.status] || p.status) + '</span>';
       var pay = '';
       if (p.status !== 'confirmed' && p.order_status === 'pending' && p.provider === 'manual_transfer') {
-        pay = '<div style="margin-top:9px"><button class="ghost" data-proof="' + esc(p.id) + '">Send transfer receipt</button></div>';
+        pay = '<div style="margin-top:9px"><button class="ghost" data-proof="' + esc(p.id) + '">' + esc(S['Send transfer receipt']) + '</button></div>';
       }
       return '<div class="pk"><div class="pk-main"><div class="pk-name">' + esc(p.name) + ' ' + chip + '</div>' +
              '<div class="pk-meta">' + meta.join(' · ') + '</div>' + pay + '</div></div>';
-    }).join('') : '<div class="empty">Nothing yet.</div>';
+    }).join('') : '<div class="empty">' + esc(S['Nothing yet.']) + '</div>';
     h += '</div>';
 
     // The door to lead capture. Without this the scanner is unreachable from the
     // portal — an exhibitor would have to be told the URL out of band.
-    h += '<div class="card"><h2>Capture leads</h2>' +
-         '<p class="sub">Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.</p>' +
-         '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">Open lead capture →</a></div>';
+    h += '<div class="card"><h2>' + esc(S['Capture leads']) + '</h2>' +
+         '<p class="sub">' + esc(S['Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.']) + '</p>' +
+         '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(S['Open lead capture']) + ' →</a></div>';
 
     // What attendees see when they tap this stand on the floor plan. Edited
     // here, live immediately — the organizer can override it if it's off-brand.
     var x = d.exhibitor;
-    h += '<div class="card"><h2>Your stand listing</h2>' +
-         '<p class="sub">Shown to attendees when they tap your booth on the floor plan.</p>' +
+    h += '<div class="card"><h2>' + esc(S['Your stand listing']) + '</h2>' +
+         '<p class="sub">' + esc(S['Shown to attendees when they tap your booth on the floor plan.']) + '</p>' +
          '<div class="task"><div class="task-main">' +
            (x.logo_url ? '<img src="' + esc(x.logo_url) + '" style="max-width:96px;max-height:56px;object-fit:contain;display:block;margin-bottom:8px" />' : '') +
-           '<div class="task-spec">' + (x.description ? esc(x.description) : 'No description yet.') + '</div>' +
-           '<div class="task-spec">' + (x.links.length ? x.links.length + ' link(s)' : 'No links') + ' · ' +
-             (x.handouts.length ? x.handouts.length + ' handout(s)' : 'No handouts') + '</div>' +
-         '</div><button class="ghost" id="editprofile">Edit</button></div></div>';
+           '<div class="task-spec">' + (x.description ? esc(x.description) : esc(S['No description yet.'])) + '</div>' +
+           '<div class="task-spec">' + (x.links.length ? x.links.length + ' ' + esc(S['link(s)']) : esc(S['No links'])) + ' · ' +
+             (x.handouts.length ? x.handouts.length + ' ' + esc(S['handout(s)']) : esc(S['No handouts'])) + '</div>' +
+         '</div><button class="ghost" id="editprofile">' + esc(S['Edit']) + '</button></div></div>';
 
     var confirmed = d.packages.some(function(p){ return p.status === 'confirmed'; });
     if (confirmed) {
-      h += '<div class="card"><h2>What we need from you</h2><p class="sub">Deadlines are set by the organizer.</p>';
+      h += '<div class="card"><h2>' + esc(S['What we need from you']) + '</h2><p class="sub">' + esc(S['Deadlines are set by the organizer.']) + '</p>';
       h += d.tasks.length ? d.tasks.map(function(t){
         var due = '';
         if (t.due_at) {
           var n = daysLeft(t.due_at);
-          due = '<div class="task-due' + (n < 0 ? ' late' : '') + '">' + (n < 0 ? 'Overdue by ' + Math.abs(n) + ' days' : 'Due in ' + n + ' days') + '</div>';
+          due = '<div class="task-due' + (n < 0 ? ' late' : '') + '">' + esc(n < 0 ? S['Overdue by'] + ' ' + Math.abs(n) + ' ' + S['days'] : S['Due in'] + ' ' + n + ' ' + S['days']) + '</div>';
         }
         var last = t.submissions && t.submissions[0];
         var note = last && last.status === 'rejected' && last.reviewer_note
           ? '<div class="task-due late">' + esc(last.reviewer_note) + '</div>' : '';
-        return '<div class="task"><div class="task-main"><div class="task-name">' + esc(t.label) + ' ' + taskChip(t) + '</div>' +
+        return '<div class="task"><div class="task-main"><div class="task-name">' + esc(S[t.label] || t.label) + ' ' + taskChip(t) + '</div>' +
                (t.spec_summary ? '<div class="task-spec">' + esc(t.spec_summary) + '</div>' : '') + due + note +
                '</div><button class="ghost" data-task="' + esc(t.requirement_key) + '">' +
-               (t.status === 'pending' ? 'Upload' : 'Replace') + '</button></div>';
-      }).join('') : '<div class="empty">Nothing outstanding.</div>';
+               esc(t.status === 'pending' ? S['Upload'] : S['Replace']) + '</button></div>';
+      }).join('') : '<div class="empty">' + esc(S['Nothing outstanding.']) + '</div>';
       h += '</div>';
 
       var b = d.badges;
-      h += '<div class="card"><h2>Stand staff</h2><p class="sub">' + b.used + ' of ' + b.allowance + ' badges used</p>' +
+      h += '<div class="card"><h2>' + esc(S['Stand staff']) + '</h2><p class="sub">' + esc(S['{used} of {total} badges used'].replace('{used}', b.used).replace('{total}', b.allowance)) + '</p>' +
            '<div class="bar"><i style="width:' + (b.allowance ? Math.min(100, b.used/b.allowance*100) : 0) + '%"></i></div>' +
            (b.staff.length ? b.staff.map(function(s){
              return '<div class="task"><div class="task-main"><div class="task-name">' + esc(s.full_name) +
-                    (s.photo_url ? '' : ' <span class="note" style="font-weight:400">(no photo)</span>') + '</div>' +
+                    (s.photo_url ? '' : ' <span class="note" style="font-weight:400">' + esc(S['(no photo)']) + '</span>') + '</div>' +
                     '<div class="task-spec">' + esc(s.email) + '</div></div>' +
-                    '<button class="ghost" data-editstaff="' + esc(s.id) + '">Edit</button>' +
-                    '<button class="ghost" data-rmstaff="' + esc(s.id) + '">Remove</button></div>';
-           }).join('') : '<div class="empty">No staff added yet.</div>') +
-           (b.used < b.allowance ? '<button class="btn" id="addstaff" style="margin-top:12px">Add staff member</button>'
-                                 : '<p class="note">You\\'ve used all your badges. Ask the organizer if you need more.</p>') +
+                    '<button class="ghost" data-editstaff="' + esc(s.id) + '">' + esc(S['Edit']) + '</button>' +
+                    '<button class="ghost" data-rmstaff="' + esc(s.id) + '">' + esc(S['Remove']) + '</button></div>';
+           }).join('') : '<div class="empty">' + esc(S['No staff added yet.']) + '</div>') +
+           (b.used < b.allowance ? '<button class="btn" id="addstaff" style="margin-top:12px">' + esc(S['Add staff member']) + '</button>'
+                                 : '<p class="note">' + esc(S["You've used all your badges. Ask the organizer if you need more."]) + '</p>') +
            '</div>';
     }
     qs('#app').innerHTML = h;
@@ -208,7 +251,7 @@ export function renderExhibitorPortalHtml({ event }) {
     if (t.dataset && t.dataset.task) return taskModal(t.dataset.task);
     if (t.dataset && t.dataset.proof) return proofModal(t.dataset.proof);
     if (t.dataset && t.dataset.rmstaff) {
-      if (!confirm('Remove this staff member?')) return;
+      if (!confirm(S['Remove this staff member?'])) return;
       fetch('/api/exhibitor/staff/' + t.dataset.rmstaff, { method:'DELETE', credentials:'include' }).then(load);
       return;
     }
@@ -222,31 +265,31 @@ export function renderExhibitorPortalHtml({ event }) {
     var t = D.tasks.filter(function(x){ return x.requirement_key === key; })[0];
     if (!t) return;
     var isFile = ['graphic_print','graphic_digital','video','logo','document'].indexOf(t.kind) >= 0;
-    open('<h3>' + esc(t.label) + '</h3>' +
+    open('<h3>' + esc(S[t.label] || t.label) + '</h3>' +
       (t.spec_summary ? '<p class="sub">' + esc(t.spec_summary) + '</p>' : '') +
       (t.helper_text ? '<p class="note">' + esc(t.helper_text) + '</p>' : '') +
       (t.kind === 'graphic_print'
-        ? '<p class="note" style="margin-bottom:10px"><a href="/api/exhibitor/tasks/' + encodeURIComponent(key) + '/template.pdf" target="_blank" rel="noopener" style="color:var(--p);font-weight:700">Download the template</a> — it has the trim, bleed and safe zone already marked. Design into it and your artwork will be the right size.</p>'
+        ? '<p class="note" style="margin-bottom:10px"><a href="/api/exhibitor/tasks/' + encodeURIComponent(key) + '/template.pdf" target="_blank" rel="noopener" style="color:var(--p);font-weight:700">' + esc(S['Download the template']) + '</a> — ' + esc(S['it has the trim, bleed and safe zone already marked. Design into it and your artwork will be the right size.']) + '</p>'
         : '') +
       (isFile
-        ? '<label>File</label><input type="file" id="f" />' +
-          '<p class="note">Large print files can take a while. Don\\'t close this tab until it finishes.</p>'
-        : '<label>Your answer</label><textarea id="v" rows="4"></textarea>') +
+        ? '<label>' + esc(S['File']) + '</label><input type="file" id="f" />' +
+          '<p class="note">' + esc(S["Large print files can take a while. Don't close this tab until it finishes."]) + '</p>'
+        : '<label>' + esc(S['Your answer']) + '</label><textarea id="v" rows="4"></textarea>') +
       '<div class="err" id="e"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
-      '<button class="btn" id="go" style="flex:1">Submit</button></div>');
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
+      '<button class="btn" id="go" style="flex:1">' + esc(S['Submit']) + '</button></div>');
     qs('#go').addEventListener('click', function(){
       var body;
       if (isFile) {
         var f = qs('#f').files[0];
-        if (!f) return fail('Choose a file first.');
+        if (!f) return fail(S['Choose a file first.']);
         // Phase 4 replaces this with a resumable signed-URL upload direct to GCS.
         // Cloud Run caps request bodies at 32MB, so print artwork cannot go
         // through the server at all — this records the intent only.
         body = { file_object: 'pending://' + f.name, file_name: f.name, file_meta: { size: f.size, type: f.type } };
       } else {
         var v = qs('#v').value;
-        if (!v.trim()) return fail('Enter something first.');
+        if (!v.trim()) return fail(S['Enter something first.']);
         body = { value: { text: v } };
       }
       qs('#go').disabled = true;
@@ -259,12 +302,12 @@ export function renderExhibitorPortalHtml({ event }) {
   }
 
   function staffModal(){
-    open('<h3>Add staff member</h3><p class="sub">They get a badge and can scan in at the door.</p>' +
-      '<label>Full name *</label><input type="text" id="n" />' +
-      '<label>Email *</label><input type="email" id="em" />' +
+    open('<h3>' + esc(S['Add staff member']) + '</h3><p class="sub">' + esc(S['They get a badge and can scan in at the door.']) + '</p>' +
+      '<label>' + esc(S['Full name']) + ' *</label><input type="text" id="n" />' +
+      '<label>' + esc(S['Email']) + ' *</label><input type="email" id="em" />' +
       '<div class="err" id="e"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
-      '<button class="btn" id="go" style="flex:1">Add</button></div>');
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
+      '<button class="btn" id="go" style="flex:1">' + esc(S['Add']) + '</button></div>');
     qs('#go').addEventListener('click', function(){
       qs('#go').disabled = true;
       fetch('/api/exhibitor/staff', { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include',
@@ -278,15 +321,15 @@ export function renderExhibitorPortalHtml({ event }) {
   function editStaffModal(id){
     var s = D.badges.staff.filter(function(x){ return x.id === id; })[0];
     if (!s) return;
-    open('<h3>Edit staff badge</h3>' +
-      '<label>Full name *</label><input type="text" id="n" value="' + esc(s.full_name) + '" />' +
-      '<label>Email *</label><input type="email" id="em" value="' + esc(s.email) + '" />' +
-      '<label>Badge photo <span class="note" style="font-weight:400">(optional)</span></label>' +
+    open('<h3>' + esc(S['Edit staff badge']) + '</h3>' +
+      '<label>' + esc(S['Full name']) + ' *</label><input type="text" id="n" value="' + esc(s.full_name) + '" />' +
+      '<label>' + esc(S['Email']) + ' *</label><input type="email" id="em" value="' + esc(s.email) + '" />' +
+      '<label>' + esc(S['Badge photo']) + ' <span class="note" style="font-weight:400">' + esc(S['(optional)']) + '</span></label>' +
       (s.photo_url ? '<img src="' + esc(s.photo_url) + '" style="width:64px;height:64px;object-fit:cover;border-radius:8px;margin-bottom:8px;display:block" />' : '') +
       '<input type="file" id="ph" accept="image/png,image/jpeg,image/webp" />' +
       '<div class="err" id="e"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
-      '<button class="btn" id="go" style="flex:1">Save</button></div>');
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
+      '<button class="btn" id="go" style="flex:1">' + esc(S['Save']) + '</button></div>');
     qs('#go').addEventListener('click', function(){
       qs('#go').disabled = true;
       var fd = new FormData();
@@ -307,19 +350,19 @@ export function renderExhibitorPortalHtml({ event }) {
   function profileModal(){
     var x = D.exhibitor;
     var lines = function(arr, k){ return arr.map(function(i){ return (i[k]||'') + ' | ' + i.url; }).join('\\n'); };
-    open('<h3>Your stand listing</h3><p class="sub">This is public — attendees see it on the floor plan.</p>' +
-      '<label>Logo</label>' +
+    open('<h3>' + esc(S['Your stand listing']) + '</h3><p class="sub">' + esc(S['This is public — attendees see it on the floor plan.']) + '</p>' +
+      '<label>' + esc(S['Logo']) + '</label>' +
       (x.logo_url ? '<img id="lg" src="' + esc(x.logo_url) + '" style="max-width:120px;max-height:64px;object-fit:contain;display:block;margin-bottom:8px" />' : '<img id="lg" style="display:none" />') +
       '<input type="file" id="logo" accept="image/png,image/jpeg,image/webp,image/svg+xml" />' +
-      '<label>About your company</label><textarea id="ds" rows="4">' + esc(x.description || '') + '</textarea>' +
-      '<label>Links <span class="note" style="font-weight:400">one per line: Label | https://…</span></label>' +
+      '<label>' + esc(S['About your company']) + '</label><textarea id="ds" rows="4">' + esc(x.description || '') + '</textarea>' +
+      '<label>' + esc(S['Links']) + ' <span class="note" style="font-weight:400">' + esc(S['one per line: Label | https://…']) + '</span></label>' +
       '<textarea id="lk" rows="3">' + esc(lines(x.links, 'label')) + '</textarea>' +
-      '<label>Handouts <span class="note" style="font-weight:400">brochures attendees can download</span></label>' +
+      '<label>' + esc(S['Handouts']) + ' <span class="note" style="font-weight:400">' + esc(S['brochures attendees can download']) + '</span></label>' +
       (x.handouts.length ? '<div class="note">' + x.handouts.map(function(d){ return esc(d.name); }).join(', ') + '</div>' : '') +
       '<input type="file" id="doc" />' +
       '<div class="err" id="e"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
-      '<button class="btn" id="go" style="flex:1">Save</button></div>');
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
+      '<button class="btn" id="go" style="flex:1">' + esc(S['Save']) + '</button></div>');
 
     function upload(file, kind){
       var fd = new FormData(); fd.append('file', file);
@@ -352,19 +395,19 @@ export function renderExhibitorPortalHtml({ event }) {
 
   function proofModal(pkgId){
     var p = D.packages.filter(function(x){ return x.id === pkgId; })[0];
-    open('<h3>Send your transfer receipt</h3>' +
-      '<p class="sub">Reference <b>' + esc(p.payment_reference || '') + '</b> · ' + esc(p.currency||'') + ' ' + money(p.total) + '</p>' +
-      '<label>Receipt *</label><input type="file" id="f" />' +
-      '<div class="row"><div><label>Amount sent</label><input type="number" id="amt" value="' + (p.total||'') + '" /></div>' +
-      '<div><label>Transfer date</label><input type="date" id="dt" /></div></div>' +
-      '<label>Reference you quoted</label><input type="text" id="ref" value="' + esc(p.payment_reference||'') + '" />' +
+    open('<h3>' + esc(S['Send your transfer receipt']) + '</h3>' +
+      '<p class="sub">' + esc(S['Reference']) + ' <b>' + esc(p.payment_reference || '') + '</b> · ' + esc(p.currency||'') + ' ' + money(p.total) + '</p>' +
+      '<label>' + esc(S['Receipt']) + ' *</label><input type="file" id="f" />' +
+      '<div class="row"><div><label>' + esc(S['Amount sent']) + '</label><input type="number" id="amt" value="' + (p.total||'') + '" /></div>' +
+      '<div><label>' + esc(S['Transfer date']) + '</label><input type="date" id="dt" /></div></div>' +
+      '<label>' + esc(S['Reference you quoted']) + '</label><input type="text" id="ref" value="' + esc(p.payment_reference||'') + '" />' +
       '<div class="err" id="e"></div>' +
-      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>Cancel</button>' +
-      '<button class="btn" id="go" style="flex:1">Send</button></div>' +
-      '<p class="note">We\\'ll check it against our bank statement and confirm by email. Your space stays held meanwhile.</p>');
+      '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
+      '<button class="btn" id="go" style="flex:1">' + esc(S['Send']) + '</button></div>' +
+      '<p class="note">' + esc(S["We'll check it against our bank statement and confirm by email. Your space stays held meanwhile."]) + '</p>');
     qs('#go').addEventListener('click', function(){
       var f = qs('#f').files[0];
-      if (!f) return fail('Attach the receipt.');
+      if (!f) return fail(S['Attach the receipt.']);
       qs('#go').disabled = true;
       fetch('/api/exhibitor/orders/' + encodeURIComponent(p.order_id || '') + '/proof',
         { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include',

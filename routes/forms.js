@@ -132,10 +132,13 @@ export default function formsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
 
       const allowed = ['name','description','color','price','early_price','early_cutoff',
-                       'capacity','requires_approval','is_default','sort_order'];
+                       'capacity','requires_approval','is_default','sort_order','i18n'];
       const sets = []; const vals = []; let i = 1;
       for (const k of allowed) {
-        if (req.body[k] !== undefined) { sets.push(`${k} = $${i++}`); vals.push(req.body[k]); }
+        if (req.body[k] !== undefined) {
+          sets.push(`${k} = $${i++}`);
+          vals.push(k === 'i18n' ? JSON.stringify(req.body[k]) : req.body[k]);
+        }
       }
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
 
@@ -235,10 +238,11 @@ export default function formsRoutes(pool) {
     try {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { title, sort_order } = req.body;
+      const { title, sort_order, i18n } = req.body;
       const sets = []; const vals = []; let i = 1;
       if (title      !== undefined) { sets.push(`title = $${i++}`);      vals.push(title); }
       if (sort_order !== undefined) { sets.push(`sort_order = $${i++}`); vals.push(sort_order); }
+      if (i18n       !== undefined) { sets.push(`i18n = $${i++}`);       vals.push(JSON.stringify(i18n)); }
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
       vals.push(req.params.stepId, ev.id);
       const { rows } = await pool.query(
@@ -515,10 +519,14 @@ export default function formsRoutes(pool) {
         if (vetoed) return res.status(400).json({ error: vetoed });
       }
 
+      // i18n holds per-language overrides of the translatable text:
+      // {"ar":{"label":…,"placeholder":…,"helper_text":…,"options":[…]}}.
+      // Option labels are keyed by index; option.value is never translated
+      // because it is the stored answer and what conditional logic matches on.
       const allowed = ['label','field_type','required','placeholder','helper_text',
                        'options','validation','logic_rules','visible_options',
-                       'attendee_type_ids','step_id','sort_order'];
-      const jsonFields = new Set(['options','validation','logic_rules','visible_options']);
+                       'attendee_type_ids','step_id','sort_order','i18n'];
+      const jsonFields = new Set(['options','validation','logic_rules','visible_options','i18n']);
       const sets = []; const vals = []; let i = 1;
 
       for (const k of allowed) {
@@ -603,7 +611,9 @@ export default function formsRoutes(pool) {
       // Preview runs the real flow now, so its fetches must resolve against the
       // event's public origin rather than this /dashboard/api path.
       const previewApiBase = ev.slug ? `https://${ev.slug}.evenclo.com` : '';
-      const html = renderFormHtml({ event: ev, types, steps, fields, preview: true, previewApiBase });
+      // The form editor previews Arabic the same way the page editor does.
+      const html = renderFormHtml({ event: ev, types, steps, fields, preview: true, previewApiBase,
+        lang: req.query.lang === 'ar' ? 'ar' : 'en' });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);
     } catch (err) { next(err); }

@@ -1,0 +1,527 @@
+// i18n.js
+// Arabic support for the public flow.
+//
+// The dictionary is keyed by the ENGLISH SOURCE STRING, not by an invented key.
+// That means:
+//   - wrapping a hardcoded string is just t(lang, 'Register Now')
+//   - a tenant field labelled 'Full name', or a template-seeded heading like
+//     'Meet the Speakers', translates automatically with no migration and no
+//     data backfill — the default content IS the key
+//   - an unknown string falls through to English instead of showing a raw key
+//
+// Tenant-authored content that isn't a known default is translated by the
+// tenant, stored alongside the source (content.i18n.ar on sections, an i18n
+// jsonb column on form questions) and applied by mergeI18n/localize below.
+
+export const LANGS = ['en', 'ar'];
+
+export function normalizeLang(v) {
+  return LANGS.includes(v) ? v : 'en';
+}
+
+export const dirFor = lang => (lang === 'ar' ? 'rtl' : 'ltr');
+
+// Arabic-capable Google faces. Latin faces render Arabic as tofu, so a page in
+// Arabic falls back to Cairo unless the tenant already picked an Arabic face.
+export const ARABIC_FONTS = ['Cairo', 'Tajawal', 'Almarai', 'Noto Kufi Arabic'];
+export const DEFAULT_ARABIC_FONT = 'Cairo';
+
+export function fontFor(lang, fontFamily) {
+  if (lang !== 'ar') return fontFamily;
+  return ARABIC_FONTS.includes(String(fontFamily || '').trim())
+    ? fontFamily
+    : DEFAULT_ARABIC_FONT;
+}
+
+// Locale tag for Intl/toLocale* calls.
+export const localeFor = lang => (lang === 'ar' ? 'ar' : 'en-US');
+
+const AR = {
+  // ── navigation / chrome ────────────────────────────────────────────
+  'About': 'عن الحدث',
+  'Speakers': 'المتحدثون',
+  'Schedule': 'البرنامج',
+  'Program': 'البرنامج',
+  'Agenda': 'جدول الأعمال',
+  'Sponsors': 'الرعاة',
+  'Exhibitors': 'العارضون',
+  'Gallery': 'معرض الصور',
+  'Venue': 'المكان',
+  'Contact': 'تواصل معنا',
+  'Home': 'الرئيسية',
+  'Event': 'الحدث',
+  'Info': 'معلومات',
+  'Main navigation': 'التنقل الرئيسي',
+  'Open menu': 'فتح القائمة',
+  'More': 'المزيد',
+  'English': 'English',
+  'Arabic': 'العربية',
+
+  // ── calls to action ────────────────────────────────────────────────
+  'Register': 'سجل',
+  'Register Now': 'سجل الآن',
+  'Register now': 'سجل الآن',
+  'Get Ticket': 'احجز تذكرتك',
+  'Get ticket': 'احجز تذكرتك',
+  'Book Now': 'احجز الآن',
+  'Learn More': 'اعرف المزيد',
+  'Learn more': 'اعرف المزيد',
+  'Apply Now': 'قدّم الآن',
+  'Apply now': 'قدّم الآن',
+  'Submit': 'إرسال',
+  'Continue': 'متابعة',
+  'Continue →': 'متابعة ←',
+  'Back': 'رجوع',
+  '← Back': '→ رجوع',
+  'Next': 'التالي',
+  // Directional arrows are mirrored: in RTL, "forward" points left.
+  'Next →': '← التالي',
+  'Cancel': 'إلغاء',
+  'Close': 'إغلاق',
+  'Apply': 'تطبيق',
+  'Remove': 'إزالة',
+  'Download': 'تحميل',
+  'Retry payment': 'إعادة محاولة الدفع',
+  'Try again': 'حاول مرة أخرى',
+  'Back to event': 'العودة إلى الحدث',
+
+  // ── countdown ──────────────────────────────────────────────────────
+  'Days': 'أيام',
+  'Hours': 'ساعات',
+  'Minutes': 'دقائق',
+  'Seconds': 'ثوانٍ',
+  'Day': 'يوم',
+
+  // ── sections ───────────────────────────────────────────────────────
+  'Meet the Speakers': 'تعرّف على المتحدثين',
+  'Schedule & Agenda': 'البرنامج وجدول الأعمال',
+  'Event Highlights': 'أبرز فعاليات الحدث',
+  'About the Event': 'عن الحدث',
+  'Why Attend?': 'لماذا تحضر؟',
+  'Event starts in': 'يبدأ الحدث خلال',
+  'The event is live!': 'الحدث مباشر الآن!',
+  'Supported By': 'بدعم من',
+  'Our Sponsors': 'رعاتنا',
+  'What Attendees Say': 'ماذا يقول المشاركون',
+  'Testimonials': 'آراء المشاركين',
+  'FAQ': 'الأسئلة الشائعة',
+  'Frequently Asked Questions': 'الأسئلة الشائعة',
+  'Tickets': 'التذاكر',
+  'Tickets & Pricing': 'التذاكر والأسعار',
+  'Pricing': 'الأسعار',
+  'Registration': 'التسجيل',
+  'Most Popular': 'الأكثر رواجاً',
+  'Location': 'الموقع',
+  'Event Venue': 'مكان الحدث',
+  'Get Directions': 'الحصول على الاتجاهات',
+  'Secure Your Spot': 'احجز مقعدك',
+  'Limited seats available — register now.': 'المقاعد محدودة — سجل الآن.',
+  'Drag to explore · tap to shake': 'اسحب للاستكشاف · انقر للتحريك',
+  'Get started': 'ابدأ الآن',
+  'Registration form': 'استمارة التسجيل',
+  'Floor plan': 'مخطط القاعة',
+  'Exhibitor application': 'طلب المشاركة كعارض',
+  '3D compound explorer': 'مستكشف المشروع ثلاثي الأبعاد',
+
+  // ── pricing / money ────────────────────────────────────────────────
+  'Free': 'مجاناً',
+  'Total': 'الإجمالي',
+  'Discount': 'خصم',
+  'Payment': 'الدفع',
+  'Quantity': 'الكمية',
+  'Promo code': 'كود الخصم',
+  'Sold out': 'نفدت الكمية',
+  '(incl.)': '(شامل)',
+  'Free cancellation': 'إلغاء مجاني',
+  'Instant confirmation': 'تأكيد فوري',
+  'QR ticket by email': 'تذكرة QR عبر البريد الإلكتروني',
+
+  // ── form: default field labels (auto-translation of built-ins) ──────
+  'Full name': 'الاسم الكامل',
+  'Name': 'الاسم',
+  'Your name': 'اسمك',
+  'Email': 'البريد الإلكتروني',
+  'Email address': 'البريد الإلكتروني',
+  'Phone': 'رقم الهاتف',
+  'Phone number': 'رقم الهاتف',
+  'Company': 'الشركة',
+  'Company name': 'اسم الشركة',
+  'Job title': 'المسمى الوظيفي',
+  'Country': 'الدولة',
+  'City': 'المدينة',
+  'Notes': 'ملاحظات',
+  'Rating': 'التقييم',
+  'Interested unit': 'الوحدة المهتم بها',
+  'Additional information': 'معلومات إضافية',
+
+  // ── form: chrome ───────────────────────────────────────────────────
+  'Select…': 'اختر…',
+  'Select country…': 'اختر الدولة…',
+  'Select your ticket': 'اختر تذكرتك',
+  'Select your registration type': 'اختر نوع التسجيل',
+  'Loading tickets…': 'جاري تحميل التذاكر…',
+  'From': 'من',
+  'To': 'إلى',
+  'I agree': 'أوافق',
+  'I agree to the terms and conditions.': 'أوافق على الشروط والأحكام.',
+  'You can opt out at any time by replying STOP.': 'يمكنك إلغاء الاشتراك في أي وقت بالرد بكلمة STOP.',
+  'No fields in this step yet.': 'لا توجد حقول في هذه الخطوة بعد.',
+  'Submitting…': 'جاري الإرسال…',
+  'Starting payment…': 'جاري بدء عملية الدفع…',
+  'Confirming your payment…': 'جاري تأكيد عملية الدفع…',
+  "You're registered!": 'تم تسجيلك بنجاح!',
+  "You're registered! Check your email for your QR ticket.": 'تم تسجيلك بنجاح! تحقق من بريدك الإلكتروني للحصول على تذكرة QR.',
+  'Still processing': 'لا تزال قيد المعالجة',
+  'Company website': 'موقع الشركة',
+  'Pay': 'ادفع',
+  'Invoice': 'فاتورة',
+  '{n} of {max}': '{n} من {max}',
+  'Please wait a moment while we confirm your ticket.': 'يرجى الانتظار قليلاً حتى نؤكد تذكرتك.',
+  'Payment received. Your QR ticket has been emailed to you.': 'تم استلام الدفعة. تم إرسال تذكرة QR إلى بريدك الإلكتروني.',
+  "Your payment wasn't completed and you have not been charged for a confirmed ticket. Please try again.": 'لم تكتمل عملية الدفع ولم يتم خصم أي مبلغ مقابل تذكرة مؤكدة. يرجى المحاولة مرة أخرى.',
+  'This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.': 'يستغرق هذا وقتاً أطول من المعتاد. إذا أكملت الدفع، ستصلك التذكرة بالبريد الإلكتروني قريباً.',
+  'Please try again.': 'يرجى المحاولة مرة أخرى.',
+  'Preview: codes are checked at checkout.': 'معاينة: يتم التحقق من الأكواد عند الدفع.',
+  'Preview: this is where the payment gateway opens. No order is created.': 'معاينة: هنا تُفتح بوابة الدفع. لا يتم إنشاء أي طلب.',
+  'Send my ticket and event updates to me on WhatsApp': 'أرسل لي تذكرتي وتحديثات الحدث على واتساب',
+
+  // ── form: validation messages (templates, see tf()) ────────────────
+  '{field} is required': '{field} مطلوب',
+  '{field} must be at least {n} characters': '{field} يجب أن يحتوي على {n} حرفاً على الأقل',
+  '{field} must be at most {n} characters': '{field} يجب ألا يتجاوز {n} حرفاً',
+  '{field} must be ≥ {n}': '{field} يجب أن يكون {n} أو أكثر',
+  '{field} must be ≤ {n}': '{field} يجب أن يكون {n} أو أقل',
+  'Select at least {n} option(s)': 'اختر {n} خياراً على الأقل',
+  'Select at most {n} option(s)': 'اختر {n} خياراً على الأكثر',
+
+  // ── form: errors ───────────────────────────────────────────────────
+  'Validation failed': 'فشل التحقق من البيانات',
+  'email and full_name are required': 'البريد الإلكتروني والاسم الكامل مطلوبان',
+  'Invalid attendee type': 'نوع التسجيل غير صالح',
+  'Registration failed': 'فشل التسجيل',
+  'Please select a ticket.': 'يرجى اختيار تذكرة.',
+  'No payment method is available. Please contact the organizer.': 'لا توجد وسيلة دفع متاحة. يرجى التواصل مع المنظم.',
+  'Could not start payment': 'تعذر بدء عملية الدفع',
+  "Payment didn't go through": 'لم تتم عملية الدفع',
+  "That code isn't valid.": 'هذا الكود غير صالح.',
+  'Could not check that code.': 'تعذر التحقق من الكود.',
+  'This email is already registered': 'هذا البريد الإلكتروني مسجل بالفعل',
+  'Please enter a valid email address': 'يرجى إدخال بريد إلكتروني صحيح',
+  'Please enter a valid URL (include https://)': 'يرجى إدخال رابط صحيح (مع https://)',
+
+  // ── floor plan ─────────────────────────────────────────────────────
+  'Available': 'متاح',
+  'Reserved': 'محجوز',
+  'Taken': 'محجوز بالكامل',
+  'Blocked': 'مغلق',
+  'Not placed on the plan': 'غير موضوع على المخطط',
+  'No booths have been laid out yet.': 'لم يتم توزيع أي أجنحة بعد.',
+  'Choose this booth': 'اختر هذا الجناح',
+  'Part of a different package': 'ضمن باقة أخرى',
+  'Already taken': 'محجوز بالفعل',
+  'Unassigned': 'غير مخصص',
+  'No floor plan is published for this event': 'لم يتم نشر مخطط قاعة لهذا الحدث',
+
+  // ── real estate ────────────────────────────────────────────────────
+  'Explore': 'استكشف',
+  'the compound': 'المشروع',
+  // Common unit-spec labels. These are display-only: unit.specs_override is
+  // keyed by the English label, so the key must never be translated.
+  'Bedrooms': 'غرف النوم',
+  'Bathrooms': 'دورات المياه',
+  'Area': 'المساحة',
+  'Size': 'الحجم',
+  'Built-up area': 'المساحة المبنية',
+  'Garden': 'حديقة',
+  'Parking': 'مواقف سيارات',
+  'Delivery date': 'تاريخ التسليم',
+  'Loading 3D model…': 'جاري تحميل النموذج ثلاثي الأبعاد…',
+  'Nothing to explore here yet.': 'لا يوجد ما يمكن استكشافه بعد.',
+  'Floor': 'الطابق',
+  'Sold': 'مباع',
+  "I'm interested — Register": 'أنا مهتم — سجل الآن',
+  "This unit's 3D model isn't ready yet.": 'النموذج ثلاثي الأبعاد لهذه الوحدة غير جاهز بعد.',
+  "This compound's 3D model isn't ready yet.": 'النموذج ثلاثي الأبعاد لهذا المشروع غير جاهز بعد.',
+  "3D viewing isn't configured yet.": 'لم يتم إعداد العرض ثلاثي الأبعاد بعد.',
+
+  // ── exhibit: entitlements (singular / plural pairs, see entitlementLine) ──
+  'of floor space': 'من مساحة العرض',
+  'Floor space': 'مساحة عرض',
+  'staff badge': 'شارة موظف', 'staff badges': 'شارات موظفين',
+  'speaking slot': 'فرصة تحدث', 'speaking slots': 'فرص تحدث',
+  'attendee pass': 'تصريح حضور', 'attendee passes': 'تصاريح حضور',
+  'lead-retrieval licence': 'ترخيص جمع بيانات العملاء',
+  'lead-retrieval licences': 'تراخيص جمع بيانات العملاء',
+  'bag insert': 'إدخال في الحقيبة', 'bag inserts': 'إدخالات في الحقيبة',
+  'Logo placement': 'إدراج الشعار',
+  'Advertising placement': 'مساحة إعلانية',
+
+  // ── exhibit: packages/spec.js vocabularies ─────────────────────────
+  // These reach the public through describeSpec()/requirement labels, which the
+  // exhibit renderer already passes through t(). spec.js itself stays pure and
+  // dependency-free — no import needed there.
+  'Staff badges': 'شارات الموظفين',
+  'Speaking slot': 'فرصة تحدث',
+  'Attendee passes': 'تصاريح حضور',
+  'Lead retrieval licences': 'تراخيص جمع بيانات العملاء',
+  'Advertising': 'إعلانات',
+  'Print graphic': 'تصميم للطباعة',
+  'Screen graphic': 'تصميم للشاشات',
+  'Video': 'فيديو',
+  'Document': 'مستند',
+  'Text': 'نص',
+  'Link': 'رابط',
+  'Acknowledgement': 'إقرار',
+
+  // ── exhibit: apply widget ──────────────────────────────────────────
+  'Exhibit at': 'اعرض في',
+  'our event': 'حدثنا',
+  'Pick your stand on the floor plan.': 'اختر جناحك من مخطط القاعة.',
+  'Choose a package to get started.': 'اختر باقة للبدء.',
+  'Tap an available stand to apply for it.': 'انقر على جناح متاح للتقديم عليه.',
+  'Other packages': 'باقات أخرى',
+  "Exhibiting isn't open for this event yet.": 'لم يُفتح باب العرض لهذا الحدث بعد.',
+  "What you'll need to send us": 'ما ستحتاج إلى إرساله لنا',
+  '(optional)': '(اختياري)',
+  '+ tax': '+ الضريبة',
+  'Only': 'بقي فقط',
+  'left': 'متاح',
+  'Apply for this': 'قدّم على هذه',
+  'Not available': 'غير متاح',
+  "That stand isn't on sale right now. Please pick another one.": 'هذا الجناح غير متاح للبيع حالياً. يرجى اختيار جناح آخر.',
+  'Choose…': 'اختر…',
+  'Pick your booth': 'اختر جناحك',
+  'available': 'متاح',
+  'Apply for': 'التقديم على',
+  'Buy': 'شراء',
+  'Booth': 'جناح',
+  'Tax ID': 'الرقم الضريبي',
+  'Commercial register': 'السجل التجاري',
+  'How would you like to pay?': 'كيف تريد الدفع؟',
+  'No payment method is available for this event yet — please contact the organizer.': 'لا توجد وسيلة دفع متاحة لهذا الحدث بعد — يرجى التواصل مع المنظم.',
+  'No payment method is available for this event yet.': 'لا توجد وسيلة دفع متاحة لهذا الحدث بعد.',
+  'I have read and accept the exhibitor terms and conditions.': 'لقد قرأت وأوافق على شروط وأحكام العارضين.',
+  'Submit application': 'إرسال الطلب',
+  'Continue to payment': 'المتابعة إلى الدفع',
+  'Working…': 'جاري التنفيذ…',
+  "The organizer reviews applications and will email you a payment link if you're approved. Nothing is charged now.": 'يراجع المنظم الطلبات وسيرسل لك رابط الدفع بالبريد الإلكتروني في حال الموافقة. لن يتم خصم أي مبلغ الآن.',
+  'Could not submit': 'تعذر الإرسال',
+  'Application received': 'تم استلام الطلب',
+  "We've sent a copy to": 'أرسلنا نسخة إلى',
+  'The organizer will review it and email you a payment link if approved.': 'سيراجعه المنظم ويرسل لك رابط الدفع بالبريد الإلكتروني في حال الموافقة.',
+  'Please accept the terms to continue.': 'يرجى الموافقة على الشروط للمتابعة.',
+  'Preview: applications are not submitted from the editor.': 'معاينة: لا تُرسل الطلبات من المحرر.',
+  'Preview: this is where the payment starts. No order is created.': 'معاينة: هنا تبدأ عملية الدفع. لا يتم إنشاء أي طلب.',
+
+  // ── exhibit: bank transfer ─────────────────────────────────────────
+  'Almost there': 'أوشكت على الانتهاء',
+  'Payment instructions': 'تعليمات الدفع',
+  'Transfer the amount below, then send us the receipt.': 'حوّل المبلغ أدناه، ثم أرسل لنا الإيصال.',
+  'Your booth is held until': 'جناحك محجوز حتى',
+  'the deadline': 'الموعد النهائي',
+  'Bank': 'البنك',
+  'Account name': 'اسم الحساب',
+  'Account number': 'رقم الحساب',
+  'IBAN': 'رقم الآيبان',
+  'SWIFT': 'سويفت',
+  'Amount': 'المبلغ',
+  'Reference': 'الرقم المرجعي',
+  'Quote the reference': 'اذكر الرقم المرجعي',
+  "on the transfer. Without it we can't match your payment to your booth, and confirmation will be delayed.": 'في التحويل. بدونه لا يمكننا مطابقة دفعتك بجناحك، وسيتأخر التأكيد.',
+  "Once the transfer has cleared we'll confirm your booth by email and send you a link to upload your artwork and staff details.": 'بمجرد وصول التحويل سنؤكد جناحك بالبريد الإلكتروني ونرسل لك رابطاً لتحميل التصاميم وبيانات الموظفين.',
+
+  // ── exhibitor portal ───────────────────────────────────────────────
+  'Exhibitor portal': 'بوابة العارضين',
+  "This link didn't work": 'هذا الرابط لم ينجح',
+  'Open the personal link the organizer emailed you to sign in. There is no password.': 'افتح الرابط الشخصي الذي أرسله المنظم إلى بريدك الإلكتروني لتسجيل الدخول. لا توجد كلمة مرور.',
+  'Sign out': 'تسجيل الخروج',
+  'Loading…': 'جاري التحميل…',
+  'Save': 'حفظ',
+  'Send': 'إرسال',
+  'Add': 'إضافة',
+  'Edit': 'تعديل',
+  'approved': 'مقبول',
+  'in review': 'قيد المراجعة',
+  'needs changes': 'يحتاج تعديلات',
+  'optional': 'اختياري',
+  'to do': 'مطلوب',
+  'confirmed': 'مؤكد',
+  'awaiting payment': 'بانتظار الدفع',
+  'What you have': 'ما لديك',
+  'Your booking for': 'حجزك في',
+  'Send transfer receipt': 'إرسال إيصال التحويل',
+  'Nothing yet.': 'لا يوجد شيء بعد.',
+  'Capture leads': 'جمع بيانات العملاء',
+  'Open lead capture': 'افتح جمع البيانات',
+  'Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.': 'امسح شارات الحضور في جناحك — قيّم كل عميل، أضف ملاحظات وأجب على أسئلة التصنيف. يعمل على هاتفك، حتى بدون اتصال.',
+  'Your stand listing': 'بيانات جناحك',
+  'Shown to attendees when they tap your booth on the floor plan.': 'تُعرض للحضور عند النقر على جناحك في مخطط القاعة.',
+  'No description yet.': 'لا يوجد وصف بعد.',
+  'link(s)': 'رابط',
+  'No links': 'لا توجد روابط',
+  'handout(s)': 'مرفق',
+  'No handouts': 'لا توجد مرفقات',
+  'What we need from you': 'ما نحتاجه منك',
+  'Deadlines are set by the organizer.': 'المواعيد النهائية يحددها المنظم.',
+  'Overdue by': 'متأخر بـ',
+  'Due in': 'مستحق بعد',
+  'days': 'يوم',
+  'Upload': 'تحميل',
+  'Replace': 'استبدال',
+  'Nothing outstanding.': 'لا يوجد شيء معلّق.',
+  'Stand staff': 'موظفو الجناح',
+  '{used} of {total} badges used': 'تم استخدام {used} من {total} شارة',
+  '(no photo)': '(بدون صورة)',
+  'No staff added yet.': 'لم تتم إضافة موظفين بعد.',
+  'Add staff member': 'إضافة موظف',
+  "You've used all your badges. Ask the organizer if you need more.": 'لقد استخدمت جميع شاراتك. اطلب من المنظم إن احتجت المزيد.',
+  'Remove this staff member?': 'إزالة هذا الموظف؟',
+  'Download the template': 'تحميل القالب',
+  'it has the trim, bleed and safe zone already marked. Design into it and your artwork will be the right size.': 'القالب يحدد حدود القص والهوامش والمنطقة الآمنة. صمّم داخله ليكون عملك بالمقاس الصحيح.',
+  'File': 'الملف',
+  "Large print files can take a while. Don't close this tab until it finishes.": 'ملفات الطباعة الكبيرة تستغرق وقتاً. لا تغلق هذه الصفحة حتى ينتهي التحميل.',
+  'Your answer': 'إجابتك',
+  'Choose a file first.': 'اختر ملفاً أولاً.',
+  'Enter something first.': 'أدخل شيئاً أولاً.',
+  'They get a badge and can scan in at the door.': 'يحصل على شارة ويمكنه الدخول بالمسح عند البوابة.',
+  'Edit staff badge': 'تعديل شارة الموظف',
+  'Badge photo': 'صورة الشارة',
+  'This is public — attendees see it on the floor plan.': 'هذه معلومات عامة — يراها الحضور في مخطط القاعة.',
+  'Logo': 'الشعار',
+  'About your company': 'عن شركتك',
+  'Links': 'الروابط',
+  'one per line: Label | https://…': 'واحد في كل سطر: الاسم | https://…',
+  'Handouts': 'المرفقات',
+  'brochures attendees can download': 'كتيبات يمكن للحضور تحميلها',
+  'Send your transfer receipt': 'أرسل إيصال التحويل',
+  'Receipt': 'الإيصال',
+  'Amount sent': 'المبلغ المُحوَّل',
+  'Transfer date': 'تاريخ التحويل',
+  'Reference you quoted': 'الرقم المرجعي الذي ذكرته',
+  'Attach the receipt.': 'أرفق الإيصال.',
+  "We'll check it against our bank statement and confirm by email. Your space stays held meanwhile.": 'سنطابقه مع كشف حسابنا البنكي ونؤكد بالبريد الإلكتروني. تبقى مساحتك محجوزة في الأثناء.',
+
+  // ── confirmation email ─────────────────────────────────────────────
+  'there': 'صديقنا',
+  "You're registered for": 'تم تسجيلك في',
+  "You're registered,": 'تم تسجيلك،',
+  'Thanks for registering for': 'شكراً لتسجيلك في',
+  'at': 'في',
+  'on': 'بتاريخ',
+  'Your check-in code': 'رمز تسجيل الحضور',
+  'QR code': 'رمز QR',
+  'Show this code at check-in. You can also keep this email on your phone — no need to print it.': 'اعرض هذا الرمز عند تسجيل الحضور. يمكنك أيضاً الاحتفاظ بهذا البريد على هاتفك — لا حاجة لطباعته.',
+
+  // ── footer ─────────────────────────────────────────────────────────
+  'All rights reserved.': 'جميع الحقوق محفوظة.',
+  'Powered by evenclo': 'مدعوم من evenclo',
+
+  // ── knowledge base chrome (knowledge.evenclo.com) ──────────────────
+  // Only the site's own furniture lives here. Article bodies are NOT dictionary
+  // entries — they are kb/ar/*.md files, following the two-tier model at the top
+  // of this file: dictionary for built-in strings, translation stored beside the
+  // source for authored content.
+  'Help center': 'مركز المساعدة',
+  'evenclo help center': 'مركز مساعدة evenclo',
+  'Search the guides': 'ابحث في الأدلة',
+  'Search above, or browse the categories below.': 'ابحث بالأعلى، أو تصفح الأقسام بالأسفل.',
+  'every event, handled': 'كل فعالية، بين يديك',
+  'every event, handled. Registration, ticketing, badging and check-in in one place.': 'كل فعالية، بين يديك. التسجيل والتذاكر والشارات وتسجيل الحضور في مكان واحد.',
+  'evenclo is how teams run events on the ground — registration, ticketing, badging and check-in, floor plans and live analytics, in one place. These guides walk through every part of it, step by step.': 'evenclo هي الطريقة التي تدير بها الفرق فعالياتها على الأرض — التسجيل والتذاكر والشارات وتسجيل الحضور ومخططات القاعات والتحليلات الحية، في مكان واحد. هذه الأدلة تشرح كل جزء منها، خطوة بخطوة.',
+  'Step-by-step guides for running your event on evenclo — registration, tickets, attendees, badges, check-in, exhibitors and reports.': 'أدلة خطوة بخطوة لإدارة فعاليتك على evenclo — التسجيل والتذاكر والحضور والشارات وتسجيل الدخول والعارضون والتقارير.',
+  'browse by category': 'تصفح حسب القسم',
+  'For organizers': 'للمنظمين',
+  'For your exhibitors': 'لعارضيك',
+  'share these with your booth teams': 'شارك هذه مع فرق الأجنحة',
+  'All guides': 'كل الأدلة',
+  'Browse all guides': 'تصفح كل الأدلة',
+  'Who can do this': 'من يمكنه ذلك',
+  'In this guide': 'في هذا الدليل',
+  'more in': 'المزيد في',
+  'Screenshot coming soon': 'صورة الشاشة قريباً',
+  'This guide has not been translated yet, so it is shown in English.': 'لم يُترجم هذا الدليل بعد، لذا يظهر بالإنجليزية.',
+  'We could not find that guide': 'لم نتمكن من العثور على هذا الدليل',
+  'It may have been renamed. Search for it above, or browse all the categories.': 'ربما تغيّر اسمه. ابحث عنه بالأعلى، أو تصفح كل الأقسام.',
+  'Guide not found': 'الدليل غير موجود',
+  'No guides match "%s". Try a different word.': 'لا توجد أدلة تطابق "%s". جرّب كلمة أخرى.',
+  'Sign in': 'تسجيل الدخول',
+  'Contact support': 'تواصل مع الدعم',
+};
+
+const TABLES = { ar: AR };
+
+// Translate a default/built-in English string. Unknown strings pass through, so
+// this is always safe to wrap around tenant-authored content too.
+export function t(lang, s) {
+  if (s == null) return s;
+  const table = TABLES[lang];
+  return (table && table[s]) || s;
+}
+
+// Some strings only exist as `'Floor ' + n` style concatenations. Keeping the
+// number out of the dictionary means one entry covers every value.
+export function tCount(lang, s, n) {
+  return lang === 'ar' ? `${t(lang, s)} ${n}` : `${s} ${n}`;
+}
+
+// Translate a template and fill its {placeholders}. Arabic word order differs
+// from English, so the placeholders have to be named and reorderable rather
+// than positional — "{field} is required" becomes "{field} مطلوب", but other
+// messages move the value to the front.
+//   tf('ar', '{field} is required', { field: 'الاسم' })
+export function tf(lang, template, vars) {
+  return String(t(lang, template)).replace(/\{(\w+)\}/g, (m, k) =>
+    (vars && vars[k] != null ? String(vars[k]) : m));
+}
+
+function isBlank(v) {
+  return v == null || v === '' || (Array.isArray(v) && v.length === 0);
+}
+
+// Deep-merge a translation object over its English source.
+//   - objects recurse
+//   - arrays merge by index (so translating item 0 of 3 leaves 1 and 2 English)
+//   - blank/missing translations fall through to English
+// Handles every page-editor field type: scalars, `lines` string arrays, and
+// nested `list` repeaters.
+function deepMerge(src, over) {
+  if (isBlank(over)) return src;
+  if (Array.isArray(src)) {
+    if (!Array.isArray(over)) return src;
+    // Length is driven by the source: translations annotate, never extend.
+    return src.map((item, i) => deepMerge(item, over[i]));
+  }
+  if (src && typeof src === 'object') {
+    if (!over || typeof over !== 'object' || Array.isArray(over)) return src;
+    const out = { ...src };
+    for (const k of Object.keys(over)) out[k] = deepMerge(src[k], over[k]);
+    return out;
+  }
+  return over;
+}
+
+// Apply a section's stored translations. Translations live at content.i18n[lang]
+// mirroring the content shape, so they ride along with the wholesale `content`
+// PATCH, the published snapshot, export/import and revision history for free.
+export function mergeI18n(content, lang) {
+  const c = content || {};
+  if (lang === 'en' || !c.i18n || !c.i18n[lang]) return c;
+  const merged = deepMerge(c, c.i18n[lang]);
+  merged.i18n = c.i18n;
+  return merged;
+}
+
+// Localize a DB row carrying an `i18n` jsonb column (form fields, attendee
+// types, form steps, flat questions). Falls back through the dictionary so
+// built-in labels are translated even with no stored translation.
+//   localize(field, 'ar', ['label', 'placeholder', 'helper_text'])
+export function localize(row, lang, keys) {
+  if (!row) return row;
+  const tr = (lang !== 'en' && row.i18n && row.i18n[lang]) || null;
+  const out = { ...row };
+  for (const k of keys) {
+    const v = tr && tr[k];
+    out[k] = isBlank(v) ? t(lang, row[k]) : v;
+  }
+  return out;
+}

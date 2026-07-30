@@ -17,6 +17,7 @@
 // against Autodesk's docs during the first real integration pass.
 
 import { scriptJson } from './script-json.js';
+import { t, dirFor, fontFor } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escAttr = esc;
@@ -34,7 +35,7 @@ const EXPLORE_CSS = `
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--exp-bg); color: var(--exp-text); font-family: FONT; height: 100%; }
 .exp-wrap { position: relative; width: 100%; height: 100vh; min-height: 480px; overflow: hidden; }
-.exp-head { position: absolute; top: 0; left: 0; right: 0; z-index: 5; padding: 16px 20px; display: flex; align-items: center; gap: 12px; background: linear-gradient(to bottom, color-mix(in srgb, var(--exp-bg) 85%, transparent), transparent); pointer-events: none; }
+.exp-head { position: absolute; inset-block-start: 0; inset-inline: 0; z-index: 5; padding: 16px 20px; display: flex; align-items: center; gap: 12px; background: linear-gradient(to bottom, color-mix(in srgb, var(--exp-bg) 85%, transparent), transparent); pointer-events: none; }
 .exp-head img { max-height: 30px; }
 .exp-title { font-size: 16px; font-weight: 800; }
 #exp-viewer { position: absolute; inset: 0; }
@@ -57,18 +58,23 @@ html, body { margin: 0; padding: 0; background: var(--exp-bg); color: var(--exp-
 .exp-status.sold      { background: color-mix(in srgb, var(--exp-muted) 30%, transparent); color: var(--exp-muted); }
 .exp-cta { display: inline-block; width: 100%; text-align: center; background: var(--exp-primary); color: #fff; border: none; border-radius: 10px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; text-decoration: none; }
 .exp-cta:disabled, .exp-cta.disabled { opacity: .5; cursor: default; pointer-events: none; }
-.exp-close { position: absolute; top: 12px; right: 14px; background: none; border: none; font-size: 22px; color: var(--exp-muted); cursor: pointer; z-index: 2; }
+.exp-close { position: absolute; inset-block-start: 12px; inset-inline-end: 14px; background: none; border: none; font-size: 22px; color: var(--exp-muted); cursor: pointer; z-index: 2; }
+/* Hotspots are positioned from worldToClient() pixel coordinates via the
+   physical left property, which never mirrors: the 3D scene must not flip. */
+#exp-viewer { direction: ltr; }
 .exp-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--exp-muted); font-size: 14px; }
 .exp-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--exp-muted); font-size: 14px; text-align: center; padding: 40px; }
 `;
 
-export function renderRealEstateHtml({ event, projects = [], preview = false, previewApiBase = '', embed = false }) {
+export function renderRealEstateHtml({ event, projects = [], preview = false, previewApiBase = '', embed = false, lang = 'en' }) {
+  const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
+  const T = (s) => t(L, s);
   const primary = event.primary_color || '#6c47ff';
   const accent  = event.accent_color  || '#ffa345';
   const bg      = event.bg_color      || '#0f0a1a';
   const surface = event.surface_color || '#1a1030';
   const text    = event.text_color    || '#ffffff';
-  const font    = event.font_family   || 'Inter';
+  const font    = fontFor(L, event.font_family || 'Inter');
   const gfUrl   = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
 
   const css = EXPLORE_CSS
@@ -78,21 +84,41 @@ export function renderRealEstateHtml({ event, projects = [], preview = false, pr
 
   const project = projects[0] || null;
 
+  // Spec labels double as the KEYS of unit.specs_override, so they can only be
+  // translated at display time — never in the merge. This map is display-only;
+  // specsList() below still matches on the untranslated English label.
+  const specLabels = {};
+  for (const ty of (project && project.unit_types) || []) {
+    for (const s of (ty.specs || [])) if (s && s.label) specLabels[s.label] = T(s.label);
+    for (const u of (project.units || [])) {
+      for (const k of Object.keys(u.specs_override || {})) specLabels[k] = T(k);
+    }
+  }
+  const STR = {
+    floor: T('Floor'),
+    interested: T("I'm interested — Register"),
+    reserved: T('Reserved'), sold: T('Sold'), close: T('Close'),
+    unitNotReady: T("This unit's 3D model isn't ready yet."),
+    compoundNotReady: T("This compound's 3D model isn't ready yet."),
+    status: { available: T('Available'), reserved: T('Reserved'), sold: T('Sold') },
+    spec: specLabels,
+  };
+
   const body = project
     ? `<div class="exp-head">
          ${event.logo_url ? `<img src="${escAttr(event.logo_url)}" alt="${escAttr(event.title || '')}" />` : ''}
          <span class="exp-title">${esc(project.name)}</span>
        </div>
        <div id="exp-viewer"></div>
-       <div class="exp-loading" id="exp-loading">Loading 3D model…</div>`
-    : `<div class="exp-empty">Nothing to explore here yet.</div>`;
+       <div class="exp-loading" id="exp-loading">${esc(T('Loading 3D model…'))}</div>`
+    : `<div class="exp-empty">${esc(T('Nothing to explore here yet.'))}</div>`;
 
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${escAttr(L)}" dir="${dirFor(L)}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Explore ${esc(event.title || 'the compound')}</title>
+<title>${esc(T('Explore'))} ${esc(event.title || T('the compound'))}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
@@ -119,6 +145,7 @@ ${embed ? `<style>
   var PREVIEW = ${preview};
   var API_BASE = PREVIEW ? ${scriptJson(previewApiBase || '')} : '';
   var PROJECT = ${scriptJson(project)};
+  var S       = ${scriptJson(STR)};   // resolved UI strings for this language
   var mainViewer = null, panelViewer = null;
   var hotspots = [];
 
@@ -178,17 +205,19 @@ ${embed ? `<style>
     var specs = specsList(type, u);
     var canRegister = u.status === 'available';
     qs('#exp-panel').innerHTML =
-      '<button class="exp-close" data-close>×</button>' +
+      '<button class="exp-close" data-close aria-label="' + esc(S.close) + '">×</button>' +
       '<div class="exp-panel-viewer" id="exp-panel-viewer"></div>' +
       '<div class="exp-panel-body">' +
         '<h3>' + esc(u.unit_code) + '</h3>' +
-        '<div class="exp-sub">' + esc([u.building, u.floor ? 'Floor ' + u.floor : ''].filter(Boolean).join(' · ')) + '</div>' +
-        '<span class="exp-status ' + esc(u.status) + '">' + esc(u.status) + '</span>' +
+        '<div class="exp-sub">' + esc([u.building, u.floor ? S.floor + ' ' + u.floor : ''].filter(Boolean).join(' · ')) + '</div>' +
+        '<span class="exp-status ' + esc(u.status) + '">' + esc(S.status[u.status] || u.status) + '</span>' +
         (money(u.price) ? '<div class="exp-price">' + esc(u.currency || '') + ' ' + money(u.price) + '</div>' : '') +
         (type && type.description ? '<p style="margin-bottom:12px;">' + esc(type.description) + '</p>' : '') +
-        (specs.length ? '<div class="exp-specs">' + specs.map(function(s){ return '<div><b>' + esc(s.label) + '</b>' + esc(s.value) + '</div>'; }).join('') + '</div>' : '') +
+        // Spec labels are translated for display only. specsList() matched them
+        // against specs_override's keys using the untranslated label above.
+        (specs.length ? '<div class="exp-specs">' + specs.map(function(s){ return '<div><b>' + esc(S.spec[s.label] || s.label) + '</b>' + esc(s.value) + '</div>'; }).join('') + '</div>' : '') +
         '<a class="exp-cta' + (canRegister ? '' : ' disabled') + '" href="' + (canRegister ? '/register?unit=' + encodeURIComponent(u.id) : '#') + '">' +
-          (canRegister ? "I'm interested — Register" : (u.status === 'reserved' ? 'Reserved' : 'Sold')) +
+          esc(canRegister ? S.interested : (u.status === 'reserved' ? S.reserved : S.sold)) +
         '</a>' +
       '</div>';
     qs('#exp-panel-bg').classList.add('on');
@@ -196,7 +225,7 @@ ${embed ? `<style>
     if (type && type.status === 'ready' && type.urn) {
       initViewer(qs('#exp-panel-viewer'), type.urn, function(v){ panelViewer = v; });
     } else {
-      qs('#exp-panel-viewer').innerHTML = '<div class="exp-loading">This unit\\'s 3D model isn\\'t ready yet.</div>';
+      qs('#exp-panel-viewer').innerHTML = '<div class="exp-loading">' + esc(S.unitNotReady) + '</div>';
     }
   }
   function closeUnit(){
@@ -225,7 +254,7 @@ ${embed ? `<style>
     });
   } else if (PROJECT) {
     var loading = qs('#exp-loading');
-    if (loading) loading.textContent = "This compound's 3D model isn't ready yet.";
+    if (loading) loading.textContent = S.compoundNotReady;
   }
 })();
 </script>

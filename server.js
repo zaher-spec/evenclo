@@ -49,6 +49,7 @@ import leadsRoutes from './routes/leads.js';
 import badgeRoutes from './routes/badges.js';
 import reportsRoutes from './routes/reports.js';
 import whatsappConnectRoutes from './routes/whatsapp-connect.js';
+import knowledgeRoutes from './routes/knowledge.js';
 import { createMetaRouter } from './routes/meta.js';
 import { createMetaReadRouter } from './routes/meta-read.js';
 import { createMetaWriteRouter } from './routes/meta-write.js';
@@ -130,6 +131,13 @@ app.get('/', (req, res, next) => {
   }
   next();
 });
+
+// ---------- public knowledge base (knowledge.evenclo.com) ----------
+// Mounted here on purpose: above resolveEvent, so the help center never depends
+// on event resolution or EVENT_ID, and above /:pageSlug and express.static('.'),
+// so '/' on that host serves the help center rather than index.html. The router
+// host-gates itself and next()s on every other host.
+app.use(knowledgeRoutes());
 
 // ---------- internal admin (employee-only) ----------
 app.use('/admin/api', adminRoutes(pool));
@@ -237,6 +245,26 @@ app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in 
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
 
+// Public-flow language. An explicit ?lang= wins and is remembered in a cookie —
+// that cookie is what carries the language through the registration POST, the
+// payment gateway redirect and /register/complete, none of which come back with
+// our query string attached. Falls back to the event's own locale.
+app.use((req, res, next) => {
+  const q = normalizeLangParam(req.query.lang);
+  if (q) {
+    req.lang = q;
+    res.cookie('evc_lang', q, { maxAge: 365 * 24 * 60 * 60 * 1000, sameSite: 'lax', httpOnly: false });
+  } else {
+    const cookie = normalizeLangParam(req.cookies && req.cookies.evc_lang);
+    const eventDefault = req.event && req.event.locale === 'ar' ? 'ar' : 'en';
+    req.lang = cookie || eventDefault;
+  }
+  // An event that opted out of Arabic never renders Arabic, whatever is asked.
+  if (req.lang === 'ar' && req.event && req.event.arabic_enabled === false) req.lang = 'en';
+  next();
+});
+function normalizeLangParam(v) { return v === 'ar' || v === 'en' ? v : null; }
+
 app.use('/api', publicRoutes(pool));
 app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
@@ -286,7 +314,7 @@ app.get('/', async (req, res, next) => {
       }
       [req.event.program, req.event.exhibit] = await Promise.all([
         loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-      return res.send(renderPageHtml(result.page, req.event, result.sections));
+      return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
     }
     // No rows in event_pages at all - this event hasn't been migrated,
     // use the legacy single-blob renderer.
@@ -339,7 +367,7 @@ app.get('/register', async (req, res, next) => {
         trackView(req, 'register');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections));
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
       }
       // No CMS 'register' page — fall through to the bare form below.
     }
@@ -351,7 +379,7 @@ app.get('/register', async (req, res, next) => {
     trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
-      preview: false, embed: req.query.embed === '1', query: req.query,
+      preview: false, embed: req.query.embed === '1', query: req.query, lang: req.lang,
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null }));
   } catch (err) { next(err); }
 });
@@ -371,7 +399,7 @@ app.get('/exhibit', async (req, res, next) => {
         trackView(req, 'exhibit');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections));
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
       }
       // No CMS 'exhibit' page — fall through to the bare widget below.
     }
@@ -380,7 +408,7 @@ app.get('/exhibit', async (req, res, next) => {
     const packages = await listExhibitPackages(pool, req.event);
     trackView(req, 'exhibit');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderExhibitHtml({ event: req.event, packages, embed: req.query.embed === '1' }));
+    res.send(renderExhibitHtml({ event: req.event, packages, embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
 });
 
@@ -397,14 +425,14 @@ app.get('/explore', async (req, res, next) => {
         trackView(req, 'explore');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections));
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
       }
       // No CMS 'explore' page — fall through to the bare widget below.
     }
     const projects = await loadRealEstateProjects(pool, req.event);
     trackView(req, 'explore');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderRealEstateHtml({ event: req.event, projects, embed: req.query.embed === '1' }));
+    res.send(renderRealEstateHtml({ event: req.event, projects, embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
 });
 
@@ -427,14 +455,14 @@ app.get('/floorplan', async (req, res, next) => {
         trackView(req, 'floorplan');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections));
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
       }
       // No CMS 'floorplan' page — fall through to the bare plan below.
     }
     const { halls, booths } = await loadFloorPlan(pool, req.event);
     if (!pick) trackView(req, 'floorplan');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, embed: req.query.embed === '1' }));
+    res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
 });
 
@@ -452,7 +480,7 @@ app.get('/pay/transfer/:orderId', async (req, res, next) => {
     const account = accountFor(creds, order.currency);
     if (!account) return res.status(500).send('No bank account is configured for this currency.');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderTransferHtml({ event: req.event, order, account, note: creds.instructions }));
+    res.send(renderTransferHtml({ event: req.event, order, account, note: creds.instructions, lang: req.lang }));
   } catch (err) { next(err); }
 });
 
@@ -486,11 +514,11 @@ app.get('/exhibitor', async (req, res, next) => {
       const r = await redeemToken(pool, raw);
       if (!r.ok) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.status(401).send(renderExhibitorGateHtml({ event: req.event, error: r.error }));
+        return res.status(401).send(renderExhibitorGateHtml({ event: req.event, error: r.error, lang: req.lang }));
       }
       if (String(r.event_id) !== String(req.event.id)) {
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
-        return res.status(403).send(renderExhibitorGateHtml({ event: req.event, error: 'That link belongs to a different event.' }));
+        return res.status(403).send(renderExhibitorGateHtml({ event: req.event, error: 'That link belongs to a different event.', lang: req.lang }));
       }
       issueExhibitorSession(res, req, { userId: r.user.id, exhibitorId: r.exhibitor_id, eventId: r.event_id });
       // Deep-link support: ?to=leads lands the exhibitor straight on the badge
@@ -501,8 +529,8 @@ app.get('/exhibitor', async (req, res, next) => {
     }
     const session = readExhibitorToken(req);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    if (!session) return res.status(401).send(renderExhibitorGateHtml({ event: req.event }));
-    res.send(renderExhibitorPortalHtml({ event: req.event }));
+    if (!session) return res.status(401).send(renderExhibitorGateHtml({ event: req.event, lang: req.lang }));
+    res.send(renderExhibitorPortalHtml({ event: req.event, lang: req.lang }));
   } catch (err) { next(err); }
 });
 
@@ -516,7 +544,7 @@ app.post('/exhibitor/logout', (req, res) => {
 app.get('/register/complete', (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(renderPaymentReturnHtml({ event: req.event }));
+  res.send(renderPaymentReturnHtml({ event: req.event, lang: req.lang }));
 });
 
 app.get('/:pageSlug', async (req, res, next) => {
@@ -531,7 +559,7 @@ app.get('/:pageSlug', async (req, res, next) => {
     if (!result) return next(); // fall through to express.static / 404
     [req.event.program, req.event.exhibit] = await Promise.all([
         loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-    res.send(renderPageHtml(result.page, req.event, result.sections));
+    res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
   } catch (err) { next(err); }
 });
 

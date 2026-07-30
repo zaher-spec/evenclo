@@ -6,6 +6,7 @@ import { sendConfirmationViaOverride } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
+import { t, localeFor } from '../i18n.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 
 // Access to an event's attendee data on the public router.
@@ -136,7 +137,7 @@ export default function publicRoutes(pool) {
       }
       if (!email || !full_name) {
         await client.query('ROLLBACK');
-        return res.status(400).json({ error: 'email and full_name are required' });
+        return res.status(400).json({ error: t(req.lang, 'email and full_name are required') });
       }
 
       // Build values map for logic evaluation
@@ -144,11 +145,12 @@ export default function publicRoutes(pool) {
       if (attendee_type_id) vals['__attendee_type'] = attendee_type_id;
       for (const r of (responses || [])) vals[r.field_id] = r.value;
 
-      // Server-side logic + validation
-      const validation = validateSubmission(fields, vals, attendee_type_id);
+      // Server-side logic + validation. Errors are shown verbatim in the form,
+      // so they have to come back in the language the attendee is filling in.
+      const validation = validateSubmission(fields, vals, attendee_type_id, req.lang);
       if (!validation.ok) {
         await client.query('ROLLBACK');
-        return res.status(422).json({ error: 'Validation failed', errors: validation.errors });
+        return res.status(422).json({ error: t(req.lang, 'Validation failed'), errors: validation.errors });
       }
 
       // Verify attendee type belongs to this event
@@ -159,7 +161,7 @@ export default function publicRoutes(pool) {
         );
         if (!typeRows.length) {
           await client.query('ROLLBACK');
-          return res.status(400).json({ error: 'Invalid attendee type' });
+          return res.status(400).json({ error: t(req.lang, 'Invalid attendee type') });
         }
         // Capacity check
         const type = typeRows[0];
@@ -185,9 +187,11 @@ export default function publicRoutes(pool) {
       const initialStatus = typeRow[0]?.requires_approval ? 'pending' : 'confirmed';
 
       const { rows } = await client.query(
+        // lang records the language they registered in, so their confirmation
+        // email and WhatsApp message go out in the same one.
         `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
-           attendee_type_id, status, qr_code, ip_address, consent_log)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+           attendee_type_id, status, qr_code, ip_address, consent_log, lang)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
          RETURNING *`,
         // The form has always gathered a phone and never sent it, and this
         // insert never read one. registrants.phone was empty for all 24 rows.
@@ -198,7 +202,8 @@ export default function publicRoutes(pool) {
          attendee_type_id||null, initialStatus, randomUUID(), req.ip || null,
          JSON.stringify(whatsapp_opt_in && req.event.whatsapp_enabled
            ? [{ type: 'whatsapp', granted: true, at: new Date().toISOString(), ip: req.ip || null }]
-           : [])]
+           : []),
+         req.lang === 'ar' ? 'ar' : 'en']
       );
       const reg = rows[0];
 
@@ -228,14 +233,15 @@ export default function publicRoutes(pool) {
           eventTitle: req.event.title,
           eventVenue: [req.event.venue_name, req.event.venue_city].filter(Boolean).join(', '),
           eventDate: req.event.starts_at
-            ? new Date(req.event.starts_at).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})
+            ? new Date(req.event.starts_at).toLocaleDateString(localeFor(reg.lang),{month:'long',day:'numeric',year:'numeric'})
             : null,
+          lang: reg.lang,
           }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
         });
       }
     } catch (err) {
       await client.query('ROLLBACK');
-      if (err.code === '23505') return res.status(409).json({ error: 'This email is already registered' });
+      if (err.code === '23505') return res.status(409).json({ error: t(req.lang, 'This email is already registered') });
       next(err);
     } finally { client.release(); }
   });

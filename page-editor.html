@@ -168,6 +168,10 @@ textarea.code { font-family: 'SF Mono', Consolas, Monaco, monospace; font-size: 
     <button data-dev="tablet" title="Tablet">Tablet</button>
     <button data-dev="mobile" title="Mobile">Mobile</button>
   </div>
+  <div class="device-toggle" id="lang-toggle" title="Which language you are editing">
+    <button data-lang="en" class="active">EN</button>
+    <button data-lang="ar">ع</button>
+  </div>
   <button class="btn" id="theme-btn">Theme</button>
   <button class="btn" id="page-settings-btn">Page</button>
   <span class="save-status" id="save-status"></span>
@@ -228,6 +232,25 @@ const DASH_API = '/dashboard/api';
 const params = new URLSearchParams(location.search);
 const eventId = params.get('event');
 
+// ── editing language ──────────────────────────────────────────────
+// 'en' edits section.content directly. 'ar' edits section.content.i18n.ar,
+// a mirror of the content shape whose keys are the same paths — so the whole
+// schema-driven form below, the inline canvas editor and the save path all work
+// unchanged, just pointed at a different root object.
+let editLang = localStorage.getItem('evc_edit_lang') === 'ar' ? 'ar' : 'en';
+
+// The object the drawer writes into for the current language. Created lazily so
+// an English-only page never grows an empty i18n key.
+function writeRoot(s) {
+  if (editLang === 'en') return s.content;
+  if (!s.content.i18n) s.content.i18n = {};
+  if (!s.content.i18n[editLang]) s.content.i18n[editLang] = {};
+  return s.content.i18n[editLang];
+}
+// The English source, shown as placeholder text and used for list structure so
+// a translator sees what they are translating and can't add AR-only items.
+function readSource(s) { return s.content; }
+
 function api(path, opts = {}) {
   const method = (opts.method || 'GET').toUpperCase();
   const fetchOpts = { method, headers: { 'Content-Type': 'application/json' }, credentials: 'include' };
@@ -277,6 +300,36 @@ const SEC = {
       { key:'subtitle', label:'Subtitle', type:'textarea' },
       { key:'background_image_url', label:'Background image', type:'image' },
       { key:'video_url', label:'Background video URL (mp4, overrides image)', type:'url' },
+      { key:'cta_label', label:'Primary button label', type:'text' },
+      { key:'cta_url', label:'Primary button link', type:'url' },
+      { key:'cta2_label', label:'Secondary button label', type:'text' },
+      { key:'cta2_url', label:'Secondary button link', type:'url' } ] },
+  cover: { label:'Cover (split layout)', icon:'▟', desc:'Sticky full-height pane; the rest of the page scrolls beside it.',
+    defaults:{ eyebrow:'', title:'', subtitle:'', cta_label:'Register Now', cta_url:'/register' },
+    note:'Adding this switches the whole page to the split layout.',
+    fields:[
+      { key:'eyebrow', label:'Eyebrow', type:'text' },
+      { key:'title', label:'Title', type:'text' },
+      { key:'subtitle', label:'Subtitle', type:'textarea' },
+      { key:'nav_links', label:'Navigation links', type:'list', itemLabel:'Link', itemFields:[
+        { key:'label', label:'Label', type:'text' },
+        { key:'page_slug', label:'Page slug or #anchor', type:'text' } ] },
+      { key:'cta_label', label:'Primary button label', type:'text' },
+      { key:'cta_url', label:'Primary button link', type:'url' },
+      { key:'cta2_label', label:'Secondary button label', type:'text' },
+      { key:'cta2_url', label:'Secondary button link', type:'url' } ] },
+  webgl_hero: { label:'Animated Hero', icon:'✷', desc:'Hero with an interactive WebGL background.',
+    defaults:{ title:'', subtitle:'', cta_label:'Register Now', cta_url:'/register', preset:'particles', hint:'Drag to explore · tap to shake' },
+    fields:[
+      { key:'badge_text', label:'Badge text', type:'text' },
+      { key:'title', label:'Title', type:'text' },
+      { key:'subtitle', label:'Subtitle', type:'textarea' },
+      { key:'hint', label:'Interaction hint', type:'text' },
+      { key:'preset', label:'Effect', type:'select', options:[['particles','Particles'],['waves','Waves'],['blob','Blob']] },
+      { key:'density', label:'Density', type:'number' },
+      { key:'color1', label:'Colour 1', type:'text' },
+      { key:'color2', label:'Colour 2', type:'text' },
+      { key:'color3', label:'Colour 3', type:'text' },
       { key:'cta_label', label:'Primary button label', type:'text' },
       { key:'cta_url', label:'Primary button link', type:'url' },
       { key:'cta2_label', label:'Secondary button label', type:'text' },
@@ -466,7 +519,7 @@ const SEC = {
         { key:'icon', label:'Icon (emoji)', type:'text' },
         { key:'url', label:'URL', type:'url' } ] } ] },
 };
-const SEC_ORDER = ['navbar','hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply','floor_plan','real_estate_explorer','custom','footer'];
+const SEC_ORDER = ['navbar','hero','cover','webgl_hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply','floor_plan','real_estate_explorer','custom','footer'];
 
 const ANIM_GROUPS = [ ['heading','Headings'], ['text','Text'], ['image','Images'], ['button','Buttons'], ['item','Cards & items'] ];
 const ANIM_PRESETS = [ ['none','None'], ['fade','Fade'], ['fade-up','Fade up'], ['fade-down','Fade down'], ['slide-start','Slide in (start)'], ['slide-end','Slide in (end)'], ['zoom-in','Zoom in'], ['blur-in','Blur in'] ];
@@ -596,6 +649,16 @@ function wireTopbar() {
     btn.classList.add('active');
     $('frame-wrap').className = 'canvas-frame-wrap' + (btn.dataset.dev === 'desktop' ? '' : ' ' + btn.dataset.dev);
   }));
+  $('lang-toggle').querySelectorAll('button').forEach(btn => btn.addEventListener('click', () => {
+    if (btn.dataset.lang === editLang) return;
+    editLang = btn.dataset.lang;
+    localStorage.setItem('evc_edit_lang', editLang);
+    $('lang-toggle').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.lang === editLang));
+    reloadPreview();
+    const sel = sections.find(x => x.id === selectedId);
+    if (sel && drawerMode === 'section') openSectionDrawer(sel);
+  }));
+  $('lang-toggle').querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.lang === editLang));
   $('theme-btn').addEventListener('click', openThemeDrawer);
   $('page-settings-btn').addEventListener('click', openPageSettingsDrawer);
   $('publish-btn').addEventListener('click', publish);
@@ -728,7 +791,7 @@ function renderPalette() {
 // ── canvas / preview ──
 function reloadPreview() {
   $('canvas-loading').classList.add('on');
-  frame.src = `${DASH_API}/events/${eventId}/pages/${activePage.id}/preview?editor=1&t=${Date.now()}`;
+  frame.src = `${DASH_API}/events/${eventId}/pages/${activePage.id}/preview?editor=1&lang=${editLang}&t=${Date.now()}`;
 }
 const debouncedReload = debounce(reloadPreview, 500);
 
@@ -753,7 +816,10 @@ const inlineSavers = {};
 function applyInlineEdit(sectionId, path, value) {
   const s = sections.find(x => x.id === sectionId);
   if (!s || !path) return;
-  deepSet(s.content, path, value);
+  // The canvas is rendered in the language being edited, so typing on it must
+  // land in the same object the drawer writes to — otherwise editing Arabic
+  // in place would silently overwrite the English source.
+  deepSet(writeRoot(s), path, value);
   if (selectedId === sectionId && drawerMode === 'section' && activeTab === 'content') {
     const input = $('drawer-body').querySelector(`[data-path="${CSS.escape(path)}"]`);
     if (input && document.activeElement !== input) input.value = value;
@@ -806,37 +872,60 @@ function renderContentTab(body, s) {
       <a class="btn" style="text-decoration:none;display:inline-block;" href="/program.html?event=${encodeURIComponent(eventId)}" target="_blank">Manage ${escapeHtml(schema.manageTab)} →</a>`;
     body.appendChild(box);
   }
+  if (editLang !== 'en') {
+    const banner = document.createElement('p');
+    banner.className = 'field-note';
+    banner.style.cssText = 'margin:10px 0;padding:8px 10px;border-inline-start:3px solid var(--purple);background:var(--bg2);border-radius:6px;';
+    banner.innerHTML = 'Editing the <b>Arabic</b> version. Empty fields fall back to the English text shown as a placeholder. '
+      + 'Built-in wording (buttons, countdown, footer) is translated for you.';
+    body.appendChild(banner);
+  }
   const form = document.createElement('div');
   body.appendChild(form);
-  buildFields(form, schema.fields, s.content, '', s);
+  buildFields(form, schema.fields, writeRoot(s), '', s, readSource(s));
 }
 
-function buildFields(container, fields, data, prefix, s) {
+// `data` is the object being edited (English content, or the i18n.<lang> mirror)
+// and `src` is always the English source at the same path. In English mode they
+// are the same object. In a translation they differ, which is what lets a
+// translator see the source string and stops list structure from diverging.
+function buildFields(container, fields, data, prefix, s, src) {
+  const translating = editLang !== 'en';
   fields.forEach(f => {
     const path = prefix ? `${prefix}.${f.key}` : f.key;
     const val = data ? data[f.key] : undefined;
+    const srcVal = src ? src[f.key] : undefined;
+    // Only text carries meaning that needs translating; images, links, colours
+    // and toggles are shared across languages and are edited in English mode.
+    if (translating && !['text', 'textarea', 'lines', 'list'].includes(f.type || 'text')) return;
     if (f.type === 'list') {
       const wrap = document.createElement('div');
       wrap.innerHTML = `<label>${escapeHtml(f.label)}</label>`;
       const listWrap = document.createElement('div');
       wrap.appendChild(listWrap);
       const items = Array.isArray(val) ? val : [];
+      // While translating, the English list drives how many items exist: you
+      // translate the items that are there, you don't add language-only ones.
+      const srcItems = Array.isArray(srcVal) ? srcVal : [];
+      const count = translating ? srcItems.length : items.length;
       const renderList = () => {
         listWrap.innerHTML = '';
-        items.forEach((item, i) => {
+        for (let i = 0; i < count; i++) {
+          const item = items[i] || (items[i] = {});
           const card = document.createElement('div');
           card.className = 'group-card';
-          card.innerHTML = `<button class="mini-btn group-remove" title="Remove">✕</button>
-            <div style="font-size:11px;font-weight:700;color:var(--text-dim);">${escapeHtml(f.itemLabel)} ${i + 1}</div>`;
-          card.querySelector('.group-remove').addEventListener('click', () => {
+          card.innerHTML = (translating ? '' : `<button class="mini-btn group-remove" title="Remove">✕</button>`)
+            + `<div style="font-size:11px;font-weight:700;color:var(--text-dim);">${escapeHtml(f.itemLabel)} ${i + 1}</div>`;
+          if (!translating) card.querySelector('.group-remove').addEventListener('click', () => {
             items.splice(i, 1);
-            deepSet(s.content, path, items);
+            deepSet(data, path, items);
             renderList();
             scheduleContentSave(s);
           });
-          buildFields(card, f.itemFields, item, `${path}.${i}`, s);
+          buildFields(card, f.itemFields, item, `${path}.${i}`, s, srcItems[i]);
           listWrap.appendChild(card);
-        });
+        }
+        if (translating) return;
         const add = document.createElement('button');
         add.className = 'btn add-item-btn';
         add.textContent = `+ Add ${f.itemLabel.toLowerCase()}`;
@@ -844,13 +933,13 @@ function buildFields(container, fields, data, prefix, s) {
           const blank = {};
           f.itemFields.forEach(itf => { if (itf.type === 'list') blank[itf.key] = []; else if (itf.type === 'checkbox') blank[itf.key] = false; else blank[itf.key] = ''; });
           items.push(blank);
-          deepSet(s.content, path, items);
+          deepSet(data, path, items);
           renderList();
           scheduleContentSave(s);
         });
         listWrap.appendChild(add);
       };
-      deepSet(s.content, path, items);
+      deepSet(data, path, items);
       renderList();
       container.appendChild(wrap);
       return;
@@ -880,7 +969,7 @@ function buildFields(container, fields, data, prefix, s) {
       input.placeholder = f.placeholder || 'One per line';
     } else if (f.type === 'image') {
       const widget = buildImageWidget(val || '', url => {
-        deepSet(s.content, path, url);
+        deepSet(data, path, url);
         scheduleContentSave(s);
       });
       wrap.appendChild(widget);
@@ -891,6 +980,11 @@ function buildFields(container, fields, data, prefix, s) {
       input.type = 'text';
       input.value = val || '';
     }
+    // Show the English text a translator is working from. An empty Arabic field
+    // is not a gap — the renderer falls back to exactly this string.
+    if (translating && srcVal != null && srcVal !== '') {
+      input.placeholder = Array.isArray(srcVal) ? srcVal.join('\n') : String(srcVal);
+    }
     input.dataset.path = path;
     const commit = () => {
       let v;
@@ -898,7 +992,7 @@ function buildFields(container, fields, data, prefix, s) {
       else if (f.type === 'number') v = input.value === '' ? '' : Number(input.value);
       else if (f.type === 'lines') v = input.value.split('\n').map(x => x.trim()).filter(Boolean);
       else v = input.value;
-      deepSet(s.content, path, v);
+      deepSet(data, path, v);
       scheduleContentSave(s);
     };
     input.addEventListener('input', commit);
@@ -1255,11 +1349,19 @@ function openThemeDrawer() {
   sel.addEventListener('change', () => queue('font_family', sel.value));
   ty.appendChild(sel);
 
+  const lang = el(body, 'div', 'style-section');
+  lang.innerHTML = '<h4>Arabic</h4>';
+  lang.appendChild(checkField('Offer an Arabic version', event_.arabic_enabled !== false, v => queue('arabic_enabled', v)));
+  const langNote = el(lang, 'p', 'field-note');
+  langNote.textContent = 'Shows a language switch on every public page. Buttons, dates and other built-in wording '
+    + 'are translated automatically; your own headings and copy are translated in the ع tab at the top. '
+    + 'Arabic pages use Cairo unless you pick another Arabic font above.';
+
   const dir = el(body, 'div', 'style-section');
   dir.innerHTML = '<h4>Direction</h4>';
   dir.appendChild(checkField('Right-to-left (Arabic, Hebrew…)', !!event_.rtl, v => queue('rtl', v)));
   const note = el(dir, 'p', 'field-note');
-  note.textContent = 'Pair RTL with an Arabic-friendly font such as Cairo, Tajawal, Almarai or Noto Kufi Arabic.';
+  note.textContent = 'Makes the English page itself RTL. The Arabic version is always RTL regardless of this setting.';
 }
 
 // ═══════════════ PAGE SETTINGS / NEW PAGE ═══════════════

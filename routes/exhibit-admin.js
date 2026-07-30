@@ -194,6 +194,7 @@ export default function exhibitAdminRoutes(pool) {
       res.send(renderExhibitHtml({
         event: ev, packages, embed: true,
         preview: true, previewApiBase: ev.slug ? `https://${ev.slug}.evenclo.com` : '',
+        lang: req.query.lang === 'ar' ? 'ar' : 'en',
       }));
     } catch (e) { next(e); }
   });
@@ -203,7 +204,7 @@ export default function exhibitAdminRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT id, label, kind, options, required, sort_order, active
+        `SELECT id, label, kind, options, required, sort_order, active, i18n
          FROM exhibitor_form_fields WHERE event_id = $1 ORDER BY sort_order, created_at`, [ev.id]);
       res.json({ fields: rows });
     } catch (e) { next(e); }
@@ -241,13 +242,18 @@ export default function exhibitAdminRoutes(pool) {
            options = COALESCE($4, options),
            required = COALESCE($5, required),
            sort_order = COALESCE($6, sort_order),
-           active = COALESCE($7, active)
-         WHERE id = $1 RETURNING id, label, kind, options, required, sort_order, active`,
+           active = COALESCE($7, active),
+           i18n = COALESCE($8, i18n)
+         WHERE id = $1 RETURNING id, label, kind, options, required, sort_order, active, i18n`,
         [f.id, b.label ? String(b.label).trim() : null, kind,
          b.options !== undefined ? JSON.stringify((b.options || []).map(String)) : null,
          b.required === undefined ? null : !!b.required,
          b.sort_order === undefined ? null : Number(b.sort_order),
-         b.active === undefined ? null : !!b.active]);
+         b.active === undefined ? null : !!b.active,
+         // {"ar":{"label":…,"options":[…]}} — options translated by index. The
+         // English string stays the submitted answer, since these options are
+         // bare strings with no separate value.
+         b.i18n === undefined ? null : JSON.stringify(b.i18n)]);
       res.json(rows[0]);
     } catch (e) { next(e); }
   });

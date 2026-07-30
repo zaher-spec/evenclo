@@ -366,7 +366,7 @@ export default function pagesRoutes(pool) {
       // Exhibit section looks empty in preview and populated in production.
       [event.program, event.exhibit] = await Promise.all([
         loadProgramData(pool, req.params.eventId), loadExhibitData(pool, req.params.eventId)]);
-      const html = renderPageHtml(page, event, parsed, { editorMode: req.query.editor === '1' });
+      const html = renderPageHtml(page, event, parsed, { editorMode: req.query.editor === '1', lang: req.query.lang });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);
     } catch (err) { next(err); }
@@ -520,6 +520,7 @@ export default function pagesRoutes(pool) {
           title: ev.title, slug: ev.slug, timezone: ev.timezone,
           venue_name: ev.venue_name, venue_city: ev.venue_city, venue_address: ev.venue_address,
           description: ev.description, locale: ev.locale, rtl: ev.rtl,
+          arabic_enabled: ev.arabic_enabled,
           primary_color: ev.primary_color, accent_color: ev.accent_color,
           bg_color: ev.bg_color, surface_color: ev.surface_color,
           text_color: ev.text_color, font_family: ev.font_family,

@@ -242,7 +242,7 @@ export default function tenantRoutes(pool) {
       // as explicit `null` when a user clears that field - COALESCE($n,
       // existing_value) would have silently ignored that null and kept the
       // old value, making "clear this field" impossible from the UI.
-      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family', 'rtl', 'locale', 'description',
+      const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family', 'rtl', 'locale', 'arabic_enabled', 'description',
         // Two independent floor-plan switches: publishing the plan to attendees
         // is not the same decision as letting vendors reserve off it.
         'floorplan_public', 'floorplan_in_apply'];
@@ -437,15 +437,15 @@ export default function tenantRoutes(pool) {
       const { rows: newEvRows } = await client.query(
         `INSERT INTO events
            (tenant_id, title, slug, status, timezone, venue_name, venue_city, venue_address,
-            landing_page, logo_url, description, locale, rtl,
+            landing_page, logo_url, description, locale, rtl, arabic_enabled,
             primary_color, accent_color, bg_color, surface_color, text_color, font_family)
-         VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+         VALUES ($1,$2,$3,'draft',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
          RETURNING *`,
         [
           req.user.tenant_id, title, slug, src.timezone,
           src.venue_name, src.venue_city, src.venue_address,
           src.landing_page || '{}', src.logo_url, src.description,
-          src.locale || 'en', src.rtl || false,
+          src.locale || 'en', src.rtl || false, src.arabic_enabled !== false,
           src.primary_color, src.accent_color, src.bg_color,
           src.surface_color, src.text_color, src.font_family,
         ]

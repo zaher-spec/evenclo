@@ -6,6 +6,7 @@ import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.
 import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
+import { localeFor } from '../i18n.js';
 import { normalizePhone } from '../whatsapp.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
@@ -765,7 +766,8 @@ export async function settlePaidOrder(pool, order, verified) {
       if (!overridden) await sendConfirmationEmail({
         toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code, eventTitle: ev.title,
         eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
-        eventDate: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : null,
+        eventDate: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' }) : null,
+        lang: reg.lang,
       });
     }
   } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }

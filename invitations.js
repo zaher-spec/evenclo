@@ -71,9 +71,13 @@ export function renderInvitationEmailHtml(event, bodyHtml, urls) {
 }
 
 // ── templates from DB (with fallback) ───────────────────────
+// Pinned to one language for the same reason as getExhibitorTemplate: the row is
+// unique on (event_id, key, lang) since migration 030, and an invitee has no
+// recorded language — the invitation is what brings them to the form.
 export async function getInviteTemplate(pool, eventId, key, fallback) {
   const { rows } = await pool.query(
-    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2`, [eventId, key]);
+    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2 AND lang='en'`,
+    [eventId, key]);
   return rows[0] || fallback;
 }
 

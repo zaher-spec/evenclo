@@ -210,6 +210,8 @@ textarea { resize: vertical; min-height: 60px; }
   <button class="tab active" data-form-mode="registration">Registration form</button>
   <button class="tab" data-form-mode="exhibitor">Exhibitor application</button>
   <button class="tab" data-form-mode="leads">Lead capture questions</button>
+  <span style="flex:1"></span>
+  <button class="tab" id="preview-lang-btn" title="Preview language">EN</button>
 </div>
 
 <div class="wiz-rail" id="wiz-rail">
@@ -838,6 +840,9 @@ function renderFieldSettings(field) {
         <button class="btn btn-secondary btn-xs" id="add-option-btn" style="margin-top:6px;">+ Add option</button>
       </div>` : ''}
 
+      <!-- arabic -->
+      ${renderArabicSection(field, opts, hasOptions)}
+
       <!-- validation -->
       ${hasValidation ? renderValidationSection(field) : ''}
 
@@ -880,6 +885,51 @@ function renderFieldSettings(field) {
     </div>`;
 
   wireSettingsDrawer(field);
+}
+
+// Built-in wording we already ship an Arabic translation for, so the editor can
+// tell the tenant not to bother typing one. Mirrors the dictionary in i18n.js.
+const AUTO_TRANSLATED_LABELS = ['Full name','Name','Your name','Email','Email address','Phone',
+  'Phone number','Company','Company name','Job title','Country','City','Notes','Rating',
+  'Interested unit','Additional information'];
+
+// Arabic overrides for a field's text. Stored in the field's `i18n` jsonb as
+// {"ar":{label,placeholder,helper_text,options:[…]}}. Option labels are keyed by
+// index — the option's `value` is the stored answer and is never translated,
+// which is also why there is no Arabic input for it.
+function renderArabicSection(field, opts, hasOptions) {
+  const ar = (field.i18n && field.i18n.ar) || {};
+  const arOpts = Array.isArray(ar.options) ? ar.options : [];
+  const auto = AUTO_TRANSLATED_LABELS.includes(field.label);
+  const isHeading = field.field_type === 'heading';
+  const isHidden  = field.field_type === 'hidden';
+  if (isHidden) return '';
+  return `
+    <div class="divider"></div>
+    <div class="field-group">
+      <label class="field-label" dir="rtl" style="text-align:start;">العربية — Arabic</label>
+      <p class="field-hint" style="margin-top:-2px;">Leave a box empty to fall back to the English text.</p>
+      <label class="field-label" style="margin-top:6px;">Label</label>
+      <input type="text" id="fs-ar-label" dir="rtl" value="${esc(ar.label||'')}"
+             placeholder="${esc(field.label||'')}" />
+      ${auto && !ar.label ? `<p class="field-hint">Translated automatically — override it only if you want different wording.</p>` : ''}
+      ${!isHeading ? `
+      <label class="field-label" style="margin-top:6px;">Placeholder</label>
+      <input type="text" id="fs-ar-placeholder" dir="rtl" value="${esc(ar.placeholder||'')}"
+             placeholder="${esc(field.placeholder||'')}" />` : ''}
+      <label class="field-label" style="margin-top:6px;">${field.field_type==='consent'?'Consent text':'Helper text'}</label>
+      <textarea id="fs-ar-helper" rows="2" dir="rtl"
+                placeholder="${esc(field.helper_text||'')}">${esc(ar.helper_text||'')}</textarea>
+      ${hasOptions && opts.length ? `
+      <label class="field-label" style="margin-top:8px;">Options</label>
+      <div class="options-list" id="ar-options-list">
+        ${opts.map((o,i)=>`
+          <div class="option-item" data-ar-opt-idx="${i}">
+            <input type="text" class="ar-opt-label" dir="rtl" value="${esc(arOpts[i]||'')}"
+                   placeholder="${esc(o.label||'')}" />
+          </div>`).join('')}
+      </div>` : ''}
+    </div>`;
 }
 
 function renderValidationSection(field) {
@@ -1067,7 +1117,27 @@ function collectFieldSettings(field) {
     return { conditions, match, action, target_id };
   });
 
-  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id };
+  // Arabic overrides. Only non-empty values are stored, so an untouched section
+  // leaves i18n null and the renderer falls back to English (or, for built-in
+  // wording, to the shipped dictionary).
+  const ar = {};
+  const arLabel = get('fs-ar-label')?.value?.trim();
+  const arPh    = get('fs-ar-placeholder')?.value?.trim();
+  const arHelp  = get('fs-ar-helper')?.value?.trim();
+  if (arLabel) ar.label = arLabel;
+  if (arPh)    ar.placeholder = arPh;
+  if (arHelp)  ar.helper_text = arHelp;
+  const arOptsList = col.querySelector('#ar-options-list');
+  if (arOptsList) {
+    // Parallel to `options` by index. Trailing blanks are trimmed so a field
+    // with no Arabic options stores nothing at all.
+    const arOpts = [...arOptsList.querySelectorAll('.ar-opt-label')].map(i => i.value.trim());
+    while (arOpts.length && !arOpts[arOpts.length - 1]) arOpts.pop();
+    if (arOpts.length) ar.options = arOpts;
+  }
+  const i18n = Object.keys(ar).length ? { ar } : null;
+
+  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id, i18n };
 }
 
 async function saveField(field, silent = false) {
@@ -1277,11 +1347,17 @@ function schedulePreviewRefresh() {
   previewDebounce = setTimeout(refreshPreview, 500);
 }
 
+// Which language the preview renders in, so the Arabic fields entered in the
+// settings drawer can actually be checked. Persisted alongside the page
+// editor's own choice so the two agree.
+let previewLang = localStorage.getItem('evc_edit_lang') === 'ar' ? 'ar' : 'en';
+
 // Preview always shows whatever mode is being edited, not just the attendee form.
 function previewUrl() {
-  if (formMode === 'exhibitor') return `/dashboard/api/events/${EVENT_ID}/exhibit/preview`;
+  const q = `?lang=${previewLang}`;
+  if (formMode === 'exhibitor') return `/dashboard/api/events/${EVENT_ID}/exhibit/preview${q}`;
   if (formMode === 'leads')     return `/lead-capture.html?preview=${EVENT_ID}`;
-  return `/dashboard/api/events/${EVENT_ID}/form/preview`;
+  return `/dashboard/api/events/${EVENT_ID}/form/preview${q}`;
 }
 
 async function refreshPreview() {
@@ -1477,17 +1553,41 @@ function renderFlatSettings(mode, f) {
     <div class="field-group"><label style="display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:500;">
       <input type="checkbox" id="flat-f-required" style="width:auto" ${f.required ? 'checked' : ''} /> Required</label>
     </div>
+    <div class="divider"></div>
+    <div class="field-group">
+      <label class="field-label" dir="rtl" style="text-align:start;">العربية — Arabic</label>
+      <p class="field-hint" style="margin-top:-2px;">Leave empty to fall back to the English text.</p>
+      <label class="field-label" style="margin-top:6px;">Label</label>
+      <input type="text" id="flat-f-ar-label" dir="rtl" value="${esc(arOf(f).label || '')}" placeholder="${esc(f.label || '')}" />
+      <div id="flat-f-ar-opts-group" style="${isChoice ? '' : 'display:none'}">
+        <label class="field-label" style="margin-top:6px;">Options (one per line, same order as above)</label>
+        <textarea id="flat-f-ar-opts" rows="4" dir="rtl" placeholder="${esc((f.options || []).join('\n'))}">${esc((arOf(f).options || []).join('\n'))}</textarea>
+      </div>
+    </div>
   </div>`;
   const save = debounce(async () => {
     const status = document.getElementById('flat-save-status');
     if (status) { status.textContent = 'Saving…'; status.className = 'save-status saving'; }
     const kind = document.getElementById('flat-f-kind').value;
+    const isCh = kind === 'select' || kind === 'multiselect';
+    // These options are bare strings, so the English string IS the stored
+    // answer. The Arabic list is display-only and matched by index — reordering
+    // one list without the other would mislabel answers.
+    const ar = {};
+    const arLabel = document.getElementById('flat-f-ar-label').value.trim();
+    if (arLabel) ar.label = arLabel;
+    if (isCh) {
+      const arOpts = document.getElementById('flat-f-ar-opts').value.split('\n').map(s => s.trim());
+      while (arOpts.length && !arOpts[arOpts.length - 1]) arOpts.pop();
+      if (arOpts.length) ar.options = arOpts;
+    }
     const body = {
       label: document.getElementById('flat-f-label').value.trim(),
       kind,
       required: document.getElementById('flat-f-required').checked,
-      options: (kind === 'select' || kind === 'multiselect')
+      options: isCh
         ? document.getElementById('flat-f-opts').value.split('\n').map(s => s.trim()).filter(Boolean) : [],
+      i18n: Object.keys(ar).length ? { ar } : null,
     };
     try {
       await apiFetch(cfg.itemPath(f.id), { method: 'PATCH', body });
@@ -1499,9 +1599,14 @@ function renderFlatSettings(mode, f) {
   col.querySelectorAll('input,select,textarea').forEach(el => el.addEventListener('input', save));
   document.getElementById('flat-f-kind').addEventListener('change', () => {
     const k = document.getElementById('flat-f-kind').value;
-    document.getElementById('flat-f-opts-group').style.display = (k === 'select' || k === 'multiselect') ? '' : 'none';
+    const show = (k === 'select' || k === 'multiselect') ? '' : 'none';
+    document.getElementById('flat-f-opts-group').style.display = show;
+    document.getElementById('flat-f-ar-opts-group').style.display = show;
   });
 }
+
+// A flat question's Arabic overrides, tolerating the column being null.
+function arOf(f) { return (f && f.i18n && f.i18n.ar) || {}; }
 
 document.getElementById('flat-add-btn').addEventListener('click', async () => {
   const cfg = FLAT_MODES[formMode];
@@ -1516,7 +1621,21 @@ document.getElementById('flat-add-btn').addEventListener('click', async () => {
   } catch (err) { showToast(err.message, true); }
 });
 
-document.querySelectorAll('#form-mode-tabs .tab').forEach(b => b.addEventListener('click', () => setFormMode(b.dataset.formMode)));
+document.querySelectorAll('#form-mode-tabs .tab[data-form-mode]').forEach(b => b.addEventListener('click', () => setFormMode(b.dataset.formMode)));
+
+// Flip the preview between English and Arabic. Only the preview changes — the
+// field list and settings drawer always show both languages side by side.
+(function () {
+  const btn = document.getElementById('preview-lang-btn');
+  const paint = () => { btn.textContent = previewLang === 'ar' ? 'ع' : 'EN'; };
+  btn.addEventListener('click', () => {
+    previewLang = previewLang === 'ar' ? 'en' : 'ar';
+    localStorage.setItem('evc_edit_lang', previewLang);
+    paint();
+    refreshPreview();
+  });
+  paint();
+})();
 
 // ── boot ──────────────────────────────────────────────────
 // init() ends by calling showStage() once its own fetches resolve, so the

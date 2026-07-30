@@ -3,6 +3,7 @@
 // Exports: renderPage, renderPageHtml, loadPage, hasSectionPages, seedDefaultTemplate
 
 import { getTemplate, DEFAULT_TEMPLATE_KEY } from './templates/site-templates.js';
+import { t, fontFor, localeFor, mergeI18n } from './i18n.js';
 
 // ---------- helpers ----------
 
@@ -24,6 +25,21 @@ function ef(path) {
   return EDITOR_MODE ? ` data-evc-field="${escapeAttr(path)}"` : '';
 }
 
+// ---------- language ----------
+// Same module-level-flag pattern as EDITOR_MODE above: renderPageHtml sets it
+// and resets it, and every renderer below is synchronous, so no request can
+// observe another's language. Keeping it out of the signatures avoids threading
+// a third argument through ~25 render functions that mostly don't need it.
+//
+// T() is applied around the WHOLE `content.x || 'Default'` expression, not just
+// the fallback. That is deliberate: a section seeded from a site template has
+// the English default sitting in `content`, so translating the resolved value
+// covers both the fallback and the seeded default, with no data backfill.
+// Tenant-authored text that isn't a known default passes through unchanged and
+// is translated from content.i18n.ar instead (applied by mergeI18n).
+let LANG = 'en';
+function T(s) { return t(LANG, s); }
+
 function escapeCssFont(value, fallback) {
   // Allow letters, digits, spaces, commas, dashes, plus signs for Google Fonts
   const cleaned = String(value || '').replace(/[^a-zA-Z0-9 ,+\-_]/g, '');
@@ -39,7 +55,7 @@ function fmtTime(value, event) {
   try {
     const opts = { hour: '2-digit', minute: '2-digit' };
     if (event && event.timezone) opts.timeZone = event.timezone;
-    return d.toLocaleTimeString((event && event.locale) || 'en-US', opts);
+    return d.toLocaleTimeString(localeFor(LANG), opts);
   } catch (e) {
     return d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
   }
@@ -56,19 +72,21 @@ function renderNavbar(content, event) {
       // Accept '#anchor', absolute URLs, or a bare page slug
       const raw = String(l.page_slug || '').trim();
       const href = (raw.startsWith('#') || raw.startsWith('/') || raw.startsWith('http')) ? raw : `/${raw}`;
-      return `<a href="${escapeAttr(href)}" class="evc-nav-link">${escapeHtml(l.label)}</a>`;
+      return `<a href="${escapeAttr(href)}" class="evc-nav-link">${escapeHtml(T(l.label))}</a>`;
     })
     .join('');
   const cta = content.cta_button_label
-    ? `<a href="${escapeAttr(content.cta_button_url || '/register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(content.cta_button_label)}</a>`
+    ? `<a href="${escapeAttr(content.cta_button_url || '/register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(T(content.cta_button_label))}</a>`
     : '';
+  const toggle = langToggleHtml(event);
   return `<header class="evc-navbar" role="banner">
   <div class="evc-navbar-inner">
     <a href="/" class="evc-navbar-brand">${logo}</a>
-    <nav class="evc-navbar-menu" aria-label="Main navigation">${navLinks}</nav>
+    <nav class="evc-navbar-menu" aria-label="${escapeAttr(T('Main navigation'))}">${navLinks}</nav>
     <div class="evc-navbar-actions">
+      ${toggle}
       ${cta}
-      <button class="evc-hamburger" aria-label="Open menu" aria-expanded="false" aria-controls="evc-mobile-menu">
+      <button class="evc-hamburger" aria-label="${escapeAttr(T('Open menu'))}" aria-expanded="false" aria-controls="evc-mobile-menu">
         <span></span><span></span><span></span>
       </button>
     </div>
@@ -76,8 +94,22 @@ function renderNavbar(content, event) {
   <div class="evc-mobile-menu" id="evc-mobile-menu" aria-hidden="true">
     ${navLinks}
     ${cta}
+    ${toggle}
   </div>
 </header>`;
+}
+
+// The visitor-facing language switch. A plain link that flips ?lang= on the
+// current URL — no JS, so it works before hydration and on a cached page. The
+// server sets the evc_lang cookie from that param, which is what carries the
+// choice through the registration POST and the payment redirect, neither of
+// which comes back with our query string attached.
+function langToggleHtml(event) {
+  if (!event || event.arabic_enabled === false) return '';
+  const to = LANG === 'ar' ? 'en' : 'ar';
+  const label = to === 'ar' ? 'العربية' : 'English';
+  return `<a href="?lang=${to}" class="evc-lang-toggle" rel="nofollow" hreflang="${to}"`
+    + ` aria-label="${escapeAttr(t(to, to === 'ar' ? 'Arabic' : 'English'))}">${escapeHtml(label)}</a>`;
 }
 
 function renderHero(content, event) {
@@ -94,7 +126,7 @@ function renderHero(content, event) {
   const meta = [];
   if (event.starts_at) {
     const d = new Date(event.starts_at);
-    meta.push(`<span class="evc-hero-meta-item">📅 ${d.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})}</span>`);
+    meta.push(`<span class="evc-hero-meta-item">📅 ${d.toLocaleDateString(localeFor(LANG),{month:'long',day:'numeric',year:'numeric'})}</span>`);
   }
   if (event.venue_city) meta.push(`<span class="evc-hero-meta-item">📍 ${escapeHtml([event.venue_name, event.venue_city].filter(Boolean).join(', '))}</span>`);
   const cta1 = content.cta_label
@@ -132,8 +164,8 @@ function renderAboutEvent(content, event) {
   return `<section class="evc-about" id="about">
   <div class="evc-container evc-about-grid">
     <div class="evc-about-text">
-      <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'About the Event')}</p>
-      <h2${ef('heading')}>${escapeHtml(content.heading || 'Why Attend?')}</h2>
+      <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'About the Event'))}</p>
+      <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Why Attend?'))}</h2>
       <p class="evc-about-desc"${ef('description')}>${escapeHtml(content.description || event.description || '')}</p>
       ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
     </div>
@@ -146,17 +178,17 @@ function renderCountdown(content, event) {
   const startsAt = event.starts_at ? new Date(event.starts_at).toISOString() : null;
   if (!startsAt) return '';
   const id = `evc-cd-${Math.random().toString(36).slice(2,8)}`;
-  return `<section class="evc-countdown" id="${id}" data-starts-at="${escapeAttr(startsAt)}" data-live-label="${escapeAttr(content.live_label || 'The event is live!')}">
+  return `<section class="evc-countdown" id="${id}" data-starts-at="${escapeAttr(startsAt)}" data-live-label="${escapeAttr(T(content.live_label || 'The event is live!'))}">
   <div class="evc-container evc-countdown-inner">
-    <p class="evc-countdown-label"${ef('label')}>${escapeHtml(content.label || 'Event starts in')}</p>
+    <p class="evc-countdown-label"${ef('label')}>${escapeHtml(T(content.label || 'Event starts in'))}</p>
     <div class="evc-countdown-units">
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="days">--</span><span class="evc-cd-lbl">Days</span></div>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="days">--</span><span class="evc-cd-lbl">${escapeHtml(T('Days'))}</span></div>
       <span class="evc-cd-sep">:</span>
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="hours">--</span><span class="evc-cd-lbl">Hours</span></div>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="hours">--</span><span class="evc-cd-lbl">${escapeHtml(T('Hours'))}</span></div>
       <span class="evc-cd-sep">:</span>
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="minutes">--</span><span class="evc-cd-lbl">Minutes</span></div>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="minutes">--</span><span class="evc-cd-lbl">${escapeHtml(T('Minutes'))}</span></div>
       <span class="evc-cd-sep">:</span>
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="seconds">--</span><span class="evc-cd-lbl">Seconds</span></div>
+      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="seconds">--</span><span class="evc-cd-lbl">${escapeHtml(T('Seconds'))}</span></div>
     </div>
   </div>
 </section>`;
@@ -192,8 +224,8 @@ function renderSpeakers(content, event) {
     ? `<p class="evc-live-note">◆ Speakers are managed in the <strong>Program</strong> tab. Edits there appear here automatically.</p>` : '';
   return `<section class="evc-speakers" id="speakers">
   <div class="evc-container">
-    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Meet the Speakers')}</p>
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Speakers')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Meet the Speakers'))}</p>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Speakers'))}</h2>
     ${manageNote}
     <div class="evc-speakers-grid">${people}</div>${emptyNote}
   </div>
@@ -218,17 +250,17 @@ function renderScheduleAgenda(content, event) {
     if (tracks.length) {
       days = tracks.map(t => ({ label: t.name, sessions: sessions.filter(s => s.track_id === t.id).map(mapS) }));
       const ungrouped = sessions.filter(s => !s.track_id);
-      if (ungrouped.length) days.push({ label: content.other_label || 'More', sessions: ungrouped.map(mapS) });
+      if (ungrouped.length) days.push({ label: T(content.other_label || 'More'), sessions: ungrouped.map(mapS) });
       days = days.filter(d => d.sessions.length);
     } else {
-      days = [{ label: content.day_label || 'Schedule', sessions: sessions.map(mapS) }];
+      days = [{ label: T(content.day_label || 'Schedule'), sessions: sessions.map(mapS) }];
     }
   } else {
     days = (content.days || []);
   }
 
   const tabsHtml = days.map((day, i) =>
-    `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${escapeHtml(day.label || `Day ${i+1}`)}</button>`
+    `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${escapeHtml(day.label ? T(day.label) : `${T('Day')} ${i+1}`)}</button>`
   ).join('');
   const daysHtml = days.map((day, i) => `
     <div class="evc-tab-panel${i===0?' evc-active':''}" data-day="${i}">
@@ -253,8 +285,8 @@ function renderScheduleAgenda(content, event) {
     ? `<p class="evc-live-note">◆ The agenda is managed in the <strong>Program</strong> tab. Edits there appear here automatically.</p>` : '';
   return `<section class="evc-schedule" id="schedule">
   <div class="evc-container">
-    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Program')}</p>
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Schedule & Agenda')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Program'))}</p>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Schedule & Agenda'))}</h2>
     ${manageNote}
     <div class="evc-tabs-nav">${tabsHtml}</div>
     <div class="evc-tabs-body">${daysHtml}</div>
@@ -275,8 +307,8 @@ function renderSponsors(content) {
     </div>`).join('');
   return `<section class="evc-sponsors" id="sponsors">
   <div class="evc-container">
-    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Supported By')}</p>
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Our Sponsors')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Supported By'))}</p>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Our Sponsors'))}</h2>
     ${tiers}
   </div>
 </section>`;
@@ -297,8 +329,8 @@ function renderTestimonials(content) {
     </div>`).join('');
   return `<section class="evc-testimonials" id="testimonials">
   <div class="evc-container">
-    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'What Attendees Say')}</p>
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Testimonials')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'What Attendees Say'))}</p>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Testimonials'))}</h2>
     <div class="evc-testimonials-grid">${items}</div>
   </div>
 </section>`;
@@ -312,8 +344,8 @@ function renderGallery(content) {
     </div>`).join('');
   return `<section class="evc-gallery" id="gallery">
   <div class="evc-container">
-    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Gallery')}</p>
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Event Highlights')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Gallery'))}</p>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Event Highlights'))}</h2>
     <div class="evc-gallery-grid">${images}</div>
   </div>
 </section>`;
@@ -322,22 +354,22 @@ function renderGallery(content) {
 function renderPricingTickets(content, event) {
   const tiers = (content.tiers || []).map((t, ti) => `
     <div class="evc-ticket-card${t.featured ? ' evc-ticket-featured' : ''}">
-      ${t.featured ? `<div class="evc-ticket-badge">Most Popular</div>` : ''}
+      ${t.featured ? `<div class="evc-ticket-badge">${escapeHtml(T('Most Popular'))}</div>` : ''}
       <h3 class="evc-ticket-name"${ef(`tiers.${ti}.name`)}>${escapeHtml(t.name || '')}</h3>
       <div class="evc-ticket-price">
-        ${t.price ? `<span class="evc-ticket-amount">${escapeHtml(t.currency||'$')}${escapeHtml(t.price)}</span>` : `<span class="evc-ticket-amount">Free</span>`}
+        ${t.price ? `<span class="evc-ticket-amount">${escapeHtml(t.currency||'$')}${escapeHtml(t.price)}</span>` : `<span class="evc-ticket-amount">${escapeHtml(T('Free'))}</span>`}
         ${t.period ? `<span class="evc-ticket-period">/ ${escapeHtml(t.period)}</span>` : ''}
       </div>
       ${t.description ? `<p class="evc-ticket-desc"${ef(`tiers.${ti}.description`)}>${escapeHtml(t.description)}</p>` : ''}
       <ul class="evc-ticket-features">
-        ${(t.features||[]).map(f=>`<li class="evc-ticket-feature"><span class="evc-tick">✓</span>${escapeHtml(f)}</li>`).join('')}
+        ${(t.features||[]).map(f=>`<li class="evc-ticket-feature"><span class="evc-tick">✓</span>${escapeHtml(T(f))}</li>`).join('')}
       </ul>
-      <a href="${escapeAttr(t.cta_url || '/register')}" class="evc-btn ${t.featured ? 'evc-btn-primary' : 'evc-btn-outline'} evc-ticket-cta">${escapeHtml(t.cta_label || 'Get Ticket')}</a>
+      <a href="${escapeAttr(t.cta_url || '/register')}" class="evc-btn ${t.featured ? 'evc-btn-primary' : 'evc-btn-outline'} evc-ticket-cta">${escapeHtml(T(t.cta_label || 'Get Ticket'))}</a>
     </div>`).join('');
   return `<section class="evc-pricing" id="tickets">
   <div class="evc-container">
-    <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Registration')}</p>
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Tickets & Pricing')}</h2>
+    <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Registration'))}</p>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Tickets & Pricing'))}</h2>
     ${content.subtitle ? `<p class="evc-pricing-sub"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : ''}
     <div class="evc-pricing-grid">${tiers}</div>
   </div>
@@ -361,13 +393,13 @@ function renderVenueLocation(content, event) {
   return `<section class="evc-venue" id="venue">
   <div class="evc-container evc-venue-grid">
     <div class="evc-venue-info">
-      <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'Location')}</p>
-      <h2${ef('heading')}>${escapeHtml(content.heading || 'Event Venue')}</h2>
+      <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Location'))}</p>
+      <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Event Venue'))}</h2>
       ${name ? `<h3 class="evc-venue-name">${escapeHtml(name)}</h3>` : ''}
       ${address ? `<p class="evc-venue-address">${escapeHtml(address)}</p>` : ''}
       ${city ? `<p class="evc-venue-city">${escapeHtml(city)}</p>` : ''}
       ${amenities ? `<div class="evc-amenities">${amenities}</div>` : ''}
-      ${content.directions_url ? `<a href="${escapeAttr(content.directions_url)}" class="evc-btn evc-btn-outline" target="_blank" rel="noopener noreferrer">Get Directions ↗</a>` : ''}
+      ${content.directions_url ? `<a href="${escapeAttr(content.directions_url)}" class="evc-btn evc-btn-outline" target="_blank" rel="noopener noreferrer">${escapeHtml(T('Get Directions'))} ↗</a>` : ''}
     </div>
     <div class="evc-venue-map">
       <iframe
@@ -397,8 +429,8 @@ function renderFaqAccordion(content) {
   return `<section class="evc-faq" id="faq">
   <div class="evc-container evc-faq-inner">
     <div class="evc-faq-header">
-      <p class="evc-label"${ef('label')}>${escapeHtml(content.label || 'FAQ')}</p>
-      <h2${ef('heading')}>${escapeHtml(content.heading || 'Frequently Asked Questions')}</h2>
+      <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'FAQ'))}</p>
+      <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Frequently Asked Questions'))}</h2>
     </div>
     <div class="evc-faq-list">${faqs}</div>
   </div>
@@ -410,11 +442,11 @@ function renderRegistrationCta(content) {
   return `<section class="evc-reg-cta" id="register-cta">
   <div class="evc-reg-cta-bg" aria-hidden="true"></div>
   <div class="evc-container evc-reg-cta-inner">
-    <h2${ef('heading')}>${escapeHtml(content.heading || 'Secure Your Spot')}</h2>
-    <p class="evc-reg-cta-sub"${ef('subtitle')}>${escapeHtml(content.subtitle || 'Limited seats available — register now.')}</p>
-    <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(content.cta_label || 'Register Now')}</span></a>
+    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Secure Your Spot'))}</h2>
+    <p class="evc-reg-cta-sub"${ef('subtitle')}>${escapeHtml(T(content.subtitle || 'Limited seats available — register now.'))}</p>
+    <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(T(content.cta_label || 'Register Now'))}</span></a>
     <div class="evc-trust-signals">
-      ${signals.map(s=>`<span class="evc-trust-signal"><span class="evc-tick">✓</span>${escapeHtml(s)}</span>`).join('')}
+      ${signals.map(s=>`<span class="evc-trust-signal"><span class="evc-tick">✓</span>${escapeHtml(T(s))}</span>`).join('')}
     </div>
   </div>
 </section>`;
@@ -432,13 +464,13 @@ function renderRegistrationForm(content, event) {
   // form now has exactly one renderer.
   const id = `evc-rf-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
-    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
   // Same-origin (/register on this event's own domain), so the parent can size
   // the frame to its content — no scrollbars, no guessed fixed height.
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/register?embed=1" title="Registration form"
+    <iframe class="evc-reg-frame" src="/register?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Registration form"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -466,11 +498,11 @@ function renderExhibitApply(content, event) {
   // so there is exactly one apply/checkout flow, never a second drifted copy.
   const id = `evc-ea-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
-    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/exhibit?embed=1" title="Exhibit application"
+    <iframe class="evc-reg-frame" src="/exhibit?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Exhibitor application"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -499,11 +531,11 @@ function renderFloorPlan(content, event) {
   // the explorer is: the plan sizes itself to its own box.
   const id = `evc-fp-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
-    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/floorplan?embed=1" title="Floor plan"
+    <iframe class="evc-reg-frame" src="/floorplan?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Floor plan"))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:720px;"></iframe>
   </div>
@@ -523,11 +555,11 @@ function renderRealEstateExplorer(content, event) {
   // resize that same box would be circular. Fixed height it is.
   const id = `evc-re-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
-    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : '';
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/explore?embed=1" title="3D compound explorer"
+    <iframe class="evc-reg-frame" src="/explore?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("3D compound explorer"))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:640px;"></iframe>
   </div>
@@ -539,8 +571,8 @@ function renderFooter(content, event) {
     ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-footer-logo" />`
     : `<span class="evc-footer-logo-text">${escapeHtml(event.title)}</span>`;
   const links = (content.links || []);
-  const col1 = links.slice(0, 4).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`).join('');
-  const col2 = links.slice(4, 8).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(l.label)}</a>`).join('');
+  const col1 = links.slice(0, 4).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(T(l.label))}</a>`).join('');
+  const col2 = links.slice(4, 8).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(T(l.label))}</a>`).join('');
   const socials = (content.social_links || []).map(s =>
     `<a href="${escapeAttr(s.url)}" class="evc-social" aria-label="${escapeHtml(s.platform||'')}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.icon||s.platform||'')}</a>`
   ).join('');
@@ -551,13 +583,13 @@ function renderFooter(content, event) {
       ${content.tagline ? `<p class="evc-footer-tagline"${ef('tagline')}>${escapeHtml(content.tagline)}</p>` : ''}
       ${socials ? `<div class="evc-footer-socials">${socials}</div>` : ''}
     </div>
-    ${col1 ? `<div class="evc-footer-col"><h4${ef('col1_heading')}>${escapeHtml(content.col1_heading||'Event')}</h4>${col1}</div>` : ''}
-    ${col2 ? `<div class="evc-footer-col"><h4${ef('col2_heading')}>${escapeHtml(content.col2_heading||'Info')}</h4>${col2}</div>` : ''}
+    ${col1 ? `<div class="evc-footer-col"><h4${ef('col1_heading')}>${escapeHtml(T(content.col1_heading||'Event'))}</h4>${col1}</div>` : ''}
+    ${col2 ? `<div class="evc-footer-col"><h4${ef('col2_heading')}>${escapeHtml(T(content.col2_heading||'Info'))}</h4>${col2}</div>` : ''}
   </div>
   <div class="evc-footer-bottom">
     <div class="evc-container evc-footer-bottom-inner">
-      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(event.title||'Event')}. All rights reserved.</span>
-      <span class="evc-powered">Powered by <a href="https://evenclo.com" target="_blank" rel="noopener noreferrer">evenclo</a></span>
+      <span>&copy; ${new Date().getFullYear()} ${escapeHtml(T(event.title||'Event'))}. ${escapeHtml(T('All rights reserved.'))}</span>
+      <span class="evc-powered"><a href="https://evenclo.com" target="_blank" rel="noopener noreferrer">${escapeHtml(T('Powered by evenclo'))}</a></span>
     </div>
   </div>
 </footer>`;
@@ -572,7 +604,7 @@ function renderStats(content) {
   return `<section class="evc-stats" id="stats">
   <div class="evc-container">
     ${content.label ? `<p class="evc-label"${ef('label')}>${escapeHtml(content.label)}</p>` : ''}
-    ${content.heading ? `<h2${ef('heading')}>${escapeHtml(content.heading)}</h2>` : ''}
+    ${content.heading ? `<h2${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : ''}
     <div class="evc-stats-grid">${stats}</div>
   </div>
 </section>`;
@@ -952,7 +984,7 @@ function renderWebglHero(content, event) {
     ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary"${ef('cta_label')}>${escapeHtml(content.cta_label)}</a>` : '';
   const cta2 = content.cta2_label
     ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-btn evc-btn-ghost"${ef('cta2_label')}>${escapeHtml(content.cta2_label)}</a>` : '';
-  const hint = escapeHtml(content.hint || 'Drag to explore · tap to shake');
+  const hint = escapeHtml(T(content.hint || 'Drag to explore · tap to shake'));
 
   return `<section class="evc-webgl" data-evc-preset="${escapeAttr(preset)}">
   <canvas class="evc-webgl-canvas"></canvas>
@@ -981,7 +1013,7 @@ function renderCover(content, event) {
   const meta = [];
   if (event.starts_at) {
     const d = new Date(event.starts_at);
-    meta.push(`<span class="evc-cover-meta-item">${d.toLocaleDateString('en-US',{weekday:'short',month:'long',day:'numeric',year:'numeric'})}</span>`);
+    meta.push(`<span class="evc-cover-meta-item">${d.toLocaleDateString(localeFor(LANG),{weekday:'short',month:'long',day:'numeric',year:'numeric'})}</span>`);
   }
   const place = [event.venue_name, event.venue_city].filter(Boolean).join(', ');
   if (place) meta.push(`<span class="evc-cover-meta-item">${escapeHtml(place)}</span>`);
@@ -1047,12 +1079,12 @@ function renderExhibitPackages(content, event) {
       ${(p.features || []).length ? `<ul class="evc-exhibit-list">${p.features.map(x => `<li>${escapeHtml(x)}</li>`).join('')}</ul>` : ''}
       ${p.sold_out
         ? `<span class="evc-exhibit-btn evc-exhibit-btn-out">Sold out</span>`
-        : `<a class="evc-exhibit-btn" href="${escapeAttr(url)}">${escapeHtml(content.cta_label || 'Get started')}</a>`}
+        : `<a class="evc-exhibit-btn" href="${escapeAttr(url)}">${escapeHtml(T(content.cta_label || 'Get started'))}</a>`}
     </div>`).join('');
 
   return `<section class="evc-section evc-exhibit">
     <div class="evc-container">
-      ${content.heading ? `<h2 class="evc-section-title"${ef('heading')}>${escapeHtml(content.heading)}</h2>` : ''}
+      ${content.heading ? `<h2 class="evc-section-title"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : ''}
       ${content.subheading ? `<p class="evc-section-sub"${ef('subheading')}>${escapeHtml(content.subheading)}</p>` : ''}
       <div class="evc-exhibit-grid">${cards}</div>
       ${content.footnote ? `<p class="evc-exhibit-foot"${ef('footnote')}>${escapeHtml(content.footnote)}</p>` : ''}
@@ -1128,6 +1160,36 @@ body {
 [dir="rtl"] { direction: rtl; }
 [dir="rtl"] .evc-about-grid,
 [dir="rtl"] .evc-venue-grid { direction: rtl; }
+
+/* Arabic script has a taller x-height and no capitals, so the Latin defaults
+   read cramped. Grid tracks and every spacing/alignment rule in this sheet are
+   already logical (margin-inline / padding-inline / text-align:start), so the
+   layout mirrors on its own — this is purely a legibility adjustment. */
+:lang(ar) body { line-height: 1.8; letter-spacing: 0; }
+:lang(ar) h1, :lang(ar) h2, :lang(ar) h3, :lang(ar) h4 { line-height: 1.4; letter-spacing: 0; }
+:lang(ar) .evc-label { letter-spacing: 0; }
+
+/* ── Language toggle ────────────────────────────────────── */
+.evc-lang-toggle {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; padding: 7px 12px;
+  border: 1px solid color-mix(in srgb, var(--ev-text) 22%, transparent);
+  border-radius: 999px;
+  font-size: .8125rem; font-weight: 600; line-height: 1;
+  color: var(--ev-text); text-decoration: none;
+  background: transparent; transition: background .18s, border-color .18s;
+}
+.evc-lang-toggle:hover,
+.evc-lang-toggle:focus-visible {
+  background: color-mix(in srgb, var(--ev-text) 10%, transparent);
+  border-color: color-mix(in srgb, var(--ev-text) 45%, transparent);
+}
+/* Pages with no navbar section still need a way to switch. */
+.evc-lang-float {
+  position: fixed; inset-block-start: 16px; inset-inline-end: 16px; z-index: 60;
+  background: color-mix(in srgb, var(--ev-surface) 88%, transparent);
+  backdrop-filter: blur(8px);
+}
 
 /* ── Layout ─────────────────────────────────────────────── */
 .evc-container {
@@ -2159,12 +2221,18 @@ const WEBGL_HERO_SCRIPT = `
 
 export function renderPageHtml(page, event, sections, opts = {}) {
   EDITOR_MODE = !!opts.editorMode;
+  // An event that opted out of Arabic never serves Arabic publicly. The editor
+  // preview is exempt: an author has to be able to write the translation before
+  // switching it on, and nobody but them can see it.
+  LANG = opts.lang === 'ar' && (EDITOR_MODE || event.arabic_enabled !== false) ? 'ar' : 'en';
   const primaryColor = escapeCss(event.primary_color, '#6c47ff');
   const accentColor  = escapeCss(event.accent_color,  '#ffa345');
   const bgColor      = escapeCss(event.bg_color,      '#0f0a1a');
   const surfaceColor = escapeCss(event.surface_color, '#1a1030');
   const textColor    = escapeCss(event.text_color,    '#ffffff');
-  const fontFamily   = escapeCssFont(event.font_family, 'Inter');
+  // A Latin face renders Arabic as tofu, so an Arabic page falls back to Cairo
+  // unless the tenant already picked an Arabic-capable family.
+  const fontFamily   = escapeCssFont(fontFor(LANG, event.font_family), 'Inter');
   // Sanitise font family for Google Fonts URL (replace spaces with +)
   const fontParam    = fontFamily.replace(/ /g, '+');
 
@@ -2178,9 +2246,13 @@ export function renderPageHtml(page, event, sections, opts = {}) {
     } else {
       const renderer = SECTION_RENDERERS[section.type];
       if (!renderer) return { type: section.type, html: `<!-- unknown section type: ${escapeHtml(section.type)} -->` };
-      const content = typeof section.content === 'string'
+      const raw = typeof section.content === 'string'
         ? JSON.parse(section.content)
         : (section.content || {});
+      // Tenant translations live at content.i18n.<lang>, mirroring the content
+      // shape, so they ride along with the wholesale content PATCH, the
+      // published snapshot, export/import and revision history for free.
+      const content = mergeI18n(raw, LANG);
       inner = renderer(content, event);
     }
 
@@ -2222,7 +2294,14 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   const needsSchedule  = activeSections.some(s => s.type === 'schedule_agenda' && !s.override_html);
   const needsFaq       = activeSections.some(s => s.type === 'faq_accordion' && !s.override_html);
   const needsWebgl     = activeSections.some(s => s.type === 'webgl_hero' && !s.override_html);
-  const dir = event.rtl ? 'rtl' : 'ltr';
+  // An Arabic render is RTL by definition; otherwise the event's own setting
+  // still governs (an event can be Hebrew, or English-but-RTL).
+  const dir = LANG === 'ar' ? 'rtl' : (event.rtl ? 'rtl' : 'ltr');
+
+  // A page with no navbar section would otherwise have nowhere to switch
+  // language from, so it gets a floating pill instead.
+  const hasNavbar = rendered.some(r => (r.type === 'navbar' || r.type === 'header') && r.html);
+  const floatingToggle = hasNavbar ? '' : langToggleHtml(event).replace('class="evc-lang-toggle"', 'class="evc-lang-toggle evc-lang-float"');
 
   // SEO — page-level overrides fall back to event-level values
   const metaTitle       = page.meta_title       || `${page.title} — ${event.title}`;
@@ -2233,7 +2312,7 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   const googleFontsUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFamily)}:wght@400;500;600;700;800;900&display=swap`;
 
   const html = `<!DOCTYPE html>
-<html lang="${escapeAttr(event.locale || 'en')}" dir="${dir}">
+<html lang="${escapeAttr(LANG === 'ar' ? 'ar' : (event.locale || 'en'))}" dir="${dir}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -2250,6 +2329,7 @@ ${ogImage         ? `<meta property="og:image"       content="${escapeAttr(ogIma
 <style>${css.replace(/FONT_PLACEHOLDER/g, fontFamily)}${SETTINGS_CSS}</style>
 </head>
 <body>
+${floatingToggle}
 ${sectionsHtml}
 <script>${NAVBAR_SCRIPT}</script>
 ${needsCountdown ? `<script>${COUNTDOWN_SCRIPT}</script>` : ''}
@@ -2261,6 +2341,7 @@ ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
 </body>
 </html>`;
   EDITOR_MODE = false;
+  LANG = 'en';
   return html;
 }
 

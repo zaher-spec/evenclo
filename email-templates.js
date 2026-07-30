@@ -38,9 +38,14 @@ export async function qrImagesFor(html, qrCodeValue) {
   }
 }
 
-async function getConfirmationOverride(pool, eventId) {
+// Prefer the row in the registrant's language, fall back to the English one.
+// ORDER BY puts the requested language first so a tenant who has only authored
+// English still gets their override rather than the built-in template.
+async function getConfirmationOverride(pool, eventId, lang = 'en') {
   const { rows } = await pool.query(
-    `SELECT subject, body_html FROM email_templates WHERE event_id = $1 AND key = 'confirmation'`, [eventId]);
+    `SELECT subject, body_html, lang FROM email_templates
+      WHERE event_id = $1 AND key = 'confirmation' AND lang IN ($2, 'en')
+      ORDER BY (lang = $2) DESC LIMIT 1`, [eventId, lang]);
   return rows[0] || null;
 }
 
@@ -69,7 +74,7 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
 // Send the confirmation using the event's override when one exists;
 // callers fall back to the built-in sender when this returns null.
 export async function sendConfirmationViaOverride(pool, ev, reg) {
-  const tpl = await getConfirmationOverride(pool, ev.id);
+  const tpl = await getConfirmationOverride(pool, ev.id, reg.lang === 'ar' ? 'ar' : 'en');
   if (!tpl) return null;
   return sendRawEmail({
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
@@ -113,18 +118,27 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
           `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
            WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
+        // A campaign is scheduled against one template row, but a tenant may have
+        // authored an Arabic sibling (same name, lang='ar'). Load it once and use
+        // it for the recipients who registered in Arabic.
+        const { rows: sibs } = await pool.query(
+          `SELECT lang, subject, body_html FROM email_templates
+            WHERE event_id = $1 AND name = $2`, [ev.id, job.tpl_name]);
+        const byLang = new Map(sibs.map(s => [s.lang, s]));
         let sent = 0, failed = 0;
         for (const reg of regs) {
+          const v = (reg.lang === 'ar' && byLang.get('ar'))
+            || { subject: job.tpl_subject, body_html: job.tpl_body };
           const r = await sendRawEmail({
             toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
-            subject: renderMergeTags(job.tpl_subject, reg, ev),
-            html: renderMergeTags(job.tpl_body, reg, ev),
+            subject: renderMergeTags(v.subject, reg, ev),
+            html: renderMergeTags(v.body_html, reg, ev),
             qrCodeValue: reg.qr_code,
           });
           await pool.query(
             `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error)
              VALUES ($1,$2,$3,$4,$5,$6)`,
-            [ev.id, reg.id, 'scheduled:' + job.tpl_name, renderMergeTags(job.tpl_subject, reg, ev),
+            [ev.id, reg.id, 'scheduled:' + job.tpl_name, renderMergeTags(v.subject, reg, ev),
              r.ok !== false ? 'sent' : 'failed', r.error ? String(r.error).slice(0, 500) : null]);
           if (r.ok !== false) sent++; else failed++;
         }

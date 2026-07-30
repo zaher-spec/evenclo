@@ -7,6 +7,8 @@
 //
 // No external dependencies.
 
+import { t, tf, localize, fontFor } from './i18n.js';
+
 // ── safety helpers ────────────────────────────────────────
 
 function esc(str) {
@@ -14,6 +16,38 @@ function esc(str) {
   return String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 function escAttr(str) { return esc(str); }
+
+// ── language ──────────────────────────────────────────────
+// Module-level flag set by renderFormHtml, matching how section-renderer.js
+// carries language. Every renderer below is synchronous, so no request can
+// observe another's language. validateSubmission is exported and called
+// independently of rendering, so it takes lang as an explicit argument.
+let LANG = 'en';
+function T(s) { return t(LANG, s); }
+// Translated string as a JS literal, for the inlined client script. The
+// dictionary stays on the server; only the resolved strings ship. JSON.stringify
+// handles the quoting, so Arabic text containing an apostrophe can't break out.
+function J(s) { return JSON.stringify(T(s)); }
+
+// A field's translatable text, resolved once so no per-field-type renderer has
+// to know about languages. Order: the tenant's own translation, then the
+// dictionary (which covers built-ins like "Full name" with nothing stored),
+// then the English source.
+const FIELD_TEXT_KEYS = ['label', 'placeholder', 'helper_text'];
+function localizeField(field, lang = LANG) {
+  if (!field) return field;
+  const out = localize(field, lang, FIELD_TEXT_KEYS);
+  // Options are translated BY INDEX and only their label: `value` is the answer
+  // that gets stored and matched by conditional logic, so it must never change.
+  if (Array.isArray(field.options)) {
+    const tr = (lang !== 'en' && field.i18n && field.i18n[lang] && field.i18n[lang].options) || null;
+    out.options = field.options.map((o, i) => {
+      const label = (tr && tr[i]) || t(lang, o.label);
+      return label === o.label ? o : { ...o, label };
+    });
+  }
+  return out;
+}
 
 // ── logic evaluator (runs both server + client-side) ─────
 
@@ -116,7 +150,7 @@ function evaluateLogic(fields, vals, attendeeTypeId) {
  * Server-side submission validation.
  * Returns { ok: true } or { ok: false, errors: {field_id: message} }
  */
-export function validateSubmission(fields, rawValues, attendeeTypeId) {
+export function validateSubmission(fields, rawValues, attendeeTypeId, lang = 'en') {
   const { visibleIds, requiredIds } = evaluateLogic(fields, rawValues, attendeeTypeId);
   const errors = {};
 
@@ -124,9 +158,13 @@ export function validateSubmission(fields, rawValues, attendeeTypeId) {
     if (!visibleIds.has(field.id)) continue;  // hidden — skip entirely
     const val = rawValues[field.id];
     const isEmpty = val == null || val === '' || (Array.isArray(val) && !val.length);
+    // The message interpolates the field's label, so it has to be the label the
+    // attendee actually saw — otherwise an Arabic form reports errors against
+    // English field names.
+    const name = localizeField(field, lang).label;
 
     if (requiredIds.has(field.id) && isEmpty) {
-      errors[field.id] = `${field.label} is required`;
+      errors[field.id] = tf(lang, '{field} is required', { field: name });
       continue;
     }
     if (isEmpty) continue;
@@ -134,16 +172,16 @@ export function validateSubmission(fields, rawValues, attendeeTypeId) {
     const v = field.validation || {};
     // min/max length for text fields
     if (v.min && String(val).length < v.min) {
-      errors[field.id] = `${field.label} must be at least ${v.min} characters`;
+      errors[field.id] = tf(lang, '{field} must be at least {n} characters', { field: name, n: v.min });
     }
     if (v.max && String(val).length > v.max) {
-      errors[field.id] = `${field.label} must be at most ${v.max} characters`;
+      errors[field.id] = tf(lang, '{field} must be at most {n} characters', { field: name, n: v.max });
     }
     // number min/max
     if (field.field_type === 'number' || field.field_type === 'rating') {
       const n = parseFloat(val);
-      if (v.min != null && n < v.min) errors[field.id] = `${field.label} must be ≥ ${v.min}`;
-      if (v.max != null && n > v.max) errors[field.id] = `${field.label} must be ≤ ${v.max}`;
+      if (v.min != null && n < v.min) errors[field.id] = tf(lang, '{field} must be ≥ {n}', { field: name, n: v.min });
+      if (v.max != null && n > v.max) errors[field.id] = tf(lang, '{field} must be ≤ {n}', { field: name, n: v.max });
     }
     // multiselect min/max
     if (field.field_type === 'multiselect' || field.field_type === 'checkbox') {
@@ -151,19 +189,19 @@ export function validateSubmission(fields, rawValues, attendeeTypeId) {
       try { arr = JSON.parse(val); } catch (_) { arr = [val]; }
       if (!Array.isArray(arr)) arr = [arr];
       if (v.min_selections && arr.length < v.min_selections) {
-        errors[field.id] = `Select at least ${v.min_selections} option(s)`;
+        errors[field.id] = tf(lang, 'Select at least {n} option(s)', { n: v.min_selections });
       }
       if (v.max_selections && arr.length > v.max_selections) {
-        errors[field.id] = `Select at most ${v.max_selections} option(s)`;
+        errors[field.id] = tf(lang, 'Select at most {n} option(s)', { n: v.max_selections });
       }
     }
     // email
     if (field.field_type === 'email' && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
-      errors[field.id] = 'Please enter a valid email address';
+      errors[field.id] = t(lang, 'Please enter a valid email address');
     }
     // url
     if (field.field_type === 'url' && val) {
-      try { new URL(val); } catch (_) { errors[field.id] = 'Please enter a valid URL (include https://)'; }
+      try { new URL(val); } catch (_) { errors[field.id] = t(lang, 'Please enter a valid URL (include https://)'); }
     }
   }
 
@@ -172,8 +210,10 @@ export function validateSubmission(fields, rawValues, attendeeTypeId) {
 
 // ── field HTML renderers ──────────────────────────────────
 
-function renderFieldHtml(field, value = '', opts = {}) {
+function renderFieldHtml(rawField, value = '', opts = {}) {
   const { preview = false } = opts;
+  // Resolved once, here, so every `case` below reads already-translated text.
+  const field = localizeField(rawField);
   const id = `f_${field.id.replace(/-/g,'_')}`;
   // Built-ins carry a stable key so gatherBuyer() can find them by name in BOTH
   // single-page and multi-step forms. Everything else is addressed by uuid.
@@ -204,7 +244,7 @@ function renderFieldHtml(field, value = '', opts = {}) {
     case 'rating': {
       const max = field.validation?.max || 5;
       const stars = Array.from({length: max}, (_, i) => i + 1).map(n => `
-        <label class="erf-star-label" title="${n} star${n>1?'s':''}">
+        <label class="erf-star-label" title="${tf(LANG, '{n} of {max}', { n, max })}">
           <input type="radio" name="${name}" value="${n}"${value===String(n)?' checked':''} />
           <span>★</span>
         </label>`).join('');
@@ -215,7 +255,7 @@ function renderFieldHtml(field, value = '', opts = {}) {
     case 'select': {
       const opts2 = Array.isArray(field.options) ? field.options : [];
       const optHtml = opts2.map(o => `<option value="${escAttr(o.value)}"${value===o.value?' selected':''}>${esc(o.label)}</option>`).join('');
-      input = `<select id="${id}" name="${name}"${reqAttr}><option value="">Select…</option>${optHtml}</select>`;
+      input = `<select id="${id}" name="${name}"${reqAttr}><option value="">${esc(T('Select…'))}</option>${optHtml}</select>`;
       break;
     }
 
@@ -262,9 +302,9 @@ function renderFieldHtml(field, value = '', opts = {}) {
     case 'daterange':
       input = `
         <div class="erf-date-range">
-          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">From</label><input type="date" name="${name}_from" id="${id}_from"${reqAttr} /></div>
+          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">${esc(T('From'))}</label><input type="date" name="${name}_from" id="${id}_from"${reqAttr} /></div>
           <span class="erf-date-sep">→</span>
-          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">To</label><input type="date" name="${name}_to" id="${id}_to"${reqAttr} /></div>
+          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">${esc(T('To'))}</label><input type="date" name="${name}_to" id="${id}_to"${reqAttr} /></div>
         </div>`;
       break;
 
@@ -278,18 +318,18 @@ function renderFieldHtml(field, value = '', opts = {}) {
 
     case 'country': {
       // Abbreviated list — full list loaded client-side from /public/countries.json
-      input = `<select id="${id}" name="${name}"${reqAttr} class="erf-country-select" data-country-field="true"><option value="">Select country…</option></select>`;
+      input = `<select id="${id}" name="${name}"${reqAttr} class="erf-country-select" data-country-field="true"><option value="">${esc(T('Select country…'))}</option></select>`;
       break;
     }
 
     case 'consent': {
-      const body = field.helper_text || 'I agree to the terms and conditions.';
+      const body = T(field.helper_text || 'I agree to the terms and conditions.');
       input = `
         <div class="erf-consent">
           <div class="erf-consent-body">${body}</div>
           <label class="erf-option erf-consent-check">
             <input type="checkbox" name="${name}" value="true"${value==='true'?' checked':''}${reqAttr} />
-            I agree
+            ${esc(T('I agree'))}
           </label>
         </div>`;
       return wrapField(field, input, id, { hideLabel: false });
@@ -303,10 +343,13 @@ function renderFieldHtml(field, value = '', opts = {}) {
       const cols   = Array.isArray(field.options?.columns) ? field.options.columns : [];
       let values2 = {};
       try { values2 = JSON.parse(value || '{}'); } catch (_) {}
-      const head = `<tr><th></th>${cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`;
+      // Matrix rows/columns are bare strings, not {label,value} options, so they
+      // only get the dictionary — a tenant's own matrix wording stays English
+      // until matrix gains its own translation shape.
+      const head = `<tr><th></th>${cols.map(c=>`<th>${esc(T(c))}</th>`).join('')}</tr>`;
       const body2 = rows2.map(r => `
         <tr>
-          <td>${esc(r)}</td>
+          <td>${esc(T(r))}</td>
           ${cols.map(c => `<td><input type="radio" name="${name}[${escAttr(r)}]" value="${escAttr(c)}"${values2[r]===c?' checked':''} /></td>`).join('')}
         </tr>`).join('');
       input = `<table class="erf-matrix"><thead>${head}</thead><tbody>${body2}</tbody></table>`;
@@ -462,19 +505,21 @@ function whatsappConsentHtml(event, fields, formId) {
   if (!event.whatsapp_enabled) return '';
   const hasPhone = (fields || []).some(f => f.field_key === 'phone' || f.field_type === 'phone');
   if (!hasPhone) return '';
-  const label = event.whatsapp_consent_label
-    || `Send my ticket and event updates to me on WhatsApp`;
+  const label = T(event.whatsapp_consent_label
+    || `Send my ticket and event updates to me on WhatsApp`);
   return `
       <div class="erf-field erf-consent">
         <label class="erf-check">
           <input type="checkbox" id="${formId}_wa" name="whatsapp_opt_in" />
           <span>${esc(label)}</span>
         </label>
-        <p class="erf-consent-note">You can opt out at any time by replying STOP.</p>
+        <p class="erf-consent-note">${esc(T('You can opt out at any time by replying STOP.'))}</p>
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {} }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en' }) {
+  // An event that opted out of Arabic never serves an Arabic form.
+  LANG = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   // A field whose field_key matches a query param gets that param's value as
   // its initial value — e.g. ?unit=<id> populates the auto-provisioned
   // 'interested_unit' hidden field. Additive: nothing was ever prefilled
@@ -485,11 +530,14 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
   const bg       = event.bg_color       || '#0f0a1a';
   const surface  = event.surface_color  || '#1a1030';
   const text     = event.text_color     || '#ffffff';
-  const font     = event.font_family    || 'Inter';
+  // A Latin face renders Arabic as tofu, so fall back to Cairo.
+  const font     = fontFor(LANG, event.font_family || 'Inter');
   const isMulti  = event.form_mode === 'multi' && steps.length > 0;
   const formId   = `erf_${Math.random().toString(36).slice(2,8)}`;
-  const successMsg = esc(event.form_success_msg || "You're registered! Check your email for your QR ticket.");
-  const submitLabel = esc(event.form_submit_label || 'Register');
+  // These two are tenant-authored but usually left at the default, so running
+  // them through the dictionary translates the common case for free.
+  const successMsg = esc(T(event.form_success_msg || "You're registered! Check your email for your QR ticket."));
+  const submitLabel = esc(T(event.form_submit_label || 'Register'));
   const gfUrl    = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
 
   const css = FORM_CSS
@@ -500,14 +548,14 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
   // ---- attendee type selector ----
   const typeSelector = types.length > 1 ? `
     <div id="${formId}_type_section">
-      <div class="erf-step-title">Select your registration type</div>
+      <div class="erf-step-title">${esc(T('Select your registration type'))}</div>
       <div class="erf-type-selector" id="${formId}_types">
-        ${types.map(t => `
-          <div class="erf-type-card" data-type-id="${escAttr(t.id)}" data-type-name="${escAttr(t.name)}" role="button" tabindex="0">
-            <div class="erf-type-card-name">${esc(t.name)}</div>
-            ${t.description ? `<div class="erf-type-card-desc">${esc(t.description)}</div>` : ''}
-            <div class="erf-type-card-price">${t.price != null ? `$${t.price}` : 'Free'}</div>
-          </div>`).join('')}
+        ${types.map(raw => { const t2 = localize(raw, LANG, ['name', 'description']); return `
+          <div class="erf-type-card" data-type-id="${escAttr(raw.id)}" data-type-name="${escAttr(raw.name)}" role="button" tabindex="0">
+            <div class="erf-type-card-name">${esc(t2.name)}</div>
+            ${t2.description ? `<div class="erf-type-card-desc">${esc(t2.description)}</div>` : ''}
+            <div class="erf-type-card-price">${raw.price != null ? `$${raw.price}` : esc(T('Free'))}</div>
+          </div>`; }).join('')}
       </div>
     </div>` : '';
 
@@ -518,7 +566,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
       <div class="erf-progress" id="${formId}_progress">
         ${steps.map((s, i) => `
           <div class="erf-progress-step${i===0?' active':''}" data-step-idx="${i}">
-            <div class="erf-progress-step-inner">${esc(s.title)}</div>
+            <div class="erf-progress-step-inner">${esc(localize(s, LANG, ['title']).title)}</div>
           </div>`).join('')}
       </div>`;
 
@@ -527,8 +575,8 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
       const fieldsHtml = stepFields.map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('');
       return `
         <div class="erf-step${i===0?' active':''}" data-step-idx="${i}" id="${formId}_step_${i}">
-          <div class="erf-step-title">${esc(s.title)}</div>
-          ${fieldsHtml || '<p style="color:var(--erf-muted);font-size:13px;">No fields in this step yet.</p>'}
+          <div class="erf-step-title">${esc(localize(s, LANG, ['title']).title)}</div>
+          ${fieldsHtml || `<p style="color:var(--erf-muted);font-size:13px;">${esc(T('No fields in this step yet.'))}</p>`}
         </div>`;
     }).join('');
 
@@ -536,7 +584,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
     const unassigned = fields.filter(f => !f.step_id && f.field_type !== 'hidden');
     const unassignedHtml = unassigned.length ? `
       <div class="erf-step" data-step-idx="${steps.length}" id="${formId}_step_${steps.length}">
-        <div class="erf-step-title">Additional information</div>
+        <div class="erf-step-title">${esc(T('Additional information'))}</div>
         ${unassigned.map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('')}
         ${whatsappConsentHtml(event, fields, formId)}
       </div>` : '';
@@ -552,8 +600,8 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
     formBody = `${progress}${stepDivs}${unassignedHtml}${hiddenOrphansHtml}
       <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
       <div class="erf-nav" id="${formId}_nav">
-        <button type="button" class="erf-btn erf-btn-secondary" id="${formId}_back" style="display:none;">← Back</button>
-        <button type="button" class="erf-btn erf-btn-primary" id="${formId}_next">Next →</button>
+        <button type="button" class="erf-btn erf-btn-secondary" id="${formId}_back" style="display:none;">${esc(T('← Back'))}</button>
+        <button type="button" class="erf-btn erf-btn-primary" id="${formId}_next">${esc(T('Next →'))}</button>
         <button type="submit" class="erf-btn erf-btn-primary" id="${formId}_submit" style="display:none;">${submitLabel}</button>
       </div>`;
   } else {
@@ -574,14 +622,15 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
   }
 
   // ---- client-side JS (logic engine + form behaviour) ----
-  const clientJs = buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase });
+  const clientJs = buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase,
+    submitLabelText: T(event.form_submit_label || 'Register') });
 
   return `<!DOCTYPE html>
-<html lang="${escAttr(event.locale||'en')}" dir="${event.rtl?'rtl':'ltr'}">
+<html lang="${escAttr(LANG === 'ar' ? 'ar' : (event.locale||'en'))}" dir="${LANG === 'ar' || event.rtl ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Register — ${esc(event.title)}</title>
+<title>${esc(T('Register'))} — ${esc(event.title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
@@ -602,14 +651,14 @@ ${embed ? `<style>
   ${typeSelector}
   <form id="${formId}" novalidate style="${types.length > 1 ? 'display:none;' : ''}">
     <div aria-hidden="true" style="position:absolute;left:-9999px;top:-9999px;height:0;width:0;overflow:hidden;">
-      <label>Company website<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
+      <label>${esc(T('Company website'))}<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
     </div>
     ${formBody}
     <p class="erf-global-error" id="${formId}_global_err"></p>
   </form>
   <div class="erf-success" id="${formId}_success">
     <div class="erf-success-icon" aria-hidden="true">✓</div>
-    <h2>You're registered!</h2>
+    <h2>${esc(T("You're registered!"))}</h2>
     <p>${successMsg}</p>
   </div>
 </div>
@@ -642,7 +691,7 @@ window.__INVITE_TOKEN = ${JSON.stringify(invite.token)};
 </html>`;
 }
 
-function buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase = '' }) {
+function buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase = '', submitLabelText = 'Register' }) {
   // Serialize field rules for client-side evaluation
   const fieldData = fields.map(f => ({
     id: f.id,
@@ -843,7 +892,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
   function ensurePhaseEls(){
     if (ticketPhaseEl) return;
     var wrap = qs('.erf-wrap');
-    loadingEl = document.createElement('div'); loadingEl.className = 'erf-loading'; loadingEl.textContent = 'Loading tickets…'; loadingEl.style.display = 'none';
+    loadingEl = document.createElement('div'); loadingEl.className = 'erf-loading'; loadingEl.textContent = ${J('Loading tickets…')}; loadingEl.style.display = 'none';
     ticketPhaseEl = document.createElement('div'); ticketPhaseEl.className = 'erf-ticket-phase'; ticketPhaseEl.style.display = 'none';
     payPhaseEl = document.createElement('div'); payPhaseEl.className = 'erf-pay-phase'; payPhaseEl.style.display = 'none';
     var pos = (CFG && CFG.ticket_step_position) || 'before';
@@ -872,9 +921,9 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
       var price = (t.kind === 'free') ? '<span class="erf-tc-price free">Free</span>' : '<span class="erf-tc-price">' + currC() + ' ' + moneyC(t.price) + '</span>';
       return '<div class="erf-ticket-card" data-ticket="' + t.id + '"><div class="erf-tc-main"><div class="erf-tc-name">' + escHtml(t.name) + '</div>' + (t.description ? '<div class="erf-tc-desc">' + escHtml(t.description) + '</div>' : '') + '</div>' + price + '</div>';
     }).join('');
-    ticketPhaseEl.innerHTML = '<div class="erf-step-title">Select your ticket</div>' + cards
-      + '<div class="erf-qty" id="' + formId + '_qtywrap" style="display:none;"><span style="font-size:13px;color:var(--erf-muted)">Quantity</span><button type="button" data-q="dec">−</button><input type="number" id="' + formId + '_qty" value="1" min="1"/><button type="button" data-q="inc">+</button></div>'
-      + '<div class="erf-nav"><button type="button" class="erf-btn erf-btn-primary" id="' + formId + '_tkcont" disabled>Continue →</button></div>';
+    ticketPhaseEl.innerHTML = '<div class="erf-step-title">' + ${J('Select your ticket')} + '</div>' + cards
+      + '<div class="erf-qty" id="' + formId + '_qtywrap" style="display:none;"><span style="font-size:13px;color:var(--erf-muted)">' + ${J('Quantity')} + '</span><button type="button" data-q="dec">−</button><input type="number" id="' + formId + '_qty" value="1" min="1"/><button type="button" data-q="inc">+</button></div>'
+      + '<div class="erf-nav"><button type="button" class="erf-btn erf-btn-primary" id="' + formId + '_tkcont" disabled>' + ${J('Continue →')} + '</button></div>';
     qsa('.erf-ticket-card', ticketPhaseEl).forEach(function(card){
       card.addEventListener('click', function(){
         qsa('.erf-ticket-card', ticketPhaseEl).forEach(function(c){ c.classList.remove('selected'); });
@@ -898,7 +947,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     else { proceedToPayOrRegister(); }
   }
   function proceedToPayOrRegister(){
-    if (payActive && !selTicket) { showGlobalError('Please select a ticket.'); return; }
+    if (payActive && !selTicket) { showGlobalError(${J('Please select a ticket.')}); return; }
     if (selTicket && selTicket.kind !== 'free' && Number(selTicket.price) > 0) showPayPhase();
     else doRegister();
   }
@@ -906,26 +955,26 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     if (formEl) formEl.style.display = 'none';
     if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
     var methods = (CFG && CFG.payment_methods) || [];
-    if (!methods.length) { showGlobalError('No payment method is available. Please contact the organizer.'); if (formEl) formEl.style.display = ''; return; }
+    if (!methods.length) { showGlobalError(${J('No payment method is available. Please contact the organizer.')}); if (formEl) formEl.style.display = ''; return; }
     selProvider = methods[0].provider_id;
     var unit = Number(selTicket.price), sub = unit * selQty, total = sub, taxLine = '';
     function row(a, b){ return '<div class="erf-pay-row"><span>' + a + '</span><span>' + b + '</span></div>'; }
     if (CFG.tax && CFG.tax.enabled && CFG.tax.rate) {
-      if (CFG.tax.inclusive) { var net = sub / (1 + CFG.tax.rate / 100); taxLine = row(escHtml(CFG.tax.name) + ' (incl.)', currC() + ' ' + moneyC(sub - net)); }
+      if (CFG.tax.inclusive) { var net = sub / (1 + CFG.tax.rate / 100); taxLine = row(escHtml(CFG.tax.name) + ' ' + ${J('(incl.)')}, currC() + ' ' + moneyC(sub - net)); }
       else { var tax = sub * CFG.tax.rate / 100; taxLine = row(escHtml(CFG.tax.name) + ' (' + CFG.tax.rate + '%)', currC() + ' ' + moneyC(tax)); total = sub + tax; }
     }
     var methodHtml = methods.length > 1 ? methods.map(function(m, i){ return '<div class="erf-pay-method' + (i === 0 ? ' selected' : '') + '" data-pm="' + m.provider_id + '"><input type="radio" name="' + formId + '_pm" ' + (i === 0 ? 'checked' : '') + '/> ' + escHtml(m.label || m.provider) + '</div>'; }).join('') : '';
     var grand = Math.max(0, total - discountAmt);
-    var discLine = discountAmt > 0 ? row('Discount', '− ' + currC() + ' ' + moneyC(discountAmt)) : '';
-    payPhaseEl.innerHTML = '<div class="erf-step-title">Payment</div><div class="erf-pay-summary">'
+    var discLine = discountAmt > 0 ? row(${J('Discount')}, '− ' + currC() + ' ' + moneyC(discountAmt)) : '';
+    payPhaseEl.innerHTML = '<div class="erf-step-title">' + ${J('Payment')} + '</div><div class="erf-pay-summary">'
       + row(escHtml(selTicket.name) + ' × ' + selQty, currC() + ' ' + moneyC(sub)) + taxLine + discLine
-      + '<div class="erf-pay-total"><span>Total</span><span>' + currC() + ' ' + moneyC(grand) + '</span></div></div>'
+      + '<div class="erf-pay-total"><span>' + ${J('Total')} + '</span><span>' + currC() + ' ' + moneyC(grand) + '</span></div></div>'
       + '<div class="erf-promo" style="display:flex;gap:8px;margin-bottom:14px;">'
-      + '<input type="text" id="' + formId + '_promo" placeholder="Promo code" value="' + escHtml(appliedCode) + '" style="flex:1;text-transform:uppercase;" />'
-      + '<button type="button" class="erf-btn" id="' + formId + '_promo_apply" style="padding:11px 18px;">' + (discountAmt > 0 ? 'Remove' : 'Apply') + '</button></div>'
+      + '<input type="text" id="' + formId + '_promo" placeholder="' + ${J('Promo code')} + '" value="' + escHtml(appliedCode) + '" style="flex:1;text-transform:uppercase;" />'
+      + '<button type="button" class="erf-btn" id="' + formId + '_promo_apply" style="padding:11px 18px;">' + (discountAmt > 0 ? ${J('Remove')} : ${J('Apply')}) + '</button></div>'
       + '<p class="erf-promo-msg" id="' + formId + '_promo_msg" style="font-size:12.5px;margin:-8px 0 12px;"></p>'
       + (methodHtml ? '<div style="margin-bottom:16px">' + methodHtml + '</div>' : '')
-      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">Pay ' + currC() + ' ' + moneyC(grand) + '</button>'
+      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">' + ${J('Pay')} + ' ' + currC() + ' ' + moneyC(grand) + '</button>'
       + '<p class="erf-global-error" id="' + formId + '_pay_err"></p>';
     payPhaseEl.style.display = '';
     qsa('.erf-pay-method', payPhaseEl).forEach(function(m){ m.addEventListener('click', function(){ qsa('.erf-pay-method', payPhaseEl).forEach(function(x){ x.classList.remove('selected'); var r = x.querySelector('input'); if (r) r.checked = false; }); m.classList.add('selected'); var r = m.querySelector('input'); if (r) r.checked = true; selProvider = m.dataset.pm; }); });
@@ -934,23 +983,23 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
       if (discountAmt > 0) { appliedCode = ''; discountAmt = 0; showPayPhase(); return; } // Remove
       var code = (qs('#' + formId + '_promo').value || '').trim();
       if (!code) return;
-      if (PREVIEW) { if (msg) { msg.style.color = 'var(--erf-muted,#888)'; msg.textContent = 'Preview: codes are checked at checkout.'; } return; }
+      if (PREVIEW) { if (msg) { msg.style.color = 'var(--erf-muted,#888)'; msg.textContent = ${J('Preview: codes are checked at checkout.')}; } return; }
       fetch(API_BASE + '/api/apply-code', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: code, attendee_type_id: selectedTypeId, items: [{ ticket_id: selTicket.id, quantity: selQty }] }) })
         .then(function(r){ return r.json(); })
         .then(function(d){
           if (d && d.valid) { appliedCode = code; discountAmt = Number(d.discount_amount) || 0; showPayPhase(); }
-          else if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = (d && d.message) || 'That code isn’t valid.'; }
+          else if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = (d && d.message) || ${J('That code isn’t valid.')}; }
         })
-        .catch(function(){ if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = 'Could not check that code.'; } });
+        .catch(function(){ if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = ${J('Could not check that code.')}; } });
     });
     qs('#' + formId + '_pay').addEventListener('click', doCheckout);
   }
   function doCheckout(){
     var btn = qs('#' + formId + '_pay'), err = qs('#' + formId + '_pay_err');
     if (err) err.style.display = 'none';
-    if (PREVIEW) { if (err){ err.textContent = 'Preview: this is where the payment gateway opens. No order is created.'; err.style.display = 'block'; } return; }
-    if (btn) { btn.disabled = true; btn.textContent = 'Starting payment…'; }
+    if (PREVIEW) { if (err){ err.textContent = ${J('Preview: this is where the payment gateway opens. No order is created.')}; err.style.display = 'block'; } return; }
+    if (btn) { btn.disabled = true; btn.textContent = ${J('Starting payment…')}; }
     fetch(API_BASE + '/api/checkout', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       body: JSON.stringify({ attendee_type_id: selectedTypeId, provider_id: selProvider,
@@ -959,8 +1008,8 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
         items: [{ ticket_id: selTicket.id, quantity: selQty }], responses: buyerCache.responses,
         discount_code: appliedCode || null })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
-    .then(function(res){ if (!res.ok) throw new Error(res.data.error || 'Could not start payment'); window.location.href = res.data.redirect_url; })
-    .catch(function(e){ if (err){ err.textContent = e.message + ' Please try again.'; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = 'Retry payment'; } });
+    .then(function(res){ if (!res.ok) throw new Error(res.data.error || ${J('Could not start payment')}); window.location.href = res.data.redirect_url; })
+    .catch(function(e){ if (err){ err.textContent = e.message + ' ' + ${J('Please try again.')}; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = ${J('Retry payment')}; } });
   }
   function gatherBuyer(){
     var vals = getAllVals();
@@ -996,7 +1045,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     var errEl = qs('#' + formId + '_global_err');
     var submitBtn = qs('#' + formId + '_submit') || qs('#' + formId + '_tkcont');
     if (PREVIEW) { showSuccess(); return; }
-    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting…'; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = ${J('Submitting…')}; }
     fetch(API_BASE + '/api/registrants', {
       method: 'POST', headers: {'Content-Type':'application/json'},
       // gatherBuyer() has always collected a phone; it was never sent, so
@@ -1010,11 +1059,14 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
         form_elapsed_ms: (Date.now() - (window.__ERF_T0 || Date.now())) })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
-      if (!result.ok) throw new Error(result.data.error || 'Registration failed');
+      if (!result.ok) throw new Error(result.data.error || ${J('Registration failed')});
       showSuccess();
     }).catch(function(err){
       if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
-      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = ${JSON.stringify(fields[0]?.form_submit_label || 'Register')}; }
+      // This used to read fields[0].form_submit_label — a property no field row
+      // has — so a failed submit always relabelled the button 'Register',
+      // discarding the tenant's own wording. Now it restores the real label.
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = ${JSON.stringify(submitLabelText)}; }
     });
   }
 
@@ -1053,18 +1105,19 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
 // Payment return page — where the gateway redirects the buyer back to. Reads the
 // order id from the query (Paymob appends merchant_order_id) and polls order
 // status; the webhook is the real source of truth, this is just UX.
-export function renderPaymentReturnHtml({ event }) {
+export function renderPaymentReturnHtml({ event, lang = 'en' }) {
+  LANG = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const primary = event.primary_color || '#6c47ff';
   const bg = event.bg_color || '#0f0a1a';
   const surface = event.surface_color || '#1a1030';
   const text = event.text_color || '#ffffff';
-  const font = event.font_family || 'Inter';
+  const font = fontFor(LANG, event.font_family || 'Inter');
   const gfUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
   return `<!DOCTYPE html>
-<html lang="${escAttr(event.locale || 'en')}" dir="${event.rtl ? 'rtl' : 'ltr'}">
+<html lang="${escAttr(LANG === 'ar' ? 'ar' : (event.locale || 'en'))}" dir="${LANG === 'ar' || event.rtl ? 'rtl' : 'ltr'}">
 <head>
 <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Payment — ${esc(event.title)}</title>
+<title>${esc(T('Payment'))} — ${esc(event.title)}</title>
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
 <style>
   body { margin:0; background:${bg}; color:${text}; font-family:'${font}',sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
@@ -1082,8 +1135,8 @@ export function renderPaymentReturnHtml({ event }) {
 <body>
 <div class="card" id="card">
   <div class="spin"></div>
-  <h1>Confirming your payment…</h1>
-  <p>Please wait a moment while we confirm your ticket.</p>
+  <h1>${esc(T('Confirming your payment…'))}</h1>
+  <p>${esc(T('Please wait a moment while we confirm your ticket.'))}</p>
 </div>
 <script>
 (function(){
@@ -1092,14 +1145,14 @@ export function renderPaymentReturnHtml({ event }) {
   var card = document.getElementById('card');
   function render(state, invoice){
     if (state === 'paid') {
-      card.innerHTML = '<div class="ic ok">✓</div><h1>You\\'re registered!</h1>'
-        + '<p>Payment received. Your QR ticket has been emailed to you.</p>'
-        + (invoice ? '<p class="inv">Invoice ' + invoice + '</p>' : '')
-        + '<a class="btn" href="/">Back to event</a>';
+      card.innerHTML = '<div class="ic ok">✓</div><h1>' + ${J("You're registered!")} + '</h1>'
+        + '<p>' + ${J('Payment received. Your QR ticket has been emailed to you.')} + '</p>'
+        + (invoice ? '<p class="inv">' + ${J('Invoice')} + ' ' + invoice + '</p>' : '')
+        + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
     } else if (state === 'failed' || state === 'expired') {
-      card.innerHTML = '<div class="ic bad">✕</div><h1>Payment didn\\'t go through</h1>'
-        + '<p>Your payment wasn\\'t completed and you have not been charged for a confirmed ticket. Please try again.</p>'
-        + '<a class="btn" href="/register">Try again</a>';
+      card.innerHTML = '<div class="ic bad">✕</div><h1>' + ${J("Payment didn't go through")} + '</h1>'
+        + '<p>' + ${J("Your payment wasn't completed and you have not been charged for a confirmed ticket. Please try again.")} + '</p>'
+        + '<a class="btn" href="/register">' + ${J('Try again')} + '</a>';
     }
   }
   if (!orderId) { render('failed'); return; }
@@ -1112,9 +1165,9 @@ export function renderPaymentReturnHtml({ event }) {
         if (d.status === 'paid') return render('paid', d.invoice_number);
         if (d.status === 'failed' || d.status === 'expired') return render(d.status);
         if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
-        card.innerHTML = '<div class="ic wait">⏳</div><h1>Still processing</h1>'
-          + '<p>This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.</p>'
-          + '<a class="btn" href="/">Back to event</a>';
+        card.innerHTML = '<div class="ic wait">⏳</div><h1>' + ${J('Still processing')} + '</h1>'
+          + '<p>' + ${J('This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.')} + '</p>'
+          + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
       })
       .catch(function(){ if (tries < 30) setTimeout(poll, 2000); });
   }

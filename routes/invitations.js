@@ -174,9 +174,13 @@ export default function invitationsRoutes(pool) {
       if (!subject || !body_html) return res.status(400).json({ error: 'Subject and body are required.' });
       const name = key === 'invitation' ? 'Invitation' : 'Invitation confirmed';
       const { rows } = await pool.query(
-        `INSERT INTO email_templates (event_id, key, name, subject, body_html)
-         VALUES ($1,$2,$3,$4,$5)
-         ON CONFLICT (event_id, key) WHERE key IS NOT NULL DO UPDATE SET subject=$4, body_html=$5, updated_at=now()
+        // Uniqueness is (event_id, key, lang) since migration 030 — the arbiter
+        // must match the index or this INSERT errors instead of upserting.
+        // Invitation copy is edited in one language here; 'en' is the row the
+        // send path falls back to.
+        `INSERT INTO email_templates (event_id, key, name, subject, body_html, lang)
+         VALUES ($1,$2,$3,$4,$5,'en')
+         ON CONFLICT (event_id, key, lang) WHERE key IS NOT NULL DO UPDATE SET subject=$4, body_html=$5, updated_at=now()
          RETURNING subject, body_html`, [ev.id, key, name, subject, body_html]);
       res.json(rows[0]);
     } catch (err) { next(err); }

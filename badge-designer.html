@@ -4,6 +4,10 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Badge designer — evenclo.</title>
+<!-- The families offered in the Font picker, so the canvas is WYSIWYG. The
+     printed badge loads whatever the design actually uses (see badges.js
+     pageShell), which is why this list only needs to cover the suggestions. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&family=Poppins:wght@400;700&family=Montserrat:wght@400;700&family=Cairo:wght@400;700&family=Tajawal:wght@400;700&family=Almarai:wght@400;700&family=Noto+Kufi+Arabic:wght@400;700&display=swap" />
 <style>
 :root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
@@ -218,7 +222,9 @@ function draw(){
 }
 function elPreview(el){
   const s=el.style||{};
-  if(el.type==='text') return `<div style="width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column;justify-content:${s.valign==='middle'?'center':s.valign==='bottom'?'flex-end':'flex-start'};font-family:${esc(s.font_family||'Arial')};font-size:${(s.font_size_pt||12)*PPMM/2.83}px;font-weight:${s.font_weight||'normal'};${s.italic?'font-style:italic;':''}color:${s.color||'#000'};text-align:${s.align||'left'};line-height:${s.line_height||1.2};${s.uppercase?'text-transform:uppercase;':''}"><div>${esc(el.content||'')}</div></div>`;
+  // dir="auto" and the Arabic fallback stack mirror badges.js exactly, so the
+  // canvas shows what will actually print for an Arabic name or label.
+  if(el.type==='text') return `<div dir="auto" style="width:100%;height:100%;overflow:hidden;display:flex;flex-direction:column;justify-content:${s.valign==='middle'?'center':s.valign==='bottom'?'flex-end':'flex-start'};font-family:${esc(s.font_family||'Arial')}, 'Noto Naskh Arabic', 'Segoe UI', Tahoma, sans-serif;font-size:${(s.font_size_pt||12)*PPMM/2.83}px;font-weight:${s.font_weight||'normal'};${s.italic?'font-style:italic;':''}color:${s.color||'#000'};text-align:${s.align||'left'};line-height:${s.line_height||1.2};${s.uppercase?'text-transform:uppercase;':''}"><div>${esc(el.content||'')}</div></div>`;
   if(el.type==='qr') return `<div style="width:100%;height:100%;background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/25% 25%;opacity:.85;border:2px solid #000;"></div>`;
   if(el.type==='image') return el.src?`<img src="${esc(el.src)}" style="width:100%;height:100%;object-fit:${el.fit==='cover'?'cover':'contain'};opacity:${el.opacity??1};" />`:'<div style="width:100%;height:100%;background:#eee;display:flex;align-items:center;justify-content:center;color:#999;font-size:10px;">image</div>';
   if(el.type==='field_image') return `<div style="width:100%;height:100%;background:#e6e0f0;display:flex;align-items:center;justify-content:center;color:${'#6f6591'};font-size:9px;border-radius:${(el.radius_mm||0)*PPMM}px;">{{${esc(el.field_key||'photo')}}}</div>`;
@@ -279,7 +285,17 @@ function renderProps(){
     <div class="row2"><div><label>Weight</label><select id="pr-fw"><option value="normal" ${s.font_weight!=='700'?'selected':''}>Normal</option><option value="700" ${s.font_weight==='700'?'selected':''}>Bold</option></select></div>
     <div><label>Align</label><select id="pr-al"><option ${!s.align||s.align==='left'?'selected':''}>left</option><option ${s.align==='center'?'selected':''}>center</option><option ${s.align==='right'?'selected':''}>right</option></select></div></div>
     <div class="row2"><div><label>V-align</label><select id="pr-va"><option ${!s.valign||s.valign==='top'?'selected':''}>top</option><option ${s.valign==='middle'?'selected':''}>middle</option><option ${s.valign==='bottom'?'selected':''}>bottom</option></select></div>
-    <div><label>Font</label><input id="pr-ff" value="${esc(s.font_family||'Arial, sans-serif')}" /></div></div>
+    <div><label>Font</label><input id="pr-ff" list="pr-ff-list" value="${esc(s.font_family||'Arial, sans-serif')}" />
+      <datalist id="pr-ff-list">
+        <option value="Arial, sans-serif"></option>
+        <option value="Inter"></option>
+        <option value="Poppins"></option>
+        <option value="Montserrat"></option>
+        <option value="Cairo">Arabic</option>
+        <option value="Tajawal">Arabic</option>
+        <option value="Almarai">Arabic</option>
+        <option value="Noto Kufi Arabic">Arabic</option>
+      </datalist></div></div>
     <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" id="pr-up" style="width:auto;" ${s.uppercase?'checked':''}/> Uppercase</label>`;
   if(el.type==='qr') h+=`<label>Encodes</label><select id="pr-src"><option value="qr_code" ${el.source!=='url'?'selected':''}>Check-in token (scans at the door)</option><option value="url" ${el.source==='url'?'selected':''}>Custom URL template</option></select>
     <div id="pr-urlwrap" style="${el.source==='url'?'':'display:none;'}">${inp('URL template','pr-url',el.url_template||'https://example.com/a/{{qr_code}}')}</div>

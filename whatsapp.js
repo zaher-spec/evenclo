@@ -120,10 +120,16 @@ export async function sendWhatsAppConfirmation(pool, ev, reg) {
   if (!to) return { ok: false, error: 'No valid phone number' };
   const creds = await resolveWhatsAppCreds(pool, ev);
   if (!creds.ok) return { ok: false, error: creds.error };
+  // Meta approves templates PER LANGUAGE, so an Arabic message is a separate
+  // approved row rather than a translated string. Prefer the one matching the
+  // language the attendee registered in; fall back to whatever is approved.
+  // No schema change — whatsapp_templates already carries language_code.
+  const wantLang = reg.lang === 'ar' ? 'ar' : 'en';
   const { rows } = await pool.query(
     `SELECT * FROM whatsapp_templates
      WHERE key = 'confirmation' AND status = 'approved' AND (event_id = $1 OR event_id IS NULL)
-     ORDER BY (event_id IS NULL) LIMIT 1`, [ev.id]);
+     ORDER BY (language_code = $2 OR language_code LIKE $3) DESC, (event_id IS NULL) LIMIT 1`,
+    [ev.id, wantLang, wantLang + '\\_%']);
   if (!rows.length) return { ok: false, error: 'No approved confirmation template yet' };
   const tpl = rows[0];
   const r = await sendTemplate({
