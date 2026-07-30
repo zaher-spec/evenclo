@@ -209,6 +209,30 @@ export function requireTenantUser(req, res, next) {
 // Attaches req.event = { id, tenant_id, title, slug, status, ... }
 //          req.tenant = { id, name, slug, plan, country }
 
+// One query shape for all three resolution paths, and one place that turns a
+// row into req.event/req.tenant.
+//
+// req.event carries the WHOLE events row. It used to be a hand-picked column
+// whitelist, which silently dropped every column added after it was written —
+// theme fields once, then floorplan_public/floorplan_in_apply, each shipping as
+// "the setting doesn't do anything on the live site". A whitelist here is a
+// standing bug: the fix is to not have one. Nothing serializes req.event
+// wholesale to a client — renderers pick the fields they need — so a new column
+// arriving here can't leak by itself. If a genuinely secret column is ever added
+// to `events`, delete it below rather than reinstating the whitelist.
+const EVENT_SELECT =
+  `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
+          t.plan AS t_plan, t.country AS t_country
+   FROM events e
+   JOIN tenants t ON t.id = e.tenant_id`;
+
+function attachEvent(req, row, isEventSubdomain) {
+  const { t_id, t_name, t_slug, t_plan, t_country, ...event } = row;
+  req.event = event;
+  req.tenant = { id: t_id, name: t_name, slug: t_slug, plan: t_plan, country: t_country };
+  req.isEventSubdomain = isEventSubdomain;
+}
+
 export function resolveEvent(pool, fallbackEventId) {
   const BASE_DOMAIN = 'evenclo.com';
 
@@ -252,60 +276,9 @@ export function resolveEvent(pool, fallbackEventId) {
         readToken(req)?.type === 'employee'
       );
       if (headerAllowed) {
-        const { rows } = await pool.query(
-          `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
-                  t.plan AS t_plan, t.country AS t_country
-           FROM events e
-           JOIN tenants t ON t.id = e.tenant_id
-           WHERE e.id = $1`,
-          [headerEventId]
-        );
+        const { rows } = await pool.query(`${EVENT_SELECT} WHERE e.id = $1`, [headerEventId]);
         if (rows.length) {
-          const row = rows[0];
-          req.event = {
-            id: row.id,
-            tenant_id: row.tenant_id,
-            title: row.title,
-            slug: row.slug,
-            status: row.status,
-            starts_at: row.starts_at,
-            ends_at: row.ends_at,
-            timezone: row.timezone,
-            venue_name: row.venue_name,
-            venue_city: row.venue_city,
-            venue_address: row.venue_address,
-            landing_page: row.landing_page,
-            whatsapp_enabled: row.whatsapp_enabled,
-            whatsapp_number_id: row.whatsapp_number_id,
-            logo_url: row.logo_url,
-            primary_color: row.primary_color,
-            accent_color: row.accent_color,
-            // Full theme + form-render fields. These were previously omitted, so
-            // the live subdomain render (renderFormHtml / renderPage) fell back to
-            // hardcoded defaults for background, surface, text, font and RTL — the
-            // page-builder canvas loads the full event row and showed the changes,
-            // live did not. Anything the renderers read must be carried here.
-            bg_color: row.bg_color,
-            surface_color: row.surface_color,
-            text_color: row.text_color,
-            font_family: row.font_family,
-            rtl: row.rtl,
-            locale: row.locale,
-            arabic_enabled: row.arabic_enabled,
-            description: row.description,
-            form_mode: row.form_mode,
-            form_submit_label: row.form_submit_label,
-            form_success_msg: row.form_success_msg,
-            whatsapp_consent_label: row.whatsapp_consent_label,
-          };
-          req.tenant = {
-            id: row.t_id,
-            name: row.t_name,
-            slug: row.t_slug,
-            plan: row.t_plan,
-            country: row.t_country,
-          };
-          req.isEventSubdomain = false; // not a subdomain, but we have event via header
+          attachEvent(req, rows[0], false); // not a subdomain, but we have event via header
           return next();
         }
         // If header event not found, fall through to subdomain resolution
@@ -341,60 +314,9 @@ export function resolveEvent(pool, fallbackEventId) {
       // runs in server.js and never read req.event at all.
 
       if (slug) {
-        const { rows } = await pool.query(
-          `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
-                  t.plan AS t_plan, t.country AS t_country
-           FROM events e
-           JOIN tenants t ON t.id = e.tenant_id
-           WHERE e.slug = $1`,
-          [slug]
-        );
+        const { rows } = await pool.query(`${EVENT_SELECT} WHERE e.slug = $1`, [slug]);
         if (rows.length) {
-          const row = rows[0];
-          req.event = {
-            id: row.id,
-            tenant_id: row.tenant_id,
-            title: row.title,
-            slug: row.slug,
-            status: row.status,
-            starts_at: row.starts_at,
-            ends_at: row.ends_at,
-            timezone: row.timezone,
-            venue_name: row.venue_name,
-            venue_city: row.venue_city,
-            venue_address: row.venue_address,
-            landing_page: row.landing_page,
-            whatsapp_enabled: row.whatsapp_enabled,
-            whatsapp_number_id: row.whatsapp_number_id,
-            logo_url: row.logo_url,
-            primary_color: row.primary_color,
-            accent_color: row.accent_color,
-            // Full theme + form-render fields. These were previously omitted, so
-            // the live subdomain render (renderFormHtml / renderPage) fell back to
-            // hardcoded defaults for background, surface, text, font and RTL — the
-            // page-builder canvas loads the full event row and showed the changes,
-            // live did not. Anything the renderers read must be carried here.
-            bg_color: row.bg_color,
-            surface_color: row.surface_color,
-            text_color: row.text_color,
-            font_family: row.font_family,
-            rtl: row.rtl,
-            locale: row.locale,
-            arabic_enabled: row.arabic_enabled,
-            description: row.description,
-            form_mode: row.form_mode,
-            form_submit_label: row.form_submit_label,
-            form_success_msg: row.form_success_msg,
-            whatsapp_consent_label: row.whatsapp_consent_label,
-          };
-          req.tenant = {
-            id: row.t_id,
-            name: row.t_name,
-            slug: row.t_slug,
-            plan: row.t_plan,
-            country: row.t_country,
-          };
-          req.isEventSubdomain = true; // matched a real <slug>.evenclo.com event
+          attachEvent(req, rows[0], true); // matched a real <slug>.evenclo.com event
           return next();
         }
         // Subdomain present but no matching event -> explicit 404, do NOT
@@ -405,60 +327,9 @@ export function resolveEvent(pool, fallbackEventId) {
 
       // 3. No subdomain (bare domain / run.app URL) -> fallback to env var
       if (fallbackEventId) {
-        const { rows } = await pool.query(
-          `SELECT e.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug,
-                  t.plan AS t_plan, t.country AS t_country
-           FROM events e
-           JOIN tenants t ON t.id = e.tenant_id
-           WHERE e.id = $1`,
-          [fallbackEventId]
-        );
+        const { rows } = await pool.query(`${EVENT_SELECT} WHERE e.id = $1`, [fallbackEventId]);
         if (rows.length) {
-          const row = rows[0];
-          req.event = {
-            id: row.id,
-            tenant_id: row.tenant_id,
-            title: row.title,
-            slug: row.slug,
-            status: row.status,
-            starts_at: row.starts_at,
-            ends_at: row.ends_at,
-            timezone: row.timezone,
-            venue_name: row.venue_name,
-            venue_city: row.venue_city,
-            venue_address: row.venue_address,
-            landing_page: row.landing_page,
-            whatsapp_enabled: row.whatsapp_enabled,
-            whatsapp_number_id: row.whatsapp_number_id,
-            logo_url: row.logo_url,
-            primary_color: row.primary_color,
-            accent_color: row.accent_color,
-            // Full theme + form-render fields. These were previously omitted, so
-            // the live subdomain render (renderFormHtml / renderPage) fell back to
-            // hardcoded defaults for background, surface, text, font and RTL — the
-            // page-builder canvas loads the full event row and showed the changes,
-            // live did not. Anything the renderers read must be carried here.
-            bg_color: row.bg_color,
-            surface_color: row.surface_color,
-            text_color: row.text_color,
-            font_family: row.font_family,
-            rtl: row.rtl,
-            locale: row.locale,
-            arabic_enabled: row.arabic_enabled,
-            description: row.description,
-            form_mode: row.form_mode,
-            form_submit_label: row.form_submit_label,
-            form_success_msg: row.form_success_msg,
-            whatsapp_consent_label: row.whatsapp_consent_label,
-          };
-          req.tenant = {
-            id: row.t_id,
-            name: row.t_name,
-            slug: row.t_slug,
-            plan: row.t_plan,
-            country: row.t_country,
-          };
-          req.isEventSubdomain = false; // served via EVENT_ID fallback, not a real event subdomain
+          attachEvent(req, rows[0], false); // served via EVENT_ID fallback, not a real event subdomain
           return next();
         }
       }
