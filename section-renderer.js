@@ -733,6 +733,78 @@ function renderFloorPlan(content, event) {
 </section>`;
 }
 
+function renderSeatingPlan(content, event) {
+  // Same reasoning as renderFloorPlan: this section IS the live seating plan. It
+  // embeds /seating — the same renderSeatingPlanHtml the standalone page and any
+  // attendee app's data feed sit on — so there is one plan, never a drifted copy.
+  //
+  // Note the iframe carries no ?t= token: a personal seat link has to be opened
+  // directly (server.js's /seating handler skips the CMS page when a token is
+  // present), because a token pasted into a wrapper page would be dropped here.
+  const id = `evc-sp-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/seating?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Seating plan"))}"
+            loading="lazy"
+            style="width:100%;border:0;display:block;height:720px;"></iframe>
+  </div>
+</section>`;
+}
+
+function renderMyAgenda(content, event) {
+  // Same reasoning as renderSeatingPlan: this section IS the live agenda. It
+  // embeds /agenda — the same renderAgendaHtml the standalone page and the
+  // mobile app's data feed sit on — so the programme is never a drifted copy of
+  // itself. Unlike schedule_agenda, which is the marketing timetable, this one
+  // lets an attendee save sessions.
+  //
+  // No ?t= here, for the same reason the seating section carries none: a
+  // personal link pasted into a wrapper page would be dropped by the iframe.
+  // The embed shows the programme read-only and points people at their link.
+  const id = `evc-ag-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/agenda?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('My agenda'))}"
+            loading="lazy"
+            style="width:100%;border:0;display:block;height:760px;"></iframe>
+  </div>
+</section>`;
+}
+
+function renderSurvey(content, event) {
+  // Same reasoning as renderRegistrationForm: this section IS the live survey.
+  // It embeds /survey/:id — the same renderSurveyHtml the standalone page, the
+  // form-editor preview and the mobile app's data feed sit on — so there is one
+  // survey widget, never a drifted copy.
+  //
+  // An event has many surveys, unlike its one seating plan, so the section has
+  // to name one. Nothing is rendered until it does: a heading over an empty box
+  // on a live page is worse than no section at all.
+  if (!content.survey_id) {
+    return `<!-- survey section: no survey chosen yet -->`;
+  }
+  // No ?t= here, for the same reason the seating section carries none: a
+  // personal link pasted into a wrapper page would be dropped by the iframe.
+  // Named surveys are opened from their email; this embed is for anonymous ones.
+  const id = `evc-sv-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/survey/${escapeAttr(content.survey_id)}?embed=1&amp;lang=${LANG}"
+            title="${escapeAttr(T('Survey'))}" loading="lazy"
+            style="width:100%;border:0;display:block;min-height:520px;"></iframe>
+  </div>
+</section>`;
+}
+
 function renderRealEstateExplorer(content, event) {
   // Same reasoning as renderRegistrationForm/renderExhibitApply: this section
   // IS the live 3D compound/unit explorer. It embeds /explore — the exact
@@ -1304,6 +1376,9 @@ const SECTION_RENDERERS = {
   exhibit_apply:      renderExhibitApply,
   real_estate_explorer: renderRealEstateExplorer,
   floor_plan:         renderFloorPlan,
+  seating_plan:       renderSeatingPlan,
+  my_agenda:          renderMyAgenda,
+  survey:             renderSurvey,
   footer:             renderFooter,
   // legacy
   header:             renderNavbar,

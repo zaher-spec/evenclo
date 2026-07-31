@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Surveys — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --brand:#624185; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+.top a { color:var(--text); text-decoration:none; font-weight:800; }
+.top a span { color:var(--purple); }
+.ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+.wrap { max-width:1180px; margin:0 auto; padding:18px 16px 40px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+h1 { font-size:19px; margin-bottom:4px; }
+h2 { font-size:15px; margin-bottom:4px; }
+h3 { font-size:13px; margin-bottom:10px; font-weight:700; }
+.sub { font-size:12.5px; color:var(--text-muted); }
+.muted { color:var(--text-muted); font-size:13px; padding:14px 4px; }
+.right { margin-inline-start:auto; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.err { color:var(--danger); font-size:13px; }
+
+/* survey picker */
+.slist { display:flex; flex-wrap:wrap; gap:8px; }
+.sbtn { text-align:start; padding:9px 13px; border:1px solid var(--border); border-radius:10px; background:var(--surface);
+  font:600 13.5px/1.3 inherit; color:var(--text); cursor:pointer; }
+.sbtn:hover { background:var(--surface2); }
+.sbtn.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+.sbtn small { display:block; font-weight:500; font-size:11px; opacity:.75; margin-top:2px; }
+
+input,select,textarea { font-family:inherit; font-size:13.5px; padding:8px 10px; border:1px solid var(--border);
+  border-radius:9px; background:var(--surface); color:var(--text); }
+textarea { width:100%; resize:vertical; }
+label.fl { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); margin-bottom:5px; font-weight:700; }
+.grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+.btn { padding:8px 14px; border:none; border-radius:9px; font-weight:700; cursor:pointer; font-size:13.5px; text-decoration:none; display:inline-block; }
+.btn.primary { background:var(--brand); color:#fff; }
+.btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--border); }
+.btn.danger { background:none; color:var(--danger); border:1px solid var(--border); }
+.btn:disabled { opacity:.5; cursor:default; }
+
+.stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:10px; margin-bottom:16px; }
+.stat { background:var(--surface2); border-radius:12px; padding:13px 10px; text-align:center; }
+.stat b { display:block; font-size:23px; line-height:1.2; }
+.stat span { font-size:10px; text-transform:uppercase; letter-spacing:.06em; color:var(--text-muted); }
+
+.qcards { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
+.qcard { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:15px; }
+.qcard .qk { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); font-weight:700; }
+.hbar { display:flex; align-items:center; gap:9px; margin-bottom:6px; font-size:12.5px; }
+.hbar .k { width:34%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-muted); }
+.hbar .t { flex:1; background:var(--surface2); border-radius:5px; height:15px; overflow:hidden; }
+.hbar .t i { display:block; height:100%; background:var(--brand); border-radius:5px; }
+.hbar .n { width:52px; text-align:end; font-weight:700; font-variant-numeric:tabular-nums; }
+.verbatims { max-height:280px; overflow:auto; }
+.verbatims p { font-size:13px; padding:8px 10px; border:1px solid var(--border); border-radius:9px; margin-bottom:6px; line-height:1.45; }
+.link { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; word-break:break-all;
+  background:var(--surface2); border-radius:8px; padding:9px 11px; }
+.tscroll { overflow-x:auto; }
+table { width:100%; border-collapse:collapse; font-size:13px; white-space:nowrap; }
+th,td { text-align:start; padding:8px 10px; border-bottom:1px solid var(--border); }
+th { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
+td.num { text-align:end; font-variant-numeric:tabular-nums; }
+tr:last-child td { border-bottom:none; }
+</style>
+</head>
+<body>
+<script src="/shell.js"></script>
+<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+
+<div class="wrap">
+  <div class="card">
+    <div class="row" style="margin-bottom:12px;">
+      <div>
+        <h1>Surveys &amp; polls</h1>
+        <p class="sub">Ask attendees what they thought. Questions are edited in the Form Builder; results and the CSV live here.
+          A <b>poll</b> is the same thing run live inside one session and projected on the screen.</p>
+      </div>
+      <div class="right row">
+        <select id="new-session" title="Which session the poll runs in"></select>
+        <button class="btn ghost" id="new-poll">+ New poll</button>
+        <button class="btn primary" id="new-btn">+ New survey</button>
+      </div>
+    </div>
+    <div class="slist" id="slist"><div class="muted">Loading…</div></div>
+  </div>
+  <div id="session-ratings"></div>
+  <div id="detail"></div>
+</div>
+
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(p,opt){
+  const o={credentials:'include',headers:{}, ...(opt||{})};
+  if(o.body&&typeof o.body!=='string'){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(o.body); }
+  const r=await fetch(DASH+p,o);
+  let d=null; try{ d=await r.json(); }catch{}
+  if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')'));
+  return d;
+}
+const nf=new Intl.NumberFormat();
+function fmt(v,kind){
+  if(v==null||v==='') return '—';
+  if(kind==='pct') return Number(v)+'%';
+  if(kind==='num'){ const n=Number(v); return isNaN(n)?String(v):nf.format(n); }
+  return String(v);
+}
+// Same markup as reports.html's bar chart — one visual language across the app.
+function barChart(points){
+  if(!points||!points.length) return '<p class="sub">No answers yet.</p>';
+  const max=Math.max(1,...points.map(p=>p.n));
+  return points.map(p=>`<div class="hbar">
+    <span class="k" title="${esc(p.k)}">${esc(p.k)}</span>
+    <span class="t"><i style="width:${Math.max(2,Math.round(p.n/max*100))}%"></i></span>
+    <span class="n">${nf.format(p.n)}</span></div>`).join('');
+}
+// A datetime-local input wants 'YYYY-MM-DDTHH:mm' in local time, not an ISO Z.
+function toLocalInput(v){
+  if(!v) return '';
+  const d=new Date(v); if(isNaN(d)) return '';
+  const p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+let EVENT=null, SURVEYS=[], current=null;
+// The email-template list is admin-only. Failing to load it is how this page
+// learns the viewer can read results but not send — no separate role check.
+let TEMPLATES=[], CAN_SEND=false, SESSIONS=[];
+
+function renderList(){
+  if(!SURVEYS.length){ $('slist').innerHTML='<div class="muted">No surveys yet. Create one, then add questions in the Form Builder.</div>'; return; }
+  $('slist').innerHTML=SURVEYS.map(s=>`
+    <button class="sbtn${s.id===current?' on':''}" data-id="${esc(s.id)}">
+      ${s.kind==='poll'?'◉ ':''}${esc(s.title)}
+      <small>${s.kind==='poll'?'Poll · ':''}${s.session_title?esc(s.session_title)+' · ':''}${esc(s.status)} · ${nf.format(s.response_count)} responses · ${nf.format(s.question_count)} questions</small>
+    </button>`).join('');
+  $('slist').querySelectorAll('.sbtn').forEach(b=>b.onclick=()=>{ current=b.dataset.id; renderList(); loadDetail(); });
+}
+
+async function loadDetail(){
+  const s=SURVEYS.find(x=>x.id===current);
+  if(!s){ $('detail').innerHTML=''; return; }
+  $('detail').innerHTML='<div class="card"><div class="muted">Loading…</div></div>';
+
+  let results=null, err=null;
+  try{ results=await api(`/events/${eventId}/surveys/${s.id}/results`); }
+  catch(e){ err=e.message; }
+
+  const url=`https://${EVENT.slug}.evenclo.com/survey/${s.id}`;
+  const csv=`${DASH}/events/${eventId}/surveys/${s.id}/export.csv`;
+
+  $('detail').innerHTML=`
+    <div class="card">
+      <div class="row" style="margin-bottom:14px;">
+        <div><h2>${s.kind==='poll'?'◉ ':''}${esc(s.title)}</h2><p class="sub">${esc(s.description||'')}</p></div>
+        <div class="right row">
+          <a class="btn ghost" href="/form-editor.html?event=${esc(eventId)}&type=survey&survey=${esc(s.id)}">Edit questions</a>
+          ${s.kind==='poll'?`<a class="btn primary" href="/presenter.html?event=${esc(eventId)}">Run it live →</a>`:''}
+          <a class="btn ${s.kind==='poll'?'ghost':'primary'}" href="${csv}">Export CSV</a>
+        </div>
+      </div>
+
+      <div class="grid" style="margin-bottom:14px;">
+        <div>
+          <label class="fl" for="f-status">Status</label>
+          <select id="f-status" style="width:100%;">
+            <option value="draft"${s.status==='draft'?' selected':''}>Draft — nobody can open it</option>
+            <option value="open"${s.status==='open'?' selected':''}>Open — accepting answers</option>
+            <option value="closed"${s.status==='closed'?' selected':''}>Closed — no more answers</option>
+          </select>
+        </div>
+        <div>
+          <label class="fl" for="f-opens">Opens (optional)</label>
+          <input type="datetime-local" id="f-opens" style="width:100%;" value="${esc(toLocalInput(s.opens_at))}">
+        </div>
+        <div>
+          <label class="fl" for="f-closes">Closes (optional)</label>
+          <input type="datetime-local" id="f-closes" style="width:100%;" value="${esc(toLocalInput(s.closes_at))}">
+        </div>
+        <div>
+          <label class="fl">Answers</label>
+          <label class="row" style="font-size:13px;font-weight:600;gap:7px;">
+            <input type="checkbox" id="f-anon" style="width:auto;" ${s.anonymous?'checked':''}> Anonymous
+          </label>
+          <p class="sub" style="margin-top:4px;">Anonymous surveys store no link to the attendee, and can be answered from a plain shared link.</p>
+        </div>
+        <div>
+          <label class="fl" for="f-session">About a session (optional)</label>
+          <select id="f-session" style="width:100%;">
+            <option value="">The event as a whole</option>
+            ${SESSIONS.map(x=>`<option value="${esc(x.id)}"${x.id===s.session_id?' selected':''}>${esc(x.title)}</option>`).join('')}
+          </select>
+          <p class="sub" style="margin-top:4px;">Attach it to one session and you can send it to the people who were in that room, and compare it against every other session.</p>
+        </div>
+      </div>
+
+      <div style="margin-bottom:14px;">
+        <label class="fl" for="f-thanks">Thank-you message</label>
+        <textarea id="f-thanks" rows="2" placeholder="Thank you for your feedback.">${esc(s.thank_you||'')}</textarea>
+      </div>
+
+      <div class="row">
+        <button class="btn primary" id="save-btn">Save</button>
+        <button class="btn danger right" id="del-btn">Delete survey</button>
+      </div>
+
+      <div style="margin-top:16px;">
+        <label class="fl">Share link</label>
+        <div class="link" id="share">${esc(url)}</div>
+        <p class="sub" style="margin-top:6px;">
+          ${s.anonymous
+            ? 'Anyone with this link can answer, once per device.'
+            : 'This survey identifies the respondent, so each attendee needs their own link: add <b>?t=</b> and their QR code. Sending those automatically comes with the email/WhatsApp step.'}
+        </p>
+      </div>
+    </div>
+
+    ${CAN_SEND?`
+    <div class="card">
+      <h2 style="margin-bottom:4px;">Send it</h2>
+      <p class="sub" style="margin-bottom:14px;">Each recipient gets their own link. The email goes out through the same scheduler as every other campaign — nothing new to set up.</p>
+      <div class="grid" style="margin-bottom:12px;">
+        <div>
+          <label class="fl" for="s-tpl">Email template</label>
+          <select id="s-tpl" style="width:100%;">
+            <option value="">Create one for this survey</option>
+            ${TEMPLATES.map(t2=>`<option value="${esc(t2.id)}">${esc(t2.name)}</option>`).join('')}
+          </select>
+        </div>
+        <div>
+          <label class="fl" for="s-when">Send at</label>
+          <input type="datetime-local" id="s-when" style="width:100%;">
+          ${EVENT.ends_at?`<button class="btn ghost" id="s-after" style="margin-top:6px;font-size:12px;padding:5px 9px;">2 hours after the event ends</button>`:''}
+        </div>
+      </div>
+      <label class="row" style="font-size:13px;font-weight:600;gap:7px;margin-bottom:6px;">
+        <input type="checkbox" id="s-unanswered" style="width:auto;"> Only people who haven't answered yet
+      </label>
+      ${s.session_id?`<label class="row" style="font-size:13px;font-weight:600;gap:7px;margin-bottom:12px;">
+        <input type="checkbox" id="s-attended" style="width:auto;" checked> Only people who checked into ${esc(s.session_title||'the session')}
+      </label>`:'<div style="height:6px;"></div>'}
+      <div class="row">
+        <button class="btn primary" id="send-btn">Schedule the send</button>
+        <a class="btn ghost" href="/whatsapp.html?event=${esc(eventId)}">Send over WhatsApp →</a>
+      </div>
+      <div id="send-msg" class="sub" style="margin-top:10px;"></div>
+      <div id="sends" style="margin-top:14px;"></div>
+    </div>`:''}
+
+    ${err?`<div class="card"><p class="err">${esc(err)}</p></div>`:`
+    <div class="card">
+      <h2 style="margin-bottom:12px;">Results</h2>
+      <div class="stats">${results.tiles.map(t=>
+        `<div class="stat"><b>${esc(fmt(t.value,t.fmt))}</b><span>${esc(t.label)}</span></div>`).join('')}</div>
+      ${results.questions.length
+        ? `<div class="qcards">${results.questions.map(qCard).join('')}</div>`
+        : '<p class="muted">No questions yet — add them in the Form Builder.</p>'}
+    </div>`}`;
+
+  $('save-btn').onclick=save;
+  $('del-btn').onclick=remove;
+  if(CAN_SEND){
+    $('send-btn').onclick=scheduleSend;
+    const after=$('s-after');
+    if(after) after.onclick=e=>{
+      e.preventDefault();
+      $('s-when').value=toLocalInput(new Date(new Date(EVENT.ends_at).getTime()+2*3600*1000));
+    };
+    loadSends();
+  }
+}
+
+// Every session that has a survey, ranked. One session's 4.6 means nothing
+// until it sits next to the 2.9 from the same day.
+async function loadSessionRatings(){
+  let d;
+  try{ d=await api(`/events/${eventId}/session-ratings`); }
+  catch{ $('session-ratings').innerHTML=''; return; }
+  if(!d.sessions.length){ $('session-ratings').innerHTML=''; return; }
+  $('session-ratings').innerHTML=`
+    <div class="card">
+      <h2>Session ratings</h2>
+      <p class="sub" style="margin-bottom:12px;">Best first. A high score off a handful of responses is not yet a finding — watch the response rate column.</p>
+      <div class="tscroll"><table>
+        <thead><tr><th>Session</th><th>Rating</th><th>NPS</th><th>Responses</th><th>Attended</th><th>Response rate</th></tr></thead>
+        <tbody>${d.sessions.map(x=>`<tr>
+          <td>${esc(x.title)}${x.room?` <span class="sub">· ${esc(x.room)}</span>`:''}</td>
+          <td class="num">${x.avg_rating==null?'—':x.avg_rating.toFixed(2)}</td>
+          <td class="num">${x.avg_nps==null?'—':x.avg_nps.toFixed(1)}</td>
+          <td class="num">${nf.format(x.responses)}</td>
+          <td class="num">${nf.format(x.attended)}</td>
+          <td class="num">${x.response_rate==null?'—':x.response_rate+'%'}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+}
+
+async function loadSends(){
+  try{
+    const d=await api(`/surveys/${current}/sends`);
+    const rows=[
+      ...d.emails.map(e=>({when:e.send_at,what:'Email · '+e.template_name,status:e.status,n:e.sent_count})),
+      ...d.whatsapp.map(w=>({when:w.scheduled_at,what:'WhatsApp · '+w.name,status:w.status,n:w.sent_count})),
+    ].sort((a,b)=>String(b.when||'').localeCompare(String(a.when||'')));
+    $('sends').innerHTML=rows.length
+      ? `<label class="fl">Sends</label>`+rows.map(r=>`<div class="hbar" style="gap:12px;">
+          <span class="k" style="width:auto;flex:1;">${esc(r.what)}</span>
+          <span class="sub">${r.when?new Date(r.when).toLocaleString():'not scheduled'}</span>
+          <span class="n" style="width:auto;">${esc(r.status)}${r.n?` · ${nf.format(r.n)}`:''}</span>
+        </div>`).join('')
+      : '';
+  }catch(e){ $('sends').innerHTML=''; }
+}
+
+async function scheduleSend(){
+  const btn=$('send-btn'); btn.disabled=true;
+  const msg=$('send-msg'); msg.textContent=''; msg.className='sub';
+  try{
+    const when=$('s-when').value;
+    const r=await api(`/surveys/${current}/send`,{method:'POST',body:{
+      template_id:$('s-tpl').value||null,
+      send_at:when?new Date(when).toISOString():new Date().toISOString(),
+      only_unanswered:$('s-unanswered').checked,
+      only_attended:$('s-attended')?$('s-attended').checked:false,
+    }});
+    msg.textContent=r.warning
+      ? `Scheduled — but ${r.warning}`
+      : `Scheduled for ${new Date(r.send_at).toLocaleString()} using "${r.template.name}". Edit the wording in the email editor.`;
+    if(r.warning) msg.className='err';
+    // A template created just now belongs in the picker.
+    if(!TEMPLATES.some(t2=>t2.id===r.template.id)) TEMPLATES.push(r.template);
+    loadSends();
+  }catch(e){ msg.textContent=e.message; msg.className='err'; }
+  finally{ btn.disabled=false; }
+}
+
+function qCard(q){
+  const head=`<div class="qk">${esc(q.kind)} · ${nf.format(q.answered)} answered</div><h3>${esc(q.label)}</h3>`;
+  if(q.kind==='text'){
+    return `<div class="qcard">${head}
+      ${q.verbatims && q.verbatims.length
+        ? `<div class="verbatims">${q.verbatims.map(v=>`<p>${esc(v)}</p>`).join('')}</div>`
+        : '<p class="sub">No answers yet.</p>'}</div>`;
+  }
+  const extra = q.kind==='nps'
+    ? `<div class="stats" style="margin-bottom:12px;">
+         <div class="stat"><b>${esc(fmt(q.nps,'num'))}</b><span>NPS</span></div>
+         <div class="stat"><b>${nf.format(q.promoters)}</b><span>Promoters</span></div>
+         <div class="stat"><b>${nf.format(q.passives)}</b><span>Passives</span></div>
+         <div class="stat"><b>${nf.format(q.detractors)}</b><span>Detractors</span></div>
+       </div>`
+    : q.kind==='rating'
+      ? `<div class="stats" style="margin-bottom:12px;"><div class="stat"><b>${esc(fmt(q.average,'num'))}</b><span>Average</span></div></div>`
+      : '';
+  return `<div class="qcard">${head}${extra}${barChart(q.chart && q.chart.points)}</div>`;
+}
+
+async function save(){
+  const s=SURVEYS.find(x=>x.id===current);
+  const btn=$('save-btn'); btn.disabled=true;
+  // datetime-local gives local wall time; toISOString sends the instant.
+  const stamp=id=>{ const v=$(id).value; return v?new Date(v).toISOString():null; };
+  try{
+    const updated=await api(`/surveys/${s.id}`,{method:'PATCH',body:{
+      status:$('f-status').value,
+      anonymous:$('f-anon').checked,
+      session_id:$('f-session').value||null,
+      thank_you:$('f-thanks').value.trim(),
+      opens_at:stamp('f-opens'),
+      closes_at:stamp('f-closes'),
+    }});
+    Object.assign(s,updated);
+    // PATCH returns the survey row, which has no session title on it.
+    s.session_title=(SESSIONS.find(x=>x.id===s.session_id)||{}).title||null;
+    renderList(); loadDetail(); loadSessionRatings();
+  }catch(e){ alert(e.message); }
+  finally{ btn.disabled=false; }
+}
+
+async function remove(){
+  const s=SURVEYS.find(x=>x.id===current);
+  if(!confirm(`Delete "${s.title}" and every response to it? This cannot be undone.`)) return;
+  try{
+    await api(`/surveys/${s.id}`,{method:'DELETE'});
+    SURVEYS=SURVEYS.filter(x=>x.id!==s.id);
+    current=SURVEYS.length?SURVEYS[0].id:null;
+    renderList(); loadDetail();
+  }catch(e){ alert(e.message); }
+}
+
+async function create(body,promptText,fallback){
+  const title=prompt(promptText,fallback);
+  if(!title||!title.trim()) return;
+  try{
+    const created=await api(`/events/${eventId}/surveys`,{method:'POST',body:{...body,title:title.trim()}});
+    created.response_count=0; created.question_count=0;
+    created.session_title=(SESSIONS.find(x=>x.id===created.session_id)||{}).title||null;
+    SURVEYS.unshift(created); current=created.id;
+    renderList(); loadDetail();
+  }catch(e){ alert(e.message); }
+}
+$('new-btn').onclick=()=>create({},'Name the new survey','Post-event feedback');
+// A poll starts as a draft like anything else. Write its question in the Form
+// Builder, then open it from the Live session screen at the moment you want the
+// room to answer — that button is the one you press on stage.
+$('new-poll').onclick=()=>{
+  const sess=$('new-session').value;
+  if(!sess){ alert('Add a session on the Program page first — a poll runs inside one.'); return; }
+  create({kind:'poll',session_id:sess},'Name the new poll','Quick poll');
+};
+
+(async function init(){
+  if(!eventId){ $('slist').innerHTML='<div class="muted">Missing ?event= parameter.</div>'; return; }
+  try{
+    const d=await api(`/events/${eventId}/surveys`);
+    EVENT=d.event; SURVEYS=d.surveys; SESSIONS=d.sessions||[];
+    try{ TEMPLATES=(await api(`/events/${eventId}/email-templates`)).templates||[]; CAN_SEND=true; }
+    catch{ TEMPLATES=[]; CAN_SEND=false; }
+    $('ev').textContent=EVENT.title||'';
+    $('back').href=`https://${EVENT.slug}.evenclo.com/admin.html`;
+    $('new-session').innerHTML=SESSIONS.length
+      ? SESSIONS.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')
+      : '<option value="">No sessions yet</option>';
+    const want=new URLSearchParams(location.search).get('survey');
+    current=(want&&SURVEYS.some(s=>s.id===want))?want:(SURVEYS.length?SURVEYS[0].id:null);
+    renderList(); loadDetail(); loadSessionRatings();
+  }catch(e){ $('slist').innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>

@@ -1,6 +1,8 @@
 // Delivery 3: DB-backed email templates shared by public registration,
 // resends, approvals, waitlist promotions, and campaigns.
 import { generateQrCodePng } from './email.js';
+import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
+import { agendaLinkFor } from './routes/agenda.js';
 
 export function renderMergeTags(str, reg, ev) {
   const first = (reg.full_name || '').split(/\s+/)[0] || '';
@@ -22,7 +24,34 @@ export function renderMergeTags(str, reg, ev) {
     .replace(/\{\{\s*event_date\s*\}\}/gi, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '')
     .replace(/\{\{\s*event_venue\s*\}\}/gi, [ev.venue_name, ev.venue_city].filter(Boolean).join(', '))
     .replace(/\{\{\s*qr_image\s*\}\}/gi, qrImg)
-    .replace(/\{\{\s*qr_code\s*\}\}/gi, reg.qr_code || '');
+    .replace(/\{\{\s*qr_code\s*\}\}/gi, reg.qr_code || '')
+    // Empty unless the caller's query carried SEAT_LABEL_SQL and the attendee is
+    // actually seated — an unassigned attendee gets a blank, not "undefined".
+    .replace(/\{\{\s*seat\s*\}\}/gi, reg.seat_label || '')
+    // Only a survey send sets this (processScheduledEmails, from the job's
+    // survey_id). Anywhere else the tag renders empty rather than a broken link.
+    .replace(/\{\{\s*survey_link\s*\}\}/gi, reg.survey_link || '')
+    // Unlike {{survey_link}} this needs nothing from the caller — the qr_code
+    // and the slug are already here — so it resolves in every send, which is
+    // how an attendee ever finds their agenda in the first place.
+    .replace(/\{\{\s*agenda_link\s*\}\}/gi, reg.qr_code ? agendaLinkFor(ev, reg.qr_code) : '');
+}
+
+// {{seat}} is resolved here rather than by every caller that loads a registrant:
+// the seat is assigned long after registration, so the row a sender is holding
+// almost never carries it. Only queried when a template actually asks for the
+// tag — same reasoning as qrImagesFor below, and it keeps an ordinary
+// confirmation send at the query count it had before seating existed.
+// Batch senders (campaigns, the scheduled processor) select seat_label in their
+// own query instead; a per-recipient round trip there would be an N+1.
+async function withSeat(pool, reg, ...templates) {
+  if (reg.seat_label !== undefined) return reg;
+  if (!templates.some(s => /\{\{\s*seat\s*\}\}/i.test(String(s || '')))) return reg;
+  const { rows } = await pool.query(
+    `SELECT COALESCE(string_agg(g.label || sa.seat_no, ', ' ORDER BY g.label, sa.seat_no), '') AS seat_label
+     FROM seating_assignments sa JOIN seating_groups g ON g.id = sa.group_id
+     WHERE sa.registrant_id = $1`, [reg.id]);
+  return { ...reg, seat_label: rows[0] ? rows[0].seat_label : '' };
 }
 
 // Builds the Mandrill inline-image attachment for the ticket QR, but only when
@@ -76,6 +105,7 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
 export async function sendConfirmationViaOverride(pool, ev, reg) {
   const tpl = await getConfirmationOverride(pool, ev.id, reg.lang === 'ar' ? 'ar' : 'en');
   if (!tpl) return null;
+  reg = await withSeat(pool, reg, tpl.subject, tpl.body_html);
   return sendRawEmail({
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
     subject: renderMergeTags(tpl.subject, reg, ev),
@@ -114,8 +144,25 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
         if (aud.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(aud.type); }
         if (aud.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
         if (aud.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
+        // A reminder: everyone the survey was aimed at, minus whoever answered.
+        // Only meaningful on a survey send, so it hangs off the job's survey_id
+        // rather than being something an ordinary campaign can ask for.
+        if (job.survey_id && aud.only_unanswered) {
+          where.push(notRespondedSql(`$${i++}`, '$1'));
+          vals.push(job.survey_id);
+        }
+        // A session survey goes to the people who were in that room, not to
+        // everyone who registered for the event.
+        if (aud.session_id) {
+          where.push(attendedSessionSql(`$${i++}`));
+          vals.push(aud.session_id);
+        }
         const { rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name,
+                  COALESCE((SELECT string_agg(g.label || sa.seat_no, ', ' ORDER BY g.label, sa.seat_no)
+                            FROM seating_assignments sa JOIN seating_groups g ON g.id = sa.group_id
+                            WHERE sa.registrant_id = r.id), '') AS seat_label
+           FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
            WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
         // A campaign is scheduled against one template row, but a tenant may have
@@ -126,7 +173,12 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
             WHERE event_id = $1 AND name = $2`, [ev.id, job.tpl_name]);
         const byLang = new Map(sibs.map(s => [s.lang, s]));
         let sent = 0, failed = 0;
-        for (const reg of regs) {
+        for (const reg0 of regs) {
+          // {{survey_link}} is personal, so it is resolved per recipient here
+          // rather than being baked into the template.
+          const reg = job.survey_id
+            ? { ...reg0, survey_link: surveyLinkFor(ev, job.survey_id, reg0.qr_code) }
+            : reg0;
           const v = (reg.lang === 'ar' && byLang.get('ar'))
             || { subject: job.tpl_subject, body_html: job.tpl_body };
           const r = await sendRawEmail({

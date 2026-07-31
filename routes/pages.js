@@ -7,7 +7,7 @@ const VALID_SECTION_TYPES = new Set([
   'navbar', 'cover', 'hero', 'webgl_hero', 'about_event', 'countdown', 'speakers', 'schedule_agenda',
   'sponsors', 'testimonials', 'gallery', 'pricing_tickets', 'venue_location',
   'faq_accordion', 'registration_cta', 'registration_form', 'footer', 'exhibit_packages', 'exhibit_apply',
-  'real_estate_explorer', 'floor_plan',
+  'real_estate_explorer', 'floor_plan', 'seating_plan', 'my_agenda', 'survey',
   // legacy (kept so existing events don't break)
   'header', 'cta', 'exhibitors', 'custom', 'stats_social_proof', 'workshops_services',
 ]);

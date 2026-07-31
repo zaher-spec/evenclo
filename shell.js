@@ -21,6 +21,9 @@
     { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
+    { key: 'presenter', label: 'Live session', href: ev => `/presenter.html?event=${ev.id}`,                      roles: ['owner','admin','viewer'] },
+    { key: 'seating',     label: 'Seating',     href: ev => `/seating.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Attendee Management' },
+    { key: 'surveys',     label: 'Surveys',     href: ev => `/surveys.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer.html?event=${ev.id}`,                roles: ['owner','admin'] },
     { key: 'badge-kiosk',  label: 'Print kiosk', href: ev => `/badge-kiosk.html?event=${ev.id}`,                    roles: ['owner','admin','checkin'] },
@@ -43,6 +46,9 @@
     if (/attendees\.html/.test(p)) return 'attendees';
     if (/invitations\.html/.test(p)) return 'invitations';
     if (/program\.html/.test(p)) return 'program';
+    if (/presenter\.html/.test(p)) return 'presenter';
+    if (/surveys\.html/.test(p)) return 'surveys';
+    if (/seating\.html/.test(p)) return 'seating';
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/badge-designer\.html/.test(p)) return 'badges';
     if (/badge-kiosk\.html/.test(p)) return 'badge-kiosk';
@@ -103,6 +109,9 @@
 
   const bar = document.createElement('nav');
   bar.id = 'evenshell';
+  // Hidden until boot() confirms a session — otherwise the login screens
+  // flash a 190px indent before the nav decides it shouldn't be there.
+  bar.style.display = 'none';
   bar.innerHTML = `<a class="es-brand" href="#" id="es-home">evenclo<span>.</span></a>
     <span class="es-event" id="es-event"></span>
     <div id="es-links" style="display:contents;"></div>
@@ -112,7 +121,6 @@
 
   function mount() {
     document.body.prepend(bar);
-    document.body.classList.add('evenshell-on');
     document.getElementById('es-home').addEventListener('click', (e) => {
       e.preventDefault();
       if (eventObj) location.href = `https://${eventObj.slug}.evenclo.com/admin.html`;

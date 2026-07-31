@@ -4,91 +4,239 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>evenclo. — dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <style>
   :root {
     --purple: #624185;
     --purple-dark: #4a3166;
     --orange: #FFA345;
-    --bg: #f7f6f9;
+    --amber: #FFA345;
+    --plum: #3a2451;
+    --plum-deep: #241436;
+    --bg: #faf9fb;
     --surface: #ffffff;
-    --border: #e3e0ea;
-    --text: #1d1a24;
-    --text-muted: #6b6577;
+    --border: #e9e5ef;
+    --line-soft: #f2eff6;
+    --text: #17121f;
+    --text-muted: #5b5470;
     --danger: #c0392b;
-    --radius: 8px;
+    --radius: 12px;
+    --sh-1: 0 1px 2px rgba(23,18,31,.05), 0 1px 3px rgba(23,18,31,.04);
+    --sh-2: 0 18px 44px -12px rgba(23,18,31,.22), 0 2px 8px rgba(23,18,31,.05);
+    --focus: 0 0 0 3px rgba(98,65,133,.16);
   }
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
     font-size: 14px;
+    -webkit-font-smoothing: antialiased;
   }
   .hidden { display: none !important; }
 
-  /* ---------- login ---------- */
-  #login-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; }
-  .login-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 40px; width: 100%; max-width: 360px; }
-  .login-card h1 { font-size: 20px; margin: 0 0 4px; color: var(--purple-dark); }
-  .login-card p.sub { margin: 0 0 24px; color: var(--text-muted); font-size: 13px; }
-  label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 4px; margin-top: 14px; }
-  input, select, textarea {
-    width: 100%; padding: 9px 10px; border: 1px solid var(--border); border-radius: 6px;
-    font-size: 14px; font-family: inherit; background: var(--surface); color: var(--text);
+  /* ---------- login: split brand / form ---------- */
+  #login-screen {
+    min-height: 100vh; min-height: 100dvh;
+    display: grid; grid-template-columns: 1.05fr 1fr;
+    background: var(--surface);
   }
-  input:focus, select:focus, textarea:focus { outline: 2px solid var(--purple); outline-offset: 1px; border-color: var(--purple); }
+  /* The dot lattice is a seating plan seen from above — the room this
+     product fills. Amber dots read as seats already taken. */
+  .login-brand {
+    position: relative; overflow: hidden;
+    background: linear-gradient(155deg, var(--plum) 0%, var(--plum-deep) 100%);
+    color: #fff; padding: 48px 52px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 40px;
+  }
+  .login-brand::before {
+    content: ''; position: absolute; inset: 0;
+    background-image: radial-gradient(circle, rgba(255,255,255,.22) 1.4px, transparent 1.5px);
+    background-size: 26px 26px; background-position: 12px 12px;
+    -webkit-mask-image: radial-gradient(120% 90% at 88% 96%, #000 0%, transparent 72%);
+    mask-image: radial-gradient(120% 90% at 88% 96%, #000 0%, transparent 72%);
+    pointer-events: none;
+  }
+  .login-brand::after {
+    content: ''; position: absolute; right: -120px; bottom: -140px;
+    width: 420px; height: 420px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,163,69,.20) 0%, transparent 66%);
+    pointer-events: none;
+  }
+  .login-brand > * { position: relative; z-index: 1; }
+  .brand-mark { font-size: 22px; font-weight: 800; letter-spacing: -0.04em; }
+  .brand-mark i { font-style: normal; color: var(--amber); }
+  .brand-pitch h2 {
+    font-size: clamp(28px, 3.4vw, 42px); font-weight: 800;
+    letter-spacing: -0.035em; line-height: 1.08; margin: 0 0 16px; max-width: 12ch;
+  }
+  .brand-pitch p { margin: 0; font-size: 15px; line-height: 1.6; color: rgba(255,255,255,.68); max-width: 34ch; }
+  .brand-seats { display: flex; gap: 6px; margin-top: 26px; }
+  .brand-seats i { width: 9px; height: 9px; border-radius: 2.5px; background: rgba(255,255,255,.22); }
+  .brand-seats i:nth-child(-n+5) { background: var(--amber); }
+  .brand-foot { font-size: 12px; color: rgba(255,255,255,.42); }
+
+  .login-form-panel { display: flex; align-items: center; justify-content: center; padding: 48px 40px; background: var(--surface); }
+  .login-card { width: 100%; max-width: 372px; }
+  .login-card .eyebrow {
+    display: inline-block; font-size: 10.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .12em; color: var(--purple);
+    background: rgba(98,65,133,.08); padding: 4px 10px; border-radius: 999px; margin-bottom: 18px;
+  }
+  .login-card h1 { font-size: 27px; font-weight: 800; letter-spacing: -0.032em; line-height: 1.15; margin: 0 0 8px; }
+  .login-card p.sub { margin: 0 0 26px; color: var(--text-muted); font-size: 14px; line-height: 1.55; }
+  .login-card label { margin-top: 16px; font-size: 12.5px; color: var(--text); }
+  .login-card input { padding: 11px 13px; font-size: 14.5px; border-radius: 10px; }
+  .login-card .btn-primary { width: 100%; padding: 12px 18px; font-size: 14.5px; border-radius: 10px; margin-top: 22px; }
+  .login-alt { margin-top: 18px; text-align: center; font-size: 13px; }
+  .login-alt a { color: var(--text-muted); text-decoration: none; border-bottom: 1px solid var(--border); padding-bottom: 1px; }
+  .login-alt a:hover { color: var(--purple); border-bottom-color: var(--purple); }
+
+  .login-card > * { animation: riseIn .5s cubic-bezier(.22,.8,.3,1) backwards; }
+  .login-card > *:nth-child(2) { animation-delay: .04s; }
+  .login-card > *:nth-child(3) { animation-delay: .08s; }
+  .login-card > *:nth-child(n+4) { animation-delay: .12s; }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  @media (max-width: 900px) {
+    #login-screen { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .login-brand {
+      padding: 22px 24px 26px; flex-direction: row; align-items: center;
+      justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .login-brand::before { background-size: 20px 20px; -webkit-mask-image: radial-gradient(90% 160% at 92% 60%, #000 0%, transparent 75%); mask-image: radial-gradient(90% 160% at 92% 60%, #000 0%, transparent 75%); }
+    .login-brand::after { width: 240px; height: 240px; right: -90px; bottom: -120px; }
+    .brand-pitch h2 { font-size: 19px; margin-bottom: 4px; max-width: none; }
+    .brand-pitch p, .brand-seats, .brand-foot { display: none; }
+    .login-form-panel { padding: 34px 22px 44px; align-items: flex-start; }
+    .login-card h1 { font-size: 23px; }
+  }
+  @media (max-width: 560px) {
+    .login-brand { flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px 22px 24px; }
+    .brand-pitch h2 { font-size: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .login-card > * { animation: none; } }
+
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--text-muted); margin-bottom: 5px; margin-top: 14px; }
+  input, select, textarea {
+    width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 9px;
+    font-size: 14px; font-family: inherit; background: var(--surface); color: var(--text);
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--purple); box-shadow: var(--focus); }
+  ::placeholder { color: #a7a0b5; }
   button { font-family: inherit; cursor: pointer; }
-  .btn-primary { background: var(--purple); color: #fff; border: none; border-radius: 6px; padding: 10px 16px; font-size: 14px; font-weight: 600; }
-  .btn-primary:hover { background: var(--purple-dark); }
+  .btn-primary {
+    background: var(--purple); color: #fff; border: 1px solid var(--purple); border-radius: 9px;
+    padding: 9px 16px; font-size: 13.5px; font-weight: 600;
+    box-shadow: 0 1px 2px rgba(74,49,102,.28); transition: background .15s, transform .1s;
+  }
+  .btn-primary:hover { background: var(--purple-dark); border-color: var(--purple-dark); }
+  .btn-primary:active { transform: translateY(1px); }
   .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
-  .btn-secondary { background: transparent; color: var(--purple); border: 1px solid var(--purple); border-radius: 6px; padding: 9px 14px; font-size: 13px; font-weight: 600; }
-  .btn-secondary:hover { background: #f1edf6; }
-  .btn-danger { background: transparent; color: var(--danger); border: 1px solid #f0c9c4; border-radius: 6px; padding: 7px 12px; font-size: 12px; font-weight: 600; }
-  .btn-danger:hover { background: #fdecea; }
+  .btn-secondary {
+    background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 9px;
+    padding: 8px 14px; font-size: 13px; font-weight: 600; box-shadow: var(--sh-1);
+    transition: background .15s, border-color .15s;
+  }
+  .btn-secondary:hover { background: #f6f4f9; border-color: #ddd6e8; }
+  .btn-danger { background: var(--surface); color: var(--danger); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; font-size: 13px; font-weight: 600; }
+  .btn-danger:hover { background: #fdecea; border-color: #f0c9c4; }
   .btn-text { background: none; border: none; color: var(--text-muted); font-size: 13px; text-decoration: underline; padding: 4px; }
-  .error-msg { background: #fdecea; color: var(--danger); border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-top: 14px; }
+  :focus-visible { outline: none; box-shadow: var(--focus); }
+  .error-msg { background: #fdf2f2; color: var(--danger); border-radius: 9px; padding: 9px 13px; font-size: 13px; margin-top: 14px; box-shadow: inset 2px 0 0 var(--danger); }
 
   /* ---------- shell ---------- */
   #app-shell { min-height: 100vh; }
-  header { background: var(--purple); color: #fff; padding: 14px 24px; display: flex; align-items: center; justify-content: space-between; }
-  header .brand { font-weight: 700; font-size: 15px; letter-spacing: 0.02em; }
-  header .who { font-size: 13px; opacity: 0.85; display: flex; align-items: center; gap: 12px; }
-  header .who button { background: none; border: 1px solid rgba(255,255,255,0.4); color: #fff; border-radius: 6px; padding: 5px 10px; font-size: 12px; }
-  header .who button:hover { background: rgba(255,255,255,0.12); }
-
-  main { padding: 24px; max-width: 1000px; margin: 0 auto; }
-  .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-  .panel-header h2 { font-size: 18px; margin: 0; }
-
-  .event-card {
-    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
-    padding: 18px 20px; margin-bottom: 12px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  header {
+    background: var(--surface); color: var(--text); border-bottom: 1px solid var(--border);
+    padding: 0 24px; height: 60px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    position: sticky; top: 0; z-index: 20;
   }
+  header .brand { font-weight: 800; font-size: 18px; letter-spacing: -0.035em; }
+  header .brand i { font-style: normal; color: var(--amber); }
+  header .who { font-size: 13px; display: flex; align-items: center; gap: 10px; }
+  header .who #who-name { font-weight: 600; color: var(--text); white-space: nowrap; }
+  header .who #who-role {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .09em;
+    color: var(--purple); background: rgba(98,65,133,.08); padding: 3px 8px; border-radius: 999px;
+  }
+  header .who button { font-size: 12.5px; padding: 6px 12px; }
+  header .who #logout-btn { background: none; border: 1px solid transparent; color: var(--text-muted); box-shadow: none; border-radius: 9px; font-weight: 600; }
+  header .who #logout-btn:hover { color: var(--text); background: #f6f4f9; }
+
+  main { padding: 32px 24px 56px; max-width: 1000px; margin: 0 auto; }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  .panel-header h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.032em; margin: 0; }
+  .panel-header .count { font-size: 13px; color: var(--text-muted); font-weight: 500; margin-left: 2px; }
+
+  /* An event card leads with its live address — that's the thing you check. */
+  .event-card {
+    position: relative; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); box-shadow: var(--sh-1); overflow: hidden;
+    padding: 18px 20px 18px 22px; margin-bottom: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    transition: border-color .15s, box-shadow .15s, transform .15s;
+  }
+  .event-card::before {
+    content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--border);
+  }
+  .event-card.is-published::before { background: var(--purple); }
+  .event-card.is-draft::before { background: var(--orange); }
+  .event-card:hover { border-color: #d9d1e6; box-shadow: var(--sh-2); transform: translateY(-1px); }
   .event-card .info { flex: 1; min-width: 0; }
-  .event-card .title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
-  .event-card .title-row h3 { margin: 0; font-size: 15px; }
-  .event-card .meta { font-size: 12px; color: var(--text-muted); }
-  .event-card .meta a { color: var(--purple); text-decoration: none; }
+  .event-card .title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+  .event-card .title-row h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
+  .event-card .meta { font-size: 12.5px; color: var(--text-muted); line-height: 1.5; }
+  .event-card .meta a { color: var(--purple); text-decoration: none; font-weight: 600; }
   .event-card .meta a:hover { text-decoration: underline; }
   .event-card .actions { display: flex; gap: 8px; flex-shrink: 0; }
 
-  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-  .pill-published { background: #e9f7ee; color: #1e7e3a; }
-  .pill-draft { background: #fdf3e7; color: #b3691b; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+  .pill-published { background: #e9f7ee; color: #1a7a45; }
+  .pill-draft { background: #fdf3e7; color: #9a6000; }
 
-  .empty-state { text-align: center; padding: 48px 24px; color: var(--text-muted); background: var(--surface); border: 1px dashed var(--border); border-radius: var(--radius); }
-  .empty-state p { margin: 0 0 14px; font-size: 13px; }
+  .empty-state {
+    text-align: center; padding: 56px 24px; color: var(--text-muted);
+    background: var(--surface); border: 1px dashed #ded7ea; border-radius: var(--radius);
+  }
+  .empty-state h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
+  .empty-state p { margin: 0 auto 18px; font-size: 13.5px; line-height: 1.6; max-width: 40ch; }
+
+  @media (max-width: 700px) {
+    header { padding: 0 16px; height: auto; min-height: 56px; flex-wrap: wrap; padding-block: 10px; }
+    header .who { flex-wrap: wrap; gap: 8px; }
+    header .who #who-name { max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+    main { padding: 22px 16px 44px; }
+    .panel-header { flex-wrap: wrap; }
+    .panel-header h2 { font-size: 21px; }
+    .event-card { flex-direction: column; align-items: stretch; gap: 14px; }
+    .event-card .actions { flex-wrap: wrap; }
+    .event-card .actions > * { flex: 1 1 auto; text-align: center; justify-content: center; }
+    input, select, textarea { font-size: 16px; }  /* stop iOS zoom-on-focus */
+  }
 
   /* ---------- modal ---------- */
-  .modal-backdrop { position: fixed; inset: 0; background: rgba(29, 26, 36, 0.45); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
-  .modal { background: var(--surface); border-radius: var(--radius); padding: 28px; width: 100%; max-width: 420px; max-height: 90vh; overflow-y: auto; }
-  .modal h3 { margin: 0 0 4px; font-size: 16px; }
-  .modal p.sub { margin: 0 0 18px; color: var(--text-muted); font-size: 13px; }
-  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(23,18,31,0.44); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 50; }
+  .modal { background: var(--surface); border-radius: 14px; box-shadow: var(--sh-2); padding: 28px; width: 100%; max-width: 420px; max-height: 90vh; overflow-y: auto; }
+  .modal h2, .modal h3 { margin: 0 0 4px; font-size: 18px; font-weight: 700; letter-spacing: -0.025em; }
+  .modal p.sub { margin: 0 0 18px; color: var(--text-muted); font-size: 13px; line-height: 1.55; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
   .modal-actions.with-delete { justify-content: space-between; }
   .field-row { display: flex; gap: 10px; }
   .field-row > div { flex: 1; }
+  @media (max-width: 560px) {
+    .modal { padding: 22px 18px; border-radius: 14px; }
+    .field-row { flex-direction: column; gap: 0; }
+    .modal-actions, .modal-actions.with-delete { justify-content: stretch; flex-direction: column-reverse; }
+    .modal-actions > *, .modal-actions > div { width: 100%; }
+    .modal-actions > div { display: flex; gap: 8px; }
+    .modal-actions > div > * { flex: 1; }
+  }
   .color-field { display: flex; gap: 8px; align-items: center; }
   .color-field input[type="color"] { width: 40px; height: 36px; padding: 2px; flex-shrink: 0; cursor: pointer; }
   .color-field input[type="text"], .color-field input:not([type]) { flex: 1; font-family: 'SF Mono', Consolas, Monaco, monospace; }
@@ -171,25 +319,38 @@
 
 <!-- ================= LOGIN ================= -->
 <div id="login-screen">
-  <div class="login-card">
-    <h1>evenclo. dashboard</h1>
-    <p class="sub">Manage your events.</p>
-    <form id="login-form">
-      <label for="login-email">Email</label>
-      <input type="email" id="login-email" required autocomplete="username" />
-      <label for="login-password">Password</label>
-      <input type="password" id="login-password" required autocomplete="current-password" />
-      <button type="submit" class="btn-primary" style="width:100%; margin-top:20px;">Sign in</button>
-      <div id="login-error" class="error-msg hidden"></div>
-      <p style="margin-top:14px;text-align:center;"><a href="#" id="forgot-link" style="color:var(--text-muted);font-size:12.5px;">Forgot your password?</a></p>
-    </form>
-    <div id="forgot-box" class="hidden">
-      <p class="sub" style="margin-top:4px;">Enter your email — if an account exists, we'll send a reset link.</p>
-      <label for="forgot-email">Email</label>
-      <input type="email" id="forgot-email" autocomplete="username" />
-      <button class="btn-primary" id="forgot-send" style="width:100%;margin-top:16px;">Send reset link</button>
-      <p id="forgot-msg" style="font-size:12.5px;color:var(--text-muted);margin-top:10px;display:none;"></p>
-      <p style="margin-top:12px;text-align:center;"><a href="#" id="forgot-back" style="color:var(--text-muted);font-size:12.5px;">‹ Back to sign in</a></p>
+  <aside class="login-brand">
+    <span class="brand-mark">evenclo<i>.</i></span>
+    <div class="brand-pitch">
+      <h2>Every event, one place.</h2>
+      <p>Build the page, sell the tickets, seat the room and scan them in — all from this dashboard.</p>
+      <div class="brand-seats" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <span class="brand-foot">Organizer dashboard</span>
+  </aside>
+
+  <div class="login-form-panel">
+    <div class="login-card">
+      <span class="eyebrow">Dashboard</span>
+      <h1>Welcome back</h1>
+      <p class="sub">Sign in to manage your events.</p>
+      <form id="login-form">
+        <label for="login-email">Email</label>
+        <input type="email" id="login-email" required autocomplete="username" />
+        <label for="login-password">Password</label>
+        <input type="password" id="login-password" required autocomplete="current-password" />
+        <button type="submit" class="btn-primary">Sign in</button>
+        <div id="login-error" class="error-msg hidden"></div>
+        <p class="login-alt"><a href="#" id="forgot-link">Forgot your password?</a></p>
+      </form>
+      <div id="forgot-box" class="hidden">
+        <p class="sub" style="margin-top:4px;">Enter your email — if an account exists, we'll send a reset link. It expires in 1 hour.</p>
+        <label for="forgot-email">Email</label>
+        <input type="email" id="forgot-email" autocomplete="username" />
+        <button class="btn-primary" id="forgot-send">Send reset link</button>
+        <p id="forgot-msg" style="font-size:13px;color:var(--text-muted);line-height:1.55;margin-top:12px;display:none;"></p>
+        <p class="login-alt"><a href="#" id="forgot-back">‹ Back to sign in</a></p>
+      </div>
     </div>
   </div>
 </div>
@@ -197,9 +358,10 @@
 <!-- ================= APP SHELL ================= -->
 <div id="app-shell" class="hidden">
   <header>
-    <span class="brand">evenclo. dashboard</span>
+    <span class="brand">evenclo<i>.</i></span>
     <span class="who">
       <span id="who-name"></span>
+      <span id="who-role"></span>
       <button class="btn-secondary" id="account-btn">Account</button>
       <button class="btn-secondary" id="team-btn" style="display:none;">Team</button>
       <button id="logout-btn">Sign out</button>
@@ -208,7 +370,7 @@
 
   <main>
     <div class="panel-header">
-      <h2>Your events</h2>
+      <h2>Your events <span class="count" id="events-count"></span></h2>
       <button class="btn-primary" id="open-create-event">+ New event</button>
     </div>
     <div id="events-wrap"></div>
@@ -283,16 +445,14 @@ function openModal(html, extraClass) {
 
 // ---------- auth ----------
 
-document.getElementById('forgot-link').addEventListener('click', (e) => {
-  e.preventDefault();
-  document.getElementById('login-form').classList.add('hidden');
-  document.getElementById('forgot-box').classList.remove('hidden');
-});
-document.getElementById('forgot-back').addEventListener('click', (e) => {
-  e.preventDefault();
-  document.getElementById('forgot-box').classList.add('hidden');
-  document.getElementById('login-form').classList.remove('hidden');
-});
+function showReset(on) {
+  document.getElementById('login-form').classList.toggle('hidden', on);
+  document.getElementById('forgot-box').classList.toggle('hidden', !on);
+  document.querySelector('.login-card h1').textContent = on ? 'Reset your password' : 'Welcome back';
+  document.querySelector('.login-card > p.sub').classList.toggle('hidden', on);
+}
+document.getElementById('forgot-link').addEventListener('click', (e) => { e.preventDefault(); showReset(true); });
+document.getElementById('forgot-back').addEventListener('click', (e) => { e.preventDefault(); showReset(false); });
 document.getElementById('forgot-send').addEventListener('click', async () => {
   const email = document.getElementById('forgot-email').value.trim();
   const msg = document.getElementById('forgot-msg');
@@ -430,6 +590,7 @@ function enterApp() {
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('app-shell').classList.remove('hidden');
   document.getElementById('who-name').textContent = `${session.first_name} ${session.last_name}`;
+  document.getElementById('who-role').textContent = session.role || '';
   applyRoleUI();
   loadEvents();
 }
@@ -465,15 +626,18 @@ function applyRoleUI() {
 
 function renderEvents() {
   const wrap = document.getElementById('events-wrap');
+  const countEl = document.getElementById('events-count');
+  countEl.textContent = events.length ? `· ${events.length}` : '';
   if (!events.length) {
     wrap.innerHTML = `<div class="empty-state">
-      <p>No events yet. Create your first one — its page goes live immediately.</p>
+      <h3>No events yet</h3>
+      <p>Create your first event and its page goes live at its own address straight away.</p>
       <button class="btn-primary" onclick="document.getElementById('open-create-event').click()">+ New event</button>
     </div>`;
     return;
   }
   wrap.innerHTML = events.map(e => `
-    <div class="event-card" data-id="${escapeHtml(e.id)}">
+    <div class="event-card ${e.status === 'published' ? 'is-published' : 'is-draft'}" data-id="${escapeHtml(e.id)}">
       <div class="info">
         <div class="title-row">
           <h3>${escapeHtml(e.title)}</h3>

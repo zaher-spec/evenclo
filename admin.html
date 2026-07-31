@@ -4,84 +4,229 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>evenclo. Admin</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
-    --black:       #111111;
-    --gray-1:      #f5f5f5;
-    --gray-2:      #e8e8e8;
-    --gray-3:      #999999;
-    --gray-4:      #555555;
-    --white:       #ffffff;
-    --red:         #c0392b;
+    --ink:         #17121f;
+    --ink-2:       #5b5470;
+    --plum:        #3a2451;   /* matches the shell.js sidebar */
+    --plum-deep:   #241436;
     --purple:      #624185;
     --purple-dark: #4a3166;
-    --border:      #e3e0ea;
-    --text-muted:  #6b6577;
-    --danger:      #c0392b;
+    --amber:       #ffa345;
+    --paper:       #faf9fb;
     --surface:     #ffffff;
-    --radius:      6px;
+    --line:        #e9e5ef;
+    --line-soft:   #f2eff6;
+    --green:       #1f9d68;
+    --red:         #c0392b;
+    --danger:      #c0392b;
+
+    /* legacy aliases — still referenced by the form builder / page editor CSS */
+    --black:       #17121f;
+    --gray-1:      #f6f4f9;
+    --gray-2:      #e9e5ef;
+    --gray-3:      #8b8399;
+    --gray-4:      #5b5470;
+    --white:       #ffffff;
+    --border:      #e9e5ef;
+    --text-muted:  #5b5470;
+    --radius:      8px;
+
+    --sh-1: 0 1px 2px rgba(23,18,31,.05), 0 1px 3px rgba(23,18,31,.04);
+    --sh-2: 0 18px 44px -12px rgba(23,18,31,.22), 0 2px 8px rgba(23,18,31,.05);
+    --focus: 0 0 0 3px rgba(98,65,133,.16);
   }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-size: 14px;
-    color: var(--black);
-    background: var(--white);
+    color: var(--ink);
+    background: var(--paper);
     min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
   }
 
   .hidden { display: none !important; }
 
-  /* ── Login screen ── */
+  /* ══ Login — split brand / form ═══════════════════════ */
   #login-screen {
     min-height: 100vh;
+    min-height: 100dvh;
+    display: grid;
+    grid-template-columns: 1.05fr 1fr;
+    background: var(--surface);
+  }
+
+  /* Left: brand panel. The dot lattice is a seating plan seen from above —
+     the room this product fills. Amber dots read as taken seats. */
+  .login-brand {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(155deg, var(--plum) 0%, var(--plum-deep) 100%);
+    color: #fff;
+    padding: 48px 52px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 40px;
+  }
+  .login-brand::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(circle, rgba(255,255,255,.22) 1.4px, transparent 1.5px);
+    background-size: 26px 26px;
+    background-position: 12px 12px;
+    -webkit-mask-image: radial-gradient(120% 90% at 88% 96%, #000 0%, transparent 72%);
+    mask-image: radial-gradient(120% 90% at 88% 96%, #000 0%, transparent 72%);
+    pointer-events: none;
+  }
+  .login-brand::after {
+    content: '';
+    position: absolute;
+    right: -120px; bottom: -140px;
+    width: 420px; height: 420px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,163,69,.20) 0%, transparent 66%);
+    pointer-events: none;
+  }
+  .login-brand > * { position: relative; z-index: 1; }
+
+  .brand-mark { font-size: 22px; font-weight: 800; letter-spacing: -0.04em; }
+  .brand-mark i { font-style: normal; color: var(--amber); }
+
+  .brand-pitch h2 {
+    font-size: clamp(28px, 3.4vw, 42px);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    line-height: 1.08;
+    margin-bottom: 16px;
+    max-width: 12ch;
+  }
+  .brand-pitch p {
+    font-size: 15px;
+    line-height: 1.6;
+    color: rgba(255,255,255,.68);
+    max-width: 34ch;
+  }
+  .brand-seats { display: flex; gap: 6px; margin-top: 26px; }
+  .brand-seats i {
+    width: 9px; height: 9px; border-radius: 2.5px;
+    background: rgba(255,255,255,.22);
+  }
+  .brand-seats i:nth-child(-n+5) { background: var(--amber); }
+  .brand-foot {
+    font-size: 12px;
+    color: rgba(255,255,255,.42);
+    letter-spacing: .01em;
+  }
+
+  /* Right: form panel */
+  .login-form-panel {
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 24px;
+    padding: 48px 40px;
+    background: var(--surface);
   }
+  .login-box { width: 100%; max-width: 372px; }
+  .login-box .logo { display: none; }
+  .login-box .eyebrow {
+    display: inline-block;
+    font-size: 10.5px; font-weight: 700;
+    text-transform: uppercase; letter-spacing: .12em;
+    color: var(--purple);
+    background: rgba(98,65,133,.08);
+    padding: 4px 10px; border-radius: 999px;
+    margin-bottom: 18px;
+  }
+  .login-box h1 {
+    font-size: 27px; font-weight: 800;
+    letter-spacing: -0.032em; line-height: 1.15;
+    margin-bottom: 8px;
+  }
+  .login-box > p, .login-box .lede {
+    font-size: 14px; color: var(--ink-2); line-height: 1.55; margin-bottom: 28px;
+  }
+  .login-box .field { margin-bottom: 14px; }
+  .login-box label { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .login-box input { padding: 11px 13px; font-size: 14.5px; border-radius: 10px; }
+  .login-box .btn-primary { width: 100%; justify-content: center; padding: 12px 18px; font-size: 14.5px; border-radius: 10px; margin-top: 8px; }
+  .login-alt { margin-top: 18px; text-align: center; font-size: 13px; }
+  .login-alt a { color: var(--ink-2); text-decoration: none; border-bottom: 1px solid var(--line); padding-bottom: 1px; }
+  .login-alt a:hover { color: var(--purple); border-bottom-color: var(--purple); }
 
-  .login-box { width: 100%; max-width: 340px; }
-  .login-box .logo { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 32px; display: block; }
-  .login-box .logo span { font-weight: 300; }
-  .login-box h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; margin-bottom: 6px; }
-  .login-box p { font-size: 13px; color: var(--gray-3); margin-bottom: 24px; }
+  /* One orchestrated entrance, nothing more */
+  .login-box > * { animation: riseIn .5s cubic-bezier(.22,.8,.3,1) backwards; }
+  .login-box > *:nth-child(2) { animation-delay: .04s; }
+  .login-box > *:nth-child(3) { animation-delay: .08s; }
+  .login-box > *:nth-child(n+4) { animation-delay: .12s; }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  @media (max-width: 900px) {
+    #login-screen { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .login-brand {
+      padding: 22px 24px 26px;
+      flex-direction: row; align-items: center; justify-content: space-between;
+      gap: 16px; flex-wrap: wrap;
+    }
+    .login-brand::before { background-size: 20px 20px; -webkit-mask-image: radial-gradient(90% 160% at 92% 60%, #000 0%, transparent 75%); mask-image: radial-gradient(90% 160% at 92% 60%, #000 0%, transparent 75%); }
+    .login-brand::after { width: 240px; height: 240px; right: -90px; bottom: -120px; }
+    .brand-pitch h2 { font-size: 19px; margin-bottom: 4px; max-width: none; }
+    .brand-pitch p, .brand-seats, .brand-foot { display: none; }
+    .login-form-panel { padding: 34px 22px 44px; align-items: flex-start; }
+    .login-box h1 { font-size: 23px; }
+  }
+  @media (max-width: 560px) {
+    .login-brand { flex-direction: column; align-items: flex-start; gap: 10px; padding: 20px 22px 24px; }
+    .brand-pitch h2 { font-size: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .login-box > * { animation: none; }
+  }
 
   /* ── Shared form elements ── */
   label {
     display: block;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--gray-4);
-    margin-bottom: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ink-2);
+    margin-bottom: 6px;
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.06em;
   }
 
   input[type="text"],
   input[type="email"],
   input[type="password"],
+  input[type="number"],
+  input[type="datetime-local"],
   textarea,
   select {
     width: 100%;
-    padding: 8px 10px;
-    border: 1px solid var(--gray-2);
-    border-radius: var(--radius);
+    padding: 9px 11px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
     font-size: 14px;
     font-family: inherit;
-    color: var(--black);
-    background: var(--white);
-    transition: border-color 0.15s;
+    color: var(--ink);
+    background: var(--surface);
+    transition: border-color .15s, box-shadow .15s;
     appearance: none;
     -webkit-appearance: none;
   }
 
   input:focus, textarea:focus, select:focus {
     outline: none;
-    border-color: var(--black);
+    border-color: var(--purple);
+    box-shadow: var(--focus);
   }
+  ::placeholder { color: #a7a0b5; }
 
   textarea { resize: vertical; min-height: 72px; }
 
@@ -105,50 +250,54 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    padding: 7px 14px;
-    border-radius: var(--radius);
+    padding: 8px 15px;
+    border-radius: 9px;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 600;
     font-family: inherit;
     cursor: pointer;
     border: 1px solid transparent;
-    transition: opacity 0.15s, background 0.15s;
+    transition: background .15s, border-color .15s, box-shadow .15s, transform .1s;
     text-decoration: none;
+    white-space: nowrap;
   }
-  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
-  .btn-primary { background: var(--black); color: var(--white); border-color: var(--black); }
-  .btn-primary:hover:not(:disabled) { opacity: 0.75; }
-  .btn-secondary { background: var(--white); color: var(--black); border-color: var(--gray-2); }
-  .btn-secondary:hover:not(:disabled) { background: var(--gray-1); }
-  .btn-danger { background: var(--white); color: var(--red); border-color: var(--gray-2); }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn:focus-visible { outline: none; box-shadow: var(--focus); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary { background: var(--purple); color: #fff; border-color: var(--purple); box-shadow: 0 1px 2px rgba(74,49,102,.28); }
+  .btn-primary:hover:not(:disabled) { background: var(--purple-dark); border-color: var(--purple-dark); }
+  .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: var(--sh-1); }
+  .btn-secondary:hover:not(:disabled) { background: var(--gray-1); border-color: #ddd6e8; }
+  .btn-danger { background: var(--surface); color: var(--red); border-color: var(--line); }
   .btn-danger:hover:not(:disabled) { background: #fdf2f2; border-color: #e8b4b0; }
-  .btn-sm { padding: 4px 10px; font-size: 12px; }
-  .btn-text { background: none; border: none; color: var(--text-muted); font-size: 13px; text-decoration: underline; padding: 4px; cursor: pointer; }
+  .btn-sm { padding: 5px 11px; font-size: 12px; border-radius: 7px; }
+  .btn-text { background: none; border: none; color: var(--ink-2); font-size: 13px; text-decoration: underline; padding: 4px; cursor: pointer; }
 
   /* ── Error / notice ── */
-  .notice { font-size: 13px; padding: 8px 12px; border-radius: var(--radius); margin-top: 10px; display: none; }
-  .notice-error { background: #fdf2f2; color: var(--red); }
-  .notice-success { background: #f0faf4; color: #1a7a45; }
-  .error-msg { background: #fdecea; color: var(--danger); border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-top: 14px; }
+  .notice { font-size: 13px; padding: 9px 13px; border-radius: 9px; margin-top: 12px; display: none; }
+  .notice-error { background: #fdf2f2; color: var(--red); box-shadow: inset 2px 0 0 var(--red); }
+  .notice-success { background: #f0faf4; color: #1a7a45; box-shadow: inset 2px 0 0 #1a7a45; }
+  .error-msg { background: #fdf2f2; color: var(--danger); border-radius: 9px; padding: 9px 13px; font-size: 13px; margin-top: 14px; }
 
   /* ── App shell ── */
   #app { display: none; flex-direction: column; min-height: 100vh; }
 
   header {
-    border-bottom: 1px solid var(--gray-2);
+    border-bottom: 1px solid var(--line);
     padding: 0 24px;
-    height: 52px;
+    height: 56px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-shrink: 0;
+    background: var(--surface);
   }
 
-  .logo { font-size: 17px; font-weight: 600; letter-spacing: -0.02em; text-decoration: none; color: var(--black); }
-  .logo span { font-weight: 300; }
+  .logo { font-size: 17px; font-weight: 800; letter-spacing: -0.035em; text-decoration: none; color: var(--ink); }
+  .logo span { color: var(--amber); }
 
   .header-right { display: flex; align-items: center; gap: 16px; }
-  .header-right span { font-size: 12px; color: var(--gray-3); }
+  .header-right span { font-size: 12px; color: var(--ink-2); }
 
   /* ── Tabs ── */
   .tabs { border-bottom: 1px solid var(--gray-2); padding: 0 24px; display: flex; gap: 0; flex-shrink: 0; }
@@ -174,8 +323,8 @@
   .content { flex: 1; padding: 32px 24px; max-width: 900px; width: 100%; margin: 0 auto; }
   .panel { display: none; }
   .panel.active { display: block; }
-  .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-  .panel-header h2 { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .panel-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; gap: 12px; }
+  .panel-header h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
 
   /* ── Fields panel ── */
   .fields-list { border: 1px solid var(--gray-2); border-radius: var(--radius); overflow: hidden; margin-bottom: 32px; }
@@ -229,16 +378,17 @@
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(0,0,0,0.35);
+    background: rgba(23,18,31,0.44);
+    backdrop-filter: blur(3px);
     z-index: 100;
     align-items: center;
     justify-content: center;
     padding: 24px;
   }
   .modal-backdrop.open { display: flex; }
-  .modal { background: var(--white); border-radius: 8px; width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
+  .modal { background: var(--white); border-radius: 14px; box-shadow: var(--sh-2); width: 100%; max-width: 480px; max-height: 90vh; overflow-y: auto; }
   .modal-header { padding: 20px 20px 0; display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-  .modal-header h3 { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+  .modal-header h3 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
   .modal-close { background: none; border: none; font-size: 20px; color: var(--gray-3); cursor: pointer; line-height: 1; padding: 0 4px; }
   .modal-close:hover { color: var(--black); }
   .modal-body { padding: 0 20px 20px; }
@@ -250,7 +400,8 @@
     display: none;
     position: fixed;
     inset: 0;
-    background: rgba(29,26,36,0.55);
+    background: rgba(23,18,31,0.55);
+    backdrop-filter: blur(3px);
     z-index: 200;
     align-items: center;
     justify-content: center;
@@ -259,7 +410,8 @@
   #page-editor-backdrop.open { display: flex; }
   .page-editor-modal {
     background: var(--white);
-    border-radius: 10px;
+    border-radius: 14px;
+    box-shadow: var(--sh-2);
     width: 100%;
     max-width: 1160px;
     height: 88vh;
@@ -485,37 +637,54 @@
   .fb-sub{font-size:11.5px;color:var(--fb-muted);}
   .fb-divider{height:1px;background:var(--fb-border);margin:12px 0;}
 
-/* ── Delivery 1: sidebar layout + overview ── */
+/* ── App layout + cards ── */
 .layout { display: flex; min-height: 100vh; }
-.sidebar { width: 190px; flex-shrink: 0; border-inline-end: 1px solid #2c2440; padding: 14px 8px; display: flex; flex-direction: column; gap: 3px;
-  position: sticky; top: 0; height: 100vh; overflow-y: auto; box-sizing: border-box; }
-.side-logo { font-weight: 800; font-size: 16px; color: inherit; text-decoration: none; padding: 4px 12px 2px; }
-.side-logo span { color: #FFA345; }
-.side-event { font-size: 11px; color: #9a90b8; padding: 0 12px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-spacer { flex: 1; }
-.side-item { all: unset; cursor: pointer; padding: 9px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: #9a90b8; }
-.side-item:hover { background: rgba(255,255,255,.05); color: #efeaff; }
-.side-item.active { background: #6c47ff; color: #fff; }
-.side-sep { height: 1px; background: #2c2440; margin: 8px 4px; }
-.layout .content { flex: 1; min-width: 0; max-width: none; margin: 0; }
-.ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.ov-card { border: 1px solid #2c2440; border-radius: 12px; padding: 16px; background: rgba(255,255,255,.02); }
-.ov-card h3 { margin: 0 0 8px; font-size: 14px; }
-.ov-label { display: block; font-size: 11px; font-weight: 600; color: #9a90b8; margin: 10px 0 4px; }
-.ov-input { width: 100%; box-sizing: border-box; background: rgba(0,0,0,.25); border: 1px solid #2c2440; border-radius: 7px; color: inherit; padding: 8px 10px; font-size: 13px; }
-.ov-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.ov-stats { display: flex; gap: 10px; }
-.ov-stat { flex: 1; text-align: center; border: 1px solid #2c2440; border-radius: 10px; padding: 14px 6px; }
-.ov-stat b { display: block; font-size: 26px; }
-.ov-stat span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: #9a90b8; }
-.ov-check { display: flex; align-items: center; gap: 12px; padding: 10px 4px; border-bottom: 1px solid #2c2440; font-size: 13.5px; }
+.layout .content { flex: 1; min-width: 0; max-width: 1080px; margin: 0 auto; }
+.ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.ov-card {
+  border: 1px solid var(--line); border-radius: 14px; padding: 20px;
+  background: var(--surface); box-shadow: var(--sh-1);
+}
+.ov-card h3 {
+  margin: 0 0 16px; font-size: 12px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2);
+  padding-bottom: 12px; border-bottom: 1px solid var(--line-soft);
+}
+.ov-label { display: block; font-size: 11px; font-weight: 600; color: var(--ink-2); margin: 14px 0 5px; text-transform: uppercase; letter-spacing: .05em; }
+.ov-card > .ov-label:first-of-type { margin-top: 0; }
+.ov-input {
+  width: 100%; box-sizing: border-box; background: var(--surface);
+  border: 1px solid var(--line); border-radius: 9px; color: var(--ink);
+  padding: 9px 11px; font-size: 13.5px; font-family: inherit;
+  transition: border-color .15s, box-shadow .15s;
+}
+.ov-input:focus { outline: none; border-color: var(--purple); box-shadow: var(--focus); }
+.ov-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+/* Stats — the number is the message, so it carries the weight */
+.ov-stats { display: flex; gap: 12px; }
+.ov-stat {
+  flex: 1; text-align: center; border: 1px solid var(--line);
+  border-radius: 12px; padding: 18px 8px; background: var(--gray-1);
+}
+.ov-stat b { display: block; font-size: 32px; font-weight: 800; letter-spacing: -0.04em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.ov-stat span { display: block; margin-top: 6px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
+
+.ov-check { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; }
 .ov-check:last-of-type { border-bottom: none; }
-.ov-check.done { opacity: .65; }
-.ov-tick { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; border: 1px solid #2c2440; flex-shrink: 0; }
-.ov-check.done .ov-tick { background: #3ecf8e; border-color: #3ecf8e; color: #06281a; }
-@media (max-width: 900px) { .ov-grid { grid-template-columns: 1fr; } .layout { flex-direction: column; } .sidebar { width: auto; flex-direction: row; overflow-x: auto; border-inline-end: none; border-bottom: 1px solid #2c2440; } }
+.ov-check.done { color: var(--ink-2); }
+.ov-tick {
+  width: 24px; height: 24px; border-radius: 50%; display: inline-flex;
+  align-items: center; justify-content: center; font-size: 12px; font-weight: 800;
+  border: 1.5px solid var(--line); color: transparent; flex-shrink: 0;
+}
+.ov-check.done .ov-tick { background: var(--green); border-color: var(--green); color: #fff; }
+
 .em-grid { grid-template-columns: 300px 1fr; align-items: start; }
-@media (max-width: 900px) { .em-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) {
+  .ov-grid, .em-grid { grid-template-columns: 1fr; }
+  .layout { flex-direction: column; }
+}
 
 /* ── Mobile (breakpoint matches shell.js's nav flip) ── */
 @media (max-width: 760px) {
@@ -559,34 +728,50 @@
 
 <!-- ══ Login screen ══════════════════════════════════════ -->
 <div id="login-screen" style="display:none;">
-  <div class="login-box">
-    <span class="logo">evenclo<span>.</span></span>
-    <h1>Admin panel</h1>
-    <p>Enter your email and password to continue.</p>
-    <div class="field">
-      <label for="login-email">Email</label>
-      <input type="email" id="login-email" placeholder="email@example.com" autocomplete="username">
+  <aside class="login-brand">
+    <span class="brand-mark">evenclo<i>.</i></span>
+    <div class="brand-pitch">
+      <h2>Your event, one console.</h2>
+      <p>Registrations, badges, seating and check-in — every part of the day runs from here.</p>
+      <div class="brand-seats" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     </div>
-    <div class="field">
-      <label for="login-password">Password</label>
-      <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password">
-    </div>
-    <button class="btn btn-primary" id="login-btn" style="width:100%">Sign in</button>
-    <div class="notice notice-error" id="login-error">Wrong password. Try again.</div>
-    <p style="margin-top:14px;text-align:center;"><a href="#" id="forgot-link" style="color:#9a90b8;font-size:12.5px;">Forgot your password?</a></p>
-    <div id="forgot-box" style="display:none;">
-      <p style="font-size:12.5px;color:#9a90b8;margin:4px 0 10px;">Enter your email — if an account exists, we'll send a reset link (valid 1 hour).</p>
-      <label for="forgot-email">Email</label>
-      <input type="email" id="forgot-email" autocomplete="username" />
-      <button class="btn btn-primary" id="forgot-send" style="width:100%;margin-top:12px;">Send reset link</button>
-      <p id="forgot-msg" style="font-size:12.5px;color:#9a90b8;margin-top:10px;display:none;"></p>
-      <p style="margin-top:10px;text-align:center;"><a href="#" id="forgot-back" style="color:#9a90b8;font-size:12.5px;">‹ Back to sign in</a></p>
+    <span class="brand-foot">Event admin</span>
+  </aside>
+
+  <div class="login-form-panel">
+    <div class="login-box">
+      <span class="eyebrow">Admin panel</span>
+      <h1>Sign in to your event</h1>
+      <p class="lede">Use the email and password for your evenclo account.</p>
+      <div id="signin-box">
+        <div class="field">
+          <label for="login-email">Email</label>
+          <input type="email" id="login-email" placeholder="email@example.com" autocomplete="username">
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input type="password" id="login-password" placeholder="••••••••" autocomplete="current-password">
+        </div>
+        <button class="btn btn-primary" id="login-btn">Sign in</button>
+        <div class="notice notice-error" id="login-error">Wrong password. Try again.</div>
+        <p class="login-alt"><a href="#" id="forgot-link">Forgot your password?</a></p>
+      </div>
+      <div id="forgot-box" style="display:none;">
+        <p style="font-size:13px;color:var(--ink-2);line-height:1.55;margin:4px 0 14px;">Enter your email — if an account exists, we'll send a reset link. It expires in 1 hour.</p>
+        <div class="field">
+          <label for="forgot-email">Email</label>
+          <input type="email" id="forgot-email" autocomplete="username" />
+        </div>
+        <button class="btn btn-primary" id="forgot-send">Send reset link</button>
+        <p id="forgot-msg" style="font-size:13px;color:var(--ink-2);line-height:1.55;margin-top:12px;display:none;"></p>
+        <p class="login-alt"><a href="#" id="forgot-back">‹ Back to sign in</a></p>
+      </div>
     </div>
   </div>
 </div>
 
 <!-- ══ App shell ═════════════════════════════════════════ -->
-<div id="boot-splash" style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:#9a90b8;font-size:13px;">Loading…</div>
+<div id="boot-splash" style="min-height:100vh;display:flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:13px;">Loading…</div>
 <div id="app">
   <div class="layout">
   
@@ -618,7 +803,7 @@
           <h3>Event stats</h3>
           <div class="ov-stats">
             <div class="ov-stat"><b id="ov-regs">–</b><span>Registrations</span></div>
-            <div class="ov-stat"><b id="ov-in" style="color:#3ecf8e;">–</b><span>Checked in</span></div>
+            <div class="ov-stat"><b id="ov-in" style="color:#1f9d68;">–</b><span>Checked in</span></div>
             <div class="ov-stat"><b id="ov-noshow" style="color:#ffa345;">–</b><span>No-shows</span></div>
           </div>
           <p class="sub" style="margin-top:10px;">No-shows = confirmed attendees not yet checked in.</p>
@@ -639,7 +824,8 @@
         <div class="ov-card">
           <h3>Templates</h3>
           <div id="em-list"><p class="sub">Loading…</p></div>
-          <p class="sub" style="margin-top:10px;">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{event_title}} {{event_date}} {{event_venue}} {{qr_image}} {{qr_code}}</p>
+          <p class="sub" style="margin-top:10px;">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{seat}} {{event_title}} {{event_date}} {{event_venue}} {{qr_image}} {{qr_code}}</p>
+          <p class="sub">{{seat}} is empty until the attendee is given a seat, so it belongs in a campaign or a scheduled email rather than the confirmation that goes out at registration.</p>
         </div>
         <div class="ov-card">
           <h3 id="em-edit-title">Edit template</h3>
@@ -935,7 +1121,7 @@
 
   function showToast(msg) {
     const t = document.createElement('div');
-    t.style.cssText = 'position:fixed;bottom:20px;right:20px;background:#333;color:#fff;padding:10px 16px;border-radius:6px;font-size:13px;z-index:9999;';
+    t.style.cssText = 'position:fixed;bottom:20px;right:20px;background:#17121f;color:#fff;padding:11px 18px;border-radius:10px;font-size:13px;font-weight:500;box-shadow:0 12px 28px -8px rgba(23,18,31,.45);z-index:9999;';
     t.textContent = msg;
     document.body.appendChild(t);
     setTimeout(() => t.remove(), 2500);
@@ -1016,7 +1202,7 @@
       if (r.ok) { restored = true; await bootApp(); }
     } catch (e) {}
     document.getElementById('boot-splash').style.display = 'none';
-    if (!restored) document.getElementById('login-screen').style.display = 'flex';
+    if (!restored) document.getElementById('login-screen').style.display = 'grid';
   })();
 
   // Panels are driven by the URL hash so the unified shell can link to
@@ -1029,16 +1215,16 @@
   }
   window.addEventListener('hashchange', applyPanelHash);
 
-  document.getElementById('forgot-link').addEventListener('click', (e) => {
-    e.preventDefault();
-    document.getElementById('forgot-box').style.display = 'block';
-    e.target.parentElement.style.display = 'none';
-  });
-  document.getElementById('forgot-back').addEventListener('click', (e) => {
-    e.preventDefault();
-    document.getElementById('forgot-box').style.display = 'none';
-    document.getElementById('forgot-link').parentElement.style.display = 'block';
-  });
+  // Swap the whole sign-in block for the reset block — showing two email
+  // fields at once is the only way to type your address into the wrong one.
+  function showReset(on) {
+    document.getElementById('signin-box').style.display = on ? 'none' : '';
+    document.getElementById('forgot-box').style.display = on ? 'block' : 'none';
+    document.querySelector('.login-box h1').textContent = on ? 'Reset your password' : 'Sign in to your event';
+    document.querySelector('.login-box .lede').style.display = on ? 'none' : '';
+  }
+  document.getElementById('forgot-link').addEventListener('click', (e) => { e.preventDefault(); showReset(true); });
+  document.getElementById('forgot-back').addEventListener('click', (e) => { e.preventDefault(); showReset(false); });
   document.getElementById('forgot-send').addEventListener('click', async () => {
     const email = document.getElementById('forgot-email').value.trim();
     const msg = document.getElementById('forgot-msg');
@@ -1106,7 +1292,7 @@
       if (b && it.action) b.addEventListener('click', it.action);
     });
     if (items.every(i => i.done)) document.getElementById('ov-checklist').insertAdjacentHTML('beforeend',
-      '<p class="sub" style="margin-top:10px;color:#3ecf8e;">All set — your event is ready to go live. 🎉</p>');
+      '<p class="sub" style="margin-top:10px;color:#1f9d68;">All set — your event is ready to go live. 🎉</p>');
   }
   // ── Email editor panel ─────────────────────────────────
   // Built-in, keyed templates the editor manages. Each shows as its own row
@@ -1309,7 +1495,7 @@
       document.getElementById('an-views').textContent = d.views_total;
       document.getElementById('an-regs').textContent = d.registrations_total;
       document.getElementById('an-conv').textContent = d.conversion_pct == null ? '—' : d.conversion_pct + '%';
-      anBars(document.getElementById('an-chart-regs'), d.registrations_by_day, '#3ecf8e');
+      anBars(document.getElementById('an-chart-regs'), d.registrations_by_day, '#1f9d68');
       anBars(document.getElementById('an-chart-views'), d.views_by_day, '#FFA345');
       document.getElementById('an-refs').innerHTML = d.referrers.length ? d.referrers.map(r =>
         `<div class="ov-check"><span style="flex:1;">${escapeHtml(r.referrer)}</span><b>${r.n}</b></div>`).join('') : '<p class="sub">No referrer data yet.</p>';
@@ -1343,7 +1529,7 @@
     seComputeAt();
     try {
       const rows = await api(`/events/${currentEvent.id}/scheduled-emails`);
-      const badge = s => ({ scheduled: '#FFA345', sent: '#1f9d68', cancelled: '#9a90b8', failed: '#d6335a', processing: '#FFA345' }[s] || '#9a90b8');
+      const badge = s => ({ scheduled: '#FFA345', sent: '#1f9d68', cancelled: '#8b8399', failed: '#c0392b', processing: '#FFA345' }[s] || '#8b8399');
       document.getElementById('se-list').innerHTML = rows.length ? rows.map(r => `
         <div class="ov-check">
           <span class="ov-tick" style="border-color:${badge(r.status)};color:${badge(r.status)};">✉</span>

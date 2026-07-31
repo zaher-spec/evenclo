@@ -51,6 +51,9 @@ function valueMap(reg, ev, responses) {
     attendee_type_name: reg.attendee_type_name || '',
     event_title: ev && ev.title ? ev.title : '',
     qr_code: reg.qr_code || '',
+    // Table/row + seat number, e.g. "A3" or "Table 7-2". Empty when unseated.
+    // Supplied by SEAT_LABEL_SQL in the caller's query (routes/badges.js).
+    seat: reg.seat_label || '',
     company_name: reg.company_name || '',
     photo_url: reg.photo_url || '',
   };

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { requireTenantUser, roleGate, can } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
+import { SEAT_LABEL_SQL } from './seating-admin.js';
 import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
@@ -101,7 +102,7 @@ export default function registrantsRoutes(pool) {
       const { rows } = await pool.query(
         `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
                 r.checked_in_at, r.checked_out_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
-                t.name AS attendee_type_name, reu.unit_code AS interested_unit_code
+                t.name AS attendee_type_name, reu.unit_code AS interested_unit_code,${SEAT_LABEL_SQL}
                 ${req.query.include === 'responses' ? `, COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
                   FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS responses` : ''}
          FROM registrants r
@@ -123,7 +124,9 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT id, name, is_default, capacity, confirmation_template_id, badge_template_id FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+        // is_exhibitor is selected so callers can hide the exhibitor-staff type
+        // from category pickers, the way the registration form already does.
+        `SELECT id, name, is_default, is_exhibitor, capacity, confirmation_template_id, badge_template_id FROM event_attendee_types WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
       res.json(rows);
     } catch (err) { next(err); }
   });
@@ -632,7 +635,8 @@ export default function registrantsRoutes(pool) {
       if (!qr_code && !registrant_id) return res.status(400).json({ error: 'qr_code or registrant_id required' });
       const how = qr_code ? 'scan' : 'manual';
       const { rows } = await pool.query(
-        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+        `SELECT r.*, t.name AS attendee_type_name,${SEAT_LABEL_SQL}
+         FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
          WHERE r.event_id = $1 AND ${qr_code ? 'r.qr_code = $2' : 'r.id = $2'}`,
         [ev.id, qr_code || registrant_id]);
@@ -989,7 +993,7 @@ export default function registrantsRoutes(pool) {
       const tpl = tpls[0];
 
       if (test_to) {
-        const fake = { full_name: 'Test Attendee', email: test_to, qr_code: 'TEST-QR', attendee_type_name: 'General' };
+        const fake = { full_name: 'Test Attendee', email: test_to, qr_code: 'TEST-QR', attendee_type_name: 'General', seat_label: 'A1' };
         const r = await sendRawEmail({ toEmail: test_to, toName: 'Test', fromName: ev.title,
           subject: '[TEST] ' + renderMergeTags(tpl.subject, fake, ev),
           html: renderMergeTags(tpl.body_html, fake, ev), qrCodeValue: fake.qr_code });
@@ -1002,7 +1006,8 @@ export default function registrantsRoutes(pool) {
       if (audience.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
       if (audience.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
       const { rows: regs } = await pool.query(
-        `SELECT r.*, t.name AS attendee_type_name FROM registrants r
+        `SELECT r.*, t.name AS attendee_type_name,${SEAT_LABEL_SQL}
+         FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
          WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
       if (!regs.length) return res.json({ sent: 0, failed: 0, total: 0 });

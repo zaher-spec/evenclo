@@ -113,7 +113,7 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      res.json(await previewCampaignAudience(pool, ev.id, req.body.audience || {}));
+      res.json(await previewCampaignAudience(pool, ev.id, req.body.audience || {}, req.body.survey_id || null));
     } catch (err) { next(err); }
   });
 
@@ -134,10 +134,18 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
         if (!rows.length) return res.status(400).json({ error: 'That template doesn’t belong to this event.' });
         templateName = rows[0].meta_template_name;
       }
+      // A survey campaign: the id is what makes the survey_link variable resolve
+      // per recipient at dispatch, and what lets the audience say "only the
+      // people who haven't answered".
+      let surveyId = req.body.survey_id || null;
+      if (surveyId) {
+        const { rows } = await pool.query(`SELECT id FROM surveys WHERE id=$1 AND event_id=$2`, [surveyId, ev.id]);
+        if (!rows.length) return res.status(400).json({ error: 'That survey doesn’t belong to this event.' });
+      }
       const { rows } = await pool.query(
-        `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, created_by)
-         VALUES ($1,$2,$3,$4,$5,'draft',$6) RETURNING *`,
-        [ev.id, templateId, templateName, name, JSON.stringify(audience), req.user.id || null]);
+        `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, created_by, survey_id)
+         VALUES ($1,$2,$3,$4,$5,'draft',$6,$7) RETURNING *`,
+        [ev.id, templateId, templateName, name, JSON.stringify(audience), req.user.id || null, surveyId]);
       await audit(req, ev.id, 'whatsapp.campaign.created', rows[0].id, { name });
       res.status(201).json(await withReport(rows[0]));
     } catch (err) { next(err); }
@@ -174,10 +182,16 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
         templateName = rows[0].meta_template_name;
       } else if (req.body.template_id !== undefined && !templateId) templateName = null;
 
+      let surveyId = req.body.survey_id !== undefined ? (req.body.survey_id || null) : c.survey_id;
+      if (req.body.survey_id !== undefined && surveyId) {
+        const { rows } = await pool.query(`SELECT id FROM surveys WHERE id=$1 AND event_id=$2`, [surveyId, c.event_id]);
+        if (!rows.length) return res.status(400).json({ error: 'That survey doesn’t belong to this event.' });
+      }
+
       const { rows } = await pool.query(
-        `UPDATE whatsapp_campaigns SET name=$2, audience=$3, template_id=$4, template_name=$5, updated_at=now()
+        `UPDATE whatsapp_campaigns SET name=$2, audience=$3, template_id=$4, template_name=$5, survey_id=$6, updated_at=now()
          WHERE id=$1 RETURNING *`,
-        [c.id, name, JSON.stringify(audience), templateId, templateName]);
+        [c.id, name, JSON.stringify(audience), templateId, templateName, surveyId]);
       res.json(await withReport(rows[0]));
     } catch (err) { next(err); }
   });
@@ -283,5 +297,10 @@ function sanitizeAudience(a) {
   const out = {};
   if (Array.isArray(a.attendee_type_ids)) out.attendee_type_ids = a.attendee_type_ids.filter(x => typeof x === 'string');
   if (Array.isArray(a.statuses)) out.statuses = a.statuses.filter(x => typeof x === 'string');
+  // Only does anything on a campaign that carries a survey_id; the dispatcher
+  // ignores it otherwise, so it can't silently empty an ordinary audience.
+  if (a.only_unanswered) out.only_unanswered = true;
+  // Restricts the send to people who checked into that session.
+  if (typeof a.session_id === 'string' && a.session_id) out.session_id = a.session_id;
   return out;
 }

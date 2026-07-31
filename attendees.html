@@ -141,6 +141,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
       <th>Interested unit</th>
       <th>Tags</th>
       <th>Checked in</th>
+      <th>Seat</th>
       <th data-sort="created_at">Registered ▾</th>
     </tr></thead>
     <tbody id="rows"></tbody>
@@ -238,6 +239,7 @@ function renderRows(){
       <td>${esc(r.interested_unit_code||'—')}</td>
       <td>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</td>
       <td>${r.checked_in_at ? '<span class="ok-dot">✓</span> ' + new Date(r.checked_in_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : ''}</td>
+      <td>${esc(r.seat_label||'')}</td>
       <td style="color:var(--text-dim);">${new Date(r.created_at).toLocaleDateString()}</td>
     </tr>`).join('');
   $('rows').querySelectorAll('tr').forEach(tr=>{
@@ -399,7 +401,7 @@ function openEmail(){
     <div id="m-custom" style="display:none;">
       <label>Subject</label><input type="text" id="m-subject" style="width:100%;" />
       <label>Message</label><textarea id="m-body" style="width:100%;min-height:130px;"></textarea>
-      <p class="note">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{event_title}} {{event_date}}</p>
+      <p class="note">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{seat}} {{event_title}} {{event_date}}</p>
     </div>
     <div class="progress" id="m-prog" style="display:none;"><div></div></div>
     <p class="note" id="m-status"></p>

@@ -84,6 +84,11 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
   <!-- LEFT: template setup + add elements -->
   <div class="panel">
     <h4>Media</h4>
+    <label>This template is a</label>
+    <select id="p-kind">
+      <option value="badge">Badge — printed at the desk</option>
+      <option value="certificate">Certificate — attendees download it themselves</option>
+    </select>
     <label>Name</label><input id="p-name" />
     <label>Type</label>
     <select id="p-media">
@@ -99,7 +104,17 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
       <div><label>Safe margin</label><input id="p-safe" type="number" step="0.5" /></div>
     </div>
     <label>Background (color or image URL)</label><input id="p-bg" />
-    <label style="display:flex;align-items:center;gap:6px;margin-top:10px;"><input type="checkbox" id="p-default" style="width:auto;" /> Default template for this event</label>
+    <label id="p-default-row" style="display:flex;align-items:center;gap:6px;margin-top:10px;"><input type="checkbox" id="p-default" style="width:auto;" /> Default template for this event</label>
+
+    <!-- Certificates only: who is allowed to download this. -->
+    <div id="p-cert" style="display:none;">
+      <h4>Who can download it</h4>
+      <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="p-published" style="width:auto;" /> Available to attendees at /certificate</label>
+      <label style="display:flex;align-items:flex-start;gap:6px;margin-top:8px;"><input type="checkbox" id="p-req-checkin" style="width:auto;margin-top:2px;" /> <span>Only attendees who were checked in<br/><span class="hint">Certifying attendance for somebody who never arrived is the one way this can do real harm. Tick it for anything accredited.</span></span></label>
+      <label style="margin-top:10px;">Require a survey first</label>
+      <select id="p-req-survey"><option value="">No survey needed</option></select>
+      <p class="hint">"Answer the survey to unlock your certificate" is the highest response rate a feedback form will ever get.</p>
+    </div>
 
     <h4>Add element</h4>
     <div class="tools">
@@ -152,7 +167,10 @@ async function api(p,o={}){const r=await fetch('/dashboard/api'+p,{...o,credenti
 
 // ── state ──
 let templates=[], cur=null, sel=null, types=[], fields=[], regs=[], PPMM=4; // px per mm (zoom)
-const BUILTIN_TAGS=['full_name','first_name','email','phone','ticket_type','event_title','event_date','event_venue','qr_code'];
+const BUILTIN_TAGS=['full_name','first_name','email','phone','ticket_type','seat','event_title','event_date','event_venue','qr_code'];
+// Only resolve on a certificate, where they are derived from the session
+// check-in scans. On a badge they render empty.
+const CERT_TAGS=['sessions_attended','sessions_count','hours','issued_on','event_dates','event_start','event_end','venue'];
 
 function newId(){return 'e'+Math.random().toString(36).slice(2,8);}
 function design(){ if(typeof cur.design_json==='string') cur.design_json=JSON.parse(cur.design_json||'{"elements":[]}'); cur.design_json=cur.design_json||{elements:[]}; cur.design_json.elements=cur.design_json.elements||[]; return cur.design_json; }
@@ -160,19 +178,24 @@ function design(){ if(typeof cur.design_json==='string') cur.design_json=JSON.pa
 // ── boot ──
 (async()=>{
   if(!eventId){ document.body.innerHTML='<p style="padding:30px;">Open this page from an event (missing ?event=).</p>'; return; }
-  const [tpls, ts, fs, rg] = await Promise.all([
+  const [tpls, ts, fs, rg, sv] = await Promise.all([
     api(`/events/${eventId}/badge-templates`),
     api(`/events/${eventId}/attendee-types2`).catch(()=>[]),
     api(`/events/${eventId}/registration-fields2`).catch(()=>[]),
     api(`/events/${eventId}/registrants2?limit=30`).catch(()=>[]),
+    // Only the certificate gate needs these; an event with no surveys is fine.
+    api(`/events/${eventId}/surveys`).catch(()=>({surveys:[]})),
   ]);
   templates=tpls; types=ts; fields=Array.isArray(fs)?fs:(fs.fields||[]); regs=Array.isArray(rg)?rg:(rg.registrants||rg.rows||[]);
+  $('p-req-survey').innerHTML='<option value="">No survey needed</option>'
+    +(sv.surveys||[]).map(s=>`<option value="${s.id}">${esc(s.title)}</option>`).join('');
   renderTags(); renderSamples(); await loadSettings();
   if(!templates.length){ await createTemplate('Badge'); } else { selectTemplate(templates[0].id); }
 })();
 
 function renderTags(){
-  const keys=[...BUILTIN_TAGS, ...fields.map(f=>f.field_key).filter(k=>k&&!BUILTIN_TAGS.includes(k))];
+  const certTags=(cur&&cur.kind==='certificate')?CERT_TAGS:[];
+  const keys=[...BUILTIN_TAGS, ...certTags, ...fields.map(f=>f.field_key).filter(k=>k&&!BUILTIN_TAGS.includes(k))];
   $('mtags').innerHTML=keys.map(k=>`<span class="mtag" data-k="{{${k}}}">{{${k}}}</span>`).join('');
   $('mtags').querySelectorAll('.mtag').forEach(m=>m.onclick=()=>{navigator.clipboard.writeText(m.dataset.k).then(()=>toast('Copied '+m.dataset.k));});
 }
@@ -193,6 +216,12 @@ function selectTemplate(id){
   $('tb-tpl').innerHTML=templates.map(t=>`<option value="${t.id}" ${t.id===cur.id?'selected':''}>${esc(t.name)}${t.is_default?' ★':''}</option>`).join('');
   $('p-name').value=cur.name; $('p-media').value=cur.media_type; $('p-w').value=cur.width_mm; $('p-h').value=cur.height_mm;
   $('p-bleed').value=cur.bleed_mm; $('p-safe').value=cur.safe_margin_mm; $('p-bg').value=cur.background; $('p-default').checked=!!cur.is_default;
+  $('p-kind').value=cur.kind||'badge';
+  $('p-published').checked=cur.published!==false;
+  $('p-req-checkin').checked=!!cur.requires_checkin;
+  $('p-req-survey').value=cur.requires_survey_id||'';
+  paintKind();
+  renderTags();   // the certificate-only tags appear and disappear with the kind
   $('tb-mode').textContent = cur.mode==='html' ? 'Switch to visual mode' : 'Switch to HTML mode';
   $('code-editor').style.display = cur.mode==='html' ? 'flex' : 'none';
   $('code-html').value = cur.html || '';
@@ -365,7 +394,26 @@ $('p-delete').onclick=async()=>{ if(templates.length<=1){toast('Keep at least on
 
 function collect(){ return { name:$('p-name').value.trim()||'Badge', media_type:$('p-media').value,
   width_mm:+$('p-w').value||86, height_mm:+$('p-h').value||54, bleed_mm:+$('p-bleed').value||0, safe_margin_mm:+$('p-safe').value||0,
-  background:$('p-bg').value||'#ffffff', is_default:$('p-default').checked, mode:cur.mode, design_json:design(), html:cur.html||null }; }
+  background:$('p-bg').value||'#ffffff', is_default:$('p-default').checked, mode:cur.mode, design_json:design(), html:cur.html||null,
+  kind:$('p-kind').value, published:$('p-published').checked,
+  requires_checkin:$('p-req-checkin').checked, requires_survey_id:$('p-req-survey').value||null }; }
+
+// A certificate has no "default template" role (badge printing resolves that
+// per attendee type) and gains the eligibility block instead.
+function paintKind(){
+  const cert=$('p-kind').value==='certificate';
+  $('p-cert').style.display=cert?'':'none';
+  $('p-default-row').style.display=cert?'none':'';
+}
+$('p-kind').onchange=()=>{
+  // Switching an untouched badge to a certificate moves it to A4 landscape —
+  // nobody wants to design a diploma on an 86×54 card.
+  if($('p-kind').value==='certificate'&&+$('p-w').value===86&&+$('p-h').value===54){
+    $('p-w').value=297; $('p-h').value=210; $('p-media').value='paper';
+  }
+  if(cur) cur.kind=$('p-kind').value;
+  paintKind(); renderTags(); draw();
+};
 
 $('tb-save').onclick=async()=>{ try{ const t=await api(`/badge-templates/${cur.id}`,{method:'PATCH',body:collect()});
   Object.assign(cur,t); templates=templates.map(x=>x.id===t.id?cur:x); selectTemplate(cur.id); toast('Saved'); }catch(e){ toast(e.message,1); } };

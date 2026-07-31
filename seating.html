@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Seating — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input[type=checkbox]{ width:auto; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn:hover { border-color:var(--border-lt); }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-primary:disabled { opacity:.5; cursor:default; }
+.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-danger { color:var(--danger); }
+.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
+.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
+.brand span { color:var(--purple2); }
+.event-name { font-weight:600; color:var(--muted); }
+.spacer { flex:1; }
+.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+.inline { display:flex; align-items:center; gap:8px; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; }
+.item { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
+.item.on { border-color:var(--purple2); background:var(--surface2); }
+.item .it-main { flex:1; min-width:0; cursor:pointer; }
+.item .it-name { font-weight:700; }
+.item .it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
+.empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
+.warn { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; background:var(--surface2); color:var(--purple2); }
+
+/* ── the plan stage. Geometry is percentages of the canvas, exactly as the
+   public renderer reads it, so what is dragged here is what an attendee sees. */
+.sp-switches { display:flex; flex-wrap:wrap; gap:10px 24px; margin-bottom:14px; }
+.sp-switches label { display:flex; align-items:baseline; gap:7px; font-size:12.5px; flex-wrap:wrap; margin:0; color:var(--text); font-weight:500; }
+.sp-switches .hint { flex-basis:100%; margin:0 0 0 22px; }
+.sp-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+.sp-stage { border:1px solid var(--border); border-radius:12px; background:var(--surface2); overflow:auto; }
+.sp-canvas { position:relative; aspect-ratio:1.5; background-size:contain; background-position:center; background-repeat:no-repeat; min-width:560px; }
+.sp-g { position:absolute; border:1.5px solid var(--purple2); background:color-mix(in srgb, var(--purple2) 12%, #fff); cursor:grab; user-select:none; border-radius:8px; touch-action:none; }
+.sp-g.round { border-radius:50%; }
+.sp-g.on { outline:2px solid var(--accent); outline-offset:2px; }
+.sp-g-label { position:absolute; inset-block-start:50%; inset-inline-start:50%; transform:translate(-50%,-50%); font-size:10.5px; font-weight:800; color:var(--purple2); white-space:nowrap; pointer-events:none; }
+.sp-g.row .sp-g-label { inset-block-start:-15px; inset-inline-start:0; transform:none; }
+.sp-h { position:absolute; inset-inline-end:-5px; inset-block-end:-5px; width:12px; height:12px; border-radius:3px; background:var(--accent); cursor:nwse-resize; }
+.sp-r { position:absolute; inset-inline-end:-5px; inset-block-start:-5px; width:12px; height:12px; border-radius:50%; background:var(--purple2); cursor:grab; }
+/* A seat is a dot; its position comes from seat-layout.js, never from the DB. */
+.sp-seat { position:absolute; width:15px; height:15px; margin:-7.5px 0 0 -7.5px; border-radius:50%; border:1px solid var(--border-lt); background:#fff; cursor:pointer; font-size:8px; font-weight:800; color:var(--muted); display:flex; align-items:center; justify-content:center; overflow:hidden; }
+.sp-seat.taken { background:var(--purple2); border-color:var(--purple); color:#fff; cursor:grab; }
+.sp-seat.drop { box-shadow:0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent); }
+.sp-seat.dragging { opacity:.45; }
+.sp-tray { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.sp-legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; font-size:11.5px; color:var(--muted); }
+.sp-names { margin-top:14px; }
+.sp-names table { width:100%; border-collapse:collapse; font-size:12.5px; }
+.sp-names th { text-align:start; font-size:11px; color:var(--muted); font-weight:600; padding:6px 8px; border-bottom:1px solid var(--border); }
+.sp-names td { padding:7px 8px; border-bottom:1px solid var(--border); }
+
+.modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
+.modal-bg.on { display:flex; }
+.modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:560px; }
+.modal h3 { font-size:15px; margin-bottom:4px; }
+.modal .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.modal-foot { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
+.picker { max-height:46vh; overflow-y:auto; border:1px solid var(--border); border-radius:10px; margin-top:10px; }
+.picker .p-row { display:flex; align-items:center; gap:10px; padding:9px 11px; border-bottom:1px solid var(--border); cursor:pointer; }
+.picker .p-row:last-child { border-bottom:none; }
+.picker .p-row:hover { background:var(--surface2); }
+.picker .p-name { font-weight:600; }
+.picker .p-meta { font-size:11px; color:var(--muted); }
+.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; max-width:90vw; text-align:center; }
+.toast.on { opacity:1; }
+.toast.err { background:var(--danger); }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
+  <span class="event-name" id="event-name">Seating</span>
+  <span class="spacer"></span>
+  <a class="btn btn-sm" id="public-link" href="#" target="_blank" style="display:none;">View public plan ↗</a>
+  <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
+</div>
+
+<div class="wrap">
+  <div class="card">
+    <h3>Publishing</h3>
+    <p class="sub">Showing attendees the plan and showing them each other's <b>names</b> are two different decisions.</p>
+    <div class="sp-switches">
+      <label><input type="checkbox" id="sp-public" /> <span>Publish the seating plan</span>
+        <span class="hint">Puts the plan on <code>/seating</code> and lets you add a Seating Plan section to any page.</span></label>
+    </div>
+    <div class="row" style="max-width:420px;">
+      <div>
+        <label>What the public sees</label>
+        <select id="sp-mode">
+          <option value="lookup">Seat numbers only — each attendee gets a personal link to their own seat</option>
+          <option value="names">Everyone's names, like a seating board</option>
+        </select>
+        <div class="hint" id="sp-mode-hint"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Rooms</h3>
+    <p class="sub">A room is one plan canvas: a ballroom of tables, a hall of seat rows, or a mix of both.</p>
+    <div id="rooms-list"></div>
+    <button class="btn btn-primary btn-sm" id="room-add" style="margin-top:10px;">Add a room</button>
+  </div>
+
+  <div class="card" id="plan-card">
+    <h3 id="plan-title">Plan</h3>
+    <p class="sub">Drag a table or row to move it, the corner square to resize, the top dot to rotate. Click a seat to seat someone; drag an occupied seat onto another to move or swap the two people.</p>
+    <div id="cap-warn"></div>
+    <div class="sp-bar">
+      <button class="btn btn-sm" id="add-table">+ Tables</button>
+      <button class="btn btn-sm" id="add-row">+ Rows</button>
+      <button class="btn btn-sm" id="sp-bg">Background image</button>
+      <span class="spacer" style="flex:1;"></span>
+      <button class="btn btn-sm" id="zoom-out">−</button>
+      <button class="btn btn-sm" id="zoom-in">+</button>
+    </div>
+    <div class="sp-stage" id="sp-stage"><div class="sp-canvas" id="sp-canvas"></div></div>
+    <div class="sp-legend">
+      <span>Click a table/row's label area to edit it · click a seat dot to assign</span>
+    </div>
+    <div id="sp-tray"></div>
+    <div class="sp-names" id="sp-names"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
+<div class="toast" id="toast"></div>
+
+<script src="/shell.js"></script>
+<script type="module">
+// seatPositions is THE seat geometry, shared with seating-renderer.js on the
+// server. Importing it is the whole reason this script is a module: the editor
+// and the public plan must place seat 7 in the same spot.
+import { seatPositions } from '/seat-layout.js';
+
+const EVENT_ID = new URLSearchParams(location.search).get('event');
+const state = { ev:null, rooms:[], groups:[], assigns:[], types:[], room:null, zoom:1, sel:null };
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const round1 = n => Math.round(n * 10) / 10;
+
+let toastT;
+function toast(msg, err) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3400);
+}
+async function api(path, opts = {}) {
+  const res = await fetch('/dashboard/api' + path, {
+    ...opts, credentials:'include',
+    headers:{ 'Content-Type':'application/json', ...(opts.headers||{}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+const closeModal = () => document.getElementById('modal-bg').classList.remove('on');
+function openModal(html) {
+  document.getElementById('modal').innerHTML = html;
+  document.getElementById('modal-bg').classList.add('on');
+  document.querySelectorAll('#modal [data-close]').forEach(b => b.addEventListener('click', closeModal));
+}
+document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+
+// ── derived views ────────────────────────────────────────
+const currentRoom = () => state.rooms.find(r => r.id === state.room) || null;
+const roomGroups  = () => state.groups.filter(g => g.room_id === state.room);
+const seatOf = (gid, n) => state.assigns.find(a => a.group_id === gid && a.seat_no === n) || null;
+const typeName = id => (state.types.find(t => t.id === id) || {}).name || '';
+const DEFAULT_GEO = { table:{ x:42, y:42, w:14, h:14, rot:0 }, row:{ x:20, y:45, w:60, h:6, rot:0 } };
+
+// ── rooms ────────────────────────────────────────────────
+function renderRooms() {
+  const list = document.getElementById('rooms-list');
+  if (!state.rooms.length) {
+    list.innerHTML = `<div class="empty">No rooms yet. Add one to start laying out seats.</div>`;
+    return;
+  }
+  list.innerHTML = state.rooms.map(r => {
+    const gs = state.groups.filter(g => g.room_id === r.id);
+    const seats = gs.reduce((n, g) => n + g.seat_count, 0);
+    const seated = state.assigns.filter(a => a.room_id === r.id).length;
+    const over = r.stated_capacity && seats > r.stated_capacity;
+    return `<div class="item${r.id === state.room ? ' on' : ''}">
+      <div class="it-main" data-room="${r.id}">
+        <div class="it-name">${esc(r.name)} <span class="pill">${esc(r.kind)}</span></div>
+        <div class="it-meta">${gs.length} table${gs.length === 1 ? '' : 's'}/row${gs.length === 1 ? '' : 's'} ·
+          ${seats} seat${seats === 1 ? '' : 's'} · ${seated} seated${
+          r.stated_capacity ? ` · room capacity ${r.stated_capacity}${over ? ' ⚠' : ''}` : ''}</div>
+      </div>
+      <button class="btn btn-sm" data-edit-room="${r.id}">Edit</button>
+      <button class="btn btn-sm btn-danger" data-del-room="${r.id}">Delete</button>
+    </div>`;
+  }).join('');
+}
+
+function roomModal(room) {
+  const r = room || { name:'', kind:'mixed', stated_capacity:'' };
+  openModal(`<h3>${room ? 'Edit room' : 'Add a room'}</h3>
+    <p class="sub">The room carries the plan background and its shape. Seat positions are stored relative to it.</p>
+    <label>Name</label><input id="m-name" value="${esc(r.name)}" placeholder="Grand Ballroom" />
+    <div class="row">
+      <div><label>Contains</label>
+        <select id="m-kind">
+          <option value="tables"${r.kind==='tables'?' selected':''}>Tables</option>
+          <option value="rows"${r.kind==='rows'?' selected':''}>Rows of seats</option>
+          <option value="mixed"${r.kind==='mixed'?' selected':''}>Both</option>
+        </select>
+        <div class="hint">Only decides which button you reach for first — a room can hold either.</div></div>
+      <div><label>Room capacity (optional)</label>
+        <input id="m-cap" type="number" min="1" value="${r.stated_capacity ?? ''}" placeholder="e.g. 400" />
+        <div class="hint">What the venue licenses it for. We warn if the layout exceeds it.</div></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+      <button class="btn btn-primary" id="m-save">${room ? 'Save' : 'Add room'}</button></div>`);
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const body = {
+      name: document.getElementById('m-name').value.trim(),
+      kind: document.getElementById('m-kind').value,
+      stated_capacity: document.getElementById('m-cap').value || null,
+    };
+    if (!body.name) return toast('Name is required', true);
+    try {
+      if (room) await api(`/seating/rooms/${room.id}`, { method:'PATCH', body });
+      else { const created = await api(`/events/${EVENT_ID}/seating/rooms`, { method:'POST', body }); state.room = created.id; }
+      closeModal(); await load();
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+document.getElementById('room-add').addEventListener('click', () => roomModal(null));
+document.getElementById('rooms-list').addEventListener('click', async e => {
+  const pick = e.target.closest('[data-room]');
+  if (pick) { state.room = pick.dataset.room; renderRooms(); renderPlan(); return; }
+  const ed = e.target.dataset.editRoom;
+  if (ed) return roomModal(state.rooms.find(r => r.id === ed));
+  const del = e.target.dataset.delRoom;
+  if (!del) return;
+  const room = state.rooms.find(r => r.id === del);
+  if (!confirm(`Delete ${room.name}? Its tables, rows and seat assignments go with it.`)) return;
+  try { await api(`/seating/rooms/${del}`, { method:'DELETE' }); await load(); toast('Room deleted'); }
+  catch (err) {
+    // 409 means people are seated in it — the server says how many, we ask again.
+    if (confirm(err.message + '\n\nDelete anyway?')) {
+      try { await api(`/seating/rooms/${del}?force=1`, { method:'DELETE' }); await load(); toast('Room deleted'); }
+      catch (e2) { toast(e2.message, true); }
+    }
+  }
+});
+
+// ── the plan ─────────────────────────────────────────────
+function renderPlan() {
+  const room = currentRoom();
+  document.getElementById('plan-card').style.display = room ? '' : 'none';
+  if (!room) return;
+  document.getElementById('plan-title').textContent = room.name;
+
+  const gs = roomGroups();
+  const seats = gs.reduce((n, g) => n + g.seat_count, 0);
+  document.getElementById('cap-warn').innerHTML =
+    room.stated_capacity && seats > room.stated_capacity
+      ? `<div class="warn">This layout has <b>${seats}</b> seats but ${esc(room.name)} is licensed for <b>${room.stated_capacity}</b>.</div>` : '';
+
+  const canvas = document.getElementById('sp-canvas');
+  canvas.style.aspectRatio = String(Number(room.plan_aspect) || 1.5);
+  canvas.style.backgroundImage = room.plan_image_url ? `url(${room.plan_image_url})` : '';
+  canvas.style.width = (state.zoom * 100) + '%';
+
+  const placed = gs.filter(g => g.geometry && g.geometry.w);
+  canvas.innerHTML = placed.map(groupHtml).join('')
+    || `<div class="empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">Nothing placed yet — add tables or rows, or use the tray below.</div>`;
+
+  const loose = gs.filter(g => !(g.geometry && g.geometry.w));
+  document.getElementById('sp-tray').innerHTML = loose.length
+    ? `<h4 style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 0;">Not placed yet (${loose.length})</h4>
+       <div class="sp-tray">${loose.map(g => `<button class="btn btn-sm" data-place="${g.id}">${esc(g.label)} +</button>`).join('')}</div>`
+    : '';
+
+  renderNames();
+}
+
+function groupHtml(g) {
+  const geo = g.geometry;
+  const pos = seatPositions(g.kind, g.seat_count);
+  return `<div class="sp-g ${g.kind === 'row' ? 'row' : 'round'}${state.sel === g.id ? ' on' : ''}" data-g="${g.id}"
+    title="${esc(g.label + (g.attendee_type_id ? ' — ' + typeName(g.attendee_type_id) + ' only' : ''))}"
+    style="left:${geo.x}%;top:${geo.y}%;width:${geo.w}%;height:${geo.h}%;${geo.rot ? `transform:rotate(${geo.rot}deg);` : ''}">
+    <span class="sp-g-label">${esc(g.label)}</span>
+    ${pos.map((p, i) => {
+      const n = i + 1, a = seatOf(g.id, n);
+      // Requirement: an assigned seat shows the person, not the seat number.
+      // Initials in the dot (it's 15px), full name in the tooltip and the table
+      // underneath.
+      const initials = a ? a.full_name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('') : '';
+      return `<i class="sp-seat${a ? ' taken' : ''}" data-seat="${n}" data-sg="${g.id}"
+        style="left:${p.x}%;top:${p.y}%;"
+        title="${esc(g.label + n + (a ? ' — ' + a.full_name : ' — empty'))}">${esc(a ? initials : n)}</i>`;
+    }).join('')}
+    <span class="sp-r" data-rot="${g.id}" title="Rotate"></span>
+    <span class="sp-h" data-rz="${g.id}" title="Resize"></span>
+  </div>`;
+}
+
+// The plan is dots; this is the same information as a readable list, and it's
+// what an organiser actually prints and walks the room with.
+function renderNames() {
+  const rows = [];
+  for (const g of roomGroups()) {
+    for (const a of state.assigns.filter(x => x.group_id === g.id).sort((x, y) => x.seat_no - y.seat_no)) {
+      rows.push({ g, a });
+    }
+  }
+  document.getElementById('sp-names').innerHTML = !rows.length ? '' :
+    `<h4 style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 8px;">Seated here (${rows.length})</h4>
+     <table><thead><tr><th>Seat</th><th>Attendee</th><th>Category</th><th></th></tr></thead><tbody>
+     ${rows.map(({ g, a }) => `<tr>
+        <td><b>${esc(g.label + a.seat_no)}</b></td>
+        <td>${esc(a.full_name)}<div class="it-meta">${esc(a.email || '')}</div></td>
+        <td>${esc(a.attendee_type_name || '')}</td>
+        <td style="text-align:end;"><button class="btn btn-sm btn-danger" data-unseat="${g.id}:${a.seat_no}">Unseat</button></td>
+      </tr>`).join('')}</tbody></table>`;
+}
+
+document.getElementById('sp-names').addEventListener('click', async e => {
+  const key = e.target.dataset.unseat;
+  if (!key) return;
+  const [gid, n] = key.split(':');
+  try { await api(`/seating/groups/${gid}/seats/${n}`, { method:'DELETE' }); await load(); toast('Unseated'); }
+  catch (err) { toast(err.message, true); }
+});
+
+// ── bulk create tables / rows ────────────────────────────
+function addModal(kind) {
+  const room = currentRoom();
+  if (!room) return;
+  const isRow = kind === 'row';
+  openModal(`<h3>Add ${isRow ? 'rows' : 'tables'} to ${esc(room.name)}</h3>
+    <p class="sub">Create them in one go, then drag them into place. Seat counts don't have to match — change any one of them afterwards.</p>
+    <div class="row">
+      <div><label>How many</label><input id="m-count" type="number" min="1" max="200" value="${isRow ? 10 : 8}" /></div>
+      <div><label>Seats each</label><input id="m-seats" type="number" min="1" max="200" value="${isRow ? 20 : 8}" /></div>
+    </div>
+    <label>Naming</label>
+    <input id="m-tpl" value="${isRow ? 'Row {A}' : 'Table {n}'}" />
+    <div class="hint"><code>{A}</code> counts A, B, C… · <code>{n}</code> counts 1, 2, 3…
+      Seat labels are the name plus the seat number — <b id="m-eg"></b>.</div>
+    <label>Only for this attendee category (optional)</label>
+    <select id="m-type"><option value="">Anyone</option>
+      ${state.types.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select>
+    <div class="hint">A VIP table's seats can then only be given to VIP attendees.</div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+      <button class="btn btn-primary" id="m-save">Create</button></div>`);
+
+  // Mirrors expandLabels() in routes/seating-admin.js. Only a preview — the
+  // server generates the real labels.
+  const preview = () => {
+    const tpl = document.getElementById('m-tpl').value.trim() || '{n}';
+    const first = tpl.replace(/\{n\}/g, '1').replace(/\{A\}/g, 'A');
+    document.getElementById('m-eg').textContent = `${first}1, ${first}2, …`;
+  };
+  document.getElementById('m-tpl').addEventListener('input', preview); preview();
+
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const body = {
+      kind, count: document.getElementById('m-count').value,
+      seat_count: document.getElementById('m-seats').value,
+      label_template: document.getElementById('m-tpl').value,
+      attendee_type_id: document.getElementById('m-type').value || null,
+    };
+    try {
+      const r = await api(`/seating/rooms/${room.id}/groups`, { method:'POST', body });
+      closeModal(); await load();
+      toast(`Created ${r.created}${r.skipped ? ` · ${r.skipped} skipped (label already used)` : ''}`);
+    } catch (e) { toast(e.message, true); }
+  });
+}
+document.getElementById('add-table').addEventListener('click', () => addModal('table'));
+document.getElementById('add-row').addEventListener('click', () => addModal('row'));
+
+// ── one table/row ────────────────────────────────────────
+function groupModal(id) {
+  const g = state.groups.find(x => x.id === id);
+  if (!g) return;
+  const seated = state.assigns.filter(a => a.group_id === g.id).length;
+  openModal(`<h3>${esc(g.label)}</h3>
+    <p class="sub">${g.kind === 'row' ? 'Row' : 'Table'} · ${g.seat_count} seats · ${seated} seated</p>
+    <div class="row">
+      <div><label>Label</label><input id="m-label" value="${esc(g.label)}" />
+        <div class="hint">Seats are this plus their number: <b>${esc(g.label)}1</b>, <b>${esc(g.label)}2</b>…</div></div>
+      <div><label>Seats</label><input id="m-seats" type="number" min="1" max="200" value="${g.seat_count}" /></div>
+    </div>
+    <label>Only for this attendee category</label>
+    <select id="m-type"><option value="">Anyone</option>
+      ${state.types.map(t => `<option value="${t.id}"${t.id === g.attendee_type_id ? ' selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+    <div class="modal-foot">
+      <button class="btn btn-danger" id="m-del">Delete</button>
+      <span style="flex:1;"></span>
+      ${seated < g.seat_count ? `<button class="btn" id="m-fill">Fill from ${esc(g.attendee_type_id ? typeName(g.attendee_type_id) : 'all attendees')}</button>` : ''}
+      <button class="btn" data-close>Cancel</button>
+      <button class="btn btn-primary" id="m-save">Save</button></div>`);
+
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const body = {
+      label: document.getElementById('m-label').value.trim(),
+      seat_count: document.getElementById('m-seats').value,
+      attendee_type_id: document.getElementById('m-type').value || null,
+    };
+    try { await api(`/seating/groups/${g.id}`, { method:'PATCH', body }); closeModal(); await load(); toast('Saved'); }
+    catch (e) { toast(e.message, true); }
+  });
+  const fill = document.getElementById('m-fill');
+  if (fill) fill.addEventListener('click', async () => {
+    fill.disabled = true;
+    try {
+      const r = await api(`/seating/groups/${g.id}/fill`, { method:'POST' });
+      closeModal(); await load();
+      toast(r.filled ? `Seated ${r.filled}` : (r.message || 'Nobody to seat'));
+    } catch (e) { toast(e.message, true); fill.disabled = false; }
+  });
+  document.getElementById('m-del').addEventListener('click', async () => {
+    if (!confirm(`Delete ${g.label}?`)) return;
+    try { await api(`/seating/groups/${g.id}`, { method:'DELETE' }); closeModal(); await load(); toast('Deleted'); }
+    catch (err) {
+      if (confirm(err.message + '\n\nDelete anyway?')) {
+        try { await api(`/seating/groups/${g.id}?force=1`, { method:'DELETE' }); closeModal(); await load(); }
+        catch (e2) { toast(e2.message, true); }
+      }
+    }
+  });
+}
+
+// ── seat a person ────────────────────────────────────────
+// The picker asks registrants2 for exactly the category this table allows, which
+// is also what the server enforces on the way in (routes/seating-admin.js).
+async function seatModal(gid, seatNo) {
+  const g = state.groups.find(x => x.id === gid);
+  if (!g) return;
+  const taken = seatOf(gid, seatNo);
+  const label = g.label + seatNo;
+  openModal(`<h3>${esc(label)}</h3>
+    <p class="sub">${g.attendee_type_id ? `Only ${esc(typeName(g.attendee_type_id))} attendees may sit here.` : 'Any attendee may sit here.'}</p>
+    ${taken ? `<div class="item"><div class="it-main"><div class="it-name">${esc(taken.full_name)}</div>
+        <div class="it-meta">${esc(taken.email || '')} · ${esc(taken.attendee_type_name || '')}</div></div>
+      <button class="btn btn-sm btn-danger" id="m-unseat">Unseat</button></div>
+      <label>Or replace with someone else</label>` : '<label>Who sits here</label>'}
+    <input id="m-q" placeholder="Search by name or email…" autocomplete="off" />
+    <div class="picker" id="m-picker"><div class="empty">Loading…</div></div>
+    <div class="modal-foot"><button class="btn" data-close>Close</button></div>`);
+
+  const un = document.getElementById('m-unseat');
+  if (un) un.addEventListener('click', async () => {
+    try { await api(`/seating/groups/${gid}/seats/${seatNo}`, { method:'DELETE' }); closeModal(); await load(); toast('Unseated'); }
+    catch (e) { toast(e.message, true); }
+  });
+
+  const picker = document.getElementById('m-picker');
+  let seq = 0;
+  async function search(q) {
+    const mine = ++seq;
+    const params = new URLSearchParams({ per_page:'40' });
+    if (g.attendee_type_id) params.set('type', g.attendee_type_id);
+    if (q) params.set('q', q);
+    try {
+      const d = await api(`/events/${EVENT_ID}/registrants2?${params}`);
+      if (mine !== seq) return;  // a later keystroke already won
+      // Already seated in this room? The DB would reject it anyway
+      // (UNIQUE(room_id, registrant_id)) — better to not offer it.
+      const here = new Set(state.assigns.filter(a => a.room_id === g.room_id).map(a => a.registrant_id));
+      const rows = d.rows.filter(r => !here.has(r.id));
+      picker.innerHTML = rows.length ? rows.map(r => `<div class="p-row" data-pick="${r.id}">
+          <div style="flex:1;"><div class="p-name">${esc(r.full_name)}</div>
+          <div class="p-meta">${esc(r.email || '')} · ${esc(r.attendee_type_name || '')} · ${esc(r.status)}</div></div>
+          <span class="btn btn-sm">Seat</span></div>`).join('')
+        : `<div class="empty">${d.total ? 'Everyone matching is already seated in this room.' : 'No attendees match.'}</div>`;
+    } catch (e) { picker.innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  }
+  let t;
+  document.getElementById('m-q').addEventListener('input', e => {
+    clearTimeout(t); const q = e.target.value.trim();
+    t = setTimeout(() => search(q), 220);
+  });
+  picker.addEventListener('click', async e => {
+    const id = e.target.closest('[data-pick]');
+    if (!id) return;
+    try {
+      // Replacing: the seat has to be emptied first, or the unique constraint
+      // rejects the new occupant.
+      if (taken) await api(`/seating/groups/${gid}/seats/${seatNo}`, { method:'DELETE' });
+      await api(`/seating/groups/${gid}/seats/${seatNo}`, { method:'PUT', body:{ registrant_id: id.dataset.pick } });
+      closeModal(); await load(); toast('Seated');
+    } catch (err) { toast(err.message, true); await load(); }
+  });
+  search('');
+}
+
+// ── drag: groups move/resize/rotate, occupied seats move or swap ──
+// One pointerdown handler for all four, because they all start the same way and
+// pointer events cover mouse and touch without a gesture library.
+(function wireDrag(){
+  const canvas = document.getElementById('sp-canvas');
+  let drag = null;
+
+  canvas.addEventListener('pointerdown', e => {
+    const seat = e.target.closest('[data-seat]');
+    const box  = e.target.closest('[data-g]');
+    if (!box) return;
+    const g = state.groups.find(x => x.id === box.dataset.g);
+    if (!g) return;
+    const r = canvas.getBoundingClientRect();
+    const at = { px:(e.clientX - r.left) / r.width * 100, py:(e.clientY - r.top) / r.height * 100 };
+
+    // An occupied seat drags the PERSON. An empty one has nobody to drag, so it
+    // only ever opens the picker on release — same branch, `empty` flag, rather
+    // than a second click listener that would double-fire on the occupied ones.
+    if (seat) {
+      const n = Number(seat.dataset.seat);
+      drag = { mode:'seat', g, seat, seatNo:n, r, ...at, moved:false, empty:!seatOf(g.id, n) };
+      if (!drag.empty) seat.classList.add('dragging');
+    } else if (e.target.dataset.rz) {
+      drag = { mode:'size', g, box, r, ...at, g0:{ ...g.geometry } };
+    } else if (e.target.dataset.rot) {
+      drag = { mode:'rot', g, box, r, ...at, g0:{ ...g.geometry } };
+    } else {
+      drag = { mode:'move', g, box, r, ...at, g0:{ ...g.geometry } };
+    }
+    box.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.r.left) / drag.r.width * 100 - drag.px;
+    const dy = (e.clientY - drag.r.top) / drag.r.height * 100 - drag.py;
+
+    if (drag.mode === 'seat') {
+      if (drag.empty) return;
+      if (Math.abs(dx) > 0.4 || Math.abs(dy) > 0.4) drag.moved = true;
+      // Highlight whatever seat is under the pointer.
+      canvas.querySelectorAll('.sp-seat.drop').forEach(el => el.classList.remove('drop'));
+      const over = seatUnder(e.clientX, e.clientY);
+      if (over && over !== drag.seat) over.classList.add('drop');
+      return;
+    }
+    const g0 = drag.g0, s = drag.box.style;
+    if (drag.mode === 'move') {
+      s.left = Math.max(0, Math.min(100 - g0.w, g0.x + dx)) + '%';
+      s.top  = Math.max(0, Math.min(100 - g0.h, g0.y + dy)) + '%';
+    } else if (drag.mode === 'size') {
+      s.width  = Math.max(2, Math.min(100 - g0.x, g0.w + dx)) + '%';
+      s.height = Math.max(2, Math.min(100 - g0.y, g0.h + dy)) + '%';
+    } else {
+      // Angle from the box centre to the pointer. A row at an angle is common in
+      // a real hall, which is the whole reason this handle exists.
+      const b = drag.box.getBoundingClientRect();
+      const a = Math.atan2(e.clientY - (b.top + b.height / 2), e.clientX - (b.left + b.width / 2));
+      s.transform = `rotate(${Math.round(a * 180 / Math.PI + 90)}deg)`;
+    }
+  });
+
+  // elementFromPoint needs the dragged dot out of the way, or it always finds
+  // itself.
+  function seatUnder(cx, cy) {
+    const dot = drag && drag.seat;
+    if (dot) dot.style.pointerEvents = 'none';
+    const el = document.elementFromPoint(cx, cy);
+    if (dot) dot.style.pointerEvents = '';
+    return el && el.closest ? el.closest('[data-seat]') : null;
+  }
+
+  canvas.addEventListener('pointerup', async e => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    canvas.querySelectorAll('.sp-seat.drop').forEach(el => el.classList.remove('drop'));
+
+    if (d.mode === 'seat') {
+      d.seat.classList.remove('dragging');
+      if (d.empty) return seatModal(d.g.id, d.seatNo);
+      const target = (function(){
+        d.seat.style.pointerEvents = 'none';
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        d.seat.style.pointerEvents = '';
+        return el && el.closest ? el.closest('[data-seat]') : null;
+      })();
+      // A press that went nowhere is a click: open the seat instead.
+      if (!d.moved || !target || target === d.seat) return seatModal(d.g.id, d.seatNo);
+      try {
+        await api(`/events/${EVENT_ID}/seating/move`, { method:'POST', body:{
+          from:{ group_id:d.g.id, seat_no:d.seatNo },
+          to:{ group_id:target.dataset.sg, seat_no:Number(target.dataset.seat) } } });
+        await load();
+      } catch (err) { toast(err.message, true); await load(); }
+      return;
+    }
+
+    const s = d.box.style;
+    const geo = d.mode === 'rot'
+      ? { ...d.g0, rot:Number((s.transform.match(/-?\d+(\.\d+)?/) || [0])[0]) }
+      : { ...d.g0, x:round1(parseFloat(s.left)), y:round1(parseFloat(s.top)),
+                   w:round1(parseFloat(s.width)), h:round1(parseFloat(s.height)) };
+    // A click that moved nothing is a click: open the table/row.
+    if (['x','y','w','h','rot'].every(k => Math.abs((geo[k]||0) - (d.g0[k]||0)) < 0.15)) {
+      state.sel = d.g.id;
+      return groupModal(d.g.id);
+    }
+    d.g.geometry = geo;
+    try { await api(`/seating/groups/${d.g.id}`, { method:'PATCH', body:{ geometry: geo } }); }
+    catch (err) { toast(err.message, true); await load(); }
+  });
+})();
+
+// Drop an unplaced table/row onto the canvas, offset per item so a batch doesn't
+// land in one unclickable pile.
+document.getElementById('sp-tray').addEventListener('click', async e => {
+  const id = e.target.dataset.place;
+  if (!id) return;
+  const g = state.groups.find(x => x.id === id);
+  const n = roomGroups().filter(x => x.geometry && x.geometry.w).length;
+  const base = DEFAULT_GEO[g.kind === 'row' ? 'row' : 'table'];
+  const geo = { ...base, x: Math.max(0, Math.min(100 - base.w, base.x + (n % 5) * 8 - 16)),
+                         y: Math.max(0, Math.min(100 - base.h, base.y + (Math.floor(n / 5) % 5) * 9 - 18)) };
+  try { await api(`/seating/groups/${id}`, { method:'PATCH', body:{ geometry: geo } }); await load(); }
+  catch (err) { toast(err.message, true); }
+});
+
+document.getElementById('zoom-in').addEventListener('click', () => { state.zoom = Math.min(4, state.zoom + 0.5); renderPlan(); });
+document.getElementById('zoom-out').addEventListener('click', () => { state.zoom = Math.max(1, state.zoom - 0.5); renderPlan(); });
+
+// ── background image ─────────────────────────────────────
+// Same flow as the floor plan's: upload through the event image endpoint, then
+// store the URL and the image's own aspect on the room so the editor and every
+// viewer agree on the canvas shape.
+document.getElementById('sp-bg').addEventListener('click', () => {
+  const room = currentRoom();
+  if (!room) return;
+  openModal(`<h3>Plan background</h3>
+    <p class="sub">A drawing or photo of ${esc(room.name)}. Positions are stored relative to it, so replacing it with a differently-shaped image will move everything.</p>
+    ${room.plan_image_url ? `<img src="${esc(room.plan_image_url)}" style="max-width:100%;border-radius:8px;margin-bottom:10px;" />` : ''}
+    <input type="file" id="m-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" />
+    <div class="modal-foot">
+      ${room.plan_image_url ? `<button class="btn btn-danger" id="m-clear">Remove</button>` : ''}
+      <button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Upload</button></div>`);
+  const clear = document.getElementById('m-clear');
+  if (clear) clear.addEventListener('click', async () => {
+    try { await api(`/seating/rooms/${room.id}`, { method:'PATCH', body:{ plan_image_url:null } }); closeModal(); await load(); }
+    catch (e) { toast(e.message, true); }
+  });
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const f = document.getElementById('m-file').files[0];
+    if (!f) return toast('Choose an image first', true);
+    const btn = document.getElementById('m-save'); btn.disabled = true; btn.textContent = 'Uploading…';
+    try {
+      const fd = new FormData(); fd.append('image', f);
+      const res = await fetch(`/dashboard/api/events/${EVENT_ID}/images`, { method:'POST', credentials:'include', body:fd });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || 'Upload failed');
+      await api(`/seating/rooms/${room.id}`, { method:'PATCH', body:{ plan_image_url:d.url, plan_aspect: await imageAspect(d.url) } });
+      closeModal(); await load(); toast('Background set');
+    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = 'Upload'; }
+  });
+});
+function imageAspect(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(round1(img.naturalWidth / img.naturalHeight) || 1.5);
+    img.onerror = () => resolve(1.5);
+    img.src = url;
+  });
+}
+
+// ── publishing ───────────────────────────────────────────
+function renderPublish() {
+  const ev = state.ev || {};
+  document.getElementById('sp-public').checked = !!ev.seating_public;
+  document.getElementById('sp-mode').value = ev.seating_public_mode || 'lookup';
+  document.getElementById('sp-mode-hint').innerHTML = ev.seating_public_mode === 'names'
+    ? 'Anyone with the link can read every name on the plan.'
+    : 'The public plan shows no names. Give each attendee <code>/seating?t=THEIR_QR_CODE</code> — their own seat is highlighted, nobody else is named.';
+  const link = document.getElementById('public-link');
+  if (ev.seating_public && ev.slug) {
+    link.style.display = ''; link.href = `https://${ev.slug}.evenclo.com/seating`;
+  } else link.style.display = 'none';
+}
+document.getElementById('sp-public').addEventListener('change', async e => {
+  try { state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ seating_public:e.target.checked } }); renderPublish(); toast('Saved'); }
+  catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
+});
+document.getElementById('sp-mode').addEventListener('change', async e => {
+  try { state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ seating_public_mode:e.target.value } }); renderPublish(); toast('Saved'); }
+  catch (err) { toast(err.message, true); renderPublish(); }
+});
+
+// ── load ─────────────────────────────────────────────────
+async function load() {
+  const [plan, types, events] = await Promise.all([
+    api(`/events/${EVENT_ID}/seating`),
+    api(`/events/${EVENT_ID}/attendee-types2`),
+    api('/events'),
+  ]);
+  state.rooms = plan.rooms; state.groups = plan.groups; state.assigns = plan.assignments;
+  // Exhibitor staff are never a seating category — same reasoning as the
+  // registration form, which hides is_exhibitor types too.
+  state.types = (Array.isArray(types) ? types : types.rows || []).filter(t => !t.is_exhibitor);
+  state.ev = events.find(e => e.id === EVENT_ID) || state.ev;
+  if (!state.rooms.some(r => r.id === state.room)) state.room = state.rooms.length ? state.rooms[0].id : null;
+  renderPublish(); renderRooms(); renderPlan();
+}
+async function init() {
+  if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
+  try { await load(); } catch (e) { toast('Load failed: ' + e.message, true); }
+}
+init();
+</script>
+</body>
+</html>

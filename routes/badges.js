@@ -6,6 +6,9 @@ import express from 'express';
 import { requireTenantUser, roleGate, can } from '../auth.js';
 import { renderBadge, renderBadgeBatch, htmlToPdf, loadResponsesByKey, DEFAULT_DESIGN } from '../badges.js';
 import { qzSign, qzCertificate, qzConfigured } from '../qz-signing.js';
+// Feeds {{seat}} (badges.js#valueMap). Derived on read rather than stored, so a
+// renamed table can't print a stale seat.
+import { SEAT_LABEL_SQL } from './seating-admin.js';
 
 export default function badgeRoutes(pool) {
   const router = express.Router();
@@ -36,11 +39,21 @@ export default function badgeRoutes(pool) {
 
   function cleanTemplateBody(b, existing = {}) {
     const num = (v, d) => { const n = Number(v); return isFinite(n) && n > 0 ? n : d; };
+    // A certificate is a badge_templates row at A4 rather than a second
+    // rendering path — badges.js#renderBadge is already size-agnostic, so the
+    // only thing that differs is the default paper and who may download it.
+    const kind = ['badge', 'certificate'].includes(b.kind) ? b.kind : (existing.kind || 'badge');
+    const cert = kind === 'certificate';
     const t = {
-      name: (b.name ?? existing.name ?? 'Badge').toString().trim() || 'Badge',
-      media_type: ['pvc', 'paper', 'bracelet', 'custom'].includes(b.media_type) ? b.media_type : (existing.media_type || 'pvc'),
-      width_mm: num(b.width_mm, existing.width_mm || 86),
-      height_mm: num(b.height_mm, existing.height_mm || 54),
+      kind,
+      name: (b.name ?? existing.name ?? (cert ? 'Certificate' : 'Badge')).toString().trim() || (cert ? 'Certificate' : 'Badge'),
+      media_type: ['pvc', 'paper', 'bracelet', 'custom'].includes(b.media_type) ? b.media_type : (existing.media_type || (cert ? 'paper' : 'pvc')),
+      width_mm: num(b.width_mm, existing.width_mm || (cert ? 297 : 86)),
+      height_mm: num(b.height_mm, existing.height_mm || (cert ? 210 : 54)),
+      published: b.published !== undefined ? !!b.published : (existing.published !== false),
+      requires_checkin: b.requires_checkin !== undefined ? !!b.requires_checkin : !!existing.requires_checkin,
+      requires_survey_id: b.requires_survey_id !== undefined
+        ? (b.requires_survey_id || null) : (existing.requires_survey_id || null),
       orientation: ['landscape', 'portrait'].includes(b.orientation) ? b.orientation : (existing.orientation || 'landscape'),
       bleed_mm: Math.max(0, Number(b.bleed_mm ?? existing.bleed_mm ?? 0) || 0),
       safe_margin_mm: Math.max(0, Number(b.safe_margin_mm ?? existing.safe_margin_mm ?? 3) || 0),
@@ -51,6 +64,9 @@ export default function badgeRoutes(pool) {
       is_default: b.is_default !== undefined ? !!b.is_default : !!existing.is_default,
     };
     if (t.width_mm > 500 || t.height_mm > 1000) return { error: 'Those dimensions look wrong — badges are specified in millimeters.' };
+    // A default certificate would silently take over badge printing, which
+    // resolves the default template per attendee type.
+    if (t.kind === 'certificate') t.is_default = false;
     if (typeof t.design_json === 'string') { try { t.design_json = JSON.parse(t.design_json); } catch { return { error: 'design_json is not valid JSON.' }; } }
     return t;
   }
@@ -59,20 +75,21 @@ export default function badgeRoutes(pool) {
   async function previewRegistrant(ev, registrantId) {
     if (registrantId) {
       const { rows } = await pool.query(
-        `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+        `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
          LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
          LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE r.id = $1 AND r.event_id = $2`, [registrantId, ev.id]);
       if (rows[0]) return rows[0];
     }
     const { rows } = await pool.query(
-      `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+      `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
        LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
        LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
        WHERE r.event_id = $1 ORDER BY r.created_at DESC LIMIT 1`, [ev.id]);
     return rows[0] || {
       id: null, full_name: 'Sample Attendee', email: 'sample@example.com',
       attendee_type_name: 'General', qr_code: 'SAMPLE-QR-TOKEN', phone: '+20100000000',
+      seat_label: 'A1',
     };
   }
 
@@ -98,9 +115,10 @@ export default function badgeRoutes(pool) {
         await client.query('BEGIN');
         if (t.is_default) await client.query(`UPDATE badge_templates SET is_default = false WHERE event_id = $1`, [ev.id]);
         const { rows: [row] } = await client.query(
-          `INSERT INTO badge_templates (event_id, name, media_type, width_mm, height_mm, orientation, bleed_mm, safe_margin_mm, mode, design_json, html, background, is_default)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
-          [ev.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default]);
+          `INSERT INTO badge_templates (event_id, name, media_type, width_mm, height_mm, orientation, bleed_mm, safe_margin_mm, mode, design_json, html, background, is_default, kind, published, requires_checkin, requires_survey_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+          [ev.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default,
+           t.kind, t.published, t.requires_checkin, t.requires_survey_id]);
         await client.query('COMMIT');
         res.status(201).json(row);
       } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
@@ -120,9 +138,11 @@ export default function badgeRoutes(pool) {
           await client.query(`UPDATE badge_templates SET is_default = false WHERE event_id = $1`, [existing.event_id]);
         const { rows: [row] } = await client.query(
           `UPDATE badge_templates SET name=$2, media_type=$3, width_mm=$4, height_mm=$5, orientation=$6, bleed_mm=$7,
-             safe_margin_mm=$8, mode=$9, design_json=$10, html=$11, background=$12, is_default=$13, updated_at=now()
+             safe_margin_mm=$8, mode=$9, design_json=$10, html=$11, background=$12, is_default=$13,
+             kind=$14, published=$15, requires_checkin=$16, requires_survey_id=$17, updated_at=now()
            WHERE id=$1 RETURNING *`,
-          [existing.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default]);
+          [existing.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default,
+           t.kind, t.published, t.requires_checkin, t.requires_survey_id]);
         await client.query('COMMIT');
         res.json(row);
       } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
@@ -178,8 +198,11 @@ export default function badgeRoutes(pool) {
           WHERE at.id = $1 AND at.event_id = $2`, [reg.attendee_type_id, ev.id]);
       if (rows[0]) return rows[0];
     }
+    // Never fall back onto a certificate: an event whose only A4 template is a
+    // certificate would otherwise print those at the badge desk.
     const { rows } = await pool.query(
-      `SELECT * FROM badge_templates WHERE event_id = $1 ORDER BY is_default DESC, created_at LIMIT 1`, [ev.id]);
+      `SELECT * FROM badge_templates WHERE event_id = $1 AND kind = 'badge'
+       ORDER BY is_default DESC, created_at LIMIT 1`, [ev.id]);
     return rows[0] || null;
   }
 
@@ -222,7 +245,7 @@ export default function badgeRoutes(pool) {
       let regs;
       if (Array.isArray(req.body.registrant_ids) && req.body.registrant_ids.length) {
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
            LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY r.full_name`, [ev.id, req.body.registrant_ids]));
@@ -232,7 +255,7 @@ export default function badgeRoutes(pool) {
         where.push(`r.status = $${i++}`); vals.push(f.status || 'confirmed');
         if (f.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(f.type); }
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
            LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE ${where.join(' AND ')} ORDER BY r.full_name LIMIT 2000`, vals));
@@ -291,7 +314,7 @@ export default function badgeRoutes(pool) {
       let regs;
       if (Array.isArray(req.body.registrant_ids) && req.body.registrant_ids.length) {
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
            LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY r.full_name`, [ev.id, req.body.registrant_ids]));
@@ -301,7 +324,7 @@ export default function badgeRoutes(pool) {
         where.push(`r.status = $${i++}`); vals.push(f.status || 'confirmed');
         if (f.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(f.type); }
         ({ rows: regs } = await pool.query(
-          `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
            LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
            WHERE ${where.join(' AND ')} ORDER BY r.full_name LIMIT 2000`, vals));
@@ -389,7 +412,7 @@ export default function badgeRoutes(pool) {
       const qr = String(req.body.qr_code || '').trim();
       if (!qr) return res.status(400).json({ error: 'Scan a code first.' });
       const { rows: [reg] } = await pool.query(
-        `SELECT r.*, ty.name AS attendee_type_name, x.company_name FROM registrants r
+        `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
          LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
          LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE r.event_id = $1 AND r.qr_code = $2`, [ev.id, qr]);
@@ -412,7 +435,8 @@ export default function badgeRoutes(pool) {
       if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
       res.json({
         registrant: { id: reg.id, full_name: reg.full_name, email: reg.email,
-          attendee_type_name: reg.attendee_type_name, checked_in_at: reg.checked_in_at },
+          attendee_type_name: reg.attendee_type_name, checked_in_at: reg.checked_in_at,
+          seat_label: reg.seat_label || '' },
         template_id: tpl.id, template_name: tpl.name,
         width_mm: Number(tpl.width_mm) + 2 * Number(tpl.bleed_mm || 0),
         height_mm: Number(tpl.height_mm) + 2 * Number(tpl.bleed_mm || 0),

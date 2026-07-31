@@ -30,6 +30,7 @@ export const TEMPLATE_TAGS = {
   event_date:  { label: 'Event date',    example: 'November 12, 2026' },
   event_venue: { label: 'Venue',         example: 'Cairo ICC, Cairo' },
   qr_code:     { label: 'Ticket code',   example: 'EVT-4471-QR' },
+  agenda_link: { label: 'Agenda link',   example: 'https://summit.evenclo.com/agenda?t=EVT-4471-QR' },
 };
 
 export const CATEGORIES = ['UTILITY', 'MARKETING', 'AUTHENTICATION'];

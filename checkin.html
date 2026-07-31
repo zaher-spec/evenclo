@@ -126,7 +126,8 @@ function cardHtml(r){
   const action = inside ? { label:'Check out', body:{ registrant_id:r.id, mode:'out' }, cls:'' }
                         : { label:r.checked_out_at ? 'Re-enter' : 'Check in', body:{ registrant_id:r.id, mode:'in' }, cls:'primary' };
   return '<div class="card '+inSt+'"><div class="info"><div class="nm">'+esc(r.full_name)+'</div>'+
-    '<div class="sub">'+esc(r.email)+' · '+esc(r.attendee_type_name||'—')+' · '+esc(r.status)+'</div>'+flag+
+    '<div class="sub">'+esc(r.email)+' · '+esc(r.attendee_type_name||'—')+' · '+esc(r.status)+
+      (r.seat_label ? ' · seat '+esc(r.seat_label) : '')+'</div>'+flag+
     '</div><button id="c-'+r.id+'" class="'+action.cls+'" data-body=\''+JSON.stringify(action.body)+'\'>'+action.label+'</button></div>';
 }
 
@@ -141,7 +142,8 @@ async function doCheckin(body){
     else if (d.reentry_denied) flash('bad','✕', r.full_name, 'Re-entry is disabled for this event');
     else if (d.blocked) flash('bad','✕', r.full_name, 'Ticket is '+r.status+' — NOT checked in');
     else if (d.already_checked_in) flash('warn','!', r.full_name, 'Already checked in at '+new Date(r.checked_in_at).toLocaleTimeString());
-    else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(d.reentry?' · re-entry':'')+(d.waitlisted?' · was waitlisted':''));
+    // The seat is what the person at the door actually needs to say out loud.
+    else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(r.seat_label?' · SEAT '+r.seat_label:'')+(d.reentry?' · re-entry':'')+(d.waitlisted?' · was waitlisted':''));
     refreshStats(); if($('q').value.trim()) search();
   } catch(err){ flash('bad','✕','Not found', err.message); }
 }

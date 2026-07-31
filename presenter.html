@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Live session — evenclo.</title>
+<style>
+/* Dark by default and only by default: this is projected in a dim room, where a
+   white screen is a wall of glare. It is organizer UI, not tenant-branded — the
+   attendee side (live-renderer.js) is where the event's colours live. */
+:root { --brand:#8a63b8; --accent:#FFA345; --bg:#15111d; --surface:#1f1930; --surface2:#2a2140;
+  --border:#382c52; --text:#f2eefb; --text-muted:#a396c4; --danger:#ff6b8b; --ok:#4fd39a; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.top { padding:10px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border);
+  background:var(--surface); position:sticky; top:0; z-index:10; flex-wrap:wrap; }
+.top a { color:var(--text); text-decoration:none; font-weight:800; }
+.top a span { color:var(--brand); }
+.right { margin-inline-start:auto; }
+select,input { font-family:inherit; font-size:13.5px; padding:8px 10px; border:1px solid var(--border);
+  border-radius:9px; background:var(--surface2); color:var(--text); }
+.btn { padding:8px 14px; border:1px solid var(--border); border-radius:9px; font-weight:700; cursor:pointer;
+  font-size:13.5px; background:var(--surface2); color:var(--text); font-family:inherit; }
+.btn.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+.btn.danger { color:var(--danger); }
+.btn:disabled { opacity:.45; cursor:default; }
+.btn.sm { padding:5px 10px; font-size:12px; }
+label.sw { display:inline-flex; align-items:center; gap:6px; font-size:12.5px; color:var(--text-muted); cursor:pointer; }
+label.sw input { width:16px; height:16px; }
+
+/* Two panes on a projector, stacked on a laptop screen or a phone. */
+.panes { display:grid; grid-template-columns:1.25fr 1fr; gap:16px; padding:16px; align-items:start; }
+@media (max-width:900px){ .panes { grid-template-columns:1fr; } }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:18px; }
+h1 { font-size:18px; }
+h2 { font-size:14px; margin-bottom:10px; }
+.sub { font-size:12.5px; color:var(--text-muted); }
+.muted { color:var(--text-muted); font-size:13px; padding:18px 4px; text-align:center; }
+.err { color:var(--danger); font-size:13px; padding:8px 0; }
+
+/* The poll, at projector size. */
+.poll-title { font-size:clamp(20px,2.6vw,34px); font-weight:800; line-height:1.25; margin-bottom:18px; }
+.bar { margin-bottom:14px; }
+.bar-top { display:flex; justify-content:space-between; gap:12px; font-size:clamp(14px,1.5vw,20px); font-weight:700; margin-bottom:5px; }
+.bar-top .pc { color:var(--text-muted); font-variant-numeric:tabular-nums; flex:0 0 auto; }
+.bar-track { height:16px; border-radius:999px; background:var(--surface2); overflow:hidden; }
+.bar-fill { height:100%; background:var(--brand); border-radius:999px; transition:width .5s ease; }
+.tally { font-size:clamp(24px,3vw,44px); font-weight:800; font-variant-numeric:tabular-nums; }
+.tally span { font-size:13px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.06em; display:block; }
+.pollrow { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:9px 0; border-bottom:1px solid var(--border); }
+.pollrow:last-child { border-bottom:none; }
+.pollrow b { flex:1; font-size:13.5px; font-weight:700; min-width:140px; }
+.pill { font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; border-radius:999px;
+  padding:3px 9px; background:var(--surface2); color:var(--text-muted); }
+.pill.open { background:var(--ok); color:#06301f; }
+
+/* The Q&A queue. */
+.q { border:1px solid var(--border); border-radius:12px; padding:12px 13px; margin-bottom:9px; background:var(--surface2); }
+.q.pending { border-color:var(--accent); }
+.q.hidden-q { opacity:.5; }
+.q p { font-size:14.5px; line-height:1.45; margin-bottom:7px; overflow-wrap:anywhere; }
+.q .meta { display:flex; gap:10px; align-items:center; font-size:12px; color:var(--text-muted); flex-wrap:wrap; }
+.q .votes { font-weight:800; color:var(--text); font-variant-numeric:tabular-nums; }
+.q .acts { margin-inline-start:auto; display:flex; gap:6px; flex-wrap:wrap; }
+
+.qr { text-align:center; }
+.qr img { width:100%; max-width:240px; height:auto; background:#fff; border-radius:12px; padding:8px; }
+.qr code { display:block; font-size:12px; color:var(--text-muted); word-break:break-all; margin-top:8px; }
+</style>
+</head>
+<body>
+<script src="/shell.js"></script>
+<div class="top">
+  <a href="#" id="back">‹ evenclo<span>.</span></a>
+  <select id="pick"><option>Loading…</option></select>
+  <span class="right" id="switches"></span>
+</div>
+
+<div class="panes">
+  <div>
+    <div class="card" id="poll-pane"><div class="muted">Pick a session.</div></div>
+    <div class="card" style="margin-top:16px;" id="polls-list"></div>
+  </div>
+  <div>
+    <div class="card" id="qa-pane"><div class="muted">—</div></div>
+    <div class="card" style="margin-top:16px;" id="qr-pane"></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=new Intl.NumberFormat();
+async function api(p,opt){
+  const o={credentials:'include',headers:{}, ...(opt||{})};
+  if(o.body&&typeof o.body!=='string'){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(o.body); }
+  const r=await fetch(DASH+p,o);
+  let d=null; try{ d=await r.json(); }catch{}
+  if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')'));
+  return d;
+}
+
+let SESSIONS=[], sid=null, LIVE=null, RESULTS=null, CAN_EDIT=true, timer=null;
+
+// ── the poll pane ───────────────────────────────────────────────────────────
+// Shows whichever poll is open. Two open at once is legal but pointless on one
+// screen, so the first is the one projected and the rest are listed below.
+function openPoll(){ return (LIVE&&LIVE.polls||[]).find(p=>p.status==='open')||null; }
+
+function renderPoll(){
+  const p=openPoll();
+  if(!p){
+    $('poll-pane').innerHTML='<h2>Poll</h2><div class="muted">No poll is open. Open one below and it appears here.</div>';
+    return;
+  }
+  if(!RESULTS||RESULTS.poll.id!==p.id){
+    $('poll-pane').innerHTML='<h2>Poll</h2><div class="muted">Loading…</div>';
+    return;
+  }
+  const q=RESULTS.questions[0];
+  const pts=(q&&q.chart&&q.chart.points)||[];
+  const total=pts.reduce((a,x)=>a+x.n,0);
+  $('poll-pane').innerHTML=`
+    <div class="row" style="display:flex;gap:14px;align-items:flex-start;margin-bottom:14px;">
+      <div style="flex:1;"><h2 style="margin:0;">Poll · live</h2></div>
+      <div class="tally">${nf.format(RESULTS.responses)}<span>answers</span></div>
+    </div>
+    <div class="poll-title">${esc((q&&q.label)||p.title)}</div>
+    ${pts.length?pts.map(x=>`<div class="bar">
+      <div class="bar-top"><span>${esc(x.k)}</span><span class="pc">${nf.format(x.n)}${total?' · '+Math.round(x.n/total*100)+'%':''}</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${total?Math.round(x.n/total*100):0}%"></div></div>
+    </div>`).join(''):'<div class="muted">Waiting for the first answer…</div>'}
+    ${q&&q.verbatims&&q.verbatims.length?`<h2 style="margin-top:16px;">Answers</h2>${
+      q.verbatims.slice(-40).reverse().map(v=>`<div class="q"><p>${esc(v)}</p></div>`).join('')}`:''}`;
+}
+
+function renderPollsList(){
+  const polls=(LIVE&&LIVE.polls)||[];
+  $('polls-list').innerHTML='<h2>Polls for this session</h2>'+(polls.length
+    ? polls.map(p=>`<div class="pollrow">
+        <span class="pill${p.status==='open'?' open':''}">${esc(p.status)}</span>
+        <b>${esc(p.title)}</b>
+        <span class="sub">${nf.format(p.response_count)} answers</span>
+        ${CAN_EDIT?`<button class="btn sm${p.status==='open'?'':' primary'}" data-poll="${esc(p.id)}"
+          data-to="${p.status==='open'?'closed':'open'}">${p.status==='open'?'Close':'Open'}</button>`:''}
+      </div>`).join('')
+    : `<div class="muted">No polls yet. A poll is a survey with its Session set to this one and its type set to Poll —
+        create it on the Surveys page, write its one question in the Form Builder, then open it here.</div>`);
+}
+
+// ── the Q&A queue ───────────────────────────────────────────────────────────
+const ACTS={ pending:[['approved','Approve'],['hidden','Hide']],
+             approved:[['answered','Mark answered'],['hidden','Hide']],
+             answered:[['approved','Un-answer'],['hidden','Hide']],
+             hidden:[['approved','Restore']] };
+
+function renderQa(){
+  const qs=(LIVE&&LIVE.questions)||[];
+  const pending=qs.filter(q=>q.status==='pending');
+  const rest=qs.filter(q=>q.status!=='pending');
+  const card=q=>`<div class="q${q.status==='pending'?' pending':''}${q.status==='hidden'?' hidden-q':''}">
+      <p>${esc(q.body)}</p>
+      <div class="meta">
+        <span class="votes">▲ ${nf.format(q.vote_count)}</span>
+        <span>${esc(q.asker_name||(q.hide_name?'Name hidden':'—'))}</span>
+        <span>${esc(q.status)}</span>
+        ${CAN_EDIT?`<span class="acts">${(ACTS[q.status]||[]).map(([to,lab])=>
+          `<button class="btn sm" data-q="${esc(q.id)}" data-to="${to}">${lab}</button>`).join('')}
+          <button class="btn sm danger" data-del="${esc(q.id)}">Delete</button></span>`:''}
+      </div>
+    </div>`;
+  $('qa-pane').innerHTML='<h2>Questions from the room</h2>'+
+    (!LIVE||!LIVE.session.qa_enabled?'<div class="muted">Q&amp;A is switched off for this session.</div>'
+     : (pending.length?`<p class="sub" style="margin-bottom:8px;">${pending.length} waiting for you</p>`+pending.map(card).join(''):'')+
+       (rest.length?rest.map(card).join(''):(pending.length?'':'<div class="muted">Nothing asked yet.</div>')));
+}
+
+function renderSwitches(){
+  if(!LIVE){ $('switches').innerHTML=''; return; }
+  const s=LIVE.session;
+  $('switches').innerHTML=CAN_EDIT?`
+    <label class="sw"><input type="checkbox" id="sw-on" ${s.qa_enabled?'checked':''}> Q&amp;A open</label>
+    <label class="sw" style="margin-inline-start:12px;"><input type="checkbox" id="sw-mod" ${s.qa_moderated?'checked':''}> Approve before showing</label>`:'';
+  const on=$('sw-on'), mod=$('sw-mod');
+  if(on) on.onchange=()=>saveQa({qa_enabled:on.checked});
+  if(mod) mod.onchange=()=>saveQa({qa_moderated:mod.checked});
+}
+
+function renderQr(){
+  if(!LIVE){ $('qr-pane').innerHTML=''; return; }
+  $('qr-pane').innerHTML=`<h2>Put this on the screen</h2>
+    <div class="qr">
+      <img src="${DASH}/sessions/${esc(sid)}/live/qr.png" alt="QR code to the audience page" />
+      <code>${esc(LIVE.audience_url)}</code>
+    </div>
+    <p class="sub" style="margin-top:10px;">Attendees who open their own agenda link land here already signed in.
+      Scanning this cold lets them read and vote is disabled until they use their personal link.</p>`;
+}
+
+// ── actions ─────────────────────────────────────────────────────────────────
+async function saveQa(patch){
+  try{ await api('/sessions/'+sid+'/qa',{method:'PATCH',body:patch}); await load(); }
+  catch(e){ alert(e.message); }
+}
+async function setStatus(id,to){
+  try{ await api('/session-questions/'+id,{method:'PATCH',body:{status:to}}); await load(); }
+  catch(e){ alert(e.message); }
+}
+async function del(id){
+  if(!confirm('Delete this question for good?')) return;
+  try{ await api('/session-questions/'+id,{method:'DELETE'}); await load(); }
+  catch(e){ alert(e.message); }
+}
+async function setPoll(id,to){
+  try{ await api('/surveys/'+id,{method:'PATCH',body:{status:to}}); RESULTS=null; await load(); }
+  catch(e){ alert(e.message); }
+}
+
+document.body.addEventListener('click',e=>{
+  const t=e.target.closest&&e.target.closest('[data-q],[data-del],[data-poll]');
+  if(!t) return;
+  if(t.dataset.del) return del(t.dataset.del);
+  if(t.dataset.poll) return setPoll(t.dataset.poll,t.dataset.to);
+  if(t.dataset.q) return setStatus(t.dataset.q,t.dataset.to);
+});
+
+// ── load / refresh ──────────────────────────────────────────────────────────
+async function load(){
+  if(!sid) return;
+  try{
+    LIVE=await api('/sessions/'+sid+'/live');
+    const p=openPoll();
+    // Results are a second call so the queue keeps updating even while a poll
+    // is closed, and so closing one does not blank the wall.
+    RESULTS=p?await api('/polls/'+p.id+'/results'):null;
+  }catch(e){
+    // A viewer role gets 403 on the PATCHes, not on this — a real failure here
+    // is worth showing rather than silently freezing a projected screen.
+    $('qa-pane').innerHTML='<div class="err">'+esc(e.message)+'</div>';
+    return;
+  }
+  renderSwitches(); renderPoll(); renderPollsList(); renderQa(); renderQr();
+}
+
+function pickSession(id){
+  sid=id; RESULTS=null; LIVE=null;
+  try{ localStorage.setItem('evc-presenter-'+eventId,id); }catch(e){}
+  load();
+}
+
+(async function init(){
+  if(!eventId){ document.body.innerHTML='<p style="padding:30px;">Missing ?event=</p>'; return; }
+  $('back').href='/dashboard.html';
+  try{
+    const d=await api('/events/'+eventId+'/sessions');
+    SESSIONS=d.filter(s=>!s.hidden);
+  }catch(e){
+    document.body.innerHTML='<p style="padding:30px;">'+esc(e.message)+'</p>'; return;
+  }
+  if(!SESSIONS.length){
+    $('pick').innerHTML='<option>No sessions yet</option>';
+    $('poll-pane').innerHTML='<div class="muted">Add sessions on the Program page first.</div>';
+    return;
+  }
+  const fmtWhen=v=>v?new Date(v).toLocaleString([], {day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+  $('pick').innerHTML=SESSIONS.map(s=>
+    `<option value="${esc(s.id)}">${esc(s.title)}${s.starts_at?' — '+esc(fmtWhen(s.starts_at)):''}</option>`).join('');
+  $('pick').onchange=()=>pickSession($('pick').value);
+
+  // Come back to the session you were running, because a projector that
+  // resets to session one every refresh is its own small disaster.
+  let saved=null; try{ saved=localStorage.getItem('evc-presenter-'+eventId); }catch(e){}
+  const start=(saved&&SESSIONS.some(s=>s.id===saved))?saved:SESSIONS[0].id;
+  $('pick').value=start;
+  pickSession(start);
+
+  // ponytail: 3s poll, same reasoning as the attendee page — no socket tier on
+  // Cloud Run. One screen asking, not three hundred, so this one can be quick.
+  timer=setInterval(()=>{ if(!document.hidden) load(); },3000);
+})();
+</script>
+</body>
+</html>

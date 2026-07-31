@@ -11,6 +11,8 @@
 //   WHATSAPP_VERIFY_TOKEN  webhook GET verification (app-level, one URL)
 import { validateTemplate, buildMetaPayload } from './whatsapp-template.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
+import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
+import { agendaLinkFor } from './routes/agenda.js';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
@@ -39,6 +41,11 @@ export function buildVariables(variableMap, reg, ev) {
     event_date: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '',
     event_venue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
     qr_code: reg.qr_code || '',
+    // Only a survey campaign sets this (runCampaign, from the campaign's
+    // survey_id). Anywhere else it renders as '-' like any unmapped tag.
+    survey_link: reg.survey_link || '',
+    // Needs nothing from the caller, so it resolves on every campaign.
+    agenda_link: reg.qr_code ? agendaLinkFor(ev, reg.qr_code) : '',
   };
   const map = typeof variableMap === 'string' ? JSON.parse(variableMap) : (variableMap || []);
   return map
@@ -162,10 +169,23 @@ const CAMPAIGN_STATUSES = ['confirmed', 'waitlisted', 'rejected', 'pending', 'ca
 // numbering at $startIdx. `consentRequired` toggles the opt-in/phone gates:
 // the send path always requires them; the "how many match the filter at all"
 // preview turns them off so an organizer can see WHY the eligible count is low.
-function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = true } = {}) {
+function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = true, surveyId = null } = {}) {
   const parts = [];
   const params = [];
   let i = startIdx;
+
+  // A survey reminder: everyone the campaign targets, minus whoever answered.
+  // Only reachable when the campaign carries a survey_id, so an ordinary
+  // campaign can't ask for it and get an empty audience.
+  if (surveyId && audience.only_unanswered) {
+    parts.push(notRespondedSql(`$${i}`, '$1'));
+    params.push(surveyId); i++;
+  }
+  // A session survey goes to the people who were in that room.
+  if (audience.session_id) {
+    parts.push(attendedSessionSql(`$${i}`));
+    params.push(audience.session_id); i++;
+  }
 
   // Statuses: default to everyone who isn't cancelled, matching the readiness
   // panel's own audience count. An explicit list overrides that.
@@ -189,8 +209,10 @@ function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = 
 // Preview: without sending, how many will this reach — and if that's fewer than
 // expected, why. Distinguishes "no phone" from "phone but no consent", the same
 // distinction the readiness panel draws, because they have different fixes.
-export async function previewCampaignAudience(pool, eventId, audience) {
-  const a = campaignAudienceWhere(audience, 2, { consentRequired: false });
+export async function previewCampaignAudience(pool, eventId, audience, surveyId = null) {
+  // surveyId is passed so a survey reminder's preview counts what the send will
+  // actually reach, rather than everyone including the people who answered.
+  const a = campaignAudienceWhere(audience, 2, { consentRequired: false, surveyId });
   const { rows: [c] } = await pool.query(
     `SELECT
         count(*)::int AS matching,
@@ -293,7 +315,8 @@ async function runCampaign(pool, campaign, { perTick, send }) {
   if (tpl.status !== 'approved') return fail(pool, campaign, `The template is ${tpl.status}, not approved. Meta sends nothing else.`);
 
   // Live audience, with consent enforced.
-  const a = campaignAudienceWhere(campaign.audience || {}, 2, { consentRequired: true });
+  const a = campaignAudienceWhere(campaign.audience || {}, 2,
+    { consentRequired: true, surveyId: campaign.survey_id || null });
   const { rows: recipients } = await pool.query(
     `SELECT r.*, t.name AS attendee_type_name
        FROM registrants r
@@ -308,9 +331,15 @@ async function runCampaign(pool, campaign, { perTick, send }) {
   const alreadyDone = new Set(done.map(d => d.registrant_id));
 
   let sent = 0, failed = 0, processed = 0;
-  for (const reg of recipients) {
-    if (alreadyDone.has(reg.id)) continue;
+  for (const reg0 of recipients) {
+    if (alreadyDone.has(reg0.id)) continue;
     if (processed >= perTick) break;                 // resume on the next tick
+
+    // The survey link is personal, so it is built per recipient rather than
+    // frozen into the approved Meta template.
+    const reg = campaign.survey_id
+      ? { ...reg0, survey_link: surveyLinkFor(ev, campaign.survey_id, reg0.qr_code) }
+      : reg0;
 
     // Honour a pause/cancel that arrived mid-send, checked periodically.
     if (processed % 25 === 0) {

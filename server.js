@@ -12,7 +12,7 @@ import cookieParser from 'cookie-parser';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
-import { resolveEvent, requireTenantUser, roleGate } from './auth.js';
+import { resolveEvent, requireTenantUser, roleGate, readToken } from './auth.js';
 import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
 import pagesRoutes from './routes/pages.js';
@@ -28,6 +28,20 @@ import realEstateRoutes, { loadRealEstateProjects } from './routes/real-estate.j
 import floorPlanRoutes, { loadFloorPlan } from './routes/floorplan.js';
 import { renderFloorPlanHtml } from './floorplan-renderer.js';
 import realEstateAdminRoutes from './routes/real-estate-admin.js';
+import seatingAdminRoutes from './routes/seating-admin.js';
+import seatingRoutes, { loadSeatingPlan } from './routes/seating.js';
+import { renderSeatingPlanHtml } from './seating-renderer.js';
+import surveysAdminRoutes from './routes/surveys-admin.js';
+import surveysRoutes, { loadSurvey } from './routes/surveys.js';
+import { renderSurveyHtml } from './survey-renderer.js';
+import certificatesRoutes, { loadCertificates, certificateFor, attendanceFor, certificateValues } from './routes/certificates.js';
+import { renderCertificatesHtml } from './certificate-renderer.js';
+import agendaRoutes, { loadAgenda } from './routes/agenda.js';
+import { renderAgendaHtml } from './agenda-renderer.js';
+import liveRoutes, { loadLive } from './routes/live.js';
+import liveAdminRoutes from './routes/live-admin.js';
+import { renderLiveHtml } from './live-renderer.js';
+import { renderBadge, loadResponsesByKey } from './badges.js';
 import { renderRealEstateHtml } from './real-estate-renderer.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
 import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
@@ -153,6 +167,9 @@ app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', realEstateAdminRoutes(pool));
+app.use('/dashboard/api', seatingAdminRoutes(pool));
+app.use('/dashboard/api', surveysAdminRoutes(pool));
+app.use('/dashboard/api', liveAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
 app.use('/dashboard/api', leadsRoutes(pool));
@@ -270,6 +287,11 @@ app.use('/api', paymentsPublicRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
+app.use('/api', seatingRoutes(pool));
+app.use('/api', surveysRoutes(pool));
+app.use('/api', certificatesRoutes(pool));
+app.use('/api', agendaRoutes(pool));
+app.use('/api', liveRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
 
@@ -463,6 +485,165 @@ app.get('/floorplan', async (req, res, next) => {
     if (!pick) trackView(req, 'floorplan');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, embed: req.query.embed === '1', lang: req.lang }));
+  } catch (err) { next(err); }
+});
+
+// Public seating plan. Same subdomain rule and CMS-page-first pattern as
+// /floorplan. ?t=<qr_code> is an attendee's personal link: it highlights their
+// own seat and is the only way a name crosses the wire in 'lookup' mode.
+app.get('/seating', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    if (!req.event.seating_public) {
+      return res.status(404).send('No seating plan is published for this event.');
+    }
+    const token = req.query.t || null;
+    // A personal link must land on the plan itself, not on whatever CMS page
+    // wraps it — the wrapper's iframe would drop the token.
+    if (!token && req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'seating');
+      if (result) {
+        trackView(req, 'seating');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+      }
+      // No CMS 'seating' page — fall through to the bare plan below.
+    }
+    const plan = await loadSeatingPlan(pool, req.event, { viewerToken: token });
+    if (req.query.embed !== '1') trackView(req, 'seating');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderSeatingPlanHtml({ event: req.event, ...plan, embed: req.query.embed === '1', lang: req.lang }));
+  } catch (err) { next(err); }
+});
+
+// The attendee's agenda. Same subdomain rule and CMS-page-first pattern as
+// /seating, including the same reason a personal link skips the CMS page: the
+// wrapper's iframe would drop the ?t= token and with it every save button.
+app.get('/agenda', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const token = req.query.t || null;
+    if (!token && req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'agenda');
+      if (result) {
+        trackView(req, 'agenda');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+      }
+      // No CMS 'agenda' page — fall through to the bare agenda below.
+    }
+    const data = await loadAgenda(pool, req.event, { viewerToken: token });
+    if (req.query.embed !== '1') trackView(req, 'agenda');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderAgendaHtml({
+      event: req.event, ...data,
+      // An unknown code shows the programme without save buttons rather than an
+      // error — a different message would confirm which codes are real.
+      token: data.viewer ? token : null,
+      embed: req.query.embed === '1', lang: req.lang,
+    }));
+  } catch (err) { next(err); }
+});
+
+// The live session page: the poll and the Q&A for one session. Addressed by
+// session id, so like /survey/:id and unlike /agenda there is no CMS page to
+// look up first — this is reached from a QR on the screen or from the agenda,
+// never from a menu. ?t=<qr_code> is what makes asking and voting possible;
+// without it the page is readable but read-only.
+app.get('/live/:sessionId', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const token = req.query.t || null;
+    const data = await loadLive(pool, req.event, { sessionId: req.params.sessionId, viewerToken: token });
+    if (!data) return res.status(404).send('Session not found.');
+    trackView(req, 'live');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderLiveHtml({
+      event: req.event, ...data,
+      // An unknown code is treated as no code at all, so a wrong link cannot be
+      // told apart from a missing one.
+      token: data.viewer ? token : null,
+      lang: req.lang,
+    }));
+  } catch (err) { next(err); }
+});
+
+// Public survey. Addressed by id, so unlike /seating there is no CMS page to
+// look up first — a survey section (P2) will iframe this with ?embed=1.
+// ?t=<qr_code> is the attendee's personal link and is what a named survey needs
+// to know who answered; an anonymous survey accepts the bare URL.
+app.get('/survey/:id', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const token = req.query.t || null;
+    const data = await loadSurvey(pool, req.event, { id: req.params.id, viewerToken: token, lang: req.lang });
+    if (!data) return res.status(404).send('Survey not found.');
+
+    // A draft is visible only to the tenant that owns it, and only in preview —
+    // otherwise anyone holding the id could read questions before they ship.
+    const preview = req.query.preview === '1';
+    if (data.survey.status === 'draft') {
+      const payload = readToken(req);
+      const mayPreview = payload && (payload.type === 'employee'
+        || (payload.type === 'tenant_user' && payload.tenant_id === req.event.tenant_id));
+      if (!preview || !mayPreview) return res.status(404).send('Survey not found.');
+    }
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderSurveyHtml({
+      event: req.event, ...data, token,
+      // A preview shows the questions whatever the status says — that is the
+      // point of previewing a draft — and the widget refuses to submit instead.
+      ...(preview ? { closed: null, answered: false } : {}),
+      embed: req.query.embed === '1', lang: req.lang, preview,
+    }));
+  } catch (err) { next(err); }
+});
+
+// An attendee's certificates. ?t=<qr_code> is the personal link: a certificate
+// names the person it is issued to, so there is nothing to show without it.
+app.get('/certificate', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const token = req.query.t || null;
+    const data = await loadCertificates(pool, req.event, { viewerToken: token });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    // An unknown token gets the same "open your personal link" page as no token
+    // at all — a different message would confirm which codes are real.
+    res.send(renderCertificatesHtml({
+      event: req.event,
+      ...(data && data.viewer ? data : { needsLink: true, certificates: [] }),
+      needsLink: !data || !data.viewer,
+      token, embed: req.query.embed === '1', lang: req.lang,
+    }));
+  } catch (err) { next(err); }
+});
+
+// The certificate itself: the same renderBadge output a badge goes through, at
+// A4. Printed from the browser like the badge sheet, so this needs no Chromium.
+app.get('/certificate/:templateId', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const token = req.query.t || null;
+    const r = await certificateFor(pool, req.event, req.params.templateId, token);
+    if (r.error) return res.status(403).send(r.error);
+
+    const attendance = await attendanceFor(pool, r.registrant.id);
+    const html = await renderBadge(r.template, r.registrant, req.event, {
+      // Registration answers first, then the certificate's own tags — the
+      // attendance figures are derived and must not be overridable by something
+      // an attendee typed into the registration form.
+      responses: {
+        ...(await loadResponsesByKey(pool, r.registrant.id)),
+        ...certificateValues(req.event, attendance, req.lang),
+      },
+    });
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(req.query.print === '1'
+      ? html.replace('</body>', '<script>window.addEventListener("load",function(){setTimeout(window.print,350);});</script></body>')
+      : html);
   } catch (err) { next(err); }
 });
 

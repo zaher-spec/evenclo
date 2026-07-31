@@ -429,6 +429,9 @@ function campaignComposer(camp, readOnly) {
   const selStatuses = new Set(aud.statuses || []);
   const done = ['sent','sending','cancelled','failed'].includes(c.status);
   const ro = readOnly || done;
+  // Only offered when the event actually has surveys — an empty picker is noise
+  // on the page every other campaign is built from.
+  const surveys = state.surveys || [];
 
   const tplOpts = tpls.length
     ? tpls.map(t => `<option value="${t.id}" ${c.template_id===t.id?'selected':''}>${esc(t.name)} — ${esc(t.meta_template_name)}</option>`).join('')
@@ -445,7 +448,16 @@ function campaignComposer(camp, readOnly) {
       <div class="hint" style="margin-top:0">Ticket types ${types.length ? '(none selected = everyone)' : ''}</div>
       <div class="chips" id="cp-types">${types.map(t => `<span class="chip ${selTypes.has(t.id)?'on':''}" data-t="${t.id}">${esc(t.name)}</span>`).join('') || '<span class="hint">No ticket types defined.</span>'}</div>
       <div class="hint" style="margin-top:8px">Registration status (none selected = everyone except cancelled)</div>
-      <div class="chips" id="cp-statuses">${STATUSES.map(s => `<span class="chip ${selStatuses.has(s)?'on':''}" data-s="${s}">${s}</span>`).join('')}</div>`}
+      <div class="chips" id="cp-statuses">${STATUSES.map(s => `<span class="chip ${selStatuses.has(s)?'on':''}" data-s="${s}">${s}</span>`).join('')}</div>
+      ${surveys.length ? `<label>Survey (optional)</label>
+        <select id="cp-survey">
+          <option value="">Not a survey campaign</option>
+          ${surveys.map(s => `<option value="${s.id}" ${c.survey_id===s.id?'selected':''}>${esc(s.title)}</option>`).join('')}
+        </select>
+        <p class="hint">Attach one and every recipient gets their own link — map a template variable to the <b>survey_link</b> tag. The audience can then skip whoever has already answered.</p>
+        <label style="display:flex;align-items:center;gap:7px;margin-top:8px;font-weight:600;font-size:13px;">
+          <input type="checkbox" id="cp-unanswered" style="width:auto" ${aud.only_unanswered?'checked':''} /> Only people who haven't answered it yet
+        </label>` : ''}`}
     <div class="aud-count" id="cp-aud">Checking audience…</div>
     ${(ro && c.report) ? reportBar(c.report).replace('class="rep"','class="rep" style="margin-top:12px"') : ''}
     ${ro ? '' : `<label>When</label>
@@ -462,14 +474,22 @@ function campaignComposer(camp, readOnly) {
   wireModal();
   if (ro) return;
 
+  const surveyId = () => {
+    const el = document.getElementById('cp-survey');
+    return el && el.value ? el.value : null;
+  };
   const getAudience = () => ({
     attendee_type_ids: [...document.querySelectorAll('#cp-types .chip.on')].map(x => x.dataset.t),
     statuses: [...document.querySelectorAll('#cp-statuses .chip.on')].map(x => x.dataset.s),
+    // Ignored by the dispatcher unless the campaign carries a survey_id, so it
+    // can never silently empty an ordinary audience.
+    only_unanswered: !!(document.getElementById('cp-unanswered') || {}).checked,
   });
   async function refreshAudience() {
     const el = document.getElementById('cp-aud');
     try {
-      const p = await api(`/events/${EVENT_ID}/whatsapp/campaigns/preview`, { method:'POST', body:{ audience:getAudience() } });
+      // The survey goes along so a reminder's count excludes whoever answered.
+      const p = await api(`/events/${EVENT_ID}/whatsapp/campaigns/preview`, { method:'POST', body:{ audience:getAudience(), survey_id:surveyId() } });
       let extra = [];
       if (p.no_consent) extra.push(`${p.no_consent} match but haven't opted in`);
       if (p.no_phone) extra.push(`${p.no_phone} have no phone number`);
@@ -478,6 +498,10 @@ function campaignComposer(camp, readOnly) {
   }
   document.querySelectorAll('#cp-types .chip, #cp-statuses .chip').forEach(ch =>
     ch.addEventListener('click', () => { ch.classList.toggle('on'); refreshAudience(); }));
+  ['cp-survey', 'cp-unanswered'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', refreshAudience);
+  });
   document.querySelectorAll('#cp-when .chip').forEach(ch => ch.addEventListener('click', () => {
     document.querySelectorAll('#cp-when .chip').forEach(x => x.classList.remove('on'));
     ch.classList.add('on');
@@ -490,6 +514,7 @@ function campaignComposer(camp, readOnly) {
       name: document.getElementById('cp-name').value,
       template_id: document.getElementById('cp-tpl') ? document.getElementById('cp-tpl').value : null,
       audience: getAudience(),
+      survey_id: surveyId(),
     };
     if (!body.name.trim()) { showToast('Give the campaign a name', true); return null; }
     return isNew
@@ -525,6 +550,9 @@ async function loadCampaigns() {
   state.campaigns = d.campaigns || [];
   state.approvedTpls = d.templates || [];
   state.attendeeTypes = d.attendee_types || [];
+  // Only the survey picker in the composer needs these; an event with none is
+  // the normal case and must not break the page.
+  try { state.surveys = (await api(`/events/${EVENT_ID}/surveys`)).surveys || []; } catch { state.surveys = []; }
   renderCampaigns();
 }
 
