@@ -92,6 +92,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <div class="topbar">
   <a class="brand" id="back-link" href="/admin.html">‹ evenclo<span>.</span></a>
   <span class="event-name" id="event-name">…</span>
@@ -170,6 +171,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
 'use strict';
 const DASH = '/dashboard/api';
 const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC';   // the venue's clock; set in init() before anything renders
 const $ = id => document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function toast(m,e){ const t=$('toast'); t.textContent=m; t.classList.toggle('err',!!e); t.classList.add('on'); clearTimeout(t.__t); t.__t=setTimeout(()=>t.classList.remove('on'), e?4200:2200); }
@@ -193,6 +195,7 @@ const selected = new Set();
   try {
     const all = await api('/events'); event_=(all||[]).find(e=>e.id===eventId);
     if (!event_) throw new Error('Event not found');
+    TZ = event_.timezone || 'UTC';   // check-in times read on the venue's clock
     $('event-name').textContent = event_.title + ' — Attendees';
     $('checkin-btn').href = '/checkin.html?event=' + encodeURIComponent(eventId);
     document.title = event_.title + ' — Attendees';
@@ -238,9 +241,9 @@ function renderRows(){
       <td><span class="chip ${esc(r.status)}">${esc(r.status)}</span></td>
       <td>${esc(r.interested_unit_code||'—')}</td>
       <td>${(r.tags||[]).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</td>
-      <td>${r.checked_in_at ? '<span class="ok-dot">✓</span> ' + new Date(r.checked_in_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : ''}</td>
+      <td>${r.checked_in_at ? '<span class="ok-dot">✓</span> ' + EvenTz.fmt(r.checked_in_at,TZ,{hour:'2-digit',minute:'2-digit'}) : ''}</td>
       <td>${esc(r.seat_label||'')}</td>
-      <td style="color:var(--text-dim);">${new Date(r.created_at).toLocaleDateString()}</td>
+      <td style="color:var(--text-dim);">${EvenTz.fmt(r.created_at,TZ,{dateStyle:'medium'})}</td>
     </tr>`).join('');
   $('rows').querySelectorAll('tr').forEach(tr=>{
     tr.querySelector('.rowck').addEventListener('change', e=>{
@@ -385,7 +388,7 @@ async function loadComms(id){
     const comms = await api(`/registrants2/${id}/communications`);
     $('e-comms').innerHTML = comms.length ? comms.map(c=>`
       <div class="comm-row"><span>${esc(c.template)}${c.subject?': '+esc(c.subject):''}</span>
-      <span style="color:${c.status==='sent'?'var(--ok)':'var(--danger)'};">${esc(c.status)} · ${new Date(c.sent_at).toLocaleString()}</span></div>`).join('')
+      <span style="color:${c.status==='sent'?'var(--ok)':'var(--danger)'};">${esc(c.status)} · ${EvenTz.fmt(c.sent_at,TZ,{dateStyle:'medium',timeStyle:'short'})}</span></div>`).join('')
       : '<p class="note">No emails sent yet.</p>';
   } catch { $('e-comms').innerHTML = '<p class="note">Couldn\'t load history.</p>'; }
 }
@@ -453,7 +456,7 @@ async function openDuplicates(){
           <label style="display:flex;gap:8px;align-items:center;margin:8px 0 0;cursor:pointer;font-size:12.5px;color:var(--text);">
             <input type="radio" name="keep-${gi}" value="${m.id}" ${mi===0?'checked':''} style="width:auto;" />
             <span style="flex:1;">${esc(m.full_name)} · ${esc(m.email)} · ${esc(m.status)}${m.checked_in?' · ✓ in':''}</span>
-            <span style="color:var(--text-dim);">${new Date(m.created_at).toLocaleDateString()}</span>
+            <span style="color:var(--text-dim);">${EvenTz.fmt(m.created_at,TZ,{dateStyle:'medium'})}</span>
           </label>`).join('')}
         <button class="btn" data-merge="${gi}" style="margin-top:10px;">Merge — keep selected</button>
       </div>`).join('');
@@ -497,7 +500,7 @@ async function openAudit(page=1){
     const d = await api(`/events/${eventId}/audit?page=${page}`);
     $('au-list').innerHTML = (d.rows.length ? d.rows.map(a=>`
       <div class="comm-row"><span><b>${esc(a.action)}</b>${a.meta&&Object.keys(a.meta).length?' · '+esc(JSON.stringify(a.meta)):''}</span>
-      <span style="color:var(--text-dim);white-space:nowrap;">${esc(a.user_email||'')} · ${new Date(a.created_at).toLocaleString()}</span></div>`).join('')
+      <span style="color:var(--text-dim);white-space:nowrap;">${esc(a.user_email||'')} · ${EvenTz.fmt(a.created_at,TZ,{dateStyle:'medium',timeStyle:'short'})}</span></div>`).join('')
       : '<p class="note" style="margin-top:12px;">Nothing logged yet.</p>') +
       `<div style="display:flex;gap:8px;margin-top:12px;justify-content:center;">
         ${page>1?`<button class="btn" id="au-prev">‹ Prev</button>`:''}

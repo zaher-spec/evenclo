@@ -724,6 +724,7 @@
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <script src="/email-builder.js"></script>
 
 <!-- ══ Login screen ══════════════════════════════════════ -->
@@ -790,6 +791,9 @@
             <div><label class="ov-label">Starts</label><input type="datetime-local" id="ov-starts" class="ov-input" /></div>
             <div><label class="ov-label">Ends</label><input type="datetime-local" id="ov-ends" class="ov-input" /></div>
           </div>
+          <label class="ov-label">Timezone</label>
+          <select id="ov-tz" class="ov-input"></select>
+          <div class="sub" style="margin-top:2px;">The venue's clock. The two dates above are read in it — changing the zone re-reads them, it does not shift them.</div>
           <label class="ov-label">Venue name</label>
           <input type="text" id="ov-venue" class="ov-input" />
           <div class="ov-row2">
@@ -1245,18 +1249,27 @@
   document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
 
   // ── Overview panel ─────────────────────────────────────
-  function isoToLocal(iso) {
-    if (!iso) return '';
-    const d = new Date(iso);
-    const p = n => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  // An instant, as the VENUE's clock reads it, formatted for
+  // <input type="datetime-local">. Reading it back in the browser's own zone —
+  // which is what getFullYear()/getHours() do — showed an organizer abroad a
+  // time their event never starts at, and saved it back shifted.
+  //
+  // Only formatting happens here. The reverse direction (what the organizer
+  // typed -> an instant) is never done in the browser at all: the field goes up
+  // as starts_at_local and Postgres resolves it. See tz.js.
+  // Both of these live in tz-browser.js, so this settings page, the create form
+  // and every schedule screen share one implementation and one zone list.
+  const isoToVenue = (iso, tz) => EvenTz.toInput(iso, tz);
+  function renderOverviewTimezones(selected) {
+    document.getElementById('ov-tz').innerHTML = EvenTz.zoneOptions(selected || 'UTC');
   }
   async function loadOverview() {
     const ev = currentEvent;
     if (!ev) return;
     document.getElementById('ov-title').value   = ev.title || '';
-    document.getElementById('ov-starts').value  = isoToLocal(ev.starts_at);
-    document.getElementById('ov-ends').value    = isoToLocal(ev.ends_at);
+    renderOverviewTimezones(ev.timezone);
+    document.getElementById('ov-starts').value  = isoToVenue(ev.starts_at, ev.timezone);
+    document.getElementById('ov-ends').value    = isoToVenue(ev.ends_at, ev.timezone);
     document.getElementById('ov-venue').value   = ev.venue_name || '';
     document.getElementById('ov-city').value    = ev.venue_city || '';
     document.getElementById('ov-address').value = ev.venue_address || '';
@@ -1517,7 +1530,7 @@
       const end = currentEvent.ends_at || currentEvent.starts_at;
       if (end) { base = new Date(new Date(end).getTime() + days * 864e5); base.setHours(10, 0, 0, 0); }
     }
-    if (base) document.getElementById('se-at').value = isoToLocal(base.toISOString());
+    if (base) document.getElementById('se-at').value = isoToVenue(base.toISOString(), currentEvent && currentEvent.timezone);
   }
   document.getElementById('se-trigger').addEventListener('change', seComputeAt);
   document.getElementById('se-days').addEventListener('input', seComputeAt);
@@ -1558,7 +1571,8 @@
     try {
       await api(`/events/${currentEvent.id}/scheduled-emails`, { method: 'POST', body: {
         template_id, trigger_type: document.getElementById('se-trigger').value,
-        send_at: new Date(atVal).toISOString(), audience,
+        // Sent as typed, on the venue's clock — the server resolves it.
+        send_at_local: atVal, audience,
       }});
       msg.textContent = 'Scheduled ✓'; setTimeout(() => msg.textContent = '', 2000);
       loadScheduled();
@@ -1610,8 +1624,12 @@
     try {
       const body = {
         title: document.getElementById('ov-title').value.trim(),
-        starts_at: document.getElementById('ov-starts').value ? new Date(document.getElementById('ov-starts').value).toISOString() : null,
-        ends_at: document.getElementById('ov-ends').value ? new Date(document.getElementById('ov-ends').value).toISOString() : null,
+        timezone: document.getElementById('ov-tz').value || 'UTC',
+        // Sent as typed. `new Date(...)` here would read the field in the
+        // organizer's own zone; the server resolves it against the timezone
+        // above with Postgres' AT TIME ZONE. null means "cleared".
+        starts_at_local: document.getElementById('ov-starts').value || null,
+        ends_at_local: document.getElementById('ov-ends').value || null,
         venue_name: document.getElementById('ov-venue').value.trim(),
         venue_city: document.getElementById('ov-city').value.trim(),
         venue_address: document.getElementById('ov-address').value.trim(),

@@ -2,6 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
+import { applyLocalFields } from '../tz.js';
 
 // Agenda (tracks + sessions) + Speakers modules, plus session-level check-in.
 // Mounted at /dashboard/api. Everything requires a tenant session and event
@@ -39,8 +40,12 @@ export default function programRoutes(pool) {
     return rows[0] || null;
   }
   async function ownSession(id, tenantId) {
+    // event_timezone rides along because a session's times are the venue's
+    // times, and the PATCH below has to resolve what the organizer typed
+    // against it without a second query.
     const { rows } = await pool.query(
-      `SELECT s.* FROM sessions s JOIN events e ON e.id = s.event_id WHERE s.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
+      `SELECT s.*, e.timezone AS event_timezone FROM sessions s JOIN events e ON e.id = s.event_id
+        WHERE s.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
     return rows[0] || null;
   }
   async function ownSpeaker(id, tenantId) {
@@ -234,6 +239,10 @@ export default function programRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const b = req.body;
       if (!b.title) return res.status(400).json({ error: 'title is required' });
+      // starts_at_local/ends_at_local are wall clock on the venue's own clock,
+      // which is what the editor sends. See tz.js.
+      const lt = await applyLocalFields(pool, ev.timezone, b, ['starts_at', 'ends_at']);
+      if (!lt.ok) return res.status(400).json({ error: lt.error });
       const so = await nextSort('sessions', 'sort_order', 'event_id = $1', [ev.id]);
       const { rows } = await pool.query(
         `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity)
@@ -251,6 +260,8 @@ export default function programRoutes(pool) {
       const s = await ownSession(req.params.id, req.user.tenant_id);
       if (!s) return res.status(404).json({ error: 'Session not found' });
       const b = req.body;
+      const lt = await applyLocalFields(pool, s.event_timezone, b, ['starts_at', 'ends_at']);
+      if (!lt.ok) return res.status(400).json({ error: lt.error });
       const map = { track_id: 'track_id', title: 'title', description: 'description', starts_at: 'starts_at',
         ends_at: 'ends_at', location: 'room', room: 'room', session_type: 'session_type', hidden: 'hidden',
         check_in_enabled: 'check_in_enabled', capacity: 'capacity' };

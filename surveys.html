@@ -70,6 +70,7 @@ tr:last-child td { border-bottom:none; }
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
 
 <div class="wrap">
@@ -122,13 +123,12 @@ function barChart(points){
     <span class="t"><i style="width:${Math.max(2,Math.round(p.n/max*100))}%"></i></span>
     <span class="n">${nf.format(p.n)}</span></div>`).join('');
 }
-// A datetime-local input wants 'YYYY-MM-DDTHH:mm' in local time, not an ISO Z.
-function toLocalInput(v){
-  if(!v) return '';
-  const d=new Date(v); if(isNaN(d)) return '';
-  const p=n=>String(n).padStart(2,'0');
-  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
+// A survey's window and its send time are the VENUE's clock — "closes at
+// midnight" means midnight where the event is. TZ comes off the event with the
+// survey list, before anything renders; the write direction sends what was
+// typed for the server to resolve (tz.js).
+let TZ='UTC';
+const toLocalInput=v=>EvenTz.toInput(v,TZ);
 
 let EVENT=null, SURVEYS=[], current=null;
 // The email-template list is admin-only. Failing to load it is how this page
@@ -236,7 +236,7 @@ async function loadDetail(){
           </select>
         </div>
         <div>
-          <label class="fl" for="s-when">Send at</label>
+          <label class="fl" for="s-when">Send at <span class="sub" style="font-weight:400">${esc(EvenTz.label(TZ))}</span></label>
           <input type="datetime-local" id="s-when" style="width:100%;">
           ${EVENT.ends_at?`<button class="btn ghost" id="s-after" style="margin-top:6px;font-size:12px;padding:5px 9px;">2 hours after the event ends</button>`:''}
         </div>
@@ -327,7 +327,8 @@ async function scheduleSend(){
     const when=$('s-when').value;
     const r=await api(`/surveys/${current}/send`,{method:'POST',body:{
       template_id:$('s-tpl').value||null,
-      send_at:when?new Date(when).toISOString():new Date().toISOString(),
+      // Wall clock on the venue's own clock, or "now" when nothing was picked.
+      send_at_local:when||null,
       only_unanswered:$('s-unanswered').checked,
       only_attended:$('s-attended')?$('s-attended').checked:false,
     }});
@@ -366,16 +367,16 @@ function qCard(q){
 async function save(){
   const s=SURVEYS.find(x=>x.id===current);
   const btn=$('save-btn'); btn.disabled=true;
-  // datetime-local gives local wall time; toISOString sends the instant.
-  const stamp=id=>{ const v=$(id).value; return v?new Date(v).toISOString():null; };
+  // Sent as typed, on the venue's clock — the server resolves it.
+  const stamp=id=>$(id).value||null;
   try{
     const updated=await api(`/surveys/${s.id}`,{method:'PATCH',body:{
       status:$('f-status').value,
       anonymous:$('f-anon').checked,
       session_id:$('f-session').value||null,
       thank_you:$('f-thanks').value.trim(),
-      opens_at:stamp('f-opens'),
-      closes_at:stamp('f-closes'),
+      opens_at_local:stamp('f-opens'),
+      closes_at_local:stamp('f-closes'),
     }});
     Object.assign(s,updated);
     // PATCH returns the survey row, which has no session title on it.
@@ -422,6 +423,7 @@ $('new-poll').onclick=()=>{
   try{
     const d=await api(`/events/${eventId}/surveys`);
     EVENT=d.event; SURVEYS=d.surveys; SESSIONS=d.sessions||[];
+    TZ=(EVENT&&EVENT.timezone)||'UTC';
     try{ TEMPLATES=(await api(`/events/${eventId}/email-templates`)).templates||[]; CAN_SEND=true; }
     catch{ TEMPLATES=[]; CAN_SEND=false; }
     $('ev').textContent=EVENT.title||'';

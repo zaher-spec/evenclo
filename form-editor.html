@@ -253,6 +253,7 @@ textarea { resize: vertical; min-height: 60px; }
         <option value="consent">Consent / Legal</option>
         <option value="heading">Section heading</option>
         <option value="matrix">Matrix / Grid</option>
+        <option value="meetings">1:1 meetings</option>
         <option value="hidden">Hidden field</option>
       </select>
       <button class="btn btn-primary btn-block btn-sm" id="add-field-btn">+ Add field</button>
@@ -449,7 +450,7 @@ const FIELD_TYPE_LABELS = {
   number:'Number', rating:'Rating', select:'Dropdown', multiselect:'Multi-select',
   checkbox:'Checkbox', radio:'Radio', date:'Date', daterange:'Date range', time:'Time',
   file:'File upload', country:'Country', consent:'Consent', heading:'Heading',
-  matrix:'Matrix', hidden:'Hidden',
+  matrix:'Matrix', meetings:'1:1 meetings', hidden:'Hidden',
 };
 
 const OP_LABELS = {
@@ -775,6 +776,11 @@ document.getElementById('add-field-btn').addEventListener('click', async () => {
     body = { label: 'Full name', field_type: 'text', field_key: 'full_name' };
   } else if (type === 'email' && !fields.some(f => f.field_key === 'email' || f.field_type === 'email')) {
     body = { label: 'Email', field_type: 'email', field_key: 'email' };
+  } else if (type === 'meetings') {
+    // The card shows live exhibitor availability; it only renders once
+    // Meetings is switched on for the event (Exhibitors → Meetings).
+    body = { label: 'Book a 1:1 meeting', field_type: 'meetings', required: false,
+             helper_text: 'Pick a slot with any exhibitor — we send them your request when you finish registering.' };
   } else {
     const isFirstPhone = type === 'phone' && !fields.some(f => f.field_key === 'phone');
     body = { label: isFirstPhone ? 'Phone number' : label, field_type: type, required: false,

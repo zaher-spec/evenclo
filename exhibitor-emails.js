@@ -52,6 +52,9 @@ async function getExhibitorTemplate(pool, eventId, key, fallback) {
 }
 
 // One shell so every exhibitor email looks like the event, not like evenclo.
+// Exported as emailShell for meetings.js, which sends to attendees AND
+// exhibitors and has no business owning a second copy of this table layout.
+export { shell as emailShell };
 function shell({ event, heading, body, cta, ctaUrl, footNote }) {
   const primary = event.primary_color || '#6c47ff';
   const bg = '#f5f3f9', surface = '#ffffff', text = '#2a2140', muted = '#6f6591';

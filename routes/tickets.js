@@ -8,6 +8,7 @@ import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
 import { localeFor } from '../i18n.js';
 import { normalizePhone } from '../whatsapp.js';
+import { applyLocalFields } from '../tz.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
@@ -28,8 +29,11 @@ export function ticketsAdminRoutes(pool) {
     return rows[0] || null;
   }
   async function ownTicket(id, tenantId) {
+    // event_timezone rides along: a sales window is the venue's wall clock, and
+    // the PATCH path has to resolve what the organizer typed against it.
     const { rows } = await pool.query(
-      `SELECT t.* FROM tickets t JOIN events e ON e.id = t.event_id WHERE t.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
+      `SELECT t.*, e.timezone AS event_timezone FROM tickets t JOIN events e ON e.id = t.event_id
+        WHERE t.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
     return rows[0] || null;
   }
 
@@ -163,6 +167,15 @@ export function ticketsAdminRoutes(pool) {
   });
 
   async function writeTicket(client, ev, id, b) {
+    // Sales windows and phase windows are the venue's wall clock — the editor
+    // sends what was typed and it is resolved here, the one place both the
+    // create and the update path go through. See tz.js.
+    const lt = await applyLocalFields(client, ev.timezone, b, ['sales_start', 'sales_end']);
+    if (!lt.ok) return { error: lt.error };
+    for (const p of (Array.isArray(b.phases) ? b.phases : [])) {
+      const pt = await applyLocalFields(client, ev.timezone, p, ['starts_at', 'ends_at']);
+      if (!pt.ok) return { error: pt.error };
+    }
     const kind = b.kind === 'free' ? 'free' : 'paid';
     const basePrice = kind === 'free' ? 0 : (Number(b.base_price) || 0);
     const cols = {
@@ -210,9 +223,10 @@ export function ticketsAdminRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       if (!req.body.name) return res.status(400).json({ error: 'name is required' });
       await client.query('BEGIN');
-      const id = await writeTicket(client, ev, null, req.body);
+      const r = await writeTicket(client, ev, null, req.body);
+      if (r && r.error) { await client.query('ROLLBACK'); return res.status(400).json({ error: r.error }); }
       await client.query('COMMIT');
-      res.status(201).json({ id });
+      res.status(201).json({ id: r });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); if (e.code === '23505') return res.status(409).json({ error: 'A ticket with that id already exists' }); next(e); } finally { client.release(); }
   });
 
@@ -222,7 +236,10 @@ export function ticketsAdminRoutes(pool) {
       const t = await ownTicket(req.params.id, req.user.tenant_id);
       if (!t) return res.status(404).json({ error: 'Ticket not found' });
       await client.query('BEGIN');
-      await writeTicket(client, { id: t.event_id }, t.id, { ...t, ...req.body });
+      // timezone comes from ownTicket's join — without it the wall-clock
+      // resolution below would silently fall back to UTC on every edit.
+      const r = await writeTicket(client, { id: t.event_id, timezone: t.event_timezone }, t.id, { ...t, ...req.body });
+      if (r && r.error) { await client.query('ROLLBACK'); return res.status(400).json({ error: r.error }); }
       await client.query('COMMIT');
       res.json({ ok: true });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); } finally { client.release(); }

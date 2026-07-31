@@ -754,6 +754,24 @@ function renderSeatingPlan(content, event) {
 </section>`;
 }
 
+function renderMeetings(content, event) {
+  // Same reasoning as renderSeatingPlan: this section IS the live meetings
+  // widget, embedded from /meetings, so the page and both mobile apps read one
+  // diary. No ?t= for the same reason — a personal link pasted into a wrapper
+  // page would be dropped by the iframe, so /meetings?t=… is opened directly.
+  const id = `evc-mt-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/meetings?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('Meetings'))}"
+            loading="lazy"
+            style="width:100%;border:0;display:block;height:760px;"></iframe>
+  </div>
+</section>`;
+}
+
 function renderMyAgenda(content, event) {
   // Same reasoning as renderSeatingPlan: this section IS the live agenda. It
   // embeds /agenda — the same renderAgendaHtml the standalone page and the
@@ -1378,6 +1396,7 @@ const SECTION_RENDERERS = {
   floor_plan:         renderFloorPlan,
   seating_plan:       renderSeatingPlan,
   my_agenda:          renderMyAgenda,
+  meetings:           renderMeetings,
   survey:             renderSurvey,
   footer:             renderFooter,
   // legacy

@@ -68,6 +68,7 @@ tr:last-child td { border-bottom:none; }
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
 
 <div class="wrap">
@@ -83,6 +84,7 @@ tr:last-child td { border-bottom:none; }
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
+let TZ='UTC';   // the venue's clock; set in init() before anything renders
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(p){ const r=await fetch(DASH+p,{credentials:'include'});
@@ -94,18 +96,27 @@ let CATALOG=[], current=null, from='', to='';
 const nf=new Intl.NumberFormat();
 function fmt(v,kind){
   if(v==null||v==='') return '';
-  if(kind==='datetime'){ const d=new Date(v); return isNaN(d)?String(v):d.toLocaleString(); }
+  // A "Checked in" cell is an instant; it reads on the venue's clock, like
+  // every other time in the event.
+  if(kind==='datetime'){ return EvenTz.fmt(v,TZ,{dateStyle:'medium',timeStyle:'short'})||String(v); }
   if(kind==='bool') return v?'Yes':'No';
   if(kind==='pct'){ const n=Number(v); return isNaN(n)?String(v):n+'%'; }
   if(kind==='num'){ const n=Number(v); return isNaN(n)?String(v):nf.format(n); }
   return String(v);
 }
-// Charts bucket by hour or day server-side; show whichever the key looks like.
+// Charts bucket by hour or day server-side, ON THE VENUE'S CLOCK — the key is
+// already wall-clock text, not an instant. So it is parsed as literal parts and
+// rendered in UTC, which preserves the digits: running '2026-11-10' through
+// new Date() parses it as UTC midnight and then prints it as the 9th for
+// anyone west of UTC.
 function bucketLabel(k){
-  const d=new Date(k);
-  if(isNaN(d)) return k;
-  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? d.toLocaleDateString(undefined,{month:'short',day:'numeric'})
-                                       : d.toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric'});
+  const m=String(k).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if(!m) return k;
+  const hasTime=m[4]!==undefined;
+  const d=new Date(Date.UTC(+m[1],+m[2]-1,+m[3],+(m[4]||0),+(m[5]||0)));
+  return d.toLocaleString(undefined, hasTime
+    ? {month:'short',day:'numeric',hour:'numeric',timeZone:'UTC'}
+    : {month:'short',day:'numeric',timeZone:'UTC'});
 }
 
 // ── charts: inline SVG, no libraries ─────────────────────────────────────
@@ -194,6 +205,9 @@ async function load(){
 (async function init(){
   if(!eventId){ $('picker').innerHTML='<div class="muted">Missing ?event= parameter.</div>'; return; }
   try{
+    // The venue's clock before the first row renders — every timestamp on this
+    // page reads in it, and the charts are already bucketed in it server-side.
+    TZ=await EvenTz.load(eventId);
     const d=await api(`/events/${eventId}/reports`);
     CATALOG=d.reports; current=CATALOG[0].key;
     $('ev').textContent=d.event.title||'';

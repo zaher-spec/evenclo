@@ -10,6 +10,7 @@ import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
+import { isValidTimezone, resolveLocalTimes } from '../tz.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
 // (file.buffer), which is what uploadEventImage() expects to hand off
@@ -179,9 +180,26 @@ export default function tenantRoutes(pool) {
   });
 
   router.post('/events', requireTenantUser, async (req, res, next) => {
-    const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template, meta_ads_enabled } = req.body;
+    let { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template, meta_ads_enabled } = req.body;
+    const { starts_at_local, ends_at_local } = req.body;
     if (!title || !slug) {
       return res.status(400).json({ error: 'title and slug are required' });
+    }
+    // A zone Postgres does not know breaks every AT TIME ZONE query the event
+    // will ever run, so it is rejected at the door rather than stored.
+    if (timezone && !isValidTimezone(timezone)) {
+      return res.status(400).json({ error: `"${timezone}" is not a timezone name. Use an IANA zone like "Africa/Cairo".` });
+    }
+    // The dates as typed on the venue's clock. Resolved here, against the
+    // timezone chosen on the same form, so an organizer in London creating a
+    // Cairo event gets 09:00 Cairo — see tz.js.
+    const tz = timezone || 'UTC';
+    if (starts_at_local || ends_at_local) {
+      const [a, b] = await resolveLocalTimes(pool, tz, [starts_at_local, ends_at_local]);
+      if (starts_at_local && !a) return res.status(400).json({ error: 'That start date is not a valid date and time' });
+      if (ends_at_local && !b) return res.status(400).json({ error: 'That end date is not a valid date and time' });
+      starts_at = a || starts_at || null;
+      ends_at = b || ends_at || null;
     }
     // Which site template to seed. Unknown/missing values fall back to the
     // default so this can never 500 on a bad key.
@@ -253,7 +271,40 @@ export default function tenantRoutes(pool) {
         'floorplan_public', 'floorplan_in_apply',
         // Publishing the seating plan and publishing the NAMES on it are two
         // different decisions -- see migrations/032_seating.sql.
-        'seating_public', 'seating_public_mode'];
+        'seating_public', 'seating_public_mode',
+        // 1:1 meetings (migrations/038_meetings.sql). The three allow_* flags
+        // only ever narrow the default of everyone-books-everyone.
+        'meetings_enabled', 'meetings_allow_a2a', 'meetings_allow_a2x', 'meetings_allow_x2x',
+        'meetings_slot_minutes', 'meetings_force_slot_minutes', 'meetings_exhibitor_approval',
+        'meetings_day_start', 'meetings_day_end'];
+      if (Object.prototype.hasOwnProperty.call(req.body, 'meetings_slot_minutes')) {
+        const n = Number(req.body.meetings_slot_minutes);
+        if (!Number.isFinite(n) || n < 5 || n > 480) {
+          return res.status(400).json({ error: 'meetings_slot_minutes must be between 5 and 480' });
+        }
+      }
+      // Same guard as on create: an unknown zone name breaks every AT TIME ZONE
+      // query on the event, so it never reaches the column.
+      if (req.body.timezone && !isValidTimezone(req.body.timezone)) {
+        return res.status(400).json({ error: `"${req.body.timezone}" is not a timezone name. Use an IANA zone like "Africa/Cairo".` });
+      }
+      // Dates as typed on the venue's clock, resolved against the event's
+      // timezone — the one being set in this same request if it is being
+      // changed, otherwise the stored one. A key that is present but null means
+      // the organizer cleared the field, so it writes a null through rather
+      // than leaving the old date in place.
+      const has = (k) => Object.prototype.hasOwnProperty.call(req.body, k);
+      if (has('starts_at_local') || has('ends_at_local')) {
+        const current = (await pool.query(`SELECT timezone FROM events WHERE id=$1 AND tenant_id=$2`,
+          [req.params.id, req.user.tenant_id])).rows[0];
+        if (!current) return res.status(404).json({ error: 'Event not found' });
+        const tz = req.body.timezone || current.timezone || 'UTC';
+        const [a, b] = await resolveLocalTimes(pool, tz, [req.body.starts_at_local, req.body.ends_at_local]);
+        if (req.body.starts_at_local && !a) return res.status(400).json({ error: 'That start date is not a valid date and time' });
+        if (req.body.ends_at_local && !b) return res.status(400).json({ error: 'That end date is not a valid date and time' });
+        if (has('starts_at_local')) req.body.starts_at = a || null;
+        if (has('ends_at_local')) req.body.ends_at = b || null;
+      }
       if (Object.prototype.hasOwnProperty.call(req.body, 'seating_public_mode')
           && !['lookup', 'names'].includes(req.body.seating_public_mode)) {
         return res.status(400).json({ error: 'seating_public_mode must be "lookup" or "names"' });

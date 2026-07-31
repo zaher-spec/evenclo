@@ -335,6 +335,25 @@ function renderFieldHtml(rawField, value = '', opts = {}) {
       return wrapField(field, input, id, { hideLabel: false });
     }
 
+    case 'meetings': {
+      // The meetings card: pick a 1:1 slot with an exhibitor while registering.
+      // It embeds /meetings?pick=1 — the SAME widget the attendee and exhibitor
+      // apps use — rather than a second slot picker that could drift from the
+      // real availability. The frame postMessages its picks; the hidden input
+      // below is what getVal() reads on submit, and it stays empty until
+      // something is actually picked so `required` still means something.
+      //
+      // src is set by the client script from API_BASE, because in the editor's
+      // preview this page is served from the dashboard host, not the event's.
+      const h = Number(field.validation?.height) || 470;
+      input = `<input type="hidden" id="${id}" name="${name}" data-meetings-input="1" />
+        <iframe class="erf-meetings-frame" data-meetings-src="/meetings?pick=1&amp;lang=${LANG}"
+                title="${escAttr(field.label)}" loading="lazy"
+                style="width:100%;border:1px solid var(--erf-border);border-radius:var(--erf-radius);display:block;height:${h}px;background:var(--erf-surface);"></iframe>
+        <p class="erf-helper" data-meetings-count="1" style="margin-top:6px"></p>`;
+      break;
+    }
+
     case 'heading':
       return `<div class="erf-heading-block"><h3 class="erf-heading">${esc(field.label)}</h3>${field.helper_text ? `<p class="erf-heading-sub">${esc(field.helper_text)}</p>` : ''}</div>`;
 
@@ -875,6 +894,37 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
 
   // ---- tickets & payment flow (Phase 2b) ----
   var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : window.location.pathname.replace(/\\/register.*/, '');
+
+  // ---- meetings card ----
+  // The frame is pointed at API_BASE here rather than in the HTML because the
+  // editor preview is served from the dashboard host, where a bare /meetings
+  // would 404. Picks arrive by postMessage and land in the hidden input, which
+  // is what getVal() collects — so a meetings card needs no special case at
+  // submit time, and an empty pick list leaves the field genuinely empty so a
+  // required meetings card still bites.
+  qsa('iframe[data-meetings-src]').forEach(function(fr){
+    fr.src = API_BASE + fr.dataset.meetingsSrc;
+  });
+  if (qs('[data-meetings-input]')) {
+    window.addEventListener('message', function(ev){
+      var d = ev.data;
+      if (!d || d.type !== 'evenclo:meetings' || !Array.isArray(d.picks)) return;
+      // Only the frame that sent it — a page with two cards must not have one
+      // overwrite the other.
+      var frames = qsa('iframe[data-meetings-src]').filter(function(f){ return f.contentWindow === ev.source; });
+      var field = frames.length ? frames[0].closest('.erf-field') : qs('[data-meetings-input]').closest('.erf-field');
+      if (!field) return;
+      var input = qs('[data-meetings-input]', field);
+      var count = qs('[data-meetings-count]', field);
+      input.value = d.picks.length ? JSON.stringify(d.picks) : '';
+      if (count) {
+        count.textContent = d.picks.length
+          ? d.picks.map(function(p){ return p.name; }).join(', ')
+          : '';
+      }
+      applyLogic();
+    });
+  }
   var CFG = null, TICKETS = [], payActive = false;
   var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
   var appliedCode = '', discountAmt = 0;

@@ -1,0 +1,788 @@
+// meetings.js — 1:1 meeting scheduling: the rules, the slot maths, the booking.
+//
+// ONE module behind every surface, the same arrangement as routes/agenda.js:
+// the attendee web page, the attendee app, the exhibitor portal, the exhibitor
+// app, the registration form's meetings card and the organizer console all call
+// these functions, so none of them can disagree about who is free at 10:00.
+//
+// A PARTY is whoever can hold a meeting — an attendee (a registrants row) or an
+// exhibitor COMPANY (an exhibitors row). Exhibitor STAFF are registrants with
+// exhibitor_id set; loadParty() resolves them to their company on purpose, so a
+// booth has one diary rather than one per badge.
+//
+// There is no slots table. Slots are derived from the availability windows and
+// the party's interval every time they're read (see openSlots) — the same
+// choice seating made about seat numbers. Changing an interval is a settings
+// edit, not a migration of rows.
+
+import { sendRawEmail } from './email-templates.js';
+import { emailShell } from './exhibitor-emails.js';
+import { pushToParty } from './push.js';
+import { safeTz, resolveLocalTime, resolveLocalTimes } from './tz.js';
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Statuses that occupy time. 'proposed' counts: the slot is still spoken for
+// while the requester decides on the counter-offer, otherwise a third party
+// books over a meeting that is one tap from being confirmed.
+export const BUSY_STATUSES = ['pending', 'confirmed', 'proposed'];
+
+const MIN_MINUTES = 5, MAX_MINUTES = 480;
+
+export function meetingSettings(event) {
+  const n = Number(event.meetings_slot_minutes);
+  return {
+    enabled: !!event.meetings_enabled,
+    // Default is everyone-books-everyone; each flag only ever narrows it.
+    a2a: event.meetings_allow_a2a !== false,
+    a2x: event.meetings_allow_a2x !== false,
+    x2x: event.meetings_allow_x2x !== false,
+    slot_minutes: Number.isFinite(n) && n >= MIN_MINUTES ? n : 30,
+    force_slot_minutes: !!event.meetings_force_slot_minutes,
+    exhibitor_approval: event.meetings_exhibitor_approval !== false,
+    day_start: String(event.meetings_day_start || '09:00'),
+    day_end: String(event.meetings_day_end || '17:00'),
+  };
+}
+
+// Symmetric: "may these two kinds meet at all". Direction never matters —
+// nobody wants a rule where A can book B but B cannot book A.
+export function canMeet(s, kindA, kindB) {
+  if (kindA === 'attendee' && kindB === 'attendee') return s.a2a;
+  if (kindA === 'exhibitor' && kindB === 'exhibitor') return s.x2x;
+  return s.a2x;
+}
+
+// You book INTO the other party's diary, so the grid is theirs — unless the
+// organizer has forced one interval on the whole event.
+export function intervalFor(settings, party) {
+  if (settings.force_slot_minutes) return settings.slot_minutes;
+  const n = Number(party && party.slot_minutes);
+  return Number.isFinite(n) && n >= MIN_MINUTES && n <= MAX_MINUTES ? n : settings.slot_minutes;
+}
+
+// ── parties ─────────────────────────────────────────────────────────────
+
+// Exhibitor staff resolve to their COMPANY: one booth, one diary. Returns null
+// for anyone who isn't in this event.
+export async function loadParty(pool, event, { registrantId = null, exhibitorId = null } = {}) {
+  if (exhibitorId) {
+    const { rows } = await pool.query(
+      `SELECT id, company_name, meeting_slot_minutes, meetings_opt_out, logo_url, description
+         FROM exhibitors WHERE id = $1 AND event_id = $2 AND status = 'active'`,
+      [exhibitorId, event.id]);
+    if (!rows.length) return null;
+    const x = rows[0];
+    return {
+      kind: 'exhibitor', id: x.id, name: x.company_name, email: null,
+      slot_minutes: x.meeting_slot_minutes, opt_out: x.meetings_opt_out,
+      logo_url: x.logo_url, description: x.description,
+    };
+  }
+  if (!registrantId) return null;
+  const { rows } = await pool.query(
+    `SELECT r.id, r.full_name, r.email, r.exhibitor_id, r.meeting_slot_minutes, r.meetings_opt_out, r.qr_code
+       FROM registrants r
+      WHERE r.id = $1 AND r.event_id = $2 AND r.status NOT IN ('cancelled','rejected')`,
+    [registrantId, event.id]);
+  if (!rows.length) return null;
+  const r = rows[0];
+  if (r.exhibitor_id) return loadParty(pool, event, { exhibitorId: r.exhibitor_id });
+  return {
+    kind: 'attendee', id: r.id, name: r.full_name, email: r.email,
+    slot_minutes: r.meeting_slot_minutes, opt_out: r.meetings_opt_out, qr_code: r.qr_code,
+  };
+}
+
+// The ?t=<qr_code> personal link, the same credential /agenda and /seating use.
+export async function partyForToken(pool, event, token) {
+  if (!token) return null;
+  const { rows } = await pool.query(
+    `SELECT id FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`, [String(token), event.id]);
+  return rows.length ? loadParty(pool, event, { registrantId: rows[0].id }) : null;
+}
+
+const isSame = (a, b) => a && b && a.kind === b.kind && String(a.id) === String(b.id);
+// Which id column a party occupies, so every query can be written once.
+const ids = (p) => (p.kind === 'exhibitor' ? [null, p.id] : [p.id, null]);
+
+// ── availability ────────────────────────────────────────────────────────
+
+// A party's own windows, or the event's default diary when they have set none.
+// The fallback is what makes "meetings on" mean something on day one: without
+// it a fresh event has the feature enabled and zero bookable time, which reads
+// as broken rather than as unconfigured.
+export async function loadAvailability(pool, event, party) {
+  const [reg, exh] = ids(party);
+  const { rows } = await pool.query(
+    `SELECT id, starts_at, ends_at FROM meeting_availability
+      WHERE event_id = $1 AND (registrant_id = $2 OR exhibitor_id = $3)
+      ORDER BY starts_at`, [event.id, reg, exh]);
+  if (rows.length) return { windows: rows, is_default: false };
+
+  const s = meetingSettings(event);
+  if (!event.starts_at) return { windows: [], is_default: true };
+  // Built in SQL so the event's own timezone decides what "09:00" means —
+  // doing this in JS would put a Cairo event's morning wherever the server is.
+  const { rows: def } = await pool.query(
+    `SELECT (d + $2::time) AT TIME ZONE $4 AS starts_at,
+            (d + $3::time) AT TIME ZONE $4 AS ends_at
+       FROM generate_series(
+              (($1::timestamptz AT TIME ZONE $4)::date)::timestamp,
+              (($5::timestamptz AT TIME ZONE $4)::date)::timestamp,
+              interval '1 day') d`,
+    [event.starts_at, s.day_start, s.day_end, safeTz(event.timezone), event.ends_at || event.starts_at]);
+  return { windows: def.map(w => ({ id: null, ...w })), is_default: true };
+}
+
+// Wall clock in the venue's timezone lives in tz.js — the same resolver the
+// event's own start/end dates go through, so there is one answer to "what does
+// 09:00 mean here" for the whole app.
+
+// Windows arrive either as wall clock in the venue's timezone ({date, from, to}
+// — what every editor sends, resolved by Postgres) or as absolute timestamps
+// ({starts_at, ends_at} — what a native app with a real date object sends).
+// Both shapes, one code path: rejecting the first would push the timezone maths
+// back into the clients, which is the thing being avoided.
+export async function saveAvailability(pool, event, party, windows) {
+  const list = windows || [];
+  if (list.length > 60) return { ok: false, error: 'That is too many windows — 60 is the maximum' };
+
+  // One round trip for every wall-clock value in the batch, in order:
+  // [w0.from, w0.to, w1.from, w1.to, ...].
+  const wallPairs = list.map(w => (w.date && w.from && w.to)
+    ? [`${w.date}T${w.from}`, `${w.date}T${w.to}`] : [null, null]);
+  const resolved = await resolveLocalTimes(pool, event.timezone, wallPairs.flat());
+
+  const clean = [];
+  for (let i = 0; i < list.length; i++) {
+    const w = list[i];
+    const a = resolved[i * 2] ? new Date(resolved[i * 2]) : new Date(w.starts_at);
+    const b = resolved[i * 2 + 1] ? new Date(resolved[i * 2 + 1]) : new Date(w.ends_at);
+    if (isNaN(a) || isNaN(b) || b <= a) return { ok: false, error: 'Each window needs a start before its end' };
+    if (b - a > 24 * 3600e3) return { ok: false, error: 'A window cannot be longer than a day' };
+    clean.push([a, b]);
+  }
+
+  const [reg, exh] = ids(party);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Replace rather than diff: the editor always sends the whole diary, and a
+    // patch protocol would be more code on both ends for the same result.
+    await client.query(
+      `DELETE FROM meeting_availability WHERE event_id = $1 AND (registrant_id = $2 OR exhibitor_id = $3)`,
+      [event.id, reg, exh]);
+    for (const [a, b] of clean) {
+      await client.query(
+        `INSERT INTO meeting_availability (event_id, registrant_id, exhibitor_id, starts_at, ends_at)
+         VALUES ($1,$2,$3,$4,$5)`, [event.id, reg, exh, a, b]);
+    }
+    await client.query('COMMIT');
+    return { ok: true };
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { client.release(); }
+}
+
+// Everything already on a party's diary that blocks a slot.
+async function busyFor(pool, event, party, client = pool) {
+  const [reg, exh] = ids(party);
+  const { rows } = await client.query(
+    `SELECT starts_at, ends_at FROM meetings
+      WHERE event_id = $1 AND status = ANY($2)
+        AND (from_registrant_id = $3 OR to_registrant_id = $3
+          OR from_exhibitor_id  = $4 OR to_exhibitor_id  = $4)`,
+    [event.id, BUSY_STATUSES, reg, exh]);
+  return rows.map(r => [new Date(r.starts_at).getTime(), new Date(r.ends_at).getTime()]);
+}
+
+const overlaps = (busy, a, b) => busy.some(([x, y]) => a < y && b > x);
+
+// The bookable grid for `target`, optionally minus whatever `viewer` is already
+// doing — you cannot be in two rooms at once, so showing a clashing slot as
+// open only produces a rejected booking one tap later.
+export async function openSlots(pool, event, target, viewer = null) {
+  const s = meetingSettings(event);
+  if (target.opt_out) return [];
+  const minutes = intervalFor(s, target);
+  const step = minutes * 60000;
+  const { windows } = await loadAvailability(pool, event, target);
+  const targetBusy = await busyFor(pool, event, target);
+  const viewerBusy = viewer && !isSame(viewer, target) ? await busyFor(pool, event, viewer) : [];
+  const now = Date.now();
+
+  const slots = [];
+  for (const w of windows) {
+    const end = new Date(w.ends_at).getTime();
+    for (let a = new Date(w.starts_at).getTime(); a + step <= end; a += step) {
+      const b = a + step;
+      if (b <= now) continue;                       // a slot that has already run
+      if (overlaps(targetBusy, a, b)) continue;
+      if (overlaps(viewerBusy, a, b)) continue;
+      slots.push({ starts_at: new Date(a).toISOString(), ends_at: new Date(b).toISOString() });
+      if (slots.length >= 600) return slots;        // a week of 5-minute slots; nobody scrolls further
+    }
+  }
+  return slots;
+}
+
+// ── the directory: who a viewer may book, and when ──────────────────────
+//
+// `viewer` may be null — that is the registration form's case, where the person
+// does not exist yet. Then only exhibitors are listed, which is the same
+// information the public floor plan already publishes; attendee names are never
+// exposed to an unauthenticated caller.
+export async function loadDirectory(pool, event, viewer, { withSlots = true, q = '' } = {}) {
+  const s = meetingSettings(event);
+  const out = [];
+  const search = String(q || '').trim().toLowerCase();
+  const matches = (name) => !search || String(name || '').toLowerCase().includes(search);
+
+  if (!viewer || canMeet(s, viewer.kind, 'exhibitor')) {
+    const { rows } = await pool.query(
+      `SELECT id, company_name, logo_url, description, meeting_slot_minutes, meetings_opt_out
+         FROM exhibitors
+        WHERE event_id = $1 AND status = 'active' AND NOT meetings_opt_out
+        ORDER BY company_name`, [event.id]);
+    for (const x of rows) {
+      if (viewer && viewer.kind === 'exhibitor' && String(viewer.id) === String(x.id)) continue;
+      if (!matches(x.company_name)) continue;
+      out.push({
+        kind: 'exhibitor', id: x.id, name: x.company_name,
+        logo_url: x.logo_url, description: x.description,
+      });
+    }
+  }
+
+  // Attendees are only ever listed to a signed-in viewer, and only the ones who
+  // have not opted out. A meeting directory is a delegate list, and a delegate
+  // list is the single most valuable thing an event holds.
+  if (viewer && canMeet(s, viewer.kind, 'attendee')) {
+    const { rows } = await pool.query(
+      `SELECT r.id, r.full_name, at.name AS attendee_type
+         FROM registrants r
+         LEFT JOIN event_attendee_types at ON at.id = r.attendee_type_id
+        WHERE r.event_id = $1 AND r.exhibitor_id IS NULL AND NOT r.meetings_opt_out
+          AND r.status = 'confirmed' AND r.id <> COALESCE($2::uuid, '00000000-0000-0000-0000-000000000000')
+        ORDER BY r.full_name`,
+      [event.id, viewer.kind === 'attendee' ? viewer.id : null]);
+    for (const r of rows) {
+      if (!matches(r.full_name)) continue;
+      out.push({ kind: 'attendee', id: r.id, name: r.full_name, attendee_type: r.attendee_type });
+    }
+  }
+
+  if (!withSlots) return out;
+  // ponytail: N+1 across the directory — two small queries per party. Fine at a
+  // few hundred exhibitors; if a 5,000-delegate event lists everyone, hoist the
+  // availability and busy lookups into two grouped queries and slot in JS.
+  for (const p of out) {
+    const party = await loadParty(pool, event, p.kind === 'exhibitor' ? { exhibitorId: p.id } : { registrantId: p.id });
+    p.slots = party ? await openSlots(pool, event, party, viewer) : [];
+    p.slot_minutes = party ? intervalFor(s, party) : s.slot_minutes;
+  }
+  return out;
+}
+
+// ── locations ───────────────────────────────────────────────────────────
+// Everywhere in the venue a meeting can be put: the booths and halls from the
+// floor plan, and the rooms from the seating plan. One list, because the person
+// booking is choosing a place, not a subsystem.
+export async function venueLocations(pool, event) {
+  const { rows: booths } = await pool.query(
+    `SELECT u.id, u.code, h.name AS hall_name
+       FROM event_booth_units u LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
+      WHERE u.event_id = $1 ORDER BY u.sort_order, u.code`, [event.id]);
+  const { rows: halls } = await pool.query(
+    `SELECT DISTINCT h.id, h.name FROM tenant_venue_halls h
+       JOIN event_booth_units u ON u.hall_id = h.id
+      WHERE u.event_id = $1 ORDER BY h.name`, [event.id]);
+  const { rows: rooms } = await pool.query(
+    `SELECT id, name FROM seating_rooms WHERE event_id = $1 ORDER BY sort_order, name`, [event.id]);
+  return [
+    ...booths.map(b => ({ kind: 'booth', id: b.id, label: `Booth ${b.code}${b.hall_name ? ` — ${b.hall_name}` : ''}` })),
+    ...halls.map(h => ({ kind: 'hall', id: h.id, label: h.name })),
+    ...rooms.map(r => ({ kind: 'room', id: r.id, label: r.name })),
+  ];
+}
+
+// An exhibitor's own booth — the default place to meet them, and the one the
+// booking screen pre-fills.
+export async function defaultLocation(pool, event, party) {
+  if (party.kind !== 'exhibitor') return { location: null, location_ref: null };
+  const { rows } = await pool.query(
+    `SELECT u.id, u.code, h.name AS hall_name
+       FROM exhibitor_packages xp
+       JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
+       LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
+      WHERE xp.exhibitor_id = $1 AND xp.status <> 'cancelled'
+      ORDER BY xp.created_at LIMIT 1`, [party.id]);
+  if (!rows.length) return { location: null, location_ref: null };
+  const b = rows[0];
+  return {
+    location: `Booth ${b.code}${b.hall_name ? ` — ${b.hall_name}` : ''}`,
+    location_ref: { kind: 'booth', id: b.id },
+  };
+}
+
+// ── reading a diary ─────────────────────────────────────────────────────
+
+const MEETING_COLS = `
+  m.id, m.starts_at, m.ends_at, m.status, m.location, m.location_ref, m.note,
+  m.response_note, m.proposed_starts_at, m.proposed_ends_at, m.created_at,
+  m.from_registrant_id, m.from_exhibitor_id, m.to_registrant_id, m.to_exhibitor_id,
+  COALESCE(fr.full_name, fx.company_name) AS from_name,
+  COALESCE(tr.full_name, tx.company_name) AS to_name`;
+
+const MEETING_JOINS = `
+  LEFT JOIN registrants fr ON fr.id = m.from_registrant_id
+  LEFT JOIN exhibitors  fx ON fx.id = m.from_exhibitor_id
+  LEFT JOIN registrants tr ON tr.id = m.to_registrant_id
+  LEFT JOIN exhibitors  tx ON tx.id = m.to_exhibitor_id`;
+
+function shape(row, party) {
+  const iAmRequester = party
+    ? (party.kind === 'exhibitor'
+        ? String(row.from_exhibitor_id || '') === String(party.id)
+        : String(row.from_registrant_id || '') === String(party.id))
+    : null;
+  return {
+    id: row.id, starts_at: row.starts_at, ends_at: row.ends_at, status: row.status,
+    location: row.location, location_ref: row.location_ref,
+    note: row.note, response_note: row.response_note,
+    proposed_starts_at: row.proposed_starts_at, proposed_ends_at: row.proposed_ends_at,
+    from: { kind: row.from_exhibitor_id ? 'exhibitor' : 'attendee', id: row.from_exhibitor_id || row.from_registrant_id, name: row.from_name },
+    to:   { kind: row.to_exhibitor_id   ? 'exhibitor' : 'attendee', id: row.to_exhibitor_id   || row.to_registrant_id,   name: row.to_name },
+    direction: iAmRequester === null ? null : (iAmRequester ? 'outgoing' : 'incoming'),
+    // What THIS viewer may do with it — computed here so no client has to
+    // re-derive the approval rule and get it subtly wrong.
+    can_respond: iAmRequester === false ? ['pending'].includes(row.status)
+               : iAmRequester === true  ? ['proposed'].includes(row.status) : false,
+  };
+}
+
+export async function listMeetings(pool, event, party) {
+  const [reg, exh] = ids(party);
+  const { rows } = await pool.query(
+    `SELECT ${MEETING_COLS} FROM meetings m ${MEETING_JOINS}
+      WHERE m.event_id = $1
+        AND (m.from_registrant_id = $2 OR m.to_registrant_id = $2
+          OR m.from_exhibitor_id  = $3 OR m.to_exhibitor_id  = $3)
+      ORDER BY m.starts_at`, [event.id, reg, exh]);
+  return rows.map(r => shape(r, party));
+}
+
+// The organizer's view: every meeting at the event.
+export async function listAllMeetings(pool, eventId) {
+  const { rows } = await pool.query(
+    `SELECT ${MEETING_COLS} FROM meetings m ${MEETING_JOINS}
+      WHERE m.event_id = $1 ORDER BY m.starts_at`, [eventId]);
+  return rows.map(r => shape(r, null));
+}
+
+// ── booking ─────────────────────────────────────────────────────────────
+
+export async function bookMeeting(pool, event, {
+  requester, target, starts_at, starts_at_local = null,
+  minutes = null, location, location_ref, note,
+  // The organizer scheduling on both sides' behalf. It lands confirmed — nobody
+  // asked for it, so there is nobody to wait on — and both people get told,
+  // rather than only the recipient.
+  organizer = false,
+}) {
+  const s = meetingSettings(event);
+  if (!s.enabled) return { ok: false, code: 404, error: 'Meetings are not enabled for this event' };
+  if (!requester || !target) return { ok: false, code: 400, error: 'Both people are required' };
+  if (isSame(requester, target)) return { ok: false, code: 400, error: 'You cannot book a meeting with yourself' };
+  if (!canMeet(s, requester.kind, target.kind)) {
+    return { ok: false, code: 403, error: 'The organizer has not opened meetings between these groups' };
+  }
+  if (target.opt_out) return { ok: false, code: 409, error: `${target.name} is not taking meetings` };
+
+  // A wall-clock time means the venue's clock — resolved in Postgres, never in
+  // the caller. See resolveLocalTime(). A malformed one is rejected here rather
+  // than allowed to become `new Date(null)`, which is 1970 and passes isNaN.
+  let when = starts_at;
+  if (starts_at_local) {
+    when = await resolveLocalTime(pool, event.timezone, starts_at_local);
+    if (!when) return { ok: false, code: 400, error: 'That is not a valid time' };
+  }
+  const a = new Date(when);
+  if (isNaN(a)) return { ok: false, code: 400, error: 'That is not a valid time' };
+  if (a.getTime() < Date.now()) return { ok: false, code: 400, error: 'That time has already passed' };
+  const len = Number(minutes) > 0 && !s.force_slot_minutes ? Number(minutes) : intervalFor(s, target);
+  if (len < MIN_MINUTES || len > MAX_MINUTES) return { ok: false, code: 400, error: 'That meeting length is not allowed' };
+  const b = new Date(a.getTime() + len * 60000);
+
+  // An exhibitor who is not allowed to decline is not asked: the meeting lands
+  // confirmed. That is the whole point of the switch.
+  const status = (organizer || (target.kind === 'exhibitor' && !s.exhibitor_approval)) ? 'confirmed' : 'pending';
+
+  const [freg, fexh] = ids(requester);
+  const [treg, texh] = ids(target);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // ponytail: one lock per event serialises bookings across the whole show.
+    // At a few thousand meetings each held for one INSERT that is invisible;
+    // split it per party if a mega-event ever queues on it.
+    await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`meetings:${event.id}`]);
+
+    // Both diaries checked inside the lock — this, not the UI, is what stops
+    // two attendees taking the same booth slot on the same second.
+    const { rows: clash } = await client.query(
+      `SELECT status, from_registrant_id, from_exhibitor_id, to_registrant_id, to_exhibitor_id
+         FROM meetings
+        WHERE event_id = $1 AND status = ANY($2)
+          AND tstzrange(starts_at, ends_at) && tstzrange($3, $4)
+          AND (from_registrant_id = ANY($5::uuid[]) OR to_registrant_id = ANY($5::uuid[])
+            OR from_exhibitor_id  = ANY($6::uuid[]) OR to_exhibitor_id  = ANY($6::uuid[]))
+        LIMIT 1`,
+      [event.id, BUSY_STATUSES, a, b,
+       [freg, treg].filter(Boolean), [fexh, texh].filter(Boolean)]);
+    if (clash.length) {
+      await client.query('ROLLBACK');
+      return { ok: false, code: 409, error: 'That slot has just been taken. Pick another one.' };
+    }
+
+    // Fall back to the recipient's booth when the caller didn't name a place.
+    let loc = location, ref = location_ref || null;
+    if (!loc) { const d = await defaultLocation(pool, event, target); loc = d.location; ref = ref || d.location_ref; }
+
+    const { rows } = await client.query(
+      `INSERT INTO meetings (event_id, from_registrant_id, from_exhibitor_id,
+         to_registrant_id, to_exhibitor_id, starts_at, ends_at, status, location, location_ref, note)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+      [event.id, freg, fexh, treg, texh, a, b, status, loc || null,
+       ref ? JSON.stringify(ref) : null, note ? String(note).slice(0, 2000) : null]);
+    await client.query('COMMIT');
+
+    const meeting = rows[0];
+    notify(pool, event, meeting, organizer ? 'scheduled' : 'booked').catch(e => console.error('meeting notify', e.message));
+    return { ok: true, meeting: shape({ ...meeting, from_name: requester.name, to_name: target.name }, requester) };
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { client.release(); }
+}
+
+// ── responding ──────────────────────────────────────────────────────────
+// accept | decline | propose | cancel. One entry point for both sides: which
+// actions are legal is decided from who you are relative to the row, never from
+// which URL you posted to.
+export async function respondToMeeting(pool, event, meetingId, party, action, {
+  proposed_starts_at = null, proposed_starts_at_local = null,
+  response_note = null, location = null, location_ref = null,
+} = {}) {
+  const s = meetingSettings(event);
+  // Wall clock means the venue's clock, same as everywhere else.
+  if (proposed_starts_at_local) {
+    proposed_starts_at = await resolveLocalTime(pool, event.timezone, proposed_starts_at_local);
+    if (!proposed_starts_at) return { ok: false, code: 400, error: 'Pick a time to suggest' };
+  }
+  const [reg, exh] = ids(party);
+  const { rows } = await pool.query(
+    `SELECT ${MEETING_COLS} FROM meetings m ${MEETING_JOINS}
+      WHERE m.id = $1 AND m.event_id = $2
+        AND (m.from_registrant_id = $3 OR m.to_registrant_id = $3
+          OR m.from_exhibitor_id  = $4 OR m.to_exhibitor_id  = $4)`,
+    [meetingId, event.id, reg, exh]);
+  if (!rows.length) return { ok: false, code: 404, error: 'Meeting not found' };
+  const m = rows[0];
+  const isRecipient = party.kind === 'exhibitor'
+    ? String(m.to_exhibitor_id || '') === String(party.id)
+    : String(m.to_registrant_id || '') === String(party.id);
+
+  if (m.status === 'cancelled' || m.status === 'declined') {
+    return { ok: false, code: 409, error: 'That meeting is already closed' };
+  }
+
+  // The forced-attendance switch: an exhibitor recipient may not wriggle out.
+  if (isRecipient && party.kind === 'exhibitor' && !s.exhibitor_approval && action !== 'accept') {
+    return { ok: false, code: 403, error: 'The organizer has set meetings with exhibitors to be automatically accepted' };
+  }
+
+  let sets = { status: null, starts_at: null, ends_at: null };
+  if (action === 'cancel') {
+    // Either side can walk away from a meeting that hasn't happened.
+    sets.status = 'cancelled';
+  } else if (action === 'accept') {
+    if (isRecipient) {
+      if (m.status !== 'pending') return { ok: false, code: 409, error: 'That request has already been answered' };
+      sets.status = 'confirmed';
+    } else {
+      // The requester accepting the recipient's counter-offer moves the meeting.
+      if (m.status !== 'proposed') return { ok: false, code: 409, error: 'There is nothing to accept' };
+      sets.status = 'confirmed';
+      sets.starts_at = m.proposed_starts_at;
+      sets.ends_at = m.proposed_ends_at;
+    }
+  } else if (action === 'decline') {
+    sets.status = 'declined';
+  } else if (action === 'propose') {
+    if (!isRecipient) return { ok: false, code: 403, error: 'Only the person invited can suggest another time' };
+    if (m.status !== 'pending') return { ok: false, code: 409, error: 'That request has already been answered' };
+    const a = new Date(proposed_starts_at);
+    if (isNaN(a)) return { ok: false, code: 400, error: 'Pick a time to suggest' };
+    if (a.getTime() < Date.now()) return { ok: false, code: 400, error: 'That time has already passed' };
+    sets.status = 'proposed';
+  } else {
+    return { ok: false, code: 400, error: 'Unknown action' };
+  }
+
+  const len = (new Date(m.ends_at) - new Date(m.starts_at)) || intervalFor(s, party) * 60000;
+  const propA = action === 'propose' ? new Date(proposed_starts_at) : null;
+  const { rows: upd } = await pool.query(
+    `UPDATE meetings SET status = $2,
+            starts_at = COALESCE($3, starts_at),
+            ends_at   = COALESCE($4, ends_at),
+            proposed_starts_at = $5, proposed_ends_at = $6,
+            response_note = COALESCE($7, response_note),
+            location = COALESCE($8, location),
+            location_ref = COALESCE($9, location_ref),
+            updated_at = now()
+      WHERE id = $1 RETURNING *`,
+    [m.id, sets.status, sets.starts_at, sets.ends_at,
+     propA, propA ? new Date(propA.getTime() + len) : null,
+     response_note ? String(response_note).slice(0, 1000) : null,
+     location || null, location_ref ? JSON.stringify(location_ref) : null]);
+
+  notify(pool, event, upd[0], action, {}).catch(e => console.error('meeting notify', e.message));
+  return { ok: true, meeting: shape({ ...upd[0], from_name: m.from_name, to_name: m.to_name }, party) };
+}
+
+// ── notifications ───────────────────────────────────────────────────────
+// Email always (it is the durable record and the one that survives a phone with
+// no app installed); push when the recipient has a device registered.
+
+// Every address and device belonging to one side of a meeting. An exhibitor
+// resolves to ALL their portal users — whoever is on the stand should be able to
+// answer, not only whoever happened to apply.
+async function contactsFor(pool, event, { registrantId, exhibitorId }) {
+  if (exhibitorId) {
+    const { rows } = await pool.query(
+      `SELECT eu.id, eu.email, eu.name, x.company_name
+         FROM exhibitor_users eu JOIN exhibitors x ON x.id = eu.exhibitor_id
+        WHERE eu.exhibitor_id = $1`, [exhibitorId]);
+    return { name: rows[0]?.company_name || '', people: rows, exhibitorUserIds: rows.map(r => r.id), registrantIds: [] };
+  }
+  const { rows } = await pool.query(
+    `SELECT id, email, full_name AS name, qr_code FROM registrants WHERE id = $1`, [registrantId]);
+  return { name: rows[0]?.name || '', people: rows, exhibitorUserIds: [], registrantIds: rows.map(r => r.id) };
+}
+
+function whenLabel(event, m) {
+  const tz = safeTz(event.timezone);
+  const f = (d) => new Date(d).toLocaleString('en-US',
+    { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `${f(m.starts_at)} – ${new Date(m.ends_at).toLocaleTimeString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit' })}`;
+}
+
+// One notification per event in a meeting's life. Recipients differ per event
+// kind: a booking goes to the person being asked, an answer goes back to the
+// person who asked.
+async function notify(pool, event, m, kind) {
+  const from = await contactsFor(pool, event, { registrantId: m.from_registrant_id, exhibitorId: m.from_exhibitor_id });
+  const to   = await contactsFor(pool, event, { registrantId: m.to_registrant_id,   exhibitorId: m.to_exhibitor_id });
+  const s = meetingSettings(event);
+
+  // Who hears about it. A request goes to the person being asked; an answer
+  // goes back to the person who asked; an organizer-scheduled meeting goes to
+  // BOTH, because neither of them asked for it.
+  const sides = kind === 'scheduled' ? [[to, from], [from, to]]
+              : kind === 'booked'    ? [[to, from]]
+              : [[from, to]];
+
+  const when = whenLabel(event, m);
+  const where = m.location ? `<br/>Where: <strong>${esc(m.location)}</strong>` : '';
+
+  const canAnswer = kind === 'booked' && m.status === 'pending';
+  const heading = kind === 'scheduled' ? 'The organizer has scheduled a meeting for you'
+    : kind === 'booked'
+      ? (canAnswer ? 'New meeting request' : 'A meeting has been booked with you')
+    : kind === 'accept'  ? 'Your meeting is confirmed'
+    : kind === 'decline' ? 'Meeting declined'
+    : kind === 'propose' ? 'A different time was suggested'
+    : 'Meeting cancelled';
+
+  const base = `https://${event.slug}.evenclo.com/meetings`;
+  for (const [recipient, other] of sides) {
+    const body =
+      `<p><strong>${esc(other.name)}</strong> — ${esc(when)}${where}</p>` +
+      (m.note ? `<p>“${esc(m.note)}”</p>` : '') +
+      (kind === 'propose' && m.proposed_starts_at
+        ? `<p>Suggested instead: <strong>${esc(whenLabel(event, { starts_at: m.proposed_starts_at, ends_at: m.proposed_ends_at }))}</strong></p>` : '') +
+      (m.response_note ? `<p>“${esc(m.response_note)}”</p>` : '') +
+      (canAnswer
+        ? `<p>Approve it, decline it or suggest another time from your meetings screen.</p>`
+        : kind === 'scheduled'
+          ? `<p>This one is already confirmed. If you cannot make it, cancel it from your meetings screen so the other side knows.</p>`
+        : (kind === 'booked' && !s.exhibitor_approval && m.to_exhibitor_id)
+          ? `<p>This meeting is confirmed — the organizer has meetings set to be accepted automatically.</p>` : '');
+
+    for (const p of recipient.people) {
+      if (!p.email) continue;
+      // Attendees carry their personal link; exhibitors sign in to the portal.
+      const url = p.qr_code ? `${base}?t=${encodeURIComponent(p.qr_code)}&m=${m.id}` : `${base}?m=${m.id}`;
+      sendRawEmail({
+        toEmail: p.email, toName: p.name, fromName: event.title,
+        subject: `${heading} — ${event.title || 'Event'}`,
+        html: emailShell({ event, heading, body, cta: 'Open my meetings', ctaUrl: url }),
+      }).then(r => { if (!r.ok) console.error('meeting email', p.email, r.error); })
+        .catch(e => console.error('meeting email', e.message));
+    }
+
+    await pushToParty(pool, {
+      registrantIds: recipient.registrantIds, exhibitorUserIds: recipient.exhibitorUserIds,
+    }, {
+      title: heading,
+      body: `${other.name} — ${when}`,
+      data: { type: 'meeting', meeting_id: m.id, status: m.status, event_id: event.id },
+    });
+  }
+}
+
+// ── bulk scheduling (organizer) ─────────────────────────────────────────
+//
+// "Give every one of these buyers half an hour with that exhibitor." Each pair
+// goes through bookMeeting(), so the pairing rules, the conflict check inside
+// the advisory lock, the booth default and the notifications all apply exactly
+// as they do to a self-service booking — this is a loop, not a second booking
+// engine.
+//
+// With no time given, each pair lands in the earliest slot both sides are free
+// for. openSlots() is re-read per pair, so meetings placed earlier in the run
+// are already accounted for and the loop fills a diary rather than piling
+// everyone onto 09:00.
+export const BULK_MAX = 200;
+
+export async function bulkSchedule(pool, event, pairs, {
+  starts_at = null, starts_at_local = null, location = null, location_ref = null, note = null,
+} = {}) {
+  const s = meetingSettings(event);
+  if (!s.enabled) return { ok: false, code: 404, error: 'Meetings are not enabled for this event' };
+  if (!Array.isArray(pairs) || !pairs.length) return { ok: false, code: 400, error: 'Nobody to schedule' };
+  if (pairs.length > BULK_MAX) {
+    return { ok: false, code: 400, error: `That is more than ${BULK_MAX} meetings in one go — split it up` };
+  }
+  // Resolved once for the whole run rather than per pair: the organizer typed
+  // one time, in the venue's clock.
+  if (starts_at_local) {
+    starts_at = await resolveLocalTime(pool, event.timezone, starts_at_local);
+    if (!starts_at) return { ok: false, code: 400, error: 'That is not a valid time' };
+  }
+
+  const booked = [], skipped = [];
+  // Parties are cached across the run: scheduling 60 attendees against one
+  // exhibitor should not re-read that exhibitor 60 times.
+  const cache = new Map();
+  const party = async (side) => {
+    const key = `${side.kind}:${side.id}`;
+    if (!cache.has(key)) {
+      cache.set(key, await loadParty(pool, event,
+        side.kind === 'exhibitor' ? { exhibitorId: side.id } : { registrantId: side.id }));
+    }
+    return cache.get(key);
+  };
+
+  for (const pair of pairs) {
+    const name = (p, side) => (p && p.name) || `${side.kind} ${String(side.id).slice(0, 8)}`;
+    try {
+      const requester = await party(pair.from || {});
+      const target = await party(pair.to || {});
+      if (!requester || !target) { skipped.push({ pair, reason: 'One of them is no longer on this event' }); continue; }
+
+      let when = starts_at;
+      if (!when) {
+        // openSlots already excludes what either side is busy with.
+        const slots = await openSlots(pool, event, target, requester);
+        if (!slots.length) {
+          skipped.push({ pair, name: name(target, pair.to), reason: `No time ${target.name} and ${requester.name} are both free` });
+          continue;
+        }
+        when = slots[0].starts_at;
+      }
+
+      const r = await bookMeeting(pool, event, {
+        requester, target, starts_at: when, location, location_ref, note, organizer: true,
+      });
+      if (r.ok) booked.push(r.meeting);
+      else skipped.push({ pair, name: name(target, pair.to), reason: r.error });
+    } catch (e) {
+      console.error('bulk schedule', e.message);
+      skipped.push({ pair, reason: e.message });
+    }
+  }
+  return { ok: true, booked, skipped };
+}
+
+// ── the registration form's meetings card ───────────────────────────────
+// The card submits [{exhibitor_id, starts_at}]; the attendee row exists by the
+// time this runs, so each pick is an ordinary booking made by them. A pick that
+// has been taken in the seconds since the form loaded is skipped rather than
+// failing the registration — losing a slot must never lose the registration.
+export async function bookFromRegistration(pool, event, registrantId, picks) {
+  let list = picks;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { return []; } }
+  if (!Array.isArray(list) || !list.length) return [];
+  const requester = await loadParty(pool, event, { registrantId });
+  if (!requester) return [];
+
+  const booked = [], missed = [];
+  for (const p of list.slice(0, 20)) {
+    try {
+      const target = await loadParty(pool, event, { exhibitorId: p.exhibitor_id });
+      if (!target) continue;
+      const r = await bookMeeting(pool, event, {
+        requester, target, starts_at: p.starts_at, note: p.note || null,
+      });
+      if (r.ok) booked.push(r.meeting);
+      else { missed.push({ name: target.name, reason: r.error }); console.warn('registration meeting skipped:', r.error); }
+    } catch (e) { console.error('registration meeting', e.message); }
+  }
+  // ONE email covering everything they picked, not one per meeting: somebody
+  // who booked five stands should not get five near-identical emails seconds
+  // after the confirmation they are already reading. It also has to say which
+  // picks did NOT land — a slot taken while they were filling the form is the
+  // one thing they would otherwise only discover at the booth.
+  if (booked.length || missed.length) {
+    sendRegistrationSummary(pool, event, requester, booked, missed)
+      .catch(e => console.error('registration meeting summary', e.message));
+  }
+  return booked;
+}
+
+async function sendRegistrationSummary(pool, event, attendee, booked, missed) {
+  if (!attendee.email) return;
+  const anyPending = booked.some(m => m.status === 'pending');
+  const rows = booked.map(m =>
+    `<tr><td style="padding:6px 12px 6px 0;"><strong>${esc(m.to.name)}</strong></td>` +
+    `<td style="padding:6px 12px 6px 0;">${esc(whenLabel(event, m))}</td>` +
+    `<td style="padding:6px 0;">${esc(m.location || '')}</td>` +
+    `<td style="padding:6px 0 6px 12px;">${esc(m.status === 'confirmed' ? 'Confirmed' : 'Awaiting reply')}</td></tr>`).join('');
+
+  const body =
+    (booked.length
+      ? `<p>These are the meetings you picked while registering:</p>` +
+        `<table style="font-size:13.5px;border-collapse:collapse;">${rows}</table>` +
+        (anyPending
+          ? `<p>The ones marked <em>awaiting reply</em> are with the exhibitor now — you'll get an email when they confirm, and they may suggest a different time.</p>`
+          : '')
+      : '') +
+    (missed.length
+      ? `<p><strong>We could not hold ${missed.length === 1 ? 'one slot' : `${missed.length} slots`}:</strong> ` +
+        missed.map(x => esc(`${x.name} — ${x.reason}`)).join('; ') +
+        `. Pick another time from your meetings screen.</p>`
+      : '');
+
+  const url = `https://${event.slug}.evenclo.com/meetings` +
+    (attendee.qr_code ? `?t=${encodeURIComponent(attendee.qr_code)}` : '');
+  const r = await sendRawEmail({
+    toEmail: attendee.email, toName: attendee.name, fromName: event.title,
+    subject: `Your meetings at ${event.title || 'the event'}`,
+    html: emailShell({
+      event, heading: booked.length ? 'Your meetings are requested' : 'About your meeting picks',
+      body, cta: 'Open my meetings', ctaUrl: url,
+      footNote: 'Cancel or rebook any of these from your meetings screen — the exhibitor is told either way.',
+    }),
+  });
+  if (!r.ok) console.error('registration meeting summary', attendee.email, r.error);
+}

@@ -7,6 +7,7 @@ import { SEAT_LABEL_SQL } from './seating-admin.js';
 import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
+import { applyLocalFields } from '../tz.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -1043,6 +1044,10 @@ export default function registrantsRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
+      // send_at_local is wall clock on the venue's clock — "send at 9am" means
+      // 9am where the event is, not where the organizer is sitting. See tz.js.
+      const lt = await applyLocalFields(pool, ev.timezone, req.body, ['send_at']);
+      if (!lt.ok) return res.status(400).json({ error: lt.error });
       const { template_id, trigger_type, send_at, audience = {} } = req.body;
       if (!template_id || !send_at || isNaN(Date.parse(send_at))) {
         return res.status(400).json({ error: 'template_id and a valid send_at are required' });

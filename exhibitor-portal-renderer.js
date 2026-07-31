@@ -17,6 +17,8 @@ const PORTAL_STRINGS = [
   'confirmed', 'awaiting payment',
   'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.',
   'Capture leads', 'Open lead capture',
+  'Meetings', 'Open my meetings',
+  'Set the hours you can take meetings, approve or move the requests you get, and book other exhibitors. Your booth is the default place to meet.',
   'Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.',
   'Your stand listing', 'Shown to attendees when they tap your booth on the floor plan.',
   'No description yet.', 'link(s)', 'No links', 'handout(s)', 'No handouts',
@@ -143,6 +145,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
 (function(){
   var D = null;
   var S = ${scriptJson(S)};   // resolved UI strings for this language
+  var MEETINGS_ON = ${event.meetings_enabled ? 'true' : 'false'};
   function qs(s,r){ return (r||document).querySelector(s); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function money(n){ return Number(n||0).toLocaleString(); }
@@ -191,6 +194,15 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     h += '<div class="card"><h2>' + esc(S['Capture leads']) + '</h2>' +
          '<p class="sub">' + esc(S['Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.']) + '</p>' +
          '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(S['Open lead capture']) + ' →</a></div>';
+
+    // Meetings, when the organizer runs them. A link rather than an embedded
+    // copy: /meetings is the same screen the exhibitor app shows, and the
+    // portal session cookie already signs them into it.
+    if (MEETINGS_ON) {
+      h += '<div class="card"><h2>' + esc(S['Meetings']) + '</h2>' +
+           '<p class="sub">' + esc(S['Set the hours you can take meetings, approve or move the requests you get, and book other exhibitors. Your booth is the default place to meet.']) + '</p>' +
+           '<a class="btn" href="/meetings" style="display:inline-block;text-decoration:none">' + esc(S['Open my meetings']) + ' →</a></div>';
+    }
 
     // What attendees see when they tap this stand on the floor plan. Edited
     // here, live immediately — the organizer can override it if it's off-brand.

@@ -12,10 +12,25 @@
 import express from 'express';
 import { roleGate, can } from '../auth.js';
 import { csvRow } from '../lead-retrieval.js';
+import { safeTz } from '../tz.js';
 
 // A staff member's display name, for "who scanned / who invited / who sent".
 const STAFF = (alias) =>
   `NULLIF(TRIM(COALESCE(${alias}.first_name,'') || ' ' || COALESCE(${alias}.last_name,'')), '')`;
+
+// Time buckets belong to the VENUE's clock.
+//
+// `date_trunc('day', registered_at)` truncates a timestamptz in the SERVER's
+// zone — UTC on Cloud Run — so a Cairo event's 09:00 check-in rush landed in
+// the 07:00 bucket and its late-evening registrations counted against the
+// previous day. `AT TIME ZONE` converts to the venue's wall clock first, which
+// is what every one of these charts is actually asking about.
+//
+// $TZ is a placeholder, not string interpolation: the endpoint rewrites it to
+// the real positional parameter so the zone name is bound, never inlined.
+const BUCKET = (unit, col) => `date_trunc('${unit}', ${col} AT TIME ZONE $TZ)`;
+const DAY  = (col) => `${BUCKET('day', col)}::date`;
+const HOUR = (col) => BUCKET('hour', col);
 
 const REPORTS = {
 
@@ -44,7 +59,7 @@ const REPORTS = {
                      / NULLIF(COUNT(*) FILTER (WHERE status = 'confirmed'), 0), 1)`, 'pct'],
     ],
     charts: [
-      { label: 'Registrations per day', by: `date_trunc('day', registered_at)::date`, kind: 'line' },
+      { label: 'Registrations per day', by: DAY('registered_at'), kind: 'line' },
       { label: 'By source', by: 'source', kind: 'bar' },
       { label: 'By attendee type', by: `COALESCE(attendee_type, '(none)')`, kind: 'bar' },
       { label: 'By status', by: 'status', kind: 'bar' },
@@ -124,7 +139,7 @@ const REPORTS = {
     ],
     charts: [
       { label: 'By status', by: 'status', kind: 'bar' },
-      { label: 'Invitations sent per day', by: `date_trunc('day', invited_at)::date`, kind: 'line' },
+      { label: 'Invitations sent per day', by: DAY('invited_at'), kind: 'line' },
       { label: 'By inviter', by: `COALESCE(invited_by, '(unknown)')`, kind: 'bar' },
     ],
     sql: `
@@ -160,7 +175,7 @@ const REPORTS = {
       ['Unique attendees', 'COUNT(DISTINCT registrant_id)'],
     ],
     charts: [
-      { label: 'Scans per hour', by: `date_trunc('hour', scanned_at)`, kind: 'line' },
+      { label: 'Scans per hour', by: HOUR('scanned_at'), kind: 'line' },
       { label: 'By action', by: 'action', kind: 'bar' },
       { label: 'By operator', by: `COALESCE(scanned_by, '(unknown)')`, kind: 'bar' },
       { label: 'By gate', by: `COALESCE(gate, '(none)')`, kind: 'bar' },
@@ -196,7 +211,7 @@ const REPORTS = {
       ['Reprints', 'COUNT(*) - COUNT(DISTINCT registrant_id)'],
     ],
     charts: [
-      { label: 'Prints per hour', by: `date_trunc('hour', printed_at)`, kind: 'line' },
+      { label: 'Prints per hour', by: HOUR('printed_at'), kind: 'line' },
       { label: 'By operator', by: `COALESCE(printed_by, '(unknown)')`, kind: 'bar' },
       { label: 'By template', by: `COALESCE(template, '(none)')`, kind: 'bar' },
       { label: 'By method', by: 'method', kind: 'bar' },
@@ -239,7 +254,7 @@ const REPORTS = {
     charts: [
       { label: 'Attendance by session', by: 'session', kind: 'bar' },
       { label: 'By track', by: `COALESCE(track, '(none)')`, kind: 'bar' },
-      { label: 'Check-ins per hour', by: `date_trunc('hour', checked_in_at)`, kind: 'line' },
+      { label: 'Check-ins per hour', by: HOUR('checked_in_at'), kind: 'line' },
     ],
     sql: `
       SELECT s.title AS session, s.starts_at AS session_starts_at, s.room,
@@ -311,7 +326,7 @@ const REPORTS = {
       ['Recipients', 'COUNT(DISTINCT email)'],
     ],
     charts: [
-      { label: 'Emails per day', by: `date_trunc('day', sent_at)::date`, kind: 'line' },
+      { label: 'Emails per day', by: DAY('sent_at'), kind: 'line' },
       { label: 'By template', by: 'template', kind: 'bar' },
       { label: 'By status', by: 'status', kind: 'bar' },
     ],
@@ -389,7 +404,7 @@ const REPORTS = {
       ['Failed', `COUNT(*) FILTER (WHERE status = 'failed')`],
     ],
     charts: [
-      { label: 'Messages per day', by: `date_trunc('day', sent_at)::date`, kind: 'line' },
+      { label: 'Messages per day', by: DAY('sent_at'), kind: 'line' },
       { label: 'By status', by: 'status', kind: 'bar' },
       { label: 'By template', by: `COALESCE(template, '(none)')`, kind: 'bar' },
     ],
@@ -470,7 +485,7 @@ const REPORTS = {
       ['Avg rating', 'ROUND(AVG(NULLIF(rating, 0)), 2)', 'num'],
     ],
     charts: [
-      { label: 'Leads per hour', by: `date_trunc('hour', captured_at)`, kind: 'line' },
+      { label: 'Leads per hour', by: HOUR('captured_at'), kind: 'line' },
       { label: 'By exhibitor', by: 'company_name', kind: 'bar' },
       { label: 'By temperature', by: `COALESCE(temperature, '(unset)')`, kind: 'bar' },
       { label: 'By attendee type', by: `COALESCE(attendee_type, '(none)')`, kind: 'bar' },
@@ -564,7 +579,7 @@ const REPORTS = {
                - COALESCE(SUM(refunded_amount), 0)`, 'num'],
     ],
     charts: [
-      { label: 'Revenue per day', by: `date_trunc('day', created_at)::date`, kind: 'line',
+      { label: 'Revenue per day', by: DAY('created_at'), kind: 'line',
         metric: `SUM(total) FILTER (WHERE status = 'paid')` },
       { label: 'By status', by: 'status', kind: 'bar' },
       { label: 'By provider', by: `COALESCE(provider, '(none)')`, kind: 'bar' },
@@ -599,7 +614,7 @@ const REPORTS = {
       ['Referring sites', `COUNT(DISTINCT NULLIF(referrer, ''))`],
     ],
     charts: [
-      { label: 'Views per day', by: `date_trunc('day', created_at)::date`, kind: 'line' },
+      { label: 'Views per day', by: DAY('created_at'), kind: 'line' },
       { label: 'By page', by: `COALESCE(page_slug, '/')`, kind: 'bar' },
       { label: 'Top referrers', by: `COALESCE(NULLIF(referrer, ''), '(direct)')`, kind: 'bar' },
       { label: 'UTM campaigns', by: `COALESCE(utm_campaign, utm_source, '(untagged)')`, kind: 'bar' },
@@ -673,15 +688,26 @@ export default function reportsRoutes(pool) {
       const limit = Math.min(WEB_ROW_LIMIT, Math.max(1, parseInt(req.query.limit, 10) || WEB_ROW_LIMIT));
 
       const tileExpr = (def.tiles || []).map(([, expr], i) => `(${expr}) AS t${i}`).join(', ');
+      // A time-bucketed chart takes one extra parameter — the venue's timezone
+      // that its $TZ placeholder resolves to. Bound, not interpolated, and only
+      // for the charts that actually reference it: Postgres rejects a bind with
+      // more parameters than the statement uses, so a plain "by status" bar
+      // chart must keep the original argument list.
+      const tz = safeTz(ev.timezone);
       const [rowsQ, countQ, tilesQ, ...chartQs] = await Promise.all([
         pool.query(`${cte} ORDER BY ${def.order || '1'} LIMIT ${limit}`, args),
         pool.query(`SELECT COUNT(*)::int AS n FROM (${cte}) c`, args),
         tileExpr ? pool.query(`SELECT ${tileExpr} FROM (${cte}) c`, args) : Promise.resolve(null),
-        ...(def.charts || []).map(c => pool.query(
-          `SELECT (${c.by})::text AS k, ${c.metric || 'COUNT(*)'} AS n FROM (${cte}) c
-           WHERE (${c.by}) IS NOT NULL GROUP BY 1
-           ORDER BY ${c.kind === 'line' ? '1' : '2 DESC NULLS LAST'}
-           LIMIT ${c.kind === 'line' ? 400 : CHART_BUCKETS}`, args)),
+        ...(def.charts || []).map(c => {
+          const needsTz = String(c.by).includes('$TZ');
+          const chartArgs = needsTz ? [...args, tz] : args;
+          const by = needsTz ? String(c.by).split('$TZ').join(`$${chartArgs.length}`) : String(c.by);
+          return pool.query(
+            `SELECT (${by})::text AS k, ${c.metric || 'COUNT(*)'} AS n FROM (${cte}) c
+             WHERE (${by}) IS NOT NULL GROUP BY 1
+             ORDER BY ${c.kind === 'line' ? '1' : '2 DESC NULLS LAST'}
+             LIMIT ${c.kind === 'line' ? 400 : CHART_BUCKETS}`, chartArgs);
+        }),
       ]);
 
       const t = tilesQ ? tilesQ.rows[0] : {};

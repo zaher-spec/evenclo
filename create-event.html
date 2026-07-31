@@ -103,6 +103,9 @@
       <div><label for="f-start">Start date</label><input id="f-start" type="datetime-local" /></div>
       <div><label for="f-end">End date</label><input id="f-end" type="datetime-local" /></div>
     </div>
+    <label for="f-tz">Timezone</label>
+    <select id="f-tz"></select>
+    <div class="sub" style="margin-top:2px;">The venue's clock. Every time in the app — session times, meeting slots, check-in reports — is read in this zone, so an attendee abroad still sees the event's Tuesday morning.</div>
     <div class="row">
       <div><label for="f-venue">Venue name</label><input id="f-venue" placeholder="The Grand Pavilion" /></div>
       <div><label for="f-city">City</label><input id="f-city" placeholder="Cairo" /></div>
@@ -261,6 +264,7 @@ async function boot() {
   try { me = await api('/me2'); } catch (e) { location.href = '/dashboard.html'; return; }
   if (me.role === 'checkin') { location.href = '/dashboard.html'; return; }
   canInvite = me.role === 'owner';
+  renderTimezones();
   renderTemplates();
   // Pre-check the box if Meta ads is already enabled for this account.
   api('/meta/status').then(() => { $('f-meta-ads').checked = true; }).catch(() => {});
@@ -268,6 +272,11 @@ async function boot() {
   else addInvite();
   wire();
 }
+
+// The picker itself lives in tz-browser.js, so the create form and the event
+// settings page can never offer different zone lists. No argument = default to
+// wherever the person creating the event is sitting.
+function renderTimezones() { $('f-tz').innerHTML = EvenTz.zoneOptions(); }
 
 function renderTemplates() {
   $('tpl-grid').innerHTML = TEMPLATES.map(t => `
@@ -336,11 +345,14 @@ async function createEvent(withInvites) {
   const btn = $('create-btn'), skip = $('skip3');
   btn.disabled = true; skip.disabled = true; btn.textContent = 'Creating…';
 
-  const startRaw = val('f-start'), endRaw = val('f-end');
   const body = {
     title: val('f-title'), slug: val('f-slug'), status: $('f-status').value,
-    starts_at: startRaw ? new Date(startRaw).toISOString() : null,
-    ends_at: endRaw ? new Date(endRaw).toISOString() : null,
+    timezone: $('f-tz').value || 'UTC',
+    // Sent as typed, not through `new Date()`. The dates belong to the venue's
+    // clock, and the browser's own zone has no business deciding what "09:00"
+    // on the form meant — the server resolves both against the timezone above.
+    starts_at_local: val('f-start') || null,
+    ends_at_local: val('f-end') || null,
     venue_name: val('f-venue') || null, venue_city: val('f-city') || null,
     primary_color: val('f-primary') || state.primary, accent_color: val('f-accent') || state.accent,
     template: state.template, meta_ads_enabled: $('f-meta-ads').checked,

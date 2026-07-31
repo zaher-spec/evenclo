@@ -17,6 +17,7 @@ import { csvRow } from '../lead-retrieval.js';
 import { SURVEY_KINDS, SURVEY_STATUSES, SURVEY_TYPES, aggregateQuestion, answerToText } from '../survey-model.js';
 import { loadSurvey } from './surveys.js';
 import { renderSurveyHtml } from '../survey-renderer.js';
+import { applyLocalFields } from '../tz.js';
 
 const CSV_ROW_LIMIT = 50000;
 
@@ -37,8 +38,10 @@ export default function surveysAdminRoutes(pool) {
     return rows[0] || null;
   }
   async function ownSurvey(id, tenantId) {
+    // event_timezone rides along: a survey's window and its send time are the
+    // venue's wall clock, resolved against this on write.
     const { rows } = await pool.query(
-      `SELECT s.* FROM surveys s JOIN events e ON e.id = s.event_id
+      `SELECT s.*, e.timezone AS event_timezone FROM surveys s JOIN events e ON e.id = s.event_id
        WHERE s.id = $1 AND e.tenant_id = $2`, [id, tenantId]);
     return rows[0] || null;
   }
@@ -136,6 +139,10 @@ export default function surveysAdminRoutes(pool) {
       // Same rule as create, applied to whichever of the two the patch changes:
       // clearing a poll's session, or turning a session-less survey into a poll,
       // both leave something nobody can reach.
+      // opens_at_local/closes_at_local are wall clock on the venue's clock,
+      // which is what the editor sends. See tz.js.
+      const lt = await applyLocalFields(pool, s.event_timezone, b, ['opens_at', 'closes_at']);
+      if (!lt.ok) return res.status(400).json({ error: lt.error });
       const nextKind = b.kind !== undefined ? b.kind : s.kind;
       const nextSession = b.session_id !== undefined ? sessionId : s.session_id;
       if (nextKind === 'poll' && !nextSession) {
@@ -314,6 +321,10 @@ export default function surveysAdminRoutes(pool) {
       if (!s) return res.status(404).json({ error: 'Not found' });
 
       const b = req.body || {};
+      // "Send at 9am" means 9am at the venue. Resolved here; an empty picker
+      // still means now.
+      const lt = await applyLocalFields(pool, s.event_timezone, b, ['send_at']);
+      if (!lt.ok) return res.status(400).json({ error: lt.error });
       const sendAt = b.send_at && !isNaN(Date.parse(b.send_at)) ? b.send_at : new Date().toISOString();
       // Sending a draft would mail out a link to a 404. Refuse rather than
       // silently opening it — when it opens is the organizer's call.

@@ -38,6 +38,9 @@ import certificatesRoutes, { loadCertificates, certificateFor, attendanceFor, ce
 import { renderCertificatesHtml } from './certificate-renderer.js';
 import agendaRoutes, { loadAgenda } from './routes/agenda.js';
 import { renderAgendaHtml } from './agenda-renderer.js';
+import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
+import { renderMeetingsHtml } from './meetings-renderer.js';
+import { meetingSettings } from './meetings.js';
 import liveRoutes, { loadLive } from './routes/live.js';
 import liveAdminRoutes from './routes/live-admin.js';
 import { renderLiveHtml } from './live-renderer.js';
@@ -176,6 +179,7 @@ app.use('/dashboard/api', leadsRoutes(pool));
 app.use('/dashboard/api', badgeRoutes(pool));
 app.use('/dashboard/api', reportsRoutes(pool));
 app.use('/dashboard/api', whatsappConnectRoutes(pool));
+app.use('/dashboard/api', meetingsAdminRoutes(pool));
 
 // Meta (Facebook/Instagram) ads integration — only mounts if the Meta app
 // secrets are configured (lib/meta/config.js#assertMetaConfig); missing
@@ -291,6 +295,7 @@ app.use('/api', seatingRoutes(pool));
 app.use('/api', surveysRoutes(pool));
 app.use('/api', certificatesRoutes(pool));
 app.use('/api', agendaRoutes(pool));
+app.use('/api', meetingsRoutes(pool));
 app.use('/api', liveRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
@@ -520,6 +525,40 @@ app.get('/seating', async (req, res, next) => {
 // The attendee's agenda. Same subdomain rule and CMS-page-first pattern as
 // /seating, including the same reason a personal link skips the CMS page: the
 // wrapper's iframe would drop the ?t= token and with it every save button.
+// 1:1 meetings. Same subdomain rule and CMS-page-first pattern as /agenda.
+// ?pick=1 is the variant the registration form's meetings card iframes: nobody
+// is signed in yet, so it only collects slot picks and postMessages them back
+// to the form, exactly as /floorplan?pick= does for booths.
+app.get('/meetings', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    if (!meetingSettings(req.event).enabled) {
+      return res.status(404).send('Meetings are not enabled for this event.');
+    }
+    const token = req.query.t || null;
+    const pick = req.query.pick === '1';
+    // A personal link (or the pick widget) must land on the widget itself, not
+    // on whatever CMS page wraps it — the wrapper's iframe would drop the token.
+    if (!token && !pick && req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'meetings');
+      if (result) {
+        trackView(req, 'meetings');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+      }
+      // No CMS 'meetings' page — fall through to the bare widget below.
+    }
+    if (!pick && req.query.embed !== '1') trackView(req, 'meetings');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderMeetingsHtml({
+      event: req.event, token, pick,
+      embed: req.query.embed === '1' || pick, lang: req.lang,
+      focusId: req.query.m || null,
+    }));
+  } catch (err) { next(err); }
+});
+
 app.get('/agenda', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {

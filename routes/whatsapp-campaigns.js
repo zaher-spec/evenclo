@@ -16,6 +16,7 @@ import {
   dispatchDueCampaigns,
 } from '../whatsapp.js';
 import { whatsappAvailability } from '../lib/whatsapp/credentials.js';
+import { applyLocalFields } from '../tz.js';
 
 const EDITABLE = ['draft', 'scheduled', 'paused'];      // states an organizer may still change
 const DELETABLE = ['draft', 'cancelled', 'failed'];     // nothing that is or was live
@@ -30,7 +31,8 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
   };
   const ownCampaign = async (id, tenantId) => {
     const { rows } = await pool.query(
-      `SELECT c.*, e.tenant_id, e.slug, e.whatsapp_enabled, e.whatsapp_number_id
+      // timezone: "send at 9am" is 9am at the venue, resolved on write.
+      `SELECT c.*, e.tenant_id, e.slug, e.whatsapp_enabled, e.whatsapp_number_id, e.timezone
          FROM whatsapp_campaigns c JOIN events e ON e.id = c.event_id
         WHERE c.id=$1 AND e.tenant_id=$2`, [id, tenantId]);
     return rows[0] || null;
@@ -214,6 +216,10 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
       const b = blockers(r);
       if (b.length) return res.status(400).json({ error: b[0], blockers: b, readiness: r });
 
+      // scheduled_at_local is wall clock on the venue's clock (what the console
+      // sends); scheduled_at stays supported for anything holding an instant.
+      const lt = await applyLocalFields(pool, c.timezone, req.body, ['scheduled_at']);
+      if (!lt.ok) return res.status(400).json({ error: lt.error });
       let when = req.body.scheduled_at ? new Date(req.body.scheduled_at) : new Date();
       if (isNaN(when.getTime())) return res.status(400).json({ error: 'That date doesn’t parse.' });
       const sendNow = when.getTime() <= Date.now();

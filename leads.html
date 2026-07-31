@@ -70,6 +70,7 @@ a.export { color:var(--purple); font-weight:700; text-decoration:none; font-size
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
 <div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
 
@@ -77,6 +78,7 @@ a.export { color:var(--purple); font-weight:700; text-decoration:none; font-size
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
+let TZ='UTC';   // the venue's clock; set in init() before anything renders
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
@@ -89,7 +91,7 @@ let SETTINGS=null, share=new Set(), curExhibitor='', EVENT=null;
   if(!eventId){ $('wrap').innerHTML='<div class="muted">Missing ?event= parameter.</div>'; return; }
   try{
     const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
-    if(ev){ EVENT=ev; $('ev').textContent=ev.title; document.title=ev.title+' — Leads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
+    if(ev){ EVENT=ev; TZ=ev.timezone||'UTC'; $('ev').textContent=ev.title; document.title=ev.title+' — Leads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
     render();
     await Promise.all([loadSettings(), loadShare(), loadDashboard(), loadLeads()]);
   }catch(err){ $('wrap').innerHTML='<div class="muted">'+esc(err.message)+'</div>'; }
@@ -148,7 +150,7 @@ function ago(ts){
   const m=s/60; if(m<60) return Math.floor(m)+'m ago';
   const h=m/60; if(h<24) return Math.floor(h)+'h ago';
   const d=h/24; if(d<7) return Math.floor(d)+'d ago';
-  return new Date(ts).toLocaleDateString();
+  return EvenTz.fmt(ts,TZ,{dateStyle:'medium'});
 }
 
 async function loadShare(){
@@ -224,7 +226,7 @@ async function loadDashboard(){
       <div class="stat"><b>${t.unique_attendees}</b><span>Attendees</span></div>
     </div>
     <table><thead><tr><th>Exhibitor</th><th>Leads</th><th>Avg rating</th><th>Last capture</th></tr></thead><tbody>
-    ${(d.per_exhibitor||[]).map(x=>`<tr><td>${esc(x.company_name)}</td><td>${x.leads}</td><td>${x.avg_rating??'—'}</td><td>${x.last_capture?new Date(x.last_capture).toLocaleString():'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">No captures yet.</td></tr>'}
+    ${(d.per_exhibitor||[]).map(x=>`<tr><td>${esc(x.company_name)}</td><td>${x.leads}</td><td>${x.avg_rating??'—'}</td><td>${x.last_capture?EvenTz.fmt(x.last_capture,TZ,{dateStyle:'medium',timeStyle:'short'}):'—'}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">No captures yet.</td></tr>'}
     </tbody></table>`;
 }
 

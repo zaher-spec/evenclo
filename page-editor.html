@@ -516,6 +516,11 @@ const SEC = {
     note:'Sessions and tracks come from the Program page — this only wraps them. Saving needs each attendee\'s own link (the one in their confirmation email), so embedded here it shows the programme read-only and tells visitors where their link is. The full page lives at /agenda.',
     fields:[
       { key:'heading', label:'Heading above the agenda (optional)', type:'text' } ] },
+  meetings: { label:'1:1 Meetings', icon:'🤝', desc:'Embeds the live meetings screen — attendees and exhibitors set their availability and book each other.',
+    defaults:{ heading:'' },
+    note:'Switch meetings on first (Exhibitors → Meetings), where you also set who may book whom and how long a slot is. Booking needs each attendee\'s own link (the one in their confirmation email) — embedded here it shows the directory and tells visitors where their link is. The full page lives at /meetings, and exhibitors reach it from their portal.',
+    fields:[
+      { key:'heading', label:'Heading above the meetings (optional)', type:'text' } ] },
   survey: { label:'Survey', icon:'📝', desc:'Embeds one of your live surveys so visitors can answer it right on the page.',
     defaults:{ heading:'', survey_id:'' },
     note:'Only anonymous surveys work embedded here — a survey that records who answered needs each attendee\'s own link, which is what the email or WhatsApp send is for. Questions, status and results all live on the Surveys page.',
@@ -546,7 +551,7 @@ const SEC = {
         { key:'icon', label:'Icon (emoji)', type:'text' },
         { key:'url', label:'URL', type:'url' } ] } ] },
 };
-const SEC_ORDER = ['navbar','hero','cover','webgl_hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply','floor_plan','seating_plan','my_agenda','survey','real_estate_explorer','custom','footer'];
+const SEC_ORDER = ['navbar','hero','cover','webgl_hero','countdown','about_event','stats_social_proof','speakers','schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials','gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply','floor_plan','seating_plan','my_agenda','meetings','survey','real_estate_explorer','custom','footer'];
 
 // The event's surveys, for the survey section's picker. Loaded once at boot;
 // an empty list is a real state (no surveys yet), not a failure.
@@ -1467,6 +1472,7 @@ const PAGE_PRESETS = {
   floorplan:{ label: 'Floor plan',           title: 'Floor plan', slug: 'floorplan', types: ['navbar', 'floor_plan', 'footer'] },
   seating:  { label: 'Seating plan',         title: 'Seating plan', slug: 'seating', types: ['navbar', 'seating_plan', 'footer'] },
   agenda:   { label: 'My agenda',            title: 'Agenda',   slug: 'agenda',   types: ['navbar', 'my_agenda', 'footer'] },
+  meetings: { label: '1:1 meetings',         title: 'Meetings', slug: 'meetings', types: ['navbar', 'meetings', 'footer'] },
 };
 
 function openNewPageDrawer() {

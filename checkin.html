@@ -45,6 +45,7 @@ body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
 <div class="stats">
   <div class="stat"><b id="s-now">–</b><span>In now</span></div>
@@ -66,6 +67,7 @@ body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
+let TZ='UTC';   // the venue's clock; set in init() before anything renders
 const $=id=>document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
@@ -82,6 +84,9 @@ let scanner=null, scanBusy=false, scanMode='in';
   try {
     const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
     if(!ev) throw new Error('Event not found');
+    // Check-in times are the door's times — the venue's clock, not the clock on
+    // whatever laptop is running the desk.
+    TZ=ev.timezone||'UTC';
     $('ev').textContent=ev.title; document.title=ev.title+' — Check-in';
   } catch(err){ document.body.innerHTML='<p class="muted">'+esc(err.message)+'</p>'; return; }
   refreshStats(); setInterval(refreshStats, 15000);
@@ -118,7 +123,7 @@ async function search(){
 function cardHtml(r){
   const inside = r.checked_in_at && !r.checked_out_at;
   const inSt = inside ? 'ok' : (['cancelled','rejected'].includes(r.status) ? 'bad' : (r.status==='waitlisted'||r.checked_out_at ? 'warn' : ''));
-  const t = ts => new Date(ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+  const t = ts => EvenTz.fmt(ts,TZ,{hour:'2-digit',minute:'2-digit'});
   let flag = '';
   if (inside) flag = '<div class="flag ok">✓ In since '+t(r.checked_in_at)+'</div>';
   else if (r.checked_out_at) flag = '<div class="flag warn">↩ Checked out '+t(r.checked_out_at)+'</div>';
@@ -137,11 +142,11 @@ async function doCheckin(body){
     const r=d.registrant;
     if (d.undone) flash('warn','↩','Undone', r.full_name);
     else if (d.not_checked_in) flash('bad','✕', r.full_name, 'Never checked in — nothing to check out');
-    else if (d.already_checked_out) flash('warn','!', r.full_name, 'Already checked out at '+new Date(r.checked_out_at).toLocaleTimeString());
+    else if (d.already_checked_out) flash('warn','!', r.full_name, 'Already checked out at '+EvenTz.fmt(r.checked_out_at,TZ,{timeStyle:'short'}));
     else if (body.mode === 'out') flash('ok','👋', r.full_name, 'Checked out');
     else if (d.reentry_denied) flash('bad','✕', r.full_name, 'Re-entry is disabled for this event');
     else if (d.blocked) flash('bad','✕', r.full_name, 'Ticket is '+r.status+' — NOT checked in');
-    else if (d.already_checked_in) flash('warn','!', r.full_name, 'Already checked in at '+new Date(r.checked_in_at).toLocaleTimeString());
+    else if (d.already_checked_in) flash('warn','!', r.full_name, 'Already checked in at '+EvenTz.fmt(r.checked_in_at,TZ,{timeStyle:'short'}));
     // The seat is what the person at the door actually needs to say out loud.
     else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(r.seat_label?' · SEAT '+r.seat_label:'')+(d.reentry?' · re-entry':'')+(d.waitlisted?' · was waitlisted':''));
     refreshStats(); if($('q').value.trim()) search();

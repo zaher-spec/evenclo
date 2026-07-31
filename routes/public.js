@@ -6,6 +6,7 @@ import { sendConfirmationViaOverride } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
+import { bookFromRegistration, meetingSettings } from '../meetings.js';
 import { t, localeFor } from '../i18n.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 
@@ -223,6 +224,19 @@ export default function publicRoutes(pool) {
       if (invite) await linkInvitationOnRegister(client, req.event.id, invite_token, reg);
 
       await client.query('COMMIT');
+
+      // Meetings card: the slots this attendee picked while registering. Booked
+      // AFTER the commit and outside it on purpose — a slot that someone else
+      // took in the last thirty seconds must cost them that meeting, never the
+      // registration. bookFromRegistration skips what it can't get and logs it.
+      const meetingField = fields.find(f => f.field_type === 'meetings');
+      if (meetingField && meetingSettings(req.event).enabled) {
+        const picked = (responses || []).find(r => String(r.field_id) === String(meetingField.id));
+        if (picked && picked.value) {
+          bookFromRegistration(pool, req.event, reg.id, picked.value)
+            .catch(e => console.error('registration meetings', reg.id, e.message));
+        }
+      }
       res.status(201).json({ id: reg.id, status: reg.status, qr_code: reg.qr_code });
 
       // Fire email after response

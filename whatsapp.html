@@ -133,9 +133,11 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 <div class="toast" id="toast"></div>
 
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
 const state = { status:null, tags:[], categories:[], editing:null, campaigns:[], approvedTpls:[], attendeeTypes:[] };
+let TZ = 'UTC';   // the venue's clock; set in init() before anything renders
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastT;
 function showToast(msg, err) {
@@ -355,8 +357,8 @@ const ACTION_LABEL = { edit:'Edit', schedule:'Schedule / Send', view:'Report', p
 
 function fmtWhen(iso) {
   if (!iso) return '';
-  const d = new Date(iso);
-  return d.toLocaleString('en-GB', { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
+  // A send time is the venue's time, like every other time in the event.
+  return EvenTz.fmt(iso, TZ, { day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
 }
 function reportBar(rep) {
   if (!rep || !rep.attempted) return '';
@@ -465,7 +467,7 @@ function campaignComposer(camp, readOnly) {
         <span class="chip on" data-w="now">Send now</span>
         <span class="chip" data-w="later">Schedule for…</span>
       </div>
-      <input id="cp-at" type="datetime-local" style="display:none;margin-top:8px" />`}
+      <input id="cp-at" type="datetime-local" style="display:none;margin-top:8px" title="${esc(EvenTz.label(TZ))}" />`}
     <div class="modal-foot">
       <button class="btn" data-close>${ro ? 'Close' : 'Cancel'}</button>
       ${ro ? '' : `<button class="btn" id="cp-save">Save draft</button>
@@ -529,13 +531,14 @@ function campaignComposer(camp, readOnly) {
     try {
       const saved = await persist(); if (!saved) return;
       const later = document.querySelector('#cp-when .chip.on').dataset.w === 'later';
-      let scheduled_at = null;
+      let scheduled_at_local = null;
       if (later) {
         const v = document.getElementById('cp-at').value;
         if (!v) { showToast('Pick a date and time', true); return; }
-        scheduled_at = new Date(v).toISOString();
+        // Sent as typed, on the venue's clock — the server resolves it.
+        scheduled_at_local = v;
       }
-      await api(`/whatsapp/campaigns/${saved.id}/schedule`, { method:'POST', body: scheduled_at ? { scheduled_at } : {} });
+      await api(`/whatsapp/campaigns/${saved.id}/schedule`, { method:'POST', body: scheduled_at_local ? { scheduled_at_local } : {} });
       closeModal(); await loadCampaigns();
       showToast(later ? 'Scheduled' : 'Sending now — the report updates as messages go out');
     } catch (e) {
@@ -687,6 +690,9 @@ async function load() {
 }
 async function init() {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
+  // The venue's timezone before anything renders — a campaign's send time is
+  // the event's time, not the operator's.
+  TZ = await EvenTz.load(EVENT_ID);
   try { await load(); } catch (e) { showToast('Load failed: ' + e.message, true); }
 }
 init();
