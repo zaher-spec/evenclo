@@ -359,7 +359,7 @@ export default function badgeRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { registrant_id, template_id, method } = req.body;
+      const { registrant_id, template_id, method, gate } = req.body;
       const { rows: [reg] } = await pool.query(
         `SELECT * FROM registrants WHERE id = $1 AND event_id = $2`, [registrant_id, ev.id]);
       if (!reg) return res.status(404).json({ error: 'Attendee not found' });
@@ -374,10 +374,11 @@ export default function badgeRoutes(pool) {
         await pool.query(`UPDATE registrants SET checked_in_at = now() WHERE id = $1 AND checked_in_at IS NULL`, [reg.id]);
         checkedInNow = true;
         // Same ledger the check-in reports read — a print-triggered check-in is
-        // still a check-in and must not be invisible there.
+        // still a check-in and must not be invisible there, and it carries the
+        // kiosk's lane so it groups with the door's scans.
         await pool.query(
-          `INSERT INTO checkin_scans (event_id, registrant_id, action, method, scanned_by) VALUES ($1,$2,'in','badge_print',$3)`,
-          [ev.id, reg.id, req.user.id]).catch(() => {});
+          `INSERT INTO checkin_scans (event_id, registrant_id, action, method, scanned_by, gate) VALUES ($1,$2,'in','badge_print',$3,$4)`,
+          [ev.id, reg.id, req.user.id, (gate || '').trim() || null]).catch(() => {});
       }
       const { rows: [row] } = await pool.query(
         `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, checked_in_too, printed_by)

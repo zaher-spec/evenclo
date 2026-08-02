@@ -2,67 +2,163 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Check-in — evenclo.</title>
 <style>
 :root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
-  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; }
+  --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68;
+  --focus:#624185; --tap:44px; }
 * { box-sizing:border-box; margin:0; padding:0; }
-body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; display:flex; flex-direction:column; }
-.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border); background:var(--surface); position:sticky; top:0; z-index:10; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text);
+  min-height:100vh; min-height:100dvh; display:flex; flex-direction:column;
+  padding-bottom:env(safe-area-inset-bottom); -webkit-text-size-adjust:100%; }
+
+/* Keyboard focus stays visible on every control — door staff share devices and
+   tab through this page with hardware scanners plugged in. */
+:focus-visible { outline:3px solid var(--focus); outline-offset:2px; border-radius:8px; }
+
+.top { padding:14px 16px; display:flex; align-items:center; gap:10px; border-bottom:1px solid var(--border);
+  background:var(--surface); position:sticky; top:0; z-index:10; }
 .top a { color:var(--text); text-decoration:none; font-weight:800; }
 .top a span { color:var(--purple); }
 .ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
-.stats { display:flex; gap:10px; padding:14px 16px; }
-.stat { flex:1; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px; text-align:center; }
-.stat b { display:block; font-size:24px; }
-.stat span { font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:var(--text-muted); }
-.controls { padding:0 16px 10px; display:flex; gap:8px; }
-.controls input { flex:1; font-size:16px; padding:13px; background:var(--surface); border:1px solid var(--border); border-radius:12px; color:var(--text); }
-.controls input:focus { outline:none; border-color:var(--purple); }
-.scan-btn { padding:0 18px; font-size:15px; font-weight:700; background:var(--purple); border:none; border-radius:12px; color:#fff; cursor:pointer; }
-#reader { margin:0 16px 12px; border-radius:14px; overflow:hidden; display:none; border:1px solid var(--border); }
+/* The shell's mobile nav is a 46px fixed bar; a sticky header at top:0 would
+   slide underneath it. */
+@media (max-width:760px){ body.evenshell-on .top { top:46px; } }
+
+/* Connection state. The door's most common real failure is venue wifi, and the
+   old page showed nothing at all when it dropped. */
+.net { display:flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; padding:4px 9px;
+  border-radius:20px; white-space:nowrap; background:var(--surface2); color:var(--text-muted); }
+.net.off { background:#fdeaef; color:#b51d3b; }
+.net.queued { background:#fff2e0; color:#8a5200; }
+.net svg { width:13px; height:13px; }
+.net.online { display:none; }
+
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; padding:14px 16px; }
+.stat { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:10px 6px; text-align:center; }
+.stat b { display:block; font-size:24px; font-variant-numeric:tabular-nums; line-height:1.1; }
+.stat span { display:block; font-size:10px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); margin-top:3px; }
+.stats.stale { opacity:.45; }
+@media (max-width:400px){ .stat b { font-size:21px; } .stat span { font-size:9px; letter-spacing:0; } }
+
+/* Direction is the single most misread control on this page: a lane left on OUT
+   checks arriving guests straight back out. It gets a banner, not just a chip. */
+.dir-banner { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap;
+  text-align:center; font-size:13px; font-weight:800; padding:6px 12px; letter-spacing:.02em; }
+.dir-banner.in { background:rgba(31,157,104,.12); color:#146845; }
+.dir-banner.out { background:var(--accent); color:#3d2400; }
+.dir-banner svg { width:15px; height:15px; }
+.dir-txt { display:inline-flex; align-items:center; gap:6px; }
+/* The lane names this desk. It rides in the direction banner because both
+   answer the same question: what does a scan here mean? */
+.lane { font:inherit; color:inherit; background:rgba(255,255,255,.55); border:1px dashed currentColor;
+  border-radius:22px; padding:0 14px; min-height:var(--tap); width:15ch; text-align:center;
+  text-overflow:ellipsis; }
+.lane::placeholder { color:currentColor; opacity:.6; font-weight:700; }
+.lane:focus { outline:none; background:#fff; border-style:solid; }
+.lane:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+
+.controls { padding:10px 16px; display:flex; gap:8px; }
+.controls input { flex:1; min-width:0; font-size:16px; padding:13px; background:var(--surface);
+  border:1px solid var(--border); border-radius:12px; color:var(--text); min-height:var(--tap); }
+.controls input:focus { outline:none; border-color:var(--purple); box-shadow:0 0 0 3px rgba(98,65,133,.18); }
+.controls input:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:var(--tap);
+  padding:0 16px; font-size:14px; font-weight:700; font-family:inherit; border-radius:12px;
+  border:1px solid var(--border); background:var(--surface2); color:var(--text); cursor:pointer; }
+.btn svg { width:17px; height:17px; }
+.btn.primary { background:var(--purple); border-color:var(--purple); color:#fff; }
+.btn.on { background:var(--accent); border-color:var(--accent); color:#3d2400; }
+.btn:disabled { opacity:.5; cursor:not-allowed; }
+#mode-toggle { min-width:60px; padding:0 12px; }
+
+#reader { margin:0 16px 12px; border-radius:14px; overflow:hidden; display:none; border:1px solid var(--border); background:#000; }
+#reader.on { display:block; }
+
 .results { flex:1; padding:0 16px 24px; }
-.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:10px; display:flex; align-items:center; gap:12px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px;
+  margin-bottom:10px; display:flex; align-items:center; gap:12px; }
 .card.ok { border-color:var(--ok); }
 .card.warn { border-color:var(--accent); }
 .card.bad { border-color:var(--danger); }
 .card .info { flex:1; min-width:0; }
-.card .nm { font-size:16px; font-weight:800; }
-.card .sub { font-size:12px; color:var(--text-muted); margin-top:2px; }
-.card .flag { font-size:12px; font-weight:700; margin-top:4px; }
-.flag.ok { color:var(--ok); } .flag.warn { color:var(--accent); } .flag.bad { color:var(--danger); }
-.card button { padding:10px 14px; border-radius:10px; border:1px solid var(--border); background:var(--surface2); color:var(--text); font-weight:700; cursor:pointer; font-size:13px; white-space:nowrap; }
-.card button.primary { background:var(--purple); border-color:var(--purple); color:#fff; }
-.big-result { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:50; flex-direction:column; gap:8px; font-weight:900; }
-.big-result.on { display:flex; }
-.big-result.ok { background:rgba(23,105,72,.96); } .big-result.warn { background:rgba(154,95,15,.96); } .big-result.bad { background:rgba(140,30,48,.96); }
-.big-result .icon { font-size:64px; }
-.big-result .who { font-size:26px; text-align:center; padding:0 20px; }
-.big-result .what { font-size:15px; opacity:.9; }
-.muted { color:var(--text-muted); font-size:12.5px; text-align:center; padding:20px; }
+.card .nm { font-size:16px; font-weight:800; overflow-wrap:anywhere; }
+.card .sub { font-size:12px; color:var(--text-muted); margin-top:2px; overflow-wrap:anywhere; }
+.card .flag { display:flex; align-items:center; gap:4px; font-size:12px; font-weight:700; margin-top:5px; }
+.card .flag svg { width:13px; height:13px; flex:none; }
+.flag.ok { color:#146845; } .flag.warn { color:#8a5200; } .flag.bad { color:var(--danger); }
+.card .btn { flex:none; }
+
+/* The result flash is the one thing door staff actually read. */
+.big-result { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:600;
+  flex-direction:column; gap:10px; font-weight:900; color:#fff; padding:24px;
+  padding-bottom:calc(24px + env(safe-area-inset-bottom)); text-align:center; cursor:pointer; }
+.big-result.on { display:flex; animation:pop .16s cubic-bezier(.2,.8,.3,1); }
+.big-result.ok { background:rgba(23,105,72,.97); } .big-result.warn { background:rgba(154,95,15,.97); }
+.big-result.bad { background:rgba(140,30,48,.97); }
+.big-result .icon svg { width:76px; height:76px; }
+.big-result .who { font-size:clamp(22px,6vw,34px); line-height:1.15; overflow-wrap:anywhere; }
+.big-result .what { font-size:clamp(14px,3.6vw,18px); font-weight:700; opacity:.92; line-height:1.35; }
+.big-result .dismiss { margin-top:14px; font-size:12.5px; font-weight:700; letter-spacing:.06em;
+  text-transform:uppercase; opacity:.7; }
+@keyframes pop { from { opacity:0; transform:scale(.97); } to { opacity:1; transform:none; } }
+@media (prefers-reduced-motion:reduce){ .big-result.on { animation:none; } }
+
+.muted { color:var(--text-muted); font-size:13px; text-align:center; padding:24px 8px; line-height:1.5; }
+.panel { margin:16px; padding:20px; background:var(--surface); border:1px solid var(--border);
+  border-radius:14px; text-align:center; }
+.panel h2 { font-size:16px; margin-bottom:6px; }
+.panel p { font-size:13.5px; color:var(--text-muted); line-height:1.5; margin-bottom:14px; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 </style>
 </head>
 <body>
 <script src="/shell.js"></script>
 <script src="/tz-browser.js"></script>
-<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
-<div class="stats">
+
+<!-- Icon set: one 24-grid, 2px stroke, currentColor. -->
+<svg class="sr-only" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6 18 18M18 6 6 18"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5 22 20H2z"/><path d="M12 10v4.5"/><path d="M12 17.6h.01"/></symbol>
+  <symbol id="i-in" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M3 12h11"/><path d="M10.5 8.5 14 12l-3.5 3.5"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M21 12H10"/><path d="M17.5 8.5 21 12l-3.5 3.5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a5.5 5.5 0 0 1 0 11h-3"/><path d="M6.5 4.5 3 8l3.5 3.5"/></symbol>
+  <symbol id="i-offline" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3.5 22 20.5"/><path d="M5 12.2a11 11 0 0 1 3.4-2.2"/><path d="M8.6 15.8A6 6 0 0 1 11 14.4"/><path d="M12 19.2h.01"/><path d="M19.4 12.4A11 11 0 0 0 13 9.1"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5"/><path d="M4 12h16"/></symbol>
+</svg>
+
+<div class="top">
+  <a href="#" id="back">‹ evenclo<span>.</span></a>
+  <span class="ev" id="ev">…</span>
+  <span class="net online" id="net" role="status"></span>
+</div>
+
+<div class="stats" id="stats">
   <div class="stat"><b id="s-now">–</b><span>In now</span></div>
   <div class="stat"><b id="s-in">–</b><span>Checked in</span></div>
   <div class="stat"><b id="s-out">–</b><span>Checked out</span></div>
   <div class="stat"><b id="s-total">–</b><span>Total</span></div>
 </div>
-<div class="controls">
-  <input type="search" id="q" placeholder="Search name or email…" autocomplete="off" />
-  <button class="scan-btn" id="mode-toggle" style="background:var(--surface2);border:1px solid var(--border);" title="Scan mode">IN</button>
-  <button class="scan-btn" id="scan-toggle">Scan QR</button>
-</div>
-<div id="reader"></div>
-<div class="results" id="results"><p class="muted">Search for an attendee or scan their QR ticket.</p></div>
-<div class="big-result" id="big"><div class="icon"></div><div class="who"></div><div class="what"></div></div>
 
-<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<div class="dir-banner in" id="dir-banner">
+  <input class="lane" id="lane" list="lane-names" placeholder="Name this lane" maxlength="40" autocomplete="off" aria-label="Lane or gate name" />
+  <span class="dir-txt" id="dir-txt" role="status"></span>
+</div>
+<datalist id="lane-names"></datalist>
+
+<div class="controls">
+  <input type="search" id="q" placeholder="Search name or email…" autocomplete="off" aria-label="Search attendees by name or email" />
+  <button class="btn" id="mode-toggle" aria-pressed="false">IN</button>
+  <button class="btn primary" id="scan-toggle"><svg aria-hidden="true"><use href="#i-scan"/></svg>Scan</button>
+</div>
+
+<div id="reader"></div>
+<div class="results" id="results" aria-live="polite"><p class="muted">Search for an attendee, or scan their QR ticket.</p></div>
+<div class="big-result" id="big" role="alert"><div class="icon"></div><div class="who"></div><div class="what"></div><div class="dismiss"></div></div>
+
 <script>
 'use strict';
 const DASH='/dashboard/api';
@@ -70,17 +166,68 @@ const eventId=new URLSearchParams(location.search).get('event');
 let TZ='UTC';   // the venue's clock; set in init() before anything renders
 const $=id=>document.getElementById(id);
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function icon(n,cls){ return '<svg class="'+(cls||'')+'" aria-hidden="true"><use href="#i-'+n+'"/></svg>'; }
+
+// A network failure and a rejected request are different problems at a door:
+// one queues, the other is the attendee's status. Tag them apart.
 async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
-  const r=await fetch(DASH+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',body:m!=='GET'&&o.body!==undefined?JSON.stringify(o.body):undefined});
+  let r; try {
+    r=await fetch(DASH+p,{method:m,headers:{'Content-Type':'application/json'},credentials:'include',body:m!=='GET'&&o.body!==undefined?JSON.stringify(o.body):undefined});
+  } catch { const e=new Error('No connection'); e.offline=true; throw e; }
   let d=null; try{ d=await r.json(); }catch{}
-  if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')')); return d; }
+  if(r.status>=502&&r.status<=504){ const e=new Error('Server unreachable'); e.offline=true; throw e; }
+  if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')'));
+  setNet(true); return d; }
 function debounce(f,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>f(...a),ms); }; }
 
 $('back').href='/attendees.html?event='+encodeURIComponent(eventId||'');
-let scanner=null, scanBusy=false, scanMode='in';
+let scanner=null, scanBusy=false, scanMode='in', online=true, statsStale=false, scannerLoading=false;
+
+// ── offline queue ───────────────────────────────────────────────────────────
+// Venue wifi drops. Scans taken while it is down are held here and replayed
+// through /checkin/sync, which is first-scan-wins and preserves the original
+// scan time — so the door keeps moving and the numbers stay honest.
+const QKEY='checkin_q_'+(eventId||'');
+function loadQ(){ try{ return JSON.parse(localStorage.getItem(QKEY)||'[]'); }catch{ return []; } }
+function saveQ(q){ try{ localStorage.setItem(QKEY,JSON.stringify(q)); }catch{} renderNet(); }
+function enqueue(body){ const q=loadQ(); q.push({ ...body, scanned_at:new Date().toISOString() }); saveQ(q); }
+
+function setNet(up){ if(online===up) return; online=up; renderNet(); if(up) flushQ(); }
+function renderNet(){
+  const n=$('net'), q=loadQ().length;
+  if(!online){ n.className='net off'; n.innerHTML=icon('offline')+'Offline'+(q?' · '+q+' held':''); }
+  else if(q){ n.className='net queued'; n.innerHTML=icon('clock')+q+' syncing'; }
+  else if(statsStale){ n.className='net'; n.innerHTML=icon('clock')+'Numbers may be stale'; }
+  else { n.className='net online'; n.innerHTML=''; }
+}
+let flushing=false;
+async function flushQ(){
+  if(flushing) return; const q=loadQ(); if(!q.length) return;
+  flushing=true;
+  try {
+    const batch=q.slice(0,500);                       // server caps a sync at 1000
+    await api('/events/'+eventId+'/checkin/sync',{method:'POST',body:{scans:batch}});
+    saveQ(loadQ().slice(batch.length));
+    refreshStats();
+  } catch(e){ if(e.offline) setNet(false); }
+  finally { flushing=false; }
+}
+window.addEventListener('online', ()=>{ setNet(true); });
+window.addEventListener('offline', ()=>setNet(false));
+setInterval(()=>{ if(loadQ().length) flushQ(); }, 20000);
+
+// ── boot ────────────────────────────────────────────────────────────────────
+function fatal(title,msg,retry){
+  // Never wipe <body>: that takes the nav with it and strands whoever is on the
+  // door with no way back.
+  $('results').innerHTML='<div class="panel"><h2>'+esc(title)+'</h2><p>'+esc(msg)+'</p>'+
+    (retry?'<button class="btn primary" id="retry">Try again</button>':'')+'</div>';
+  $('stats').style.display='none'; $('dir-banner').style.display='none'; document.querySelector('.controls').style.display='none';
+  if(retry) $('retry').addEventListener('click',()=>location.reload());
+}
 
 (async function init(){
-  if(!eventId){ document.body.innerHTML='<p class="muted">Missing ?event= parameter.</p>'; return; }
+  if(!eventId){ fatal('No event selected','Open Check-in from an event so it knows which door it is running.',false); return; }
   try {
     const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
     if(!ev) throw new Error('Event not found');
@@ -88,94 +235,179 @@ let scanner=null, scanBusy=false, scanMode='in';
     // whatever laptop is running the desk.
     TZ=ev.timezone||'UTC';
     $('ev').textContent=ev.title; document.title=ev.title+' — Check-in';
-  } catch(err){ document.body.innerHTML='<p class="muted">'+esc(err.message)+'</p>'; return; }
+  } catch(err){
+    if(err.offline){ setNet(false); fatal('No connection','This device cannot reach evenclo. Check the venue wifi, or switch to a mobile hotspot, then try again.',true); }
+    else fatal('Cannot open this event', err.message, true);
+    return;
+  }
+  renderMode();
+  try{ $('lane').value=localStorage.getItem(LANE_KEY)||''; }catch{}
+  renderLanes(); $('lane').addEventListener('change', saveLane);
   refreshStats(); setInterval(refreshStats, 15000);
+  renderNet(); flushQ();
   $('q').addEventListener('input', debounce(search, 300));
   $('scan-toggle').addEventListener('click', toggleScan);
-  $('mode-toggle').addEventListener('click', ()=>{
-    scanMode = scanMode === 'in' ? 'out' : 'in';
-    const b = $('mode-toggle');
-    b.textContent = scanMode.toUpperCase();
-    b.style.background = scanMode === 'in' ? 'var(--surface2)' : 'var(--accent)';
-    b.style.color = scanMode === 'in' ? 'var(--text)' : '#1a1000';
-  });
+  $('mode-toggle').addEventListener('click', setMode);
+  $('big').addEventListener('click', hideFlash);
 })();
+
+function renderMode(){
+  const b=$('mode-toggle'), out=scanMode==='out';
+  b.textContent=scanMode.toUpperCase();
+  b.className='btn'+(out?' on':'');
+  b.setAttribute('aria-pressed', String(out));
+  $('dir-banner').className='dir-banner '+scanMode;
+  $('dir-txt').innerHTML=icon(scanMode)+'<span>Direction: checking people '+(out?'OUT':'IN')+'</span>';
+}
+
+// ── lane ────────────────────────────────────────────────────────────────────
+// Which door this device is standing at. Free text, remembered per event on
+// this device, and sent with every scan as `gate` — the Check-in / check-out
+// report already has a Gate column and a "By gate" chart waiting for it.
+// One device is one physical position, so the kiosk on the same machine reads
+// the same key.
+const LANE_KEY='evenclo_lane_'+(eventId||''), LANES_KEY='evenclo_lanes_'+(eventId||'');
+function lane(){ return ($('lane').value||'').trim(); }
+function renderLanes(){
+  let all=[]; try{ all=JSON.parse(localStorage.getItem(LANES_KEY)||'[]'); }catch{}
+  $('lane-names').innerHTML=all.map(n=>'<option value="'+esc(n)+'"></option>').join('');
+}
+function saveLane(){
+  const v=lane();
+  try {
+    localStorage.setItem(LANE_KEY,v);
+    if(v){ let all=[]; try{ all=JSON.parse(localStorage.getItem(LANES_KEY)||'[]'); }catch{}
+      if(!all.includes(v)){ all.push(v); localStorage.setItem(LANES_KEY,JSON.stringify(all.slice(-12))); renderLanes(); } }
+  } catch{}
+}
+function setMode(){
+  scanMode = scanMode === 'in' ? 'out' : 'in';
+  renderMode();
+  if($('q').value.trim()) search();
+}
 
 async function refreshStats(){
   try { const s=await api('/events/'+eventId+'/checkin/stats');
     $('s-now').textContent=s.currently_in ?? s.checked_in; $('s-in').textContent=s.checked_in;
     $('s-out').textContent=s.checked_out ?? 0; $('s-total').textContent=s.total;
-  } catch{}
+    statsStale=false; $('stats').classList.remove('stale');
+  } catch(e){
+    // The numbers not moving is the documented symptom of a dropped connection.
+    // Say so rather than showing a frozen figure as if it were live.
+    statsStale=true; $('stats').classList.add('stale');
+    if(e.offline) setNet(false); else renderNet();
+  }
 }
 
 async function search(){
   const q=$('q').value.trim();
-  if(!q){ $('results').innerHTML='<p class="muted">Search for an attendee or scan their QR ticket.</p>'; return; }
+  if(!q){ $('results').innerHTML='<p class="muted">Search for an attendee, or scan their QR ticket.</p>'; return; }
   try {
     const d=await api('/events/'+eventId+'/registrants2?per_page=10&q='+encodeURIComponent(q));
-    $('results').innerHTML=d.rows.length?d.rows.map(cardHtml).join(''):'<p class="muted">No matches.</p>';
+    $('results').innerHTML=d.rows.length?d.rows.map(cardHtml).join('')
+      :'<p class="muted">No one matches “'+esc(q)+'”.<br />Search by email — names are spelled and transliterated inconsistently.</p>';
     d.rows.forEach(r=>{
       const el=$('c-'+r.id); if(!el) return;
       el.addEventListener('click', ()=>doCheckin(JSON.parse(el.dataset.body)));
     });
-  } catch(err){ $('results').innerHTML='<p class="muted">'+esc(err.message)+'</p>'; }
+  } catch(err){
+    if(err.offline){ setNet(false); $('results').innerHTML='<p class="muted">No connection, so search is unavailable. Scanned tickets are still being saved and will sync when the wifi returns.</p>'; }
+    else $('results').innerHTML='<p class="muted">'+esc(err.message)+'</p>';
+  }
 }
 function cardHtml(r){
   const inside = r.checked_in_at && !r.checked_out_at;
   const inSt = inside ? 'ok' : (['cancelled','rejected'].includes(r.status) ? 'bad' : (r.status==='waitlisted'||r.checked_out_at ? 'warn' : ''));
   const t = ts => EvenTz.fmt(ts,TZ,{hour:'2-digit',minute:'2-digit'});
   let flag = '';
-  if (inside) flag = '<div class="flag ok">✓ In since '+t(r.checked_in_at)+'</div>';
-  else if (r.checked_out_at) flag = '<div class="flag warn">↩ Checked out '+t(r.checked_out_at)+'</div>';
+  if (inside) flag = '<div class="flag ok">'+icon('check')+'In since '+t(r.checked_in_at)+'</div>';
+  else if (r.checked_out_at) flag = '<div class="flag warn">'+icon('undo')+'Checked out '+t(r.checked_out_at)+'</div>';
+  else if (['cancelled','rejected'].includes(r.status)) flag = '<div class="flag bad">'+icon('alert')+'Entry blocked — '+esc(r.status)+'</div>';
   // primary action follows the attendee's state: enter ⇄ leave (re-entry allowed via Check in again)
   const action = inside ? { label:'Check out', body:{ registrant_id:r.id, mode:'out' }, cls:'' }
-                        : { label:r.checked_out_at ? 'Re-enter' : 'Check in', body:{ registrant_id:r.id, mode:'in' }, cls:'primary' };
+                        : { label:r.checked_out_at ? 'Re-enter' : 'Check in', body:{ registrant_id:r.id, mode:'in' }, cls:' primary' };
   return '<div class="card '+inSt+'"><div class="info"><div class="nm">'+esc(r.full_name)+'</div>'+
     '<div class="sub">'+esc(r.email)+' · '+esc(r.attendee_type_name||'—')+' · '+esc(r.status)+
       (r.seat_label ? ' · seat '+esc(r.seat_label) : '')+'</div>'+flag+
-    '</div><button id="c-'+r.id+'" class="'+action.cls+'" data-body=\''+JSON.stringify(action.body)+'\'>'+action.label+'</button></div>';
+    '</div><button id="c-'+r.id+'" class="btn'+action.cls+'" data-body=\''+JSON.stringify(action.body)+'\'>'+action.label+'</button></div>';
 }
 
 async function doCheckin(body){
+  // Read the lane at send time, not at save time, so a name typed mid-shift
+  // applies to the very next scan without needing to blur the field.
+  const g=lane(); if(g) body={ ...body, gate:g };
   try {
     const d=await api('/events/'+eventId+'/checkin',{method:'POST',body});
     const r=d.registrant;
-    if (d.undone) flash('warn','↩','Undone', r.full_name);
-    else if (d.not_checked_in) flash('bad','✕', r.full_name, 'Never checked in — nothing to check out');
-    else if (d.already_checked_out) flash('warn','!', r.full_name, 'Already checked out at '+EvenTz.fmt(r.checked_out_at,TZ,{timeStyle:'short'}));
-    else if (body.mode === 'out') flash('ok','👋', r.full_name, 'Checked out');
-    else if (d.reentry_denied) flash('bad','✕', r.full_name, 'Re-entry is disabled for this event');
-    else if (d.blocked) flash('bad','✕', r.full_name, 'Ticket is '+r.status+' — NOT checked in');
-    else if (d.already_checked_in) flash('warn','!', r.full_name, 'Already checked in at '+EvenTz.fmt(r.checked_in_at,TZ,{timeStyle:'short'}));
+    if (d.undone) flash('warn','undo','Undone', r.full_name);
+    else if (d.not_checked_in) flash('bad','x', r.full_name, 'Never checked in — nothing to check out. Switch to IN and scan again.');
+    else if (d.already_checked_out) flash('warn','alert', r.full_name, 'Already checked out at '+EvenTz.fmt(r.checked_out_at,TZ,{timeStyle:'short'})+'. Switch to IN if this is an arrival.');
+    else if (body.mode === 'out') flash('ok','out', r.full_name, 'Checked out');
+    else if (d.reentry_denied) flash('bad','x', r.full_name, 'Re-entry is disabled for this event — NOT checked in');
+    else if (d.blocked) flash('bad','x', r.full_name, 'Ticket is '+r.status+' — NOT checked in');
+    else if (d.already_checked_in) flash('warn','alert', r.full_name, 'Already checked in at '+EvenTz.fmt(r.checked_in_at,TZ,{timeStyle:'short'})+' — let them through');
     // The seat is what the person at the door actually needs to say out loud.
-    else flash('ok','✓', r.full_name, (r.attendee_type_name||'Attendee')+(r.seat_label?' · SEAT '+r.seat_label:'')+(d.reentry?' · re-entry':'')+(d.waitlisted?' · was waitlisted':''));
+    else flash('ok','check', r.full_name, (r.attendee_type_name||'Attendee')+(r.seat_label?' · SEAT '+r.seat_label:'')+(d.reentry?' · re-entry':'')+(d.waitlisted?' · was waitlisted':''));
     refreshStats(); if($('q').value.trim()) search();
-  } catch(err){ flash('bad','✕','Not found', err.message); }
+  } catch(err){
+    if(err.offline){
+      // Held, not lost — and said plainly, because the ticket's status could not
+      // be checked while offline.
+      setNet(false); enqueue(body);
+      flash('warn','clock','Saved offline','Held on this device and will sync when the connection returns. Ticket status was not checked.');
+      return;
+    }
+    flash('bad','x','Not found', err.message);
+  }
 }
 let flashT=null;
-function flash(kind,icon,who,what){
+function hideFlash(){ clearTimeout(flashT); $('big').classList.remove('on'); }
+function flash(kind,ic,who,what){
   const b=$('big'); b.className='big-result on '+kind;
-  b.querySelector('.icon').textContent=icon;
+  b.querySelector('.icon').innerHTML=icon(ic);
   b.querySelector('.who').textContent=who;
-  b.querySelector('.what').textContent=what;
+  b.querySelector('.what').textContent=what||'';
   if(navigator.vibrate) navigator.vibrate(kind==='ok'?60:[80,60,80]);
-  clearTimeout(flashT); flashT=setTimeout(()=>b.classList.remove('on'), 1700);
+  clearTimeout(flashT);
+  // A blocked entry stops the lane anyway — hold it until staff acknowledge,
+  // so the message cannot vanish while they are talking to the person.
+  if(kind==='bad'){ b.querySelector('.dismiss').textContent='Tap to dismiss'; }
+  else { b.querySelector('.dismiss').textContent=''; flashT=setTimeout(hideFlash, kind==='ok'?1500:2800); }
 }
 
+// The scanner library is a third-party CDN script and venue wifi is the thing
+// most likely to be missing, so it loads on first use rather than blocking the
+// page — and says so plainly when it cannot.
+function loadScanner(){
+  if(window.Html5Qrcode) return Promise.resolve();
+  return new Promise((res,rej)=>{
+    const s=document.createElement('script');
+    s.src='https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js';
+    s.onload=()=>res(); s.onerror=()=>rej(new Error('Scanner could not load — no connection. Search by email instead.'));
+    document.head.appendChild(s);
+  });
+}
+function scanIdle(){ $('reader').classList.remove('on'); $('scan-toggle').innerHTML=icon('scan')+'Scan'; $('scan-toggle').disabled=false; }
 async function toggleScan(){
-  if (scanner){ await scanner.stop().catch(()=>{}); scanner=null; $('reader').style.display='none'; $('scan-toggle').textContent='Scan QR'; return; }
-  $('reader').style.display='block'; $('scan-toggle').textContent='Stop';
-  scanner=new Html5Qrcode('reader');
+  if (scannerLoading) return;
+  if (scanner){ await scanner.stop().catch(()=>{}); scanner=null; scanIdle(); return; }
+  scannerLoading=true;
+  $('scan-toggle').disabled=true; $('scan-toggle').textContent='Starting…';
   try {
-    await scanner.start({ facingMode:'environment' }, { fps:8, qrbox:{ width:230, height:230 } }, async text=>{
+    await loadScanner();
+    $('reader').classList.add('on');
+    scanner=new Html5Qrcode('reader');
+    const box=Math.min(230, Math.max(150, $('reader').clientWidth-60));
+    await scanner.start({ facingMode:'environment' }, { fps:8, qrbox:{ width:box, height:box } }, async text=>{
       if (scanBusy) return; scanBusy=true;
       await doCheckin({ qr_code: text, mode: scanMode });
       setTimeout(()=>{ scanBusy=false; }, 1800);   // debounce same-code rescans
     });
+    $('scan-toggle').innerHTML=icon('x')+'Stop'; $('scan-toggle').disabled=false;
   } catch(err){
-    $('reader').style.display='none'; $('scan-toggle').textContent='Scan QR'; scanner=null;
-    flash('bad','✕','Camera unavailable', err.message||'Grant camera permission and use HTTPS');
-  }
+    scanner=null; scanIdle();
+    flash('bad','x','Camera unavailable', err.message||'Allow camera access for this site and make sure the page is on https.');
+  } finally { scannerLoading=false; }
 }
 </script>
 </body>

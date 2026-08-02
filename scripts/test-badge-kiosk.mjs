@@ -63,6 +63,27 @@ r=await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id
 t('kiosk print with check_in:true checks the attendee in', r.status===201 && r.data.checked_in_now===true);
 t('registrant now checked in', (await pool.query(`SELECT checked_in_at FROM registrants WHERE id=$1`,[reg.id])).rows[0].checked_in_at!==null);
 
+console.log('\nlane (gate) on the print-triggered check-in');
+// The Check-in / check-out report has a Gate column and a "By gate" chart; a
+// print-triggered check-in must land in the same breakdown as a door scan.
+const scanGates=async()=>(await pool.query(
+  `SELECT gate FROM checkin_scans WHERE registrant_id=$1 AND method='badge_print' ORDER BY scanned_at DESC`,[reg.id])).rows.map(r=>r.gate);
+await pool.query(`DELETE FROM checkin_scans WHERE event_id=$1`,[ev.id]);
+await pool.query(`UPDATE registrants SET checked_in_at=NULL WHERE id=$1`,[reg.id]);
+r=await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id,template_id:tpl.id,method:'kiosk',check_in:true,gate:'Hall B door'});
+t('print check-in is logged with its lane', r.data.checked_in_now===true && (await scanGates())[0]==='Hall B door');
+
+await pool.query(`DELETE FROM checkin_scans WHERE event_id=$1`,[ev.id]);
+await pool.query(`UPDATE registrants SET checked_in_at=NULL WHERE id=$1`,[reg.id]);
+await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id,template_id:tpl.id,method:'kiosk',check_in:true,gate:'   '});
+t('a blank lane stores NULL, not an empty string', (await scanGates())[0]===null);
+
+await pool.query(`DELETE FROM checkin_scans WHERE event_id=$1`,[ev.id]);
+await pool.query(`UPDATE registrants SET checked_in_at=NULL WHERE id=$1`,[reg.id]);
+await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id,template_id:tpl.id,method:'kiosk',check_in:true});
+t('an omitted lane still checks in', (await scanGates()).length===1);
+
+await pool.query(`DELETE FROM checkin_scans WHERE event_id=$1`,[ev.id]);
 for(const q of ['badge_prints','badge_templates','badge_settings']) await pool.query(`DELETE FROM ${q} WHERE event_id=$1`,[ev.id]);
 await pool.query(`DELETE FROM registrants WHERE event_id=$1`,[ev.id]);
 await pool.query(`DELETE FROM users WHERE email LIKE 'kiosk_%@t.test'`);

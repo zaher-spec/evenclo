@@ -2,55 +2,104 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>Badge kiosk — evenclo.</title>
 <style>
 :root { --purple:#3a2451; --purple2:#624185; --bg:#1a1526; --surface:#241d33; --border:#3a2f52;
-  --text:#f3f0fa; --muted:#a99fc4; --ok:#3ddc84; --danger:#ff5c7c; --warn:#ffb454; }
+  --text:#f3f0fa; --muted:#a99fc4; --ok:#3ddc84; --danger:#ff5c7c; --warn:#ffb454;
+  --focus:#b79aff; --tap:44px; }
 * { box-sizing:border-box; margin:0; padding:0; }
-body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; overflow:hidden; }
-.topbar { display:flex; align-items:center; gap:14px; padding:14px 20px; background:var(--surface); border-bottom:1px solid var(--border); }
+/* One column, three rows: the stage takes what is left. The old fixed 118px
+   offset broke the moment the topbar wrapped, and put the camera preview off
+   the bottom of an overflow:hidden page. */
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text);
+  height:100vh; height:100dvh; display:flex; flex-direction:column; overflow:hidden;
+  -webkit-text-size-adjust:100%; }
+
+:focus-visible { outline:3px solid var(--focus); outline-offset:2px; border-radius:8px; }
+
+.topbar { flex:none; display:flex; align-items:center; gap:12px; padding:12px 20px; background:var(--surface);
+  border-bottom:1px solid var(--border); flex-wrap:wrap; }
 .brand { font-weight:800; color:#fff; }
+.ev { font-size:13px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:34ch; }
 .topbar .sp { flex:1; }
-.status-chip { font-size:12px; font-weight:600; padding:5px 12px; border-radius:20px; background:#2e2742; color:var(--muted); }
+.status-chip { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600;
+  padding:6px 12px; border-radius:20px; background:#2e2742; color:var(--muted); }
 .status-chip.on { background:rgba(61,220,132,.16); color:var(--ok); }
 .status-chip.off { background:rgba(255,92,124,.16); color:var(--danger); }
-.ci-banner { text-align:center; font-size:13px; font-weight:700; padding:8px; letter-spacing:.02em; }
+.dot { width:7px; height:7px; border-radius:50%; background:currentColor; flex:none; }
+
+.ci-banner { flex:none; text-align:center; font-size:13px; font-weight:700; padding:8px; letter-spacing:.02em; }
 .ci-banner.on { background:rgba(61,220,132,.14); color:var(--ok); }
 .ci-banner.off { background:#2e2742; color:var(--muted); }
-.stage { display:flex; flex-direction:column; align-items:center; justify-content:center; height:calc(100vh - 118px); padding:20px; text-align:center; transition:background .3s; }
+
+.stage { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; align-items:center;
+  justify-content:center; padding:20px; text-align:center; transition:background .3s; }
 .stage.flash-ok { background:rgba(61,220,132,.10); } .stage.flash-err { background:rgba(255,92,124,.10); }
+@media (prefers-reduced-motion:reduce){ .stage { transition:none; } }
 .big { font-size:min(9vw,84px); font-weight:800; line-height:1.05; margin-bottom:10px; }
+.big svg { width:min(18vw,110px); height:min(18vw,110px); }
 .sub { font-size:min(4vw,26px); color:var(--muted); }
-.hint { color:var(--muted); font-size:15px; margin-top:26px; max-width:520px; line-height:1.5; }
 .scan-in { position:absolute; opacity:0; pointer-events:none; }
-.result-name { font-size:min(7vw,64px); font-weight:800; }
-.result-cat { display:inline-block; margin-top:10px; font-size:20px; font-weight:700; color:#fff; background:var(--purple2); padding:4px 16px; border-radius:20px; }
-.tick { font-size:80px; line-height:1; }
-.controls { position:fixed; bottom:0; left:0; right:0; display:flex; gap:10px; align-items:center; padding:12px 20px; background:var(--surface); border-top:1px solid var(--border); }
-.btn { border:1px solid var(--border); background:#2e2742; color:var(--text); padding:9px 14px; border-radius:9px; font-size:13px; font-weight:600; cursor:pointer; }
+.result-name { font-size:min(7vw,64px); font-weight:800; line-height:1.1; overflow-wrap:anywhere; }
+.result-cat { display:inline-block; margin-top:12px; font-size:20px; font-weight:700; color:#fff;
+  background:var(--purple2); padding:5px 16px; border-radius:20px; }
+.result-note { margin-top:16px; font-size:17px; color:var(--muted); }
+#reader { width:100%; max-width:360px; margin:14px auto 0; border-radius:12px; overflow:hidden; display:none; }
+#reader.on { display:block; }
+video { display:none; width:100%; max-width:360px; margin-top:14px; border-radius:12px; }
+video.on { display:block; }
+
+.controls { flex:none; display:flex; gap:10px; align-items:center; flex-wrap:wrap; padding:12px 20px;
+  padding-bottom:calc(12px + env(safe-area-inset-bottom)); background:var(--surface); border-top:1px solid var(--border); }
+.btn { min-height:var(--tap); border:1px solid var(--border); background:#2e2742; color:var(--text);
+  padding:0 16px; border-radius:9px; font-size:14px; font-weight:600; font-family:inherit; cursor:pointer; }
 .btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
-select { background:#2e2742; color:var(--text); border:1px solid var(--border); border-radius:8px; padding:8px 10px; font-size:13px; }
-label.tog { display:flex; align-items:center; gap:7px; font-size:13px; color:var(--muted); cursor:pointer; }
-.queue { font-size:12px; color:var(--muted); }
-video { display:none; }
+select { min-height:var(--tap); background:#2e2742; color:var(--text); border:1px solid var(--border);
+  border-radius:8px; padding:0 10px; font-size:13px; font-family:inherit; max-width:22ch; }
+/* Which lane this machine is. Shares its key with the check-in page: one
+   device stands in one place. */
+.lane { min-height:var(--tap); width:16ch; background:#2e2742; color:var(--text);
+  border:1px dashed var(--border); border-radius:8px; padding:0 12px; font-size:13px;
+  font-family:inherit; text-overflow:ellipsis; }
+.lane::placeholder { color:var(--muted); }
+.lane:focus { outline:none; border-style:solid; border-color:var(--purple2); }
+.lane:focus-visible { outline:3px solid var(--focus); outline-offset:2px; }
+label.tog { display:inline-flex; align-items:center; gap:8px; min-height:var(--tap); font-size:13.5px;
+  color:var(--muted); cursor:pointer; }
+label.tog input { width:19px; height:19px; accent-color:var(--purple2); cursor:pointer; }
+.queue { font-size:12px; color:var(--warn); font-weight:600; }
+.panel { max-width:44ch; }
+.panel h2 { font-size:20px; margin-bottom:8px; }
+.panel p { font-size:15px; color:var(--muted); line-height:1.5; margin-bottom:16px; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
 </style>
 </head>
 <body>
+
+<svg class="sr-only" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5 9.5 18 20 6.5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6 18 18M18 6 6 18"/></symbol>
+</svg>
+
 <div class="topbar">
   <span class="brand">Badge kiosk</span>
-  <span class="status-chip" id="qz-chip">Printer: connecting…</span>
-  <select id="printer-sel" title="Printer" style="display:none;"></select>
+  <span class="ev" id="ev"></span>
+  <span class="status-chip" id="qz-chip" role="status"><span class="dot"></span>Printer: connecting…</span>
+  <select id="printer-sel" aria-label="Target printer" style="display:none;"></select>
+  <input class="lane" id="lane" list="lane-names" placeholder="Name this lane" maxlength="40" autocomplete="off" aria-label="Lane or gate name" />
+  <datalist id="lane-names"></datalist>
   <div class="sp"></div>
   <label class="tog"><input type="checkbox" id="cam-toggle" /> Camera scan</label>
-  <span class="queue" id="queue"></span>
+  <span class="queue" id="queue" role="status"></span>
 </div>
-<div class="ci-banner off" id="ci-banner">Check-in on print: OFF</div>
+<div class="ci-banner off" id="ci-banner" role="status">Check-in on print: OFF</div>
 
-<div class="stage" id="stage">
+<div class="stage" id="stage" aria-live="polite">
   <div class="big" id="msg">Ready to scan</div>
   <div class="sub" id="msg2">Scan an attendee's QR code to print their badge.</div>
-  <p class="hint" id="hint"></p>
+  <video id="video" playsinline muted></video>
+  <div id="reader"></div>
 </div>
 
 <div class="controls">
@@ -60,10 +109,8 @@ video { display:none; }
   <button class="btn btn-primary" id="focus-btn">Ready for next scan</button>
 </div>
 
-<input class="scan-in" id="scan-in" autocomplete="off" />
-<video id="video" playsinline></video>
-<div id="reader" style="max-width:360px;margin:8px auto 0;"></div>
-<audio id="beep-ok" preload="auto"></audio>
+<input class="scan-in" id="scan-in" autocomplete="off" aria-label="Scanner input" />
+
 <script src="/shell.js"></script>
 <script>
 const $=id=>document.getElementById(id);
@@ -71,19 +118,48 @@ const qs=new URLSearchParams(location.search); const eventId=qs.get('event');
 let CERT='', settings={check_in_on_print:false,reprint_policy:'allow',dedupe_seconds:10};
 let qzReady=false, busy=false, lastResolve=null, printer=null;
 let localSeen=new Map();       // qr -> ts, client-side dedupe
-let queue=[];                  // offline print queue
+const QKEY='badge_q_'+(eventId||'');
+
+function icon(n){ return '<svg aria-hidden="true"><use href="#i-'+n+'"/></svg>'; }
+function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+// ── lane ────────────────────────────────────────────────────────────────────
+// Sent as `gate` on the print's check-in row, so a print-triggered check-in
+// lands in the same "By gate" breakdown as the door's scans. Same storage key
+// as checkin.html — one machine, one physical position.
+const LANE_KEY='evenclo_lane_'+(eventId||''), LANES_KEY='evenclo_lanes_'+(eventId||'');
+function lane(){ return ($('lane').value||'').trim(); }
+function renderLanes(){
+  let all=[]; try{ all=JSON.parse(localStorage.getItem(LANES_KEY)||'[]'); }catch{}
+  $('lane-names').innerHTML=all.map(n=>'<option value="'+escapeHtml(n)+'"></option>').join('');
+}
+function saveLane(){
+  const v=lane();
+  try {
+    localStorage.setItem(LANE_KEY,v);
+    if(v){ let all=[]; try{ all=JSON.parse(localStorage.getItem(LANES_KEY)||'[]'); }catch{}
+      if(!all.includes(v)){ all.push(v); localStorage.setItem(LANES_KEY,JSON.stringify(all.slice(-12))); renderLanes(); } }
+  } catch{}
+}
 
 async function api(p,o={}){const r=await fetch('/dashboard/api'+p,{...o,credentials:'include',headers:{'Content-Type':'application/json',...(o.headers||{})},body:o.body&&typeof o.body!=='string'?JSON.stringify(o.body):o.body});const ct=r.headers.get('content-type')||'';const d=ct.includes('json')?await r.json().catch(()=>({})):await r.text();if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;e.body=d;throw e;}return d;}
 
 function show(msg, sub, cls){ $('msg').textContent=msg; $('msg2').innerHTML=sub||''; const st=$('stage'); st.classList.remove('flash-ok','flash-err'); if(cls)st.classList.add(cls); }
 function flash(ok){ const st=$('stage'); st.classList.remove('flash-ok','flash-err'); st.classList.add(ok?'flash-ok':'flash-err'); setTimeout(()=>st.classList.remove('flash-ok','flash-err'),700); }
 function beep(good){ try{ const a=new AudioContext(); const o=a.createOscillator(); const g=a.createGain(); o.connect(g); g.connect(a.destination); o.frequency.value=good?880:220; g.gain.value=.12; o.start(); setTimeout(()=>{o.stop();a.close();},good?120:300);}catch(e){} }
-function setQueue(){ $('queue').textContent = queue.length ? `${queue.length} queued (offline)` : ''; }
+
+// ── offline print queue ─────────────────────────────────────────────────────
+// Persisted, because a kiosk that reloads or is nudged mid-shift used to drop
+// every badge it was holding, silently. Only the ids are stored — the badge
+// HTML is re-rendered at print time, so it stays small and never goes stale.
+function loadQ(){ try{ return JSON.parse(localStorage.getItem(QKEY)||'[]'); }catch{ return []; } }
+function saveQ(q){ try{ localStorage.setItem(QKEY,JSON.stringify(q)); }catch{} setQueue(); }
+function setQueue(){ const n=loadQ().length; $('queue').textContent = n ? n+' badge'+(n===1?'':'s')+' waiting to print' : ''; }
 
 // ── QZ Tray ──
 async function initQZ(){
   try{ CERT = await (await fetch('/dashboard/api/badge/qz-cert',{credentials:'include'})).text(); }catch(e){}
-  if(typeof qz==='undefined'){ $('qz-chip').textContent='Printer: install QZ Tray'; $('qz-chip').className='status-chip off'; return; }
+  if(typeof qz==='undefined'){ setChip('off','Printer: install QZ Tray'); return; }
   qz.security.setCertificatePromise(res=>res(CERT));
   qz.security.setSignaturePromise(toSign=>async(resolve,reject)=>{
     try{ const r=await api('/badge/sign',{method:'POST',body:{request:toSign}}); resolve(r.signature); }catch(e){ reject(e); }
@@ -93,62 +169,72 @@ async function initQZ(){
     qzReady=true;
     const printers=await qz.printers.find();
     printer = localStorage.getItem('badge_printer_'+eventId) || (Array.isArray(printers)?printers[0]:printers);
-    const sel=$('printer-sel'); sel.style.display=''; sel.innerHTML=(Array.isArray(printers)?printers:[printers]).map(p=>`<option ${p===printer?'selected':''}>${p}</option>`).join('');
+    const sel=$('printer-sel'); sel.style.display=''; sel.innerHTML=(Array.isArray(printers)?printers:[printers]).map(p=>`<option ${p===printer?'selected':''}>${escapeHtml(p)}</option>`).join('');
     sel.onchange=()=>{ printer=sel.value; localStorage.setItem('badge_printer_'+eventId,printer); };
-    $('qz-chip').textContent='Printer: '+printer; $('qz-chip').className='status-chip on';
+    setChip('on','Printer: '+printer);
     flushQueue();
-  }catch(e){ $('qz-chip').textContent='Printer: not connected'; $('qz-chip').className='status-chip off'; }
+  }catch(e){ setChip('off','Printer: not connected'); }
 }
+function setChip(state,text){ const c=$('qz-chip'); c.className='status-chip '+state; c.innerHTML='<span class="dot"></span>'+escapeHtml(text); }
 
 async function printHtml(html){
   if(!qzReady) throw new Error('Printer not connected');
   const cfg=qz.configs.create(printer,{rasterize:true,scaleContent:true});
   await qz.print(cfg,[{type:'html',format:'plain',data:html}]);
 }
+function badgeHtml(regId, templateId){ return api(`/events/${eventId}/registrants/${regId}/badge.html?template=${templateId}`); }
 
 // ── scan handling ──
+function pruneSeen(now){ const ttl=settings.dedupe_seconds*1000; for(const [k,t] of localSeen){ if(now-t>ttl) localSeen.delete(k); } }
 async function handleScan(code){
   code=(code||'').trim(); if(!code||busy) return;
   const now=Date.now();
+  pruneSeen(now);                                                                  // the map used to grow all day
   if(localSeen.has(code) && now-localSeen.get(code) < settings.dedupe_seconds*1000){ return; } // silent client dedupe
   localSeen.set(code, now);
-  busy=true; show('Looking up…','',''); 
+  busy=true; show('Looking up…','','');
   try{
     const override = $('reprint').dataset.for===code;
     const res=await api(`/events/${eventId}/badge/kiosk-resolve`,{method:'POST',body:{qr_code:code, override}});
     lastResolve=res; $('reprint').style.display='none'; delete $('reprint').dataset.for;
     const checkIn = $('ci-override').checked;
     // fetch the badge HTML (same renderer as everything else)
-    const html = await api(`/events/${eventId}/registrants/${res.registrant.id}/badge.html?template=${res.template_id}`);
+    const html = await badgeHtml(res.registrant.id, res.template_id);
     // print (or queue if the printer's momentarily gone)
     let printed=true;
     try{ await printHtml(html); }
-    catch(e){ queue.push({html,reg:res.registrant.id}); setQueue(); printed=false; }
+    catch(e){ const q=loadQ(); q.push({reg:res.registrant.id, tpl:res.template_id, name:res.registrant.full_name}); saveQ(q); printed=false; }
     // record + optional check-in (server is source of truth for check-in)
     let rec=null;
-    try{ rec=await api(`/events/${eventId}/badge-prints`,{method:'POST',body:{registrant_id:res.registrant.id,template_id:res.template_id,method:'kiosk',check_in:checkIn}}); }catch(e){}
+    try{ rec=await api(`/events/${eventId}/badge-prints`,{method:'POST',body:{registrant_id:res.registrant.id,template_id:res.template_id,method:'kiosk',check_in:checkIn,gate:lane()}}); }catch(e){}
     const ci = rec && rec.checked_in_now;
-    show('', '', 'flash-ok'); flash(true); beep(true);
-    $('msg').innerHTML=`<span class="tick">✓</span>`;
+    flash(true); beep(true);
+    $('msg').innerHTML=icon('check');
     $('msg2').innerHTML=`<div class="result-name">${escapeHtml(res.registrant.full_name)}</div>`
       + (res.registrant.attendee_type_name?`<div class="result-cat">${escapeHtml(res.registrant.attendee_type_name)}</div>`:'')
-      + `<div style="margin-top:16px;font-size:17px;color:var(--muted)">${printed?'Badge printing':'Queued (printer offline)'}${ci?' · checked in':''}${res.already_printed?' · reprint':''}</div>`;
+      + `<div class="result-note">${printed?'Badge printing':'Held — printer offline, will print when it reconnects'}${ci?' · checked in':''}${res.already_printed?' · reprint':''}</div>`;
     resetSoon();
   }catch(e){
     beep(false); flash(false);
     if(e.status===429){ busy=false; return; } // dedupe bounce, stay ready
-    show('✕', escapeHtml(e.message||'Could not print'), 'flash-err');
-    if(e.body && e.body.can_override){ const rb=$('reprint'); rb.style.display=''; rb.dataset.for=code; $('msg2').innerHTML+='<div style="margin-top:10px;font-size:15px;">Tap “Reprint anyway” to override.</div>'; }
+    $('msg').innerHTML=icon('x'); $('msg2').innerHTML=`<div class="sub">${escapeHtml(e.message||'Could not print')}</div>`;
+    $('stage').classList.add('flash-err');
+    if(e.body && e.body.can_override){ const rb=$('reprint'); rb.style.display=''; rb.dataset.for=code; $('msg2').innerHTML+='<div class="result-note">This badge has already been printed. Use “Reprint anyway” if it was lost or damaged.</div>'; }
     resetSoon(2600);
   } finally { busy=false; }
 }
-function resetSoon(ms=2200){ clearTimeout(window._rt); window._rt=setTimeout(()=>{ if(!busy){ show('Ready to scan','Scan a QR code to print the badge.',''); focusScan(); } }, ms); }
+function resetSoon(ms=2200){ clearTimeout(window._rt); window._rt=setTimeout(()=>{ if(!busy){ show('Ready to scan','Scan an attendee’s QR code to print their badge.',''); focusScan(); } }, ms); }
 
 async function flushQueue(){
-  if(!qzReady||!queue.length) return;
-  const pending=queue.slice(); queue=[]; setQueue();
-  for(const job of pending){ try{ await printHtml(job.html); }catch(e){ queue.push(job); } }
-  setQueue();
+  const q=loadQ();
+  if(!qzReady||!q.length) return;
+  const pending=q.slice(); saveQ([]);
+  const failed=[];
+  for(const job of pending){
+    try{ await printHtml(await badgeHtml(job.reg, job.tpl)); }
+    catch(e){ failed.push(job); }
+  }
+  saveQ(failed.concat(loadQ()));
 }
 setInterval(flushQueue, 8000);
 
@@ -156,19 +242,25 @@ setInterval(flushQueue, 8000);
 function focusScan(){ if(!$('cam-toggle').checked) $('scan-in').focus(); }
 $('focus-btn').onclick=focusScan;
 $('scan-in').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const v=$('scan-in').value; $('scan-in').value=''; handleScan(v); } });
-$('scan-in').addEventListener('blur',()=>{ if(!$('cam-toggle').checked) setTimeout(focusScan,150); });
-$('reprint').onclick=()=>{ const code=$('reprint').dataset.for; if(code) handleScan(code); };
+// Keep the wedge scanner captured, but never trap focus: if the operator moved
+// to a real control (printer select, a toggle, Tab), let them have it.
+$('scan-in').addEventListener('blur',e=>{
+  if($('cam-toggle').checked || e.relatedTarget) return;
+  setTimeout(focusScan,150);
+});
+$('stage').addEventListener('click',focusScan);
+$('reprint').onclick=()=>{ const code=$('reprint').dataset.for; if(code){ localSeen.delete(code); handleScan(code); } };
 
 // camera: native BarcodeDetector (fast, Chrome/Android) with an html5-qrcode
 // fallback for the browsers that lack it (Firefox, Safari, most desktops).
 let camStream=null, camTimer=null, qrScanner=null;
-function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('load failed')); document.head.appendChild(s); }); }
+function loadScript(src){ return new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('Scanner could not load — no connection')); document.head.appendChild(s); }); }
 async function startCamera(){
   // Camera needs a secure context (https or localhost).
   if(!window.isSecureContext || !navigator.mediaDevices){ show('Camera needs HTTPS','Open this page over https, or use a hardware scanner.',''); return false; }
   if('BarcodeDetector' in window){
     camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
-    $('video').style.display=''; $('reader').style.display='none';
+    $('video').classList.add('on'); $('reader').classList.remove('on');
     $('video').srcObject=camStream; await $('video').play();
     const det=new BarcodeDetector({formats:['qr_code']});
     camTimer=setInterval(async()=>{ if(busy)return; try{ const codes=await det.detect($('video')); if(codes[0]) handleScan(codes[0].rawValue); }catch(e){} }, 400);
@@ -176,7 +268,7 @@ async function startCamera(){
   }
   // fallback: html5-qrcode manages its own <video> inside #reader
   if(typeof Html5Qrcode==='undefined'){ await loadScript('https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js'); }
-  $('video').style.display='none'; $('reader').style.display='';
+  $('video').classList.remove('on'); $('reader').classList.add('on');
   qrScanner=new Html5Qrcode('reader',{verbose:false});
   let last=0;
   await qrScanner.start({facingMode:'environment'},{fps:10,qrbox:220},
@@ -187,26 +279,40 @@ async function stopCamera(){
   if(camTimer){ clearInterval(camTimer); camTimer=null; }
   if(camStream){ camStream.getTracks().forEach(t=>t.stop()); camStream=null; }
   if(qrScanner){ try{ await qrScanner.stop(); qrScanner.clear(); }catch(e){} qrScanner=null; }
-  $('reader').style.display='none';
+  $('reader').classList.remove('on'); $('video').classList.remove('on');
 }
 $('cam-toggle').addEventListener('change', async ()=>{
   if($('cam-toggle').checked){
     try{ const ok=await startCamera(); if(!ok) $('cam-toggle').checked=false; }
-    catch(e){ show('Camera unavailable',escapeHtml(e.message),''); $('cam-toggle').checked=false; }
+    catch(e){ show('Camera unavailable', escapeHtml(e.message),''); $('cam-toggle').checked=false; }
   }else{ await stopCamera(); focusScan(); }
 });
 
 $('ci-override').addEventListener('change',()=>{ updateBanner($('ci-override').checked); });
 function updateBanner(on){ const b=$('ci-banner'); b.textContent='Check-in on print: '+(on?'ON':'OFF'); b.className='ci-banner '+(on?'on':'off'); }
-function escapeHtml(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 
 // ── boot ──
 (async()=>{
-  if(!eventId){ document.body.innerHTML='<p style="padding:30px;">Open from an event (missing ?event=).</p>'; return; }
+  if(!eventId){
+    // Never wipe <body> — that removes the nav and strands the lane.
+    show('No event selected','<div class="panel"><p>Open the print kiosk from an event so it knows which badges to print.</p></div>','');
+    document.querySelector('.controls').style.display='none'; $('ci-banner').style.display='none';
+    return;
+  }
   try{ settings=await api(`/events/${eventId}/badge-settings`); }catch(e){}
+  try{
+    const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+    // Two lanes on two machines look identical without this.
+    if(ev){ $('ev').textContent=ev.title; document.title=ev.title+' — Badge kiosk'; }
+  }catch(e){}
   $('ci-override').checked=!!settings.check_in_on_print; updateBanner(!!settings.check_in_on_print);
+  try{ $('lane').value=localStorage.getItem(LANE_KEY)||''; }catch{}
+  // Hand focus straight back to the scanner, or the next wedge scan types into
+  // the lane field instead of checking someone in.
+  renderLanes(); $('lane').addEventListener('change', ()=>{ saveLane(); focusScan(); });
+  setQueue();
   // load QZ Tray client library if present on the origin; otherwise degrade
-  const s=document.createElement('script'); s.src='/qz-tray.js'; s.onload=initQZ; s.onerror=()=>{ $('qz-chip').textContent='Printer: QZ Tray script missing'; $('qz-chip').className='status-chip off'; initQZ(); }; document.head.appendChild(s);
+  const s=document.createElement('script'); s.src='/qz-tray.js'; s.onload=initQZ; s.onerror=()=>{ setChip('off','Printer: QZ Tray script missing'); initQZ(); }; document.head.appendChild(s);
   focusScan();
   window.addEventListener('online', flushQueue);
 })();
