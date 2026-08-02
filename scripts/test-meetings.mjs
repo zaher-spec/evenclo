@@ -18,7 +18,7 @@ import { renderMeetingsHtml } from '../meetings-renderer.js';
 import {
   meetingSettings, canMeet, intervalFor, bulkSchedule, bookFromRegistration, BULK_MAX,
 } from '../meetings.js';
-import { safeTz, isValidTimezone, isLocalTime, resolveLocalTime } from '../tz.js';
+import { safeTz, isValidTimezone, isLocalTime, resolveLocalTime, applyLocalFields } from '../tz.js';
 
 let pass = 0;
 const t = async (n, f) => { try { await f(); console.log('  ok  ' + n); pass++; }
@@ -325,6 +325,31 @@ try {
     eq(new Date(before).toISOString(), '2026-03-08T06:30:00.000Z');
     eq(new Date(after).toISOString(),  '2026-03-08T07:30:00.000Z');
     eq(new Date(after) - new Date(before), 3600e3, 'one hour of real time between them');
+  });
+
+  // applyLocalFields is the write path every schedule endpoint shares —
+  // sessions, ticket sales windows, survey windows, campaign and email send
+  // times all go through it, so its rules are tested once here.
+  await t('applyLocalFields resolves only the keys the client actually sent', async () => {
+    const body = { title: 'x', starts_at_local: '2026-11-10T09:00' };
+    const r = await applyLocalFields(pool, 'Asia/Riyadh', body, ['starts_at', 'ends_at']);
+    eq(r.ok, true);
+    eq(new Date(body.starts_at).toISOString(), '2026-11-10T06:00:00.000Z');
+    eq('ends_at' in body, false, 'a field nobody sent is left alone, not nulled');
+  });
+
+  await t('a key sent as null clears the column instead of keeping the old value', async () => {
+    const body = { ends_at_local: null };
+    const r = await applyLocalFields(pool, 'Asia/Riyadh', body, ['starts_at', 'ends_at']);
+    eq(r.ok, true);
+    eq(body.ends_at, null);
+  });
+
+  await t('applyLocalFields refuses garbage instead of writing an epoch date', async () => {
+    const body = { starts_at_local: 'whenever' };
+    const r = await applyLocalFields(pool, 'UTC', body, ['starts_at']);
+    eq(r.ok, false);
+    assert.match(r.error, /not a valid date/);
   });
 
   await t('garbage is refused rather than becoming 1970', async () => {

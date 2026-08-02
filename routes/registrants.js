@@ -7,7 +7,7 @@ import { SEAT_LABEL_SQL } from './seating-admin.js';
 import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
-import { applyLocalFields } from '../tz.js';
+import { applyLocalFields, safeTz } from '../tz.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -1088,14 +1088,18 @@ export default function registrantsRoutes(pool) {
         pool.query(
           `SELECT (SELECT COUNT(*) FROM page_views WHERE event_id = $1) AS views,
                   (SELECT COUNT(*) FROM registrants WHERE event_id = $1) AS regs`, [ev.id]),
+        // Days are the VENUE's days. date_trunc on a timestamptz truncates in
+        // the server's zone (UTC on Cloud Run), which for a Cairo event filed
+        // every late-evening registration under the following day. Same fix,
+        // same reason as the charts in routes/reports.js.
         pool.query(
-          `SELECT date_trunc('day', created_at)::date AS d, COUNT(*) AS n FROM page_views
+          `SELECT date_trunc('day', created_at AT TIME ZONE $3)::date AS d, COUNT(*) AS n FROM page_views
            WHERE event_id = $1 AND created_at > NOW() - ($2 || ' days')::interval
-           GROUP BY 1 ORDER BY 1`, [ev.id, days]),
+           GROUP BY 1 ORDER BY 1`, [ev.id, days, safeTz(ev.timezone)]),
         pool.query(
-          `SELECT date_trunc('day', registered_at)::date AS d, COUNT(*) AS n FROM registrants
+          `SELECT date_trunc('day', registered_at AT TIME ZONE $3)::date AS d, COUNT(*) AS n FROM registrants
            WHERE event_id = $1 AND registered_at > NOW() - ($2 || ' days')::interval
-           GROUP BY 1 ORDER BY 1`, [ev.id, days]),
+           GROUP BY 1 ORDER BY 1`, [ev.id, days, safeTz(ev.timezone)]),
         pool.query(
           `SELECT COALESCE(NULLIF(referrer, ''), '(direct)') AS referrer, COUNT(*) AS n FROM page_views
            WHERE event_id = $1 GROUP BY 1 ORDER BY n DESC LIMIT 10`, [ev.id]),
@@ -1132,11 +1136,12 @@ export default function registrantsRoutes(pool) {
           ...rows.map(r => [new Date(r.created_at).toISOString(), r.page_slug, r.referrer, r.utm_source, r.utm_medium, r.utm_campaign].map(esc).join(','))];
       } else {
         const { rows } = await pool.query(
+          // Venue days, so the CSV agrees with the panel above it.
           `SELECT d, SUM(views) AS views, SUM(regs) AS registrations FROM (
-             SELECT date_trunc('day', created_at)::date AS d, COUNT(*) AS views, 0 AS regs FROM page_views WHERE event_id = $1 GROUP BY 1
+             SELECT date_trunc('day', created_at AT TIME ZONE $2)::date AS d, COUNT(*) AS views, 0 AS regs FROM page_views WHERE event_id = $1 GROUP BY 1
              UNION ALL
-             SELECT date_trunc('day', registered_at)::date AS d, 0, COUNT(*) FROM registrants WHERE event_id = $1 GROUP BY 1
-           ) x GROUP BY d ORDER BY d`, [ev.id]);
+             SELECT date_trunc('day', registered_at AT TIME ZONE $2)::date AS d, 0, COUNT(*) FROM registrants WHERE event_id = $1 GROUP BY 1
+           ) x GROUP BY d ORDER BY d`, [ev.id, safeTz(ev.timezone)]);
         lines = ['date,page_views,registrations',
           ...rows.map(r => [r.d instanceof Date ? r.d.toISOString().slice(0, 10) : r.d, r.views, r.registrations].map(esc).join(','))];
       }

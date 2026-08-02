@@ -10,7 +10,7 @@ import { streamPrivateFile } from '../private-upload.js';
 import { computeOrder } from '../payments/pricing.js';
 import { listExhibitPackages } from './exhibit.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
-import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink, normalizeProfile } from '../packages/sales.js';
+import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink, ensureExhibitorPassword, normalizeProfile } from '../packages/sales.js';
 import {
   sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, portalUrlFor,
 } from '../exhibitor-emails.js';
@@ -121,6 +121,10 @@ export default function exhibitAdminRoutes(pool) {
            RETURNING *`, [app.id, req.user.id, ev.id, unitId]);
       }
       const { token } = await issueMagicLink(client, user.id, 'login');
+      // This email is the password's only copy (039) — minted even on an event
+      // using one-time codes today, because the organizer can switch modes and
+      // an exhibitor who was never mailed a password would be locked out.
+      const password = await ensureExhibitorPassword(client, user.id);
       await client.query('COMMIT');
 
       await audit(req, ev, 'exhibit.application.approved', 'package_application', app.id,
@@ -131,7 +135,7 @@ export default function exhibitAdminRoutes(pool) {
         await sendApplicationApproved({
           pool, event: ev, to: { email: app.contact_email, name: app.contact_name },
           companyName: app.company_name, packageName: ep.name,
-          boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token),
+          boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
         });
         for (const l of losers.rows) {
           await sendApplicationRejected({
@@ -406,6 +410,7 @@ export default function exhibitAdminRoutes(pool) {
       await snapshotEntitlements(client, xp.id, ep.catalog_id);
       if (unit) await client.query(`UPDATE event_booth_units SET status='sold', updated_at=now() WHERE id=$1`, [unit.id]);
       const { token } = await issueMagicLink(client, user.id, 'login');
+      const password = await ensureExhibitorPassword(client, user.id);
       await client.query('COMMIT');
 
       await audit(req, ev, 'exhibit.package.granted', 'exhibitor_package', xp.id, {
@@ -416,7 +421,7 @@ export default function exhibitAdminRoutes(pool) {
       try {
         await sendBoothConfirmed({
           event: ev, to: { email: contact_email, name: contact_name }, companyName: company_name.trim(),
-          packageName: ep.name, boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token),
+          packageName: ep.name, boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
         });
       } catch (e) { console.error('comp email failed', xp.id, e.message); }
 

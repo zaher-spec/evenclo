@@ -276,7 +276,13 @@ export default function tenantRoutes(pool) {
         // only ever narrow the default of everyone-books-everyone.
         'meetings_enabled', 'meetings_allow_a2a', 'meetings_allow_a2x', 'meetings_allow_x2x',
         'meetings_slot_minutes', 'meetings_force_slot_minutes', 'meetings_exhibitor_approval',
-        'meetings_day_start', 'meetings_day_end'];
+        'meetings_day_start', 'meetings_day_end',
+        // How exhibitors sign in to the mobile app (migrations/039).
+        'exhibitor_signin_mode'];
+      if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_signin_mode')
+          && !['password', 'otp'].includes(req.body.exhibitor_signin_mode)) {
+        return res.status(400).json({ error: 'exhibitor_signin_mode must be "password" or "otp"' });
+      }
       if (Object.prototype.hasOwnProperty.call(req.body, 'meetings_slot_minutes')) {
         const n = Number(req.body.meetings_slot_minutes);
         if (!Number.isFinite(n) || n < 5 || n > 480) {

@@ -87,6 +87,50 @@ function shell({ event, heading, body, cta, ctaUrl, footNote }) {
 
 const origin = (event) => `https://${event.slug}.evenclo.com`;
 
+// The app credentials block, appended to every email that hands someone their
+// app login: booth confirmation and staff badge.
+//
+// Printed in full because the password is generated once and never recoverable
+// (ensureExhibitorPassword) — if it isn't in this email it exists nowhere. It
+// is printed even on an event currently using one-time codes: the organizer can
+// flip that switch any day, and an exhibitor whose password was never mailed
+// would be locked out of a mode they were moved into without warning. The copy
+// changes, the password doesn't.
+function appCredentials(event, email, password) {
+  if (!password) return '';
+  const otp = event.exhibitor_signin_mode === 'otp';
+  const note = otp
+    ? `This event signs you in with a code emailed at the time, so you don't need this password today — keep it in case the organizer switches the app to passwords.`
+    : `Sign in with these two — the app never asks for an event address. You can change the password from the app any time.`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:22px 0 0;background:#faf9fc;border:1px solid #e0d9ec;border-radius:10px;">
+    <tr><td style="padding:16px 18px;">
+      <div style="font-size:13px;font-weight:800;color:#2a2140;margin-bottom:8px;">Your <strong>evenclo</strong> app sign-in</div>
+      <div style="font-size:13.5px;color:#6f6591;line-height:1.9;">
+        Email: <strong style="color:#2a2140;">${esc(email)}</strong><br/>
+        Password: <strong style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;color:#2a2140;letter-spacing:.5px;">${esc(password)}</strong>
+      </div>
+      <div style="font-size:12px;color:#9a90b8;margin-top:10px;line-height:1.6;">
+        ${note} Keep this email — the password is not stored anywhere and we can't read it back to you.
+      </div>
+    </td></tr></table>`;
+}
+
+// One-time sign-in code. No link and no button on purpose: the whole point of
+// this mode is that nothing clickable and reusable lands in a mailbox.
+export async function sendExhibitorOtp({ event, to, code, minutes }) {
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || to.email,
+    subject: `${code} is your sign-in code — ${event.title}`,
+    html: shell({
+      event,
+      heading: 'Your sign-in code',
+      body: `<p>Enter this code in the <strong>evenclo</strong> app to sign in to your booth at ${esc(event.title)}.</p>
+             <div style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${event.primary_color || '#6c47ff'};">${esc(code)}</div>`,
+      footNote: `The code expires in ${Number(minutes) || 10} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.`,
+    }),
+  });
+}
+
 // Application received — approval_first only. Deliberately says nothing is owed
 // yet, because the biggest support question here is "have I paid?".
 export async function sendApplicationReceived({ pool, event, to, companyName, packageName }) {
@@ -108,7 +152,7 @@ export async function sendApplicationReceived({ pool, event, to, companyName, pa
 // it appears in the subject, the body and the footer. No payment step: the CTA
 // takes them to their portal to set a password, add a badge photo, and see
 // what else is needed — approving a package no longer runs a charge.
-export async function sendApplicationApproved({ pool, event, to, companyName, packageName, boothCode, portalUrl }) {
+export async function sendApplicationApproved({ pool, event, to, companyName, packageName, boothCode, portalUrl, password }) {
   const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_approved', DEFAULT_APPLICATION_APPROVED_TEMPLATE);
   const vars = {
     company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
@@ -120,7 +164,7 @@ export async function sendApplicationApproved({ pool, event, to, companyName, pa
     html: shell({
       event,
       heading: "You're confirmed",
-      body: merge(tpl.body_html, vars),
+      body: merge(tpl.body_html, vars) + appCredentials(event, to.email, password),
       cta: 'Open your exhibitor portal', ctaUrl: portalUrl,
     }),
   });
@@ -145,7 +189,7 @@ export async function sendApplicationRejected({ pool, event, to, companyName, pa
 
 // Confirmed — this is the one that matters. It carries the magic link, and it is
 // the only way the exhibitor ever reaches their portal.
-export async function sendBoothConfirmed({ event, to, companyName, packageName, boothCode, portalUrl, invoiceNumber, firstDeadline }) {
+export async function sendBoothConfirmed({ event, to, companyName, packageName, boothCode, portalUrl, invoiceNumber, firstDeadline, password }) {
   const due = firstDeadline ? new Date(firstDeadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null;
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
@@ -155,7 +199,8 @@ export async function sendBoothConfirmed({ event, to, companyName, packageName, 
       heading: "You're confirmed",
       body: `<p><strong>${esc(packageName)}</strong>${boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : ''} is confirmed for ${esc(companyName)}.</p>
              <p>Next: upload your artwork, add your stand staff and give us a point of contact. Everything lives in your exhibitor portal.</p>
-             ${due ? `<p>Your first deadline is <strong>${esc(due)}</strong>.</p>` : ''}`,
+             ${due ? `<p>Your first deadline is <strong>${esc(due)}</strong>.</p>` : ''}
+             ${appCredentials(event, to.email, password)}`,
       cta: 'Open your exhibitor portal', ctaUrl: portalUrl,
       footNote: `${invoiceNumber ? `Invoice ${esc(invoiceNumber)}. ` : ''}This link is personal to you — anyone with it can manage your booth, so don't forward it.`,
     }),
@@ -222,14 +267,14 @@ export const DEFAULT_STAFF_BADGE_READY_TEMPLATE = {
     `<p>You're all set for <strong>{{company_name}}</strong> at {{event_title}}.</p>` +
     `<p>Your badge QR code is below — bring it (printed or on your phone) to check in.</p>` +
     `{{qr_image}}` +
-    `<p>Set up a password so you can sign in on the <strong>evenclo</strong> mobile app — that's also where you'll capture leads at the booth.</p>`,
+    `<p>Your sign-in for the <strong>evenclo</strong> mobile app is below — that's where you'll capture leads at the booth.</p>`,
 };
 
 // Sent when the exhibitor's own portal creates a new staff badge
 // (routes/exhibitor-portal.js POST /exhibitor/staff). Every named staff
 // member gets their own login (not just the original applicant), so each of
 // them gets this — their QR code plus a way to set up the mobile app.
-export async function sendStaffBadgeReady({ pool, event, to, companyName, qrCode, token }) {
+export async function sendStaffBadgeReady({ pool, event, to, companyName, qrCode, token, password }) {
   const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_staff_badge_ready', DEFAULT_STAFF_BADGE_READY_TEMPLATE);
   const qrImage = qrCode ? `<img src="cid:qrcode" alt="Your badge QR" width="180" height="180" style="display:block;margin:16px 0;" />` : '';
   const vars = { company_name: esc(companyName), event_title: esc(event.title), qr_image: qrImage };
@@ -242,8 +287,11 @@ export async function sendStaffBadgeReady({ pool, event, to, companyName, qrCode
     html: shell({
       event,
       heading: 'Your badge is ready',
-      body: merge(tpl.body_html, vars),
-      cta: 'Set up your app login', ctaUrl: webUrl,
+      body: merge(tpl.body_html, vars) + appCredentials(event, to.email, password),
+      // The set-a-password link stays even though a password is printed above:
+      // it is the only route back in for anyone who deletes this email, and it
+      // is what an exhibitor uses to pick a password they'll remember.
+      cta: 'Choose your own password', ctaUrl: webUrl,
       footNote: `On your phone with the <strong>evenclo</strong> app installed? <a href="${esc(appUrl)}" style="color:${event.primary_color || '#6c47ff'};font-weight:700;text-decoration:none;">Open in the app</a>.`,
     }),
   });

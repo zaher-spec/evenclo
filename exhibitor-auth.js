@@ -9,8 +9,11 @@
 // vendor. So: separate table, separate cookie, separate audience, separate
 // middleware. Nothing here can ever satisfy requireTenantUser, and vice versa.
 
+import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { hashToken } from './packages/sales.js';
+
+const OTP_TTL_MIN = 10;
 
 const COOKIE_NAME = 'evenclo_exhibitor';
 const AUDIENCE = 'exhibitor';
@@ -55,6 +58,42 @@ export async function redeemToken(pool, rawToken) {
     user: { id: t.exhibitor_user_id, email: t.email, name: t.name },
     exhibitor_id: t.exhibitor_id, event_id: t.event_id, event_slug: t.event_slug, purpose: t.purpose,
   };
+}
+
+// ── one-time codes ──────────────────────────────────────────
+//
+// Same table as the magic links (purpose='otp'), same hashing — a leaked
+// exhibitor_tokens must not hand out logins. What differs from redeemToken():
+//
+//   - six digits, so it is typeable on a phone at a booth;
+//   - verification is scoped to ONE account (exhibitor_user_id), never a
+//     table-wide token_hash lookup. Six digits is only ~20 bits, and a global
+//     lookup would let one guess race every account in the system at once;
+//   - genuinely single use, and issuing a new code kills the old one, because
+//     unlike an emailed link nobody re-clicks a code weeks later.
+export const OTP_MINUTES = OTP_TTL_MIN;
+
+export async function issueOtp(client, exhibitorUserId) {
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  const expires = new Date(Date.now() + OTP_TTL_MIN * 60000);
+  await client.query(
+    `DELETE FROM exhibitor_tokens WHERE exhibitor_user_id = $1 AND purpose = 'otp'`, [exhibitorUserId]);
+  await client.query(
+    `INSERT INTO exhibitor_tokens (exhibitor_user_id, token_hash, purpose, expires_at) VALUES ($1,$2,'otp',$3)`,
+    [exhibitorUserId, hashToken(code), expires]);
+  return { code, expires_at: expires };
+}
+
+// True exactly once per issued code. The UPDATE ... RETURNING is the claim: two
+// concurrent submissions of the same code can't both win it.
+export async function verifyOtp(pool, exhibitorUserId, code) {
+  if (!/^\d{6}$/.test(String(code || '').trim())) return false;
+  const { rowCount } = await pool.query(
+    `UPDATE exhibitor_tokens SET used_at = now()
+      WHERE exhibitor_user_id = $1 AND purpose = 'otp' AND token_hash = $2
+        AND used_at IS NULL AND expires_at > now()`,
+    [exhibitorUserId, hashToken(String(code).trim())]);
+  return rowCount > 0;
 }
 
 export function issueExhibitorSession(res, req, { userId, exhibitorId, eventId }) {

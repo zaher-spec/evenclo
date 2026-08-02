@@ -9,7 +9,8 @@ import express from 'express'; import cookieParser from 'cookie-parser';
 import pg from 'pg'; import crypto from 'crypto';
 import exhibitorMobileAuthRoutes from '../routes/exhibitor-mobile.js';
 import { hashPassword } from '../auth.js';
-import { findOrCreateExhibitor, ensureExhibitorUser } from '../packages/sales.js';
+import { issueOtp } from '../exhibitor-auth.js';
+import { findOrCreateExhibitor, ensureExhibitorUser, ensureExhibitorPassword } from '../packages/sales.js';
 
 process.env.JWT_SECRET = 'test-secret';
 process.env.PAYMENT_ENC_KEY = crypto.randomBytes(32).toString('hex');
@@ -90,8 +91,142 @@ await t('a wrong password is 401 for every event this address exhibits at', asyn
   assert.ok(!r.body.token, 'a token came back with a bad password');
 });
 
+// ── sign-in mode (039) ─────────────────────────────────────
+// Same two accounts, now with event 2 switched to one-time codes. The pair is
+// the point: one address, one event on passwords and one on codes, and neither
+// screen ever asks which event.
+const post = async (path, body) => {
+  // Rate limiting is not what this file tests, and a dozen deliberate bad codes
+  // would otherwise trip the (correctly tight) 6-guess budget.
+  await pool.query(`DELETE FROM rate_limit_counters WHERE bucket LIKE 'exhibitor_%'`);
+  const res = await fetch(`http://localhost:4718/api/exhibitor/auth/${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json() };
+};
+
+console.log('\nsign-in mode');
+
+// E2 to OTP. E1 stays on passwords, and its account is the most recently used,
+// so /start answers for it.
+await pool.query(`UPDATE events SET exhibitor_signin_mode='otp' WHERE id=$1`, [E2.id]);
+await pool.query(`UPDATE events SET exhibitor_signin_mode='password' WHERE id=$1`, [E1.id]);
+await pool.query(`UPDATE exhibitor_users SET last_login_at=now() WHERE id=$1`, [A.user.id]);
+
+await t('/start tells the app which credential to draw, from the email alone', async () => {
+  const r = await post('start', { email: EMAIL });
+  eq(r.status, 200, 'status');
+  eq(r.body.mode, 'password', 'mode');
+});
+
+await t('an unknown address gets the default mode, not an error that outs it', async () => {
+  const r = await post('start', { email: `nobody-${RUN}@test.local` });
+  eq(r.status, 200, 'status');
+  eq(r.body.mode, 'password', 'mode');
+});
+
+await t('switching an event to codes retires its password', async () => {
+  const r = await login(PW2);           // PW2 belongs to E2, now OTP-only
+  eq(r.status, 401, 'status');
+  assert.ok(!r.body.token, 'password still worked on an OTP event');
+});
+
+await t('...while the password event is untouched', async () => {
+  const r = await login(PW1);
+  eq(r.status, 200, 'status');
+  eq(String(r.body.event_id), String(E1.id), 'event_id');
+});
+
+// issueOtp directly rather than through request-otp: the endpoint sends real
+// mail, and what's under test is the code, not Mandrill.
+let CODE;
+await t('a mailed code signs in — and lands on the OTP event, no slug typed', async () => {
+  const c = await pool.connect();
+  try { ({ code: CODE } = await issueOtp(c, B.user.id)); } finally { c.release(); }
+  assert.ok(/^\d{6}$/.test(CODE), `not a 6-digit code: ${CODE}`);
+  const r = await post('verify-otp', { email: EMAIL, code: CODE });
+  eq(r.status, 200, 'status');
+  eq(String(r.body.event_id), String(E2.id), 'event_id');
+  eq(r.body.event_slug, E2.slug, 'event_slug');
+  assert.ok(r.body.token, 'no session token');
+});
+
+await t('the same code cannot be used twice', async () => {
+  const r = await post('verify-otp', { email: EMAIL, code: CODE });
+  eq(r.status, 401, 'status');
+});
+
+await t('a wrong code is 401', async () => {
+  const c = await pool.connect();
+  let code; try { ({ code } = await issueOtp(c, B.user.id)); } finally { c.release(); }
+  const wrong = String((Number(code) + 1) % 1000000).padStart(6, '0');
+  eq((await post('verify-otp', { email: EMAIL, code: wrong })).status, 401, 'status');
+});
+
+await t('issuing a new code kills the previous one', async () => {
+  const c = await pool.connect();
+  let first, second;
+  try {
+    ({ code: first } = await issueOtp(c, B.user.id));
+    ({ code: second } = await issueOtp(c, B.user.id));
+  } finally { c.release(); }
+  eq((await post('verify-otp', { email: EMAIL, code: first })).status, 401, 'old code');
+  eq((await post('verify-otp', { email: EMAIL, code: second })).status, 200, 'new code');
+});
+
+await t('an expired code is 401', async () => {
+  const c = await pool.connect();
+  let code; try { ({ code } = await issueOtp(c, B.user.id)); } finally { c.release(); }
+  await pool.query(
+    `UPDATE exhibitor_tokens SET expires_at = now() - interval '1 minute'
+      WHERE exhibitor_user_id=$1 AND purpose='otp'`, [B.user.id]);
+  eq((await post('verify-otp', { email: EMAIL, code })).status, 401, 'status');
+});
+
+// ── the generated password (039) ───────────────────────────
+// Every exhibitor account carries a password even on an event using codes: the
+// organizer can switch modes any day, and the generated password is only ever
+// shown in the one email that created it.
+await t('an OTP event still mints a password — usable the moment it switches', async () => {
+  const addr = `otp-pw-${RUN}@test.local`;
+  const c = await pool.connect();
+  let pw;
+  try {
+    const fresh = await ensureExhibitorUser(c, B.exhibitor.id, { email: addr, name: 'Later', role: 'staff' });
+    pw = await ensureExhibitorPassword(c, fresh.id);
+  } finally { c.release(); }
+  assert.ok(pw, 'no password minted on an OTP event');
+  eq((await post('login', { email: addr, password: pw })).status, 401, 'password worked while on codes');
+
+  await pool.query(`UPDATE events SET exhibitor_signin_mode='password' WHERE id=$1`, [E2.id]);
+  const r = await post('login', { email: addr, password: pw });
+  eq(r.status, 200, 'password rejected after switching to passwords');
+  eq(String(r.body.event_id), String(E2.id), 'event_id');
+  await pool.query(`UPDATE events SET exhibitor_signin_mode='otp' WHERE id=$1`, [E2.id]);
+  await pool.query(`DELETE FROM exhibitor_users WHERE email=$1`, [addr]);
+});
+
+await t('the confirmation password is minted once and never rotated', async () => {
+  const c = await pool.connect();
+  try {
+    const fresh = await ensureExhibitorUser(c, A.exhibitor.id,
+      { email: `pw-${RUN}@test.local`, name: 'Fresh', role: 'staff' });
+    const pw = await ensureExhibitorPassword(c, fresh.id);
+    assert.ok(pw && pw.length >= 12, `no password minted: ${pw}`);
+    // Second call must not hand out a new one — the first email would go stale.
+    eq(await ensureExhibitorPassword(c, fresh.id), null, 'second mint');
+    const r = await post('login', { email: `pw-${RUN}@test.local`, password: pw });
+    eq(r.status, 200, 'login with the mailed password');
+    eq(String(r.body.event_id), String(E1.id), 'event_id');
+  } finally { c.release(); }
+});
+
 // cleanup
-await pool.query(`DELETE FROM exhibitor_users WHERE email=$1`, [EMAIL]);
+await pool.query(
+  `DELETE FROM exhibitor_tokens WHERE exhibitor_user_id IN
+     (SELECT id FROM exhibitor_users WHERE email IN ($1,$2))`, [EMAIL, `pw-${RUN}@test.local`]);
+await pool.query(`UPDATE events SET exhibitor_signin_mode='password' WHERE id=$1`, [E2.id]);
+await pool.query(`DELETE FROM exhibitor_users WHERE email IN ($1,$2)`, [EMAIL, `pw-${RUN}@test.local`]);
 await pool.query(`DELETE FROM exhibitors WHERE company_name LIKE $1`, [`Dual Co [test] ${RUN}`]);
 
 console.log(`\n${pass} passed\n`);

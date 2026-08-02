@@ -812,6 +812,18 @@
           </div>
           <p class="sub" style="margin-top:10px;">No-shows = confirmed attendees not yet checked in.</p>
         </div>
+        <div class="ov-card">
+          <h3>Exhibitor app sign-in</h3>
+          <label class="ov-label">How exhibitors sign in</label>
+          <select id="ov-exsignin" class="ov-input">
+            <option value="password">Email &amp; password — sent in their confirmation email</option>
+            <option value="otp">Email &amp; one-time code — emailed each time they sign in</option>
+          </select>
+          <div class="sub" id="ov-exsignin-help" style="margin-top:6px;"></div>
+          <div class="sub" style="margin-top:8px;">Either way they only ever type their email address — never the event address.</div>
+          <button class="btn btn-primary" id="ov-exsignin-save" style="margin-top:14px;">Save sign-in</button>
+          <span id="ov-exsignin-msg" class="sub" style="margin-inline-start:10px;"></span>
+        </div>
         <div class="ov-card" style="grid-column: 1 / -1;">
           <h3>Setup checklist</h3>
           <div id="ov-checklist"><p class="sub">Loading…</p></div>
@@ -1263,6 +1275,30 @@
   function renderOverviewTimezones(selected) {
     document.getElementById('ov-tz').innerHTML = EvenTz.zoneOptions(selected || 'UTC');
   }
+  // The password is generated once and printed in the confirmation email — it
+  // is never recoverable, so switching modes has consequences worth spelling
+  // out on the screen where the switch happens.
+  const EX_SIGNIN_HELP = {
+    password: 'Each exhibitor gets a generated password printed in their booth confirmation email. It is shown once and never stored in readable form — exhibitors who lose it use “Set or reset password” in the app.',
+    otp: 'Exhibitors tap “Email me a code” and get a 6-digit code, good for 10 minutes and one use. Passwords stop working while this is on — but every exhibitor is still issued one in their confirmation email, so switching back works instantly.',
+  };
+  function setExSignin(mode) {
+    document.getElementById('ov-exsignin').value = mode;
+    document.getElementById('ov-exsignin-help').textContent = EX_SIGNIN_HELP[mode] || '';
+  }
+  document.getElementById('ov-exsignin').addEventListener('change', (e) => setExSignin(e.target.value));
+  document.getElementById('ov-exsignin-save').addEventListener('click', async () => {
+    const msg = document.getElementById('ov-exsignin-msg');
+    try {
+      const updated = await api(`/events/${currentEvent.id}`, {
+        method: 'PATCH', body: { exhibitor_signin_mode: document.getElementById('ov-exsignin').value },
+      });
+      currentEvent = { ...currentEvent, ...updated };
+      msg.textContent = 'Saved ✓';
+      setTimeout(() => { msg.textContent = ''; }, 2000);
+    } catch (err) { msg.textContent = err.message; }
+  });
+
   async function loadOverview() {
     const ev = currentEvent;
     if (!ev) return;
@@ -1273,6 +1309,7 @@
     document.getElementById('ov-venue').value   = ev.venue_name || '';
     document.getElementById('ov-city').value    = ev.venue_city || '';
     document.getElementById('ov-address').value = ev.venue_address || '';
+    setExSignin(ev.exhibitor_signin_mode || 'password');
 
     const grab = (p, fb) => api(p).catch(() => fb);
     const [stats, pages, types, team] = await Promise.all([
@@ -1489,9 +1526,12 @@
     if (!rows.length) { el.innerHTML = '<p class="sub">No data yet.</p>'; return; }
     const byDay = {};
     rows.forEach(r => { byDay[String(r.d).slice(0, 10)] = parseInt(r.n, 10); });
+    // The axis has to be built on the same clock the server bucketed on — the
+    // venue's — or the last day never lines up and "today" reads as empty for
+    // the hours the two zones disagree about.
     const days = [];
     for (let i = 29; i >= 0; i--) {
-      const d = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10);
+      const d = EvenTz.toDateInput(new Date(Date.now() - i * 864e5), currentEvent && currentEvent.timezone);
       days.push({ d, n: byDay[d] || 0 });
     }
     const max = Math.max(1, ...days.map(x => x.n));

@@ -13,7 +13,7 @@ import { sendTransferReceived, sendStaffBadgeReady } from '../exhibitor-emails.j
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { uploadHandoutFile, validateHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
-import { ensureExhibitorUser, issueMagicLink, normalizeProfile } from '../packages/sales.js';
+import { ensureExhibitorUser, issueMagicLink, ensureExhibitorPassword, normalizeProfile } from '../packages/sales.js';
 import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 
 export default function exhibitorPortalRoutes(pool) {
@@ -201,9 +201,13 @@ export default function exhibitorPortalRoutes(pool) {
       // original applicant — so every staff member can use the lead-capture app.
       const user = await ensureExhibitorUser(pool, req.exhibitor.id, { email: email.trim(), name: full_name.trim(), role: 'staff' });
       const { token } = await issueMagicLink(pool, user.id, 'set_password', 30);
+      // Every exhibitor account gets a password whether or not this event uses
+      // them today — the organizer can switch the app to passwords at any point
+      // (039), and this email is the only place the generated one is ever shown.
+      const password = await ensureExhibitorPassword(pool, user.id);
       sendStaffBadgeReady({
         pool, event: req.event, to: { email: r.email, name: r.full_name },
-        companyName: req.exhibitor.company_name, qrCode: r.qr_code, token,
+        companyName: req.exhibitor.company_name, qrCode: r.qr_code, token, password,
       }).catch(e => console.error('staff badge email', r.id, e.message));
 
       res.status(201).json(r);

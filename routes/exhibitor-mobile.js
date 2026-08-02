@@ -1,15 +1,23 @@
 // routes/exhibitor-mobile.js — exhibitor sign-in for the mobile app.
 //
-// Exhibitors sign in with email + password only — no event address. The
-// account is what says which event they belong to, so these routes are NOT
+// An exhibitor NEVER types an event address. Their email is the whole identity:
+// the account is what says which event they belong to, so these routes are NOT
 // event-scoped and must be mounted ABOVE app.use(resolveEvent(...)) in
 // server.js; they work on any host, including dashboard.evenclo.com where no
 // event resolves. Every response carries `event_slug` so the app knows which
 // subdomain to send the rest of its (event-scoped) requests to.
 //
-// Because exhibitor accounts have never had passwords, the password is
-// bootstrapped (and later reset) through the magic-link machinery that already
-// exists: request a link -> open it -> set a password -> you're signed in.
+// Two sign-in modes, chosen per event by the organizer on admin.html
+// (events.exhibitor_signin_mode, migration 039):
+//
+//   password — email + a password generated once and printed in the booth
+//              confirmation email (exhibitor-emails.js#appCredentials).
+//   otp      — email + a 6-digit code mailed on request. No password at all.
+//
+// The app asks POST /auth/start which mode to draw, because it can't know the
+// event before it knows the email. Password bootstrap/reset still runs through
+// the magic-link machinery that already exists: request a link -> open it ->
+// set a password -> you're signed in.
 //
 // Sessions: the web portal uses a cookie scoped to the event subdomain; a
 // native app has no cookie jar, so every endpoint here also returns the session
@@ -18,12 +26,15 @@
 
 import express from 'express';
 import { hashPassword, verifyPassword } from '../auth.js';
-import { redeemToken, issueExhibitorSession, clearExhibitorSession } from '../exhibitor-auth.js';
+import {
+  redeemToken, issueExhibitorSession, clearExhibitorSession, issueOtp, verifyOtp, OTP_MINUTES,
+} from '../exhibitor-auth.js';
 import { issueMagicLink } from '../packages/sales.js';
-import { sendExhibitorPasswordLink } from '../exhibitor-emails.js';
+import { sendExhibitorPasswordLink, sendExhibitorOtp } from '../exhibitor-emails.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
 
 const MIN_PASSWORD = 8;
+const DEFAULT_MODE = 'password';
 
 // Every active exhibitor account with this email, across all events. Most
 // people have exactly one; someone exhibiting at two events has two, with
@@ -33,13 +44,29 @@ async function accountsByEmail(pool, email) {
   const { rows } = await pool.query(
     `SELECT eu.id AS user_id, eu.email, eu.name, eu.password_hash,
             x.id AS exhibitor_id, x.event_id,
-            e.slug AS event_slug, to_jsonb(e.*) AS event
+            e.slug AS event_slug, e.exhibitor_signin_mode AS mode, to_jsonb(e.*) AS event
        FROM exhibitor_users eu
        JOIN exhibitors x ON x.id = eu.exhibitor_id
        JOIN events e ON e.id = x.event_id
       WHERE lower(eu.email) = $1 AND x.status = 'active'
       ORDER BY eu.last_login_at DESC NULLS LAST, eu.id`, [email]);
   return rows;
+}
+
+// Sign in and answer in the one shape every sign-in route here returns — the
+// app parses one response, whichever credential got it there.
+async function signIn(pool, req, res, u) {
+  await pool.query(`UPDATE exhibitor_users SET last_login_at = now() WHERE id = $1`, [u.user_id]);
+  const token = issueExhibitorSession(res, req, {
+    userId: u.user_id, exhibitorId: u.exhibitor_id, eventId: u.event_id,
+  });
+  return res.json({
+    token,
+    user: { id: u.user_id, email: u.email, name: u.name },
+    exhibitor_id: u.exhibitor_id,
+    event_id: u.event_id,
+    event_slug: u.event_slug,
+  });
 }
 
 export default function exhibitorMobileAuthRoutes(pool) {
@@ -57,6 +84,32 @@ export default function exhibitorMobileAuthRoutes(pool) {
     keyFn: (req) => `${clientIp(req)}:${String((req.body || {}).email || '').toLowerCase()}`,
   });
 
+  const otpLimiter = rateLimitMiddleware(pool, {
+    name: 'exhibitor_otp', limit: 5, windowSec: 900,
+    keyFn: (req) => `${clientIp(req)}:${String((req.body || {}).email || '').toLowerCase()}`,
+  });
+  // A 6-digit code is ~20 bits, so the guess budget is the actual security
+  // boundary here — tighter than the password limiter, and per account.
+  const verifyLimiter = rateLimitMiddleware(pool, {
+    name: 'exhibitor_otp_verify', limit: 6, windowSec: 900,
+    keyFn: (req) => `${clientIp(req)}:${String((req.body || {}).email || '').toLowerCase()}`,
+  });
+
+  // ---- which credential does this address use? ----
+  // The app can't know the event (it never asks for one), so it can't know
+  // whether to draw a password field or a "send me a code" button until the
+  // server says. An unknown address answers with the platform default rather
+  // than an error: the sign-in screen looks identical for a typo and for a real
+  // exhibitor, and the actual failure comes later from login/verify.
+  router.post('/exhibitor/auth/start', otpLimiter, async (req, res, next) => {
+    try {
+      const email = String((req.body || {}).email || '').trim().toLowerCase();
+      if (!email) return res.status(400).json({ error: 'Email is required' });
+      const accounts = await accountsByEmail(pool, email);
+      res.json({ mode: (accounts[0] && accounts[0].mode) || DEFAULT_MODE });
+    } catch (e) { next(e); }
+  });
+
   // ---- sign in with email + password ----
   router.post('/exhibitor/auth/login', loginLimiter, async (req, res, next) => {
     try {
@@ -67,27 +120,66 @@ export default function exhibitorMobileAuthRoutes(pool) {
       // ponytail: first account whose password matches wins. Only ambiguous if
       // the same person reuses one password across two events, and then either
       // answer is their own account — add an event picker if that ever bites.
+      //
+      // Accounts on an OTP event are skipped even if an old password still
+      // hashes: switching the event to codes has to actually retire the
+      // password, or the toggle is decoration.
       let u = null;
       for (const a of await accountsByEmail(pool, email)) {
+        if (a.mode === 'otp') continue;
         if (await verifyPassword(password, a.password_hash)) { u = a; break; }
       }
 
       // One message for "no such exhibitor", "wrong password", and "never set a
       // password". Distinguishing them would let anyone enumerate which
       // companies exhibit at an event, which is commercially sensitive.
-      if (!u) return res.status(401).json({ error: 'Wrong email or password. If you have not set a password yet, tap "Set or reset password".' });
+      if (!u) return res.status(401).json({ error: 'Wrong email or password. Use the password from your booth confirmation email, or tap "Set or reset password".' });
 
-      await pool.query(`UPDATE exhibitor_users SET last_login_at = now() WHERE id = $1`, [u.user_id]);
-      const token = issueExhibitorSession(res, req, {
-        userId: u.user_id, exhibitorId: u.exhibitor_id, eventId: u.event_id,
-      });
-      res.json({
-        token,
-        user: { id: u.user_id, email: u.email, name: u.name },
-        exhibitor_id: u.exhibitor_id,
-        event_id: u.event_id,
-        event_slug: u.event_slug,
-      });
+      await signIn(pool, req, res, u);
+    } catch (e) { next(e); }
+  });
+
+  // ---- email me a one-time code ----
+  // Always 200, same as request-link: a probe must not learn who exhibits here.
+  router.post('/exhibitor/auth/request-otp', otpLimiter, async (req, res, next) => {
+    try {
+      const email = String((req.body || {}).email || '').trim().toLowerCase();
+      if (!email) return res.status(400).json({ error: 'Email is required' });
+
+      // One code per account on an OTP event. Someone exhibiting at two gets
+      // two emails, each naming its event, and verify-otp works out which code
+      // they typed — so they never pick an event by hand.
+      for (const u of await accountsByEmail(pool, email)) {
+        if (u.mode !== 'otp') continue;
+        const client = await pool.connect();
+        try {
+          const { code } = await issueOtp(client, u.user_id);
+          await sendExhibitorOtp({
+            event: u.event, to: { email: u.email, name: u.name }, code, minutes: OTP_MINUTES,
+          });
+        } finally { client.release(); }
+      }
+      res.json({ ok: true, expires_in_minutes: OTP_MINUTES });
+    } catch (e) { next(e); }
+  });
+
+  // ---- sign in with that code ----
+  router.post('/exhibitor/auth/verify-otp', verifyLimiter, async (req, res, next) => {
+    try {
+      const email = String((req.body || {}).email || '').trim().toLowerCase();
+      const code = String((req.body || {}).code || '').trim();
+      if (!email || !code) return res.status(400).json({ error: 'Email and code are required' });
+
+      let u = null;
+      for (const a of await accountsByEmail(pool, email)) {
+        if (a.mode !== 'otp') continue;
+        // Scoped per account, so the code is only ever checked against the six
+        // digits mailed to THIS address — see verifyOtp.
+        if (await verifyOtp(pool, a.user_id, code)) { u = a; break; }
+      }
+      if (!u) return res.status(401).json({ error: 'That code is wrong or has expired. Ask for a new one.' });
+
+      await signIn(pool, req, res, u);
     } catch (e) { next(e); }
   });
 

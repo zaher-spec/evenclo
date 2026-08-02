@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { hashPassword } from '../auth.js';
 
 // Sales logic shared between the public /exhibit routes and the settlement path
 // in routes/tickets.js. Lives here rather than in either so neither has to
@@ -121,6 +122,24 @@ export async function ensureExhibitorUser(client, exhibitorId, { email, name, ro
     [exhibitorId, email, name || null, role])).rows[0];
 }
 
+// Mint the password that goes in the confirmation email, once.
+//
+// Returns the plaintext ONLY on the call that created it — it is never stored
+// or recoverable, so a re-sent confirmation email says "use the password from
+// your first email" rather than silently rotating a password the exhibitor has
+// already saved. Alphabet excludes 0/O/1/l/I: this gets read off a screen and
+// typed on a phone. Grouping is for the eye only; entropy is ~60 bits.
+const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+export async function ensureExhibitorPassword(client, exhibitorUserId) {
+  const pw = Array.from({ length: 12 }, () => PW_ALPHABET[crypto.randomInt(0, PW_ALPHABET.length)])
+    .join('').replace(/(.{4})(.{4})(.{4})/, '$1-$2-$3');
+  const { rowCount } = await client.query(
+    `UPDATE exhibitor_users SET password_hash = $1, password_set_at = now()
+      WHERE id = $2 AND password_hash IS NULL`,
+    [await hashPassword(pw), exhibitorUserId]);
+  return rowCount ? pw : null;
+}
+
 export async function issueMagicLink(client, exhibitorUserId, purpose = 'login', ttlDays = TOKEN_TTL_DAYS) {
   const { raw, hash } = newToken();
   const expires = new Date(Date.now() + ttlDays * 86400000);
@@ -216,12 +235,15 @@ export async function notifyExhibitorConfirmed(pool, order) {
   }
 
   const client = await pool.connect();
-  let token;
-  try { ({ token } = await issueMagicLink(client, user.id, 'login')); }
-  finally { client.release(); }
+  let token, password = null;
+  try {
+    ({ token } = await issueMagicLink(client, user.id, 'login'));
+    password = await ensureExhibitorPassword(client, user.id);
+  } finally { client.release(); }
 
   await sendBoothConfirmed({
     event: ev, to: { email: user.email, name: user.name },
+    password,
     companyName: ex.company_name,
     packageName: detail ? detail.package_name : 'your package',
     boothCode: detail ? detail.booth_code : null,
