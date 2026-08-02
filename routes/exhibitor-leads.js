@@ -7,6 +7,7 @@
 import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
+import { safeTz } from '../tz.js';
 import {
   DEFAULT_SHARE_FIELDS, buildContactSnapshot, snapshotToPairs,
   normalizeRating, normalizeTemperature, coerceAnswer, csvRow,
@@ -365,6 +366,59 @@ export default function exhibitorLeadsRoutes(pool) {
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="my-leads.csv"');
       res.send(lines.join('\n'));
+    } catch (e) { next(e); }
+  });
+
+  // ---- what the booth got out of it ---------------------------------------
+  //
+  // The reason an exhibitor opens the app on day two. Everything here is
+  // already stored — this is only the aggregate the list view never showed, and
+  // it is the number that gets quoted back when they decide whether to rebook.
+  //
+  // Days are the VENUE's days (tz.js): date_trunc on a timestamptz truncates in
+  // the server's zone, which would put an evening scan in Cairo on tomorrow's
+  // bar. The key that comes back is already venue wall-clock text.
+  router.get('/exhibitor/leads/stats', withEvent, gate, async (req, res, next) => {
+    try {
+      const tz = safeTz(req.event.timezone);
+      const [totals, byDay, byStaff, byQualifier] = await Promise.all([
+        pool.query(
+          `SELECT COUNT(*)::int AS total,
+                  COUNT(*) FILTER (WHERE temperature = 'hot')::int  AS hot,
+                  COUNT(*) FILTER (WHERE temperature = 'warm')::int AS warm,
+                  COUNT(*) FILTER (WHERE temperature = 'cold')::int AS cold,
+                  COUNT(*) FILTER (WHERE rating > 0)::int           AS rated,
+                  ROUND(AVG(rating) FILTER (WHERE rating > 0), 2)   AS avg_rating,
+                  MAX(captured_at)                                  AS last_capture
+             FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL`, [req.exhibitor.id]),
+        pool.query(
+          `SELECT to_char(date_trunc('day', captured_at AT TIME ZONE $2), 'YYYY-MM-DD') AS day,
+                  COUNT(*)::int AS n
+             FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL
+            GROUP BY 1 ORDER BY 1`, [req.exhibitor.id, tz]),
+        pool.query(
+          `SELECT COALESCE(eu.name, eu.email, 'Unknown') AS name, COUNT(*)::int AS n
+             FROM leads l LEFT JOIN exhibitor_users eu ON eu.id = l.captured_by
+            WHERE l.exhibitor_id = $1 AND l.deleted_at IS NULL
+            GROUP BY 1 ORDER BY n DESC`, [req.exhibitor.id]),
+        // What the qualifiers actually told them, which is the half of "ROI"
+        // that isn't a headcount. Text answers are left out: they are notes,
+        // not a distribution, and counting distinct free text says nothing.
+        pool.query(
+          `SELECT q.id, q.label, a.value, COUNT(*)::int AS n
+             FROM lead_answers a
+             JOIN leads l ON l.id = a.lead_id
+             JOIN lead_qualifiers q ON q.id = a.qualifier_id
+            WHERE l.exhibitor_id = $1 AND l.deleted_at IS NULL AND q.kind <> 'text'
+            GROUP BY q.id, q.label, a.value ORDER BY q.label, n DESC`, [req.exhibitor.id]),
+      ]);
+      res.json({
+        totals: totals.rows[0],
+        by_day: byDay.rows,
+        by_staff: byStaff.rows,
+        by_qualifier: byQualifier.rows,
+        timezone: tz,
+      });
     } catch (e) { next(e); }
   });
 

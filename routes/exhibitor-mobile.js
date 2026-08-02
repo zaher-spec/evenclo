@@ -23,6 +23,11 @@
 // native app has no cookie jar, so every endpoint here also returns the session
 // JWT in the body for the app to send as `Authorization: Bearer`. That requires
 // readExhibitorToken() in exhibitor-auth.js to accept Bearer headers.
+//
+// One response shape everywhere, with one exception: /auth/login answers
+// `{ choose: [{event_id, event_slug, event_title}] }` when the same password
+// opens accounts at more than one event. The app draws the picker and re-posts
+// the same credentials with `event_id`.
 
 import express from 'express';
 import { hashPassword, verifyPassword } from '../auth.js';
@@ -117,25 +122,41 @@ export default function exhibitorMobileAuthRoutes(pool) {
       const password = String((req.body || {}).password || '');
       if (!email || !password) return res.status(400).json({ error: 'Email and password are required' });
 
-      // ponytail: first account whose password matches wins. Only ambiguous if
-      // the same person reuses one password across two events, and then either
-      // answer is their own account — add an event picker if that ever bites.
+      // EVERY account this password opens, not the first — someone exhibiting
+      // at two of a tenant's events who reuses one password was being silently
+      // signed into whichever row sorted first, and "the app shows last year's
+      // event" is not a bug anyone reports, they just stop using it.
       //
       // Accounts on an OTP event are skipped even if an old password still
       // hashes: switching the event to codes has to actually retire the
       // password, or the toggle is decoration.
-      let u = null;
+      const matches = [];
       for (const a of await accountsByEmail(pool, email)) {
         if (a.mode === 'otp') continue;
-        if (await verifyPassword(password, a.password_hash)) { u = a; break; }
+        if (await verifyPassword(password, a.password_hash)) matches.push(a);
       }
 
       // One message for "no such exhibitor", "wrong password", and "never set a
       // password". Distinguishing them would let anyone enumerate which
       // companies exhibit at an event, which is commercially sensitive.
-      if (!u) return res.status(401).json({ error: 'Wrong email or password. Use the password from your booth confirmation email, or tap "Set or reset password".' });
+      if (!matches.length) return res.status(401).json({ error: 'Wrong email or password. Use the password from your booth confirmation email, or tap "Set or reset password".' });
 
-      await signIn(pool, req, res, u);
+      // Which event, when the password opens more than one. The app re-posts
+      // the same credentials with the chosen event_id; it is not a second
+      // factor and it is not remembered, so nothing is weakened by it.
+      const picked = req.body.event_id
+        ? matches.find(a => String(a.event_id) === String(req.body.event_id))
+        : (matches.length === 1 ? matches[0] : null);
+      if (!picked) {
+        return res.json({
+          choose: matches.map(a => ({
+            event_id: a.event_id, event_slug: a.event_slug,
+            event_title: (a.event && a.event.title) || a.event_slug,
+          })),
+        });
+      }
+
+      await signIn(pool, req, res, picked);
     } catch (e) { next(e); }
   });
 

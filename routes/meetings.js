@@ -221,7 +221,13 @@ export default function meetingsRoutes(pool) {
   // ── push registration (both apps) ─────────────────────────────────────
   // Not gated on meetings being enabled: a device registers at sign-in, which
   // is long before anyone looks at the meetings screen.
-  router.post('/meetings/devices', withEvent, async (req, res, next) => {
+  //
+  // /devices is the name, /meetings/devices the alias it shipped under. It
+  // lives in this file because viewerFor() — which resolves all four
+  // credentials — is here, and a phone is a phone whatever is pushing to it;
+  // announcements already send through the same table. The alias stays because
+  // an installed app cannot be told the path changed.
+  router.post(['/devices', '/meetings/devices'], withEvent, async (req, res, next) => {
     try {
       const me = await need(req, res); if (!me) return;
       const token = String((req.body || {}).token || '').trim();
@@ -249,7 +255,7 @@ export default function meetingsRoutes(pool) {
   // Sign-out, so it needs the same credential the registration did: without it
   // anyone who learned a token could silently switch off someone else's
   // notifications, and a push that stops arriving is a bug nobody reports.
-  router.delete('/meetings/devices/:token', withEvent, async (req, res, next) => {
+  router.delete(['/devices/:token', '/meetings/devices/:token'], withEvent, async (req, res, next) => {
     try {
       const me = await need(req, res); if (!me) return;
       const ex = readExhibitorToken(req);

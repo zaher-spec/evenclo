@@ -1,11 +1,15 @@
 // routes/attendee.js — the attendee's own record, and the detail behind one
 // session. Public, mounted at /api, event-subdomain only.
 //
-// The two things the mobile app needs that nothing else returns:
+// What the mobile app needs that nothing else returns:
 //
-//   GET /api/me                 who I am, my ticket, my QR, my seat, my order
-//   GET /api/sessions/:id      the full session: speakers with bios, handouts
-//   GET /api/directory         who is exhibiting
+//   GET   /api/app/bootstrap   the event, its theme, which features it has
+//   GET   /api/me              who I am, my ticket, my QR, my seat, my order
+//   PATCH /api/me              the parts of that I'm allowed to change
+//   POST  /api/me/photo        my face, for the badge and meeting requests
+//   POST  /api/me/signout-all  lost phone
+//   GET   /api/sessions/:id    the full session: speakers with bios, handouts
+//   GET   /api/directory       who is exhibiting
 //
 // /api/me is the ONE attendee endpoint that returns contact details, and it
 // does so on purpose: attendeeViewer() deliberately selects nothing but id,
@@ -18,11 +22,33 @@
 // handouts entirely — a list needs a line, a detail screen needs the rows.
 
 import express from 'express';
+import multer from 'multer';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
+import { rateLimitMiddleware } from '../bot-protection.js';
+import { uploadEventImage, validateImageFile } from '../image-upload.js';
+import { safeTz } from '../tz.js';
 import { t } from '../i18n.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// What an attendee may change about themselves from the app, and how each is
+// cleaned. Everything NOT here is deliberate: `full_name` and `email` are what
+// the badge was printed from and what the ticket is addressed to — those go
+// through the organizer, who can see the consequences.
+const EDITABLE = {
+  phone:                v => { const s = String(v ?? '').trim(); return s ? s.slice(0, 40) : null; },
+  lang:                 v => (v === 'ar' ? 'ar' : 'en'),
+  whatsapp_opt_in:      v => !!v,
+  // Consent, so it belongs to the person giving it, not to the booth.
+  lead_opt_out:         v => !!v,
+  meetings_opt_out:     v => !!v,
+  meeting_slot_minutes: v => {
+    if (v === null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 5 && n <= 480 ? Math.round(n) : undefined;   // undefined = reject
+  },
+};
 
 // Everything one attendee may see about themselves. Nothing here crosses to
 // another registrant: every query is keyed on the resolved viewer's id and the
@@ -149,9 +175,79 @@ export async function loadExhibitorDirectory(pool, event) {
   return { exhibitors: rows };
 }
 
+// Everything the app needs before it can draw a single screen, in one call.
+//
+// PUBLIC, and it has to be: this is what paints the sign-in screen, so it is
+// answered before anyone has a credential. Nothing here is secret — the event's
+// name, dates, venue and colours are on the public landing page already.
+//
+// The feature flags are what stops the app shipping a tab that leads to an
+// empty screen or a 404. They are derived, not configured: an event has an
+// agenda tab because it has sessions, not because someone remembered to tick a
+// box. `meetings` is the exception, and correctly so — that one IS a switch the
+// organizer throws (`meetings_enabled`), and routes/meetings.js 404s on it.
+export async function loadBootstrap(pool, event) {
+  const f = (await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM sessions WHERE event_id = $1 AND hidden = false)      AS agenda,
+            EXISTS (SELECT 1 FROM surveys  WHERE event_id = $1)                          AS surveys,
+            EXISTS (SELECT 1 FROM seating_rooms WHERE event_id = $1)                     AS seating,
+            EXISTS (SELECT 1 FROM exhibitors WHERE event_id = $1 AND status = 'active')  AS directory,
+            EXISTS (SELECT 1 FROM event_booth_units WHERE event_id = $1)                 AS floorplan,
+            EXISTS (SELECT 1 FROM badge_templates
+                     WHERE event_id = $1 AND kind = 'certificate' AND published)         AS certificates`,
+    [event.id])).rows[0];
+
+  return {
+    event: {
+      id: event.id, slug: event.slug, title: event.title, description: event.description,
+      starts_at: event.starts_at, ends_at: event.ends_at,
+      // safeTz because every time the app formats comes back as an instant and
+      // has to be drawn on the VENUE's clock — see tz.js. An event row with a
+      // junk zone must not make the app render in the phone's.
+      timezone: safeTz(event.timezone),
+      venue_name: event.venue_name, venue_city: event.venue_city, venue_address: event.venue_address,
+      logo_url: event.logo_url,
+      theme: {
+        primary_color: event.primary_color, accent_color: event.accent_color,
+        bg_color: event.bg_color, surface_color: event.surface_color,
+        text_color: event.text_color, font_family: event.font_family,
+      },
+      locale: event.locale || 'en', rtl: !!event.rtl, arabic_enabled: event.arabic_enabled !== false,
+    },
+    features: {
+      agenda: f.agenda, surveys: f.surveys, seating: f.seating, directory: f.directory,
+      floorplan: f.floorplan, certificates: f.certificates,
+      meetings: !!event.meetings_enabled,
+      announcements: true,
+      push: !!process.env.FCM_PROJECT_ID,
+    },
+    // An APK in someone's hand cannot be told anything except here. `min` is the
+    // version below which the app must refuse to run — the only lever there is
+    // once a build with a broken assumption is in the wild.
+    app: {
+      min_version: process.env.APP_MIN_VERSION || '0.0.0',
+      latest_version: process.env.APP_LATEST_VERSION || null,
+      store_url_ios: process.env.APP_STORE_URL_IOS || null,
+      store_url_android: process.env.APP_STORE_URL_ANDROID || null,
+    },
+  };
+}
+
 export default function attendeeRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
+  const uploadImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+  // The one endpoint here that answers in full to a stranger. Rate limited
+  // because it is the whole exhibitor list — logos, links and booth codes — and
+  // an unlimited public endpoint that returns a list is a scrape waiting to
+  // happen. Loose enough that a phone paging through the hall never sees it.
+  const directoryLimiter = rateLimitMiddleware(pool, { name: 'directory', limit: 120, windowSec: 600 });
+
+  router.get('/app/bootstrap', withEvent, async (req, res, next) => {
+    try {
+      res.json(await loadBootstrap(pool, req.event));
+    } catch (e) { next(e); }
+  });
 
   router.get('/me', withEvent, async (req, res, next) => {
     try {
@@ -166,7 +262,75 @@ export default function attendeeRoutes(pool) {
     } catch (e) { next(e); }
   });
 
-  router.get('/directory', withEvent, async (req, res, next) => {
+  // Change what is mine to change. Same credential as GET /me — the ?t= link
+  // works too, because that is the credential the confirmation email hands out
+  // and someone reading their agenda in a browser has as much right to turn off
+  // lead sharing as someone holding the app.
+  //
+  // The meeting preferences live here as well as on PATCH /meetings/prefs.
+  // Deliberate: that route 404s when meetings are switched off, and "I don't
+  // want my phone number shared" must not depend on a feature the organizer
+  // may never have enabled. Both write the same two columns.
+  router.patch('/me', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
+
+      const b = req.body || {};
+      const sets = []; const vals = [];
+      for (const [col, clean] of Object.entries(EDITABLE)) {
+        if (!Object.prototype.hasOwnProperty.call(b, col)) continue;
+        const v = clean(b[col]);
+        if (v === undefined) return res.status(400).json({ error: t(req.lang, 'Meeting length must be between 5 and 480 minutes') });
+        sets.push(`${col} = $${vals.length + 3}`); vals.push(v);
+      }
+      if (!sets.length) return res.status(400).json({ error: t(req.lang, 'Nothing to update') });
+
+      await pool.query(
+        `UPDATE registrants SET ${sets.join(', ')} WHERE id = $1 AND event_id = $2`,
+        [viewer.id, req.event.id, ...vals]);
+      res.json(await loadMe(pool, req.event, viewer));
+    } catch (e) { next(e); }
+  });
+
+  // A face on the badge and in the meeting request. Separate from PATCH /me
+  // because it is multipart and that one is JSON, and reusing the exhibitor
+  // portal's uploader rather than inventing a second image path.
+  router.post('/me/photo', withEvent, uploadImage.single('photo'), async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
+      if (!req.file) return res.status(400).json({ error: t(req.lang, 'No photo was uploaded') });
+      const v = validateImageFile(req.file);
+      if (!v.ok) return res.status(400).json({ error: t(req.lang, v.error) });
+      const photo_url = await uploadEventImage(req.event.id, req.file);
+      await pool.query(`UPDATE registrants SET photo_url = $1 WHERE id = $2 AND event_id = $3`,
+        [photo_url, viewer.id, req.event.id]);
+      res.json({ photo_url });
+    } catch (e) { next(e); }
+  });
+
+  // Lost phone. Kills every app session this attendee holds, on every device,
+  // including the one asking — there is no "other devices" list to choose from
+  // and a stolen phone is never the one making the request.
+  //
+  // The ?t= personal links keep working: they are in an inbox, not on the
+  // handset, and killing them would lock the person out of the agenda they were
+  // mailed. Ask the organizer to reissue the QR if the badge itself is gone.
+  router.post('/me/signout-all', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
+      await pool.query(`UPDATE registrants SET sessions_revoked_at = now() WHERE id = $1 AND event_id = $2`,
+        [viewer.id, req.event.id]);
+      // The phone that was signed in stops receiving pushes too, or the "signed
+      // out" is only half true.
+      await pool.query(`DELETE FROM device_tokens WHERE registrant_id = $1`, [viewer.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/directory', withEvent, directoryLimiter, async (req, res, next) => {
     try {
       res.json(await loadExhibitorDirectory(pool, req.event));
     } catch (e) { next(e); }

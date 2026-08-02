@@ -17,7 +17,14 @@ const OTP_TTL_MIN = 10;
 
 const COOKIE_NAME = 'evenclo_exhibitor';
 const AUDIENCE = 'exhibitor';
-const SESSION_TTL = '12h';
+// Was 12h, which is a defensible browser session and a broken app one: a show
+// runs three days, the session died overnight, and the person it locked out was
+// standing on a stand with hall wifi trying to receive a 6-digit code. Now 30
+// days, on the same reasoning attendee-auth.js gives for 90 — requireExhibitor
+// re-reads the exhibitor row on EVERY request, so deactivation still takes
+// effect immediately and expiry was never what was protecting anything.
+const SESSION_TTL = '30d';
+const SESSION_MS = 30 * 24 * 60 * 60 * 1000;
 
 function getJwtSecret() {
   const s = process.env.JWT_SECRET;
@@ -104,7 +111,7 @@ export function issueExhibitorSession(res, req, { userId, exhibitorId, eventId }
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: 12 * 60 * 60 * 1000,
+    maxAge: SESSION_MS,
     // Scoped to the event subdomain, NOT .evenclo.com. A vendor's cookie has no
     // business travelling to the dashboard or to another event's site.
     path: '/',

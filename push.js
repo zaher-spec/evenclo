@@ -62,18 +62,39 @@ export async function sendPush(tokens, { title, body, data = {} }) {
   return { sent, dead };
 }
 
-// Tokens for one party, plus the pruning of the ones FCM says are gone. Kept
-// here so every caller drops dead tokens without remembering to.
+// Send to a set of tokens and bin the ones FCM says are gone. Every send goes
+// through here so no caller has to remember the pruning.
+async function deliver(pool, tokens, payload) {
+  const r = await sendPush(tokens, payload);
+  if (r.dead && r.dead.length) {
+    await pool.query(`DELETE FROM device_tokens WHERE token = ANY($1::text[])`, [r.dead])
+      .catch(e => console.error('push: prune', e.message));
+  }
+  return r;
+}
+
+// Tokens for one party.
 export async function pushToParty(pool, { registrantIds = [], exhibitorUserIds = [] }, payload) {
   if (!pushConfigured()) return { sent: 0 };
   const { rows } = await pool.query(
     `SELECT token FROM device_tokens
       WHERE (registrant_id = ANY($1::uuid[]) OR exhibitor_user_id = ANY($2::uuid[]))`,
     [registrantIds, exhibitorUserIds]);
-  const r = await sendPush(rows.map(x => x.token), payload);
-  if (r.dead && r.dead.length) {
-    await pool.query(`DELETE FROM device_tokens WHERE token = ANY($1::text[])`, [r.dead])
-      .catch(e => console.error('push: prune', e.message));
-  }
-  return r;
+  return deliver(pool, rows.map(x => x.token), payload);
+}
+
+// Every device registered for one event — what an announcement reaches.
+//
+// The audience is which APP, not which kind of person: booth staff are
+// registrants (with exhibitor_id set), so a phone signed into the attendee app
+// counts as 'attendees' even if the human standing behind it runs a stand. That
+// is the right answer — the message lands on the screen they are looking at.
+export async function pushToEvent(pool, eventId, audience, payload) {
+  if (!pushConfigured()) return { sent: 0 };
+  const col = audience === 'attendees' ? 'registrant_id IS NOT NULL'
+            : audience === 'exhibitors' ? 'exhibitor_user_id IS NOT NULL'
+            : 'true';
+  const { rows } = await pool.query(
+    `SELECT token FROM device_tokens WHERE event_id = $1 AND ${col}`, [eventId]);
+  return deliver(pool, rows.map(x => x.token), payload);
 }

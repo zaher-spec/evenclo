@@ -118,12 +118,22 @@ export async function attendeeViewer(pool, event, req) {
     // The ?t= branch below deliberately does NOT filter on status — that link
     // has always worked for everyone it was mailed to, and narrowing it here
     // would silently break agendas for pending and waitlisted attendees.
+    //
+    // sessions_revoked_at is "sign out everywhere", and it is checked here
+    // rather than at sign-in because that is the only place a 90-day token is
+    // looked at again. A token minted before that instant is dead; the next
+    // sign-in mints one with a newer iat and works. jwt.sign always sets iat,
+    // but a token from before this column existed may predate nothing at all,
+    // so a missing iat is treated as revoked rather than trusted.
     const { rows } = await pool.query(
-      `SELECT id, full_name, qr_code FROM registrants
+      `SELECT id, full_name, qr_code, sessions_revoked_at FROM registrants
         WHERE id = $1 AND event_id = $2 AND status NOT IN ('cancelled','rejected') LIMIT 1`,
       [payload.sub, event.id]);
-    if (rows[0]) return rows[0];
-    return null;
+    const r = rows[0];
+    if (!r) return null;
+    if (r.sessions_revoked_at && !(payload.iat * 1000 > new Date(r.sessions_revoked_at).getTime())) return null;
+    delete r.sessions_revoked_at;
+    return r;
   }
 
   const token = personalLinkToken(req);

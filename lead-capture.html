@@ -57,6 +57,19 @@ textarea { min-height:64px; resize:vertical; }
 .pill.hot { background:#fbe1e8; color:var(--danger); } .pill.warm { background:#fbeecf; color:var(--warm); } .pill.cold { background:#e2edfb; color:var(--cold); }
 .row-actions { margin-inline-start:auto; display:flex; gap:6px; }
 .row-actions button { border:1px solid var(--border); background:var(--surface); border-radius:8px; padding:7px 10px; cursor:pointer; font-size:13px; }
+/* The stand's scoreboard, above their own list. */
+.roi { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px; margin-bottom:12px; }
+.roi-nums { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+.roi-tile { text-align:center; }
+.roi-tile b { display:block; font-size:22px; font-variant-numeric:tabular-nums; line-height:1.1; }
+.roi-tile span { display:block; font-size:10px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-muted); margin-top:3px; }
+.roi-days { display:flex; align-items:flex-end; gap:10px; margin-top:14px; overflow-x:auto; padding-bottom:2px; }
+.roi-day { flex:1; min-width:34px; text-align:center; }
+.roi-day i { display:block; margin:0 auto 4px; width:60%; background:var(--purple); border-radius:3px 3px 0 0; }
+.roi-day b { display:block; font-size:12px; font-variant-numeric:tabular-nums; }
+.roi-day span { display:block; font-size:10px; color:var(--text-muted); }
+.roi-staff { margin-top:12px; padding-top:10px; border-top:1px solid var(--border); font-size:12px; color:var(--text-muted); line-height:1.7; }
+.roi-staff b { color:var(--text); }
 .toolbar { display:flex; gap:8px; margin-bottom:12px; }
 .toolbar a, .toolbar .cnt { font-size:13px; }
 .toolbar a { margin-inline-start:auto; color:var(--purple); font-weight:700; text-decoration:none; padding:8px 12px; border:1px solid var(--border); border-radius:10px; }
@@ -100,6 +113,7 @@ textarea { min-height:64px; resize:vertical; }
   <!-- LIST -->
   <div id="view-list" class="hidden">
     <div class="toolbar"><span class="cnt" id="list-cnt"></span><a id="export" href="/api/exhibitor/leads/export.csv">Export CSV</a></div>
+    <div id="stats"></div>
     <div id="leads"></div>
   </div>
 </div>
@@ -322,7 +336,35 @@ async function loadLeads(){
       $('del-'+l.id).addEventListener('click',async()=>{ if(!confirm('Delete this lead?'))return; await api('/exhibitor/leads/'+l.id,{method:'DELETE'}); loadLeads(); });
     });
   }catch(err){ $('leads').innerHTML='<div class="muted">'+esc(err.message)+'</div>'; }
+  loadStats();
 }
+
+// What the stand actually got. Read-only, best-effort, and never allowed to
+// take the list down with it: the leads are the point of this screen, the
+// scoreboard is what gets quoted back when they decide whether to rebook.
+// Days come back as venue wall-clock text (routes/exhibitor-leads.js does the
+// AT TIME ZONE), so they are printed, never re-parsed into a Date.
+async function loadStats(){
+  try{
+    const s=await api('/exhibitor/leads/stats');
+    const t=s.totals||{};
+    if(!t.total){ $('stats').innerHTML=''; return; }
+    const days=s.by_day||[], staff=s.by_staff||[];
+    const peak=Math.max(1,...days.map(d=>d.n));
+    $('stats').innerHTML='<div class="roi">'
+      + '<div class="roi-nums">'
+        + tile(t.total,'captured') + tile(t.hot||0,'hot')
+        + tile(t.avg_rating==null?'–':Number(t.avg_rating).toFixed(1),'avg rating')
+      + '</div>'
+      + (days.length>1 ? '<div class="roi-days">'+days.map(d=>
+          '<div class="roi-day"><i style="height:'+Math.round((d.n/peak)*36+4)+'px"></i>'
+          + '<b>'+d.n+'</b><span>'+esc(d.day.slice(5))+'</span></div>').join('')+'</div>' : '')
+      + (staff.length>1 ? '<div class="roi-staff">'+staff.map(x=>esc(x.name)+' <b>'+x.n+'</b>').join(' · ')+'</div>' : '')
+      + '</div>';
+  }catch(err){ $('stats').innerHTML=''; }
+}
+function tile(v,label){ return '<div class="roi-tile"><b>'+esc(v)+'</b><span>'+esc(label)+'</span></div>'; }
+
 function cardHtml(l){
   const c=l.contact||{}; const stars='★'.repeat(l.rating||0)+'☆'.repeat(5-(l.rating||0));
   const pill=l.temperature?'<span class="pill '+l.temperature+'">'+l.temperature+'</span>':'';

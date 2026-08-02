@@ -29,6 +29,7 @@
     { key: 'badge-kiosk',  label: 'Print kiosk', href: ev => `/badge-kiosk.html?event=${ev.id}`,                    roles: ['owner','admin','checkin'] },
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
+    { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
     { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
@@ -43,6 +44,7 @@
     if (/exhibits\.html/.test(p)) return 'exhibits';
     if (/leads\.html/.test(p)) return 'leads';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
+    if (/announcements\.html/.test(p)) return 'announcements';
     if (/attendees\.html/.test(p)) return 'attendees';
     if (/invitations\.html/.test(p)) return 'invitations';
     if (/program\.html/.test(p)) return 'program';
