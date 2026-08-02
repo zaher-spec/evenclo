@@ -9,12 +9,13 @@
 // mirroring routes/seating.js and routes/surveys.js, so the page, the mobile app
 // and the print view can never disagree about who has earned what.
 //
-// Identity is the same `?t=<qr_code>` personal link the seating plan and the
-// surveys use. Nothing here is downloadable without it: a certificate naming
-// somebody is a document about them.
+// Identity is attendee-auth.js#attendeeViewer, the same resolver the seating
+// plan and the surveys use. Nothing here is readable without it: a certificate
+// naming somebody is a document about them.
 
 import express from 'express';
 import { resolveEvent } from '../auth.js';
+import { attendeeViewer, hasCredential } from '../attendee-auth.js';
 import { respondentKey } from '../survey-model.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -61,13 +62,23 @@ export function certificateValues(event, attendance, lang = 'en') {
 
 // null when the token matches nobody. Otherwise every published certificate for
 // the event, each either earned or with the reason it is not.
-export async function loadCertificates(pool, event, { viewerToken = null } = {}) {
-  if (!viewerToken) return { viewer: null, certificates: [], needs_link: true };
+export async function loadCertificates(pool, event, { req = null } = {}) {
+  const viewer = await attendeeViewer(pool, event, req);
+  // No credential at all is "you need your personal link", which the page turns
+  // into an explanation. A credential that resolves to nobody is null — the
+  // caller answers 401, and deliberately with the same message an unknown token
+  // gets, so a probe learns nothing about which codes are real.
+  if (!viewer) {
+    return hasCredential(req) ? null : { viewer: null, certificates: [], needs_link: true };
+  }
 
+  // The status and check-in state the gate below is decided on. Kept as a
+  // second read rather than widening attendeeViewer, which every attendee route
+  // shares and none of the others need this.
   const reg = (await pool.query(
     `SELECT r.id, r.full_name, r.checked_in_at, r.qr_code, r.status
-       FROM registrants r WHERE r.qr_code = $1 AND r.event_id = $2 LIMIT 1`,
-    [String(viewerToken), event.id])).rows[0];
+       FROM registrants r WHERE r.id = $1 AND r.event_id = $2 LIMIT 1`,
+    [viewer.id, event.id])).rows[0];
   if (!reg) return null;
 
   const templates = (await pool.query(
@@ -102,20 +113,22 @@ export async function loadCertificates(pool, event, { viewerToken = null } = {})
 // Everything the print view needs, or an { error } explaining the refusal.
 // The gate is re-checked HERE and not only in the listing: the listing is a
 // convenience, this is the control.
-export async function certificateFor(pool, event, templateId, viewerToken) {
+export async function certificateFor(pool, event, templateId, req) {
   if (!UUID_RE.test(String(templateId || ''))) return { error: 'Certificate not found' };
-  const list = await loadCertificates(pool, event, { viewerToken });
+  const list = await loadCertificates(pool, event, { req });
   if (!list || !list.viewer) return { error: 'That link is not valid for this event.' };
   const entry = list.certificates.find(c => c.id === templateId);
   if (!entry) return { error: 'Certificate not found' };
   if (entry.blocked) return { error: entry.blocked };
 
+  const viewer = await attendeeViewer(pool, event, req);
+  if (!viewer) return { error: 'That link is not valid for this event.' };
   const [tpl, reg] = await Promise.all([
     pool.query(`SELECT * FROM badge_templates WHERE id = $1 AND event_id = $2`, [templateId, event.id]),
     pool.query(
       `SELECT r.*, ty.name AS attendee_type_name FROM registrants r
        LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
-       WHERE r.qr_code = $1 AND r.event_id = $2`, [String(viewerToken), event.id]),
+       WHERE r.id = $1 AND r.event_id = $2`, [viewer.id, event.id]),
   ]);
   if (!tpl.rows[0] || !reg.rows[0]) return { error: 'Certificate not found' };
   return { template: tpl.rows[0], registrant: reg.rows[0] };
@@ -128,7 +141,7 @@ export default function certificatesRoutes(pool) {
   // Read by the mobile app; the web page is server-rendered from the same loader.
   router.get('/certificates', withEvent, async (req, res, next) => {
     try {
-      const data = await loadCertificates(pool, req.event, { viewerToken: req.query.t || null });
+      const data = await loadCertificates(pool, req.event, { req });
       if (!data) return res.status(401).json({ error: 'That link is not valid for this event.' });
       res.json(data);
     } catch (e) { next(e); }

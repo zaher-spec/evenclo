@@ -13,12 +13,15 @@
 // polls are live and hands back the numbers once someone has earned the right to
 // see them.
 //
-// Identity is the ?t=<qr_code> personal link, as everywhere else on the attendee
-// side. Reading is public; asking and voting are not — a vote count where anyone
-// can vote as often as they like is not a vote count.
+// Identity is attendee-auth.js#attendeeViewer, as everywhere else on the
+// attendee side. Reading is public; asking and voting are not — a vote count
+// where anyone can vote as often as they like is not a vote count. The vote
+// dedupe key is the hash of the qr_code the viewer resolved to, so one person
+// voting from the app and from the web is still one vote.
 
 import express from 'express';
 import { resolveEvent } from '../auth.js';
+import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { respondentKey, aggregateQuestion, surveyClosedReason } from '../survey-model.js';
 import { t } from '../i18n.js';
@@ -41,13 +44,6 @@ export function cleanBody(s) {
   return body ? body.slice(0, QA_BODY_MAX) : null;
 }
 
-async function viewerFor(pool, event, token) {
-  if (!token) return null;
-  return (await pool.query(
-    `SELECT id, full_name FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`,
-    [String(token), event.id])).rows[0] || null;
-}
-
 // The Q&A wall for one session. Shared by the public loader and the presenter's
 // view in routes/live-admin.js, which passes a wider `statuses` so moderators
 // see what the room does not.
@@ -67,7 +63,7 @@ export async function loadQuestions(pool, sessionId, { statuses = QA_PUBLIC, vot
   return rows;
 }
 
-export async function loadLive(pool, event, { sessionId, viewerToken = null } = {}) {
+export async function loadLive(pool, event, { sessionId, req = null } = {}) {
   if (!UUID_RE.test(String(sessionId || ''))) return null;
 
   const session = (await pool.query(
@@ -76,8 +72,8 @@ export async function loadLive(pool, event, { sessionId, viewerToken = null } = 
     [sessionId, event.id])).rows[0];
   if (!session) return null;
 
-  const viewer = await viewerFor(pool, event, viewerToken);
-  const key = viewer ? respondentKey(event.id, viewerToken) : null;
+  const viewer = await attendeeViewer(pool, event, req);
+  const key = viewer ? respondentKey(event.id, viewer.qr_code) : null;
 
   // Open polls for this session. Ordered oldest-first so a presenter running
   // two in a row gets them in the order they were written.
@@ -156,7 +152,7 @@ export default function liveRoutes(pool) {
   router.get('/live/:sessionId', withEvent, async (req, res, next) => {
     try {
       const data = await loadLive(pool, req.event, {
-        sessionId: req.params.sessionId, viewerToken: req.query.t || null });
+        sessionId: req.params.sessionId, req });
       if (!data) return res.status(404).json({ error: t(req.lang, 'Session not found') });
       res.json(data);
     } catch (e) { next(e); }
@@ -170,7 +166,8 @@ export default function liveRoutes(pool) {
       const data = await pollResults(pool, req.event, req.params.surveyId);
       if (!data) return res.status(404).json({ error: t(req.lang, 'Poll not found') });
       if (data.survey.status === 'open') {
-        const key = respondentKey(req.event.id, req.query.t || null);
+        const viewer = await attendeeViewer(pool, req.event, req);
+        const key = viewer ? respondentKey(req.event.id, viewer.qr_code) : null;
         const answered = key && (await pool.query(
           `SELECT 1 FROM survey_responses WHERE survey_id = $1 AND respondent_key = $2 LIMIT 1`,
           [data.survey.id, key])).rowCount > 0;
@@ -191,10 +188,12 @@ export default function liveRoutes(pool) {
       const body = cleanBody(b.body);
       if (!body) return res.status(400).json({ error: T('Write your question first.') });
 
-      const token = String(b.t || req.query.t || '').trim();
-      if (!token) return res.status(401).json({ error: T('Open the personal link from your email to ask a question.') });
-      const viewer = await viewerFor(pool, req.event, token);
-      if (!viewer) return res.status(401).json({ error: T('That link is not valid for this event.') });
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) {
+        return res.status(401).json({ error: personalLinkToken(req)
+          ? T('That link is not valid for this event.')
+          : T('Open the personal link from your email to ask a question.') });
+      }
 
       const session = (await pool.query(
         `SELECT id, qa_enabled, qa_moderated FROM sessions
@@ -226,10 +225,12 @@ export default function liveRoutes(pool) {
   const voteTarget = async (req) => {
     const T = (s) => t(req.lang, s);
     if (!UUID_RE.test(String(req.params.id || ''))) return { error: T('Question not found'), code: 404 };
-    const token = String((req.body && req.body.t) || req.query.t || '').trim();
-    if (!token) return { error: T('Open the personal link from your email to vote.'), code: 401 };
-    const viewer = await viewerFor(pool, req.event, token);
-    if (!viewer) return { error: T('That link is not valid for this event.'), code: 401 };
+    const viewer = await attendeeViewer(pool, req.event, req);
+    if (!viewer) {
+      return { code: 401, error: personalLinkToken(req)
+        ? T('That link is not valid for this event.')
+        : T('Open the personal link from your email to vote.') };
+    }
     // Scoped to the event so one event's link can never vote on another's wall,
     // and to the public statuses so a hidden question cannot be propped up.
     const q = (await pool.query(
@@ -237,7 +238,7 @@ export default function liveRoutes(pool) {
         WHERE id = $1 AND event_id = $2 AND status = ANY($3::text[])`,
       [req.params.id, req.event.id, QA_PUBLIC])).rows[0];
     if (!q) return { error: T('Question not found'), code: 404 };
-    return { question: q, key: respondentKey(req.event.id, token) };
+    return { question: q, key: respondentKey(req.event.id, viewer.qr_code) };
   };
 
   // vote_count and the votes row move together or not at all — otherwise a

@@ -5,9 +5,9 @@
 // differs between them is how the caller proves who they are:
 //   - an exhibitor sends their portal session (cookie on the event subdomain,
 //     or the same JWT as a Bearer header from the app)
-//   - an attendee sends ?t=<qr_code>, the personal-link credential /agenda and
-//     /seating already use
-// viewerFor() accepts either and hands the rest of the file one `party`. Adding
+//   - an attendee sends ?t=<qr_code> (the personal-link credential /agenda and
+//     /seating already use) or the attendee app's own Bearer session
+// viewerFor() accepts any of them and hands the rest of the file one `party`. Adding
 // a second set of /exhibitor/meetings* routes would have been two copies of
 // every rule about who may book whom.
 //
@@ -20,7 +20,7 @@ import { readExhibitorToken } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
 import {
-  meetingSettings, canMeet, intervalFor, loadParty, partyForToken,
+  meetingSettings, canMeet, intervalFor, loadParty, partyForRequest,
   loadAvailability, saveAvailability, openSlots, loadDirectory, venueLocations,
   listMeetings, listAllMeetings, bookMeeting, respondToMeeting, bulkSchedule,
 } from '../meetings.js';
@@ -40,8 +40,11 @@ export default function meetingsRoutes(pool) {
       const p = await loadParty(pool, req.event, { exhibitorId: ex.exhibitor_id });
       if (p) return p;
     }
-    const token = String(req.query.t || (req.body && req.body.t) || '').trim();
-    return token ? partyForToken(pool, req.event, token) : null;
+    // Both attendee credentials (?t= and the app's own Bearer session) resolve
+    // in attendee-auth.js. The two Bearer audiences can't be confused: an
+    // attendee JWT fails readExhibitorToken's audience check above, and an
+    // exhibitor JWT fails attendeeViewer's.
+    return partyForRequest(pool, req.event, req);
   }
 
   // Meetings being off is a 404, not a 403: an event that doesn't run meetings
@@ -243,10 +246,22 @@ export default function meetingsRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // Sign-out, so it needs the same credential the registration did: without it
+  // anyone who learned a token could silently switch off someone else's
+  // notifications, and a push that stops arriving is a bug nobody reports.
   router.delete('/meetings/devices/:token', withEvent, async (req, res, next) => {
     try {
-      await pool.query(`DELETE FROM device_tokens WHERE token = $1 AND event_id = $2`,
-        [req.params.token, req.event.id]);
+      const me = await need(req, res); if (!me) return;
+      const ex = readExhibitorToken(req);
+      await pool.query(
+        `DELETE FROM device_tokens
+          WHERE token = $1 AND event_id = $2
+            AND (registrant_id = $3 OR exhibitor_user_id = $4)`,
+        [req.params.token, req.event.id,
+         me.kind === 'attendee' ? me.id : null,
+         me.kind === 'exhibitor' && ex ? ex.sub : null]);
+      // Always ok: a token that was already gone, or was never yours, is the
+      // same outcome the caller wanted — signed out on this device.
       res.json({ ok: true });
     } catch (e) { next(e); }
   });

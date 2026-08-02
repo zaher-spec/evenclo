@@ -37,6 +37,7 @@ import { renderSurveyHtml } from './survey-renderer.js';
 import certificatesRoutes, { loadCertificates, certificateFor, attendanceFor, certificateValues } from './routes/certificates.js';
 import { renderCertificatesHtml } from './certificate-renderer.js';
 import agendaRoutes, { loadAgenda } from './routes/agenda.js';
+import attendeeRoutes from './routes/attendee.js';
 import { renderAgendaHtml } from './agenda-renderer.js';
 import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
 import { renderMeetingsHtml } from './meetings-renderer.js';
@@ -49,6 +50,8 @@ import { renderRealEstateHtml } from './real-estate-renderer.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
 import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
 import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
+import attendeeMobileAuthRoutes from './routes/attendee-mobile.js';
+import appLinksRoutes from './routes/applinks.js';
 import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
@@ -262,6 +265,11 @@ app.use((req, res, next) => {
 // belongs to — so it mounts above resolveEvent and answers on any host,
 // including dashboard.evenclo.com where no event resolves.
 app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
+app.use('/api', attendeeMobileAuthRoutes(pool));    // mobile attendee sign-in (Bearer)
+// App Links / Universal Links: the two well-known files and the /o opener.
+// Above resolveEvent on purpose — they must answer on every host, including
+// app.evenclo.com where no event resolves.
+app.use(appLinksRoutes());
 
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
@@ -295,6 +303,7 @@ app.use('/api', seatingRoutes(pool));
 app.use('/api', surveysRoutes(pool));
 app.use('/api', certificatesRoutes(pool));
 app.use('/api', agendaRoutes(pool));
+app.use('/api', attendeeRoutes(pool));
 app.use('/api', meetingsRoutes(pool));
 app.use('/api', liveRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
@@ -515,7 +524,7 @@ app.get('/seating', async (req, res, next) => {
       }
       // No CMS 'seating' page — fall through to the bare plan below.
     }
-    const plan = await loadSeatingPlan(pool, req.event, { viewerToken: token });
+    const plan = await loadSeatingPlan(pool, req.event, { req });
     if (req.query.embed !== '1') trackView(req, 'seating');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderSeatingPlanHtml({ event: req.event, ...plan, embed: req.query.embed === '1', lang: req.lang }));
@@ -573,7 +582,7 @@ app.get('/agenda', async (req, res, next) => {
       }
       // No CMS 'agenda' page — fall through to the bare agenda below.
     }
-    const data = await loadAgenda(pool, req.event, { viewerToken: token });
+    const data = await loadAgenda(pool, req.event, { req });
     if (req.query.embed !== '1') trackView(req, 'agenda');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderAgendaHtml({
@@ -595,7 +604,7 @@ app.get('/live/:sessionId', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     const token = req.query.t || null;
-    const data = await loadLive(pool, req.event, { sessionId: req.params.sessionId, viewerToken: token });
+    const data = await loadLive(pool, req.event, { sessionId: req.params.sessionId, req });
     if (!data) return res.status(404).send('Session not found.');
     trackView(req, 'live');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -617,7 +626,7 @@ app.get('/survey/:id', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     const token = req.query.t || null;
-    const data = await loadSurvey(pool, req.event, { id: req.params.id, viewerToken: token, lang: req.lang });
+    const data = await loadSurvey(pool, req.event, { id: req.params.id, req, lang: req.lang });
     if (!data) return res.status(404).send('Survey not found.');
 
     // A draft is visible only to the tenant that owns it, and only in preview —
@@ -647,7 +656,7 @@ app.get('/certificate', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     const token = req.query.t || null;
-    const data = await loadCertificates(pool, req.event, { viewerToken: token });
+    const data = await loadCertificates(pool, req.event, { req });
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     // An unknown token gets the same "open your personal link" page as no token
     // at all — a different message would confirm which codes are real.
@@ -666,7 +675,7 @@ app.get('/certificate/:templateId', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     const token = req.query.t || null;
-    const r = await certificateFor(pool, req.event, req.params.templateId, token);
+    const r = await certificateFor(pool, req.event, req.params.templateId, req);
     if (r.error) return res.status(403).send(r.error);
 
     const attendance = await attendanceFor(pool, r.registrant.id);

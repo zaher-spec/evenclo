@@ -6,6 +6,7 @@
 // drift -- the same reason form-renderer.js owns the registration form's rules.
 
 import crypto from 'crypto';
+import { appLink } from './app-links.js';
 
 export const SURVEY_KINDS    = ['text', 'select', 'multiselect', 'boolean', 'rating', 'nps'];
 export const SURVEY_STATUSES = ['draft', 'open', 'closed'];
@@ -31,8 +32,7 @@ export function respondentKey(eventId, qrCode) {
 // The link one attendee opens. Their qr_code makes it personal; without one it
 // is the bare public link, which only an anonymous survey will accept.
 export function surveyLinkFor(event, surveyId, qrCode) {
-  const base = `https://${event.slug}.evenclo.com/survey/${surveyId}`;
-  return qrCode ? `${base}?t=${encodeURIComponent(qrCode)}` : base;
+  return appLink(event, `/survey/${surveyId}`, qrCode);
 }
 
 // "Hasn't answered yet", as a SQL fragment against a registrants row aliased r.

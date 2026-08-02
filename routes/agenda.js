@@ -13,9 +13,9 @@
 //   DELETE /api/agenda/:sessionId      unsave   -> { saved: false }
 //   GET    /api/agenda.ics?t=<qr>      the saved sessions as a calendar feed
 //
-// Identity is the ?t=<qr_code> personal link — the code IS the credential, the
-// same reasoning as /qr/:code.png, and it is always matched against THIS event
-// so it cannot be used to probe another one. Native apps send no Origin header,
+// Identity is attendee-auth.js#attendeeViewer: the ?t=<qr_code> personal link,
+// or the mobile app's Bearer session. Both are matched against THIS event, so
+// neither can be used to probe another one. Native apps send no Origin header,
 // so the CORS allowlist in server.js does not stand in their way.
 //
 // Reminders are the .ics feed and nothing else: the attendee's own phone is a
@@ -24,6 +24,8 @@
 
 import express from 'express';
 import { resolveEvent } from '../auth.js';
+import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
+import { appLink } from '../app-links.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
 
@@ -41,24 +43,14 @@ function safeTz(tz) {
 // here because this module owns the agenda's URLs; the email and WhatsApp
 // senders import it so {{agenda_link}} can never drift from the real route.
 export function agendaLinkFor(event, qrCode) {
-  const base = `https://${event.slug}.evenclo.com/agenda`;
-  return qrCode ? `${base}?t=${encodeURIComponent(qrCode)}` : base;
-}
-
-async function viewerFor(pool, event, token) {
-  if (!token) return null;
-  // Deliberately selecting nothing but id and name: an agenda needs to know
-  // whose it is, not to hold a contact record.
-  return (await pool.query(
-    `SELECT id, full_name FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`,
-    [String(token), event.id])).rows[0] || null;
+  return appLink(event, '/agenda', qrCode);
 }
 
 // null viewer is a real state, not a failure: the programme is public, only the
 // saving is personal. A visitor without a link sees the day and is told where
 // their link came from.
-export async function loadAgenda(pool, event, { viewerToken = null } = {}) {
-  const viewer = await viewerFor(pool, event, viewerToken);
+export async function loadAgenda(pool, event, { req = null } = {}) {
+  const viewer = await attendeeViewer(pool, event, req);
   const tz = safeTz(event.timezone || 'UTC');
 
   const { rows } = await pool.query(
@@ -162,13 +154,13 @@ export default function agendaRoutes(pool) {
 
   router.get('/agenda', withEvent, async (req, res, next) => {
     try {
-      res.json(await loadAgenda(pool, req.event, { viewerToken: req.query.t || null }));
+      res.json(await loadAgenda(pool, req.event, { req }));
     } catch (e) { next(e); }
   });
 
   router.get('/agenda.ics', withEvent, async (req, res, next) => {
     try {
-      const data = await loadAgenda(pool, req.event, { viewerToken: req.query.t || null });
+      const data = await loadAgenda(pool, req.event, { req });
       if (!data.viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
       res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="agenda.ics"');
@@ -181,10 +173,12 @@ export default function agendaRoutes(pool) {
   // the opposite of it.
   const target = async (req) => {
     if (!UUID_RE.test(String(req.params.sessionId || ''))) return { error: 'Session not found', code: 404 };
-    const token = String((req.body && req.body.t) || req.query.t || '').trim();
-    if (!token) return { error: 'Open the personal link from your email to save sessions.', code: 401 };
-    const viewer = await viewerFor(pool, req.event, token);
-    if (!viewer) return { error: 'That link is not valid for this event.', code: 401 };
+    const viewer = await attendeeViewer(pool, req.event, req);
+    if (!viewer) {
+      return personalLinkToken(req)
+        ? { error: 'That link is not valid for this event.', code: 401 }
+        : { error: 'Open the personal link from your email to save sessions.', code: 401 };
+    }
     // Scoped to the event so one event's link can never bookmark another's
     // session, and to hidden = false so a withdrawn session cannot be saved.
     const session = (await pool.query(

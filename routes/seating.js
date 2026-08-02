@@ -10,11 +10,12 @@
 // ever crosses the wire is the name of the person holding the link.
 import express from 'express';
 import { resolveEvent } from '../auth.js';
+import { attendeeViewer } from '../attendee-auth.js';
 
-// viewerToken is a registrant's qr_code. The code IS the credential -- the same
-// reasoning as the public /qr/:code.png endpoint -- and it is always matched
-// against THIS event, so it can't be used to probe another one.
-export async function loadSeatingPlan(pool, event, { viewerToken = null } = {}) {
+// Who the viewer is comes from attendee-auth.js: the ?t=<qr_code> personal link
+// or the mobile app's Bearer session, always matched against THIS event so it
+// can't be used to probe another one.
+export async function loadSeatingPlan(pool, event, { req = null } = {}) {
   const names = event.seating_public_mode === 'names';
 
   const rooms = (await pool.query(
@@ -28,12 +29,7 @@ export async function loadSeatingPlan(pool, event, { viewerToken = null } = {}) 
      LEFT JOIN event_attendee_types t ON t.id = g.attendee_type_id
      WHERE g.event_id = $1 ORDER BY g.sort_order, g.label`, [event.id])).rows;
 
-  let viewer = null;
-  if (viewerToken) {
-    viewer = (await pool.query(
-      `SELECT id, full_name FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`,
-      [String(viewerToken), event.id])).rows[0] || null;
-  }
+  const viewer = await attendeeViewer(pool, event, req);
 
   // Deliberately not selecting r.email, r.phone or anything else about the
   // attendee: a seating chart needs a name at most.
@@ -69,7 +65,7 @@ export default function seatingRoutes(pool) {
       if (!req.event.seating_public) {
         return res.status(404).json({ error: 'No seating plan is published for this event' });
       }
-      res.json(await loadSeatingPlan(pool, req.event, { viewerToken: req.query.t || null }));
+      res.json(await loadSeatingPlan(pool, req.event, { req }));
     } catch (e) { next(e); }
   });
 

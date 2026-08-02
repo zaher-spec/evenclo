@@ -6,19 +6,22 @@
 // so the web page, the page-editor preview and an attendee mobile app can never
 // disagree about which questions are being asked or whether the survey is open.
 //
-// Identity is the `?t=` personal link carrying the attendee's qr_code, the same
-// credential /seating and /qr/:code.png already accept. It is hashed the moment
-// it arrives (survey-model.js#respondentKey) and only the hash is stored.
+// Identity is attendee-auth.js#attendeeViewer — the `?t=` personal link or the
+// mobile app's Bearer session. Either way the DEDUPE KEY is the hash of the
+// attendee's qr_code (survey-model.js#respondentKey), never the credential they
+// arrived with: answering in the app and answering on the web have to be the
+// same person, or one attendee answers the same survey twice.
 
 import express from 'express';
 import { resolveEvent } from '../auth.js';
+import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { localize, t } from '../i18n.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { respondentKey, surveyClosedReason, validateAnswers } from '../survey-model.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function loadSurvey(pool, event, { id, viewerToken = null, lang = 'en' } = {}) {
+export async function loadSurvey(pool, event, { id, req = null, lang = 'en' } = {}) {
   if (!UUID_RE.test(String(id || ''))) return null;
   const survey = (await pool.query(
     `SELECT s.*, sess.title AS session_title
@@ -45,15 +48,8 @@ export async function loadSurvey(pool, event, { id, viewerToken = null, lang = '
     return out;
   });
 
-  let viewer = null;
-  const key = respondentKey(event.id, viewerToken);
-  if (viewerToken) {
-    // Deliberately selecting nothing but the name: a survey needs to greet the
-    // person, not hold their contact record.
-    viewer = (await pool.query(
-      `SELECT id, full_name FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`,
-      [String(viewerToken), event.id])).rows[0] || null;
-  }
+  const viewer = await attendeeViewer(pool, event, req);
+  const key = viewer ? respondentKey(event.id, viewer.qr_code) : null;
   const answered = key
     ? (await pool.query(
         `SELECT 1 FROM survey_responses WHERE survey_id = $1 AND respondent_key = $2 LIMIT 1`,
@@ -96,8 +92,8 @@ export default function surveysRoutes(pool) {
   // unavailable: a list of things you cannot do is not a to-do list.
   router.get('/surveys', withEvent, async (req, res, next) => {
     try {
-      const token = req.query.t || null;
-      const key = respondentKey(req.event.id, token);
+      const viewer = await attendeeViewer(pool, req.event, req);
+      const key = viewer ? respondentKey(req.event.id, viewer.qr_code) : null;
       const L = req.lang === 'ar' ? 'ar' : 'en';
       const { rows } = await pool.query(
         `SELECT s.id, s.title, s.description, s.anonymous, s.closes_at, s.i18n,
@@ -132,7 +128,7 @@ export default function surveysRoutes(pool) {
   router.get('/surveys/:id', withEvent, async (req, res, next) => {
     try {
       const data = await loadSurvey(pool, req.event, {
-        id: req.params.id, viewerToken: req.query.t || null, lang: req.lang,
+        id: req.params.id, req, lang: req.lang,
       });
       if (!data) return res.status(404).json({ error: 'Survey not found' });
       if (data.survey.status === 'draft') return res.status(404).json({ error: 'Survey not found' });
@@ -144,7 +140,6 @@ export default function surveysRoutes(pool) {
     const client = await pool.connect();
     try {
       const body = req.body || {};
-      const token = String(body.t || req.query.t || '').trim() || null;
       const L = req.lang === 'ar' ? 'ar' : 'en';
       const T = (s) => t(L, s);
 
@@ -159,19 +154,19 @@ export default function surveysRoutes(pool) {
       const closed = surveyClosedReason(survey);
       if (closed) return res.status(409).json({ error: T(closed) });
 
+      const registrant = await attendeeViewer(pool, req.event, req);
+      // "Brought no credential" and "brought a broken one" are different
+      // answers: the first is an ordinary anonymous submission, the second is a
+      // link that needs fixing, and saying so is the point of the message.
+      const attempted = !!personalLinkToken(req) || !!(req.headers && req.headers.authorization);
+      if (!registrant && attempted) {
+        return res.status(401).json({ error: T('That link is not valid for this event.') });
+      }
       // A named survey has to know who answered, so it needs the personal link.
-      if (!survey.anonymous && !token) {
+      if (!survey.anonymous && !registrant) {
         return res.status(401).json({ error: T('Open the personal link from your email to answer this survey.') });
       }
-
-      let registrant = null;
-      if (token) {
-        registrant = (await pool.query(
-          `SELECT id FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`,
-          [token, req.event.id])).rows[0] || null;
-        if (!registrant) return res.status(401).json({ error: T('That link is not valid for this event.') });
-      }
-      const key = registrant ? respondentKey(req.event.id, token) : null;
+      const key = registrant ? respondentKey(req.event.id, registrant.qr_code) : null;
 
       const questions = (await pool.query(
         `SELECT id, label, kind, options, required, active

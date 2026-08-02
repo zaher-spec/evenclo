@@ -15,6 +15,8 @@
 // choice seating made about seat numbers. Changing an interval is a settings
 // edit, not a migration of rows.
 
+import { attendeeViewer } from './attendee-auth.js';
+import { appLink } from './app-links.js';
 import { sendRawEmail } from './email-templates.js';
 import { emailShell } from './exhibitor-emails.js';
 import { pushToParty } from './push.js';
@@ -94,12 +96,14 @@ export async function loadParty(pool, event, { registrantId = null, exhibitorId 
   };
 }
 
-// The ?t=<qr_code> personal link, the same credential /agenda and /seating use.
-export async function partyForToken(pool, event, token) {
-  if (!token) return null;
-  const { rows } = await pool.query(
-    `SELECT id FROM registrants WHERE qr_code = $1 AND event_id = $2 LIMIT 1`, [String(token), event.id]);
-  return rows.length ? loadParty(pool, event, { registrantId: rows[0].id }) : null;
+// The attendee credential — the ?t=<qr_code> personal link or the app's Bearer
+// session — resolved through the same attendee-auth.js the agenda, seating,
+// surveys, live and certificates all go through, then widened into a party.
+// (The widening is this function's own job: exhibitor STAFF resolve to their
+// company, so a booth has one diary.)
+export async function partyForRequest(pool, event, req) {
+  const viewer = await attendeeViewer(pool, event, req);
+  return viewer ? loadParty(pool, event, { registrantId: viewer.id }) : null;
 }
 
 const isSame = (a, b) => a && b && a.kind === b.kind && String(a.id) === String(b.id);
@@ -603,7 +607,6 @@ async function notify(pool, event, m, kind) {
     : kind === 'propose' ? 'A different time was suggested'
     : 'Meeting cancelled';
 
-  const base = `https://${event.slug}.evenclo.com/meetings`;
   for (const [recipient, other] of sides) {
     const body =
       `<p><strong>${esc(other.name)}</strong> — ${esc(when)}${where}</p>` +
@@ -621,7 +624,7 @@ async function notify(pool, event, m, kind) {
     for (const p of recipient.people) {
       if (!p.email) continue;
       // Attendees carry their personal link; exhibitors sign in to the portal.
-      const url = p.qr_code ? `${base}?t=${encodeURIComponent(p.qr_code)}&m=${m.id}` : `${base}?m=${m.id}`;
+      const url = appLink(event, `/meetings?m=${m.id}`, p.qr_code);
       sendRawEmail({
         toEmail: p.email, toName: p.name, fromName: event.title,
         subject: `${heading} — ${event.title || 'Event'}`,
@@ -773,8 +776,7 @@ async function sendRegistrationSummary(pool, event, attendee, booked, missed) {
         `. Pick another time from your meetings screen.</p>`
       : '');
 
-  const url = `https://${event.slug}.evenclo.com/meetings` +
-    (attendee.qr_code ? `?t=${encodeURIComponent(attendee.qr_code)}` : '');
+  const url = appLink(event, '/meetings', attendee.qr_code);
   const r = await sendRawEmail({
     toEmail: attendee.email, toName: attendee.name, fromName: event.title,
     subject: `Your meetings at ${event.title || 'the event'}`,
