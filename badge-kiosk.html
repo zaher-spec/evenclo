@@ -238,6 +238,42 @@ async function flushQueue(){
 }
 setInterval(flushQueue, 8000);
 
+// ── badges asked for from the organizer app (migration 042) ─────────────────
+// The printer is on this machine and a phone cannot reach it, so the app leaves
+// a row and this drains it. The claim is server-side under SKIP LOCKED, so a
+// second badge desk on the same event never prints the same badge twice.
+//
+// `busy` is held for the whole batch: there is one printer, and a scan landing
+// mid-print would interleave two badges. It also stops the drain starting while
+// someone is standing at the desk.
+async function drainRemote(){
+  if(!qzReady||busy) return;
+  let jobs=[];
+  try{ jobs=(await api(`/events/${eventId}/print-jobs/claim`,{method:'POST',body:{limit:5}})).jobs||[]; }
+  catch(e){ return; }                                   // offline, or not allowed — try again in 8s
+  if(!jobs.length) return;
+  busy=true;
+  try{
+    for(const j of jobs){
+      let ok=true, err='';
+      show('Printing — asked for from the app', `<div class="result-name">${escapeHtml(j.full_name||'')}</div>`, '');
+      try{ await printHtml(await badgeHtml(j.registrant_id, j.template_id)); }
+      catch(e){ ok=false; err=e.message||'Print failed'; }
+      // Recorded exactly like a scanned badge, so the audit log and the
+      // check-in-on-print toggle behave the same whoever asked for it.
+      if(ok){
+        try{ await api(`/events/${eventId}/badge-prints`,{method:'POST',
+          body:{registrant_id:j.registrant_id,template_id:j.template_id,method:'kiosk',gate:lane()}}); }catch(e){}
+      }
+      // Always answer, even on failure: a job left in 'printing' is only
+      // requeued after two minutes, and the phone that asked is waiting.
+      try{ await api(`/print-jobs/${j.id}/done`,{method:'POST',body:{ok,error:err}}); }catch(e){}
+      flash(ok); beep(ok);
+    }
+  } finally { busy=false; resetSoon(); }
+}
+setInterval(drainRemote, 8000);
+
 // ── inputs: hardware wedge scanner (keyboard) + optional camera ──
 function focusScan(){ if(!$('cam-toggle').checked) $('scan-in').focus(); }
 $('focus-btn').onclick=focusScan;

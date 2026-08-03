@@ -23,6 +23,12 @@ export default function badgeRoutes(pool) {
     { m: 'GET',  re: /^\/badge\/qz-cert$/ },
     { m: 'GET',  re: /^\/events\/[^/]+\/registrants\/[^/]+\/badge\.html$/ },
     { m: 'GET',  re: /^\/events\/[^/]+\/badge-settings$/ },
+    // The print queue: staff on the door ask for a badge from the app, staff at
+    // the desk drain it. Both ends are the check-in role's actual job.
+    { m: 'POST', re: /^\/events\/[^/]+\/print-jobs$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/print-jobs$/ },
+    { m: 'POST', re: /^\/events\/[^/]+\/print-jobs\/claim$/ },
+    { m: 'POST', re: /^\/print-jobs\/[^/]+\/done$/ },
   ];
   router.use(roleGate(pool, (req, role) => {
     if (can.admin(role)) return true;
@@ -456,6 +462,119 @@ export default function badgeRoutes(pool) {
          LEFT JOIN registrants r ON r.id = p.registrant_id
          WHERE p.event_id = $1 ORDER BY p.printed_at DESC LIMIT 500`, [ev.id]);
       res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  // ── the print queue (migration 042) ─────────────────────────────────────
+  //
+  // "Print this at the desk", from a phone. The badge printer is attached to a
+  // desktop running badge-kiosk.html and QZ Tray, so a phone can only ever
+  // leave a row; the kiosk, already polling to drain its own offline queue,
+  // takes it from there.
+
+  const JOB_SELECT = `SELECT j.*, r.full_name, r.email, r.qr_code, r.attendee_type_id,
+                             ty.name AS attendee_type_name
+                        FROM badge_print_jobs j
+                        JOIN registrants r ON r.id = j.registrant_id
+                        LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id`;
+
+  // Ask for a badge. The template resolves NOW, not at print time: an attendee
+  // type edited in between must not silently change the badge, and "there is no
+  // template" is an error the person holding the phone can act on, while the
+  // desk two halls away cannot.
+  router.post('/events/:eventId/print-jobs', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows: [reg] } = await pool.query(
+        `SELECT * FROM registrants WHERE id = $1 AND event_id = $2`,
+        [req.body.registrant_id, ev.id]);
+      if (!reg) return res.status(404).json({ error: 'Attendee not found' });
+      if (['cancelled', 'rejected'].includes(reg.status)) {
+        return res.status(409).json({ error: `${reg.full_name}'s registration is ${reg.status}.` });
+      }
+      const tpl = await resolveTemplate(ev, reg, req.body.template_id);
+      if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
+
+      // A double-tap on a phone with a slow connection must not produce two
+      // badges. An outstanding job for the same person IS the answer to
+      // "print this", so hand it back rather than queueing beside it.
+      const { rows: [open] } = await pool.query(
+        `${JOB_SELECT} WHERE j.event_id = $1 AND j.registrant_id = $2
+            AND j.status IN ('queued','printing') ORDER BY j.created_at LIMIT 1`,
+        [ev.id, reg.id]);
+      if (open) return res.status(200).json({ job: open, existing: true });
+
+      const { rows: [job] } = await pool.query(
+        `INSERT INTO badge_print_jobs (event_id, registrant_id, template_id, via, requested_by)
+         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [ev.id, reg.id, tpl.id, String(req.body.via || '').slice(0, 20) || null, req.user.id]);
+      res.status(201).json({ job: { ...job, full_name: reg.full_name, email: reg.email } });
+    } catch (e) { next(e); }
+  });
+
+  // "Has mine printed yet?" — what the requesting phone polls.
+  router.get('/events/:eventId/print-jobs', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const status = ['queued', 'printing', 'printed', 'failed'].includes(req.query.status) ? req.query.status : null;
+      const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+      const { rows } = await pool.query(
+        `${JOB_SELECT} WHERE j.event_id = $1 ${status ? 'AND j.status = $3' : ''}
+          ORDER BY j.created_at DESC LIMIT $2`,
+        status ? [ev.id, limit, status] : [ev.id, limit]);
+      res.json({ jobs: rows });
+    } catch (e) { next(e); }
+  });
+
+  // The kiosk taking work. SKIP LOCKED is what lets two badge desks at one
+  // event drain the same queue without both printing the same badge — the same
+  // claim pattern whatsapp.js#dispatchDueCampaigns uses.
+  router.post('/events/:eventId/print-jobs/claim', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      // A kiosk that claimed and then died (browser closed, machine slept, QZ
+      // dropped) would otherwise strand its jobs in 'printing' forever.
+      await pool.query(`SELECT requeue_stale_print_jobs()`).catch(() => {});
+      const limit = Math.min(20, Math.max(1, Number(req.body?.limit) || 5));
+      const { rows } = await pool.query(
+        `WITH claimed AS (
+           UPDATE badge_print_jobs SET status = 'printing', claimed_at = now()
+            WHERE id IN (SELECT id FROM badge_print_jobs
+                          WHERE event_id = $1 AND status = 'queued'
+                          ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT $2)
+            RETURNING *)
+         SELECT c.*, r.full_name, r.email, r.qr_code, ty.name AS attendee_type_name
+           FROM claimed c JOIN registrants r ON r.id = c.registrant_id
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+          ORDER BY c.created_at`,
+        [ev.id, limit]);
+      res.json({ jobs: rows });
+    } catch (e) { next(e); }
+  });
+
+  // Printed, or didn't. An explicit failure is recorded as failed and stays
+  // visible in the list rather than being retried — a badge that silently
+  // retries forever is a printer nobody looks at. Only a kiosk that DIED
+  // without answering gets its job requeued, by the sweep in claim above.
+  router.post('/print-jobs/:id/done', async (req, res, next) => {
+    try {
+      const ok = req.body?.ok !== false;
+      const { rows: [job] } = await pool.query(
+        `UPDATE badge_print_jobs j
+            SET status = $2, printed_at = CASE WHEN $2 = 'printed' THEN now() END,
+                printed_by = $3, error = $4
+           FROM events e
+          WHERE j.event_id = e.id AND j.id = $1 AND e.tenant_id = $5
+            AND j.status = 'printing'
+          RETURNING j.*`,
+        [req.params.id, ok ? 'printed' : 'failed', req.user.id,
+         ok ? null : String(req.body?.error || '').slice(0, 500) || 'Print failed',
+         req.user.tenant_id]);
+      if (!job) return res.status(404).json({ error: 'Job not found, or not claimed' });
+      res.json({ job });
     } catch (e) { next(e); }
   });
 

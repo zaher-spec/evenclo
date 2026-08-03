@@ -24,10 +24,11 @@
 // JWT in the body for the app to send as `Authorization: Bearer`. That requires
 // readExhibitorToken() in exhibitor-auth.js to accept Bearer headers.
 //
-// One response shape everywhere, with one exception: /auth/login answers
-// `{ choose: [{event_id, event_slug, event_title}] }` when the same password
-// opens accounts at more than one event. The app draws the picker and re-posts
-// the same credentials with `event_id`.
+// One response shape everywhere. /auth/login adds `other_events` when the same
+// password opens accounts at more than one event: it still signs in (to the
+// most recently used, or to the `event_id` the client asked for), and the extra
+// field is how an app can offer "you also exhibit at X — switch?". A client
+// that ignores it behaves exactly as it did before the field existed.
 
 import express from 'express';
 import { hashPassword, verifyPassword } from '../auth.js';
@@ -60,7 +61,7 @@ async function accountsByEmail(pool, email) {
 
 // Sign in and answer in the one shape every sign-in route here returns — the
 // app parses one response, whichever credential got it there.
-async function signIn(pool, req, res, u) {
+async function signIn(pool, req, res, u, otherEvents) {
   await pool.query(`UPDATE exhibitor_users SET last_login_at = now() WHERE id = $1`, [u.user_id]);
   const token = issueExhibitorSession(res, req, {
     userId: u.user_id, exhibitorId: u.exhibitor_id, eventId: u.event_id,
@@ -71,6 +72,9 @@ async function signIn(pool, req, res, u) {
     exhibitor_id: u.exhibitor_id,
     event_id: u.event_id,
     event_slug: u.event_slug,
+    // Only when there is more than one, so a client that ignores it sees the
+    // exact response it saw before this field existed.
+    ...(otherEvents && otherEvents.length ? { other_events: otherEvents } : {}),
   });
 }
 
@@ -141,22 +145,25 @@ export default function exhibitorMobileAuthRoutes(pool) {
       // companies exhibit at an event, which is commercially sensitive.
       if (!matches.length) return res.status(401).json({ error: 'Wrong email or password. Use the password from your booth confirmation email, or tap "Set or reset password".' });
 
-      // Which event, when the password opens more than one. The app re-posts
-      // the same credentials with the chosen event_id; it is not a second
-      // factor and it is not remembered, so nothing is weakened by it.
-      const picked = req.body.event_id
-        ? matches.find(a => String(a.event_id) === String(req.body.event_id))
-        : (matches.length === 1 ? matches[0] : null);
-      if (!picked) {
-        return res.json({
-          choose: matches.map(a => ({
-            event_id: a.event_id, event_slug: a.event_slug,
-            event_title: (a.event && a.event.title) || a.event_slug,
-          })),
-        });
-      }
+      // Which event, when the password opens more than one.
+      //
+      // This ALWAYS signs in — it must, because a build already on a phone
+      // reads `token` straight out of this response and would store a broken
+      // session from anything else. So: the event the client asked for, else
+      // the most recently used one (accountsByEmail orders by last_login_at),
+      // which is the best guess available and what the app did before.
+      //
+      // `other_events` is how the ambiguity stops being silent: the app can
+      // offer "you also exhibit at X — switch?" and re-post with `event_id`.
+      // Absent when there is nothing to choose between.
+      const picked = (req.body.event_id
+        && matches.find(a => String(a.event_id) === String(req.body.event_id))) || matches[0];
 
-      await signIn(pool, req, res, picked);
+      const others = matches.filter(a => a !== picked).map(a => ({
+        event_id: a.event_id, event_slug: a.event_slug,
+        event_title: (a.event && a.event.title) || a.event_slug,
+      }));
+      await signIn(pool, req, res, picked, others);
     } catch (e) { next(e); }
   });
 
