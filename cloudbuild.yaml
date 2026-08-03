@@ -30,7 +30,27 @@ steps:
       - '--region=me-west1'
       - '--add-cloudsql-instances=evenclo-app:me-west1:evenclo-db'
       - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest,WHATSAPP_TOKEN=whatsapp-token:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,APS_CLIENT_ID=aps-client-id:latest,APS_CLIENT_SECRET=aps-client-secret:latest'
-      - '--set-env-vars=EVENT_ID=36f3c384-904e-4976-b40b-8228406460d6,MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,PRIVATE_BUCKET=evenclo-private-docs,WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
+      # --set-env-vars REPLACES the whole set on every deploy. A variable added
+      # by hand with `gcloud run services update` is therefore wiped by the next
+      # push to main — new ones belong on this line and nowhere else.
+      #
+      # FCM_PROJECT_ID is what switches mobile push on (push.js#pushConfigured).
+      # It is the Firebase project id, which here is the same GCP project this
+      # service runs in, so the Cloud Run service account mints its own FCM
+      # access token from the metadata server and no key file exists anywhere.
+      # That account also needs the custom projects/evenclo-app/roles/fcmSender
+      # role, or every send is a 403 — see the note in push.js for why there is
+      # no predefined role for this.
+      #
+      # APP_LINK_HOST + ANDROID_CERT_SHA256 turn Android App Links on
+      # (app-links.js). The fingerprint is the SHA-256 of the attendee app's
+      # APK SIGNING CERTIFICATE, from `eas credentials -p android`, and it must
+      # never change: a regenerated keystore silently breaks every link already
+      # sitting in someone's inbox. Comma-separated if a second key is ever
+      # added — which is what Play App Signing does, and both have to be listed
+      # through that transition. Set together on purpose: APP_LINK_HOST alone
+      # would route every email link through /o with nothing able to verify it.
+      - '--set-env-vars=EVENT_ID=36f3c384-904e-4976-b40b-8228406460d6,MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=app.evenclo.com,ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs,WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
       - '--allow-unauthenticated'
       - '--ingress=internal-and-cloud-load-balancing'
 

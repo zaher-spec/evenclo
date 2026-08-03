@@ -6,8 +6,27 @@
 // tests) FCM_PROJECT_ID is unset and every send is a no-op that resolves — a
 // meeting still books, it just doesn't buzz.
 //
-// Grant the Cloud Run service account roles/firebasemessaging.admin on the
-// Firebase project and set FCM_PROJECT_ID to that project id to switch it on.
+// To switch it on: set FCM_PROJECT_ID to the Firebase project id, and give the
+// Cloud Run service account permission to send on it.
+//
+// There is NO predefined role for that second part. `roles/firebasemessaging.
+// admin` does not exist (gcloud answers "not supported for this resource"), and
+// none of the 48 grantable firebase*/messaging roles on the project include
+// `cloudmessaging.messages.create` — which is the permission this file's
+// messages:send call is actually checked against. So it is a custom role:
+//
+//   gcloud iam roles create fcmSender --project=<proj> --stage=GA \
+//     --title="FCM Sender" \
+//     --permissions=cloudmessaging.messages.create,firebasecloudmessaging.messages.create
+//   gcloud projects add-iam-policy-binding <proj> --condition=None \
+//     --member=serviceAccount:<the Cloud Run SA> \
+//     --role=projects/<proj>/roles/fcmSender
+//
+// Done for evenclo-app: projects/evenclo-app/roles/fcmSender, bound to
+// 378401350547-compute@developer.gserviceaccount.com. Two permissions because
+// the old and new spellings both exist as testable permissions and the endpoint
+// documents neither; both together are still far narrower than any role that
+// would have covered it.
 //
 // Delivery is best-effort by design: a meeting is confirmed by the database
 // row, and the email is the durable notification. Nothing here is ever awaited
