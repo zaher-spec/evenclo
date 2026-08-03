@@ -1179,6 +1179,8 @@ function renderStyleTab(body, s) {
   coSec.appendChild(colorField('Muted text', st.colors.muted || '', v => { st.colors.muted = v; save(); }, true));
   coSec.appendChild(colorField('Accent', st.colors.accent || '', v => { st.colors.accent = v; save(); }, true));
   coSec.appendChild(colorField('Primary (buttons)', st.colors.primary || '', v => { st.colors.primary = v; save(); }, true));
+  coSec.appendChild(colorField('Card / surface', st.colors.surface || '', v => { st.colors.surface = v; save(); }, true));
+  coSec.appendChild(colorField('Card base (speakers)', st.colors.bg || '', v => { st.colors.bg = v; save(); }, true));
 
   // ---- corners ----
   const crSec = el(body, 'div', 'style-section');

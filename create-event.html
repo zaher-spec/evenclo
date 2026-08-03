@@ -54,6 +54,7 @@
   .badge.energetic { background:color-mix(in srgb,#e11d74 13%, transparent); color:#e11d74; }
   .badge.editorial { background:color-mix(in srgb,#9c3d2a 13%, transparent); color:#9c3d2a; }
   .badge.interactive { background:color-mix(in srgb,#0891b2 14%, transparent); color:#0891b2; }
+  .badge.conference { background:color-mix(in srgb,#e8447e 13%, transparent); color:#c02a63; }
   .color-field { display:flex; gap:8px; align-items:center; }
   .color-field input[type=color] { width:44px; height:38px; padding:2px; flex-shrink:0; cursor:pointer; }
   .color-field input[type=text] { flex:1; font-family:'SF Mono',Consolas,monospace; }
@@ -246,6 +247,24 @@ function thumbPrism() {
     ${bar(70, 112, 140, 10, '#eef4f8', .92)}${bar(96, 130, 88, 5, '#eef4f8', .45)}
     <rect x="112" y="146" width="56" height="15" rx="7" fill="#a3e635"/>`);
 }
+function thumbMeridian() {
+  // night hero (starfield + horizon rings) over a ruled paper stat band
+  const stars = [[34,26],[92,18],[150,34],[214,22],[256,40],[60,52],[190,52]]
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="1.4" fill="#f3f0fa" opacity=".55"/>`).join('');
+  return svgWrap(`
+    <rect width="280" height="180" fill="#0a0e2e"/>
+    <circle cx="140" cy="196" r="128" fill="none" stroke="rgba(255,194,75,.28)"/>
+    <circle cx="140" cy="196" r="96" fill="none" stroke="rgba(255,194,75,.22)"/>
+    <circle cx="140" cy="196" r="62" fill="rgba(232,68,126,.28)"/>
+    ${stars}
+    <circle cx="18" cy="15" r="4" fill="#ffc24b"/>${bar(28, 13, 30, 4, '#f3f0fa', .5)}${bar(214, 9, 44, 11, '#ffc24b')}
+    ${bar(66, 46, 148, 15, '#f3f0fa', .95)}${bar(96, 68, 88, 15, '#f3f0fa', .95)}
+    ${bar(88, 94, 104, 5, '#f3f0fa', .45)}
+    <rect x="106" y="110" width="68" height="16" rx="8" fill="#ffc24b"/>
+    <rect x="0" y="140" width="280" height="40" fill="#f3f0fa"/>
+    ${[0, 70, 140, 210].map(x => `<rect x="${x + 69}" y="140" width="1" height="40" fill="#d8d2ea"/>`).join('')}
+    ${[14, 84, 154, 224].map(x => bar(x, 152, 26, 9, '#160f35', .9) + bar(x, 166, 38, 4, '#160f35', .4)).join('')}`);
+}
 const TEMPLATES = [
   { key: 'classic', name: 'Classic', badge: '', cls: '', tagline: 'Clean, dark all-rounder. Ready for any event.', primary: '#624185', accent: '#FFA345',
     thumb: miniLanding({ bg: '#0f0a1a', surface: '#1a1030', text: '#ffffff', accent: '#ffa345' }) },
@@ -255,6 +274,7 @@ const TEMPLATES = [
     thumb: miniLanding({ bg: '#fdfbff', surface: '#f3ecff', text: '#1e1b3a', accent: '#ffca3a', glow: glowDef('viv', '#ffe1ec', '#e9e2ff') }) },
   { key: 'atelier', name: 'Atelier', badge: 'Editorial', cls: 'editorial', tagline: 'Split-screen: a fixed cover beside a scrolling column.', primary: '#9C3D2A', accent: '#C9863F', thumb: thumbAtelier() },
   { key: 'prism', name: 'Prism', badge: '3D · Interactive', cls: 'interactive', tagline: 'Low-poly WebGL hero visitors can drag and spin.', primary: '#22D3EE', accent: '#A3E635', thumb: thumbPrism() },
+  { key: 'meridian', name: 'Meridian', badge: 'Conference', cls: 'conference', tagline: 'Midnight hero, then ink-and-paper bands like a printed programme.', primary: '#E8447E', accent: '#FFC24B', thumb: thumbMeridian() },
 ];
 
 // ── state ──────────────────────────────────────────────────────────────────

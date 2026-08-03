@@ -981,10 +981,22 @@ function wrapSectionShell(section, inner) {
 
   // ── per-section color overrides (scoped CSS custom properties) ──
   const colors = st.colors || {};
-  if (cssColor(colors.text))    { styles.push(`--ev-text:${cssColor(colors.text)}`); styles.push(`--ev-text-muted:${cssColor(colors.muted) || cssColor(colors.text)}`); }
+  if (cssColor(colors.text))    {
+    styles.push(`--ev-text:${cssColor(colors.text)}`);
+    styles.push(`--ev-text-muted:${cssColor(colors.muted) || cssColor(colors.text)}`);
+    // --ev-border is derived from --ev-text at :root, so it does NOT follow a
+    // section-level text override — re-derive it here or a light band inside a
+    // dark theme gets invisible hairlines.
+    styles.push(`--ev-border:color-mix(in srgb, ${cssColor(colors.text)} 14%, transparent)`);
+  }
   else if (cssColor(colors.muted)) styles.push(`--ev-text-muted:${cssColor(colors.muted)}`);
   if (cssColor(colors.accent))  styles.push(`--ev-accent:${cssColor(colors.accent)}`);
   if (cssColor(colors.primary)) styles.push(`--ev-primary:${cssColor(colors.primary)}`);
+  // Cards read from --ev-bg (speakers) and --ev-surface (tickets, panels), so a
+  // section that flips light/dark has to flip both, not just the wrapper's own
+  // background colour.
+  if (cssColor(colors.bg))      styles.push(`--ev-bg:${cssColor(colors.bg)}`);
+  if (cssColor(colors.surface)) styles.push(`--ev-surface:${cssColor(colors.surface)}`);
 
   // ── corners ──
   if (st.corners && CORNER_SCALE[st.corners]) {

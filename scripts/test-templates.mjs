@@ -129,7 +129,10 @@ await t('§4 every template renders on a COMPLETELY empty event', async () => {
     for (const p of await seedOf(k)) {
       const html = renderPageHtml({ id:'p1', slug:p.slug, title:p.title }, ev, p.sections, {});
       assert.ok(typeof html === 'string' && html.length > 500, `${k}/${p.slug} produced nothing`);
-      assert.ok(!/undefined|\[object Object\]|NaN/.test(html), `${k}/${p.slug} leaked undefined/NaN into the page`);
+      // Inline scripts legitimately contain the word (typeof X !== 'undefined'),
+      // so only the rendered markup is checked for leaked placeholders.
+      const markup = html.replace(/<script[\s\S]*?<\/script>/g, '');
+      assert.ok(!/undefined|\[object Object\]|NaN/.test(markup), `${k}/${p.slug} leaked undefined/NaN into the page`);
     }
   }
 });

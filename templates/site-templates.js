@@ -822,6 +822,203 @@ const prismTemplate = {
 };
 
 // ════════════════════════════════════════════════════════════════════════════
+//  TEMPLATE 6 — "meridian"  (editorial conference: alternating ink/paper bands)
+//  A midnight hero under a starfield and concentric horizon rings, then the page
+//  alternates ink-dark and paper-light bands the way a printed programme does.
+//  The alternation is pure section settings — colors.bg/colors.surface flip the
+//  card colours per band — so every band stays a normal, editable section.
+//  Syne for display and IBM Plex Mono for the kickers are pulled in by the
+//  polish CSS; the theme font stays a full 400–900 family so the base @import
+//  never 404s.
+// ════════════════════════════════════════════════════════════════════════════
+
+// Paper band: an inverted light section inside a dark theme. Cards go white,
+// hairlines re-derive from the ink text (see wrapSectionShell).
+const paper = (extra = {}) => ({
+  background: solid('#f3f0fa'),
+  colors: { text: '#160f35', muted: '#4a4270', bg: '#f3f0fa', surface: '#ffffff' },
+  spacing: { paddingTop: 'lg', paddingBottom: 'lg' },
+  ...extra,
+});
+const ink = (extra = {}) => ({ spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, ...extra });
+
+// Page-wide polish, injected once through the navbar's override_css (first
+// section on every page). Two typefaces and the micro-typography that carries
+// this look: mono kickers, an uppercase display hero, and a stats band ruled
+// with hairlines instead of gaps.
+const MERIDIAN_POLISH_CSS = [
+  "@import url('https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap');",
+  "h1,h2,h3,h4,.evc-hero-title,.evc-stat-value,.evc-cd-val,.evc-ticket-price,.evc-ticket-amount",
+  "{font-family:'Syne',var(--ev-font);letter-spacing:-.03em;}",
+  // Syne has no Arabic; the translated page falls back to the theme face.
+  ':lang(ar) h1,:lang(ar) h2,:lang(ar) h3,:lang(ar) h4{font-family:var(--ev-font);}',
+  '.evc-label,.evc-stat-label,.evc-cd-lbl,.evc-countdown-label,.evc-gallery-caption,',
+  '.evc-session-time,.evc-session-track,.evc-sponsor-tier-name,.evc-ticket-period,',
+  '.evc-trust-signal,.evc-hero-badge,.evc-footer-bottom',
+  "{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;}",
+  '.evc-label{font-size:.6875rem;font-weight:500;color:var(--ev-text-muted);}',
+  '.evc-hero-badge{background:transparent;font-size:.6875rem;font-weight:500;}',
+  // Ruled stats band — 1px of border showing between cells, no gaps.
+  '.evc-stats-grid{gap:1px;background:var(--ev-border);border-block:1px solid var(--ev-border);text-align:start;}',
+  '.evc-stat{background:var(--ev-surface);padding:28px 22px;}',
+  '.evc-stat-label{margin-top:10px;}',
+].join('');
+
+// Signature hero: night gradient, a masked starfield, a magenta ground glow and
+// the concentric horizon rings. All additive and colour-derived from the theme,
+// so the organizer's colour picker still reaches it.
+const MERIDIAN_HERO_CSS = [
+  '.evc-hero{background:',
+  'radial-gradient(76% 60% at 50% 118%, color-mix(in srgb, var(--ev-primary) 46%, transparent) 0%, transparent 62%),',
+  'linear-gradient(178deg, var(--ev-bg) 0%, color-mix(in srgb, var(--ev-bg) 62%, var(--ev-primary)) 100%);}',
+  '.evc-hero::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.42;',
+  'background-image:radial-gradient(rgba(255,255,255,.5) 1px, transparent 1px);background-size:44px 44px;',
+  'mask-image:linear-gradient(to bottom, rgba(0,0,0,1), transparent 58%);',
+  '-webkit-mask-image:linear-gradient(to bottom, rgba(0,0,0,1), transparent 58%);}',
+  '.evc-hero::after{content:"";position:absolute;left:50%;bottom:-30vw;width:104vw;height:104vw;',
+  'transform:translateX(-50%);border-radius:50%;z-index:1;pointer-events:none;',
+  'background:repeating-radial-gradient(circle at 50% 50%, transparent 0 62px,',
+  'color-mix(in srgb, var(--ev-accent) 24%, transparent) 62px 63px);',
+  'mask-image:linear-gradient(to top, rgba(0,0,0,1) 10%, transparent 62%);',
+  '-webkit-mask-image:linear-gradient(to top, rgba(0,0,0,1) 10%, transparent 62%);}',
+  '.evc-hero-overlay{background:linear-gradient(180deg, transparent 45%, color-mix(in srgb, var(--ev-bg) 88%, transparent) 100%);}',
+  '.evc-hero-title{text-transform:uppercase;font-weight:800;letter-spacing:-.045em;line-height:.9;}',
+].join('');
+
+const meridianTemplate = {
+  key: 'meridian',
+  name: 'Meridian',
+  tagline: 'An editorial conference site — midnight hero, then ink and paper bands.',
+  theme: {
+    primary_color: '#e8447e', // magenta (hero glow, timeline, highlights)
+    accent_color: '#ffc24b',  // solar (CTA buttons, rings, kickers)
+    bg_color: '#0a0e2e',      // night
+    surface_color: '#0d1236', // raised night panel
+    text_color: '#f3f0fa',    // paper
+    font_family: 'Chivo',     // grotesque with the full 400–900 range
+  },
+  async seed(client, eventId) {
+    const homeId = await createPage(client, eventId, {
+      slug: '', title: 'Home', isHome: true, sortOrder: 0,
+    });
+
+    await insertSections(client, homeId, [
+      {
+        type: 'navbar',
+        content: { cta_button_label: 'Get Tickets', cta_button_url: '/register', nav_links: [
+          { label: 'About', page_slug: '#about' },
+          { label: 'Speakers', page_slug: '#speakers' },
+          { label: 'Schedule', page_slug: '#schedule' },
+          { label: 'Tickets', page_slug: '#tickets' },
+          { label: 'Venue', page_slug: '#venue' },
+          { label: 'FAQ', page_slug: '#faq' },
+        ] },
+        override_css: MERIDIAN_POLISH_CSS,
+      },
+      {
+        type: 'hero',
+        content: {
+          title: '', badge_text: 'Registration open',
+          subtitle: 'Three days of talks, workshops and the conversations that happen between them.',
+          cta_label: 'Get your ticket', cta_url: '/register',
+          cta2_label: 'See the programme', cta2_url: '#schedule',
+        },
+        settings: { anims: A.hero },
+        override_css: MERIDIAN_HERO_CSS,
+      },
+      {
+        type: 'countdown',
+        content: { label: 'Doors open in', live_label: 'We are live — welcome.' },
+        settings: { background: solid('#0d1236'), spacing: { paddingTop: 'md', paddingBottom: 'md' },
+          anims: { item: { preset: 'fade-up', duration: 600, stagger: 80 } } },
+      },
+      {
+        type: 'stats_social_proof',
+        content: { stats: [
+          { value: '3,000', label: 'Attendees' },
+          { value: '120',   label: 'Talks' },
+          { value: '64',    label: 'Exhibitors' },
+          { value: '22',    label: 'Countries' },
+        ] },
+        settings: { background: solid('#0d1236'), spacing: { paddingTop: 'none', paddingBottom: 'md' },
+          anims: { item: { preset: 'fade-up', duration: 560, stagger: 70 } } },
+      },
+
+      // ── paper band ──
+      {
+        type: 'about_event',
+        content: {
+          label: 'About the event', heading: 'For the people who ship, not the people who sell.',
+          highlights: [
+            { icon: '01', title: 'No pay-to-speak', description: 'Sponsors get booths and workshops. The main stage is earned through review.' },
+            { icon: '02', title: 'Cases, not overviews', description: 'Every speaker brings one shipped thing: what it cost and what the numbers did.' },
+            { icon: '03', title: 'Hallways are the programme', description: 'Long lunches, a quiet room, and matchmaking with people on your exact problem.' },
+          ],
+        },
+        settings: paper({ anims: A.center }),
+      },
+      { type: 'speakers',        content: { label: 'The lineup', heading: 'Speakers', people: [], source: 'live' }, settings: ink({ corners: 'soft', anims: A.headGrid }) },
+      { type: 'schedule_agenda', content: { label: 'Programme', heading: 'The days, hour by hour', days: [], source: 'live' }, settings: paper({ corners: 'soft', anims: A.headSlide }) },
+      {
+        type: 'gallery',
+        content: {
+          label: 'Gallery', heading: 'Last edition, in four frames',
+          images: [
+            { url: phSvg('#140d3a', '#2a1e63'), span: 'wide', caption: 'Main stage, opening keynote' },
+            { url: phSvg('#101a44', '#6ee7c8'), caption: 'The expo floor' },
+            { url: phSvg('#2a1450', '#e8447e'), caption: 'Workshop hall' },
+            { url: phSvg('#0e1338', '#ffc24b'), caption: 'The hallway track' },
+          ],
+        },
+        settings: ink({ corners: 'soft', anims: A.headZoom }),
+      },
+      {
+        type: 'pricing_tickets',
+        content: { label: 'Tickets', heading: 'Every pass covers all days', subtitle: 'Early pricing ends when the allocation runs out — whichever comes first.', tiers: [] },
+        settings: paper({ corners: 'soft', anims: A.headGrid }),
+      },
+      { type: 'testimonials', content: { label: 'From last year', heading: 'What the room said', items: [] }, settings: ink({ background: solid('#0d1236'), corners: 'soft', anims: A.headGrid }) },
+      { type: 'sponsors',     content: { label: 'Partners', heading: 'Backed by teams who hire from this room', tiers: [] }, settings: ink({ anims: A.headGrid }) },
+      { type: 'venue_location', content: { label: 'Venue', heading: 'Where it happens' }, settings: paper({ corners: 'soft', anims: A.headSlide }) },
+      { type: 'faq_accordion',  content: { label: 'FAQ', heading: 'Before you ask', faqs: [] }, settings: ink({ anims: A.headGrid }) },
+      {
+        type: 'registration_cta',
+        content: {
+          heading: 'Seats are limited. Then the price goes up.',
+          subtitle: 'Register in under a minute and get your QR ticket by email.',
+          cta_label: 'Get your ticket', cta_url: '/register',
+          trust_signals: ['Instant confirmation', 'Free transfer to a colleague'],
+        },
+        settings: {
+          background: gradient('#2a1e63', '#8a2a55', 120),
+          colors: { text: '#f3f0fa', muted: 'rgba(243,240,250,0.82)' },
+          spacing: { paddingTop: 'xl', paddingBottom: 'xl' },
+          anims: A.band,
+        },
+      },
+      { type: 'footer', content: { tagline: 'See you there.', links: [], social_links: [] }, settings: { background: solid('#080b24') } },
+    ]);
+
+    const regId = await createPage(client, eventId, {
+      slug: 'register', title: 'Register', isHome: false, sortOrder: 1,
+    });
+    await insertSections(client, regId, [
+      {
+        type: 'navbar',
+        content: { cta_button_label: 'Get Tickets', cta_button_url: '/register', nav_links: [] },
+        override_css: MERIDIAN_POLISH_CSS,
+      },
+      {
+        type: 'registration_form',
+        content: { heading: 'Register', success_message: "You're in. Check your email for your QR ticket." },
+        settings: { background: gradient('#0d1236', '#0a0e2e', 178), spacing: { paddingTop: 'xl', paddingBottom: 'xl' } },
+      },
+      { type: 'footer', content: { tagline: 'See you there.', links: [], social_links: [] }, settings: { background: solid('#080b24') } },
+    ]);
+  },
+};
+
+// ════════════════════════════════════════════════════════════════════════════
 //  Registry + lookup
 // ════════════════════════════════════════════════════════════════════════════
 
@@ -831,6 +1028,7 @@ export const SITE_TEMPLATES = {
   [vividTemplate.key]: vividTemplate,
   [atelierTemplate.key]: atelierTemplate,
   [prismTemplate.key]: prismTemplate,
+  [meridianTemplate.key]: meridianTemplate,
 };
 
 export const DEFAULT_TEMPLATE_KEY = 'classic';
