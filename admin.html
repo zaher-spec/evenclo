@@ -671,6 +671,8 @@
 .ov-stat span { display: block; margin-top: 6px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
 
 .ov-check { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; }
+.ov-check-row { display: flex; align-items: center; gap: 9px; padding: 7px 2px; font-size: 13.5px; cursor: pointer; }
+.ov-check-row input { width: auto; margin: 0; }
 .ov-check:last-of-type { border-bottom: none; }
 .ov-check.done { color: var(--ink-2); }
 .ov-tick {
@@ -716,10 +718,6 @@
   .fb-tabs, .fb-topbar { overflow-x: auto; }
 }
 
-.an-chart { height: 120px; }
-.an-bars { display: flex; align-items: flex-end; gap: 2px; height: 110px; }
-.an-bar { flex: 1; border-radius: 2px 2px 0 0; min-height: 3px; opacity: .9; }
-.an-bar:hover { opacity: 1; }
 </style>
 </head>
 <body>
@@ -824,6 +822,20 @@
           <button class="btn btn-primary" id="ov-exsignin-save" style="margin-top:14px;">Save sign-in</button>
           <span id="ov-exsignin-msg" class="sub" style="margin-inline-start:10px;"></span>
         </div>
+        <div class="ov-card">
+          <h3>Attendee app home screen</h3>
+          <p class="sub" style="margin-bottom:10px;">Which rows appear on the app's first screen. A row you leave
+            on still only shows once there is something in it — an event with no speakers never shows an empty
+            speakers row.</p>
+          <label class="ov-check-row"><input type="checkbox" id="ov-app-sessions" /> <span>Sessions</span></label>
+          <label class="ov-check-row"><input type="checkbox" id="ov-app-speakers" /> <span>Speakers</span></label>
+          <label class="ov-check-row"><input type="checkbox" id="ov-app-exhibitors" /> <span>Exhibitors</span></label>
+          <label class="ov-check-row"><input type="checkbox" id="ov-app-sponsors" /> <span>Sponsors</span></label>
+          <p class="sub" style="margin-top:8px;">Switching a row off only hides it from the home screen — the tab
+            and the full list stay open.</p>
+          <button class="btn btn-primary" id="ov-app-save" style="margin-top:14px;">Save home screen</button>
+          <span id="ov-app-msg" class="sub" style="margin-inline-start:10px;"></span>
+        </div>
         <div class="ov-card" style="grid-column: 1 / -1;">
           <h3>Setup checklist</h3>
           <div id="ov-checklist"><p class="sub">Loading…</p></div>
@@ -885,46 +897,6 @@
           <p class="sub" id="se-msg" style="margin-top:8px;"></p>
           <div id="se-list" style="margin-top:6px;"><p class="sub">Loading…</p></div>
           <p class="sub" style="margin-top:8px;">Times are fixed when scheduled — if you change the event date afterwards, cancel and reschedule.</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Panel: Analytics -->
-    <div class="panel" id="panel-analytics">
-      <div class="panel-header"><h2>Analytics</h2>
-        <div style="margin-inline-start:auto;display:flex;gap:8px;">
-          <a class="btn btn-secondary btn-sm" id="an-export-summary" href="#">Export summary CSV</a>
-          <a class="btn btn-secondary btn-sm" id="an-export-views" href="#">Export detailed CSV</a>
-        </div>
-      </div>
-      <div class="ov-grid">
-        <div class="ov-card" style="grid-column: 1 / -1;">
-          <div class="ov-stats">
-            <div class="ov-stat"><b id="an-views">–</b><span>Page views</span></div>
-            <div class="ov-stat"><b id="an-regs">–</b><span>Registrations</span></div>
-            <div class="ov-stat"><b id="an-conv" style="color:#FFA345;">–</b><span>Conversion</span></div>
-          </div>
-          <p class="sub" style="margin-top:8px;">Views are counted from deploy of this delivery onward. Conversion = registrations ÷ all-time page views.</p>
-        </div>
-        <div class="ov-card">
-          <h3>Registrations — last 30 days</h3>
-          <div class="an-chart" id="an-chart-regs"></div>
-        </div>
-        <div class="ov-card">
-          <h3>Page views — last 30 days</h3>
-          <div class="an-chart" id="an-chart-views"></div>
-        </div>
-        <div class="ov-card">
-          <h3>Top referrers</h3>
-          <div id="an-refs"><p class="sub">–</p></div>
-        </div>
-        <div class="ov-card">
-          <h3>UTM campaigns</h3>
-          <div id="an-utm"><p class="sub">–</p></div>
-        </div>
-        <div class="ov-card" style="grid-column: 1 / -1;">
-          <h3>Payments</h3>
-          <p class="sub">Payment reports will appear here once ticket payments launch. For now, ticket-tier breakdowns live in the Attendees view filters.</p>
         </div>
       </div>
     </div>
@@ -1201,7 +1173,6 @@
           if (window.EvenShell) EvenShell.setEvent(event);
           loadOverview();
           loadEmailPanel().then(loadScheduled);
-          loadAnalytics();
         }
       } catch (e) { console.warn('Could not fetch event details:', e); }
     }
@@ -1222,9 +1193,9 @@
   })();
 
   // Panels are driven by the URL hash so the unified shell can link to
-  // #overview / #email / #analytics from any page (and switch in place here).
+  // #overview / #email from any page (and switch in place here).
   function applyPanelHash() {
-    const key = { '#email': 'email', '#analytics': 'analytics' }[location.hash] || 'overview';
+    const key = location.hash === '#email' ? 'email' : 'overview';
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
     const panel = document.getElementById('panel-' + key);
     if (panel) panel.classList.add('active');
@@ -1299,6 +1270,31 @@
     } catch (err) { msg.textContent = err.message; }
   });
 
+  // Which carousels the attendee app's home screen shows. Plain event columns
+  // (migrations/043), so they ride the same PATCH /events/:id as every other
+  // switch on this page. `!== false` on read because a row that predates the
+  // migration has no value and the app treats that as on.
+  const APP_HOME = {
+    'ov-app-sessions': 'app_show_sessions', 'ov-app-speakers': 'app_show_speakers',
+    'ov-app-exhibitors': 'app_show_exhibitors', 'ov-app-sponsors': 'app_show_sponsors',
+  };
+  function setAppHome(ev) {
+    for (const [id, col] of Object.entries(APP_HOME)) {
+      document.getElementById(id).checked = ev[col] !== false;
+    }
+  }
+  document.getElementById('ov-app-save').addEventListener('click', async () => {
+    const msg = document.getElementById('ov-app-msg');
+    const body = {};
+    for (const [id, col] of Object.entries(APP_HOME)) body[col] = document.getElementById(id).checked;
+    try {
+      const updated = await api(`/events/${currentEvent.id}`, { method: 'PATCH', body });
+      currentEvent = { ...currentEvent, ...updated };
+      msg.textContent = 'Saved ✓';
+      setTimeout(() => { msg.textContent = ''; }, 2000);
+    } catch (err) { msg.textContent = err.message; }
+  });
+
   async function loadOverview() {
     const ev = currentEvent;
     if (!ev) return;
@@ -1310,6 +1306,7 @@
     document.getElementById('ov-city').value    = ev.venue_city || '';
     document.getElementById('ov-address').value = ev.venue_address || '';
     setExSignin(ev.exhibitor_signin_mode || 'password');
+    setAppHome(ev);
 
     const grab = (p, fb) => api(p).catch(() => fb);
     const [stats, pages, types, team] = await Promise.all([
@@ -1347,35 +1344,154 @@
   // ── Email editor panel ─────────────────────────────────
   // Built-in, keyed templates the editor manages. Each shows as its own row
   // (default until customized). The order here is the order they appear in.
+  // What every merge tag means, in the one place the "Merge tags" button reads.
+  // A tag ending in _line (or _table/_image) is a whole block of markup we
+  // render — it disappears entirely when there's nothing to say, so an empty
+  // one never leaves a stray label behind.
+  const TAG_DOCS = {
+    first_name: "The recipient's first name",
+    full_name: "Their full name, as registered",
+    email: 'Their email address',
+    ticket_type: 'The attendee type / ticket they hold',
+    event_title: "This event's name",
+    event_date: "The event's start date",
+    event_venue: 'Venue name and city',
+    qr_image: 'Their check-in QR code, as an image',
+    qr_code: 'The raw check-in code, as text',
+    seat: 'Their assigned seat(s) — blank if unseated',
+    survey_link: 'Personal survey link (only filled in on a survey send)',
+    agenda_link: 'Personal link to their agenda',
+    accept_url: 'Invitation accept link (the Accept button uses this too)',
+    decline_url: 'Invitation decline link',
+    code: 'The 6-digit sign-in code — put it in the subject; it is also printed below your text automatically',
+    company_name: "The exhibitor's company name",
+    package_name: 'The package or sponsorship they applied for',
+    booth_line: 'Their booth number, phrased as “ — booth A12”. Empty if unallocated',
+    note_line: 'The note you typed when rejecting, if any',
+    deadline_line: 'A sentence naming their first requirement deadline, if they have one',
+    reference_line: 'The payment reference they quoted, if any',
+    app_link: 'The tap-to-open deep link into the evenclo app',
+    details: 'The whole who / when / where block for the meeting, plus any notes',
+    other_name: 'The other side of the meeting (attendee name or booth)',
+    when: "The meeting's time, in the venue's clock",
+    where_line: 'A “Where: …” line, empty if no location is set',
+    proposed_line: 'The alternative time that was suggested, if any',
+    response_note_line: 'What the other side wrote when they answered, if anything',
+    picks_table: 'The table of meetings they picked while registering',
+    pending_line: 'A note explaining the ones still awaiting a reply',
+    missed_line: 'A note naming the slots that could not be held',
+  };
+  const REGISTRANT_TAGS = ['first_name', 'full_name', 'email', 'ticket_type', 'event_title', 'event_date',
+    'event_venue', 'qr_image', 'qr_code', 'seat', 'survey_link', 'agenda_link'];
+  const MEETING_TAGS = ['event_title', 'details', 'other_name', 'when', 'where_line',
+    'note_line', 'proposed_line', 'response_note_line'];
+
   const BUILTIN_TEMPLATES = [
     { key: 'confirmation', name: 'Confirmation / QR ticket', group: 'Registrant emails',
       hint: 'Sent when someone registers or completes a paid ticket (also used for approvals and waitlist promotions).',
+      tags: REGISTRANT_TAGS,
       subject: "Your ticket for {{event_title}}",
       body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>" },
     { key: 'invitation', name: 'Invitation', group: 'Registrant emails',
       hint: 'Sent from the Invitations page. The Accept and Decline buttons are added automatically.',
+      tags: ['full_name', 'event_title', 'accept_url', 'decline_url'],
       subject: "You're invited to {{event_title}}",
       body_html: "<p>Hi {{full_name}},</p><p>You're invited to <strong>{{event_title}}</strong>. We'd love for you to join us.</p><p>Let us know if you can make it:</p>" },
     { key: 'invited_confirmation', name: 'Invitation confirmed', group: 'Registrant emails',
       hint: 'Sent when an invitee accepts (auto-confirm mode). The QR code is added automatically.',
+      tags: ['full_name', 'event_title'],
       subject: "You're confirmed for {{event_title}}",
       body_html: "<p>Hi {{full_name}},</p><p>Thanks for accepting — you're confirmed for <strong>{{event_title}}</strong>.</p><p>Your ticket QR code is below. Have it ready at the door.</p>" },
+    { key: 'attendee_signin_code', name: 'Attendee app sign-in code', group: 'Registrant emails',
+      hint: 'Sent when an attendee asks the mobile app to email them a sign-in code. The 6-digit code itself is added automatically below your text — use {{code}} in the subject.',
+      tags: ['code', 'event_title'],
+      subject: '{{code}} is your sign-in code',
+      body_html: "<p>Enter this code in the <strong>evenclo</strong> app to see your agenda, meetings and ticket.</p>" },
     { key: 'exhibitor_application_pending', name: 'Exhibitor application received', group: 'Exhibitor emails',
       hint: 'Sent the moment someone applies to exhibit, before you’ve reviewed it.',
+      tags: ['company_name', 'package_name', 'event_title'],
       subject: "We've received your application — {{event_title}}",
       body_html: "<p>Thanks — we have your application for <strong>{{package_name}}</strong> at {{event_title}}.</p><p>The organizer will review it and email you a payment link if you're approved. <strong>Nothing has been charged</strong> and no space is reserved yet.</p>" },
     { key: 'exhibitor_application_approved', name: 'Exhibitor application approved', group: 'Exhibitor emails',
       hint: 'Sent when you approve an application. The exhibitor is confirmed immediately (no payment step) and this points them to their portal.',
+      tags: ['company_name', 'package_name', 'event_title', 'booth_line'],
       subject: "You're confirmed for {{event_title}}",
       body_html: "<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p><p>Next: set up your password (needed for the mobile app), add a badge photo, and check what else we need from you — it's all in your exhibitor portal.</p>" },
     { key: 'exhibitor_application_rejected', name: 'Exhibitor application rejected', group: 'Exhibitor emails',
       hint: 'Sent when you reject an application (or when a competing applicant wins a shared booth).',
+      tags: ['company_name', 'package_name', 'event_title', 'note_line'],
       subject: 'Your application for {{event_title}}',
       body_html: "<p>Thank you for your interest in <strong>{{package_name}}</strong> at {{event_title}}.</p><p>We're not able to move forward with this application.{{note_line}}</p><p>Nothing has been charged.</p>" },
     { key: 'exhibitor_staff_badge_ready', name: 'Staff badge ready', group: 'Exhibitor emails',
       hint: 'Sent whenever an exhibitor adds a stand staff member from their portal — includes their badge QR and a mobile-app login link.',
+      tags: ['company_name', 'event_title', 'qr_image'],
       subject: 'Your badge is ready — {{event_title}}',
       body_html: "<p>You're all set for <strong>{{company_name}}</strong> at {{event_title}}.</p><p>Your badge QR code is below — bring it (printed or on your phone) to check in.</p>{{qr_image}}<p>Set up a password so you can sign in on the <strong>evenclo</strong> mobile app — that's also where you'll capture leads at the booth.</p>" },
+    { key: 'exhibitor_booth_confirmed', name: 'Booth confirmed (paid)', group: 'Exhibitor emails',
+      hint: 'Sent when a booth/sponsorship order is paid. Their app sign-in and the portal button are added automatically.',
+      tags: ['company_name', 'package_name', 'event_title', 'booth_line', 'deadline_line'],
+      subject: 'Confirmed — {{package_name}} at {{event_title}}',
+      body_html: "<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p><p>Next: upload your artwork, add your stand staff and give us a point of contact. Everything lives in your exhibitor portal.</p>{{deadline_line}}" },
+    { key: 'exhibitor_transfer_received', name: 'Transfer receipt received', group: 'Exhibitor emails',
+      hint: 'Sent when an exhibitor uploads a bank-transfer receipt in their portal — “received”, not yet “accepted”.',
+      tags: ['company_name', 'event_title', 'reference_line'],
+      subject: "We've got your transfer receipt — {{event_title}}",
+      body_html: "<p>Thanks — we have your transfer receipt{{reference_line}}.</p><p>We'll check it against our bank statement and confirm your booth by email. This usually takes a day or two once the funds clear.</p><p>Your space stays held in the meantime.</p>" },
+    { key: 'exhibitor_lead_capture', name: 'Lead capture link', group: 'Exhibitor emails',
+      hint: 'Sent from the Leads page when you hand exhibitors their badge-scanning link. The link button is added automatically.',
+      tags: ['company_name', 'event_title'],
+      subject: 'Capture leads at {{event_title}}',
+      body_html: "<p>You're set up to capture leads at <strong>{{event_title}}</strong>.</p><p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>" },
+    { key: 'exhibitor_password_link', name: 'Set / reset password link', group: 'Exhibitor emails',
+      hint: 'Sent when an exhibitor asks the app to set or reset their password. {{app_link}} is the deep link into the app; the portal button is added automatically.',
+      tags: ['event_title', 'app_link'],
+      subject: 'Set your password — {{event_title}}',
+      body_html: "<p>You asked to set a password for your booth at <strong>{{event_title}}</strong>. Use it to sign in to the <strong>evenclo</strong> app from then on.</p><p><strong>On your phone:</strong> {{app_link}}. If nothing opens, copy the web address under the button below and paste it into the app's &ldquo;Set or reset password&rdquo; screen — it works the same way.</p><p><strong>On a computer:</strong> the button opens your portal directly, no password needed.</p>" },
+    { key: 'exhibitor_signin_code', name: 'Exhibitor sign-in code', group: 'Exhibitor emails',
+      hint: 'Sent on events using one-time codes for exhibitor app sign-in. The 6-digit code is added automatically below your text — use {{code}} in the subject.',
+      tags: ['code', 'event_title'],
+      subject: '{{code}} is your sign-in code — {{event_title}}',
+      body_html: "<p>Enter this code in the <strong>evenclo</strong> app to sign in to your booth at {{event_title}}.</p>" },
+    { key: 'meeting_requested', name: 'Meeting requested', group: 'Meeting emails',
+      hint: 'Sent to the person being asked, when the meeting still needs their answer. The “Open my meetings” button is added automatically.',
+      tags: MEETING_TAGS,
+      subject: 'New meeting request — {{event_title}}',
+      body_html: "{{details}}<p>Approve it, decline it or suggest another time from your meetings screen.</p>" },
+    { key: 'meeting_booked', name: 'Meeting booked with you', group: 'Meeting emails',
+      hint: 'Sent instead of the above when the event accepts meetings automatically, so there is nothing to approve.',
+      tags: MEETING_TAGS,
+      subject: 'A meeting has been booked with you — {{event_title}}',
+      body_html: "{{details}}<p>This meeting is confirmed — the organizer has meetings set to be accepted automatically.</p>" },
+    { key: 'meeting_scheduled', name: 'Meeting scheduled by you', group: 'Meeting emails',
+      hint: 'Sent to BOTH sides when you schedule a meeting for them (including bulk scheduling) — neither of them asked for it.',
+      tags: MEETING_TAGS,
+      subject: 'The organizer has scheduled a meeting for you — {{event_title}}',
+      body_html: "{{details}}<p>This one is already confirmed. If you cannot make it, cancel it from your meetings screen so the other side knows.</p>" },
+    { key: 'meeting_confirmed', name: 'Meeting confirmed', group: 'Meeting emails',
+      hint: 'Sent back to whoever asked, when the other side accepts.',
+      tags: MEETING_TAGS,
+      subject: 'Your meeting is confirmed — {{event_title}}',
+      body_html: "{{details}}" },
+    { key: 'meeting_declined', name: 'Meeting declined', group: 'Meeting emails',
+      hint: 'Sent back to whoever asked, when the other side declines. Their reason arrives in {{response_note_line}}.',
+      tags: MEETING_TAGS,
+      subject: 'Meeting declined — {{event_title}}',
+      body_html: "{{details}}" },
+    { key: 'meeting_reproposed', name: 'Different time suggested', group: 'Meeting emails',
+      hint: 'Sent when the other side counter-offers a time. The suggested slot arrives in {{proposed_line}}.',
+      tags: MEETING_TAGS,
+      subject: 'A different time was suggested — {{event_title}}',
+      body_html: "{{details}}" },
+    { key: 'meeting_cancelled', name: 'Meeting cancelled', group: 'Meeting emails',
+      hint: 'Sent when either side cancels a meeting that was already on the books.',
+      tags: MEETING_TAGS,
+      subject: 'Meeting cancelled — {{event_title}}',
+      body_html: "{{details}}" },
+    { key: 'meeting_summary', name: 'Meeting picks summary', group: 'Meeting emails',
+      hint: 'One email covering every meeting an attendee picked while registering — never one per meeting. Sent just after their confirmation.',
+      tags: ['event_title', 'picks_table', 'pending_line', 'missed_line'],
+      subject: 'Your meetings at {{event_title}}',
+      body_html: "{{picks_table}}{{pending_line}}{{missed_line}}" },
   ];
   const builtinByKey = k => BUILTIN_TEMPLATES.find(b => b.key === k);
   let emTemplates = [], emCurrent = null;
@@ -1444,8 +1560,12 @@
           <button type="button" id="em-mode-design" style="border:none;background:var(--purple);color:#fff;padding:4px 12px;cursor:pointer;">Design</button>
           <button type="button" id="em-mode-code" style="border:none;background:#fff;color:#4b4660;padding:4px 12px;cursor:pointer;">Code</button>
         </span>
-        <span class="sub" style="font-weight:400;">merge tags &amp; QR supported</span>
+        <button type="button" id="em-tags-btn" class="btn btn-secondary" style="padding:4px 12px;font-size:11px;font-weight:600;">Merge tags</button>
       </label>
+      <div id="em-tags" style="display:none;border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin:0 0 10px;background:#faf9fc;">
+        <p class="sub" style="margin:0 0 8px;">Click a tag to copy it, then paste it into the subject or body. A tag with nothing to fill in disappears from the sent email.</p>
+        <div id="em-tags-list" style="display:grid;gap:2px;"></div>
+      </div>
       <div id="em-builder-mount"></div>
       <textarea id="em-body" class="ov-input" style="display:none;min-height:220px;font-family:monospace;font-size:12px;">${escapeHtml(emCurrent.body_html || '')}</textarea>
       <div style="display:flex;gap:8px;margin-top:12px;">
@@ -1454,6 +1574,37 @@
         ${!isBuiltin && emCurrent.id ? '<button class="btn btn-secondary" id="em-delete" style="color:#d6335a;">Delete</button>' : ''}
         <span class="sub" id="em-msg"></span>
       </div>`;
+    // ── Merge-tag reference, click to copy ──
+    // A free-form campaign template goes through renderMergeTags, so it gets the
+    // registrant set; a built-in only lists what its own sender actually fills.
+    const emTags = (builtin ? builtin.tags : REGISTRANT_TAGS) || [];
+    const tagsPanel = document.getElementById('em-tags');
+    document.getElementById('em-tags-list').innerHTML = emTags.map(t => `
+      <button type="button" class="em-tag" data-tag="${escapeHtml(t)}" style="display:flex;gap:8px;align-items:baseline;text-align:left;width:100%;border:none;background:none;padding:4px 6px;border-radius:6px;cursor:pointer;font:inherit;">
+        <code style="font-size:12px;color:var(--purple);white-space:nowrap;">{{${escapeHtml(t)}}}</code>
+        <span class="sub" style="flex:1;">${escapeHtml(TAG_DOCS[t] || '')}</span>
+        <span class="sub em-tag-copied" style="visibility:hidden;color:#1f9d68;">Copied</span>
+      </button>`).join('');
+    document.getElementById('em-tags-btn').addEventListener('click', () => {
+      tagsPanel.style.display = tagsPanel.style.display === 'none' ? '' : 'none';
+    });
+    document.getElementById('em-tags-list').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.em-tag'); if (!btn) return;
+      const text = `{{${btn.dataset.tag}}}`;
+      try { await navigator.clipboard.writeText(text); }
+      catch (err) {
+        // navigator.clipboard is undefined outside a secure context (plain-http
+        // local dev), so fall back rather than silently copying nothing.
+        const ta = document.createElement('textarea');
+        ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove();
+      }
+      const flag = btn.querySelector('.em-tag-copied');
+      flag.style.visibility = 'visible';
+      setTimeout(() => { flag.style.visibility = 'hidden'; }, 1200);
+    });
+
     // ── Drag-and-drop email builder (Design) with a raw HTML (Code) fallback ──
     const emBodyTa = document.getElementById('em-body');
     const emMount = document.getElementById('em-builder-mount');
@@ -1522,40 +1673,6 @@
   document.getElementById('em-new').addEventListener('click', () => openTemplate('__new'));
 
   // ── Analytics panel ──
-  function anBars(el, rows, color) {
-    if (!rows.length) { el.innerHTML = '<p class="sub">No data yet.</p>'; return; }
-    const byDay = {};
-    rows.forEach(r => { byDay[String(r.d).slice(0, 10)] = parseInt(r.n, 10); });
-    // The axis has to be built on the same clock the server bucketed on — the
-    // venue's — or the last day never lines up and "today" reads as empty for
-    // the hours the two zones disagree about.
-    const days = [];
-    for (let i = 29; i >= 0; i--) {
-      const d = EvenTz.toDateInput(new Date(Date.now() - i * 864e5), currentEvent && currentEvent.timezone);
-      days.push({ d, n: byDay[d] || 0 });
-    }
-    const max = Math.max(1, ...days.map(x => x.n));
-    el.innerHTML = '<div class="an-bars">' + days.map(x =>
-      `<div class="an-bar" title="${x.d}: ${x.n}" style="height:${Math.max(3, Math.round(x.n / max * 100))}%;background:${color};"></div>`
-    ).join('') + '</div>';
-  }
-  async function loadAnalytics() {
-    if (!currentEvent) return;
-    document.getElementById('an-export-summary').href = `/dashboard/api/events/${currentEvent.id}/analytics/export.csv?kind=summary`;
-    document.getElementById('an-export-views').href = `/dashboard/api/events/${currentEvent.id}/analytics/export.csv?kind=views`;
-    try {
-      const d = await api(`/events/${currentEvent.id}/analytics`);
-      document.getElementById('an-views').textContent = d.views_total;
-      document.getElementById('an-regs').textContent = d.registrations_total;
-      document.getElementById('an-conv').textContent = d.conversion_pct == null ? '—' : d.conversion_pct + '%';
-      anBars(document.getElementById('an-chart-regs'), d.registrations_by_day, '#1f9d68');
-      anBars(document.getElementById('an-chart-views'), d.views_by_day, '#FFA345');
-      document.getElementById('an-refs').innerHTML = d.referrers.length ? d.referrers.map(r =>
-        `<div class="ov-check"><span style="flex:1;">${escapeHtml(r.referrer)}</span><b>${r.n}</b></div>`).join('') : '<p class="sub">No referrer data yet.</p>';
-      document.getElementById('an-utm').innerHTML = d.utm.length ? d.utm.map(u =>
-        `<div class="ov-check"><span style="flex:1;">${escapeHtml([u.utm_source, u.utm_medium, u.utm_campaign].filter(Boolean).join(' / '))}</span><b>${u.n}</b></div>`).join('') : '<p class="sub">No UTM-tagged visits yet. Add ?utm_source=… to links you share.</p>';
-    } catch (err) { document.getElementById('an-refs').innerHTML = `<p class="sub">${escapeHtml(err.message)}</p>`; }
-  }
 
   // ── Scheduled emails ──
   function seComputeAt() {

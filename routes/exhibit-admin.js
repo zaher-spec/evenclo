@@ -3,7 +3,7 @@
 // Mounted at /dashboard/api. Q6: admin covers floor space, no new role.
 
 import express from 'express';
-import { requireTenantUser, roleGate, adminOrReadOnly } from '../auth.js';
+import { requireTenantUser, roleGate, adminOrReadOnly, isEmail } from '../auth.js';
 import { getAdapter } from '../payments/index.js';
 import { decryptJson } from '../crypto-util.js';
 import { streamPrivateFile } from '../private-upload.js';
@@ -378,6 +378,7 @@ export default function exhibitAdminRoutes(pool) {
               acquisition = 'comp', grant_reason } = req.body;
       if (!String(company_name || '').trim()) return res.status(400).json({ error: 'Company name is required' });
       if (!String(contact_email || '').trim()) return res.status(400).json({ error: 'Contact email is required' });
+      if (!isEmail(contact_email)) return res.status(400).json({ error: 'Enter a valid contact email address.' });
       if (!String(grant_reason || '').trim()) return res.status(400).json({ error: 'Say why this is being granted — it goes on the record' });
       if (!['comp', 'barter'].includes(acquisition)) return res.status(400).json({ error: 'acquisition must be comp or barter' });
 

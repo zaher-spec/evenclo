@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate, can } from '../auth.js';
+import { requireTenantUser, roleGate, can, isEmail } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
 import { SEAT_LABEL_SQL } from './seating-admin.js';
@@ -82,6 +82,11 @@ export default function registrantsRoutes(pool) {
       if (req.query.checked_out === '1') where.push(`r.checked_out_at IS NOT NULL`);
       if (req.query.checked_out === '0') where.push(`r.checked_out_at IS NULL`);
       if (req.query.tag) { where.push(`$${i++} = ANY(r.tags)`); vals.push(req.query.tag); }
+      // Exhibitor staff are ordinary registrants carrying an exhibitor_id, so
+      // the Exhibitors tab is this one flag rather than a second list, a second
+      // set of bulk actions and a second badge path.
+      if (req.query.exhibitor === '1') where.push(`r.exhibitor_id IS NOT NULL`);
+      if (req.query.exhibitor === '0') where.push(`r.exhibitor_id IS NULL`);
       // custom registration-field filters: ?resp_<fieldId>=value (partial, case-insensitive)
       for (const [k, v] of Object.entries(req.query)) {
         if (!k.startsWith('resp_') || !v) continue;
@@ -103,11 +108,13 @@ export default function registrantsRoutes(pool) {
       const { rows } = await pool.query(
         `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
                 r.checked_in_at, r.checked_out_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
+                r.exhibitor_id, x.company_name,
                 t.name AS attendee_type_name, reu.unit_code AS interested_unit_code,${SEAT_LABEL_SQL}
                 ${req.query.include === 'responses' ? `, COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
                   FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS responses` : ''}
          FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          LEFT JOIN event_registration_fields erf ON erf.event_id = r.event_id AND erf.field_key = 'interested_unit'
          LEFT JOIN registration_responses irr ON irr.registrant_id = r.id AND irr.field_id = erf.id
          LEFT JOIN real_estate_units reu ON reu.id::text = irr.value
@@ -150,6 +157,7 @@ export default function registrantsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { email, full_name, attendee_type_id, status, tags, notes, send_confirmation } = req.body;
       if (!email || !full_name) return res.status(400).json({ error: 'email and full_name are required' });
+      if (!isEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
       const st = VALID_STATUSES.includes(status) ? status : 'confirmed';
       const { rows: dup } = await pool.query(
         `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [ev.id, email]);
@@ -176,7 +184,10 @@ export default function registrantsRoutes(pool) {
       if (!reg) return res.status(404).json({ error: 'Registrant not found' });
       const fields = []; const vals = []; let i = 1;
       const b = req.body;
-      if (b.email !== undefined)            { fields.push(`email = $${i++}`); vals.push(String(b.email).trim()); }
+      if (b.email !== undefined) {
+        if (!isEmail(b.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+        fields.push(`email = $${i++}`); vals.push(String(b.email).trim());
+      }
       if (b.full_name !== undefined)        { fields.push(`full_name = $${i++}`); vals.push(String(b.full_name).trim()); }
       if (b.attendee_type_id !== undefined) { fields.push(`attendee_type_id = $${i++}`); vals.push(b.attendee_type_id || null); }
       if (b.status !== undefined && VALID_STATUSES.includes(b.status)) { fields.push(`status = $${i++}`); vals.push(b.status); }
@@ -275,6 +286,8 @@ export default function registrantsRoutes(pool) {
       if (req.query.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
       if (req.query.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
       if (req.query.tag) { where.push(`$${i++} = ANY(r.tags)`); vals.push(req.query.tag); }
+      if (req.query.exhibitor === '1') where.push(`r.exhibitor_id IS NOT NULL`);
+      if (req.query.exhibitor === '0') where.push(`r.exhibitor_id IS NULL`);
       if (req.query.ids) { where.push(`r.id = ANY($${i++}::uuid[])`); vals.push(String(req.query.ids).split(',')); }
 
       const { rows: fields } = await pool.query(
@@ -291,20 +304,21 @@ export default function registrantsRoutes(pool) {
         unitCodes = Object.fromEntries(units.map(u => [u.id, u.unit_code]));
       }
       const { rows } = await pool.query(
-        `SELECT r.*, t.name AS attendee_type_name,
+        `SELECT r.*, t.name AS attendee_type_name, x.company_name,
                 COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
                           FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS resp
          FROM registrants r
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+         LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE ${where.join(' AND ')} ORDER BY r.registered_at DESC`, vals);
 
       const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-      const head = ['email','full_name','attendee_type','status','tags','notes','checked_in_at','registered_at',
+      const head = ['email','full_name','company','attendee_type','status','tags','notes','checked_in_at','registered_at',
                     ...fields.map(f => f.label)];
       const lines = [head.map(esc).join(',')];
       for (const r of rows) {
         lines.push([
-          r.email, r.full_name, r.attendee_type_name || '', r.status,
+          r.email, r.full_name, r.company_name || '', r.attendee_type_name || '', r.status,
           (r.tags || []).join('|'), r.notes || '',
           r.checked_in_at ? new Date(r.checked_in_at).toISOString() : '',
           new Date(r.registered_at).toISOString(),
@@ -345,7 +359,7 @@ export default function registrantsRoutes(pool) {
         const r = inRows[idx];
         const email = String(r.email || '').trim();
         const name = String(r.full_name || '').trim();
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !name) {
+        if (!isEmail(email) || !name) {
           skipped++; errors.push({ row: idx + 1, error: !name ? 'Missing name' : 'Invalid email' });
           continue;
         }
@@ -511,63 +525,6 @@ export default function registrantsRoutes(pool) {
         `SELECT template, subject, status, error, sent_at FROM communications_log
          WHERE registrant_id = $1 ORDER BY sent_at DESC LIMIT 50`, [req.params.id]);
       res.json(rows);
-    } catch (err) { next(err); }
-  });
-
-  // ---------- badge sheet (print-ready HTML; browser prints to PDF/printer) ----------
-  router.get('/events/:eventId/registrants2/badges', requireTenantUser, async (req, res, next) => {
-    try {
-      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
-      if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const ids = String(req.query.ids || '').split(',').filter(Boolean);
-      if (!ids.length || ids.length > 500) return res.status(400).json({ error: 'ids required (max 500)' });
-      const { rows: regs } = await pool.query(
-        `SELECT r.id, r.full_name, r.email, r.qr_code, t.name AS type_name FROM registrants r
-         LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
-         WHERE r.event_id = $1 AND r.id = ANY($2::uuid[]) ORDER BY lower(r.full_name)`, [ev.id, ids]);
-      await pool.query(`UPDATE registrants SET badge_printed_at = NOW() WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids]);
-
-      const escapeHtml = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      const TYPE_COLORS = ['#6c47ff','#e8590c','#0d8a72','#b02a5b','#5f3dc4','#946800'];
-      const typeNames = [...new Set(regs.map(r => r.type_name || 'Attendee'))];
-      const colorFor = t => TYPE_COLORS[typeNames.indexOf(t || 'Attendee') % TYPE_COLORS.length];
-
-      const badges = regs.map(r => `
-        <div class="badge">
-          <div class="stripe" style="background:${colorFor(r.type_name)};"></div>
-          <div class="ev">${escapeHtml(ev.title)}</div>
-          <div class="nm">${escapeHtml(r.full_name)}</div>
-          <div class="ty" style="color:${colorFor(r.type_name)};">${escapeHtml(r.type_name || 'Attendee')}</div>
-          <div class="qr" data-qr="${escapeHtml(r.qr_code)}"></div>
-        </div>`).join('');
-
-      res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      res.send(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Badges — ${escapeHtml(ev.title)}</title>
-<style>
-  * { box-sizing: border-box; margin: 0; }
-  body { font-family: -apple-system, 'Segoe UI', sans-serif; background: #eee; }
-  .sheet { display: grid; grid-template-columns: repeat(2, 4in); justify-content: center; gap: 0; }
-  .badge { width: 4in; height: 3in; background: #fff; border: 1px dashed #bbb; position: relative;
-           padding: 16px 16px 16px 26px; display: flex; flex-direction: column; overflow: hidden; page-break-inside: avoid; }
-  .stripe { position: absolute; left: 0; top: 0; bottom: 0; width: 12px; }
-  .ev { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #888; }
-  .nm { font-size: 24px; font-weight: 800; margin-top: 10px; color: #111; line-height: 1.15; }
-  .ty { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-top: 4px; }
-  .qr { position: absolute; right: 14px; bottom: 14px; width: 84px; height: 84px; }
-  .toolbar { padding: 14px; text-align: center; }
-  .toolbar button { padding: 10px 26px; font-size: 15px; font-weight: 700; cursor: pointer; }
-  @media print { .toolbar { display: none; } body { background: #fff; } .badge { border: 1px dashed #ddd; } }
-  @page { margin: 0.4in; }
-</style></head><body>
-<div class="toolbar"><button onclick="window.print()">Print ${regs.length} badge${regs.length === 1 ? '' : 's'}</button></div>
-<div class="sheet">${badges}</div>
-<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"><\/script>
-<script>
-  document.querySelectorAll('.qr').forEach(function(el){
-    new QRCode(el, { text: el.getAttribute('data-qr'), width: 84, height: 84, correctLevel: QRCode.CorrectLevel.M });
-  });
-<\/script>
-</body></html>`);
     } catch (err) { next(err); }
   });
 
@@ -932,9 +889,12 @@ export default function registrantsRoutes(pool) {
       // (exhibitor-emails.js) — first-class here so the editor can create/edit
       // them like the confirmation template.
       const BUILTIN_KEYS = [
-        'confirmation', 'invitation', 'invited_confirmation',
+        'confirmation', 'invitation', 'invited_confirmation', 'attendee_signin_code',
         'exhibitor_application_pending', 'exhibitor_application_approved', 'exhibitor_application_rejected',
-        'exhibitor_staff_badge_ready',
+        'exhibitor_staff_badge_ready', 'exhibitor_booth_confirmed', 'exhibitor_transfer_received',
+        'exhibitor_lead_capture', 'exhibitor_password_link', 'exhibitor_signin_code',
+        'meeting_requested', 'meeting_booked', 'meeting_scheduled', 'meeting_confirmed',
+        'meeting_declined', 'meeting_reproposed', 'meeting_cancelled', 'meeting_summary',
       ];
       if (key && !BUILTIN_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown built-in key' });
       let row;

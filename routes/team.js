@@ -5,7 +5,7 @@
 // they set it, which the login flow already understands).
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate, can, TENANT_ROLES, hashPassword } from '../auth.js';
+import { requireTenantUser, roleGate, can, TENANT_ROLES, hashPassword, isEmail } from '../auth.js';
 import { createResetToken, resetEmailHtml } from '../password-reset.js';
 import { sendRawEmail } from '../email-templates.js';
 
@@ -50,7 +50,7 @@ export default function teamRoutes(pool) {
       const email = String(req.body.email || '').trim().toLowerCase();
       const role = req.body.role;
       const first_name = (req.body.first_name || '').trim() || null;
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email.' });
+      if (!isEmail(email)) return res.status(400).json({ error: 'Enter a valid email.' });
       if (!TENANT_ROLES.includes(role)) return res.status(400).json({ error: 'Unknown role.' });
       if (role === 'owner') return res.status(400).json({ error: 'Transfer ownership from settings instead of inviting a second owner.' });
       const { rows: dupe } = await pool.query(`SELECT 1 FROM users WHERE lower(email) = $1`, [email]);

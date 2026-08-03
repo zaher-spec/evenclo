@@ -20,6 +20,13 @@ function getJwtSecret() {
   return secret;
 }
 
+// The one email shape check. Every path that stores a person's address — an
+// attendee, a tenant user, an exhibitor contact, a ticket buyer — goes through
+// this, so "asdf" can't get saved on one screen and rejected on the next.
+// Deliberately loose (local@domain.tld); the address is proven by the mail
+// that gets delivered to it, not by a regex.
+export const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v || '').trim());
+
 // ---------- password helpers ----------
 
 export async function hashPassword(plain) {

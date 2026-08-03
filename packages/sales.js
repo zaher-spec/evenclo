@@ -242,7 +242,7 @@ export async function notifyExhibitorConfirmed(pool, order) {
   } finally { client.release(); }
 
   await sendBoothConfirmed({
-    event: ev, to: { email: user.email, name: user.name },
+    pool, event: ev, to: { email: user.email, name: user.name },
     password,
     companyName: ex.company_name,
     packageName: detail ? detail.package_name : 'your package',

@@ -840,7 +840,21 @@ function renderFieldSettings(field) {
           <span class="toggle-track"></span><span class="toggle-thumb"></span>
         </label>
       </div>
-      ${requiredLocked(field) ? `<p class="field-hint" style="margin-top:-4px">${isFullName(field) ? 'The name field is always required.' : 'This is the only contact field — add a phone or email field to make this optional.'}</p>` : ''}` : ''}
+      ${requiredLocked(field) ? `<p class="field-hint" style="margin-top:-4px">${isFullName(field) ? 'The name field is always required.' : 'This is the only contact field — add a phone or email field to make this optional.'}</p>` : ''}
+
+      <!-- Who owns this answer after registration. Off by default, and hidden
+           entirely on built-in fields: name, email and phone are changed by the
+           organizer (the badge was printed from them) or through the app's own
+           settings, never here. -->
+      ${!field.field_key ? `
+      <div class="toggle-row">
+        <span class="toggle-label">Attendee can edit this</span>
+        <label class="toggle">
+          <input type="checkbox" id="fs-attendee-editable" ${field.attendee_editable?'checked':''} />
+          <span class="toggle-track"></span><span class="toggle-thumb"></span>
+        </label>
+      </div>
+      <p class="field-hint" style="margin-top:-4px">Lets people change this answer from their profile in the app. Leave it off for anything printed on a badge or used to price a ticket.</p>` : ''}` : ''}
 
       <!-- options -->
       ${hasOptions ? `
@@ -1193,7 +1207,12 @@ function collectFieldSettings(field) {
   }
   const i18n = Object.keys(ar).length ? { ar } : null;
 
-  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id, i18n };
+  // The toggle isn't rendered for built-in fields, so read it as false rather
+  // than undefined — sending undefined would leave the column untouched, and a
+  // field that was opened up before being given a field_key must close again.
+  const attendee_editable = !!get('fs-attendee-editable')?.checked;
+
+  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id, i18n, attendee_editable };
 }
 
 async function saveField(field, silent = false) {

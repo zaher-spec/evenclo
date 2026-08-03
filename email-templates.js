@@ -78,6 +78,18 @@ async function getConfirmationOverride(pool, eventId, lang = 'en') {
   return rows[0] || null;
 }
 
+// One lookup for every keyed, editable email. Pinned to a language because
+// email_templates is unique on (event_id, key, lang) since migration 030 —
+// callers whose recipient has no recorded language pass 'en'. Returns the
+// caller's built-in default when the event never overrode it, so a fresh event
+// needs zero setup.
+export async function getEventTemplate(pool, eventId, key, fallback, lang = 'en') {
+  const { rows } = await pool.query(
+    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2 AND lang=$3`,
+    [eventId, key, lang]);
+  return rows[0] || fallback;
+}
+
 export async function sendRawEmail({ toEmail, toName, fromName, subject, html, qrCodeValue }) {
   const apiKey = process.env.MANDRILL_API_KEY;
   if (!apiKey) return { ok: false, error: 'Email not configured' };

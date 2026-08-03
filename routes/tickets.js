@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate, resolveEvent } from '../auth.js';
+import { requireTenantUser, roleGate, resolveEvent, isEmail } from '../auth.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
 import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
@@ -552,6 +552,7 @@ export function paymentsPublicRoutes(pool) {
       const ev = req.event;
       const { attendee_type_id, provider_id, buyer = {}, items = [], responses = [] } = req.body;
       if (!buyer.email || !buyer.full_name) return res.status(400).json({ error: 'buyer email and full_name are required' });
+      if (!isEmail(buyer.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
       if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'no tickets selected' });
 
       const settings = (await client.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };

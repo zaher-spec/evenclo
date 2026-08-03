@@ -23,6 +23,10 @@ label { display:block; font-size:11px; font-weight:600; color:var(--text-muted);
 .brand span { color:var(--purple); }
 .event-name { font-weight:600; color:var(--text-muted); max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .spacer { flex:1; }
+.tabs { display:flex; gap:2px; padding:0 12px; background:var(--surface); border-bottom:1px solid var(--border); }
+.tab { all:unset; cursor:pointer; padding:10px 14px; font-size:12.5px; font-weight:700; color:var(--text-muted); border-bottom:2px solid transparent; }
+.tab.on { color:var(--purple); border-bottom-color:var(--purple); }
+body:not(.exhibitors) .col-company { display:none; }
 .filters { display:flex; gap:8px; align-items:center; padding:10px 12px; background:var(--surface); border-bottom:1px solid var(--border); flex-wrap:wrap; }
 .filters input[type="search"] { width:220px; }
 .count-pill { font-size:11.5px; color:var(--text-dim); margin-inline-start:auto; }
@@ -82,8 +86,8 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
   .table-wrap { overflow-x:auto; }
   th, td { padding:7px 8px; }
   /* least-useful columns on a phone: ticket type, interested unit, tags */
-  th:nth-child(4), td:nth-child(4), th:nth-child(6), td:nth-child(6),
-  th:nth-child(7), td:nth-child(7) { display:none; }
+  th:nth-child(5), td:nth-child(5), th:nth-child(7), td:nth-child(7),
+  th:nth-child(8), td:nth-child(8) { display:none; }
   .drawer { width:100%; max-width:100%; }
   .modal { width:100%; max-width:100%; padding:14px; }
   .map-row { grid-template-columns:1fr; }
@@ -104,6 +108,11 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
   <button class="btn" id="import-btn">Import CSV</button>
   <a class="btn" id="export-btn" href="#">Export CSV</a>
   <button class="btn btn-primary" id="add-btn">+ Add attendee</button>
+</div>
+
+<div class="tabs">
+  <button class="tab on" data-tab="attendees">Attendees</button>
+  <button class="tab" data-tab="exhibitors">Exhibitors</button>
 </div>
 
 <div class="filters">
@@ -137,6 +146,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
       <th style="width:34px;"><input type="checkbox" id="sel-all" /></th>
       <th data-sort="name">Name</th>
       <th data-sort="email">Email</th>
+      <th class="col-company">Company</th>
       <th>Ticket type</th>
       <th data-sort="status">Status</th>
       <th>Interested unit</th>
@@ -188,7 +198,11 @@ async function api(path, opts={}) {
 }
 
 let event_=null, types=[], rows=[], total=0, page=1, perPage=50, sort='created_at', dir='desc';
+// 'attendees' = registrants with no exhibitor_id, 'exhibitors' = booth staff.
+// Same rows, same endpoints, same bulk actions — only the filter differs.
+let tab = 'attendees';
 const selected = new Set();
+const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v||'').trim());
 
 (async function init(){
   if (!eventId) { document.body.innerHTML='<div class="empty">Missing ?event= parameter.</div>'; return; }
@@ -215,6 +229,7 @@ function filterParams(){
   if ($('f-type').value) p.set('type', $('f-type').value);
   if ($('f-checked').value) p.set('checked_in', $('f-checked').value);
   if ($('f-tag').value.trim()) p.set('tag', $('f-tag').value.trim());
+  p.set('exhibitor', tab==='exhibitors' ? '1' : '0');
   return p;
 }
 async function load(){
@@ -223,7 +238,8 @@ async function load(){
   const data = await api(`/events/${eventId}/registrants2?` + p.toString());
   rows = data.rows; total = data.total;
   renderRows();
-  $('count-pill').textContent = `${total} attendee${total===1?'':'s'}`;
+  const noun = tab==='exhibitors' ? 'exhibitor contact' : 'attendee';
+  $('count-pill').textContent = `${total} ${noun}${total===1?'':'s'}`;
   const pages = Math.max(1, Math.ceil(total/perPage));
   if (page > pages) { page = pages; return load(); }
   $('pg-info').textContent = `Page ${page} / ${pages}`;
@@ -237,6 +253,7 @@ function renderRows(){
       <td><input type="checkbox" class="rowck" ${selected.has(r.id)?'checked':''} /></td>
       <td style="font-weight:600;cursor:pointer;" class="open-cell">${esc(r.full_name)}</td>
       <td style="cursor:pointer;" class="open-cell">${esc(r.email)}</td>
+      <td class="col-company">${esc(r.company_name||'—')}</td>
       <td>${esc(r.attendee_type_name||'—')}</td>
       <td><span class="chip ${esc(r.status)}">${esc(r.status)}</span></td>
       <td>${esc(r.interested_unit_code||'—')}</td>
@@ -277,6 +294,20 @@ function wire(){
     renderRows();
   });
   $('clear-sel').addEventListener('click', ()=>{ selected.clear(); renderRows(); });
+  document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click', ()=>{
+    if (tab===b.dataset.tab) return;
+    tab = b.dataset.tab;
+    document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on', x===b));
+    document.body.classList.toggle('exhibitors', tab==='exhibitors');
+    // Booth staff are created by their exhibitor (or the Exhibitors console) so
+    // they get an exhibitor_id — one added here would have none and drop
+    // straight out of this tab.
+    ['add-btn','import-btn'].forEach(id=>{ $(id).style.display = tab==='exhibitors' ? 'none' : ''; });
+    $('empty').textContent = tab==='exhibitors'
+      ? 'No exhibitor contacts match these filters. Booth staff appear here once an exhibitor adds them in their portal.'
+      : 'No attendees match these filters.';
+    selected.clear(); page=1; load();
+  }));
   $('add-btn').addEventListener('click', ()=>openEditor(null));
   $('import-btn').addEventListener('click', openImport);
   $('dups-btn').addEventListener('click', openDuplicates);
@@ -293,7 +324,7 @@ function wire(){
     const a=b.dataset.bulk;
     if (a==='email') return openEmail();
     if (a==='approve') { if(!confirm(`Approve ${selected.size} attendee(s)? Each gets a confirmation email with their QR ticket.`)) return; return bulk('approve'); }
-    if (a==='badges') { window.open(`${DASH}/events/${eventId}/registrants2/badges?ids=${[...selected].join(',')}`,'_blank'); return; }
+    if (a==='badges') return printBadges();
     if (a==='delete') { if(!confirm(`Delete ${selected.size} attendee(s)? This cannot be undone.`)) return; return bulk('delete'); }
     if (a==='tag' || a==='untag') {
       const t=prompt(a==='tag'?'Tag to add:':'Tag to remove:'); if(!t||!t.trim()) return;
@@ -303,6 +334,22 @@ function wire(){
   }));
   document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeDrawer(); closeModal(); } });
 }
+// The badge is whatever the designer says it is: /badge-sheet resolves the
+// template per attendee type (event_attendee_types.badge_template_id), which is
+// how exhibitor staff get the exhibitor badge and everyone else gets theirs.
+// One template drives the sheet's page size, so print one tab at a time.
+async function printBadges(){
+  const w = window.open('', '_blank');   // opened in the click, or the pop-up blocker eats it
+  if (!w) return toast('Allow pop-ups to print badges', true);
+  w.document.write('<p style="font:14px sans-serif;padding:20px;">Building badges…</p>');
+  try {
+    const r = await api(`/events/${eventId}/badge-sheet`, { method:'POST', body:{ registrant_ids:[...selected] } });
+    w.document.open(); w.document.write(r.html); w.document.close();
+    toast(`${r.count} badge${r.count===1?'':'s'} ready — print at 100% scale, no margins`);
+    load();
+  } catch(err){ w.close(); toast(err.message, true); }
+}
+
 async function bulk(action, value){
   try {
     const r = await api(`/events/${eventId}/registrants2/bulk`, { method:'POST', body:{ ids:[...selected], action, value } });
@@ -319,6 +366,7 @@ function openEditor(reg){
   $('drawer-title').textContent = reg ? 'Edit attendee' : 'Add attendee';
   const typeOpts = ['<option value="">—</option>'].concat(types.map(t=>`<option value="${t.id}"${reg&&reg.attendee_type_id===t.id?' selected':''}>${esc(t.name)}</option>`)).join('');
   $('drawer-body').innerHTML = `
+    ${reg&&reg.company_name?`<label>Company</label><div class="note" style="font-size:13px;color:var(--text);margin-top:0;">${esc(reg.company_name)}</div>`:''}
     <label>Full name</label><input type="text" id="e-name" style="width:100%;" value="${esc(reg?reg.full_name:'')}" />
     <label>Email</label><input type="email" id="e-email" style="width:100%;" value="${esc(reg?reg.email:'')}" />
     <label>Ticket type</label><select id="e-type" style="width:100%;">${typeOpts}</select>
@@ -347,6 +395,7 @@ function openEditor(reg){
       notes: $('e-notes').value.trim(),
     };
     if (!body.full_name || !body.email) return toast('Name and email are required', true);
+    if (!isEmail(body.email)) return toast('Enter a valid email address (name@company.com)', true);
     try {
       if (reg) {
         body.checked_in = $('e-checked').checked;

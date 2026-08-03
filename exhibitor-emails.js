@@ -6,7 +6,7 @@
 // applies to attendee tickets, not to these. Booth staff badges get their QR
 // through the normal registrant path.
 
-import { sendRawEmail } from './email-templates.js';
+import { sendRawEmail, getEventTemplate } from './email-templates.js';
 import { mergeInvite as merge } from './invitations.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,16 +40,42 @@ export const DEFAULT_APPLICATION_REJECTED_TEMPLATE = {
     `<p>Nothing has been charged.</p>`,
 };
 
-// email_templates is keyed (event_id, key, lang) since migration 030, so this
-// must pin a language or it returns two rows and picks one at random. Exhibitors
-// have no recorded language yet — unlike registrants, they never go through the
-// public form — so this stays English until they do.
-async function getExhibitorTemplate(pool, eventId, key, fallback) {
-  const { rows } = await pool.query(
-    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2 AND lang='en'`,
-    [eventId, key]);
-  return rows[0] || fallback;
-}
+export const DEFAULT_BOOTH_CONFIRMED_TEMPLATE = {
+  key: 'exhibitor_booth_confirmed', name: 'Booth confirmed (paid)',
+  subject: 'Confirmed — {{package_name}} at {{event_title}}',
+  body_html:
+    `<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p>` +
+    `<p>Next: upload your artwork, add your stand staff and give us a point of contact. Everything lives in your exhibitor portal.</p>` +
+    `{{deadline_line}}`,
+};
+export const DEFAULT_TRANSFER_RECEIVED_TEMPLATE = {
+  key: 'exhibitor_transfer_received', name: 'Transfer receipt received',
+  subject: "We've got your transfer receipt — {{event_title}}",
+  body_html:
+    `<p>Thanks — we have your transfer receipt{{reference_line}}.</p>` +
+    `<p>We'll check it against our bank statement and confirm your booth by email. This usually takes a day or two once the funds clear.</p>` +
+    `<p>Your space stays held in the meantime.</p>`,
+};
+export const DEFAULT_LEAD_CAPTURE_TEMPLATE = {
+  key: 'exhibitor_lead_capture', name: 'Lead capture link',
+  subject: 'Capture leads at {{event_title}}',
+  body_html:
+    `<p>You're set up to capture leads at <strong>{{event_title}}</strong>.</p>` +
+    `<p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>`,
+};
+export const DEFAULT_PASSWORD_LINK_TEMPLATE = {
+  key: 'exhibitor_password_link', name: 'Set / reset password link',
+  subject: 'Set your password — {{event_title}}',
+  body_html:
+    `<p>You asked to set a password for your booth at <strong>{{event_title}}</strong>. Use it to sign in to the <strong>evenclo</strong> app from then on.</p>` +
+    `<p><strong>On your phone:</strong> {{app_link}}. If nothing opens, copy the web address under the button below and paste it into the app's &ldquo;Set or reset password&rdquo; screen — it works the same way.</p>` +
+    `<p><strong>On a computer:</strong> the button opens your portal directly, no password needed.</p>`,
+};
+export const DEFAULT_SIGNIN_CODE_TEMPLATE = {
+  key: 'exhibitor_signin_code', name: 'Exhibitor sign-in code',
+  subject: '{{code}} is your sign-in code — {{event_title}}',
+  body_html: `<p>Enter this code in the <strong>evenclo</strong> app to sign in to your booth at {{event_title}}.</p>`,
+};
 
 // One shell so every exhibitor email looks like the event, not like evenclo.
 // Exported as emailShell for meetings.js, which sends to attendees AND
@@ -117,15 +143,20 @@ function appCredentials(event, email, password) {
 
 // One-time sign-in code. No link and no button on purpose: the whole point of
 // this mode is that nothing clickable and reusable lands in a mailbox.
-export async function sendExhibitorOtp({ event, to, code, minutes }) {
+export async function sendExhibitorOtp({ pool, event, to, code, minutes }) {
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_signin_code', DEFAULT_SIGNIN_CODE_TEMPLATE);
+  const vars = { event_title: esc(event.title), code: esc(code) };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || to.email,
-    subject: `${code} is your sign-in code — ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: 'Your sign-in code',
-      body: `<p>Enter this code in the <strong>evenclo</strong> app to sign in to your booth at ${esc(event.title)}.</p>
-             <div style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${event.primary_color || '#6c47ff'};">${esc(code)}</div>`,
+      // The code block sits OUTSIDE the editable body, like the CTA button: an
+      // organizer who deletes it from their copy would lock every exhibitor out
+      // of the app, and a sign-in email with no code in it is worse than none.
+      body: merge(tpl.body_html, vars) +
+            `<div style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${event.primary_color || '#6c47ff'};">${esc(code)}</div>`,
       footNote: `The code expires in ${Number(minutes) || 10} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.`,
     }),
   });
@@ -134,7 +165,7 @@ export async function sendExhibitorOtp({ event, to, code, minutes }) {
 // Application received — approval_first only. Deliberately says nothing is owed
 // yet, because the biggest support question here is "have I paid?".
 export async function sendApplicationReceived({ pool, event, to, companyName, packageName }) {
-  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_pending', DEFAULT_APPLICATION_PENDING_TEMPLATE);
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_application_pending', DEFAULT_APPLICATION_PENDING_TEMPLATE);
   const vars = { company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title) };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
@@ -153,7 +184,7 @@ export async function sendApplicationReceived({ pool, event, to, companyName, pa
 // takes them to their portal to set a password, add a badge photo, and see
 // what else is needed — approving a package no longer runs a charge.
 export async function sendApplicationApproved({ pool, event, to, companyName, packageName, boothCode, portalUrl, password }) {
-  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_approved', DEFAULT_APPLICATION_APPROVED_TEMPLATE);
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_application_approved', DEFAULT_APPLICATION_APPROVED_TEMPLATE);
   const vars = {
     company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
     booth_line: boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : '',
@@ -171,7 +202,7 @@ export async function sendApplicationApproved({ pool, event, to, companyName, pa
 }
 
 export async function sendApplicationRejected({ pool, event, to, companyName, packageName, note }) {
-  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_application_rejected', DEFAULT_APPLICATION_REJECTED_TEMPLATE);
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_application_rejected', DEFAULT_APPLICATION_REJECTED_TEMPLATE);
   const vars = {
     company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
     note_line: note ? ` ${esc(note)}` : '',
@@ -189,18 +220,21 @@ export async function sendApplicationRejected({ pool, event, to, companyName, pa
 
 // Confirmed — this is the one that matters. It carries the magic link, and it is
 // the only way the exhibitor ever reaches their portal.
-export async function sendBoothConfirmed({ event, to, companyName, packageName, boothCode, portalUrl, invoiceNumber, firstDeadline, password }) {
+export async function sendBoothConfirmed({ pool, event, to, companyName, packageName, boothCode, portalUrl, invoiceNumber, firstDeadline, password }) {
   const due = firstDeadline ? new Date(firstDeadline).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null;
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_booth_confirmed', DEFAULT_BOOTH_CONFIRMED_TEMPLATE);
+  const vars = {
+    company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title),
+    booth_line: boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : '',
+    deadline_line: due ? `<p>Your first deadline is <strong>${esc(due)}</strong>.</p>` : '',
+  };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
-    subject: `Confirmed — ${packageName} at ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: "You're confirmed",
-      body: `<p><strong>${esc(packageName)}</strong>${boothCode ? ` — booth <strong>${esc(boothCode)}</strong>` : ''} is confirmed for ${esc(companyName)}.</p>
-             <p>Next: upload your artwork, add your stand staff and give us a point of contact. Everything lives in your exhibitor portal.</p>
-             ${due ? `<p>Your first deadline is <strong>${esc(due)}</strong>.</p>` : ''}
-             ${appCredentials(event, to.email, password)}`,
+      body: merge(tpl.body_html, vars) + appCredentials(event, to.email, password),
       cta: 'Open your exhibitor portal', ctaUrl: portalUrl,
       footNote: `${invoiceNumber ? `Invoice ${esc(invoiceNumber)}. ` : ''}This link is personal to you — anyone with it can manage your booth, so don't forward it.`,
     }),
@@ -209,17 +243,16 @@ export async function sendBoothConfirmed({ event, to, companyName, packageName, 
 
 // Sent when the vendor uploads proof, NOT when we confirm it. Says so plainly:
 // "received" is not "accepted", and conflating them causes no-shows.
-export async function sendTransferReceived({ event, to, companyName, reference }) {
+export async function sendTransferReceived({ pool, event, to, companyName, reference }) {
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_transfer_received', DEFAULT_TRANSFER_RECEIVED_TEMPLATE);
+  const vars = {
+    company_name: esc(companyName), event_title: esc(event.title),
+    reference_line: reference ? ` for reference <strong>${esc(reference)}</strong>` : '',
+  };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
-    subject: `We've got your transfer receipt — ${event.title}`,
-    html: shell({
-      event,
-      heading: 'Receipt received',
-      body: `<p>Thanks — we have your transfer receipt${reference ? ` for reference <strong>${esc(reference)}</strong>` : ''}.</p>
-             <p>We'll check it against our bank statement and confirm your booth by email. This usually takes a day or two once the funds clear.</p>
-             <p>Your space stays held in the meantime.</p>`,
-    }),
+    subject: merge(tpl.subject, vars),
+    html: shell({ event, heading: 'Receipt received', body: merge(tpl.body_html, vars) }),
   });
 }
 
@@ -245,15 +278,16 @@ export async function sendTransferInstructions({ event, to, companyName, payUrl,
 // This is that telling. The CTA is a magic link that signs them in AND lands
 // them straight on the capture screen (?to=leads), so a booth staffer can go
 // from email to scanning in one tap on their phone.
-export async function sendLeadCaptureLink({ event, to, companyName, captureUrl }) {
+export async function sendLeadCaptureLink({ pool, event, to, companyName, captureUrl }) {
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_lead_capture', DEFAULT_LEAD_CAPTURE_TEMPLATE);
+  const vars = { company_name: esc(companyName), event_title: esc(event.title) };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || companyName,
-    subject: `Capture leads at ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: 'Scan badges, capture leads',
-      body: `<p>You're set up to capture leads at <strong>${esc(event.title)}</strong>.</p>
-             <p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>`,
+      body: merge(tpl.body_html, vars),
       cta: 'Open lead capture', ctaUrl: captureUrl,
       footNote: `This link is personal to ${esc(companyName)} — don't forward it. You'll also find <strong>Capture leads</strong> any time inside your exhibitor portal.`,
     }),
@@ -275,7 +309,7 @@ export const DEFAULT_STAFF_BADGE_READY_TEMPLATE = {
 // member gets their own login (not just the original applicant), so each of
 // them gets this — their QR code plus a way to set up the mobile app.
 export async function sendStaffBadgeReady({ pool, event, to, companyName, qrCode, token, password }) {
-  const tpl = await getExhibitorTemplate(pool, event.id, 'exhibitor_staff_badge_ready', DEFAULT_STAFF_BADGE_READY_TEMPLATE);
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_staff_badge_ready', DEFAULT_STAFF_BADGE_READY_TEMPLATE);
   const qrImage = qrCode ? `<img src="cid:qrcode" alt="Your badge QR" width="180" height="180" style="display:block;margin:16px 0;" />` : '';
   const vars = { company_name: esc(companyName), event_title: esc(event.title), qr_image: qrImage };
   const webUrl = portalUrlFor(event, token);
@@ -337,25 +371,28 @@ export async function sendExhibitorLoginLink({ event, to, token, expiresAt }) {
 // Gmail and Outlook routinely refuse to render custom schemes and the exhibitor
 // would just see dead text. The token is identical in both, and the app accepts
 // a pasted https link, so every combination of mail client and device works.
-export async function sendExhibitorPasswordLink({ event, to, token, expiresAt }) {
+export async function sendExhibitorPasswordLink({ pool, event, to, token, expiresAt }) {
   const webUrl = portalUrlFor(event, token);
   const appUrl = appLinkFor(event, token, 'password');
   const accent = event.primary_color || '#6c47ff';
   const when = expiresAt
     ? new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
     : null;
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_password_link', DEFAULT_PASSWORD_LINK_TEMPLATE);
+  // {{app_link}} is the rendered anchor, not a bare URL: the deep link is the
+  // only way into the app's password screen, so an organizer editing this copy
+  // can move it but can't accidentally paste a dead evenclo:// as plain text.
+  const vars = {
+    event_title: esc(event.title),
+    app_link: `<a href="${esc(appUrl)}" style="color:${accent};font-weight:700;text-decoration:none;">tap here to set it in the app</a>`,
+  };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || to.email,
-    subject: `Set your password — ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: shell({
       event,
       heading: 'Set your exhibitor password',
-      body: `<p>You asked to set a password for your booth at <strong>${esc(event.title)}</strong>. Use it to sign in to the <strong>evenclo</strong> app from then on.</p>
-             <p style="margin-top:18px;"><strong>On your phone:</strong>
-               <a href="${esc(appUrl)}" style="color:${accent};font-weight:700;text-decoration:none;">tap here to set it in the app</a>.
-               If nothing opens, copy the web address under the button below and paste it into the app's
-               &ldquo;Set or reset password&rdquo; screen — it works the same way.</p>
-             <p style="margin-top:18px;"><strong>On a computer:</strong> the button opens your portal directly, no password needed.</p>`,
+      body: merge(tpl.body_html, vars),
       cta: 'Open your exhibitor portal', ctaUrl: webUrl,
       footNote: `${when ? `This link works until ${esc(when)} and can only be used once. ` : 'This link can only be used once. '}Anyone with it can manage your booth, so don't forward it. Didn't ask for it? Ignore this email — your current password stays unchanged.`,
     }),

@@ -5,7 +5,7 @@
 import express from 'express';
 import multer from 'multer';
 import crypto from 'crypto';
-import { resolveEvent } from '../auth.js';
+import { resolveEvent, isEmail } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { mergeRequirements, mergeEntitlements, describeSpec } from '../packages/spec.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
@@ -180,6 +180,7 @@ export default function exhibitorPortalRoutes(pool) {
       if (!String(full_name || '').trim()) return res.status(400).json({ error: 'Name is required' });
       // registrants.email is NOT NULL, so a staff badge needs one.
       if (!String(email || '').trim()) return res.status(400).json({ error: 'Email is required for the badge' });
+      if (!isEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
 
       const portal = await loadPortal(req.exhibitor, req.event);
       if (portal.badges.used >= portal.badges.allowance) {
@@ -238,6 +239,7 @@ export default function exhibitorPortalRoutes(pool) {
       const email = req.body.email !== undefined ? String(req.body.email).trim() : existing.email;
       if (!full_name) return res.status(400).json({ error: 'Name is required' });
       if (!email) return res.status(400).json({ error: 'Email is required for the badge' });
+      if (!isEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
 
       const r = (await pool.query(
         `UPDATE registrants SET full_name = $1, email = $2, photo_url = $3 WHERE id = $4
@@ -337,7 +339,7 @@ export default function exhibitorPortalRoutes(pool) {
 
       // "Received" is not "accepted", and the email says so.
       sendTransferReceived({
-        event: req.event, to: { email: req.exhibitorUser.email, name: req.exhibitorUser.name },
+        pool, event: req.event, to: { email: req.exhibitorUser.email, name: req.exhibitorUser.name },
         companyName: req.exhibitor.company_name, reference: reference || order.payment_reference,
       }).catch(e => console.error('transfer-received email', e.message));
 

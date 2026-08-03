@@ -25,8 +25,9 @@ import express from 'express';
 import crypto from 'crypto';
 import { issueAttendeeSession, clearAttendeeSession } from '../attendee-auth.js';
 import { hashToken } from '../packages/sales.js';
-import { sendRawEmail } from '../email-templates.js';
+import { sendRawEmail, getEventTemplate } from '../email-templates.js';
 import { emailShell } from '../exhibitor-emails.js';
+import { mergeInvite as merge } from '../invitations.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
 
 const CODE_MINUTES = 10;
@@ -67,15 +68,24 @@ function sessionsFor(req, rows) {
   }));
 }
 
-async function sendCode({ event, to, code }) {
+export const DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE = {
+  key: 'attendee_signin_code', name: 'Attendee app sign-in code',
+  subject: '{{code}} is your sign-in code',
+  body_html: `<p>Enter this code in the <strong>evenclo</strong> app to see your agenda, meetings and ticket.</p>`,
+};
+
+async function sendCode({ pool, event, to, code }) {
+  const tpl = await getEventTemplate(pool, event.id, 'attendee_signin_code', DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE);
+  const vars = { code: esc(code), event_title: esc(event.title || '') };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || to.email,
-    subject: `${code} is your sign-in code`,
+    subject: merge(tpl.subject, vars),
     html: emailShell({
       event,
       heading: 'Your sign-in code',
-      body: `<p>Enter this code in the <strong>evenclo</strong> app to see your agenda, meetings and ticket.</p>
-             <div style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${esc(event.primary_color || '#624185')};">${esc(code)}</div>`,
+      // Rendered outside the editable body on purpose — see sendExhibitorOtp.
+      body: merge(tpl.body_html, vars) +
+            `<div style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${esc(event.primary_color || '#624185')};">${esc(code)}</div>`,
       footNote: `The code expires in ${CODE_MINUTES} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.`,
     }),
   });
@@ -116,7 +126,7 @@ export default function attendeeMobileAuthRoutes(pool) {
           [email, hashToken(code), String(CODE_MINUTES)]);
         // One email, whichever event they are nearest to — the code covers all
         // of them, so naming more than one event would only confuse.
-        await sendCode({ event: regs[0].event, to: { email, name: regs[0].full_name }, code });
+        await sendCode({ pool, event: regs[0].event, to: { email, name: regs[0].full_name }, code });
       }
       // No job runner in this repo, so expired rows are swept from the request
       // path. Fire and forget: a failed cleanup must not fail a sign-in.

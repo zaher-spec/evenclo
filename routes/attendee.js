@@ -53,8 +53,34 @@ const EDITABLE = {
 // Everything one attendee may see about themselves. Nothing here crosses to
 // another registrant: every query is keyed on the resolved viewer's id and the
 // event in scope.
+// What this person answered on the registration form, and which of those
+// answers is theirs to change. Built-in fields (`field_key` is set: full_name,
+// email, phone) are excluded — they are registrants columns, they already come
+// back above, and two editable copies of an email address is a bug waiting for
+// a support ticket.
+//
+// `editable` is for drawing a lock icon and disabling an input. It is NOT the
+// check: PATCH /me/responses re-reads attendee_editable from the database for
+// every field_id it is handed, because a flag that arrived from the server is
+// still a flag the client can send back changed.
+async function loadResponses(pool, event, registrantId) {
+  const { rows } = await pool.query(
+    `SELECT f.id AS field_id, f.label, f.field_type, f.options, f.helper_text,
+            f.required, f.attendee_editable AS editable, rr.value
+       FROM event_registration_fields f
+       JOIN registrants r ON r.id = $2 AND r.event_id = f.event_id
+       LEFT JOIN registration_responses rr ON rr.field_id = f.id AND rr.registrant_id = r.id
+      WHERE f.event_id = $1
+        AND f.field_key IS NULL
+        AND (f.attendee_type_ids IS NULL
+             OR cardinality(f.attendee_type_ids) = 0
+             OR r.attendee_type_id::text = ANY (f.attendee_type_ids::text[]))
+      ORDER BY f.sort_order`, [event.id, registrantId]);
+  return rows;
+}
+
 export async function loadMe(pool, event, viewer) {
-  const [me, seat, order] = await Promise.all([
+  const [me, seat, order, responses] = await Promise.all([
     pool.query(
       `SELECT r.id, r.full_name, r.email, r.phone, r.status, r.qr_code, r.lang,
               r.checked_in_at, r.checked_out_at, r.registered_at, r.photo_url,
@@ -80,6 +106,7 @@ export async function loadMe(pool, event, viewer) {
       `SELECT invoice_number, status, total, currency, created_at
          FROM orders WHERE registrant_id = $1 AND event_id = $2
         ORDER BY created_at DESC LIMIT 1`, [viewer.id, event.id]),
+    loadResponses(pool, event, viewer.id),
   ]);
   if (!me.rows[0]) return null;
   const r = me.rows[0];
@@ -107,6 +134,7 @@ export async function loadMe(pool, event, viewer) {
     },
     seat: seat.rows[0] || null,
     order: order.rows[0] || null,
+    responses,
     preferences: {
       meeting_slot_minutes: r.meeting_slot_minutes,
       meetings_opt_out: !!r.meetings_opt_out,
@@ -161,6 +189,16 @@ export async function loadSession(pool, event, sessionId, viewer) {
 // Public, because it is the same information the floor plan and the sponsors
 // section already publish. `notes` and every column about what they paid stay
 // out; `links` and `handouts` are what the exhibitor wrote for visitors to read.
+// `staff` is who an attendee will actually meet at the stand — name, face and
+// what they do, nothing more. No email, no phone: the way to reach a booth is
+// the meeting request, which meetings.js already routes to the company, and a
+// public list of contact details is a scrape with a nicer name on it.
+//
+// One diary, not one per person: meetings.js#loadParty collapses every
+// registrant with an exhibitor_id into their company, so a booth has exactly
+// one availability set. The staff list says who is there; /api/meetings/slots
+// says when the booth is free. Those are two different questions and this
+// endpoint only answers the first.
 export async function loadExhibitorDirectory(pool, event) {
   const { rows } = await pool.query(
     `SELECT x.id, x.company_name, x.logo_url, x.description, x.links, x.handouts,
@@ -168,11 +206,39 @@ export async function loadExhibitorDirectory(pool, event) {
             COALESCE((SELECT jsonb_agg(DISTINCT jsonb_build_object('code', u.code, 'hall_id', u.hall_id))
                         FROM exhibitor_packages xp
                         JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
-                       WHERE xp.exhibitor_id = x.id AND xp.status <> 'cancelled'), '[]'::jsonb) AS booths
+                       WHERE xp.exhibitor_id = x.id AND xp.status <> 'cancelled'), '[]'::jsonb) AS booths,
+            COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                               'id', r.id, 'name', r.full_name,
+                               'role', ty.name, 'photo_url', r.photo_url) ORDER BY r.full_name)
+                        FROM registrants r
+                        LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+                       WHERE r.exhibitor_id = x.id AND r.event_id = $1
+                         AND r.status = 'confirmed'), '[]'::jsonb) AS staff
        FROM exhibitors x
       WHERE x.event_id = $1 AND x.status = 'active'
       ORDER BY x.company_name`, [event.id]);
   return { exhibitors: rows };
+}
+
+// Everyone speaking, for a speakers screen. Public, because the programme is
+// public and every one of these names is already on GET /api/sessions/:id —
+// this endpoint only saves the app fetching every session to build a list.
+//
+// `hidden` is the organizer's draft switch and it is honoured on both sides:
+// a hidden speaker is absent, and a visible speaker's hidden sessions are not
+// listed under them.
+export async function loadSpeakers(pool, event) {
+  const { rows } = await pool.query(
+    `SELECT sp.id, sp.full_name, sp.title, sp.organization, sp.bio, sp.photo_url,
+            COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                               'id', s.id, 'title', s.title,
+                               'starts_at', s.starts_at, 'room', s.room) ORDER BY s.starts_at)
+                        FROM session_speakers ss JOIN sessions s ON s.id = ss.session_id
+                       WHERE ss.speaker_id = sp.id AND s.hidden = false), '[]'::jsonb) AS sessions
+       FROM speakers sp
+      WHERE sp.event_id = $1 AND sp.hidden = false
+      ORDER BY sp.sort_order, sp.full_name`, [event.id]);
+  return { speakers: rows };
 }
 
 // Everything the app needs before it can draw a single screen, in one call.
@@ -193,9 +259,27 @@ export async function loadBootstrap(pool, event) {
             EXISTS (SELECT 1 FROM seating_rooms WHERE event_id = $1)                     AS seating,
             EXISTS (SELECT 1 FROM exhibitors WHERE event_id = $1 AND status = 'active')  AS directory,
             EXISTS (SELECT 1 FROM event_booth_units WHERE event_id = $1)                 AS floorplan,
+            EXISTS (SELECT 1 FROM speakers WHERE event_id = $1 AND hidden = false)        AS speakers,
+            EXISTS (SELECT 1 FROM sponsors WHERE event_id = $1)                           AS sponsors,
             EXISTS (SELECT 1 FROM badge_templates
                      WHERE event_id = $1 AND kind = 'certificate' AND published)         AS certificates`,
     [event.id])).rows[0];
+
+  // Two of the derived flags were lying. `seating` and `floorplan` are true as
+  // soon as the ROWS exist, but GET /api/seating and GET /api/floorplan 404
+  // unless the organizer has also published them (`seating_public`,
+  // `floorplan_public` — migrations 032 and 026). A tab that opens onto a 404
+  // is exactly what the derived-flags rule exists to prevent, so the switch is
+  // part of the derivation.
+  const seating = f.seating && !!event.seating_public;
+  const floorplan = f.floorplan && !!event.floorplan_public;
+
+  // The home screen's carousels, unlike the tabs, ARE configurable: an event
+  // with 300 exhibitors may still not want an exhibitor rail on the first
+  // screen. `!== false` rather than `!!` so an events row that predates
+  // migration 043 reads as on, which is what the derived flag promised before
+  // the column existed.
+  const show = k => event[k] !== false;
 
   return {
     event: {
@@ -215,11 +299,22 @@ export async function loadBootstrap(pool, event) {
       locale: event.locale || 'en', rtl: !!event.rtl, arabic_enabled: event.arabic_enabled !== false,
     },
     features: {
-      agenda: f.agenda, surveys: f.surveys, seating: f.seating, directory: f.directory,
-      floorplan: f.floorplan, certificates: f.certificates,
+      agenda: f.agenda, surveys: f.surveys, seating, directory: f.directory,
+      floorplan, certificates: f.certificates,
+      speakers: f.speakers, sponsors: f.sponsors,
       meetings: !!event.meetings_enabled,
       announcements: true,
       push: !!process.env.FCM_PROJECT_ID,
+    },
+    // What the home screen puts on a rail. Separate from `features`, which
+    // answers "does this tab lead anywhere" — a carousel can be switched off
+    // while the tab behind it stays open, and the app must be able to tell the
+    // two apart.
+    home: {
+      sessions:   f.agenda    && show('app_show_sessions'),
+      speakers:   f.speakers  && show('app_show_speakers'),
+      exhibitors: f.directory && show('app_show_exhibitors'),
+      sponsors:   f.sponsors  && show('app_show_sponsors'),
     },
     // An APK in someone's hand cannot be told anything except here. `min` is the
     // version below which the app must refuse to run — the only lever there is
@@ -293,6 +388,83 @@ export default function attendeeRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // The answers I gave on the form, for the ones the organizer opened up.
+  //
+  // Separate from PATCH /me because it writes a different table through a
+  // different rule: PATCH /me has a fixed allowlist of columns compiled into
+  // EDITABLE, and this one's allowlist is a per-event, per-field database
+  // column the organizer controls from the form builder.
+  //
+  // THE CHECK IS HERE, not on the flag the client was handed. Every field_id
+  // is re-read from event_registration_fields scoped to THIS event with
+  // attendee_editable true; anything else is rejected outright rather than
+  // skipped, because a silent skip tells someone their answer saved when it
+  // did not.
+  router.patch('/me/responses', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
+
+      const answers = (req.body || {}).answers;
+      if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+        return res.status(400).json({ error: t(req.lang, 'Nothing to update') });
+      }
+      const ids = Object.keys(answers);
+      if (!ids.length) return res.status(400).json({ error: t(req.lang, 'Nothing to update') });
+      if (ids.some(id => !UUID_RE.test(id))) {
+        return res.status(400).json({ error: t(req.lang, 'That question is not on this form.') });
+      }
+
+      const { rows: allowed } = await pool.query(
+        `SELECT id, label, required FROM event_registration_fields
+          WHERE event_id = $1 AND id = ANY($2::uuid[])
+            AND attendee_editable = true AND field_key IS NULL`,
+        [req.event.id, ids]);
+      // One id that isn't open to the attendee fails the whole call. A partial
+      // write here would leave the app showing a form it cannot explain.
+      if (allowed.length !== ids.length) {
+        return res.status(403).json({ error: t(req.lang, 'That question is not yours to change.') });
+      }
+
+      const values = new Map();
+      for (const f of allowed) {
+        const raw = answers[f.id];
+        // Arrays are how a multiselect arrives, and JSON is how the form
+        // renderer already stores one — see form-renderer.js's collect().
+        const v = Array.isArray(raw) ? JSON.stringify(raw) : String(raw ?? '').trim();
+        if (f.required && !v) {
+          return res.status(400).json({ error: t(req.lang, `"${f.label}" cannot be left empty.`) });
+        }
+        values.set(f.id, v);
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const [field_id, value] of values) {
+          // Clearing an optional answer deletes the row rather than storing an
+          // empty string, so an unanswered question and a question answered
+          // with nothing stay the same thing they were at registration.
+          if (!value) {
+            await client.query(
+              `DELETE FROM registration_responses WHERE registrant_id = $1 AND field_id = $2`,
+              [viewer.id, field_id]);
+          } else {
+            await client.query(
+              `INSERT INTO registration_responses (registrant_id, field_id, value)
+               VALUES ($1,$2,$3) ON CONFLICT (registrant_id, field_id) DO UPDATE SET value = EXCLUDED.value`,
+              [viewer.id, field_id, value]);
+          }
+        }
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK'); throw e;
+      } finally { client.release(); }
+
+      res.json(await loadMe(pool, req.event, viewer));
+    } catch (e) { next(e); }
+  });
+
   // A face on the badge and in the meeting request. Separate from PATCH /me
   // because it is multipart and that one is JSON, and reusing the exhibitor
   // portal's uploader rather than inventing a second image path.
@@ -333,6 +505,14 @@ export default function attendeeRoutes(pool) {
   router.get('/directory', withEvent, directoryLimiter, async (req, res, next) => {
     try {
       res.json(await loadExhibitorDirectory(pool, req.event));
+    } catch (e) { next(e); }
+  });
+
+  // Same limiter as /directory and for the same reason: it is the whole
+  // speaker list, photos and bios included, on a public endpoint.
+  router.get('/speakers', withEvent, directoryLimiter, async (req, res, next) => {
+    try {
+      res.json(await loadSpeakers(pool, req.event));
     } catch (e) { next(e); }
   });
 

@@ -278,7 +278,12 @@ export default function tenantRoutes(pool) {
         'meetings_slot_minutes', 'meetings_force_slot_minutes', 'meetings_exhibitor_approval',
         'meetings_day_start', 'meetings_day_end',
         // How exhibitors sign in to the mobile app (migrations/039).
-        'exhibitor_signin_mode'];
+        'exhibitor_signin_mode',
+        // Which carousels the attendee app's home screen shows
+        // (migrations/043). Unlike the rest of the app's feature flags, which
+        // routes/attendee.js#loadBootstrap derives from whether the data
+        // exists, these four are a choice — and they only ever narrow it.
+        'app_show_exhibitors', 'app_show_sessions', 'app_show_speakers', 'app_show_sponsors'];
       if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_signin_mode')
           && !['password', 'otp'].includes(req.body.exhibitor_signin_mode)) {
         return res.status(400).json({ error: 'exhibitor_signin_mode must be "password" or "otp"' });

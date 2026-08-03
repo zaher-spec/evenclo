@@ -935,6 +935,12 @@ function renderContentTab(body, s) {
 // translator see the source string and stops list structure from diverging.
 function buildFields(container, fields, data, prefix, s, src) {
   const translating = editLang !== 'en';
+  // `path` is always rooted at the section's content object, so every write has
+  // to start there too. Writing into `data` — which is the *item* object once
+  // this recurses into a list — buried "sponsors.0.logo_url" inside sponsor 0
+  // instead of setting it, which is why an uploaded image or a new testimonial
+  // vanished on the next reload.
+  const put = (path, value) => deepSet(writeRoot(s), path, value);
   fields.forEach(f => {
     const path = prefix ? `${prefix}.${f.key}` : f.key;
     const val = data ? data[f.key] : undefined;
@@ -951,8 +957,10 @@ function buildFields(container, fields, data, prefix, s, src) {
       // While translating, the English list drives how many items exist: you
       // translate the items that are there, you don't add language-only ones.
       const srcItems = Array.isArray(srcVal) ? srcVal : [];
-      const count = translating ? srcItems.length : items.length;
       const renderList = () => {
+        // Recount every render — a captured count leaves a just-added item
+        // stored but never drawn.
+        const count = translating ? srcItems.length : items.length;
         listWrap.innerHTML = '';
         for (let i = 0; i < count; i++) {
           const item = items[i] || (items[i] = {});
@@ -962,7 +970,7 @@ function buildFields(container, fields, data, prefix, s, src) {
             + `<div style="font-size:11px;font-weight:700;color:var(--text-dim);">${escapeHtml(f.itemLabel)} ${i + 1}</div>`;
           if (!translating) card.querySelector('.group-remove').addEventListener('click', () => {
             items.splice(i, 1);
-            deepSet(data, path, items);
+            put(path, items);
             renderList();
             scheduleContentSave(s);
           });
@@ -977,13 +985,13 @@ function buildFields(container, fields, data, prefix, s, src) {
           const blank = {};
           f.itemFields.forEach(itf => { if (itf.type === 'list') blank[itf.key] = []; else if (itf.type === 'checkbox') blank[itf.key] = false; else blank[itf.key] = ''; });
           items.push(blank);
-          deepSet(data, path, items);
+          put(path, items);
           renderList();
           scheduleContentSave(s);
         });
         listWrap.appendChild(add);
       };
-      deepSet(data, path, items);
+      put(path, items);
       renderList();
       container.appendChild(wrap);
       return;
@@ -1016,7 +1024,7 @@ function buildFields(container, fields, data, prefix, s, src) {
       input.placeholder = f.placeholder || 'One per line';
     } else if (f.type === 'image') {
       const widget = buildImageWidget(val || '', url => {
-        deepSet(data, path, url);
+        put(path, url);
         scheduleContentSave(s);
       });
       wrap.appendChild(widget);
@@ -1039,7 +1047,7 @@ function buildFields(container, fields, data, prefix, s, src) {
       else if (f.type === 'number') v = input.value === '' ? '' : Number(input.value);
       else if (f.type === 'lines') v = input.value.split('\n').map(x => x.trim()).filter(Boolean);
       else v = input.value;
-      deepSet(data, path, v);
+      put(path, v);
       scheduleContentSave(s);
     };
     input.addEventListener('input', commit);

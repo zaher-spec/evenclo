@@ -10,6 +10,7 @@
 // rest of the app does; the accept/decline HTTP endpoints live in server.js and
 // call acceptInvitation()/declineInvitation() here.
 import { randomUUID, randomBytes } from 'crypto';
+import { isEmail } from './auth.js';
 import { sendRawEmail } from './email-templates.js';
 import { normalizePhone, sendTemplate } from './whatsapp.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
@@ -84,7 +85,6 @@ export async function getInviteTemplate(pool, eventId, key, fallback) {
 // ── create (one or bulk) ────────────────────────────────────
 // Upsert by (event, lower(email)). Re-adding an address refreshes name/phone and
 // keeps its token/status. Returns what happened per row so the UI can report.
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export async function createInvitations(pool, eventId, list, createdBy) {
   const seen = new Set();
   const created = [], updated = [], skipped = [];
@@ -92,7 +92,7 @@ export async function createInvitations(pool, eventId, list, createdBy) {
     const email = String(raw.email || '').trim().toLowerCase();
     const full_name = (raw.full_name || raw.name || '').trim() || null;
     const phone = raw.phone ? (normalizePhone(raw.phone) || String(raw.phone).trim()) : null;
-    if (!EMAIL_RE.test(email)) { skipped.push({ email: raw.email || '', reason: 'invalid email' }); continue; }
+    if (!isEmail(email)) { skipped.push({ email: raw.email || '', reason: 'invalid email' }); continue; }
     if (seen.has(email)) { skipped.push({ email, reason: 'duplicate in list' }); continue; }
     seen.add(email);
     const token = randomBytes(24).toString('base64url');

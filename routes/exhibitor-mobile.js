@@ -183,7 +183,7 @@ export default function exhibitorMobileAuthRoutes(pool) {
         try {
           const { code } = await issueOtp(client, u.user_id);
           await sendExhibitorOtp({
-            event: u.event, to: { email: u.email, name: u.name }, code, minutes: OTP_MINUTES,
+            pool, event: u.event, to: { email: u.email, name: u.name }, code, minutes: OTP_MINUTES,
           });
         } finally { client.release(); }
       }
@@ -226,7 +226,7 @@ export default function exhibitorMobileAuthRoutes(pool) {
         try {
           const { token, expires_at } = await issueMagicLink(client, u.user_id, 'set_password');
           await sendExhibitorPasswordLink({
-            event: u.event,
+            pool, event: u.event,
             to: { email: u.email, name: u.name },
             token,
             expiresAt: expires_at,

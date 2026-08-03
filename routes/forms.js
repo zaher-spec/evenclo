@@ -410,7 +410,7 @@ export default function formsRoutes(pool) {
       const {
         label, field_type, required, placeholder, helper_text,
         options, validation, logic_rules, visible_options,
-        attendee_type_ids, step_id, field_key,
+        attendee_type_ids, step_id, field_key, attendee_editable,
       } = req.body;
 
       if (!label) return res.status(400).json({ error: 'label is required' });
@@ -476,8 +476,8 @@ export default function formsRoutes(pool) {
         `INSERT INTO event_registration_fields
            (event_id, step_id, label, field_type, required, placeholder, helper_text,
             options, validation, logic_rules, visible_options, attendee_type_ids, sort_order,
-            field_key, is_built_in)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+            field_key, is_built_in, attendee_editable)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
         [
           ev.id, step_id ?? null, label, field_type || 'text', isRequired,
           placeholder ?? null, helper_text ?? null,
@@ -489,6 +489,11 @@ export default function formsRoutes(pool) {
           maxRow[0].n,
           resolvedKey,
           resolvedBuiltin,
+          // A built-in is never the attendee's to change: full_name and email
+          // are what the badge was printed from, and phone goes through
+          // PATCH /api/me. Forced off here so the toggle can't be smuggled in
+          // at creation time on a keyed field.
+          !resolvedKey && !!attendee_editable,
         ]
       );
       res.status(201).json(rows[0]);
@@ -512,6 +517,12 @@ export default function formsRoutes(pool) {
       if (existing[0].field_key && req.body.field_type && req.body.field_type !== existing[0].field_type) {
         return res.status(400).json({ error: `Cannot change the type of the ${existing[0].field_key} field` });
       }
+      // Same rule as at creation: a keyed field is never handed to the
+      // attendee. routes/attendee.js excludes them from /me's responses either
+      // way, so allowing it here would only produce a toggle that does nothing.
+      if (existing[0].field_key && req.body.attendee_editable) {
+        return res.status(400).json({ error: `The ${existing[0].field_key.replace('_', ' ')} field is changed by the organizer, not the attendee` });
+      }
       // Label, placeholder, order, step and required are all fair game — but
       // clearing `required` on the last contact field is not.
       if ('required' in req.body && !req.body.required) {
@@ -523,9 +534,13 @@ export default function formsRoutes(pool) {
       // {"ar":{"label":…,"placeholder":…,"helper_text":…,"options":[…]}}.
       // Option labels are keyed by index; option.value is never translated
       // because it is the stored answer and what conditional logic matches on.
+      // attendee_editable (migrations/043) opens this one question up to the
+      // person who answered it, in the app's profile screen. Per field, and off
+      // by default, because "dietary requirement" and "which company do you
+      // represent" are not the same decision.
       const allowed = ['label','field_type','required','placeholder','helper_text',
                        'options','validation','logic_rules','visible_options',
-                       'attendee_type_ids','step_id','sort_order','i18n'];
+                       'attendee_type_ids','step_id','sort_order','i18n','attendee_editable'];
       const jsonFields = new Set(['options','validation','logic_rules','visible_options','i18n']);
       const sets = []; const vals = []; let i = 1;
 

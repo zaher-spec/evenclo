@@ -4,7 +4,9 @@
 (function () {
   'use strict';
   // The shell is THE navigation everywhere — including admin.html, whose
-  // Overview / Email editor / Analytics panels are addressed via #hash.
+  // Overview / Email editor panels are addressed via #hash. Analytics lives in
+  // reports.html; badge-kiosk.html is still reachable by URL (it drains the
+  // print queue) but is off the nav.
   const DASH = '/dashboard/api';
   const params = new URLSearchParams(location.search);
   let eventId = params.get('event');
@@ -19,6 +21,7 @@
     { key: 'attendees',   label: 'Attendees',   href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'invitations', label: 'Invitations', href: ev => `/invitations.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
     { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
+    { key: 'sponsors',  label: 'Sponsors',     href: ev => `/sponsors.html?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'presenter', label: 'Live session', href: ev => `/presenter.html?event=${ev.id}`,                      roles: ['owner','admin','viewer'] },
@@ -26,11 +29,9 @@
     { key: 'surveys',     label: 'Surveys',     href: ev => `/surveys.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer.html?event=${ev.id}`,                roles: ['owner','admin'] },
-    { key: 'badge-kiosk',  label: 'Print kiosk', href: ev => `/badge-kiosk.html?event=${ev.id}`,                    roles: ['owner','admin','checkin'] },
     { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
-    { key: 'analytics', label: 'Analytics',    href: ev => `https://${ev.slug}.evenclo.com/admin.html#analytics`, roles: ['owner','admin','finance','viewer'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads.html?event=${ev.id}`,                       roles: ['owner','admin'] },
@@ -42,6 +43,7 @@
     if (/form-editor\.html/.test(p)) return 'form';
     if (/tickets\.html/.test(p)) return 'tickets';
     if (/exhibits\.html/.test(p)) return 'exhibits';
+    if (/sponsors\.html/.test(p)) return 'sponsors';
     if (/leads\.html/.test(p)) return 'leads';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
@@ -53,14 +55,12 @@
     if (/seating\.html/.test(p)) return 'seating';
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/badge-designer\.html/.test(p)) return 'badges';
-    if (/badge-kiosk\.html/.test(p)) return 'badge-kiosk';
     if (/reports\.html/.test(p)) return 'reports';
     if (/team\.html/.test(p)) return 'team';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/real-estate\.html/.test(p)) return 'real-estate';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';
-      if (location.hash === '#analytics') return 'analytics';
       return 'overview';
     }
     return null;

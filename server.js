@@ -41,6 +41,7 @@ import attendeeRoutes from './routes/attendee.js';
 import { renderAgendaHtml } from './agenda-renderer.js';
 import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
 import announcementsRoutes, { announcementsAdminRoutes } from './routes/announcements.js';
+import sponsorsRoutes, { sponsorsAdminRoutes } from './routes/sponsors.js';
 import { renderMeetingsHtml } from './meetings-renderer.js';
 import { meetingSettings } from './meetings.js';
 import liveRoutes, { loadLive } from './routes/live.js';
@@ -185,6 +186,7 @@ app.use('/dashboard/api', reportsRoutes(pool));
 app.use('/dashboard/api', whatsappConnectRoutes(pool));
 app.use('/dashboard/api', meetingsAdminRoutes(pool));
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
+app.use('/dashboard/api', sponsorsAdminRoutes(pool));
 
 // Meta (Facebook/Instagram) ads integration — only mounts if the Meta app
 // secrets are configured (lib/meta/config.js#assertMetaConfig); missing
@@ -308,6 +310,7 @@ app.use('/api', agendaRoutes(pool));
 app.use('/api', attendeeRoutes(pool));
 app.use('/api', meetingsRoutes(pool));
 app.use('/api', announcementsRoutes(pool));
+app.use('/api', sponsorsRoutes(pool));
 app.use('/api', liveRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));

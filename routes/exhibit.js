@@ -7,7 +7,7 @@
 
 import express from 'express';
 import crypto from 'crypto';
-import { resolveEvent } from '../auth.js';
+import { resolveEvent, isEmail } from '../auth.js';
 import { getAdapter } from '../payments/index.js';
 import { computeOrder } from '../payments/pricing.js';
 import { decryptJson } from '../crypto-util.js';
@@ -158,6 +158,7 @@ export default function exhibitRoutes(pool) {
               preferred_unit_ids = [], form_response = {} } = req.body;
       if (!String(company_name || '').trim()) return res.status(400).json({ error: 'Company name is required' });
       if (!String(contact_email || '').trim()) return res.status(400).json({ error: 'Contact email is required' });
+      if (!isEmail(contact_email)) return res.status(400).json({ error: 'Enter a valid contact email address.' });
 
       // Validate the submitted answers against the organizer's configured
       // questions — never trust the shape of form_response off the wire.
@@ -222,6 +223,7 @@ export default function exhibitRoutes(pool) {
 
       if (!String(company_name || '').trim()) return res.status(400).json({ error: 'Company name is required' });
       if (!String(contact_email || '').trim()) return res.status(400).json({ error: 'Contact email is required' });
+      if (!isEmail(contact_email)) return res.status(400).json({ error: 'Enter a valid contact email address.' });
       // Q4: acceptance is recorded per purchase, with the version in force.
       if (!terms_accepted) return res.status(400).json({ error: 'You must accept the terms to continue' });
 

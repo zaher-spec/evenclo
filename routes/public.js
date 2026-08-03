@@ -4,7 +4,7 @@ import { normalizePhone } from '../whatsapp.js';
 import { sendConfirmationEmail } from '../email.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
-import { readToken } from '../auth.js';
+import { readToken, isEmail } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
 import { bookFromRegistration, meetingSettings } from '../meetings.js';
 import { t, localeFor } from '../i18n.js';
@@ -139,6 +139,10 @@ export default function publicRoutes(pool) {
       if (!email || !full_name) {
         await client.query('ROLLBACK');
         return res.status(400).json({ error: t(req.lang, 'email and full_name are required') });
+      }
+      if (!isEmail(email)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: t(req.lang, 'Please enter a valid email address') });
       }
 
       // Build values map for logic evaluation

@@ -330,7 +330,7 @@ export default function leadsRoutes(pool) {
           if (!contact || !contact.email) { results.push({ exhibitor_id: x.id, company_name: x.company_name, ok: false, error: 'No contact email' }); continue; }
           const { token } = await issueMagicLink(pool, contact.id, 'login');
           await sendLeadCaptureLink({
-            event: ev, to: { email: contact.email, name: contact.name },
+            pool, event: ev, to: { email: contact.email, name: contact.name },
             companyName: x.company_name, captureUrl: captureLinkFor(ev, token),
           });
           await pool.query(`UPDATE exhibitors SET lead_capture_link_sent_at = now() WHERE id = $1`, [x.id]);

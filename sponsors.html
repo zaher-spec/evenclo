@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sponsors — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+textarea { min-height:64px; resize:vertical; line-height:1.5; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:820px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; } .row > div { flex:1; min-width:150px; }
+.send-row { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:14px; flex-wrap:wrap; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.tier { border:1px solid var(--border); border-radius:10px; margin-bottom:12px; overflow:hidden; }
+.tier-head { display:flex; gap:8px; align-items:center; background:var(--surface2); padding:9px 12px; }
+.tier-head .name { flex:1; font-weight:700; font-size:12.5px; }
+.tier-head input { max-width:220px; }
+.tier-body { padding:4px 12px; }
+.item { border-bottom:1px solid var(--border); padding:10px 0; display:flex; gap:12px; align-items:center; }
+.item:last-child { border-bottom:none; }
+.item .logo { width:44px; height:44px; border-radius:8px; border:1px solid var(--border); background:var(--surface2); object-fit:contain; flex:none; }
+.item .body { flex:1; min-width:0; }
+.item .t { font-weight:700; font-size:13px; overflow-wrap:anywhere; }
+.item .m { color:var(--muted); font-size:11.5px; margin-top:2px; line-height:1.5; overflow-wrap:anywhere; }
+.arrows { display:flex; flex-direction:column; gap:1px; }
+.arrows button { border:none; background:none; cursor:pointer; color:var(--dim); font-size:11px; line-height:1; padding:2px 4px; }
+.arrows button:hover { color:var(--purple2); }
+.link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+.empty { color:var(--dim); font-size:11.5px; padding:10px 0; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h3>Add a sponsor</h3>
+    <p class="sub">Sponsors appear in the attendee app, grouped by tier in the order below. This is separate
+      from your exhibitor list — a sponsor with no stand belongs here, and one who exhibits can be in both.</p>
+    <div class="row">
+      <div><label for="s-name">Name</label><input id="s-name" maxlength="160" placeholder="Northwind Group" /></div>
+      <div><label for="s-tier">Tier</label><select id="s-tier"></select></div>
+    </div>
+    <div><label for="s-desc">Description</label><textarea id="s-desc" maxlength="2000" placeholder="What they do, in a sentence or two."></textarea></div>
+    <div class="row">
+      <div><label for="s-link">Link</label><input id="s-link" placeholder="https://example.com" /></div>
+      <div><label for="s-logo">Logo</label><input id="s-logo" type="file" accept="image/*" /></div>
+    </div>
+    <div class="send-row">
+      <span class="hint">A logo on a light background reads best — the app shows it on white.</span>
+      <button class="btn btn-primary" id="add-sponsor">Add sponsor</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Tiers</h3>
+    <p class="sub">The order here is the order in the app. Deleting a tier keeps its sponsors — they move to
+      the bottom as untiered until you re-file them.</p>
+    <div class="row">
+      <div><input id="t-name" maxlength="160" placeholder="Platinum" /></div>
+      <div style="flex:none;"><button class="btn" id="add-tier">Add tier</button></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Sponsor wall</h3>
+    <p class="sub" id="list-sub">What the app shows.</p>
+    <div id="list"></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TIERS = [], SPONSORS = [], toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3200); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+// Reordering is two PATCHes swapping sort_order, not a drag library. The list is
+// a handful of rows read top to bottom — arrows say what they do and work on a
+// touchscreen, which a drag handle in a dashboard iframe often doesn't.
+async function swap(table, list, id, dir){
+  const i = list.findIndex(r => r.id === id), j = i + dir;
+  if(i < 0 || j < 0 || j >= list.length) return;
+  const a = list[i], b = list[j];
+  try {
+    await Promise.all([
+      api('/'+table+'/'+a.id, { method:'PATCH', body:{ sort_order: b.sort_order } }),
+      api('/'+table+'/'+b.id, { method:'PATCH', body:{ sort_order: a.sort_order } }),
+    ]);
+    // Equal sort_orders (rows created before this page existed) leave the pair
+    // where it was; renumber the whole list once so the next press lands.
+    if(a.sort_order === b.sort_order) await renumber(table, list);
+    load();
+  } catch(e){ toast(e.message, true); }
+}
+async function renumber(table, list){
+  await Promise.all(list.map((r, n) => api('/'+table+'/'+r.id, { method:'PATCH', body:{ sort_order: n } })));
+}
+
+function tierOptions(selected){
+  return '<option value="">No tier</option>' + TIERS.map(t =>
+    '<option value="'+esc(t.id)+'"'+(String(t.id)===String(selected)?' selected':'')+'>'+esc(t.name)+'</option>').join('');
+}
+
+function render(){
+  $('s-tier').innerHTML = tierOptions($('s-tier').value);
+  $('list-sub').textContent = SPONSORS.length
+    ? SPONSORS.length + ' sponsor' + (SPONSORS.length===1?'':'s') + ' across ' + TIERS.length + ' tier' + (TIERS.length===1?'':'s')
+    : 'No sponsors yet.';
+
+  const groups = TIERS.map(t => ({ tier:t, rows: SPONSORS.filter(s => String(s.tier_id) === String(t.id)) }));
+  const loose = SPONSORS.filter(s => !s.tier_id);
+  if(loose.length) groups.push({ tier:null, rows:loose });
+
+  $('list').innerHTML = groups.map((g, gi) => {
+    const head = g.tier
+      ? '<div class="tier-head">'
+        + '<div class="arrows"><button data-tup="'+esc(g.tier.id)+'" title="Move up">▲</button>'
+        + '<button data-tdown="'+esc(g.tier.id)+'" title="Move down">▼</button></div>'
+        + '<input data-trename="'+esc(g.tier.id)+'" value="'+esc(g.tier.name)+'" maxlength="160" />'
+        + '<button class="link link-danger" data-tdel="'+esc(g.tier.id)+'">Delete tier</button></div>'
+      : '<div class="tier-head"><div class="name">Untiered</div>'
+        + '<span class="hint">Pick a tier for these — the app lists them last.</span></div>';
+    const body = g.rows.length ? g.rows.map(s =>
+      '<div class="item">'
+      + '<div class="arrows"><button data-sup="'+esc(s.id)+'" title="Move up">▲</button>'
+      + '<button data-sdown="'+esc(s.id)+'" title="Move down">▼</button></div>'
+      + (s.logo_url ? '<img class="logo" src="'+esc(s.logo_url)+'" alt="" />' : '<div class="logo"></div>')
+      + '<div class="body"><div class="t">'+esc(s.name)+'</div>'
+      + '<div class="m">'+(s.description ? esc(s.description) : '<i>No description</i>')
+        + (s.link_url ? ' · '+esc(s.link_url) : '')+'</div></div>'
+      + '<select data-smove="'+esc(s.id)+'" style="max-width:130px;">'+tierOptions(s.tier_id)+'</select>'
+      + '<button class="link link-danger" data-sdel="'+esc(s.id)+'">Remove</button></div>').join('')
+      : '<div class="empty">Nothing in this tier yet.</div>';
+    return '<div class="tier">'+head+'<div class="tier-body">'+body+'</div></div>';
+  }).join('') || '<p class="hint">Add a tier and a sponsor above.</p>';
+
+  const on = (attr, fn) => $('list').querySelectorAll('['+attr+']').forEach(el => el.addEventListener(
+    el.tagName === 'INPUT' || el.tagName === 'SELECT' ? 'change' : 'click', () => fn(el)));
+  on('data-tup',     el => swap('sponsor-tiers', TIERS, el.dataset.tup, -1));
+  on('data-tdown',   el => swap('sponsor-tiers', TIERS, el.dataset.tdown, 1));
+  on('data-sup',     el => swap('sponsors', SPONSORS, el.dataset.sup, -1));
+  on('data-sdown',   el => swap('sponsors', SPONSORS, el.dataset.sdown, 1));
+  on('data-trename', el => patch('sponsor-tiers', el.dataset.trename, { name: el.value.trim() }));
+  on('data-smove',   el => patch('sponsors', el.dataset.smove, { tier_id: el.value || null }));
+  on('data-tdel',    el => del('sponsor-tiers', el.dataset.tdel, 'Delete this tier? Its sponsors stay, untiered.'));
+  on('data-sdel',    el => del('sponsors', el.dataset.sdel, 'Remove this sponsor from the app?'));
+}
+
+async function patch(table, id, body){
+  try { await api('/'+table+'/'+id, { method:'PATCH', body }); load(); }
+  catch(e){ toast(e.message, true); load(); }
+}
+async function del(table, id, ask){
+  if(!confirm(ask)) return;
+  try { await api('/'+table+'/'+id, { method:'DELETE' }); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function load(){
+  try {
+    const d = await api('/events/'+eventId+'/sponsors');
+    TIERS = d.tiers || []; SPONSORS = d.sponsors || [];
+    render();
+  } catch(e){ $('list').innerHTML = '<p class="sub">'+esc(e.message)+'</p>'; }
+}
+
+async function addTier(){
+  const name = $('t-name').value.trim();
+  if(!name){ toast('Give the tier a name', true); return; }
+  $('add-tier').disabled = true;
+  try { await api('/events/'+eventId+'/sponsor-tiers', { method:'POST', body:{ name } }); $('t-name').value=''; load(); }
+  catch(e){ toast(e.message, true); }
+  finally { $('add-tier').disabled = false; }
+}
+
+// The logo uploads first and the row is created with the URL it returns —
+// two calls, but it means a failed upload never leaves a sponsor with a broken
+// image, and the same endpoint serves re-uploads later.
+async function uploadLogo(){
+  const file = $('s-logo').files[0];
+  if(!file) return null;
+  const fd = new FormData(); fd.append('logo', file);
+  const res = await fetch('/dashboard/api/events/'+eventId+'/sponsors/logo', { method:'POST', credentials:'include', body: fd });
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error || 'The logo could not be uploaded');
+  return data.logo_url;
+}
+
+async function addSponsor(){
+  const name = $('s-name').value.trim();
+  if(!name){ toast('Give the sponsor a name', true); return; }
+  $('add-sponsor').disabled = true;
+  try {
+    const logo_url = await uploadLogo();
+    await api('/events/'+eventId+'/sponsors', { method:'POST', body:{
+      name, tier_id: $('s-tier').value || null, description: $('s-desc').value.trim() || null,
+      link_url: $('s-link').value.trim() || null, logo_url } });
+    $('s-name').value=''; $('s-desc').value=''; $('s-link').value=''; $('s-logo').value='';
+    load();
+  } catch(e){ toast(e.message, true); }
+  finally { $('add-sponsor').disabled = false; }
+}
+
+(async function init(){
+  if(!eventId){ $('list').innerHTML='<p class="sub">Open Sponsors from an event.</p>'; return; }
+  try { const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId); if(ev) document.title = ev.title+' — Sponsors'; } catch(e){}
+  $('add-tier').addEventListener('click', addTier);
+  $('add-sponsor').addEventListener('click', addSponsor);
+  load();
+})();
+</script>
+</body>
+</html>
