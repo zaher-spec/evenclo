@@ -75,9 +75,14 @@ function renderNavbar(content, event) {
       return `<a href="${escapeAttr(href)}" class="evc-nav-link">${escapeHtml(T(l.label))}</a>`;
     })
     .join('');
-  const cta = content.cta_button_label
-    ? `<a href="${escapeAttr(content.cta_button_url || '/register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(T(content.cta_button_label))}</a>`
+  // A conference header usually has two: the ask ("get tickets") and the
+  // secondary door ("apply to speak", "become a sponsor").
+  const cta2 = content.cta2_button_label
+    ? `<a href="${escapeAttr(content.cta2_button_url || '#')}" class="evc-btn evc-btn-ghost evc-nav-cta evc-nav-cta2">${escapeHtml(T(content.cta2_button_label))}</a>`
     : '';
+  const cta = cta2 + (content.cta_button_label
+    ? `<a href="${escapeAttr(content.cta_button_url || '/register')}" class="evc-btn evc-btn-primary evc-nav-cta">${escapeHtml(T(content.cta_button_label))}</a>`
+    : '');
   const toggle = langToggleHtml(event);
   return `<header class="evc-navbar" role="banner">
   <div class="evc-navbar-inner">
@@ -121,28 +126,57 @@ function renderHero(content, event) {
     ? `<video class="evc-hero-video" autoplay muted loop playsinline>
         <source src="${escapeAttr(content.video_url)}" type="video/mp4">
        </video>` : '';
-  const badge = content.badge_text
-    ? `<span class="evc-hero-badge"${ef('badge_text')}>${escapeHtml(content.badge_text)}</span>` : '';
-  const meta = [];
-  if (event.starts_at) {
-    const d = new Date(event.starts_at);
-    meta.push(`<span class="evc-hero-meta-item">📅 ${d.toLocaleDateString(localeFor(LANG),{month:'long',day:'numeric',year:'numeric'})}</span>`);
+  // One badge became a row of them: "third edition" and "12–14 Nov" and "early
+  // bird ends 31 Aug" are three different facts and a hero usually wants all
+  // three. badge_text still works and normalizeSection lifts it into pills[].
+  const pills = Array.isArray(content.pills) && content.pills.length
+    ? content.pills
+    : (content.badge_text ? [{ text: content.badge_text }] : []);
+  const pillsHtml = pills.length ? `<div class="evc-hero-pills">${pills.map((p, i) => {
+    const tone = ['hot', 'live'].includes(p.style) ? ` evc-pill--${p.style}` : '';
+    const dot = p.style === 'live' ? '<span class="evc-pill-dot" aria-hidden="true"></span>' : '';
+    const path = Array.isArray(content.pills) && content.pills.length ? `pills.${i}.text` : 'badge_text';
+    return `<span class="evc-hero-badge${tone}"${ef(path)}>${dot}${escapeHtml(T(p.text || ''))}</span>`;
+  }).join('')}</div>` : '';
+  // Typed meta wins over the derived date/venue line — an event whose "where"
+  // is "4 stages · 2 workshop halls" can say so.
+  const typedMeta = Array.isArray(content.meta) ? content.meta.filter(Boolean) : [];
+  const meta = typedMeta.length
+    ? typedMeta.map((m, i) => `<span class="evc-hero-meta-item"${ef(`meta.${i}`)}>${escapeHtml(T(m))}</span>`)
+    : [];
+  if (!typedMeta.length) {
+    if (event.starts_at) {
+      const d = new Date(event.starts_at);
+      meta.push(`<span class="evc-hero-meta-item">📅 ${d.toLocaleDateString(localeFor(LANG),{month:'long',day:'numeric',year:'numeric'})}</span>`);
+    }
+    if (event.venue_city) meta.push(`<span class="evc-hero-meta-item">📍 ${escapeHtml([event.venue_name, event.venue_city].filter(Boolean).join(', '))}</span>`);
   }
-  if (event.venue_city) meta.push(`<span class="evc-hero-meta-item">📍 ${escapeHtml([event.venue_name, event.venue_city].filter(Boolean).join(', '))}</span>`);
   const cta1 = content.cta_label
     ? `<a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(content.cta_label)}</span></a>` : '';
   const cta2 = content.cta2_label
     ? `<a href="${escapeAttr(content.cta2_url || '#about')}" class="evc-btn evc-btn-ghost evc-btn-lg"><span${ef('cta2_label')}>${escapeHtml(content.cta2_label)}</span></a>` : '';
+  // A title typed across two lines stays two lines, which is also what the
+  // "outline every line after the first" type treatment needs to target.
+  const rawTitle = content.title || event.title || '';
+  const title = rawTitle.includes('\n')
+    ? rawTitle.split('\n').filter(Boolean).map(l => `<span class="evc-hero-line">${escapeHtml(l)}</span>`).join('')
+    : escapeHtml(rawTitle);
+  const clock = content.countdown && event.starts_at
+    ? `<div class="evc-hero-clock" data-starts-at="${escapeAttr(new Date(event.starts_at).toISOString())}" data-live-label="${escapeAttr(T(content.live_label || 'The event is live!'))}">${countdownUnitsHtml(false)}</div>`
+    : '';
   return `<section class="evc-hero${hasVideo ? ' evc-hero--video' : ''}"${bgStyle} aria-label="Hero">
   ${videoHtml}
   <div class="evc-hero-overlay"></div>
   <div class="evc-hero-content">
-    ${badge}
-    <h1 class="evc-hero-title"${ef('title')}>${escapeHtml(content.title || event.title)}</h1>
+    ${pillsHtml}
+    <h1 class="evc-hero-title"${ef('title')}>${title}</h1>
     ${content.subtitle ? `<p class="evc-hero-subtitle"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : ''}
     ${meta.length ? `<div class="evc-hero-meta">${meta.join('')}</div>` : ''}
     ${cta1 || cta2 ? `<div class="evc-hero-ctas">${cta1}${cta2}</div>` : ''}
+    ${content.micro ? `<p class="evc-hero-micro"${ef('micro')}>${escapeHtml(T(content.micro))}</p>` : ''}
+    ${clock}
   </div>
+  ${content.scroll_cue ? `<div class="evc-hero-cue"${ef('scroll_cue')}>${escapeHtml(T(content.scroll_cue))}</div>` : ''}
 </section>`;
 }
 
@@ -155,23 +189,61 @@ function renderAboutEvent(content, event) {
         <p class="evc-highlight-desc"${ef(`highlights.${hi}.description`)}>${escapeHtml(h.description || '')}</p>
       </div>
     </div>`).join('');
+  // A labelled breakdown ("who's actually in the room") sitting under the copy.
+  // It is a block inside a column of a section, which the section model has no
+  // way to express — so it's a content field on the section that owns that
+  // column rather than a nesting primitive nobody else would use.
+  const meters = (content.meters || []).map((m, mi) => {
+    const pct = Math.max(0, Math.min(100, parseFloat(String(m.value).replace(/[^\d.]/g, '')) || 0));
+    return `<div class="evc-meter">
+        <span class="evc-meter-label"${ef(`meters.${mi}.label`)}>${escapeHtml(T(m.label || ''))}</span>
+        <span class="evc-meter-track" aria-hidden="true"><i style="width:${pct}%"></i></span>
+        <span class="evc-meter-value"${ef(`meters.${mi}.value`)}>${escapeHtml(m.value || '')}</span>
+      </div>`;
+  }).join('');
+  const metersHtml = meters ? `<div class="evc-meters">
+      ${content.meters_heading ? `<p class="evc-label"${ef('meters_heading')}>${escapeHtml(T(content.meters_heading))}</p>` : ''}
+      ${meters}
+    </div>` : '';
+
+  // 'split-cards' drops the decorative visual and puts the highlight cards in
+  // the second column, so the section reads as two real columns of content.
+  const splitCards = content.layout === 'split-cards';
   let visual = `<div class="evc-about-blob" aria-hidden="true"></div>`;
   if (content.visual_style === 'image' && content.background_image_url) {
     visual = `<div class="evc-about-img" style="background-image:url('${escapeAttr(content.background_image_url)}')" role="img" aria-label="${escapeAttr(content.heading || 'About')}"></div>`;
   } else if (content.visual_style === 'video' && content.video_url) {
     visual = `<div class="evc-about-video-wrap"><video autoplay muted loop playsinline><source src="${escapeAttr(content.video_url)}" type="video/mp4"></video></div>`;
   }
-  return `<section class="evc-about" id="about">
+  return `<section class="evc-about${splitCards ? ' evc-about--split-cards' : ''}" id="about">
   <div class="evc-container evc-about-grid">
     <div class="evc-about-text">
       <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'About the Event'))}</p>
       <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Why Attend?'))}</h2>
       <p class="evc-about-desc"${ef('description')}>${escapeHtml(content.description || event.description || '')}</p>
-      ${highlights ? `<div class="evc-about-highlights">${highlights}</div>` : ''}
+      ${splitCards ? metersHtml : (highlights ? `<div class="evc-about-highlights">${highlights}</div>` : '')}
     </div>
-    <div class="evc-about-visual">${visual}</div>
+    <div class="evc-about-visual">${splitCards ? (highlights ? `<div class="evc-about-highlights">${highlights}</div>` : '') : visual + metersHtml}</div>
   </div>
 </section>`;
+}
+
+// The clock itself. Shared with the hero, which can carry one inline — the
+// countdown is the single most common thing a hero wants and re-implementing it
+// there would mean two things to keep in step with COUNTDOWN_SCRIPT.
+function countdownUnitsHtml(sep = true) {
+  const unit = (key, label) =>
+    `<div class="evc-cd-unit"><span class="evc-cd-val" data-unit="${key}">--</span><span class="evc-cd-lbl">${escapeHtml(T(label))}</span></div>`;
+  const s = sep ? '<span class="evc-cd-sep">:</span>' : '';
+  return `<div class="evc-countdown-units">
+      ${unit('days', 'Days')}
+      ${s}
+      ${unit('hours', 'Hours')}
+      ${s}
+      ${unit('minutes', 'Minutes')}
+      ${s}
+      ${unit('seconds', 'Seconds')}
+    </div>`;
 }
 
 function renderCountdown(content, event) {
@@ -181,15 +253,7 @@ function renderCountdown(content, event) {
   return `<section class="evc-countdown" id="${id}" data-starts-at="${escapeAttr(startsAt)}" data-live-label="${escapeAttr(T(content.live_label || 'The event is live!'))}">
   <div class="evc-container evc-countdown-inner">
     <p class="evc-countdown-label"${ef('label')}>${escapeHtml(T(content.label || 'Event starts in'))}</p>
-    <div class="evc-countdown-units">
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="days">--</span><span class="evc-cd-lbl">${escapeHtml(T('Days'))}</span></div>
-      <span class="evc-cd-sep">:</span>
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="hours">--</span><span class="evc-cd-lbl">${escapeHtml(T('Hours'))}</span></div>
-      <span class="evc-cd-sep">:</span>
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="minutes">--</span><span class="evc-cd-lbl">${escapeHtml(T('Minutes'))}</span></div>
-      <span class="evc-cd-sep">:</span>
-      <div class="evc-cd-unit"><span class="evc-cd-val" data-unit="seconds">--</span><span class="evc-cd-lbl">${escapeHtml(T('Seconds'))}</span></div>
-    </div>
+    ${countdownUnitsHtml()}
   </div>
 </section>`;
 }
@@ -200,10 +264,27 @@ function renderCountdown(content, event) {
 // already targets, so entrance animations work on all four for free.
 const SPEAKER_LAYOUTS = ['grid', 'spotlight', 'mosaic', 'roster'];
 
+// First letters of the first and last word — the fallback that reads as a
+// designed avatar rather than a missing image. Works for Arabic names too,
+// since it takes whole code points, not bytes.
+function initialsOf(name) {
+  const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const first = [...words[0]][0] || '';
+  const last = words.length > 1 ? ([...words[words.length - 1]][0] || '') : '';
+  return (first + last).toUpperCase();
+}
+
 function speakerPhoto(p, cls) {
-  return p.photo_url
-    ? `<img src="${escapeAttr(p.photo_url)}" alt="${escapeAttr(p.name || '')}" class="${cls}" loading="lazy" />`
-    : `<div class="${cls} evc-speaker-placeholder" aria-hidden="true"></div>`;
+  if (p.photo_url) {
+    return `<img src="${escapeAttr(p.photo_url)}" alt="${escapeAttr(p.name || '')}" class="${cls}" loading="lazy" />`;
+  }
+  // The empty state carries the initials; media.avatar decides which one shows
+  // (a gradient block or the monogram), so a lineup with no headshots yet still
+  // looks deliberate.
+  const initials = initialsOf(p.name);
+  return `<div class="${cls} evc-speaker-placeholder" aria-hidden="true">`
+    + (initials ? `<span class="evc-avatar-initials">${escapeHtml(initials)}</span>` : '') + `</div>`;
 }
 
 // Hidden <template> carrying the full profile. The shared modal script clones
@@ -230,7 +311,9 @@ function renderSpeakers(content, event) {
   const live = content.source === 'live';
   const peopleData = live
     ? (((event && event.program && event.program.speakers) || []).map(sp => ({
-        name: sp.full_name, title: sp.title, company: sp.organization, bio: sp.bio, photo_url: sp.photo_url, _live: true })))
+        name: sp.full_name, title: sp.title, company: sp.organization, bio: sp.bio, photo_url: sp.photo_url,
+        // speakers.tag (migration 045) — "Opening keynote", "Design systems".
+        tag: sp.tag, _live: true })))
     : (content.people || []);
   const layout = SPEAKER_LAYOUTS.includes(content.layout) ? content.layout : 'grid';
   const railId = `evc-rail-${Math.random().toString(36).slice(2, 8)}`;
@@ -291,6 +374,7 @@ function renderSpeakers(content, event) {
           ${p.title ? `<p class="evc-speaker-role"${F('title')}>${escapeHtml(p.title)}</p>` : ''}
           ${p.company ? `<p class="evc-speaker-company"${F('company')}>${escapeHtml(p.company)}</p>` : ''}
           ${p.bio ? `<p class="evc-speaker-bio"${F('bio')}>${escapeHtml(p.bio)}</p>` : ''}
+          ${p.tag ? `<span class="evc-speaker-tag${p.tag_featured ? ' evc-speaker-tag--key' : ''}"${F('tag')}>${escapeHtml(T(p.tag))}</span>` : ''}
           ${hasDetail ? `<span class="evc-sp-more">${escapeHtml(moreLabel)} →</span>` : ''}
         </div>
       ${close}`;
@@ -327,7 +411,7 @@ function renderSpeakers(content, event) {
 </section>`;
 }
 
-const SCHEDULE_LAYOUTS = ['tabs', 'timeline', 'board', 'accordion'];
+const SCHEDULE_LAYOUTS = ['tabs', 'timeline', 'board', 'accordion', 'grid'];
 
 function renderScheduleAgenda(content, event) {
   const live = content.source === 'live';
@@ -448,6 +532,35 @@ function renderScheduleAgenda(content, event) {
           </div>`;
         }).join('')}</div>
       </details>`).join('')}</div>`;
+  } else if (layout === 'grid') {
+    // The printed-programme reading: day pills over a ruled table whose columns
+    // are time / track / what & who / where. Same day-switching JS as `tabs`
+    // (SCHEDULE_SCRIPT keys off .evc-tab-btn and .evc-tab-panel), so the
+    // variant is markup only — no second script to keep in step.
+    const tabsHtml = days.map((day, i) =>
+      `<button class="evc-tab-btn${i === 0 ? ' evc-active' : ''}" data-day="${i}" type="button">${dayLabel(day, i)}`
+      + `${day.sublabel ? `<small>${escapeHtml(T(day.sublabel))}</small>` : ''}</button>`).join('');
+    const daysHtml = days.map((day, i) => `
+      <div class="evc-tab-panel${i === 0 ? ' evc-active' : ''}" data-day="${i}">
+        ${(day.sessions || []).map((s, si) => {
+          const { F, handouts, hasDetail } = parts(s, i, si);
+          return `
+          <div class="evc-session evc-sc-grid-row">
+            <div class="evc-session-time"${F('time')}>${escapeHtml(s.time || '')}
+              ${s.duration ? `<i${F('duration')}>${escapeHtml(T(s.duration))}</i>` : ''}</div>
+            ${s.track ? `<span class="evc-session-track"${F('track')}>${escapeHtml(s.track)}</span>` : '<span></span>'}
+            <div class="evc-session-body">
+              <h3 class="evc-session-title"${F('title')}>${escapeHtml(s.title || '')}</h3>
+              ${s.speaker ? `<p class="evc-session-speaker"${F('speaker')}>${escapeHtml(s.speaker)}</p>` : ''}
+              ${hasDetail && s.description ? `<p class="evc-session-desc"${F('description')}>${escapeHtml(s.description)}</p>` : ''}
+              ${handouts}
+            </div>
+            ${s.room ? `<div class="evc-session-room"${F('room')}>${escapeHtml(T(s.room))}</div>` : '<div></div>'}
+          </div>`;
+        }).join('')}
+      </div>`).join('');
+    body = `<div class="evc-tabs-nav evc-sc-daypills">${tabsHtml}</div>
+    <div class="evc-tabs-body evc-sc-gridtable">${daysHtml}</div>`;
   } else {
     const tabsHtml = days.map((day, i) =>
       `<button class="evc-tab-btn${i===0?' evc-active':''}" data-day="${i}" type="button">${dayLabel(day, i)}</button>`
@@ -486,32 +599,52 @@ function renderScheduleAgenda(content, event) {
 }
 
 function renderSponsors(content) {
+  // 'rows' puts the tier name in a label column beside its logos instead of
+  // above them, which is how a partner wall reads on a dense conference page.
+  const rows = content.layout === 'rows';
   const tiers = (content.tiers || []).map((tier, ti) => `
     <div class="evc-sponsor-tier">
       <p class="evc-sponsor-tier-name"${ef(`tiers.${ti}.tier_name`)}>${escapeHtml(tier.tier_name || '')}</p>
       <div class="evc-sponsor-logos">
-        ${(tier.logos||[]).map(l=>`
-          <a href="${escapeAttr(l.link_url||'#')}" class="evc-sponsor-logo-wrap" target="_blank" rel="noopener noreferrer">
-            <img src="${escapeAttr(l.logo_url)}" alt="${escapeAttr(l.name)}" loading="lazy" />
-          </a>`).join('')}
+        ${(tier.logos||[]).map((l, li) => {
+          // A sponsor with no logo file still belongs on the wall — their name
+          // set in the display face reads as a wordmark rather than a gap.
+          const inner = l.logo_url
+            ? `<img src="${escapeAttr(l.logo_url)}" alt="${escapeAttr(l.name)}" loading="lazy" />`
+            : `<span class="evc-sponsor-name"${ef(`tiers.${ti}.logos.${li}.name`)}>${escapeHtml(l.name || '')}</span>`;
+          const size = ['lg','md','sm'].includes(tier.size) ? ` evc-sponsor--${tier.size}` : '';
+          return `<a href="${escapeAttr(l.link_url||'#')}" class="evc-sponsor-logo-wrap${size}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+        }).join('')}
       </div>
     </div>`).join('');
-  return `<section class="evc-sponsors" id="sponsors">
+  const foot = content.footer_text || content.footer_cta_label ? `
+    <div class="evc-sponsor-foot">
+      ${content.footer_text ? `<p${ef('footer_text')}>${escapeHtml(T(content.footer_text))}</p>` : ''}
+      ${content.footer_cta_label ? `<a href="${escapeAttr(content.footer_cta_url || '/exhibit')}" class="evc-btn evc-btn-primary"><span${ef('footer_cta_label')}>${escapeHtml(T(content.footer_cta_label))}</span></a>` : ''}
+    </div>` : '';
+  return `<section class="evc-sponsors${rows ? ' evc-sponsors--rows' : ''}" id="sponsors">
   <div class="evc-container">
     <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'Supported By'))}</p>
     <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Our Sponsors'))}</h2>
     ${tiers}
+    ${foot}
   </div>
 </section>`;
 }
 
 function renderTestimonials(content) {
+  // Stars suit a product review; a conference quote wall usually wants the
+  // typographic quote mark instead, and nothing at all is also a valid answer.
+  const mark = content.mark === 'quote', hideStars = content.mark === 'quote' || content.mark === 'none';
   const items = (content.items || []).map((t, tmi) => `
     <div class="evc-testimonial-card">
-      <div class="evc-testimonial-stars">${'★'.repeat(Math.min(5, t.rating||5))}</div>
+      ${mark ? `<span class="evc-quote-mark" aria-hidden="true">&ldquo;</span>` : ''}
+      ${hideStars ? '' : `<div class="evc-testimonial-stars">${'★'.repeat(Math.min(5, t.rating||5))}</div>`}
       <blockquote class="evc-testimonial-quote"${ef(`items.${tmi}.quote`)}>${escapeHtml(t.quote || '')}</blockquote>
       <div class="evc-testimonial-author">
-        ${t.photo_url ? `<img src="${escapeAttr(t.photo_url)}" alt="${escapeAttr(t.name)}" class="evc-testimonial-avatar" loading="lazy" />` : ''}
+        ${t.photo_url
+          ? `<img src="${escapeAttr(t.photo_url)}" alt="${escapeAttr(t.name)}" class="evc-testimonial-avatar" loading="lazy" />`
+          : (initialsOf(t.name) ? `<span class="evc-testimonial-avatar evc-avatar-initials">${escapeHtml(initialsOf(t.name))}</span>` : '')}
         <div>
           <p class="evc-testimonial-name"${ef(`items.${tmi}.name`)}>${escapeHtml(t.name||'')}</p>
           ${t.role ? `<p class="evc-testimonial-role"${ef(`items.${tmi}.role`)}>${escapeHtml(t.role)}</p>` : ''}
@@ -551,9 +684,19 @@ function renderPricingTickets(content, event) {
         ${t.price ? `<span class="evc-ticket-amount">${escapeHtml(t.currency||'$')}${escapeHtml(t.price)}</span>` : `<span class="evc-ticket-amount">${escapeHtml(T('Free'))}</span>`}
         ${t.period ? `<span class="evc-ticket-period">/ ${escapeHtml(t.period)}</span>` : ''}
       </div>
+      ${t.price_note ? `<p class="evc-ticket-pricenote"${ef(`tiers.${ti}.price_note`)}>${escapeHtml(T(t.price_note))}</p>` : ''}
+      ${t.availability ? `<p class="evc-ticket-avail${t.availability_tone === 'out' ? ' evc-ticket-avail--out' : ''}"${ef(`tiers.${ti}.availability`)}>${escapeHtml(T(t.availability))}</p>` : ''}
       ${t.description ? `<p class="evc-ticket-desc"${ef(`tiers.${ti}.description`)}>${escapeHtml(t.description)}</p>` : ''}
       <ul class="evc-ticket-features">
-        ${(t.features||[]).map(f=>`<li class="evc-ticket-feature"><span class="evc-tick">✓</span>${escapeHtml(T(f))}</li>`).join('')}
+        ${(t.features||[]).map(f => {
+          // A tier is defined as much by what it excludes. Rather than a second
+          // list to maintain, a leading ✗ / - on the line marks it excluded.
+          const line = String(f || '');
+          const excluded = /^\s*[✗x×-]\s+/i.test(line);
+          const text = line.replace(/^\s*[✓✗x×+-]\s+/i, '');
+          return `<li class="evc-ticket-feature${excluded ? ' evc-ticket-feature--no' : ''}">`
+            + `<span class="evc-tick">${excluded ? '✗' : '✓'}</span>${escapeHtml(T(text))}</li>`;
+        }).join('')}
       </ul>
       <a href="${escapeAttr(t.cta_url || '/register')}" class="evc-btn ${t.featured ? 'evc-btn-primary' : 'evc-btn-outline'} evc-ticket-cta">${escapeHtml(T(t.cta_label || 'Get Ticket'))}</a>
     </div>`).join('');
@@ -563,6 +706,7 @@ function renderPricingTickets(content, event) {
     <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Tickets & Pricing'))}</h2>
     ${content.subtitle ? `<p class="evc-pricing-sub"${ef('subtitle')}>${escapeHtml(content.subtitle)}</p>` : ''}
     <div class="evc-pricing-grid">${tiers}</div>
+    ${content.footnote ? `<p class="evc-pricing-footnote"${ef('footnote')}>${escapeHtml(T(content.footnote))}</p>` : ''}
   </div>
 </section>`;
 }
@@ -571,10 +715,13 @@ function renderVenueLocation(content, event) {
   const name = event.venue_name || content.venue_name || '';
   const city = event.venue_city || content.venue_city || '';
   const address = event.venue_address || content.venue_address || '';
-  const amenities = (content.amenities || []).map(a => `
-    <div class="evc-amenity">
-      <span class="evc-amenity-icon">${escapeHtml(a.icon||'✓')}</span>
-      <span>${escapeHtml(a.text||'')}</span>
+  // `label` turns the amenity list into a ruled definition list (Metro / Parking
+  // / Hotels), which is what a venue block usually wants; `icon` keeps the old
+  // emoji-bullet reading. Existing rows have only `icon`, so they're unchanged.
+  const amenities = (content.amenities || []).map((a, ai) => `
+    <div class="evc-amenity${a.label ? ' evc-amenity--labelled' : ''}">
+      <span class="evc-amenity-icon"${a.label ? ef(`amenities.${ai}.label`) : ''}>${escapeHtml(T(a.label || a.icon || '✓'))}</span>
+      <span${ef(`amenities.${ai}.text`)}>${escapeHtml(T(a.text||''))}</span>
     </div>`).join('');
   // Prefer an embed URL the tenant explicitly set; otherwise fall back to
   // a text-based search query in the embed API (no API key needed for this form).
@@ -593,14 +740,17 @@ function renderVenueLocation(content, event) {
       ${content.directions_url ? `<a href="${escapeAttr(content.directions_url)}" class="evc-btn evc-btn-outline" target="_blank" rel="noopener noreferrer">${escapeHtml(T('Get Directions'))} ↗</a>` : ''}
     </div>
     <div class="evc-venue-map">
-      <iframe
+      ${content.map_source === 'none' ? ''
+        : content.map_source === 'image' && content.map_image_url
+          ? `<img src="${escapeAttr(content.map_image_url)}" alt="${escapeAttr(T('Map of the venue'))}" class="evc-venue-map-img" loading="lazy" />`
+          : `<iframe
         src="${escapeAttr(mapSrc)}"
         title="Event venue map"
         width="100%" height="420"
         style="border:0;border-radius:12px;"
         allowfullscreen loading="lazy"
         referrerpolicy="no-referrer-when-downgrade">
-      </iframe>
+      </iframe>`}
     </div>
   </div>
 </section>`;
@@ -609,15 +759,19 @@ function renderVenueLocation(content, event) {
 function renderFaqAccordion(content) {
   const faqs = (content.faqs || []).map((faq, i) => `
     <div class="evc-faq-item">
-      <button class="evc-faq-q" type="button" aria-expanded="false" aria-controls="evc-faq-a-${i}">
+      <button class="evc-faq-q" type="button" aria-expanded="${faq.open ? 'true' : 'false'}" aria-controls="evc-faq-a-${i}">
         <span${ef(`faqs.${i}.question`)}>${escapeHtml(faq.question || '')}</span>
-        <span class="evc-faq-icon" aria-hidden="true">+</span>
+        <span class="evc-faq-icon" aria-hidden="true">${faq.open ? '–' : '+'}</span>
       </button>
-      <div class="evc-faq-a" id="evc-faq-a-${i}" hidden>
+      <div class="evc-faq-a" id="evc-faq-a-${i}"${faq.open ? '' : ' hidden'}>
         <p${ef(`faqs.${i}.answer`)}>${escapeHtml(faq.answer || '')}</p>
       </div>
     </div>`).join('');
-  return `<section class="evc-faq" id="faq">
+  // 'columns' drops the heading-beside-list split and runs the questions in two
+  // balanced columns under a full-width heading — the denser reading for a long
+  // FAQ. It's CSS columns, so the list stays one DOM order for screen readers.
+  const cols = content.layout === 'columns';
+  return `<section class="evc-faq${cols ? ' evc-faq--columns' : ''}" id="faq">
   <div class="evc-container evc-faq-inner">
     <div class="evc-faq-header">
       <p class="evc-label"${ef('label')}>${escapeHtml(T(content.label || 'FAQ'))}</p>
@@ -630,15 +784,36 @@ function renderFaqAccordion(content) {
 
 function renderRegistrationCta(content) {
   const signals = (content.trust_signals || ['Free cancellation','Instant confirmation','QR ticket by email']);
-  return `<section class="evc-reg-cta" id="register-cta">
+  // 'split' puts the pitch on one side and a "not ready yet?" panel on the
+  // other. The capture box is deliberately NOT a mailing list: it hands the
+  // address to /register, which prefills it (form-renderer#prefillValue). A
+  // real notify-me list is a table and an endpoint, not a builder knob.
+  const split = content.layout === 'split';
+  const captureHtml = split && (content.capture_button_label || content.capture_placeholder) ? `
+      <div class="evc-cta-side">
+        ${content.capture_label ? `<p class="evc-label"${ef('capture_label')}>${escapeHtml(T(content.capture_label))}</p>` : ''}
+        ${content.capture_text ? `<p class="evc-cta-side-text"${ef('capture_text')}>${escapeHtml(T(content.capture_text))}</p>` : ''}
+        <form class="evc-cta-capture" action="${escapeAttr(content.cta_url || '/register')}" method="get">
+          <input type="email" name="email" required
+                 placeholder="${escapeAttr(T(content.capture_placeholder || 'name@company.com'))}"
+                 aria-label="${escapeAttr(T('Email address'))}" />
+          <button type="submit" class="evc-btn evc-btn-primary"><span${ef('capture_button_label')}>${escapeHtml(T(content.capture_button_label || 'Keep me posted'))}</span></button>
+        </form>
+        ${content.capture_fine_print ? `<p class="evc-cta-fine"${ef('capture_fine_print')}>${escapeHtml(T(content.capture_fine_print))}</p>` : ''}
+      </div>` : '';
+  return `<section class="evc-reg-cta${split ? ' evc-reg-cta--split' : ''}" id="register-cta">
   <div class="evc-reg-cta-bg" aria-hidden="true"></div>
   <div class="evc-container evc-reg-cta-inner">
-    <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Secure Your Spot'))}</h2>
-    <p class="evc-reg-cta-sub"${ef('subtitle')}>${escapeHtml(T(content.subtitle || 'Limited seats available — register now.'))}</p>
-    <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(T(content.cta_label || 'Register Now'))}</span></a>
-    <div class="evc-trust-signals">
-      ${signals.map(s=>`<span class="evc-trust-signal"><span class="evc-tick">✓</span>${escapeHtml(T(s))}</span>`).join('')}
+    <div class="evc-cta-main">
+      ${content.label ? `<p class="evc-label"${ef('label')}>${escapeHtml(T(content.label))}</p>` : ''}
+      <h2${ef('heading')}>${escapeHtml(T(content.heading || 'Secure Your Spot'))}</h2>
+      <p class="evc-reg-cta-sub"${ef('subtitle')}>${escapeHtml(T(content.subtitle || 'Limited seats available — register now.'))}</p>
+      <a href="${escapeAttr(content.cta_url || '/register')}" class="evc-btn evc-btn-primary evc-btn-lg"><span${ef('cta_label')}>${escapeHtml(T(content.cta_label || 'Register Now'))}</span></a>
+      <div class="evc-trust-signals">
+        ${signals.map(s=>`<span class="evc-trust-signal"><span class="evc-tick">✓</span>${escapeHtml(T(s))}</span>`).join('')}
+      </div>
     </div>
+    ${captureHtml}
   </div>
 </section>`;
 }
@@ -851,9 +1026,23 @@ function renderFooter(content, event) {
   const logo = event.logo_url
     ? `<img src="${escapeAttr(event.logo_url)}" alt="${escapeAttr(event.title)}" class="evc-footer-logo" />`
     : `<span class="evc-footer-logo-text">${escapeHtml(event.title)}</span>`;
-  const links = (content.links || []);
-  const col1 = links.slice(0, 4).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(T(l.label))}</a>`).join('');
-  const col2 = links.slice(4, 8).map(l=>`<a href="${escapeAttr(l.url)}">${escapeHtml(T(l.label))}</a>`).join('');
+  // Columns used to be one flat list sliced 4/4 into two hardcoded columns, so
+  // a fifth link in the first column was impossible and a third column was
+  // out of the question. normalizeSection converts the old shape on read.
+  const columns = Array.isArray(content.columns) && content.columns.length
+    ? content.columns
+    : [
+        { heading: content.col1_heading || 'Event', links: (content.links || []).slice(0, 4) },
+        { heading: content.col2_heading || 'Info',  links: (content.links || []).slice(4, 8) },
+      ].filter(c => c.links.length);
+  const colsHtml = columns.map((col, ci) => {
+    const items = (col.links || []).map((l, li) =>
+      `<a href="${escapeAttr(l.url)}"${ef(`columns.${ci}.links.${li}.label`)}>${escapeHtml(T(l.label))}</a>`).join('');
+    if (!items) return '';
+    return `<div class="evc-footer-col"><h4${ef(`columns.${ci}.heading`)}>${escapeHtml(T(col.heading || ''))}</h4>${items}</div>`;
+  }).join('');
+  const legal = (content.legal_links || []).map((l, li) =>
+    `<a href="${escapeAttr(l.url)}"${ef(`legal_links.${li}.label`)}>${escapeHtml(T(l.label))}</a>`).join('');
   const socials = (content.social_links || []).map(s =>
     `<a href="${escapeAttr(s.url)}" class="evc-social" aria-label="${escapeHtml(s.platform||'')}" target="_blank" rel="noopener noreferrer">${escapeHtml(s.icon||s.platform||'')}</a>`
   ).join('');
@@ -864,12 +1053,12 @@ function renderFooter(content, event) {
       ${content.tagline ? `<p class="evc-footer-tagline"${ef('tagline')}>${escapeHtml(content.tagline)}</p>` : ''}
       ${socials ? `<div class="evc-footer-socials">${socials}</div>` : ''}
     </div>
-    ${col1 ? `<div class="evc-footer-col"><h4${ef('col1_heading')}>${escapeHtml(T(content.col1_heading||'Event'))}</h4>${col1}</div>` : ''}
-    ${col2 ? `<div class="evc-footer-col"><h4${ef('col2_heading')}>${escapeHtml(T(content.col2_heading||'Info'))}</h4>${col2}</div>` : ''}
+    ${colsHtml}
   </div>
   <div class="evc-footer-bottom">
     <div class="evc-container evc-footer-bottom-inner">
       <span>&copy; ${new Date().getFullYear()} ${escapeHtml(T(event.title||'Event'))}. ${escapeHtml(T('All rights reserved.'))}</span>
+      ${legal ? `<span class="evc-footer-legal">${legal}</span>` : ''}
       <span class="evc-powered"><a href="https://evenclo.com" target="_blank" rel="noopener noreferrer">${escapeHtml(T('Powered by evenclo'))}</a></span>
     </div>
   </div>
@@ -877,12 +1066,22 @@ function renderFooter(content, event) {
 }
 
 function renderStats(content) {
-  const stats = (content.stats || []).map((s, si) => `
-    <div class="evc-stat">
-      <span class="evc-stat-value"${ef(`stats.${si}.value`)}>${escapeHtml(s.value || '')}</span>
+  // 'bars' turns the same numbers into a labelled meter — the "who's in the
+  // room" breakdown every conference site wants, without a second section type.
+  const bars = content.layout === 'bars';
+  const stats = (content.stats || []).map((s, si) => {
+    const pct = bars ? Math.max(0, Math.min(100, parseFloat(String(s.value).replace(/[^\d.]/g, '')) || 0)) : 0;
+    return `
+    <div class="evc-stat${bars ? ' evc-stat--bar' : ''}">
+      ${bars ? `<span class="evc-stat-label"${ef(`stats.${si}.label`)}>${escapeHtml(s.label || '')}</span>
+      <span class="evc-stat-track" aria-hidden="true"><i style="width:${pct}%"></i></span>
+      <span class="evc-stat-value"${ef(`stats.${si}.value`)}>${escapeHtml(s.value || '')}</span>`
+      : `<span class="evc-stat-value"${ef(`stats.${si}.value`)}>${escapeHtml(s.value || '')}</span>
       <span class="evc-stat-label"${ef(`stats.${si}.label`)}>${escapeHtml(s.label || '')}</span>
-    </div>`).join('');
-  return `<section class="evc-stats" id="stats">
+      ${s.note ? `<span class="evc-stat-note"${ef(`stats.${si}.note`)}>${escapeHtml(T(s.note))}</span>` : ''}`}
+    </div>`;
+  }).join('');
+  return `<section class="evc-stats${bars ? ' evc-stats--bars' : ''}" id="stats">
   <div class="evc-container">
     ${content.label ? `<p class="evc-label"${ef('label')}>${escapeHtml(content.label)}</p>` : ''}
     ${content.heading ? `<h2${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : ''}
@@ -1004,6 +1203,11 @@ function wrapSectionShell(section, inner) {
     styles.push(`--ev-radius:${r}`); styles.push(`--ev-radius-lg:${rl}`);
   }
 
+  // ── layout knobs (grid / cards / chips / media / type) + decor layers ──
+  applyKnobs(st, classes, styles);
+  const decor = renderDecor(st.decor);
+  if (decor) classes.push('evc-sw--layered');
+
   if (st.customClass && /^[a-zA-Z0-9 _-]{1,120}$/.test(st.customClass)) classes.push(st.customClass);
 
   // ── per-element animations ──
@@ -1021,17 +1225,20 @@ function wrapSectionShell(section, inner) {
   }
 
   const styleAttr = styles.length ? ` style="${styles.join(';')}"` : '';
-  return `<div class="${classes.join(' ')}"${styleAttr}${animsAttr}${editorAttrs}>${overlay}${inner}</div>`;
+  // Several knobs share a gate class (every grid knob needs evc-sw--grid), so
+  // dedupe rather than making each caller check.
+  const classAttr = [...new Set(classes)].join(' ');
+  return `<div class="${classAttr}"${styleAttr}${animsAttr}${editorAttrs}>${overlay}${decor}${inner}</div>`;
 }
 
 const SETTINGS_CSS = `
 /* ── Page Editor v2 section shell ── */
 .evc-sec-wrap { position: relative; }
-.evc-sw-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
-.evc-sw--layered > *:not(.evc-sw-overlay) { position: relative; z-index: 1; }
+.evc-sw-overlay, .evc-sw-decor { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+.evc-sw--layered > *:not(.evc-sw-overlay):not(.evc-sw-decor) { position: relative; z-index: 1; }
 .evc-sw--bg > section, .evc-sw--bg > footer, .evc-sw--bg > header { background: transparent !important; }
 .evc-sw--pad > section, .evc-sw--pad > footer { padding-top: var(--sw-pt) !important; padding-bottom: var(--sw-pb) !important; }
-.evc-sec-wrap .evc-container { max-width: var(--sw-maxw, 1140px); }
+.evc-sec-wrap .evc-container { max-width: var(--sw-maxw, var(--ev-container, 1140px)); }
 .evc-sw--align-center { text-align: center; }
 .evc-sw--align-center .evc-about-highlight, .evc-sw--align-center .evc-session { text-align: start; }
 .evc-sw--align-start { text-align: start; }
@@ -1044,6 +1251,422 @@ const SETTINGS_CSS = `
 .evc-stat-label { display: block; margin-top: 6px; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ev-text-muted); }
 `;
 
+// ══════════════════════════════════════════════════════════════════════════
+//  Layout knobs
+// ══════════════════════════════════════════════════════════════════════════
+// What a section can be told about its own shape without its renderer knowing:
+// how many columns, whether the cards are filled or outlined, what decorates
+// the background. Read ONLY here, in wrapSectionShell — renderers stay dumb, so
+// one knob works across every section that has a grid rather than needing 26
+// separate implementations.
+//
+// THE RULE: a knob that isn't set emits nothing — no class, no custom property.
+// Section CSS therefore stays exactly as BASE_CSS declares it, and a page with
+// no knobs renders byte-for-byte what it rendered before any of this existed.
+// scripts/test-knobs.mjs asserts that, and every knob rule below is gated on a
+// class so it is true by construction rather than by care.
+
+// Every card-ish element, in one place. ANIMATION_SCRIPT's `item` group and the
+// card/hover knobs both need this list; it used to exist only inside the
+// animation script, where renaming a class silently killed its animation.
+const ITEM_SELECTOR = '.evc-speaker-card,.evc-testimonial-card,.evc-ticket-card,.evc-gallery-item,'
+  + '.evc-faq-item,.evc-session,.evc-sponsor-tier,.evc-about-highlight,.evc-stat,.evc-cd-unit,.evc-amenity';
+
+const GAP_SCALE   = { none: '0px', hairline: 'var(--ev-line-w, 1px)', xs: '8px', sm: '14px', md: '28px', lg: '44px' };
+const pick        = (v, allowed) => (allowed.includes(v) ? v : null);
+const clamp       = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
+// Track lists come from a picker, but `template` is free text: allow only what
+// a grid track list can contain, so it can never break out of the style attr.
+const TRACKS_RE   = /^[\dA-Za-z .%(),/_-]{1,120}$/;
+
+// Resolve a colour knob. A token name keeps the organizer's palette wired up
+// (they change the accent, the hero glow follows); anything else falls through
+// to cssColor's own validation.
+function tok(value, fallbackToken, alpha) {
+  const TOKENS = { primary: '--ev-primary', accent: '--ev-accent', text: '--ev-text',
+    bg: '--ev-bg', surface: '--ev-surface', border: '--ev-border' };
+  const name = TOKENS[value] || TOKENS[fallbackToken];
+  if (!TOKENS[value] && value && cssColor(value)) {
+    const a = clamp(alpha, 0, 1, 1);
+    return a >= 1 ? cssColor(value) : `color-mix(in srgb, ${cssColor(value)} ${Math.round(a * 100)}%, transparent)`;
+  }
+  const a = clamp(alpha, 0, 1, 1);
+  return a >= 1 ? `var(${name})` : `color-mix(in srgb, var(${name}) ${Math.round(a * 100)}%, transparent)`;
+}
+
+function maskFade(dir) {
+  const d = pick(dir, ['top', 'bottom', 'start', 'end']);
+  if (!d) return '';
+  const to = d === 'top' ? 'to top' : d === 'bottom' ? 'to bottom' : (d === 'start' ? 'to left' : 'to right');
+  const g = `linear-gradient(${to}, rgba(0,0,0,1), transparent 70%)`;
+  return `-webkit-mask-image:${g};mask-image:${g};`;
+}
+
+// Where a decor layer sits. Default is the whole section; the corner/edge
+// placements are for the round ones (a glow rising off the bottom edge).
+function place(at, size) {
+  const s = /^[\d.]+(px|vw|vh|%)$/.test(String(size)) ? String(size) : '70vw';
+  const box = `width:${s};height:${s};border-radius:50%;`;
+  switch (pick(at, ['top', 'bottom', 'top-start', 'top-end', 'bottom-start', 'bottom-end', 'center'])) {
+    case 'top':          return `inset:auto;left:50%;top:calc(${s} / -2.6);transform:translateX(-50%);${box}`;
+    case 'bottom':       return `inset:auto;left:50%;bottom:calc(${s} / -2.6);transform:translateX(-50%);${box}`;
+    case 'center':       return `inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);${box}`;
+    case 'top-start':    return `inset:auto;left:calc(${s} / -3);top:calc(${s} / -3);${box}`;
+    case 'top-end':      return `inset:auto;right:calc(${s} / -3);top:calc(${s} / -3);${box}`;
+    case 'bottom-start': return `inset:auto;left:calc(${s} / -3);bottom:calc(${s} / -3);${box}`;
+    case 'bottom-end':   return `inset:auto;right:calc(${s} / -3);bottom:calc(${s} / -3);${box}`;
+    default:             return '';
+  }
+}
+
+// A parameterised decorative layer. This is what stops "the hero needs a
+// starfield" from meaning "the template hand-writes override_css" — the
+// organizer gets the same effect as data, with their own colours in it.
+const DECOR = {
+  stars: (c) => `background-image:radial-gradient(${tok(c.color, 'text', clamp(c.dotOpacity, 0, 1, 0.5))} 1px, transparent 1px);`
+    + `background-size:${clamp(c.size, 8, 200, 44)}px ${clamp(c.size, 8, 200, 44)}px;`
+    + `opacity:${clamp(c.opacity, 0, 1, 0.42)};` + maskFade(c.fade || 'bottom'),
+  grid: (c) => `background-image:linear-gradient(${tok(c.color, 'border', 1)} 1px, transparent 1px),`
+    + `linear-gradient(90deg, ${tok(c.color, 'border', 1)} 1px, transparent 1px);`
+    + `background-size:${clamp(c.size, 8, 400, 64)}px ${clamp(c.size, 8, 400, 64)}px;`
+    + `opacity:${clamp(c.opacity, 0, 1, 0.5)};` + maskFade(c.fade),
+  glow: (c) => `background:radial-gradient(circle, ${tok(c.color, 'primary', clamp(c.strength, 0, 1, 0.42))} 0%, transparent 62%);`
+    + place(c.at || 'bottom', c.size || '76vw'),
+  rings: (c) => `background:repeating-radial-gradient(circle at 50% 50%, transparent 0 ${clamp(c.gap, 8, 300, 62)}px,`
+    + ` ${tok(c.color, 'accent', clamp(c.strength, 0, 1, 0.24))} ${clamp(c.gap, 8, 300, 62)}px ${clamp(c.gap, 8, 300, 62) + 1}px);`
+    + place(c.at || 'bottom', c.size || '104vw') + maskFade(c.fade || 'top'),
+  noise: (c) => {
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.8'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>`;
+    return `background-image:url("data:image/svg+xml,${svg.replace(/"/g, "'").replace(/#/g, '%23')}");`
+      + `opacity:${clamp(c.opacity, 0, 0.4, 0.05)};`;
+  },
+  image: (c) => {
+    const url = cssColor(c.url) && /^(https?:|data:|\/)/.test(c.url) ? c.url : '';
+    if (!url) return '';
+    const w = /^[\d.]+(px|vw|%)$/.test(String(c.width)) ? c.width : '100%';
+    return `background-image:url('${escapeAttr(url)}');background-repeat:no-repeat;background-size:contain;`
+      + `background-position:${pick(c.at, ['top', 'bottom', 'center']) || 'bottom'} center;`
+      + `width:${w};left:50%;transform:translateX(-50%);opacity:${clamp(c.opacity, 0, 1, 1)};`;
+  },
+};
+
+function renderDecor(list) {
+  if (!Array.isArray(list) || !list.length) return '';
+  return list.slice(0, 6).map(layer => {
+    const build = layer && DECOR[layer.type];
+    if (!build) return '';
+    const css = build(layer);
+    return css ? `<div class="evc-sw-decor" aria-hidden="true" style="${escapeAttr(css)}"></div>` : '';
+  }).join('');
+}
+
+// Translate settings.{grid,card,chip,media,type} into classes + custom
+// properties. Mutates the two arrays wrapSectionShell already builds.
+function applyKnobs(st, classes, styles) {
+  const g = st.grid || {};
+  if (g.template && TRACKS_RE.test(g.template)) { classes.push('evc-sw--grid'); styles.push(`--sw-cols:${g.template}`); }
+  else if (g.columns) {
+    classes.push('evc-sw--grid');
+    styles.push(`--sw-cols:${g.columns === 'auto' ? 'repeat(auto-fit,minmax(220px,1fr))' : `repeat(${clamp(g.columns, 1, 8, 3)},minmax(0,1fr))`}`);
+  }
+  if (g.columnsMd) styles.push(`--sw-cols-md:repeat(${clamp(g.columnsMd, 1, 6, 2)},minmax(0,1fr))`);
+  if (g.columnsSm) styles.push(`--sw-cols-sm:repeat(${clamp(g.columnsSm, 1, 4, 1)},minmax(0,1fr))`);
+  if (g.gap != null && g.gap !== '') {
+    classes.push('evc-sw--grid');
+    styles.push(`--sw-gap:${GAP_SCALE[g.gap] || `${clamp(g.gap, 0, 120, 24)}px`}`);
+  }
+  // The 1px-gap trick: the grid paints a hairline and each cell paints over it,
+  // so the rules land exactly between cells with no borders to double up.
+  const divider = pick(g.divider, ['hairline', 'rule']);
+  if (divider) { classes.push('evc-sw--grid', 'evc-sw--div'); if (divider === 'rule') styles.push('--sw-rule:2px'); }
+  if (g.order === 'media-first') classes.push('evc-sw--order-media');
+
+  const c = st.card || {};
+  const cardStyle = pick(c.style, ['fill', 'outline', 'ghost', 'raised', 'plain']);
+  if (cardStyle) classes.push('evc-sw--card', `evc-sw--card-${cardStyle}`);
+  const cardBorder = pick(c.border, ['none', 'hairline', 'strong']);
+  if (cardBorder) { classes.push('evc-sw--card'); styles.push(`--sw-card-bw:${cardBorder === 'none' ? '0px' : cardBorder === 'strong' ? '2px' : 'var(--ev-line-w, 1px)'}`); }
+  if (c.padding != null && c.padding !== '') { classes.push('evc-sw--card'); styles.push(`--sw-card-pad:${clamp(c.padding, 0, 96, 24)}px`); }
+  const hover = pick(c.hover, ['none', 'lift', 'glow', 'border']);
+  if (hover) classes.push(`evc-sw--hover-${hover}`);
+
+  const ch = st.chip || {};
+  const chipStyle = pick(ch.style, ['solid', 'outline', 'soft', 'text']);
+  if (chipStyle) classes.push('evc-sw--chip', `evc-sw--chip-${chipStyle}`);
+  const chipShape = pick(ch.shape, ['pill', 'rounded', 'square']);
+  if (chipShape) { classes.push('evc-sw--chip'); styles.push(`--sw-chip-r:${chipShape === 'pill' ? '999px' : chipShape === 'rounded' ? '6px' : '0px'}`); }
+  if (ch.case) { classes.push('evc-sw--chip'); styles.push(`--sw-chip-case:${ch.case === 'upper' ? 'uppercase' : 'none'}`); }
+  if (ch.tracking != null) { classes.push('evc-sw--chip'); styles.push(`--sw-chip-track:${clamp(ch.tracking, -0.1, 0.5, 0.12)}em`); }
+  if (ch.size != null) { classes.push('evc-sw--chip'); styles.push(`--sw-chip-size:${clamp(ch.size, 8, 24, 11)}px`); }
+  // Eyebrows default to the accent, which is also the CTA colour — fine on a
+  // dark theme, unreadable when the accent is a light amber on white.
+  if (ch.color) { classes.push('evc-sw--chip'); styles.push(`--sw-chip-color:${tok(ch.color, 'accent', 1)}`); }
+
+  const m = st.media || {};
+  const aspect = pick(m.aspect, ['1/1', '4/3', '3/2', '16/9', '3/4', 'auto']);
+  if (aspect && aspect !== 'auto') { classes.push('evc-sw--media'); styles.push(`--sw-aspect:${aspect}`); }
+  if (pick(m.fit, ['cover', 'contain'])) { classes.push('evc-sw--media'); styles.push(`--sw-fit:${m.fit}`); }
+  const shape = pick(m.shape, ['circle', 'rounded', 'square']);
+  if (shape) { classes.push('evc-sw--media'); styles.push(`--sw-media-r:${shape === 'circle' ? '50%' : shape === 'rounded' ? 'var(--ev-radius)' : '0px'}`); }
+  if (m.captions === 'overlay') classes.push('evc-sw--cap-overlay');
+  if (m.captions === 'none') classes.push('evc-sw--cap-none');
+
+  const ty = st.type || {};
+  const FONT_ROLE = { display: 'var(--ev-font-display)', body: 'var(--ev-font)', mono: 'var(--ev-font-mono)' };
+  const typeVars = (cfg, prefix) => {
+    if (!cfg) return;
+    classes.push('evc-sw--type');
+    if (FONT_ROLE[cfg.font]) styles.push(`--sw-${prefix}-font:${FONT_ROLE[cfg.font]}`);
+    if (cfg.size && TEXT_SCALE[cfg.size]) styles.push(`--sw-${prefix}-size:var(--ev-text-${cfg.size})`);
+    if (cfg.weight != null) styles.push(`--sw-${prefix}-weight:${clamp(cfg.weight, 100, 900, 700)}`);
+    if (cfg.tracking != null) styles.push(`--sw-${prefix}-track:${clamp(cfg.tracking, -0.15, 0.5, 0)}em`);
+    if (cfg.leading != null) styles.push(`--sw-${prefix}-lead:${clamp(cfg.leading, 0.7, 2.4, 1.2)}`);
+    if (cfg.case) styles.push(`--sw-${prefix}-case:${cfg.case === 'upper' ? 'uppercase' : 'none'}`);
+  };
+  typeVars(ty.heading, 'h');
+  typeVars(ty.eyebrow, 'eb');
+  typeVars(ty.body, 'body');
+  if (ty.body && ty.body.measure && /^\d{2,3}ch$/.test(ty.body.measure)) styles.push(`--sw-body-measure:${ty.body.measure}`);
+  if (ty.heading && pick(ty.heading.fill, ['outline', 'outline-after-first', 'gradient']))
+    classes.push(`evc-sw--fill-${ty.heading.fill}`);
+  // No `sticky` knob: the navbar already goes from transparent to a blurred
+  // solid on scroll (.evc-navbar.is-scrolled, driven by NAVBAR_SCRIPT), which
+  // is the only behaviour anyone has wanted. A knob would just be a second way
+  // to spell the default.
+}
+
+// Knob stylesheet. Every rule is gated on an evc-sw--* class that applyKnobs
+// only emits when the knob is set, so this whole block is inert on a page that
+// doesn't use it. Each grid keeps its own default inside the var() fallback —
+// without that, setting only `gap` would leave grid-template-columns invalid
+// and collapse the section to one column.
+const KNOB_CSS = `
+/* ── grid ── */
+.evc-sw--grid .evc-speakers-grid      { grid-template-columns: var(--sw-cols, repeat(auto-fill, minmax(230px, 1fr))); gap: var(--sw-gap, 24px); }
+.evc-sw--grid .evc-pricing-grid       { grid-template-columns: var(--sw-cols, repeat(auto-fit, minmax(260px, 1fr)));  gap: var(--sw-gap, 24px); }
+.evc-sw--grid .evc-gallery-grid       { grid-template-columns: var(--sw-cols, repeat(3, 1fr));                        gap: var(--sw-gap, 16px); }
+.evc-sw--grid .evc-testimonials-grid  { grid-template-columns: var(--sw-cols, repeat(auto-fill, minmax(300px, 1fr))); gap: var(--sw-gap, 24px); }
+.evc-sw--grid .evc-stats-grid         { grid-template-columns: var(--sw-cols, repeat(auto-fit, minmax(160px, 1fr)));  gap: var(--sw-gap, 28px); }
+.evc-sw--grid .evc-exhibit-grid       { grid-template-columns: var(--sw-cols, repeat(auto-fit, minmax(260px, 1fr)));  gap: var(--sw-gap, 24px); }
+.evc-sw--grid .evc-footer-inner       { grid-template-columns: var(--sw-cols, 2fr 1fr 1fr);                           gap: var(--sw-gap, 48px); }
+.evc-sw--grid .evc-about-highlights   { gap: var(--sw-gap, 20px); }
+.evc-sw--grid .evc-sponsor-logos      { gap: var(--sw-gap, 20px); }
+.evc-sw--grid .evc-faq-list           { gap: var(--sw-gap, 12px); }
+@media (max-width: 1024px) {
+  .evc-sw--grid .evc-speakers-grid, .evc-sw--grid .evc-pricing-grid, .evc-sw--grid .evc-gallery-grid,
+  .evc-sw--grid .evc-testimonials-grid, .evc-sw--grid .evc-stats-grid, .evc-sw--grid .evc-footer-inner
+  { grid-template-columns: var(--sw-cols-md, var(--sw-cols)); }
+}
+@media (max-width: 640px) {
+  .evc-sw--grid .evc-speakers-grid, .evc-sw--grid .evc-pricing-grid, .evc-sw--grid .evc-gallery-grid,
+  .evc-sw--grid .evc-testimonials-grid, .evc-sw--grid .evc-stats-grid, .evc-sw--grid .evc-footer-inner
+  { grid-template-columns: var(--sw-cols-sm, repeat(1, minmax(0,1fr))); }
+}
+/* Hairline rules between cells: the grid shows through a 1px gap. */
+.evc-sw--div .evc-stats-grid, .evc-sw--div .evc-speakers-grid, .evc-sw--div .evc-pricing-grid,
+.evc-sw--div .evc-testimonials-grid, .evc-sw--div .evc-exhibit-grid {
+  gap: var(--sw-rule, var(--ev-line-w, 1px));
+  background: var(--ev-hairline, var(--ev-border));
+  border-block: var(--sw-rule, var(--ev-line-w, 1px)) solid var(--ev-hairline, var(--ev-border));
+}
+.evc-sw--div .evc-stat, .evc-sw--div .evc-speaker-card, .evc-sw--div .evc-ticket-card,
+.evc-sw--div .evc-testimonial-card, .evc-sw--div .evc-exhibit-card {
+  background: var(--ev-surface); border-radius: 0; border: 0;
+  padding: var(--sw-card-pad, 28px) var(--sw-card-pad, 22px);
+}
+.evc-sw--order-media .evc-venue-grid, .evc-sw--order-media .evc-about-grid { direction: rtl; }
+.evc-sw--order-media .evc-venue-grid > *, .evc-sw--order-media .evc-about-grid > * { direction: ltr; }
+[dir="rtl"] .evc-sw--order-media .evc-venue-grid, [dir="rtl"] .evc-sw--order-media .evc-about-grid { direction: ltr; }
+[dir="rtl"] .evc-sw--order-media .evc-venue-grid > *, [dir="rtl"] .evc-sw--order-media .evc-about-grid > * { direction: rtl; }
+
+/* ── cards ── */
+.evc-sw--card ${ITEM_SELECTOR.split(',').join(', .evc-sw--card ')} {
+  border-width: var(--sw-card-bw, 1px); padding: var(--sw-card-pad, 24px);
+}
+.evc-sw--card-fill    ${ITEM_SELECTOR.split(',').join(', .evc-sw--card-fill ')}    { background: var(--ev-surface); border-style: solid; border-color: var(--ev-border); }
+.evc-sw--card-outline ${ITEM_SELECTOR.split(',').join(', .evc-sw--card-outline ')} { background: transparent; border-style: solid; border-color: var(--ev-border); }
+.evc-sw--card-ghost   ${ITEM_SELECTOR.split(',').join(', .evc-sw--card-ghost ')}   { background: color-mix(in srgb, var(--ev-text) 5%, transparent); border-style: solid; border-color: var(--ev-border); }
+.evc-sw--card-raised  ${ITEM_SELECTOR.split(',').join(', .evc-sw--card-raised ')}  { background: var(--ev-surface); border: 0; box-shadow: var(--ev-shadow); }
+.evc-sw--card-plain   ${ITEM_SELECTOR.split(',').join(', .evc-sw--card-plain ')}   { background: transparent; border: 0; box-shadow: none; padding-inline: 0; }
+.evc-sw--hover-none   ${ITEM_SELECTOR.split(',').join(':hover, .evc-sw--hover-none ')}:hover   { transform: none; box-shadow: none; }
+.evc-sw--hover-lift   ${ITEM_SELECTOR.split(',').join(':hover, .evc-sw--hover-lift ')}:hover   { transform: translateY(-4px); }
+.evc-sw--hover-glow   ${ITEM_SELECTOR.split(',').join(':hover, .evc-sw--hover-glow ')}:hover   { box-shadow: 0 10px 40px color-mix(in srgb, var(--ev-primary) 30%, transparent); }
+.evc-sw--hover-border ${ITEM_SELECTOR.split(',').join(':hover, .evc-sw--hover-border ')}:hover { border-color: var(--ev-accent); }
+
+/* ── chips & eyebrows ── */
+.evc-sw--chip .evc-label, .evc-sw--chip .evc-session-track, .evc-sw--chip .evc-hero-badge,
+.evc-sw--chip .evc-ticket-badge, .evc-sw--chip .evc-sponsor-tier-name, .evc-sw--chip .evc-social-link {
+  border-radius: var(--sw-chip-r, 999px);
+  text-transform: var(--sw-chip-case, uppercase);
+  letter-spacing: var(--sw-chip-track, 0.12em);
+  font-size: var(--sw-chip-size, 0.6875rem);
+}
+.evc-sw--chip .evc-label { color: var(--sw-chip-color, var(--ev-accent)); }
+.evc-sw--chip-solid .evc-session-track, .evc-sw--chip-solid .evc-hero-badge, .evc-sw--chip-solid .evc-ticket-badge { background: var(--ev-accent); color: var(--ev-bg); border-color: transparent; }
+.evc-sw--chip-outline .evc-session-track, .evc-sw--chip-outline .evc-hero-badge, .evc-sw--chip-outline .evc-ticket-badge { background: transparent; border: 1px solid var(--ev-border); color: var(--ev-text-muted); }
+.evc-sw--chip-soft .evc-session-track, .evc-sw--chip-soft .evc-hero-badge, .evc-sw--chip-soft .evc-ticket-badge { background: color-mix(in srgb, var(--ev-accent) 16%, transparent); color: var(--ev-accent); border-color: transparent; }
+.evc-sw--chip-text .evc-session-track, .evc-sw--chip-text .evc-hero-badge, .evc-sw--chip-text .evc-ticket-badge { background: transparent; border: 0; padding-inline: 0; color: var(--ev-text-muted); }
+
+/* ── media ── */
+.evc-sw--media .evc-speaker-img-wrap, .evc-sw--media .evc-gallery-item, .evc-sw--media .evc-about-img { aspect-ratio: var(--sw-aspect, auto); }
+.evc-sw--media .evc-speaker-img, .evc-sw--media .evc-gallery-item img, .evc-sw--media .evc-testimonial-avatar { object-fit: var(--sw-fit, cover); border-radius: var(--sw-media-r, 0); }
+.evc-sw--media .evc-speaker-img-wrap { border-radius: var(--sw-media-r, 0); overflow: hidden; }
+/* A wide gallery tile is two cells of the same rhythm, so its aspect derives
+   from the base one rather than being a second knob to keep in sync. */
+.evc-sw--media .evc-gallery-wide { aspect-ratio: calc(2 * (var(--sw-aspect, 4/3))); }
+.evc-sw--cap-none .evc-gallery-caption { display: none; }
+.evc-sw--cap-overlay .evc-gallery-item { position: relative; }
+.evc-sw--cap-overlay .evc-gallery-caption {
+  position: absolute; inset-inline: 14px; bottom: 12px; margin: 0; z-index: 2;
+  color: #fff; text-shadow: 0 1px 12px rgba(0,0,0,.65);
+}
+.evc-sw--cap-overlay .evc-gallery-item::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to top, rgba(0,0,0,.62), transparent 55%);
+}
+
+/* ══ variants & content added in Phase 3 ══
+   These are plain section CSS, not knobs: each is inert unless the renderer
+   emits the element, so nothing here affects an existing page. */
+
+/* hero: pill row, micro line, inline clock, scroll cue, split title lines */
+.evc-hero-pills { display: flex; flex-wrap: wrap; justify-content: inherit; gap: 10px; margin-bottom: 20px; }
+.evc-hero-content .evc-hero-pills { justify-content: center; }
+.evc-hero-pills .evc-hero-badge { margin-bottom: 0; display: inline-flex; align-items: center; gap: 7px; }
+.evc-hero-badge.evc-pill--hot { border-color: color-mix(in srgb, var(--ev-primary) 55%, transparent); color: color-mix(in srgb, var(--ev-primary) 80%, var(--ev-text)); }
+.evc-pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; animation: evc-pulse 2.2s infinite; }
+@keyframes evc-pulse { 0% { box-shadow: 0 0 0 0 currentColor; opacity: 1; } 70% { box-shadow: 0 0 0 7px transparent; opacity: .75; } 100% { box-shadow: 0 0 0 0 transparent; opacity: 1; } }
+.evc-hero-line { display: block; }
+.evc-hero-micro { margin-top: 12px; font-family: var(--ev-font-mono); font-size: 0.72rem; letter-spacing: .05em; color: var(--ev-text-muted); }
+.evc-hero-clock { margin-top: 30px; display: flex; justify-content: center; }
+.evc-hero-clock .evc-countdown-units { gap: 10px; }
+.evc-hero-clock .evc-cd-unit { min-width: 78px; padding: 11px 10px 9px; border-radius: var(--ev-radius); background: color-mix(in srgb, var(--ev-text) 7%, transparent); border: 1px solid var(--ev-border); }
+.evc-hero-cue { position: absolute; inset-inline: 0; bottom: 24px; text-align: center; z-index: 2; font-family: var(--ev-font-mono); font-size: 0.62rem; letter-spacing: .2em; text-transform: uppercase; color: var(--ev-text-muted); }
+
+/* stats: sub-caption and the bars variant */
+.evc-stat-note { display: block; margin-top: 7px; font-size: 0.78rem; line-height: 1.45; color: var(--ev-text-muted); }
+.evc-stats--bars .evc-stats-grid { grid-template-columns: var(--sw-cols, 1fr); gap: var(--sw-gap, 2px); background: none; border: 0; }
+.evc-stat--bar { display: flex; align-items: center; gap: 14px; padding: 9px 0; background: none; }
+.evc-stat--bar .evc-stat-label { flex: none; width: 150px; margin: 0; text-transform: none; letter-spacing: 0; font-size: 0.875rem; color: var(--ev-text); }
+.evc-stat-track { flex: 1; height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--ev-text) 10%, transparent); overflow: hidden; }
+.evc-stat-track i { display: block; height: 100%; border-radius: 999px; background: var(--ev-primary); }
+.evc-stat--bar .evc-stat-value { flex: none; width: 52px; text-align: end; font-size: 0.875rem; font-family: var(--ev-font-mono); color: var(--ev-text); }
+
+/* about: meters, and the split-cards variant */
+.evc-meters { margin-top: 30px; background: var(--ev-surface); border: 1px solid var(--ev-border); border-radius: var(--ev-radius-lg); padding: 20px 22px; }
+.evc-meter { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+.evc-meter-label { flex: none; width: 150px; font-size: 0.875rem; color: var(--ev-text-muted); }
+.evc-meter-track { flex: 1; height: 7px; border-radius: 999px; background: color-mix(in srgb, var(--ev-text) 10%, transparent); overflow: hidden; }
+.evc-meter-track i { display: block; height: 100%; border-radius: 999px; background: var(--ev-primary); }
+.evc-meter:nth-child(3n) .evc-meter-track i { background: var(--ev-accent); }
+.evc-meter-value { flex: none; width: 48px; text-align: end; font-family: var(--ev-font-mono); font-size: 0.8125rem; }
+.evc-about--split-cards .evc-about-grid { align-items: start; }
+.evc-about--split-cards .evc-about-visual { display: block; }
+.evc-about--split-cards .evc-about-highlights { display: flex; flex-direction: column; gap: 14px; }
+
+/* speakers: tag chip + initials monogram */
+.evc-speaker-tag { display: inline-block; margin-top: 12px; padding: 3px 9px; border: 1px solid var(--ev-border); border-radius: var(--sw-chip-r, 5px); font-family: var(--ev-font-mono); font-size: 0.6rem; letter-spacing: .13em; text-transform: uppercase; color: var(--ev-text-muted); }
+.evc-speaker-tag--key { border-color: color-mix(in srgb, var(--ev-accent) 55%, transparent); color: var(--ev-accent); }
+.evc-avatar-initials { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-family: var(--ev-font-display); font-weight: 700; font-size: 1.15rem; color: var(--ev-bg); background: var(--ev-accent); }
+.evc-testimonial-avatar.evc-avatar-initials { width: 38px; height: 38px; border-radius: 50%; font-size: 0.8125rem; flex: none; }
+
+/* schedule: the ruled grid variant */
+.evc-sc-daypills { border: 0; gap: 8px; flex-wrap: wrap; }
+.evc-sc-daypills .evc-tab-btn { border: 1px solid var(--ev-border); border-radius: 999px; padding: 10px 20px; line-height: 1.2; }
+.evc-sc-daypills .evc-tab-btn small { display: block; font-family: var(--ev-font-mono); font-size: 0.6rem; opacity: .7; margin-top: 2px; letter-spacing: .05em; }
+.evc-sc-daypills .evc-tab-btn.evc-active { background: var(--ev-text); border-color: var(--ev-text); color: var(--ev-bg); }
+.evc-sc-gridtable { border: 1px solid var(--ev-border); border-radius: var(--ev-radius-lg); overflow: hidden; background: var(--ev-surface); }
+.evc-sc-grid-row { display: grid; grid-template-columns: 112px 128px minmax(0,1fr) 170px; gap: 18px; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--ev-border); }
+.evc-sc-grid-row:last-child { border-bottom: 0; }
+.evc-sc-grid-row .evc-session-time i { display: block; font-style: normal; font-size: 0.7rem; color: var(--ev-text-muted); margin-top: 3px; }
+.evc-sc-grid-row .evc-session-track { justify-self: start; }
+.evc-sc-grid-row .evc-session-title { font-size: 0.97rem; }
+.evc-session-room { font-family: var(--ev-font-mono); font-size: 0.72rem; color: var(--ev-text-muted); text-align: end; letter-spacing: .04em; }
+@media (max-width: 900px) {
+  .evc-sc-grid-row { grid-template-columns: 96px minmax(0,1fr); gap: 12px; }
+  .evc-sc-grid-row .evc-session-track, .evc-sc-grid-row .evc-session-room { grid-column: 2; text-align: start; }
+}
+
+/* pricing: excluded features, availability, footnote */
+.evc-ticket-feature--no { color: var(--ev-text-muted); }
+.evc-ticket-feature--no .evc-tick { opacity: .5; }
+.evc-ticket-pricenote { font-family: var(--ev-font-mono); font-size: 0.7rem; color: var(--ev-text-muted); margin-top: 6px; }
+.evc-ticket-avail { font-family: var(--ev-font-mono); font-size: 0.72rem; margin-top: 9px; color: color-mix(in srgb, var(--ev-accent) 75%, var(--ev-text)); }
+.evc-ticket-avail--out { color: var(--ev-text-muted); }
+.evc-pricing-footnote { margin-top: 20px; font-family: var(--ev-font-mono); font-size: 0.72rem; color: var(--ev-text-muted); line-height: 1.6; }
+
+/* testimonials: quote mark */
+.evc-quote-mark { display: block; font-family: var(--ev-font-display); font-weight: 800; font-size: 2.75rem; line-height: .6; height: 22px; color: var(--ev-accent); }
+
+/* sponsors: rows variant, name fallback, closing band */
+.evc-sponsors--rows .evc-sponsor-tier { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+.evc-sponsors--rows .evc-sponsor-tier-name { width: 150px; flex: none; margin: 0; }
+.evc-sponsors--rows .evc-sponsor-logos { flex: 1; display: flex; gap: 14px; flex-wrap: wrap; }
+.evc-sponsors--rows .evc-sponsor-logo-wrap { flex: 1; min-width: 150px; }
+.evc-sponsor-name { font-family: var(--ev-font-display); font-weight: 700; letter-spacing: -.02em; font-size: 1rem; }
+.evc-sponsor--lg .evc-sponsor-name { font-size: 1.4rem; }
+.evc-sponsor--sm .evc-sponsor-name { font-size: 0.9rem; color: var(--ev-text-muted); }
+.evc-sponsor-foot { margin-top: 26px; padding-top: 24px; border-top: 1px solid var(--ev-border); display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.evc-sponsor-foot p { flex: 1; min-width: 260px; }
+
+/* venue: labelled amenity rows, image map */
+.evc-amenity--labelled { align-items: start; gap: 14px; }
+.evc-amenity--labelled .evc-amenity-icon { width: 96px; flex: none; font-family: var(--ev-font-mono); font-size: 0.66rem; letter-spacing: .11em; text-transform: uppercase; color: var(--ev-text-muted); background: none; }
+.evc-amenities:has(.evc-amenity--labelled) { display: block; }
+.evc-amenities:has(.evc-amenity--labelled) .evc-amenity { border-bottom: 1px solid var(--ev-border); padding: 13px 0; }
+.evc-venue-map-img { width: 100%; height: 100%; object-fit: cover; border-radius: var(--ev-radius); display: block; }
+
+/* faq: two-column variant */
+.evc-faq--columns .evc-faq-inner { grid-template-columns: 1fr; }
+.evc-faq--columns .evc-faq-list { columns: 2; column-gap: 40px; }
+.evc-faq--columns .evc-faq-item { break-inside: avoid; }
+@media (max-width: 780px) { .evc-faq--columns .evc-faq-list { columns: 1; } }
+
+/* cta: split variant with the prefill capture */
+.evc-reg-cta--split .evc-reg-cta-inner { display: grid; grid-template-columns: 1.15fr .85fr; gap: clamp(24px, 4vw, 60px); align-items: center; text-align: start; }
+.evc-reg-cta--split .evc-trust-signals { justify-content: flex-start; }
+.evc-cta-side-text { font-size: 0.95rem; margin-top: 10px; }
+.evc-cta-capture { display: flex; gap: 9px; margin-top: 16px; }
+.evc-cta-capture input { flex: 1; min-width: 0; height: 48px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--ev-border); background: color-mix(in srgb, var(--ev-bg) 45%, transparent); color: var(--ev-text); font-family: var(--ev-font); font-size: 0.95rem; }
+.evc-cta-capture input:focus { outline: none; border-color: var(--ev-accent); }
+.evc-cta-fine { font-family: var(--ev-font-mono); font-size: 0.68rem; margin-top: 12px; color: var(--ev-text-muted); }
+@media (max-width: 860px) { .evc-reg-cta--split .evc-reg-cta-inner { grid-template-columns: 1fr; } }
+
+/* footer: real columns + legal row */
+.evc-footer-legal { display: flex; gap: 16px; flex-wrap: wrap; }
+
+/* ── typography ── */
+.evc-sw--type h1, .evc-sw--type h2, .evc-sw--type h3, .evc-sw--type .evc-hero-title {
+  font-family: var(--sw-h-font, inherit);
+  letter-spacing: var(--sw-h-track, var(--ev-track-heading));
+  text-transform: var(--sw-h-case, none);
+  line-height: var(--sw-h-lead, 1.15);
+  font-weight: var(--sw-h-weight, 800);
+}
+.evc-sw--type .evc-hero-title, .evc-sw--type h1 { font-size: var(--sw-h-size, clamp(2.25rem, 6vw, 4.25rem)); }
+.evc-sw--type .evc-label {
+  font-family: var(--sw-eb-font, inherit);
+  letter-spacing: var(--sw-eb-track, var(--ev-track-eyebrow));
+  text-transform: var(--sw-eb-case, var(--ev-case-eyebrow));
+  font-size: var(--sw-eb-size, 0.75rem);
+}
+.evc-sw--type p { line-height: var(--sw-body-lead, 1.65); font-size: var(--sw-body-size, inherit); }
+.evc-sw--type .evc-hero-subtitle, .evc-sw--type .evc-about-desc { max-width: var(--sw-body-measure, none); }
+/* Outlined display type: the fill is knocked out and the stroke carries it. */
+.evc-sw--fill-outline .evc-hero-title, .evc-sw--fill-outline h2 {
+  color: transparent; -webkit-text-stroke: 1.6px var(--ev-accent);
+}
+.evc-sw--fill-outline-after-first .evc-hero-line:not(:first-child) {
+  color: transparent; -webkit-text-stroke: 1.6px var(--ev-accent);
+}
+/* Gradient-clipped display type, built from the theme's own three colours so
+   the organizer's palette still drives it. */
+.evc-sw--fill-gradient .evc-hero-title, .evc-sw--fill-gradient h1 {
+  background: linear-gradient(92deg, var(--ev-text) 0%, color-mix(in srgb, var(--ev-primary) 65%, var(--ev-text)) 46%, var(--ev-accent) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+`;
+
 // IntersectionObserver-driven, per-element entrance animations.
 // Config lives in each wrapper's data-evc-anims JSON:
 //   { heading:{preset,duration,delay}, text:{...}, image:{...}, button:{...}, item:{...,stagger} }
@@ -1051,7 +1674,7 @@ const ANIMATION_SCRIPT = `
 (function(){
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   var GROUPS = {
-    item: '.evc-speaker-card,.evc-testimonial-card,.evc-ticket-card,.evc-gallery-item,.evc-faq-item,.evc-session,.evc-sponsor-tier,.evc-about-highlight,.evc-stat,.evc-cd-unit,.evc-amenity',
+    item: '${ITEM_SELECTOR}',
     image: 'img,.evc-about-img,.evc-hero-video,.evc-venue-map,.evc-about-blob',
     heading: 'h1,h2,h3,.evc-hero-title,.evc-label',
     text: 'p,blockquote,.evc-hero-subtitle',
@@ -1385,7 +2008,9 @@ function renderExhibitPackages(content, event) {
   </section>`;
 }
 
-const SECTION_RENDERERS = {
+// Exported so scripts/test-registry.mjs can assert these keys match
+// section-registry.js — the two lists drifting is what that test exists for.
+export const SECTION_RENDERERS = {
   exhibit_packages:   renderExhibitPackages,
   navbar:             renderNavbar,
   hero:               renderHero,
@@ -1417,31 +2042,139 @@ const SECTION_RENDERERS = {
   exhibitors:         (c) => renderSponsors({...c, heading: c.heading||'Exhibitors', label:'Exhibitors'}),
   custom:             (c) => `<section class="evc-section evc-custom"><div class="evc-container">${c.heading?`<h2>${escapeHtml(c.heading)}</h2>`:''}<div>${escapeHtml(c.body||'')}</div></div></section>`,
   stats_social_proof: renderStats,
-  workshops_services: (c) => renderPricingTickets({...c, heading: c.heading||'Workshops', tiers:(c.workshops||[]).map(w=>({name:w.title,description:w.description,cta_label:w.cta_label,cta_url:w.cta_url,features:[w.duration,w.capacity].filter(Boolean)}))}),
+  // Reshapes workshops[] into tiers[] before borrowing the pricing renderer, so
+  // the ef() paths that renderer emits ("tiers.0.name") address keys this
+  // section does not store — an inline edit would write them and the next
+  // render would drop them. The drawer form, which uses the real schema, stays
+  // the way to edit it.
+  workshops_services: noInlineEdit((c) => renderPricingTickets({...c, heading: c.heading||'Workshops', tiers:(c.workshops||[]).map(w=>({name:w.title,description:w.description,cta_label:w.cta_label,cta_url:w.cta_url,features:[w.duration,w.capacity].filter(Boolean)}))})),
 };
+
+// Wrap a renderer that draws content under a different shape than it is stored
+// in: click-to-edit is suppressed for it, everything else is unchanged.
+function noInlineEdit(fn) {
+  return (...args) => {
+    const was = EDITOR_MODE;
+    EDITOR_MODE = false;
+    try { return fn(...args); } finally { EDITOR_MODE = was; }
+  };
+}
+
+// ---------- theme ----------
+// One font, five colours and a fixed 12px radius was the whole design surface,
+// which is why every template ended up looking like the same page recoloured.
+// `events.theme` (jsonb, nullable) adds the rest — three type families, a size
+// scale, tracking, hairlines, container width — while the six original event
+// columns keep their exact meaning. theme = NULL renders byte-identical to the
+// old hardcoded :root, so nothing that exists today changes.
+
+// Named sizes a section's typography knob can point at (Phase 2 consumes these).
+const TEXT_SCALE = {
+  xs: '0.6875rem', sm: '0.8125rem', md: '1rem', lg: '1.25rem',
+  xl: '1.75rem', '2xl': 'clamp(1.5rem, 3.5vw, 2.5rem)',
+  '3xl': 'clamp(2rem, 5vw, 3.75rem)', '4xl': 'clamp(2.75rem, 8vw, 6rem)',
+};
+
+// Weights the old single-family @import always asked for. Kept as the default
+// so an event without a theme loads exactly what it loaded before.
+const DEFAULT_WEIGHTS = [400, 500, 600, 700, 800, 900];
+
+// Resolve the three type roles for a language. display/mono fall back to body,
+// body falls back to the event's existing font_family column — so a template
+// that sets nothing gets one family in all three slots, as today.
+function resolveFonts(event, lang) {
+  const th = parseMaybeJson(event.theme) || {};
+  const f = th.fonts || {};
+  const arabic = (f.arabic && f.arabic.family) || '';
+  // fontFor() swaps a Latin-only family for an Arabic-capable one; when the
+  // template named its own Arabic face, prefer that over the global default.
+  const forLang = (family) => {
+    const resolved = fontFor(lang, family);
+    return (lang === 'ar' && arabic && resolved !== family) ? arabic : resolved;
+  };
+  const role = (name, fallbackFamily, fallbackWeights) => {
+    const cfg = f[name] || {};
+    const family = escapeCssFont(forLang(cfg.family || fallbackFamily), 'Inter');
+    const weights = Array.isArray(cfg.weights) && cfg.weights.length
+      ? [...new Set(cfg.weights.map(Number).filter(w => w >= 100 && w <= 900))].sort((a, b) => a - b)
+      : fallbackWeights;
+    return { family, weights };
+  };
+  const body = role('body', event.font_family, DEFAULT_WEIGHTS);
+  return { body, display: role('display', body.family, body.weights), mono: role('mono', body.family, body.weights) };
+}
+
+// One stylesheet request for every family, each asking only for the weights it
+// actually has. The old single URL asked every family for 400..900 no matter
+// what it shipped, and Google punishes that two different ways: a weight above
+// the family's range (Syne tops out at 800) comes back 200 with that face
+// simply missing — headings then render as browser-synthesised fake bold — and
+// a weight below the range 400s the ENTIRE stylesheet, dropping the page to
+// system sans. Per-family weights avoid both; scripts/test-fonts.mjs asserts
+// every weight we ask for is really served.
+function googleFontsHref(fonts) {
+  const byFamily = new Map();
+  for (const { family, weights } of fonts) {
+    if (!family) continue;
+    const set = byFamily.get(family) || new Set();
+    for (const w of (weights && weights.length ? weights : [400, 600, 700])) set.add(w);
+    byFamily.set(family, set);
+  }
+  if (!byFamily.size) return '';
+  const families = [...byFamily].map(([family, weights]) =>
+    `family=${encodeURIComponent(family).replace(/%20/g, '+')}:wght@${[...weights].sort((a, b) => a - b).join(';')}`);
+  return `https://fonts.googleapis.com/css2?${families.join('&')}&display=swap`;
+}
+
+// The :root block. Every line is `token: <theme value or the value that was
+// hardcoded here before>`, which is what makes theme = NULL a no-op.
+function themeVars(event, lang) {
+  const th = parseMaybeJson(event.theme) || {};
+  const fonts = resolveFonts(event, lang);
+  const scale = th.scale || {}, track = th.tracking || {}, radius = th.radius || {};
+  const line = th.line || {}, container = th.container || {}, cases = th.case || {};
+  const stack = (family) => `'${family}', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif`;
+  const px = (v, d) => (typeof v === 'number' ? `${v}px` : (cssColor(v) || d));
+  const em = (v, d) => (Number.isFinite(+v) ? `${+v}em` : d);
+  const sizes = Object.entries(TEXT_SCALE)
+    .map(([k, v]) => `  --ev-text-${k}: ${cssColor(scale[k]) || v};`).join('\n');
+  return `:root {
+  --ev-primary:   ${escapeCss(event.primary_color, '#6c47ff')};
+  --ev-accent:    ${escapeCss(event.accent_color,  '#ffa345')};
+  --ev-bg:        ${escapeCss(event.bg_color,      '#0f0a1a')};
+  --ev-surface:   ${escapeCss(event.surface_color, '#1a1030')};
+  --ev-text:      ${escapeCss(event.text_color,    '#ffffff')};
+  /* Derived from --ev-text so both dark and light themes stay legible.
+     Dark text=#fff → ~white muted/border; light text=dark ink → readable grey. */
+  --ev-text-muted: color-mix(in srgb, var(--ev-text) 60%, transparent);
+  --ev-border:    ${cssColor(line.color) || 'color-mix(in srgb, var(--ev-text) 14%, transparent)'};
+  --ev-hairline:  var(--ev-border);
+  --ev-line-w:    ${px(line.width, '1px')};
+  --ev-radius:    ${px(radius.md, '12px')};
+  --ev-radius-lg: ${px(radius.lg, '20px')};
+  --ev-radius-sm: ${px(radius.sm, '8px')};
+  --ev-shadow:    0 4px 24px rgba(0,0,0,0.35);
+  --ev-font:         ${stack(fonts.body.family)};
+  --ev-font-display: ${stack(fonts.display.family)};
+  --ev-font-mono:    '${fonts.mono.family}', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ev-track-display: ${em(track.display, '-0.02em')};
+  --ev-track-heading: ${em(track.heading, '-0.01em')};
+  --ev-track-eyebrow: ${em(track.eyebrow, '0.12em')};
+  --ev-case-eyebrow:  ${cases.eyebrow === 'none' ? 'none' : 'uppercase'};
+  --ev-container: ${px(container.width, '1140px')};
+  --ev-gutter:    ${px(container.gutter, '24px')};
+${sizes}
+}`;
+}
 
 // ---------- CSS ----------
 
+// The :root block that used to live here is generated per-render by
+// themeVars() below — a template can now set three type families and a scale,
+// which a fixed string of PLACEHOLDER tokens could not express. Everything in
+// this sheet reads the tokens through var(), so an event with no `theme` row
+// gets exactly the values that used to be hardcoded.
 const BASE_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=FONT_PLACEHOLDER:wght@400;500;600;700;800;900&display=swap');
-
-:root {
-  --ev-primary:   PRIMARY_PLACEHOLDER;
-  --ev-accent:    ACCENT_PLACEHOLDER;
-  --ev-bg:        BG_PLACEHOLDER;
-  --ev-surface:   SURFACE_PLACEHOLDER;
-  --ev-text:      TEXT_PLACEHOLDER;
-  /* Derived from --ev-text so both dark and light themes stay legible.
-     Dark text=#fff → ~white muted/border (matches the previous hardcoded
-     rgba(255,255,255,.55)/.10); light text=dark ink → readable grey. */
-  --ev-text-muted: color-mix(in srgb, var(--ev-text) 60%, transparent);
-  --ev-border:    color-mix(in srgb, var(--ev-text) 14%, transparent);
-  --ev-radius:    12px;
-  --ev-radius-lg: 20px;
-  --ev-shadow:    0 4px 24px rgba(0,0,0,0.35);
-  --ev-font:      'FONT_PLACEHOLDER', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-}
-
 *,*::before,*::after { box-sizing: border-box; margin: 0; padding: 0; }
 
 html { scroll-behavior: smooth; }
@@ -1491,9 +2224,9 @@ body {
 /* ── Layout ─────────────────────────────────────────────── */
 .evc-container {
   width: 100%;
-  max-width: 1140px;
+  max-width: var(--ev-container, 1140px);
   margin-inline: auto;
-  padding-inline: 24px;
+  padding-inline: var(--ev-gutter, 24px);
 }
 
 /* ── Typography ─────────────────────────────────────────── */
@@ -2790,6 +3523,37 @@ const WEBGL_HERO_SCRIPT = `
   }
 })();`;
 
+// ---------- section normalizer ----------
+// Live rows and published snapshots both flow through here on read, so a v1
+// page renders under v2 rules without anyone rewriting a JSONB column — which
+// is the one migration that could take every live site down at once.
+// Idempotent by construction: it only fills a v2 key when it is absent.
+//
+// event_pages.snapshot_version marks what has already been written in the new
+// shape (buildSnapshot stamps 2). When no NULLs remain, this function can go.
+export function normalizeSection(section) {
+  if (!section || section.__v === 2) return section;
+  const content  = parseMaybeJson(section.content)  || {};
+  const settings = parseMaybeJson(section.settings) || {};
+  let c = content, st = settings, touched = false;
+  const editC = () => { if (c === content) { c = { ...content }; touched = true; } return c; };
+  const editS = () => { if (st === settings) { st = { ...settings }; touched = true; } return st; };
+
+  // speakers/schedule chose their layout in content; it is a layout knob.
+  if (content.layout && !settings.variant) editS().variant = content.layout;
+  // hero badge_text became pills[] so a hero can carry the date and the
+  // early-bird warning next to the "registration open" chip.
+  if (content.badge_text && !content.pills) editC().pills = [{ text: content.badge_text }];
+  // footer links were a flat list split 4/4 across two hardcoded columns.
+  if (Array.isArray(content.links) && content.links.length && !content.columns) {
+    editC().columns = [
+      { heading: content.col1_heading || '', links: content.links.slice(0, 4) },
+      { heading: content.col2_heading || '', links: content.links.slice(4, 8) },
+    ].filter(col => col.links.length);
+  }
+  return touched ? { ...section, content: c, settings: st, __v: 2 } : section;
+}
+
 // ---------- page renderer ----------
 
 export function renderPageHtml(page, event, sections, opts = {}) {
@@ -2798,18 +3562,16 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   // preview is exempt: an author has to be able to write the translation before
   // switching it on, and nobody but them can see it.
   LANG = opts.lang === 'ar' && (EDITOR_MODE || event.arabic_enabled !== false) ? 'ar' : 'en';
-  const primaryColor = escapeCss(event.primary_color, '#6c47ff');
-  const accentColor  = escapeCss(event.accent_color,  '#ffa345');
-  const bgColor      = escapeCss(event.bg_color,      '#0f0a1a');
-  const surfaceColor = escapeCss(event.surface_color, '#1a1030');
-  const textColor    = escapeCss(event.text_color,    '#ffffff');
-  // A Latin face renders Arabic as tofu, so an Arabic page falls back to Cairo
-  // unless the tenant already picked an Arabic-capable family.
-  const fontFamily   = escapeCssFont(fontFor(LANG, event.font_family), 'Inter');
-  // Sanitise font family for Google Fonts URL (replace spaces with +)
-  const fontParam    = fontFamily.replace(/ /g, '+');
+  // Colours, type roles and the rest of the design tokens, as one generated
+  // :root block. A Latin face renders Arabic as tofu, so an Arabic page falls
+  // back to an Arabic-capable family — handled per role inside resolveFonts.
+  const rootCss = themeVars(event, LANG);
+  const fonts   = resolveFonts(event, LANG);
 
-  const rendered = sections.map(section => {
+  const rendered = sections.map(rawSection => {
+    // Old rows and old published snapshots are brought up to the current shape
+    // here, once, before anything reads them — see normalizeSection.
+    const section = normalizeSection(rawSection);
     // Hidden sections are skipped on the public page but shown dimmed in the editor
     if (section.visible === false && !EDITOR_MODE) return { type: section.type, html: '' };
 
@@ -2826,7 +3588,11 @@ export function renderPageHtml(page, event, sections, opts = {}) {
       // shape, so they ride along with the wholesale content PATCH, the
       // published snapshot, export/import and revision history for free.
       const content = mergeI18n(raw, LANG);
-      inner = renderer(content, event);
+      // The layout picker moved from content.layout to settings.variant so it
+      // sits with the other layout knobs; renderers still read content.layout,
+      // which keeps them free of the settings object.
+      const st = parseMaybeJson(section.settings) || {};
+      inner = renderer(st.variant ? { ...content, layout: st.variant } : content, event);
     }
 
     const sectionCss = section.override_css ? `<style>${section.override_css}</style>` : '';
@@ -2853,17 +3619,12 @@ export function renderPageHtml(page, event, sections, opts = {}) {
     sectionsHtml = rendered.map(r => r.html).join('\n');
   }
 
-  const css = BASE_CSS
-    .replace(/PRIMARY_PLACEHOLDER/g, primaryColor)
-    .replace(/ACCENT_PLACEHOLDER/g,  accentColor)
-    .replace(/BG_PLACEHOLDER/g,      bgColor)
-    .replace(/SURFACE_PLACEHOLDER/g, surfaceColor)
-    .replace(/TEXT_PLACEHOLDER/g,    textColor)
-    .replace(/FONT_PLACEHOLDER/g,    fontFamily)
-    .replace(/font_param_placeholder/g, fontParam);
-
   const activeSections = EDITOR_MODE ? sections : sections.filter(s => s.visible !== false);
-  const needsCountdown = activeSections.some(s => s.type === 'countdown' && !s.override_html && event.starts_at);
+  // A hero can carry the clock inline (content.countdown), and COUNTDOWN_SCRIPT
+  // drives anything with [data-starts-at], so both cases want the same script.
+  const needsCountdown = !!event.starts_at && activeSections.some(s =>
+    !s.override_html && (s.type === 'countdown'
+      || (s.type === 'hero' && (parseMaybeJson(s.content) || {}).countdown)));
   const needsSchedule  = activeSections.some(s => s.type === 'schedule_agenda' && !s.override_html);
   const needsDetail    = activeSections.some(s => (s.type === 'speakers' || s.type === 'schedule_agenda') && !s.override_html);
   const needsFaq       = activeSections.some(s => s.type === 'faq_accordion' && !s.override_html);
@@ -2882,8 +3643,8 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   const metaDescription = page.meta_description || event.description || '';
   const ogImage         = page.og_image_url     || event.logo_url    || '';
 
-  // Google Fonts import
-  const googleFontsUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFamily)}:wght@400;500;600;700;800;900&display=swap`;
+  // One request covering display + body + mono, each with its own weights.
+  const googleFontsUrl = googleFontsHref([fonts.body, fonts.display, fonts.mono]);
 
   const html = `<!DOCTYPE html>
 <html lang="${escapeAttr(LANG === 'ar' ? 'ar' : (event.locale || 'en'))}" dir="${dir}">
@@ -2899,8 +3660,8 @@ ${ogImage         ? `<meta property="og:image"       content="${escapeAttr(ogIma
 <meta name="twitter:card" content="summary_large_image" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="${escapeAttr(googleFontsUrl)}" rel="stylesheet" />
-<style>${css.replace(/FONT_PLACEHOLDER/g, fontFamily)}${SETTINGS_CSS}</style>
+${googleFontsUrl ? `<link href="${escapeAttr(googleFontsUrl)}" rel="stylesheet" />` : ''}
+<style>${rootCss}${BASE_CSS}${SETTINGS_CSS}${KNOB_CSS}</style>
 </head>
 <body>
 ${floatingToggle}
@@ -2938,7 +3699,7 @@ export async function loadProgramData(pool, eventId) {
                      FROM session_handouts WHERE session_id = s.id), '[]'::jsonb) AS handouts
          FROM sessions s WHERE s.event_id = $1 AND s.hidden = false
          ORDER BY s.sort_order, s.starts_at NULLS LAST, s.created_at`, [eventId]),
-      pool.query(`SELECT full_name, title, organization, bio, photo_url FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
+      pool.query(`SELECT full_name, title, organization, bio, photo_url, tag FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
     ]);
     return { tracks: tracks.rows, sessions: sessions.rows, speakers: speakers.rows };
   } catch (e) {

@@ -25,3 +25,6 @@ graphify-out/
 ROADMAP.md
 evenclo-services.pdf
  PRODUCT.md
+# scripts/preview-template.mjs output
+preview-*.html
+meridian

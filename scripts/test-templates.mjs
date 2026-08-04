@@ -1,8 +1,9 @@
 // Guards every rule in TEMPLATE-AUTHORING.md against all five shipped templates.
 // If a rule in the doc isn't enforced here, it's advice; if it is, it's a rule.
 import assert from 'assert';
-import fs from 'fs';
 import { SITE_TEMPLATES, TEMPLATE_LIST, getTemplate, DEFAULT_TEMPLATE_KEY } from '../templates/site-templates.js';
+import { SECTION_TYPES, SECTIONS } from '../section-registry.js';
+import { FONT_WEIGHTS } from '../fonts.js';
 import { renderPageHtml } from '../section-renderer.js';
 
 let pass=0;
@@ -21,11 +22,7 @@ async function seedOf(key) {
 }
 
 const KEYS = Object.keys(SITE_TEMPLATES);
-const VALID = (() => {
-  const pg = fs.readFileSync('routes/pages.js','utf8');
-  const b = pg.slice(pg.indexOf('VALID_SECTION_TYPES'), pg.indexOf(']);', pg.indexOf('VALID_SECTION_TYPES')));
-  return new Set([...b.matchAll(/'([a-z_]+)'/g)].map(m=>m[1]));
-})();
+const VALID = new Set(SECTION_TYPES);
 
 console.log('\nthe fake-pg harness the doc tells people to use');
 await t('it actually works on every shipped template', async () => {
@@ -43,6 +40,27 @@ await t('§2 every template has all six theme keys', () => {
       assert.ok(th[f], `${k}.theme.${f} missing`);
     for (const f of ['primary_color','accent_color','bg_color','surface_color','text_color'])
       assert.match(th[f], /^#[0-9a-fA-F]{6}$/, `${k}.theme.${f} is not a hex colour: ${th[f]}`);
+  }
+});
+await t('§2 theme.design, when present, is a valid v2 token set', () => {
+  const ROLES = ['display', 'body', 'mono', 'arabic'];
+  for (const k of KEYS) {
+    const d = SITE_TEMPLATES[k].theme.design;
+    if (!d) continue;   // one family for everything is a legitimate choice
+    for (const [role, cfg] of Object.entries(d.fonts || {})) {
+      assert.ok(ROLES.includes(role), `${k}.design.fonts.${role} is not a type role`);
+      assert.ok(cfg.family, `${k}.design.fonts.${role}: no family`);
+      assert.ok(FONT_WEIGHTS[cfg.family],
+        `${k}: "${cfg.family}" is not in fonts.js, so its real weights are unverified — add it there`);
+      if (cfg.weights) {
+        const unavailable = cfg.weights.filter(w => !FONT_WEIGHTS[cfg.family].includes(w));
+        assert.deepStrictEqual(unavailable, [],
+          `${k}.${role}: ${cfg.family} does not ship ${unavailable.join(', ')} — the browser would fake it`);
+      }
+    }
+    for (const key of Object.keys(d))
+      assert.ok(['v','fonts','scale','tracking','case','line','radius','container','form'].includes(key),
+        `${k}.design.${key} is not a token group themeVars() reads`);
   }
 });
 await t('§2 key matches the registry key, and is url-safe', () => {
@@ -115,6 +133,55 @@ await t('§3c override_css never hardcodes a colour', async () => {
       }
   if (bad.length) console.log('       (note) ' + bad.length + ' section(s) hardcode colour — the organizer\'s picker will not reach them:\n         ' + bad.join('\n         '));
 });
+await t('§3c a template leans on at most ONE small CSS blob', async () => {
+  // The fidelity bar. A template is allowed one signature flourish in raw CSS;
+  // past that it has stopped being a configuration of the builder and started
+  // being a bespoke page the organizer cannot edit. Whatever a template needs
+  // more than once belongs in the knob vocabulary, where every event gets it.
+  const LIMIT = 900;
+  for (const k of KEYS) {
+    const blobs = [];
+    for (const p of await seedOf(k))
+      for (const s of p.sections) if (s.override_css) blobs.push({ type: s.type, len: s.override_css.length });
+    assert.ok(blobs.length <= 1,
+      `${k} carries ${blobs.length} override_css blobs (${blobs.map(b => b.type).join(', ')}) — fold the repeats into settings`);
+    for (const b of blobs) assert.ok(b.len <= LIMIT,
+      `${k}/${b.type}: ${b.len} chars of raw CSS, limit ${LIMIT} — that is a bespoke section, not a flourish`);
+  }
+});
+await t('§3f every shipped template is reproducible from settings alone', async () => {
+  // The point of the knob work. All six templates — including meridian, the
+  // most demanding one — ship with nothing an organizer cannot find in the
+  // Style tab, so every look any template has is a look every event can have.
+  // The rule above still permits one small blob for a future template; this is
+  // the ratchet that stops today's six quietly sliding back into raw CSS.
+  const fell = [];
+  for (const k of KEYS)
+    for (const p of await seedOf(k))
+      for (const s of p.sections) {
+        if (s.override_css) fell.push(`${k}/${s.type} (css)`);
+        if (s.override_html) fell.push(`${k}/${s.type} (html)`);
+      }
+  assert.deepStrictEqual(fell, [],
+    'these gave up and hand-wrote it — add the knob instead: ' + fell.join(', '));
+});
+await t('§3g every seeded variant and knob is one the code knows', async () => {
+  const KNOBS = new Set(['variant','background','spacing','layout','colors','corners','customClass','anims',
+    'grid','card','chip','media','type','decor']);
+  const DECOR = new Set(['stars','glow','rings','grid','noise','image']);
+  for (const k of KEYS)
+    for (const p of await seedOf(k))
+      for (const s of p.sections) {
+        for (const key of Object.keys(s.settings || {}))
+          assert.ok(KNOBS.has(key), `${k}/${s.type}: settings.${key} is not a knob — it does nothing`);
+        const declared = (SECTIONS[s.type] && SECTIONS[s.type].variants || []).map(v => v.key);
+        const chosen = (s.settings && s.settings.variant) || s.content.layout;
+        if (chosen && declared.length)
+          assert.ok(declared.includes(chosen), `${k}/${s.type}: layout "${chosen}" is not a declared variant`);
+        for (const d of (s.settings && s.settings.decor) || [])
+          assert.ok(DECOR.has(d.type), `${k}/${s.type}: decor "${d.type}" renders nothing`);
+      }
+});
 await t('§3d no template uses override_html or override_js', async () => {
   for (const k of KEYS)
     for (const p of await seedOf(k))
@@ -125,7 +192,7 @@ await t('§3d no template uses override_html or override_js', async () => {
 console.log('\nrenders under real conditions');
 await t('§4 every template renders on a COMPLETELY empty event', async () => {
   for (const k of KEYS) {
-    const ev = { id:'e1', slug:'x', title:'', starts_at:null, logo_url:null, ...SITE_TEMPLATES[k].theme };
+    const ev = { id:'e1', slug:'x', title:'', starts_at:null, logo_url:null, ...SITE_TEMPLATES[k].theme, theme: SITE_TEMPLATES[k].theme.design || null };
     for (const p of await seedOf(k)) {
       const html = renderPageHtml({ id:'p1', slug:p.slug, title:p.title }, ev, p.sections, {});
       assert.ok(typeof html === 'string' && html.length > 500, `${k}/${p.slug} produced nothing`);
@@ -139,10 +206,30 @@ await t('§4 every template renders on a COMPLETELY empty event', async () => {
 await t('§4 every template survives overlong content', async () => {
   const long = 'A'.repeat(90);
   for (const k of KEYS) {
-    const ev = { id:'e1', slug:'x', title:long, starts_at:'2026-11-01', venue_name:long, ...SITE_TEMPLATES[k].theme };
+    const ev = { id:'e1', slug:'x', title:long, starts_at:'2026-11-01', venue_name:long, ...SITE_TEMPLATES[k].theme, theme: SITE_TEMPLATES[k].theme.design || null };
     for (const p of await seedOf(k)) {
       const html = renderPageHtml({ id:'p1', slug:p.slug, title:p.title }, ev, p.sections, {});
       assert.ok(html.includes('A'.repeat(20)), `${k}/${p.slug} dropped the long title`);
+    }
+  }
+});
+await t('§4 every template renders in Arabic with an Arabic-capable face', async () => {
+  // A Latin-only family renders Arabic as tofu boxes, and now that a template
+  // can name three faces there are three chances to get it wrong.
+  const ARABIC_OK = ['Cairo', 'Tajawal', 'Almarai', 'Noto Kufi Arabic'];
+  for (const k of KEYS) {
+    const ev = { id:'e1', slug:'x', title:'مؤتمر', starts_at:'2026-11-01', arabic_enabled:true,
+      ...SITE_TEMPLATES[k].theme, theme: SITE_TEMPLATES[k].theme.design || null };
+    for (const p of await seedOf(k)) {
+      const html = renderPageHtml({ id:'p1', slug:p.slug, title:p.title }, ev, p.sections, { lang:'ar' });
+      assert.ok(/<html[^>]+dir="rtl"/.test(html), `${k}/${p.slug} is not RTL in Arabic`);
+      const markup = html.replace(/<script[\s\S]*?<\/script>/g, '');
+      assert.ok(!/undefined|\[object Object\]|NaN/.test(markup), `${k}/${p.slug} leaked undefined in Arabic`);
+      for (const role of ['--ev-font', '--ev-font-display', '--ev-font-mono']) {
+        const m = html.match(new RegExp(role + ':\\s*\'([^\']+)\''));
+        assert.ok(m && ARABIC_OK.includes(m[1]),
+          `${k}: ${role} resolves to "${m && m[1]}" in Arabic — that face has no Arabic glyphs`);
+      }
     }
   }
 });

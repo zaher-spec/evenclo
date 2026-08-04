@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Meridian Cairo 26 — 12–14 November 2026, New Administrative Capital</title>
+<meta name="description" content="Three days where the region's product, design and growth teams take the stage instead of the sales deck. 121 talks, 4 stages, 64 exhibitors." />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Cairo:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --night:#0A0E2E;--night-2:#0D1236;--violet:#2A1E63;--magenta:#E8447E;--solar:#FFC24B;--mint:#6EE7C8;
+    --paper:#F3F0FA;--card:#FFFFFF;--ink:#160F35;--ink-2:#4A4270;--ink-3:#7B739C;--line:#E4E0F0;
+    --display:"Syne",system-ui,sans-serif;--body:"IBM Plex Sans",system-ui,sans-serif;
+    --mono:"IBM Plex Mono",ui-monospace,monospace;--ar:"Cairo","IBM Plex Sans",sans-serif;
+    --w:1300px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth;scroll-padding-top:78px}
+  body{background:var(--night);font-family:var(--body);color:var(--paper);-webkit-font-smoothing:antialiased;line-height:1.6}
+  a{color:inherit;text-decoration:none}
+  img,svg{display:block;max-width:100%}
+  :focus-visible{outline:2px solid var(--solar);outline-offset:3px;border-radius:4px}
+
+  .wrap{width:100%;max-width:var(--w);margin:0 auto;padding:0 clamp(18px,3vw,44px)}
+  .sec{position:relative;padding:clamp(64px,7vw,110px) 0}
+  .light{background:var(--paper);color:var(--ink)}
+  .light .kicker{color:var(--ink-3)}
+  .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:rgba(243,240,250,.5)}
+  h2{font-family:var(--display);font-weight:700;letter-spacing:-.035em;line-height:1.02;
+    font-size:clamp(30px,4vw,52px);margin-top:14px}
+  h3{font-family:var(--display);font-weight:700;letter-spacing:-.025em}
+  .lede{font-size:clamp(16px,1.5vw,18.5px);line-height:1.62;color:rgba(243,240,250,.74);max-width:58ch;margin-top:18px}
+  .light .lede{color:var(--ink-2)}
+  .ar{font-family:var(--ar);direction:rtl}
+  .head{display:flex;align-items:flex-end;gap:28px;flex-wrap:wrap;margin-bottom:clamp(28px,3.4vw,48px)}
+  .head .grow{flex:1;min-width:min(100%,420px)}
+
+  .btn{display:inline-flex;align-items:center;gap:9px;font-weight:600;font-size:14.5px;padding:12px 22px;
+    border-radius:999px;border:1px solid transparent;cursor:pointer;font-family:var(--body);white-space:nowrap}
+  .btn-solid{background:var(--solar);color:#2B1B00}
+  .btn-solid:hover{background:#FFD277}
+  .btn-ghost{border-color:rgba(243,240,250,.3);color:var(--paper)}
+  .btn-ghost:hover{background:rgba(243,240,250,.08)}
+  .light .btn-ghost{border-color:#CFC8E8;color:var(--ink)}
+  .light .btn-ghost:hover{background:#EAE6F7}
+  .btn-lg{font-size:15.5px;padding:15px 30px}
+
+  /* ── nav ── */
+  header{position:fixed;top:0;left:0;right:0;z-index:60;transition:background .25s,border-color .25s,backdrop-filter .25s;
+    border-bottom:1px solid transparent}
+  header.stuck{background:rgba(8,11,36,.88);backdrop-filter:blur(14px);border-bottom-color:rgba(243,240,250,.14)}
+  nav{display:flex;align-items:center;gap:30px;padding:15px 0}
+  .brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-weight:800;font-size:17px;letter-spacing:-.02em;color:var(--paper)}
+  .mk{width:23px;height:23px;border-radius:50%;flex:none;background:conic-gradient(from 210deg,var(--solar),var(--magenta) 55%,var(--violet))}
+  .navlinks{display:flex;gap:22px;font-size:14px;color:rgba(243,240,250,.72)}
+  .navlinks a:hover{color:var(--paper)}
+  .navright{margin-left:auto;display:flex;align-items:center;gap:11px}
+  .lang{font-family:var(--ar);font-size:13px;padding:6px 13px;border:1px solid rgba(243,240,250,.26);border-radius:999px;color:rgba(243,240,250,.82)}
+
+  /* ── hero ── */
+  .hero{position:relative;min-height:100vh;display:flex;flex-direction:column;overflow:hidden;
+    background:linear-gradient(178deg,#080B24 0%,#0A0E2E 42%,#1A1450 78%,#2A1E63 100%)}
+  .sky{position:absolute;inset:0;pointer-events:none}
+  .sky svg{position:absolute;left:50%;bottom:-8vw;transform:translateX(-50%);width:min(1180px,110vw);height:auto}
+  .stars{position:absolute;inset:0;background-image:radial-gradient(rgba(243,240,250,.5) 1px,transparent 1px);
+    background-size:44px 44px;-webkit-mask-image:linear-gradient(to bottom,#000,transparent 58%);
+    mask-image:linear-gradient(to bottom,#000,transparent 58%);opacity:.42}
+  .glow{position:absolute;left:50%;bottom:-16vw;transform:translateX(-50%);width:76vw;height:76vw;border-radius:50%;
+    background:radial-gradient(circle,rgba(232,68,126,.42) 0%,rgba(232,68,126,0) 62%)}
+  .hero-mid{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center;justify-content:center;
+    padding:120px 0 12px;position:relative}
+  .pills{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:22px}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-family:var(--mono);font-size:11px;letter-spacing:.14em;
+    text-transform:uppercase;padding:6px 13px;border-radius:999px;border:1px solid rgba(243,240,250,.22);color:rgba(243,240,250,.82)}
+  .pill.hot{border-color:rgba(232,68,126,.5);color:#FFC7DC}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 0 rgba(110,231,200,.6);animation:pulse 2.2s infinite}
+  @keyframes pulse{70%{box-shadow:0 0 0 8px rgba(110,231,200,0)}100%{box-shadow:0 0 0 0 rgba(110,231,200,0)}}
+  h1{font-family:var(--display);font-weight:800;font-size:clamp(50px,9.2vw,136px);line-height:.86;
+    letter-spacing:-.045em;text-transform:uppercase}
+  h1 span{display:block}
+  h1 .l2{color:transparent;-webkit-text-stroke:1.6px var(--solar)}
+  .tag{margin-top:20px;font-size:clamp(16px,1.6vw,20px);color:rgba(243,240,250,.82);max-width:42ch}
+  .hero .ar{font-size:clamp(15px,1.4vw,18px);color:rgba(243,240,250,.6);margin-top:10px}
+  .meta{display:flex;gap:clamp(12px,2vw,26px);flex-wrap:wrap;justify-content:center;margin-top:26px;
+    font-family:var(--mono);font-size:13px;letter-spacing:.06em;color:rgba(243,240,250,.86)}
+  .meta s{text-decoration:none;width:5px;height:5px;border-radius:50%;background:var(--magenta);align-self:center}
+  .ctas{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;justify-content:center}
+  .micro{margin-top:12px;font-family:var(--mono);font-size:11.5px;color:rgba(243,240,250,.5);letter-spacing:.05em}
+  .clock{display:flex;gap:10px;margin-top:32px}
+  .unit{min-width:78px;padding:11px 10px 9px;border-radius:14px;background:rgba(243,240,250,.07);border:1px solid rgba(243,240,250,.16)}
+  .unit b{display:block;font-family:var(--display);font-weight:700;font-size:27px;letter-spacing:-.03em;line-height:1}
+  .unit i{display:block;font-style:normal;font-family:var(--mono);font-size:9.5px;letter-spacing:.16em;
+    text-transform:uppercase;color:rgba(243,240,250,.55);margin-top:6px}
+  .scrollcue{position:relative;padding:0 0 26px;text-align:center;font-family:var(--mono);font-size:10px;
+    letter-spacing:.2em;text-transform:uppercase;color:rgba(243,240,250,.38)}
+
+  /* ── stats ── */
+  .statband{background:var(--night-2);border-top:1px solid rgba(243,240,250,.12);border-bottom:1px solid rgba(243,240,250,.12)}
+  .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:rgba(243,240,250,.12)}
+  .st{background:var(--night-2);padding:clamp(22px,2.6vw,34px) clamp(14px,1.6vw,22px)}
+  .st b{display:block;font-family:var(--display);font-weight:700;font-size:clamp(28px,3.4vw,44px);letter-spacing:-.04em;line-height:1}
+  .st span{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;
+    color:rgba(243,240,250,.5);margin-top:10px}
+  .st u{display:block;text-decoration:none;font-size:12.5px;color:rgba(243,240,250,.62);margin-top:7px;line-height:1.45}
+
+  /* ── about ── */
+  .about-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:clamp(28px,4vw,64px);align-items:start}
+  .pillars{display:flex;flex-direction:column;gap:14px}
+  .pillar{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;display:flex;gap:16px}
+  .pnum{font-family:var(--mono);font-size:12px;color:var(--ink-3);flex:none;padding-top:3px}
+  .pillar h3{font-size:18px}
+  .pillar p{font-size:14.5px;color:var(--ink-2);margin-top:7px;line-height:1.6}
+  .who{margin-top:34px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 24px}
+  .who .kicker{margin-bottom:16px;display:block}
+  .rolerow{display:flex;align-items:center;gap:14px;padding:9px 0;font-size:14px;color:var(--ink-2)}
+  .rolerow b{width:44px;flex:none;font-family:var(--mono);font-weight:500;font-size:13px;color:var(--ink);text-align:right}
+  .rolebar{flex:1;height:7px;border-radius:999px;background:#EDE9F8;overflow:hidden}
+  .rolebar i{display:block;height:100%;background:var(--violet);border-radius:999px}
+  .rolebar i.b{background:var(--magenta)}.rolebar i.c{background:var(--solar)}.rolebar i.d{background:var(--mint)}
+  .rolerow span{width:150px;flex:none}
+
+  /* ── speakers ── */
+  .spk-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  .spk{background:rgba(243,240,250,.05);border:1px solid rgba(243,240,250,.14);border-radius:16px;padding:20px;
+    position:relative;overflow:hidden;transition:border-color .2s,background .2s}
+  .spk:hover{border-color:rgba(255,194,75,.5);background:rgba(243,240,250,.08)}
+  .spk .av{width:58px;height:58px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-family:var(--display);font-weight:700;font-size:19px;color:#160B2C}
+  .av.a{background:var(--solar)}.av.b{background:var(--mint)}.av.c{background:var(--magenta);color:#2A0616}
+  .av.d{background:#B9A8FF}
+  .spk .n{font-family:var(--display);font-weight:700;font-size:18px;letter-spacing:-.02em;margin-top:16px;line-height:1.2}
+  .spk .r{font-family:var(--mono);font-size:11.5px;color:rgba(243,240,250,.55);margin-top:7px;line-height:1.5;letter-spacing:.03em}
+  .spk .t{display:inline-block;margin-top:14px;font-family:var(--mono);font-size:9.5px;letter-spacing:.13em;
+    text-transform:uppercase;border:1px solid rgba(243,240,250,.22);border-radius:5px;padding:3px 8px;color:rgba(243,240,250,.6)}
+  .spk .t.key{border-color:rgba(255,194,75,.5);color:var(--solar)}
+
+  /* ── schedule ── */
+  .days{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:22px}
+  .day{font-family:var(--body);font-size:14px;font-weight:500;padding:11px 20px;border-radius:999px;
+    border:1px solid var(--line);background:var(--card);color:var(--ink-2);cursor:pointer}
+  .day small{display:block;font-family:var(--mono);font-size:10px;color:var(--ink-3);margin-top:2px;letter-spacing:.05em}
+  .day[aria-selected="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+  .day[aria-selected="true"] small{color:rgba(255,255,255,.6)}
+  .agenda{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--card)}
+  .slot{display:grid;grid-template-columns:112px 128px minmax(0,1fr) 190px;gap:18px;align-items:center;
+    padding:16px 20px;border-bottom:1px solid var(--line)}
+  .slot:last-child{border-bottom:0}
+  .slot:hover{background:#FAF8FF}
+  .time{font-family:var(--mono);font-size:13px;color:var(--ink)}
+  .time i{display:block;font-style:normal;font-size:11px;color:var(--ink-3);margin-top:3px}
+  .track{font-family:var(--mono);font-size:10px;letter-spacing:.11em;text-transform:uppercase;padding:5px 9px;
+    border-radius:6px;justify-self:start;background:#EFECF8;color:var(--ink-2)}
+  .track.k{background:#FFF1D5;color:#7A5200}
+  .track.w{background:#E2FBF2;color:#0C6B51}
+  .track.b{background:#FBE4EE;color:#98214F}
+  .slot .ti{font-size:15.5px;font-weight:600;line-height:1.35}
+  .slot .who2{font-size:13px;color:var(--ink-3);margin-top:4px}
+  .stage{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);text-align:right;letter-spacing:.04em}
+
+  /* ── gallery ── */
+  .gal{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+  .tile{position:relative;border-radius:14px;overflow:hidden;aspect-ratio:4/3;background:#120C33}
+  .tile.wide{grid-column:span 2;aspect-ratio:8/3}
+  .tile svg{width:100%;height:100%}
+  .tile figcaption{position:absolute;left:14px;bottom:12px;right:14px;font-family:var(--mono);font-size:10.5px;
+    letter-spacing:.1em;text-transform:uppercase;color:rgba(243,240,250,.82)}
+
+  /* ── tickets ── */
+  .tiers{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;align-items:start}
+  .tier{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px 22px;display:flex;flex-direction:column;height:100%}
+  .tier.pick{border:2px solid var(--ink);position:relative}
+  .tier .flag{position:absolute;top:-11px;left:22px;font-family:var(--mono);font-size:9.5px;letter-spacing:.14em;
+    text-transform:uppercase;background:var(--solar);color:#2B1B00;padding:4px 10px;border-radius:6px}
+  .tier .nm{font-family:var(--display);font-weight:700;font-size:19px;letter-spacing:-.02em}
+  .tier .pr{font-family:var(--display);font-weight:700;font-size:34px;letter-spacing:-.035em;margin-top:12px;line-height:1}
+  .tier .pr em{font-style:normal;font-family:var(--mono);font-size:12px;color:var(--ink-3);margin-left:7px;letter-spacing:.04em}
+  .tier .av2{font-family:var(--mono);font-size:11.5px;margin-top:9px;color:#128A62;letter-spacing:.04em}
+  .tier .av2.out{color:var(--ink-3)}
+  .tier ul{list-style:none;margin:18px 0 22px;display:flex;flex-direction:column;gap:9px;font-size:13.5px;color:var(--ink-2)}
+  .tier li{display:flex;gap:9px}
+  .tier li i{font-style:normal;color:#128A62;flex:none}
+  .tier li.no{color:var(--ink-3)}.tier li.no i{color:#C9C3DE}
+  .tier .go{margin-top:auto;width:100%;justify-content:center;background:#fff;border:1px solid var(--ink);color:var(--ink)}
+  .tier .go:hover{background:var(--ink);color:#fff}
+  .tier.pick .go{background:var(--ink);color:#fff}
+  .tier.pick .go:hover{background:#241858}
+  .tnote{margin-top:20px;font-family:var(--mono);font-size:11.5px;color:var(--ink-3);letter-spacing:.03em}
+
+  /* ── testimonials ── */
+  .quotes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .q{background:rgba(243,240,250,.05);border:1px solid rgba(243,240,250,.14);border-radius:16px;padding:24px 22px;
+    display:flex;flex-direction:column}
+  .q .mark{font-family:var(--display);font-weight:800;font-size:44px;color:var(--solar);line-height:.6;height:22px}
+  .q p{font-size:15.5px;line-height:1.62;color:rgba(243,240,250,.9);margin-top:16px}
+  .q .by{display:flex;align-items:center;gap:12px;margin-top:auto;padding-top:20px}
+  .q .av{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    font-family:var(--display);font-weight:700;font-size:13px;color:#160B2C;flex:none}
+  .q .bn{font-size:13.5px;font-weight:600;line-height:1.25}
+  .q .br{font-family:var(--mono);font-size:11px;color:rgba(243,240,250,.5);margin-top:3px}
+  .nps{display:flex;gap:1px;background:rgba(243,240,250,.14);border-radius:14px;overflow:hidden;margin-top:14px}
+  .nps div{flex:1;background:var(--night);padding:20px 22px}
+  .nps b{font-family:var(--display);font-weight:700;font-size:28px;letter-spacing:-.03em}
+  .nps span{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;
+    color:rgba(243,240,250,.5);margin-top:7px}
+
+  /* ── sponsors ── */
+  .sp-row{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+  .sp-lbl{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;color:rgba(243,240,250,.42);
+    width:150px;flex:none}
+  .logo{flex:1;min-width:150px;border:1px solid rgba(243,240,250,.16);border-radius:12px;padding:20px 18px;text-align:center;
+    font-family:var(--display);font-weight:700;letter-spacing:-.02em;color:rgba(243,240,250,.86);background:rgba(243,240,250,.04)}
+  .logo.big{font-size:24px;padding:30px 22px}
+  .logo.sm{font-size:16px;color:rgba(243,240,250,.72)}
+  .become{margin-top:26px;display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding-top:24px;border-top:1px solid rgba(243,240,250,.14)}
+  .become p{font-size:14.5px;color:rgba(243,240,250,.7)}
+
+  /* ── venue ── */
+  .venue-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:clamp(20px,3vw,34px);align-items:stretch}
+  .map{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#EFEBFA;position:relative}
+  .map svg{width:100%;height:100%;min-height:380px}
+  .vcard{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:24px}
+  .vaddr{font-size:16px;line-height:1.6;color:var(--ink)}
+  .vaddr b{display:block;font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:-.02em;margin-bottom:6px}
+  .vlist{list-style:none;margin-top:20px;border-top:1px solid var(--line)}
+  .vlist li{display:flex;gap:14px;padding:13px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--ink-2)}
+  .vlist b{width:96px;flex:none;font-family:var(--mono);font-size:11px;letter-spacing:.11em;text-transform:uppercase;color:var(--ink-3);padding-top:3px}
+
+  /* ── faq ── */
+  .faq{display:grid;grid-template-columns:1fr 1fr;gap:0 40px}
+  details{border-bottom:1px solid rgba(243,240,250,.16)}
+  summary{list-style:none;cursor:pointer;padding:18px 0;font-size:16px;font-weight:600;display:flex;gap:16px;align-items:flex-start}
+  summary::-webkit-details-marker{display:none}
+  summary::after{content:"+";margin-left:auto;font-family:var(--mono);font-size:19px;color:var(--solar);line-height:1;flex:none}
+  details[open] summary::after{content:"–"}
+  details p{font-size:14.5px;color:rgba(243,240,250,.68);padding:0 34px 20px 0;line-height:1.65;max-width:58ch}
+
+  /* ── cta band ── */
+  .band{background:linear-gradient(120deg,var(--violet),#4A1E5E 55%,#8A2A55 100%);position:relative;overflow:hidden}
+  .band .bloom{position:absolute;right:-8vw;top:-40%;width:52vw;height:52vw;border-radius:50%;
+    background:radial-gradient(circle,rgba(255,194,75,.35),transparent 62%)}
+  .band-in{position:relative;display:flex;align-items:center;gap:clamp(24px,4vw,60px);flex-wrap:wrap}
+  .band h2{font-size:clamp(30px,4.4vw,58px);max-width:14ch}
+  .band .side{margin-left:auto;min-width:min(100%,380px)}
+  .rsvp{display:flex;gap:9px;margin-top:16px}
+  .rsvp input{flex:1;height:52px;padding:0 18px;border-radius:999px;border:1px solid rgba(243,240,250,.35);
+    background:rgba(10,14,46,.35);color:var(--paper);font-family:var(--body);font-size:15px}
+  .rsvp input::placeholder{color:rgba(243,240,250,.5)}
+  .rsvp input:focus{outline:none;border-color:var(--solar)}
+  .band .fine{font-family:var(--mono);font-size:11px;color:rgba(243,240,250,.65);margin-top:12px;letter-spacing:.04em}
+
+  /* ── footer ── */
+  footer{background:#080B24;padding:clamp(48px,5vw,72px) 0 30px;border-top:1px solid rgba(243,240,250,.12)}
+  .fcols{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:clamp(22px,3vw,44px)}
+  .fcols h4{font-family:var(--mono);font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+    color:rgba(243,240,250,.42);font-weight:400;margin-bottom:14px}
+  .fcols ul{list-style:none;display:flex;flex-direction:column;gap:9px;font-size:14px;color:rgba(243,240,250,.72)}
+  .fcols a:hover{color:var(--paper)}
+  .fbrand p{font-size:14px;color:rgba(243,240,250,.62);margin-top:14px;max-width:34ch;line-height:1.6}
+  .fbrand .ar{font-size:13.5px;color:rgba(243,240,250,.5);margin-top:10px}
+  .socials{display:flex;gap:8px;margin-top:18px}
+  .socials a{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+    border:1px solid rgba(243,240,250,.2);border-radius:999px;padding:7px 14px;color:rgba(243,240,250,.7)}
+  .socials a:hover{border-color:var(--solar);color:var(--solar)}
+  .fbot{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-top:44px;padding-top:22px;
+    border-top:1px solid rgba(243,240,250,.12);font-family:var(--mono);font-size:10.5px;letter-spacing:.1em;
+    text-transform:uppercase;color:rgba(243,240,250,.38)}
+  .fbot .r{margin-left:auto;display:flex;gap:16px;flex-wrap:wrap}
+
+  .reveal{opacity:0;transform:translateY(18px);transition:opacity .6s ease,transform .6s ease}
+  .reveal.in{opacity:1;transform:none}
+
+  @media (max-width:1080px){
+    .stats{grid-template-columns:repeat(3,1fr)}
+    .about-grid,.venue-grid,.band-in{grid-template-columns:1fr;display:grid}
+    .spk-grid,.tiers{grid-template-columns:repeat(2,1fr)}
+    .gal{grid-template-columns:repeat(2,1fr)}
+    .tile.wide{grid-column:span 2}
+    .quotes,.faq{grid-template-columns:1fr}
+    .fcols{grid-template-columns:1fr 1fr}
+    .navlinks{display:none}
+    .slot{grid-template-columns:96px minmax(0,1fr);gap:12px}
+    .slot .track{grid-column:2}.slot .stage{grid-column:2;text-align:left}
+    .band .side{margin-left:0}
+  }
+  @media (max-width:640px){
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .spk-grid,.tiers,.gal{grid-template-columns:1fr}
+    .tile.wide{grid-column:span 1}
+    .fcols{grid-template-columns:1fr}
+    .clock{flex-wrap:wrap;justify-content:center}
+    .rolerow span{width:110px}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    *{animation:none!important;transition:none!important}
+    .reveal{opacity:1;transform:none}
+  }
+</style>
+</head>
+<body>
+
+<header id="hdr">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#top"><span class="mk" aria-hidden="true"></span>Meridian Cairo</a>
+      <div class="navlinks">
+        <a href="#about">About</a>
+        <a href="#speakers">Speakers</a>
+        <a href="#schedule">Schedule</a>
+        <a href="#tickets">Tickets</a>
+        <a href="#venue">Venue</a>
+        <a href="#faq">FAQ</a>
+      </div>
+      <div class="navright">
+        <span class="lang">العربية</span>
+        <a class="btn btn-ghost" href="#">Apply to speak</a>
+        <a class="btn btn-solid" href="#tickets">Get tickets</a>
+      </div>
+    </nav>
+  </div>
+</header>
+
+<!-- ══ HERO ══ -->
+<section class="hero" id="top">
+  <div class="sky" aria-hidden="true">
+    <div class="stars"></div>
+    <div class="glow"></div>
+    <svg viewBox="0 0 1180 620" fill="none">
+      <circle cx="590" cy="470" r="300" stroke="rgba(255,194,75,.30)"/>
+      <circle cx="590" cy="470" r="238" stroke="rgba(255,194,75,.22)"/>
+      <circle cx="590" cy="470" r="176" fill="rgba(232,68,126,.14)" stroke="rgba(232,68,126,.42)"/>
+      <circle cx="590" cy="470" r="112" fill="rgba(255,194,75,.16)"/>
+      <g stroke="rgba(243,240,250,.16)"><path d="M0 470h1180M0 508h1180M0 546h1180M0 584h1180"/></g>
+      <path d="M120 470l58-96 58 96z" fill="rgba(10,14,46,.85)"/>
+      <path d="M196 470l86-142 86 142z" fill="rgba(10,14,46,.92)"/>
+      <path d="M812 470l70-116 70 116z" fill="rgba(10,14,46,.9)"/>
+      <rect x="418" y="392" width="30" height="78" fill="rgba(10,14,46,.9)"/>
+      <rect x="466" y="356" width="22" height="114" fill="rgba(10,14,46,.9)"/>
+      <rect x="700" y="374" width="26" height="96" fill="rgba(10,14,46,.9)"/>
+      <rect x="744" y="410" width="34" height="60" fill="rgba(10,14,46,.9)"/>
+    </svg>
+  </div>
+
+  <div class="wrap hero-mid">
+    <div class="pills">
+      <span class="pill"><span class="dot" aria-hidden="true"></span>Third edition</span>
+      <span class="pill">12–14 Nov 2026</span>
+      <span class="pill hot">Early bird ends 31 Aug</span>
+    </div>
+    <h1><span>Meridian</span><span class="l2">Cairo 26</span></h1>
+    <p class="tag">Three days where the region's product, design and growth teams take the stage instead of the sales deck.</p>
+    <p class="ar">ثلاثة أيام تجمع فرق المنتج والتصميم والنمو في المنطقة</p>
+    <div class="meta">
+      <span>Nile Riverside Convention Centre</span><s aria-hidden="true"></s>
+      <span>New Administrative Capital</span><s aria-hidden="true"></s>
+      <span>4 stages · 2 workshop halls</span><s aria-hidden="true"></s>
+      <span>EN / AR live translation</span>
+    </div>
+    <div class="ctas">
+      <a class="btn btn-solid btn-lg" href="#tickets">Get your ticket</a>
+      <a class="btn btn-ghost btn-lg" href="#schedule">See the full programme</a>
+    </div>
+    <p class="micro">1,240 of 3,000 seats taken · Pay in EGP · Free transfer to a colleague until 1 Nov</p>
+    <div class="clock">
+      <div class="unit"><b id="d">—</b><i>Days</i></div>
+      <div class="unit"><b id="h">—</b><i>Hours</i></div>
+      <div class="unit"><b id="m">—</b><i>Minutes</i></div>
+      <div class="unit"><b id="s">—</b><i>Seconds</i></div>
+    </div>
+  </div>
+  <div class="scrollcue">Scroll</div>
+</section>
+
+<!-- ══ STATS ══ -->
+<section class="statband" aria-label="Event by the numbers">
+  <div class="wrap" style="padding-left:0;padding-right:0">
+    <div class="stats">
+      <div class="st"><b>3,000</b><span>Attendees</span><u>Capped, so the halls stay walkable</u></div>
+      <div class="st"><b>121</b><span>Talks</span><u>Every one vetted by the committee</u></div>
+      <div class="st"><b>118</b><span>Speakers</span><u>No paid speaking slots. Ever.</u></div>
+      <div class="st"><b>64</b><span>Exhibitors</span><u>One floor, no booth arms race</u></div>
+      <div class="st"><b>22</b><span>Countries</span><u>Mostly MENA, some further out</u></div>
+      <div class="st"><b>3</b><span>Days</span><u>Plus an optional workshop day</u></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ ABOUT ══ -->
+<section class="sec light" id="about">
+  <div class="wrap">
+    <div class="about-grid">
+      <div class="reveal">
+        <span class="kicker">About the event</span>
+        <h2>A conference for the people who ship, not the people who sell.</h2>
+        <p class="lede">Meridian started in 2024 as sixty people in a Zamalek co-working space arguing about roadmaps. Three years on it's the largest gathering of product, design and growth practitioners in the region — and the format hasn't changed. Real cases, real numbers, and speakers who still have the scar tissue.</p>
+        <p class="lede ar">بدأت ميريديان عام ٢٠٢٤ بستين شخصًا، واليوم هي أكبر تجمّع لفرق المنتج والتصميم والنمو في المنطقة — بنفس الفكرة: تجارب حقيقية وأرقام حقيقية.</p>
+
+        <div class="who">
+          <span class="kicker">Who's in the room</span>
+          <div class="rolerow"><span>Product</span><div class="rolebar"><i style="width:34%"></i></div><b>34%</b></div>
+          <div class="rolerow"><span>Engineering</span><div class="rolebar"><i class="b" style="width:24%"></i></div><b>24%</b></div>
+          <div class="rolerow"><span>Design</span><div class="rolebar"><i class="c" style="width:19%"></i></div><b>19%</b></div>
+          <div class="rolerow"><span>Growth &amp; marketing</span><div class="rolebar"><i class="d" style="width:15%"></i></div><b>15%</b></div>
+          <div class="rolerow"><span>Founders &amp; investors</span><div class="rolebar"><i style="width:8%"></i></div><b>8%</b></div>
+        </div>
+      </div>
+
+      <div class="pillars reveal">
+        <div class="pillar"><span class="pnum">01</span><div><h3>No pay-to-speak</h3><p>Sponsors get booths and workshops. They don't get the main stage. Every talk goes through a blind review by a nine-person committee.</p></div></div>
+        <div class="pillar"><span class="pnum">02</span><div><h3>Cases, not category overviews</h3><p>Each speaker brings one shipped thing: what they tried, what it cost, what the numbers did afterwards. Slides are due two weeks early for review.</p></div></div>
+        <div class="pillar"><span class="pnum">03</span><div><h3>Arabic on the main stage</h3><p>Speak in whichever language you think in. Stage 1 runs live EN ⇄ AR interpretation all three days, and recordings ship subtitled in both.</p></div></div>
+        <div class="pillar"><span class="pnum">04</span><div><h3>Hallways are the programme</h3><p>Ninety-minute lunches, a quiet room, and an opt-in matchmaking list that pairs you with eight people working on your exact problem.</p></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ SPEAKERS ══ -->
+<section class="sec" id="speakers">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">Speakers</span>
+        <h2>118 on the programme. Here are eight.</h2>
+      </div>
+      <a class="btn btn-ghost" href="#">See all speakers →</a>
+    </div>
+    <div class="spk-grid reveal">
+      <article class="spk"><span class="av a">YM</span><div class="n">Yasmine Marei</div><div class="r">VP Product<br>Halasat</div><span class="t key">Opening keynote</span></article>
+      <article class="spk"><span class="av b">TF</span><div class="n">Tarek Fahmy</div><div class="r">Founder<br>Bardi Labs</div><span class="t key">Closing keynote</span></article>
+      <article class="spk"><span class="av c">LH</span><div class="n">Lina Haddad</div><div class="r">Head of Design<br>Waslah</div><span class="t">Design systems</span></article>
+      <article class="spk"><span class="av d">OZ</span><div class="n">Omar Zeidan</div><div class="r">Director of Growth<br>Sanabel</div><span class="t">Growth</span></article>
+      <article class="spk"><span class="av b">FK</span><div class="n">Farah El-Kholy</div><div class="r">Principal Engineer<br>Nubis Cloud</div><span class="t">AI in production</span></article>
+      <article class="spk"><span class="av a">KN</span><div class="n">Karim Nassar</div><div class="r">Chief Product Officer<br>Qanater Bank</div><span class="t">Fintech</span></article>
+      <article class="spk"><span class="av c">DS</span><div class="n">Dalia Sobhy</div><div class="r">Research Lead<br>Mizan</div><span class="t">Research</span></article>
+      <article class="spk"><span class="av d">HB</span><div class="n">Hussein Barakat</div><div class="r">Founder<br>Delta Founders</div><span class="t">Teams</span></article>
+    </div>
+  </div>
+</section>
+
+<!-- ══ SCHEDULE ══ -->
+<section class="sec light" id="schedule">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">Schedule</span>
+        <h2>Three days, four stages.</h2>
+        <p class="lede">A sample of the main stage. The full grid with all 121 talks goes live on 15 September, and your ticket lets you build a personal agenda.</p>
+      </div>
+      <a class="btn btn-ghost" href="#">Download the PDF grid</a>
+    </div>
+
+    <div class="days" role="tablist" aria-label="Schedule days">
+      <button class="day" role="tab" aria-selected="true" data-day="1">Day one<small>Thu 12 Nov</small></button>
+      <button class="day" role="tab" aria-selected="false" data-day="2">Day two<small>Fri 13 Nov</small></button>
+      <button class="day" role="tab" aria-selected="false" data-day="3">Day three<small>Sat 14 Nov</small></button>
+    </div>
+
+    <div class="agenda reveal" id="agenda"></div>
+  </div>
+</section>
+
+<!-- ══ GALLERY ══ -->
+<section class="sec" id="gallery">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">Gallery</span>
+        <h2>Meridian Cairo 25, in six frames.</h2>
+      </div>
+      <a class="btn btn-ghost" href="#">Watch the recap film →</a>
+    </div>
+    <div class="gal reveal">
+      <figure class="tile wide">
+        <svg viewBox="0 0 640 240" role="img" aria-label="Main stage during the opening keynote">
+          <rect width="640" height="240" fill="#140D3A"/>
+          <path d="M0 240 320 26 640 240z" fill="rgba(255,194,75,.14)"/>
+          <circle cx="320" cy="74" r="46" fill="rgba(255,194,75,.5)"/>
+          <rect x="0" y="150" width="640" height="90" fill="#0A0722"/>
+          <g fill="#1D1450"><rect x="18" y="168" width="34" height="72" rx="10"/><rect x="66" y="176" width="34" height="64" rx="10"/><rect x="114" y="164" width="34" height="76" rx="10"/><rect x="162" y="180" width="34" height="60" rx="10"/><rect x="210" y="170" width="34" height="70" rx="10"/><rect x="258" y="178" width="34" height="62" rx="10"/><rect x="306" y="166" width="34" height="74" rx="10"/><rect x="354" y="180" width="34" height="60" rx="10"/><rect x="402" y="170" width="34" height="70" rx="10"/><rect x="450" y="176" width="34" height="64" rx="10"/><rect x="498" y="164" width="34" height="76" rx="10"/><rect x="546" y="178" width="34" height="62" rx="10"/><rect x="594" y="172" width="34" height="68" rx="10"/></g>
+          <rect x="248" y="104" width="144" height="46" rx="6" fill="#0A0722" stroke="rgba(232,68,126,.55)"/>
+        </svg>
+        <figcaption>Stage 1 — opening keynote, 3,000 seats</figcaption>
+      </figure>
+
+      <figure class="tile">
+        <svg viewBox="0 0 320 240" role="img" aria-label="Expo floor with exhibitor booths">
+          <rect width="320" height="240" fill="#101A44"/>
+          <g stroke="rgba(110,231,200,.28)"><path d="M0 200h320M0 160h320M0 120h320"/></g>
+          <g fill="rgba(110,231,200,.5)"><rect x="26" y="96" width="60" height="64" rx="5"/><rect x="126" y="80" width="64" height="80" rx="5"/><rect x="228" y="104" width="60" height="56" rx="5"/></g>
+          <g fill="#0A1130"><rect x="40" y="168" width="14" height="34" rx="7"/><rect x="70" y="172" width="14" height="30" rx="7"/><rect x="150" y="166" width="14" height="36" rx="7"/><rect x="182" y="174" width="14" height="28" rx="7"/><rect x="242" y="170" width="14" height="32" rx="7"/></g>
+        </svg>
+        <figcaption>64 exhibitors, one floor</figcaption>
+      </figure>
+
+      <figure class="tile">
+        <svg viewBox="0 0 320 240" role="img" aria-label="Workshop hall with tables">
+          <rect width="320" height="240" fill="#2A1450"/>
+          <circle cx="240" cy="56" r="88" fill="rgba(232,68,126,.22)"/>
+          <g fill="#160A32"><rect x="34" y="120" width="104" height="14" rx="7"/><rect x="182" y="120" width="104" height="14" rx="7"/><rect x="34" y="182" width="104" height="14" rx="7"/><rect x="182" y="182" width="104" height="14" rx="7"/></g>
+          <g fill="rgba(243,240,250,.5)"><circle cx="56" cy="106" r="9"/><circle cx="86" cy="106" r="9"/><circle cx="116" cy="106" r="9"/><circle cx="204" cy="106" r="9"/><circle cx="234" cy="106" r="9"/><circle cx="264" cy="106" r="9"/><circle cx="56" cy="168" r="9"/><circle cx="86" cy="168" r="9"/><circle cx="204" cy="168" r="9"/><circle cx="234" cy="168" r="9"/></g>
+        </svg>
+        <figcaption>Workshop day — 30 seats a table</figcaption>
+      </figure>
+
+      <figure class="tile">
+        <svg viewBox="0 0 320 240" role="img" aria-label="Hallway conversations between sessions">
+          <rect width="320" height="240" fill="#0E1338"/>
+          <path d="M0 240 160 60 320 240z" fill="rgba(255,194,75,.1)"/>
+          <g fill="#1B1550"><rect x="44" y="112" width="30" height="128" rx="15"/><rect x="92" y="130" width="30" height="110" rx="15"/><rect x="176" y="120" width="30" height="120" rx="15"/><rect x="224" y="138" width="30" height="102" rx="15"/></g>
+          <g fill="rgba(255,194,75,.75)"><circle cx="59" cy="96" r="15"/><circle cx="107" cy="114" r="15"/></g>
+          <g fill="rgba(110,231,200,.75)"><circle cx="191" cy="104" r="15"/><circle cx="239" cy="122" r="15"/></g>
+        </svg>
+        <figcaption>The hallway track, 90-minute lunches</figcaption>
+      </figure>
+
+      <figure class="tile">
+        <svg viewBox="0 0 320 240" role="img" aria-label="Riverside gala dinner at night">
+          <rect width="320" height="240" fill="#0A0722"/>
+          <rect y="150" width="320" height="90" fill="#141A50"/>
+          <circle cx="252" cy="62" r="34" fill="rgba(255,194,75,.55)"/>
+          <g stroke="rgba(255,194,75,.32)"><path d="M0 168h320M0 186h320M0 204h320"/></g>
+          <g fill="rgba(232,68,126,.5)"><circle cx="52" cy="128" r="7"/><circle cx="92" cy="118" r="7"/><circle cx="132" cy="126" r="7"/><circle cx="172" cy="116" r="7"/></g>
+          <path d="M0 150h320" stroke="rgba(243,240,250,.32)"/>
+        </svg>
+        <figcaption>Riverside gala, night two</figcaption>
+      </figure>
+
+      <figure class="tile">
+        <svg viewBox="0 0 320 240" role="img" aria-label="Badge collection desk on arrival">
+          <rect width="320" height="240" fill="#171043"/>
+          <rect x="36" y="140" width="248" height="66" rx="10" fill="#0C0930"/>
+          <g fill="rgba(243,240,250,.9)"><rect x="58" y="102" width="52" height="34" rx="5"/><rect x="134" y="102" width="52" height="34" rx="5"/><rect x="210" y="102" width="52" height="34" rx="5"/></g>
+          <g fill="#171043"><rect x="66" y="110" width="22" height="6" rx="3"/><rect x="142" y="110" width="22" height="6" rx="3"/><rect x="218" y="110" width="22" height="6" rx="3"/></g>
+          <g fill="rgba(110,231,200,.8)"><rect x="66" y="122" width="14" height="6" rx="3"/><rect x="142" y="122" width="14" height="6" rx="3"/><rect x="218" y="122" width="14" height="6" rx="3"/></g>
+        </svg>
+        <figcaption>Badge desk — average scan-in, 4 seconds</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<!-- ══ TICKETS ══ -->
+<section class="sec light" id="tickets">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">Tickets</span>
+        <h2>Priced in EGP. No FX surprises.</h2>
+        <p class="lede">Every pass covers all three days, all four stages, lunch, and recordings for twelve months. Early bird pricing ends 31 August or when the allocation runs out — whichever comes first.</p>
+      </div>
+    </div>
+    <div class="tiers reveal">
+      <div class="tier">
+        <div class="nm">Community</div>
+        <div class="pr">EGP 1,900</div>
+        <div class="av2">Students, NGOs, between roles</div>
+        <ul>
+          <li><i>✓</i>All three days, all stages</li>
+          <li><i>✓</i>Expo floor access</li>
+          <li><i>✓</i>Talk recordings, 12 months</li>
+          <li class="no"><i>✗</i>Lunch not included</li>
+          <li class="no"><i>✗</i>No workshop day</li>
+        </ul>
+        <a class="btn go" href="#">Apply for community rate</a>
+      </div>
+
+      <div class="tier pick">
+        <span class="flag">Most popular</span>
+        <div class="nm">Early bird</div>
+        <div class="pr">EGP 3,600 <em>then 4,900</em></div>
+        <div class="av2">184 of 900 left · ends 31 Aug</div>
+        <ul>
+          <li><i>✓</i>All three days, all stages</li>
+          <li><i>✓</i>Lunch and coffee daily</li>
+          <li><i>✓</i>Expo floor and matchmaking list</li>
+          <li><i>✓</i>Talk recordings, 12 months</li>
+          <li><i>✓</i>Free transfer until 1 Nov</li>
+        </ul>
+        <a class="btn go" href="#">Get this ticket</a>
+      </div>
+
+      <div class="tier">
+        <div class="nm">Workshop bundle</div>
+        <div class="pr">EGP 4,900 <em>save 600</em></div>
+        <div class="av2">62 of 180 seats left</div>
+        <ul>
+          <li><i>✓</i>Everything in Early bird</li>
+          <li><i>✓</i>Workshop day, 11 Nov</li>
+          <li><i>✓</i>Pick two of six sessions</li>
+          <li><i>✓</i>Materials and templates</li>
+          <li><i>✓</i>Priority seating on Stage 1</li>
+        </ul>
+        <a class="btn go" href="#">Get this ticket</a>
+      </div>
+
+      <div class="tier">
+        <div class="nm">Team of five</div>
+        <div class="pr">EGP 16,200 <em>20% off</em></div>
+        <div class="av2 out">One invoice · ETA compliant</div>
+        <ul>
+          <li><i>✓</i>Five Early bird passes</li>
+          <li><i>✓</i>One invoice, one payment</li>
+          <li><i>✓</i>Name your attendees until 1 Nov</li>
+          <li><i>✓</i>Reserved table at lunch</li>
+          <li><i>✓</i>Company name on badges</li>
+        </ul>
+        <a class="btn go" href="#">Request an invoice</a>
+      </div>
+    </div>
+    <p class="tnote">Prices exclude 14% VAT · Pay by card, Fawry, or bank transfer · Refundable in full until 15 October, transferable to a colleague until 1 November</p>
+  </div>
+</section>
+
+<!-- ══ TESTIMONIALS ══ -->
+<section class="sec" id="testimonials">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">From last year</span>
+        <h2>What the 2025 room said.</h2>
+      </div>
+    </div>
+    <div class="quotes reveal">
+      <div class="q">
+        <span class="mark" aria-hidden="true">“</span>
+        <p>I came for two specific talks and left with a rewritten Q1 roadmap. The pricing session alone changed how we structure our tiers — we shipped the change six weeks later.</p>
+        <div class="by"><span class="av a">RS</span><div><div class="bn">Rana Sayed</div><div class="br">Head of Product · Tamweel</div></div></div>
+      </div>
+      <div class="q">
+        <span class="mark" aria-hidden="true">“</span>
+        <p>First conference in years where nobody read their slides at me. Every speaker brought numbers, and half of them brought the numbers that didn't work. That's rare.</p>
+        <div class="by"><span class="av b">MG</span><div><div class="bn">Mostafa Ghanem</div><div class="br">Engineering Manager · Nubis Cloud</div></div></div>
+      </div>
+      <div class="q">
+        <span class="mark" aria-hidden="true">“</span>
+        <p>The matchmaking list put me next to four people solving the same onboarding problem in three countries. We still have the group chat running a year later.</p>
+        <div class="by"><span class="av c">AN</span><div><div class="bn">Aya Nabil</div><div class="br">Design Lead · Waslah</div></div></div>
+      </div>
+    </div>
+    <div class="nps reveal">
+      <div><b>94%</b><span>Would come back</span></div>
+      <div><b>4.7 / 5</b><span>Average talk rating</span></div>
+      <div><b>68%</b><span>Returning attendees</span></div>
+      <div><b>2,600</b><span>Attended in 2025</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ SPONSORS ══ -->
+<section class="sec" id="sponsors" style="padding-top:0">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">Partners</span>
+        <h2>Backed by teams who hire from this room.</h2>
+      </div>
+    </div>
+    <div class="reveal">
+      <div class="sp-row">
+        <span class="sp-lbl">Headline partner</span>
+        <div class="logo big">Qanater Bank</div>
+        <div class="logo big">Nubis Cloud</div>
+      </div>
+      <div class="sp-row">
+        <span class="sp-lbl">Stage partners</span>
+        <div class="logo">Halasat</div><div class="logo">Sanabel</div><div class="logo">Mizan</div><div class="logo">Bardi Labs</div>
+      </div>
+      <div class="sp-row">
+        <span class="sp-lbl">Community partners</span>
+        <div class="logo sm">Delta Founders</div><div class="logo sm">Waslah</div><div class="logo sm">Cairo Design Club</div>
+        <div class="logo sm">Alexandria Devs</div><div class="logo sm">Tamweel</div>
+      </div>
+      <div class="become">
+        <p>Sponsor packages for 2026 close on 30 September. Booths, workshops and stage naming — never main-stage talks.</p>
+        <a class="btn btn-solid" href="#">Get the sponsor pack</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ VENUE ══ -->
+<section class="sec light" id="venue">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">Venue</span>
+        <h2>Nile Riverside Convention Centre.</h2>
+        <p class="lede">Purpose-built in the New Administrative Capital, forty minutes east of Cairo. Four halls under one roof, a riverside terrace, and enough parking that nobody circles.</p>
+      </div>
+    </div>
+    <div class="venue-grid reveal">
+      <div class="map">
+        <svg viewBox="0 0 720 420" role="img" aria-label="Stylised map showing the venue location">
+          <rect width="720" height="420" fill="#EFEBFA"/>
+          <path d="M0 300C120 268 210 322 320 296S540 236 720 268V420H0z" fill="#D9E9F5"/>
+          <path d="M0 300C120 268 210 322 320 296S540 236 720 268" stroke="#9CC4E0" fill="none" stroke-width="2"/>
+          <g stroke="#DCD6EE" stroke-width="14" stroke-linecap="round">
+            <path d="M60 30v250M200 0v230M420 40v210M600 20v190M20 120h680M0 210h520"/>
+          </g>
+          <g stroke="#CFC8E8" stroke-width="4" stroke-dasharray="10 10"><path d="M120 60h480"/></g>
+          <rect x="330" y="150" width="150" height="86" rx="10" fill="#2A1E63"/>
+          <rect x="348" y="168" width="114" height="12" rx="6" fill="rgba(255,194,75,.85)"/>
+          <rect x="348" y="192" width="72" height="8" rx="4" fill="rgba(243,240,250,.55)"/>
+          <rect x="348" y="208" width="52" height="8" rx="4" fill="rgba(243,240,250,.35)"/>
+          <circle cx="405" cy="128" r="15" fill="#E8447E"/>
+          <circle cx="405" cy="128" r="30" fill="none" stroke="rgba(232,68,126,.45)"/>
+          <g fill="#7B739C" font-family="IBM Plex Mono, monospace" font-size="13">
+            <text x="150" y="96">Central Business District</text>
+            <text x="512" y="330">Nile canal front</text>
+            <text x="72" y="330">Ring Road exit 4</text>
+            <text x="330" y="272">Riverside terrace</text>
+          </g>
+          <g fill="#2A1E63" font-family="Syne, sans-serif" font-weight="700" font-size="16">
+            <text x="330" y="118">Nile Riverside CC</text>
+          </g>
+          <g fill="#160F35"><rect x="120" y="248" width="46" height="34" rx="5"/><rect x="600" y="150" width="52" height="40" rx="5"/></g>
+          <g fill="#F3F0FA" font-family="IBM Plex Mono, monospace" font-size="10">
+            <text x="128" y="269">P1</text><text x="610" y="175">Metro</text>
+          </g>
+        </svg>
+      </div>
+      <div class="vcard">
+        <div class="vaddr">
+          <b>Nile Riverside Convention Centre</b>
+          Plot 14, Northern Expo District<br>New Administrative Capital, Cairo Governorate
+        </div>
+        <ul class="vlist">
+          <li><b>Metro</b><span>Capital Line, Expo District station — 6 minutes on foot from the north entrance.</span></li>
+          <li><b>Shuttle</b><span>Free shuttle from Nasr City and Maadi, every 30 minutes from 07:30 each day.</span></li>
+          <li><b>Parking</b><span>1,400 free spaces in P1 and P2. Gate opens 07:00.</span></li>
+          <li><b>Hotels</b><span>Four partner hotels within 3km at a fixed rate — code MERIDIAN26.</span></li>
+          <li><b>Access</b><span>Step-free throughout, quiet room on level 2, sign interpretation on Stage 1.</span></li>
+        </ul>
+        <a class="btn btn-ghost" href="#" style="margin-top:20px">Open in Google Maps →</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ FAQ ══ -->
+<section class="sec" id="faq">
+  <div class="wrap">
+    <div class="head reveal">
+      <div class="grow">
+        <span class="kicker">FAQ</span>
+        <h2>Before you ask.</h2>
+      </div>
+      <a class="btn btn-ghost" href="#">Email us instead →</a>
+    </div>
+    <div class="faq reveal">
+      <div>
+        <details open><summary>What language are the talks in?</summary><p>Both. Roughly 60% of talks are in English and 40% in Arabic. Stage 1 runs live interpretation in both directions all three days, and every recording ships with EN and AR subtitles.</p></details>
+        <details><summary>Can I transfer my ticket to a colleague?</summary><p>Yes, free of charge until 1 November. Log into your registration, change the attendee name, and a new badge and QR code are issued automatically.</p></details>
+        <details><summary>What's your refund policy?</summary><p>Full refund until 15 October, no questions. After that the ticket is transferable but not refundable. If we cancel or move the dates, everyone is refunded in full within ten working days.</p></details>
+        <details><summary>Is lunch included?</summary><p>Lunch and coffee are included on all three days with every pass except Community. Vegetarian, halal and gluten-free options are on every service line — tell us your preference during registration.</p></details>
+      </div>
+      <div>
+        <details><summary>Do you issue an official invoice?</summary><p>Yes. Every purchase generates an ETA-compliant electronic invoice in EGP, sent by email within an hour. Team purchases get a single consolidated invoice.</p></details>
+        <details><summary>How do I get a visa letter?</summary><p>After you register, request a letter from your account page. We issue it within two working days for confirmed tickets, addressed to the embassy of your choice.</p></details>
+        <details><summary>Are the talks recorded?</summary><p>All main-stage and Stage 2 talks are recorded and published to ticket holders within three weeks. Workshops and roundtables aren't recorded, on purpose.</p></details>
+        <details><summary>I want to speak. What's the process?</summary><p>The call for speakers is open until 20 August. Submit a title, a 200-word abstract and the numbers you can share. Reviews are blind — no name, no company — and results go out on 10 September.</p></details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ CTA BAND ══ -->
+<section class="sec band" id="register">
+  <div class="bloom" aria-hidden="true"></div>
+  <div class="wrap band-in">
+    <div class="reveal">
+      <span class="kicker" style="color:rgba(243,240,250,.6)">Registration is open</span>
+      <h2>184 early bird seats left. Then the price goes up.</h2>
+      <div class="ctas" style="justify-content:flex-start;margin-top:24px">
+        <a class="btn btn-solid btn-lg" href="#tickets">Get your ticket</a>
+        <a class="btn btn-ghost btn-lg" href="#">Register a team of five</a>
+      </div>
+    </div>
+    <div class="side reveal">
+      <span class="kicker" style="color:rgba(243,240,250,.6)">Not ready yet?</span>
+      <p style="font-size:15px;color:rgba(243,240,250,.86);margin-top:10px">Get the programme drop, speaker announcements and one reminder before the price changes. Nothing else.</p>
+      <div class="rsvp">
+        <input type="email" placeholder="name@company.com" aria-label="Email address" />
+        <button class="btn btn-solid" type="button">Keep me posted</button>
+      </div>
+      <p class="fine">One email a month until November. Unsubscribe in a click.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ══ FOOTER ══ -->
+<footer>
+  <div class="wrap">
+    <div class="fcols">
+      <div class="fbrand">
+        <a class="brand" href="#top"><span class="mk" aria-hidden="true"></span>Meridian Cairo</a>
+        <p>The region's gathering for product, design and growth practitioners. Third edition, 12–14 November 2026, New Administrative Capital.</p>
+        <p class="ar">ملتقى فرق المنتج والتصميم والنمو — النسخة الثالثة</p>
+        <div class="socials">
+          <a href="#">LinkedIn</a><a href="#">Instagram</a><a href="#">X</a><a href="#">YouTube</a>
+        </div>
+      </div>
+      <div>
+        <h4>Event</h4>
+        <ul>
+          <li><a href="#about">About</a></li>
+          <li><a href="#speakers">Speakers</a></li>
+          <li><a href="#schedule">Schedule</a></li>
+          <li><a href="#gallery">Gallery 2025</a></li>
+          <li><a href="#venue">Venue and travel</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Take part</h4>
+        <ul>
+          <li><a href="#tickets">Buy a ticket</a></li>
+          <li><a href="#">Apply to speak</a></li>
+          <li><a href="#">Exhibit or sponsor</a></li>
+          <li><a href="#">Volunteer</a></li>
+          <li><a href="#">Press accreditation</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Contact</h4>
+        <ul>
+          <li><a href="#">tickets@meridiancairo.com</a></li>
+          <li><a href="#">sponsors@meridiancairo.com</a></li>
+          <li><a href="#">+20 2 2735 0119</a></li>
+          <li><a href="#faq">FAQ</a></li>
+          <li><a href="#">Code of conduct</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="fbot">
+      <span>© 2026 Meridian Cairo</span>
+      <div class="r">
+        <a href="#">Privacy</a><a href="#">Terms</a><a href="#">Accessibility</a><span>Registration by evenclo</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  /* sticky header */
+  var hdr=document.getElementById('hdr');
+  function onScroll(){hdr.classList.toggle('stuck',window.scrollY>40)}
+  onScroll();window.addEventListener('scroll',onScroll,{passive:true});
+
+  /* countdown */
+  var target=new Date('2026-11-12T09:00:00+02:00').getTime();
+  var ids=['d','h','m','s'].map(function(i){return document.getElementById(i)});
+  function pad(n){return n<10?'0'+n:''+n}
+  (function tick(){
+    var t=Math.max(0,target-Date.now()),sec=Math.floor(t/1000);
+    ids[0].textContent=Math.floor(sec/86400);
+    ids[1].textContent=pad(Math.floor(sec%86400/3600));
+    ids[2].textContent=pad(Math.floor(sec%3600/60));
+    ids[3].textContent=pad(sec%60);
+    setTimeout(tick,1000);
+  })();
+
+  /* schedule */
+  var DAYS={
+    1:[
+      ['08:00','Doors','reg','Registration and badge collection','Coffee on the terrace','Foyer'],
+      ['09:30','45 min','k','Opening keynote — the roadmap we threw away','Yasmine Marei · VP Product, Halasat','Stage 1'],
+      ['10:30','35 min','','Pricing a product for three currencies','Karim Nassar · CPO, Qanater Bank','Stage 1'],
+      ['11:20','35 min','b','Design tokens after the rebrand','Lina Haddad · Head of Design, Waslah','Stage 2'],
+      ['12:00','90 min','','Lunch and matchmaking round one','Assigned tables by problem area','Terrace'],
+      ['13:40','35 min','','Shipping AI features people actually keep','Farah El-Kholy · Principal Engineer, Nubis Cloud','Stage 1'],
+      ['14:30','60 min','w','Roundtable — hiring your first PM','Twelve seats, first come','Hall C'],
+      ['16:00','35 min','b','What 400 support tickets taught us','Dalia Sobhy · Research Lead, Mizan','Stage 2']
+    ],
+    2:[
+      ['09:00','35 min','','Retention is a product problem, not a campaign','Omar Zeidan · Director of Growth, Sanabel','Stage 1'],
+      ['09:50','35 min','b','Arabic-first interfaces, not translated ones','Panel of four · EN ⇄ AR','Stage 1'],
+      ['10:40','35 min','','Rebuilding checkout in eleven weeks','Tamweel product team','Stage 2'],
+      ['11:30','90 min','w','Workshop — evidence-based roadmapping','30 seats · bundle ticket only','Hall B'],
+      ['13:00','90 min','','Lunch and expo floor','64 exhibitors, one floor','Expo hall'],
+      ['14:40','35 min','','From 12 to 90 engineers without losing the plot','Hussein Barakat · Founder, Delta Founders','Stage 1'],
+      ['15:30','35 min','b','Measuring design, honestly','Cairo Design Club panel','Stage 2'],
+      ['20:00','—','','Riverside gala dinner','Separate ticket · dress code smart','Terrace']
+    ],
+    3:[
+      ['09:00','35 min','','The onboarding rewrite that failed twice','Rana Sayed · Head of Product, Tamweel','Stage 1'],
+      ['09:50','35 min','b','Design systems at four brands','Waslah and Halasat, together','Stage 2'],
+      ['10:40','60 min','w','Open clinic — bring your roadmap','Sign up at the desk','Hall C'],
+      ['12:00','90 min','','Lunch and matchmaking round two','Second pairing, new tables','Terrace'],
+      ['13:40','35 min','','What we spent on growth, line by line','Sanabel finance and growth leads','Stage 1'],
+      ['14:30','35 min','','Building for the whole Gulf from Cairo','Panel of three','Stage 1'],
+      ['15:30','45 min','k','Closing keynote — the next ten years','Tarek Fahmy · Founder, Bardi Labs','Stage 1'],
+      ['16:30','—','','Close, then drinks on the terrace','Everyone welcome','Terrace']
+    ]
+  };
+  var TRACK={k:'Keynote',w:'Workshop',b:'Track 2',reg:'Doors','':'Main stage'};
+  var agenda=document.getElementById('agenda');
+  function render(day){
+    agenda.innerHTML=DAYS[day].map(function(r){
+      return '<div class="slot"><div class="time">'+r[0]+'<i>'+r[1]+'</i></div>'
+        +'<span class="track '+r[2]+'">'+(TRACK[r[2]]||'Main stage')+'</span>'
+        +'<div><div class="ti">'+r[3]+'</div><div class="who2">'+r[4]+'</div></div>'
+        +'<div class="stage">'+r[5]+'</div></div>';
+    }).join('');
+  }
+  render(1);
+  document.querySelectorAll('.day').forEach(function(b){
+    b.addEventListener('click',function(){
+      document.querySelectorAll('.day').forEach(function(x){x.setAttribute('aria-selected','false')});
+      b.setAttribute('aria-selected','true');
+      render(b.dataset.day);
+    });
+  });
+
+  /* reveal */
+  if('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    var io=new IntersectionObserver(function(es){
+      es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}});
+    },{rootMargin:'0px 0px -8% 0px'});
+    document.querySelectorAll('.reveal').forEach(function(el){io.observe(el)});
+  }else{
+    document.querySelectorAll('.reveal').forEach(function(el){el.classList.add('in')});
+  }
+})();
+</script>
+</body>
+</html>

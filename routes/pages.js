@@ -1,16 +1,40 @@
 import express from 'express';
 import { requireTenantUser , roleGate } from '../auth.js';
 import { renderPageHtml, loadProgramData, loadExhibitData } from '../section-renderer.js';
+import { SECTION_TYPES } from '../section-registry.js';
 
-const VALID_SECTION_TYPES = new Set([
-  // current
-  'navbar', 'cover', 'hero', 'webgl_hero', 'about_event', 'countdown', 'speakers', 'schedule_agenda',
-  'sponsors', 'testimonials', 'gallery', 'pricing_tickets', 'venue_location',
-  'faq_accordion', 'registration_cta', 'registration_form', 'footer', 'exhibit_packages', 'exhibit_apply',
-  'real_estate_explorer', 'floor_plan', 'seating_plan', 'my_agenda', 'survey', 'meetings',
-  // legacy (kept so existing events don't break)
-  'header', 'cta', 'exhibitors', 'custom', 'stats_social_proof', 'workshops_services',
-]);
+// One list, three consumers: this validator, the editor's palette, and the
+// renderer's SECTION_RENDERERS. See section-registry.js.
+const VALID_SECTION_TYPES = new Set(SECTION_TYPES);
+
+// The published snapshot of one page: what the public site reads, and the only
+// thing it reads. Exported because scripts/republish-all.mjs re-runs it over
+// every live page after a renderer change — a second copy of this in a script
+// is exactly how a re-publish would quietly write a different shape.
+//
+// Snapshots written here are in the v2 section shape, so callers stamp
+// event_pages.snapshot_version = 2. Anything still NULL was published by the
+// old renderer and gets normalizeSection() on read.
+export async function buildPageSnapshot(pool, pageId) {
+  const { rows: pageRows } = await pool.query(`SELECT * FROM event_pages WHERE id = $1`, [pageId]);
+  if (!pageRows.length) return null;
+  const p = pageRows[0];
+  const { rows: secs } = await pool.query(
+    `SELECT id, type, sort_order, content, settings, override_html, override_css, override_js, visible, bg_override
+     FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`, [pageId]);
+  return {
+    page: {
+      id: p.id, slug: p.slug, title: p.title, is_homepage: p.is_homepage,
+      meta_title: p.meta_title, meta_description: p.meta_description, og_image_url: p.og_image_url,
+    },
+    sections: secs.map(s => ({
+      ...s,
+      content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
+      settings: typeof s.settings === 'string' ? JSON.parse(s.settings) : (s.settings || {}),
+      bg_override: typeof s.bg_override === 'string' ? JSON.parse(s.bg_override) : s.bg_override,
+    })),
+  };
+}
 
 export default function pagesRoutes(pool) {
   const router = express.Router();
@@ -377,26 +401,7 @@ export default function pagesRoutes(pool) {
   // Publishing serializes them into event_pages.published_snapshot, which is
   // the ONLY thing the public site renders (see loadPage in section-renderer).
 
-  async function buildSnapshot(pageId) {
-    const { rows: pageRows } = await pool.query(`SELECT * FROM event_pages WHERE id = $1`, [pageId]);
-    if (!pageRows.length) return null;
-    const p = pageRows[0];
-    const { rows: secs } = await pool.query(
-      `SELECT id, type, sort_order, content, settings, override_html, override_css, override_js, visible, bg_override
-       FROM event_sections WHERE page_id = $1 ORDER BY sort_order ASC`, [pageId]);
-    return {
-      page: {
-        id: p.id, slug: p.slug, title: p.title, is_homepage: p.is_homepage,
-        meta_title: p.meta_title, meta_description: p.meta_description, og_image_url: p.og_image_url,
-      },
-      sections: secs.map(s => ({
-        ...s,
-        content: typeof s.content === 'string' ? JSON.parse(s.content) : (s.content || {}),
-        settings: typeof s.settings === 'string' ? JSON.parse(s.settings) : (s.settings || {}),
-        bg_override: typeof s.bg_override === 'string' ? JSON.parse(s.bg_override) : s.bg_override,
-      })),
-    };
-  }
+  const buildSnapshot = (pageId) => buildPageSnapshot(pool, pageId);
 
   async function assertEventOwnership(eventId, tenantId) {
     const { rows } = await pool.query(`SELECT id FROM events WHERE id = $1 AND tenant_id = $2`, [eventId, tenantId]);
@@ -415,7 +420,7 @@ export default function pagesRoutes(pool) {
       for (const p of pages) {
         const snap = await buildSnapshot(p.id);
         await pool.query(
-          `UPDATE event_pages SET published_snapshot = $1, published_at = $2 WHERE id = $3`,
+          `UPDATE event_pages SET published_snapshot = $1, published_at = $2, snapshot_version = 2 WHERE id = $3`,
           [JSON.stringify(snap), publishedAt, p.id]);
       }
       res.json({ published: pages.length, published_at: publishedAt });
@@ -435,7 +440,7 @@ export default function pagesRoutes(pool) {
       const snap = await buildSnapshot(req.params.pageId);
       const publishedAt = new Date().toISOString();
       await pool.query(
-        `UPDATE event_pages SET published_snapshot = $1, published_at = $2 WHERE id = $3`,
+        `UPDATE event_pages SET published_snapshot = $1, published_at = $2, snapshot_version = 2 WHERE id = $3`,
         [JSON.stringify(snap), publishedAt, req.params.pageId]);
       res.json({ published: 1, published_at: publishedAt });
     } catch (err) { next(err); }

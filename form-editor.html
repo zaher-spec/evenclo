@@ -232,30 +232,7 @@ textarea { resize: vertical; min-height: 60px; }
       <p class="empty-fields">Loading fields…</p>
     </div>
     <div class="add-type-row">
-      <select id="add-field-type">
-        <option value="full_name">Full name</option>
-        <option value="text">Text</option>
-        <option value="textarea">Long text</option>
-        <option value="email">Email</option>
-        <option value="phone">Phone</option>
-        <option value="url">URL</option>
-        <option value="number">Number</option>
-        <option value="rating">Rating (stars)</option>
-        <option value="select">Dropdown</option>
-        <option value="multiselect">Multi-select</option>
-        <option value="checkbox">Checkbox group</option>
-        <option value="radio">Radio buttons</option>
-        <option value="date">Date</option>
-        <option value="daterange">Date range</option>
-        <option value="time">Time</option>
-        <option value="file">File upload</option>
-        <option value="country">Country</option>
-        <option value="consent">Consent / Legal</option>
-        <option value="heading">Section heading</option>
-        <option value="matrix">Matrix / Grid</option>
-        <option value="meetings">1:1 meetings</option>
-        <option value="hidden">Hidden field</option>
-      </select>
+      <select id="add-field-type"><!-- filled from /form-fields.js --></select>
       <button class="btn btn-primary btn-block btn-sm" id="add-field-btn">+ Add field</button>
     </div>
   </div>
@@ -444,14 +421,24 @@ function showToast(msg, isErr=false) {
   setTimeout(()=>t.remove(), 2500);
 }
 
-const FIELD_TYPE_LABELS = {
-  full_name:'Full name',
-  text:'Text', textarea:'Long text', email:'Email', phone:'Phone', url:'URL',
-  number:'Number', rating:'Rating', select:'Dropdown', multiselect:'Multi-select',
-  checkbox:'Checkbox', radio:'Radio', date:'Date', daterange:'Date range', time:'Time',
-  file:'File upload', country:'Country', consent:'Consent', heading:'Heading',
-  matrix:'Matrix', meetings:'1:1 meetings', hidden:'Hidden',
-};
+// Field types come from /form-fields.js — the same definitions the renderer and
+// the validator use, so the menu can't offer a type nothing draws (or miss one).
+// full_name is not a type: it's a shortcut that adds a text field with the
+// built-in key already set.
+let FIELD_TYPE_LABELS = { full_name: 'Full name' };
+let FIELD_TYPES_META = {};
+function renderFieldTypeMenu(groups, list) {
+  const sel = document.getElementById('add-field-type');
+  if (!sel) return;
+  sel.innerHTML = '<option value="full_name">Full name</option>'
+    + groups.map(([g, gLabel]) => {
+        const items = list.filter(f => f.group === g);
+        if (!items.length) return '';
+        return `<optgroup label="${esc(gLabel)}">`
+          + items.map(f => `<option value="${esc(f.key)}">${esc(f.label)}</option>`).join('')
+          + '</optgroup>';
+      }).join('');
+}
 
 const OP_LABELS = {
   equals:'equals', not_equals:'≠', contains:'contains', not_contains:'not contains',
@@ -464,6 +451,13 @@ const ACTION_LABELS = { show:'Show', hide:'Hide', require:'Make required', unreq
 
 async function init() {
   try {
+    // Shared with the server, served straight off the repo root by
+    // express.static — the same definitions that render and validate the form.
+    const ff = await import('/form-fields.js');
+    FIELD_TYPES_META = ff.FIELD_TYPES;
+    for (const f of ff.FIELD_TYPE_LIST) FIELD_TYPE_LABELS[f.key] = f.label;
+    renderFieldTypeMenu(ff.FIELD_TYPE_GROUPS, ff.FIELD_TYPE_LIST);
+
     const [evData, fieldsData, typesData, stepsData] = await Promise.all([
       apiFetch(`/events/${EVENT_ID}/form`),
       apiFetch(`/events/${EVENT_ID}/fields`),
@@ -803,8 +797,9 @@ document.getElementById('add-field-btn').addEventListener('click', async () => {
 
 function renderFieldSettings(field) {
   const col = document.getElementById('settings-col');
-  const hasOptions = ['select','multiselect','checkbox','radio'].includes(field.field_type);
-  const hasValidation = ['text','textarea','number','rating','multiselect','checkbox','file'].includes(field.field_type);
+  const meta = FIELD_TYPES_META[field.field_type] || {};
+  const hasOptions = !!meta.hasOptions;
+  const hasValidation = !!(meta.validation && meta.validation.length);
   const opts = Array.isArray(field.options) ? field.options : [];
   const rules = Array.isArray(field.logic_rules) ? field.logic_rules : [];
 
@@ -890,6 +885,30 @@ function renderFieldSettings(field) {
       </div>` : ''}
 
       <!-- attendee type restriction -->
+      <div class="divider"></div>
+      <div class="field-group">
+        <label class="field-label">Width</label>
+        <select id="fs-width">
+          <option value="12"${(field.width||12)==12?' selected':''}>Full row</option>
+          <option value="6"${field.width==6?' selected':''}>Half</option>
+          <option value="4"${field.width==4?' selected':''}>Third</option>
+          <option value="3"${field.width==3?' selected':''}>Quarter</option>
+        </select>
+        <p class="field-note">Fields sit side by side when their widths add up to a row. Always full width on a phone.</p>
+      </div>
+      ${field.field_type === 'heading' ? `
+      <div class="field-group">
+        <label class="field-label">Group below this heading</label>
+        <select id="fs-group-box">
+          <option value=""${!(field.group_style||{}).box?' selected':''}>Just a heading</option>
+          <option value="card"${(field.group_style||{}).box==='card'?' selected':''}>Boxed card</option>
+          <option value="plain"${(field.group_style||{}).box==='plain'?' selected':''}>Plain group</option>
+        </select>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;margin-top:6px;cursor:pointer;">
+          <input type="checkbox" id="fs-group-divider" ${(field.group_style||{}).divider?'checked':''} /> Rule above the heading
+        </label>
+        <p class="field-note">Everything until the next heading belongs to this group.</p>
+      </div>` : ''}
       ${types.length > 1 ? `
       <div class="divider"></div>
       <div class="field-group">
@@ -1212,7 +1231,12 @@ function collectFieldSettings(field) {
   // field that was opened up before being given a field_key must close again.
   const attendee_editable = !!get('fs-attendee-editable')?.checked;
 
-  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id, i18n, attendee_editable };
+  const width = Number(get('fs-width')?.value) || 12;
+  const boxSel = get('fs-group-box');
+  const group_style = boxSel
+    ? { box: boxSel.value || undefined, divider: !!get('fs-group-divider')?.checked }
+    : undefined;
+  return { label, placeholder, helper_text, required, options, validation, logic_rules, attendee_type_ids, step_id, i18n, attendee_editable, width, group_style };
 }
 
 async function saveField(field, silent = false) {

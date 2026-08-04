@@ -155,6 +155,12 @@ export default function publicRoutes(pool) {
       const validation = validateSubmission(fields, vals, attendee_type_id, req.lang);
       if (!validation.ok) {
         await client.query('ROLLBACK');
+        // A disqualifying answer isn't a mistake to correct — there is no field
+        // to point at, so it gets its own shape and the client shows the
+        // organizer's message instead of highlighting inputs.
+        if (validation.disqualified) {
+          return res.status(422).json({ error: validation.message, disqualified: true, errors: {} });
+        }
         return res.status(422).json({ error: t(req.lang, 'Validation failed'), errors: validation.errors });
       }
 

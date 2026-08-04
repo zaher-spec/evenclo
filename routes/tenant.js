@@ -214,15 +214,19 @@ export default function tenantRoutes(pool) {
       await client.query('BEGIN');
       const { rows } = await client.query(
         `INSERT INTO events
-           (tenant_id, title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, landing_page, primary_color, accent_color, bg_color, surface_color, text_color, font_family)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+           (tenant_id, title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, landing_page, primary_color, accent_color, bg_color, surface_color, text_color, font_family, theme)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
          RETURNING *`,
         [req.user.tenant_id, title, slug, status || 'draft', starts_at || null,
          ends_at || null, timezone || 'UTC', venue_name || null, venue_city || null,
          venue_address || null, JSON.stringify(defaultLandingPage()),
          primary_color || theme.primary_color, accent_color || theme.accent_color,
          bg_color || theme.bg_color, surface_color || theme.surface_color,
-         text_color || theme.text_color, font_family || theme.font_family]
+         text_color || theme.text_color, font_family || theme.font_family,
+         // Everything the six colour/font columns can't hold: the display and
+         // mono faces, type scale, hairlines, container width. Null for a
+         // template that declares none, which renders exactly as before.
+         theme.design ? JSON.stringify(theme.design) : null]
       );
       const event = rows[0];
 
@@ -283,7 +287,19 @@ export default function tenantRoutes(pool) {
         // (migrations/043). Unlike the rest of the app's feature flags, which
         // routes/attendee.js#loadBootstrap derives from whether the data
         // exists, these four are a choice — and they only ever narrow it.
-        'app_show_exhibitors', 'app_show_sessions', 'app_show_speakers', 'app_show_sponsors'];
+        'app_show_exhibitors', 'app_show_sessions', 'app_show_speakers', 'app_show_sponsors',
+        // Design tokens the six colour/font columns can't hold — display and
+        // mono faces, type scale, hairlines, container width
+        // (migrations/045, shape documented at section-renderer.js#themeVars).
+        'theme'];
+      if (Object.prototype.hasOwnProperty.call(req.body, 'theme') && req.body.theme != null) {
+        // jsonb, and everything inside it is escaped/clamped at render time —
+        // but a non-object here would break every page this event serves.
+        if (typeof req.body.theme !== 'object' || Array.isArray(req.body.theme)) {
+          return res.status(400).json({ error: 'theme must be an object' });
+        }
+        req.body.theme = JSON.stringify(req.body.theme);
+      }
       if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_signin_mode')
           && !['password', 'otp'].includes(req.body.exhibitor_signin_mode)) {
         return res.status(400).json({ error: 'exhibitor_signin_mode must be "password" or "otp"' });

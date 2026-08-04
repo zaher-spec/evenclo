@@ -7,7 +7,19 @@
 //
 // No external dependencies.
 
+import { readFileSync } from 'fs';
 import { t, tf, localize, fontFor } from './i18n.js';
+import { evaluateLogic } from './form-logic.js';
+import { fieldTypeDef, FIELD_READERS } from './form-fields.js';
+
+// The same evaluator, as text, for the browser. Read once at module load and
+// stripped of its `export` keywords — there is no bundler here, and shipping a
+// second hand-written copy is exactly how the two drifted apart before.
+// form-logic.js is required to have no imports and to declare every export as a
+// top-level `function`; scripts/test-form-logic.mjs asserts both, and asserts
+// this inlined copy behaves identically to the imported one.
+const FORM_LOGIC_SRC = readFileSync(new URL('./form-logic.js', import.meta.url), 'utf8')
+  .replace(/^export\s+/gm, '');
 
 // ── safety helpers ────────────────────────────────────────
 
@@ -49,109 +61,24 @@ function localizeField(field, lang = LANG) {
   return out;
 }
 
-// ── logic evaluator (runs both server + client-side) ─────
-
-/**
- * Evaluate whether a single condition passes.
- * @param {object} cond  - {field_id, op, value}
- * @param {object} vals  - current form values keyed by field_id
- */
-function evalCondition(cond, vals) {
-  const actual = vals[cond.field_id];
-  const target = cond.value;
-  const actualStr = actual == null ? '' : String(actual).toLowerCase();
-  const targetStr = target == null ? '' : String(target).toLowerCase();
-
-  switch (cond.op) {
-    case 'equals':         return actualStr === targetStr;
-    case 'not_equals':     return actualStr !== targetStr;
-    case 'contains':       return actualStr.includes(targetStr);
-    case 'not_contains':   return !actualStr.includes(targetStr);
-    case 'is_empty':       return !actual || actual === '';
-    case 'is_not_empty':   return !!(actual && actual !== '');
-    case 'greater_than':   return parseFloat(actual) > parseFloat(target);
-    case 'less_than':      return parseFloat(actual) < parseFloat(target);
-    case 'is_one_of': {
-      const targets = Array.isArray(target) ? target.map(t => String(t).toLowerCase()) : [targetStr];
-      // actual can be a JSON array (multiselect) or a plain string
-      let actuals;
-      try { actuals = JSON.parse(actual); } catch (_) { actuals = [actual]; }
-      if (!Array.isArray(actuals)) actuals = [actuals];
-      return actuals.some(a => targets.includes(String(a).toLowerCase()));
-    }
-    case 'is_not_one_of': {
-      const targets = Array.isArray(target) ? target.map(t => String(t).toLowerCase()) : [targetStr];
-      let actuals;
-      try { actuals = JSON.parse(actual); } catch (_) { actuals = [actual]; }
-      if (!Array.isArray(actuals)) actuals = [actuals];
-      return !actuals.some(a => targets.includes(String(a).toLowerCase()));
-    }
-    default: return true;
-  }
-}
-
-/**
- * Evaluate a rule group.
- * @param {object[]} conditions
- * @param {'all'|'any'} match
- * @param {object} vals
- */
-function evalRuleGroup(conditions, match, vals) {
-  if (!conditions?.length) return true;
-  if (match === 'any') return conditions.some(c => evalCondition(c, vals));
-  return conditions.every(c => evalCondition(c, vals));
-}
-
-/**
- * Given all fields and current values, return the set of visible field ids
- * and which fields are required.
- *
- * @param {object[]} fields  - DB field rows
- * @param {object}   vals    - {field_id: value}
- * @param {string}   attendeeTypeId
- * @returns {{ visibleIds: Set<string>, requiredIds: Set<string> }}
- */
-function evaluateLogic(fields, vals, attendeeTypeId) {
-  const visibleIds  = new Set();
-  const requiredIds = new Set();
-
-  for (const field of fields) {
-    // Attendee-type filter
-    if (field.attendee_type_ids?.length && attendeeTypeId) {
-      if (!field.attendee_type_ids.includes(attendeeTypeId)) continue;
-    }
-
-    // Default state: visible, required as configured
-    let visible  = true;
-    let required = field.required;
-
-    const rules = Array.isArray(field.logic_rules) ? field.logic_rules : [];
-    for (const rule of rules) {
-      const passes = evalRuleGroup(rule.conditions, rule.match || 'all', vals);
-      if (!passes) continue;
-      switch (rule.action) {
-        case 'hide':      visible  = false; break;
-        case 'show':      visible  = true;  break;
-        case 'require':   required = true;  break;
-        case 'unrequire': required = false; break;
-      }
-    }
-
-    if (visible) {
-      visibleIds.add(field.id);
-      if (required) requiredIds.add(field.id);
-    }
-  }
-
-  return { visibleIds, requiredIds };
-}
+// ── logic evaluator ───────────────────────────────────────
+// Lives in form-logic.js so the browser runs the same code (buildClientJs
+// inlines that file's source). It used to be written twice and had drifted.
 
 /**
  * Server-side submission validation.
  * Returns { ok: true } or { ok: false, errors: {field_id: message} }
  */
 export function validateSubmission(fields, rawValues, attendeeTypeId, lang = 'en') {
-  const { visibleIds, requiredIds } = evaluateLogic(fields, rawValues, attendeeTypeId);
+  const { visibleIds, requiredIds, disqualified, disqualifyMessage } =
+    evaluateLogic(fields, rawValues, attendeeTypeId);
+  // A disqualifying answer stops the submission outright — the client hides the
+  // submit button, but the client is never what we trust.
+  if (disqualified) {
+    return { ok: false, disqualified: true,
+      message: disqualifyMessage || t(lang, 'Thanks — unfortunately this event is not a match for your answers.'),
+      errors: {} };
+  }
   const errors = {};
 
   for (const field of fields) {
@@ -177,31 +104,15 @@ export function validateSubmission(fields, rawValues, attendeeTypeId, lang = 'en
     if (v.max && String(val).length > v.max) {
       errors[field.id] = tf(lang, '{field} must be at most {n} characters', { field: name, n: v.max });
     }
-    // number min/max
-    if (field.field_type === 'number' || field.field_type === 'rating') {
-      const n = parseFloat(val);
-      if (v.min != null && n < v.min) errors[field.id] = tf(lang, '{field} must be ≥ {n}', { field: name, n: v.min });
-      if (v.max != null && n > v.max) errors[field.id] = tf(lang, '{field} must be ≤ {n}', { field: name, n: v.max });
-    }
-    // multiselect min/max
-    if (field.field_type === 'multiselect' || field.field_type === 'checkbox') {
-      let arr;
-      try { arr = JSON.parse(val); } catch (_) { arr = [val]; }
-      if (!Array.isArray(arr)) arr = [arr];
-      if (v.min_selections && arr.length < v.min_selections) {
-        errors[field.id] = tf(lang, 'Select at least {n} option(s)', { n: v.min_selections });
-      }
-      if (v.max_selections && arr.length > v.max_selections) {
-        errors[field.id] = tf(lang, 'Select at most {n} option(s)', { n: v.max_selections });
-      }
-    }
-    // email
-    if (field.field_type === 'email' && val && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
-      errors[field.id] = t(lang, 'Please enter a valid email address');
-    }
-    // url
-    if (field.field_type === 'url' && val) {
-      try { new URL(val); } catch (_) { errors[field.id] = t(lang, 'Please enter a valid URL (include https://)'); }
+    // Everything type-specific — email shape, number range, how many options —
+    // is declared on the type itself (form-fields.js), so a new field type
+    // brings its own rule instead of another `if` chain here.
+    const def = fieldTypeDef(field.field_type);
+    if (def.validate) {
+      // The type interpolates and translates its own message through this tf,
+      // which already knows the field's label in the attendee's language.
+      const msg = def.validate(val, field, { tf: (str, vars) => tf(lang, str, { field: name, ...vars }), lang });
+      if (msg) errors[field.id] = msg;
     }
   }
 
@@ -211,183 +122,32 @@ export function validateSubmission(fields, rawValues, attendeeTypeId, lang = 'en
 // ── field HTML renderers ──────────────────────────────────
 
 function renderFieldHtml(rawField, value = '', opts = {}) {
-  const { preview = false } = opts;
-  // Resolved once, here, so every `case` below reads already-translated text.
+  // Resolved once so the type's render() reads already-translated text.
   const field = localizeField(rawField);
   const id = `f_${field.id.replace(/-/g,'_')}`;
   // Built-ins carry a stable key so gatherBuyer() can find them by name in BOTH
   // single-page and multi-step forms. Everything else is addressed by uuid.
   const name = field.field_key || field.id;
-  const reqAttr = field.required ? ' required' : '';
-  const ph = field.placeholder ? ` placeholder="${escAttr(field.placeholder)}"` : '';
-  const valAttr = value ? ` value="${escAttr(value)}"` : '';
+  const def = fieldTypeDef(field.field_type);
 
-  let input = '';
+  // Everything a field type needs, so form-fields.js can stay free of imports
+  // and of any knowledge of how this module escapes or translates.
+  const out = def.render({
+    field, id, name, value, LANG,
+    attrs: {
+      required: field.required ? ' required' : '',
+      placeholder: field.placeholder ? ` placeholder="${escAttr(field.placeholder)}"` : '',
+      value: value ? ` value="${escAttr(value)}"` : '',
+    },
+    esc, escAttr, T, tf: (str, vars) => tf(LANG, str, vars),
+  });
 
-  switch (field.field_type) {
-    case 'text':
-    case 'email':
-    case 'phone':
-    case 'url':
-      input = `<input type="${field.field_type === 'phone' ? 'tel' : field.field_type}" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} autocomplete="${field.field_type === 'email' ? 'email' : field.field_key === 'full_name' ? 'name' : 'off'}" />`;
-      break;
-
-    case 'textarea':
-      input = `<textarea id="${id}" name="${name}" rows="4"${ph}${reqAttr}>${esc(value)}</textarea>`;
-      break;
-
-    case 'number':
-      const vn = field.validation || {};
-      input = `<input type="number" id="${id}" name="${name}"${valAttr}${ph}${reqAttr}${vn.min!=null?` min="${escAttr(vn.min)}"`:''} ${vn.max!=null?`max="${escAttr(vn.max)}"`:''} ${vn.step!=null?`step="${escAttr(vn.step)}"`:''} />`;
-      break;
-
-    case 'rating': {
-      const max = field.validation?.max || 5;
-      const stars = Array.from({length: max}, (_, i) => i + 1).map(n => `
-        <label class="erf-star-label" title="${tf(LANG, '{n} of {max}', { n, max })}">
-          <input type="radio" name="${name}" value="${n}"${value===String(n)?' checked':''} />
-          <span>★</span>
-        </label>`).join('');
-      input = `<div class="erf-rating" role="group" aria-label="${escAttr(field.label)}">${stars}</div>`;
-      break;
-    }
-
-    case 'select': {
-      const opts2 = Array.isArray(field.options) ? field.options : [];
-      const optHtml = opts2.map(o => `<option value="${escAttr(o.value)}"${value===o.value?' selected':''}>${esc(o.label)}</option>`).join('');
-      input = `<select id="${id}" name="${name}"${reqAttr}><option value="">${esc(T('Select…'))}</option>${optHtml}</select>`;
-      break;
-    }
-
-    case 'multiselect': {
-      const opts3 = Array.isArray(field.options) ? field.options : [];
-      let selVals;
-      try { selVals = JSON.parse(value); } catch (_) { selVals = value ? [value] : []; }
-      const optHtml = opts3.map(o =>
-        `<label class="erf-option"><input type="checkbox" name="${name}" value="${escAttr(o.value)}"${selVals.includes(o.value)?' checked':''} /> ${esc(o.label)}</label>`
-      ).join('');
-      input = `<div class="erf-option-group" role="group">${optHtml}</div>`;
-      break;
-    }
-
-    case 'checkbox': {
-      const opts4 = Array.isArray(field.options) ? field.options : [];
-      if (opts4.length === 0) {
-        // Single checkbox (consent-style)
-        input = `<label class="erf-option erf-single-check"><input type="checkbox" name="${name}" value="true"${value==='true'?' checked':''} /> ${esc(field.label)}</label>`;
-        return wrapField(field, input, id, { hideLabel: true });
-      }
-      let selVals4;
-      try { selVals4 = JSON.parse(value); } catch (_) { selVals4 = value ? [value] : []; }
-      const optHtml4 = opts4.map(o =>
-        `<label class="erf-option"><input type="checkbox" name="${name}" value="${escAttr(o.value)}"${selVals4.includes(o.value)?' checked':''} /> ${esc(o.label)}</label>`
-      ).join('');
-      input = `<div class="erf-option-group" role="group">${optHtml4}</div>`;
-      break;
-    }
-
-    case 'radio': {
-      const opts5 = Array.isArray(field.options) ? field.options : [];
-      const optHtml5 = opts5.map(o =>
-        `<label class="erf-option"><input type="radio" name="${name}" value="${escAttr(o.value)}"${value===o.value?' checked':''} /> ${esc(o.label)}</label>`
-      ).join('');
-      input = `<div class="erf-option-group" role="radiogroup">${optHtml5}</div>`;
-      break;
-    }
-
-    case 'date':
-      input = `<input type="date" id="${id}" name="${name}"${valAttr}${reqAttr} />`;
-      break;
-
-    case 'daterange':
-      input = `
-        <div class="erf-date-range">
-          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">${esc(T('From'))}</label><input type="date" name="${name}_from" id="${id}_from"${reqAttr} /></div>
-          <span class="erf-date-sep">→</span>
-          <div><label style="font-size:11.5px;margin-bottom:3px;display:block;">${esc(T('To'))}</label><input type="date" name="${name}_to" id="${id}_to"${reqAttr} /></div>
-        </div>`;
-      break;
-
-    case 'time':
-      input = `<input type="time" id="${id}" name="${name}"${valAttr}${reqAttr} />`;
-      break;
-
-    case 'file':
-      input = `<input type="file" id="${id}" name="${name}"${reqAttr} accept="${escAttr((field.validation?.allowed_types || []).join(',') || 'image/*,.pdf')}" />`;
-      break;
-
-    case 'country': {
-      // Abbreviated list — full list loaded client-side from /public/countries.json
-      input = `<select id="${id}" name="${name}"${reqAttr} class="erf-country-select" data-country-field="true"><option value="">${esc(T('Select country…'))}</option></select>`;
-      break;
-    }
-
-    case 'consent': {
-      const body = T(field.helper_text || 'I agree to the terms and conditions.');
-      input = `
-        <div class="erf-consent">
-          <div class="erf-consent-body">${body}</div>
-          <label class="erf-option erf-consent-check">
-            <input type="checkbox" name="${name}" value="true"${value==='true'?' checked':''}${reqAttr} />
-            ${esc(T('I agree'))}
-          </label>
-        </div>`;
-      return wrapField(field, input, id, { hideLabel: false });
-    }
-
-    case 'meetings': {
-      // The meetings card: pick a 1:1 slot with an exhibitor while registering.
-      // It embeds /meetings?pick=1 — the SAME widget the attendee and exhibitor
-      // apps use — rather than a second slot picker that could drift from the
-      // real availability. The frame postMessages its picks; the hidden input
-      // below is what getVal() reads on submit, and it stays empty until
-      // something is actually picked so `required` still means something.
-      //
-      // src is set by the client script from API_BASE, because in the editor's
-      // preview this page is served from the dashboard host, not the event's.
-      const h = Number(field.validation?.height) || 470;
-      input = `<input type="hidden" id="${id}" name="${name}" data-meetings-input="1" />
-        <iframe class="erf-meetings-frame" data-meetings-src="/meetings?pick=1&amp;lang=${LANG}"
-                title="${escAttr(field.label)}" loading="lazy"
-                style="width:100%;border:1px solid var(--erf-border);border-radius:var(--erf-radius);display:block;height:${h}px;background:var(--erf-surface);"></iframe>
-        <p class="erf-helper" data-meetings-count="1" style="margin-top:6px"></p>`;
-      break;
-    }
-
-    case 'heading':
-      return `<div class="erf-heading-block"><h3 class="erf-heading">${esc(field.label)}</h3>${field.helper_text ? `<p class="erf-heading-sub">${esc(field.helper_text)}</p>` : ''}</div>`;
-
-    case 'matrix': {
-      const rows2  = Array.isArray(field.options?.rows)    ? field.options.rows    : [];
-      const cols   = Array.isArray(field.options?.columns) ? field.options.columns : [];
-      let values2 = {};
-      try { values2 = JSON.parse(value || '{}'); } catch (_) {}
-      // Matrix rows/columns are bare strings, not {label,value} options, so they
-      // only get the dictionary — a tenant's own matrix wording stays English
-      // until matrix gains its own translation shape.
-      const head = `<tr><th></th>${cols.map(c=>`<th>${esc(T(c))}</th>`).join('')}</tr>`;
-      const body2 = rows2.map(r => `
-        <tr>
-          <td>${esc(T(r))}</td>
-          ${cols.map(c => `<td><input type="radio" name="${name}[${escAttr(r)}]" value="${escAttr(c)}"${values2[r]===c?' checked':''} /></td>`).join('')}
-        </tr>`).join('');
-      input = `<table class="erf-matrix"><thead>${head}</thead><tbody>${body2}</tbody></table>`;
-      break;
-    }
-
-    case 'hidden':
-      // Must still go through wrapField()'s data-field-id/data-field-type
-      // wrapper — that's what getVal()/fieldEl() key off of to read this
-      // field's value back out on submit. Returning bare <input> here (as
-      // this used to) meant the value could never actually be collected.
-      input = `<input type="hidden" id="${id}" name="${name}"${valAttr} />`;
-      break;
-
-    default:
-      input = `<input type="text" id="${id}" name="${name}"${valAttr}${ph}${reqAttr} />`;
-  }
-
-  return wrapField(field, input, id);
+  // A type may override how its shell is drawn (a lone checkbox owns its label;
+  // a heading has no shell at all).
+  const input = typeof out === 'string' ? out : out.input;
+  const wrap = (typeof out === 'string' ? def.wrap : (out.wrap || def.wrap)) || 'default';
+  if (wrap === 'none') return input;
+  return wrapField(field, input, id, { hideLabel: wrap === 'hide-label' });
 }
 
 function wrapField(field, inputHtml, id, { hideLabel = false } = {}) {
@@ -398,26 +158,66 @@ function wrapField(field, inputHtml, id, { hideLabel = false } = {}) {
   const label = hideLabel ? '' : `<label class="erf-label" for="${id}">${esc(field.label)}${req}</label>`;
   const helper = field.helper_text && field.field_type !== 'consent'
     ? `<p class="erf-helper">${esc(field.helper_text)}</p>` : '';
-  return `<div class="erf-field" data-field-id="${escAttr(field.id)}" data-field-type="${escAttr(field.field_type)}">${label}${helper}${inputHtml}<p class="erf-error" role="alert" aria-live="polite"></p></div>`;
+  // Width is a 12-column span. 12 (the default) emits nothing, so a form that
+  // has never been touched renders exactly the markup it always did.
+  const w = [12, 6, 4, 3].includes(Number(field.width)) ? Number(field.width) : 12;
+  const style = w === 12 ? '' : ` style="--erf-w:${w}"`;
+  return `<div class="erf-field" data-field-id="${escAttr(field.id)}" data-field-type="${escAttr(field.field_type)}"${style}>${label}${helper}${inputHtml}<p class="erf-error" role="alert" aria-live="polite"></p></div>`;
+}
+
+// A `heading` field opens a group that runs until the next heading — the
+// cheapest way to get real sections without a second table or a container field
+// type nobody would find. group_style lives on the heading row.
+// ponytail: flat groups only; add nesting if organizers actually ask for it.
+function renderFieldGroups(list, render) {
+  let out = '', open = false;
+  for (const f of list) {
+    if (f.field_type === 'heading') {
+      if (open) { out += '</div>'; open = false; }
+      const g = (f.group_style && typeof f.group_style === 'object') ? f.group_style : {};
+      const cls = ['erf-group', g.box === 'card' ? 'erf-group--card' : '', g.divider ? 'erf-group--divider' : '']
+        .filter(Boolean).join(' ');
+      out += render(f);
+      // A heading with no styling asked for stays a plain divider, as before.
+      if (g.box === 'card' || g.divider || g.columns) { out += `<div class="${cls}">`; open = true; }
+      continue;
+    }
+    out += render(f);
+  }
+  return out + (open ? '</div>' : '');
 }
 
 // ── full form HTML renderer ───────────────────────────────
 
+// The :root block is generated by formVars() per render — the form gained its
+// own design tokens (width, density, label placement, input style) and a fixed
+// string of PLACEHOLDER swaps could not express them.
 const FORM_CSS = `
-:root {
-  --erf-primary: PRIMARY;
-  --erf-accent:  ACCENT;
-  --erf-bg:      BG;
-  --erf-surface: SURFACE;
-  --erf-text:    TEXT;
-  --erf-muted:   rgba(255,255,255,0.5);
-  --erf-border:  rgba(255,255,255,0.12);
-  --erf-radius:  8px;
-  --erf-font:    FONT;
-}
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: var(--erf-font); background: var(--erf-bg); color: var(--erf-text); line-height: 1.6; padding: 0; }
-.erf-wrap { max-width: 580px; margin: 0 auto; padding: 32px 20px 60px; }
+.erf-wrap { max-width: var(--erf-width, 580px); margin: 0 auto; padding: 32px 20px 60px; }
+/* Fields sit on a 12-column grid and span all 12 unless told otherwise, so a
+   form that sets no widths is laid out exactly as it was before the grid. */
+.erf-step, .erf-fields { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--erf-gap, 16px); align-content: start; }
+.erf-field { grid-column: span var(--erf-w, 12); }
+.erf-step-title, .erf-heading-block, .erf-group { grid-column: 1 / -1; }
+@media (max-width: 560px) { .erf-field { grid-column: span 12; } }
+/* A heading field opens a group that runs to the next heading. */
+.erf-group { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--erf-gap, 16px); }
+.erf-group--card { background: var(--erf-surface); border: 1px solid var(--erf-border);
+  border-radius: var(--erf-radius); padding: 20px; margin-bottom: 16px; }
+.erf-group--divider { border-top: 1px solid var(--erf-border); padding-top: 20px; margin-top: 4px; }
+/* Label placement is a token, not a rewrite of every field's markup. */
+.erf--labels-inline .erf-field { display: grid; grid-template-columns: 34% 1fr; align-items: baseline; column-gap: 12px; }
+.erf--labels-inline .erf-field > .erf-error { grid-column: 2; }
+.erf--labels-hidden .erf-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.erf--inputs-filled input, .erf--inputs-filled select, .erf--inputs-filled textarea { background: var(--erf-surface); border-color: transparent; }
+.erf--inputs-underline input, .erf--inputs-underline select, .erf--inputs-underline textarea {
+  border-width: 0 0 1px 0; border-radius: 0; padding-inline: 0; background: transparent; }
+.erf--compact .erf-field { margin-bottom: 10px; }
+.erf--compact input, .erf--compact select, .erf--compact textarea { padding: 8px 12px; }
 .erf-title { font-size: 22px; font-weight: 800; margin-bottom: 24px; }
 .erf-progress { display: flex; gap: 0; margin-bottom: 28px; }
 .erf-progress-step { flex: 1; text-align: center; }
@@ -472,6 +272,9 @@ input[type=file] { padding: 8px; cursor: pointer; }
 .erf-check input { margin-top: 3px; flex-shrink: 0; width: auto; }
 .erf-consent-note { font-size: 11.5px; opacity: .55; margin: 5px 0 0 26px; }
 .erf-error { font-size: 12px; color: #ff5e7e; margin-top: 4px; display: none; }
+.erf-disqualified { margin-top: 18px; padding: 14px 16px; border-radius: var(--erf-radius);
+  border: 1px solid var(--erf-border); background: color-mix(in srgb, var(--erf-text) 5%, transparent);
+  font-size: 14px; line-height: 1.55; }
 .erf-field.has-error input, .erf-field.has-error select, .erf-field.has-error textarea { border-color: #ff5e7e; }
 .erf-field.has-error .erf-error { display: block; }
 .erf-nav { display: flex; justify-content: space-between; align-items: center; margin-top: 24px; gap: 10px; }
@@ -564,10 +367,36 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
   const submitLabel = esc(T(event.form_submit_label || 'Register'));
   const gfUrl    = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
 
-  const css = FORM_CSS
-    .replace('PRIMARY', primary).replace('ACCENT', accent)
-    .replace('BG', bg).replace('SURFACE', surface)
-    .replace('TEXT', text).replace('FONT', `'${font}', sans-serif`);
+  const design = (event.theme && typeof event.theme === 'object' ? event.theme : {}) || {};
+  const formCfg = design.form || {};
+  const num = (v, d) => (Number.isFinite(+v) ? +v : d);
+  const safe = (v, allowed, d) => (allowed.includes(v) ? v : d);
+  // The form's own tokens, on top of the event's colours. Absent = exactly the
+  // values that were hardcoded here before, so an event with no theme renders
+  // byte-identical.
+  const rootCss = `:root {
+  --erf-primary: ${primary};
+  --erf-accent:  ${accent};
+  --erf-bg:      ${bg};
+  --erf-surface: ${surface};
+  --erf-text:    ${text};
+  --erf-muted:   color-mix(in srgb, ${text} 55%, transparent);
+  --erf-border:  color-mix(in srgb, ${text} 14%, transparent);
+  --erf-radius:  ${num(formCfg.radius, 8)}px;
+  --erf-width:   ${num(formCfg.width, 580)}px;
+  --erf-gap:     ${num(formCfg.gap, 16)}px;
+  --erf-font:    '${font}', sans-serif;
+}`;
+  const shellClasses = [
+    'erf-wrap',
+    formCfg.density === 'compact' ? 'erf--compact' : '',
+    formCfg.labels && formCfg.labels !== 'above' ? `erf--labels-${safe(formCfg.labels, ['inline', 'hidden'], 'above')}` : '',
+    formCfg.inputs && formCfg.inputs !== 'outline' ? `erf--inputs-${safe(formCfg.inputs, ['filled', 'underline'], 'outline')}` : '',
+  ].filter(Boolean).join(' ');
+  // Same trust model as a page section's override_css: owner/admin authored,
+  // stored as-is, appended last so it wins.
+  const customCss = typeof formCfg.custom_css === 'string' ? formCfg.custom_css : '';
+  const css = rootCss + FORM_CSS + customCss;
 
   // ---- attendee type selector ----
   const typeSelector = types.length > 1 ? `
@@ -596,7 +425,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
 
     const stepDivs = steps.map((s, i) => {
       const stepFields = fields.filter(f => f.step_id === s.id);
-      const fieldsHtml = stepFields.map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('');
+      const fieldsHtml = renderFieldGroups(stepFields, f => renderFieldHtml(f, prefillValue(f), { preview }));
       return `
         <div class="erf-step${i===0?' active':''}" data-step-idx="${i}" id="${formId}_step_${i}">
           <div class="erf-step-title">${esc(localize(s, LANG, ['title']).title)}</div>
@@ -609,7 +438,7 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
     const unassignedHtml = unassigned.length ? `
       <div class="erf-step" data-step-idx="${steps.length}" id="${formId}_step_${steps.length}">
         <div class="erf-step-title">${esc(T('Additional information'))}</div>
-        ${unassigned.map(f => renderFieldHtml(f, prefillValue(f), { preview })).join('')}
+        ${renderFieldGroups(unassigned, f => renderFieldHtml(f, prefillValue(f), { preview }))}
         ${whatsappConsentHtml(event, fields, formId)}
       </div>` : '';
     // A hidden field with no (or a dangling) step_id must still exist in the
@@ -632,15 +461,14 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
     // Single page. Built-ins are ordinary rows now (see migration 006), so they
     // render through the same path as everything else — which is what makes them
     // editable and reorderable, and what lets gatherBuyer() find them.
-    const visibleHtml = fields
-      .filter(f => f.field_type !== 'hidden')
-      .map(f => renderFieldHtml(f, prefillValue(f), { preview }))
-      .join('');
+    const visibleHtml = renderFieldGroups(
+      fields.filter(f => f.field_type !== 'hidden'),
+      f => renderFieldHtml(f, prefillValue(f), { preview }));
     const hiddenHtml = fields
       .filter(f => f.field_type === 'hidden')
       .map(f => renderFieldHtml(f, prefillValue(f), { preview }))
       .join('');
-    formBody = `${visibleHtml}${whatsappConsentHtml(event, fields, formId)}${hiddenHtml}
+    formBody = `<div class="erf-fields">${visibleHtml}${whatsappConsentHtml(event, fields, formId)}${hiddenHtml}</div>
       <input type="hidden" name="__attendee_type_id" id="${formId}_type_hidden" />
       <button type="submit" class="erf-btn erf-btn-primary erf-btn-block" id="${formId}_submit">${submitLabel}</button>`;
   }
@@ -670,7 +498,7 @@ ${embed ? `<style>
 </style>` : ''}
 </head>
 <body>
-<div class="erf-wrap">
+<div class="${shellClasses}">
   <h1 class="erf-title">${esc(event.title)}</h1>
   ${typeSelector}
   <form id="${formId}" novalidate style="${types.length > 1 ? 'display:none;' : ''}">
@@ -678,6 +506,7 @@ ${embed ? `<style>
       <label>${esc(T('Company website'))}<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
     </div>
     ${formBody}
+    <p class="erf-disqualified" id="${formId}_disqualified" role="status" aria-live="polite" style="display:none;"></p>
     <p class="erf-global-error" id="${formId}_global_err"></p>
   </form>
   <div class="erf-success" id="${formId}_success">
@@ -743,24 +572,33 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
   function qs(sel, root) { return (root||document).querySelector(sel); }
   function qsa(sel, root) { return [...(root||document).querySelectorAll(sel)]; }
   function fieldEl(fieldId) { return qs('[data-field-id="'+fieldId+'"]'); }
+  // How to read each type's answer comes from the field registry, not a switch
+  // here that has to be kept in step with it by hand.
+  var READERS = ${JSON.stringify(FIELD_READERS)};
   function getVal(fieldId) {
     var el = fieldEl(fieldId);
     if (!el) return '';
-    var ft = el.dataset.fieldType;
-    if (ft === 'checkbox' || ft === 'multiselect') {
-      var checked = qsa('input[type=checkbox]:checked', el).map(function(i){return i.value;});
-      return JSON.stringify(checked);
+    switch (READERS[el.dataset.fieldType] || 'input') {
+      case 'checkboxes':
+        return JSON.stringify(qsa('input[type=checkbox]:checked', el).map(function(i){ return i.value; }));
+      case 'radio': {
+        var r = qs('input[type=radio]:checked', el);
+        return r ? r.value : '';
+      }
+      case 'matrix': {
+        var out = {};
+        qsa('input[type=radio]:checked', el).forEach(function(i){
+          var m = /\[(.+)\]$/.exec(i.name);
+          if (m) out[m[1]] = i.value;
+        });
+        return JSON.stringify(out);
+      }
+      case 'none': return '';
+      default: {
+        var inp = qs('input,select,textarea', el);
+        return inp ? inp.value : '';
+      }
     }
-    if (ft === 'radio') {
-      var r = qs('input[type=radio]:checked', el);
-      return r ? r.value : '';
-    }
-    if (ft === 'rating') {
-      var rr = qs('input[type=radio]:checked', el);
-      return rr ? rr.value : '';
-    }
-    var inp = qs('input,select,textarea', el);
-    return inp ? inp.value : '';
   }
   function getAllVals() {
     var vals = {};
@@ -769,73 +607,45 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     return vals;
   }
 
-  // ---- logic evaluation (mirrors server-side evaluateLogic) ----
-  function evalCond(cond, vals) {
-    var actual = vals[cond.field_id] || '';
-    var target = cond.value;
-    var aStr = String(actual).toLowerCase();
-    var tStr = String(target||'').toLowerCase();
-    switch (cond.op) {
-      case 'equals':       return aStr === tStr;
-      case 'not_equals':   return aStr !== tStr;
-      case 'contains':     return aStr.includes(tStr);
-      case 'not_contains': return !aStr.includes(tStr);
-      case 'is_empty':     return !actual || actual === '';
-      case 'is_not_empty': return !!(actual && actual !== '');
-      case 'greater_than': return parseFloat(actual) > parseFloat(target);
-      case 'less_than':    return parseFloat(actual) < parseFloat(target);
-      case 'is_one_of': {
-        var targets = Array.isArray(target) ? target.map(function(t){return String(t).toLowerCase();}) : [tStr];
-        var actuals; try { actuals = JSON.parse(actual); } catch(_) { actuals = [actual]; }
-        if (!Array.isArray(actuals)) actuals = [actuals];
-        return actuals.some(function(a){return targets.indexOf(String(a).toLowerCase())>-1;});
-      }
-      case 'is_not_one_of': {
-        var targets2 = Array.isArray(target) ? target.map(function(t){return String(t).toLowerCase();}) : [tStr];
-        var actuals2; try { actuals2 = JSON.parse(actual); } catch(_) { actuals2 = [actual]; }
-        if (!Array.isArray(actuals2)) actuals2 = [actuals2];
-        return !actuals2.some(function(a){return targets2.indexOf(String(a).toLowerCase())>-1;});
-      }
-      default: return true;
-    }
-  }
-  function evalGroup(conds, match, vals) {
-    if (!conds||!conds.length) return true;
-    if (match === 'any') return conds.some(function(c){return evalCond(c,vals);});
-    return conds.every(function(c){return evalCond(c,vals);});
-  }
+  // ---- logic evaluation ----
+  // The server's evaluator, inlined verbatim (see FORM_LOGIC_SRC). Same rules,
+  // same edge cases, one place to change them.
+${FORM_LOGIC_SRC}
+  var LAST_LOGIC = null;
   function applyLogic() {
     var vals = getAllVals();
+    var res = evaluateLogic(FIELDS, vals, selectedTypeId);
+    LAST_LOGIC = res;
     FIELDS.forEach(function(f) {
       var el = fieldEl(f.id);
       if (!el) return;
-      // attendee type filter
-      if (f.attendee_type_ids && f.attendee_type_ids.length && selectedTypeId) {
-        if (f.attendee_type_ids.indexOf(selectedTypeId) === -1) {
-          el.style.display = 'none'; return;
-        }
+      el.style.display = res.visibleIds.has(f.id) ? '' : 'none';
+      // Required state is part of the same answer, so the asterisk and the
+      // browser's own validation follow the rules too.
+      var control = qs('input,select,textarea', el);
+      if (control && control.type !== 'hidden') {
+        var req = res.requiredIds.has(f.id);
+        control.required = req;
+        el.classList.toggle('erf-required', req);
       }
-      var visible = true;
-      var rules = Array.isArray(f.logic_rules) ? f.logic_rules : [];
-      rules.forEach(function(rule) {
-        var passes = evalGroup(rule.conditions, rule.match||'all', vals);
-        if (!passes) return;
-        if (rule.action === 'hide') visible = false;
-        if (rule.action === 'show') visible = true;
+      var hidden = res.hiddenOptions[f.id] || [];
+      qsa('[data-option-val]', el).forEach(function(optEl) {
+        optEl.style.display = hidden.indexOf(optEl.dataset.optionVal) > -1 ? 'none' : '';
       });
-      el.style.display = visible ? '' : 'none';
-      // option visibility
-      if (f.visible_options && f.visible_options.length) {
-        var optEls = el.querySelectorAll('[data-option-val]');
-        optEls.forEach(function(optEl) {
-          var optVal = optEl.dataset.optionVal;
-          var rule = f.visible_options.find(function(r){return r.option_value===optVal;});
-          if (!rule) return;
-          var show = evalGroup(rule.conditions, rule.match||'all', vals);
-          optEl.style.display = show ? '' : 'none';
-        });
-      }
     });
+    applyDisqualified(res);
+  }
+  // A disqualifying answer ends the form: say so, and stop it being sent. The
+  // server re-checks and 422s regardless.
+  function applyDisqualified(res) {
+    var panel = qs('#' + formId + '_disqualified');
+    if (!panel) return;
+    panel.style.display = res.disqualified ? '' : 'none';
+    panel.textContent = res.disqualifyMessage || ${J('Thanks — unfortunately this event is not a match for your answers.')};
+    qsa('button[type=submit], .erf-next', formEl || document).forEach(function(b) { b.disabled = res.disqualified; });
+  }
+  function stepIsSkipped(stepId) {
+    return !!(LAST_LOGIC && stepId && LAST_LOGIC.skippedStepIds.has(stepId));
   }
 
   // ---- attendee type selection ----
@@ -867,6 +677,8 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     qsa('.erf-progress-step').forEach(function(p,i){
       p.classList.toggle('active', i===idx);
       p.classList.toggle('done', i<idx);
+      // Don't count a step nobody will be asked.
+      p.style.display = stepIsSkipped((STEPS[i] || {}).id) ? 'none' : '';
     });
     var backBtn  = qs('#' + formId + '_back');
     var nextBtn  = qs('#' + formId + '_next');
@@ -877,13 +689,20 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
     if (subBtn)   subBtn.style.display   = isLast ? '' : 'none';
     currentStep = idx;
   }
+  // A skipped step is stepped over, not just hidden — otherwise Next lands on
+  // an empty page and Back traps you on it.
+  function nextVisibleStep(from, dir) {
+    var i = from + dir;
+    while (i > 0 && i < totalSteps - 1 && stepIsSkipped((STEPS[i] || {}).id)) i += dir;
+    return Math.max(0, Math.min(totalSteps - 1, i));
+  }
   var nextBtn = qs('#' + formId + '_next');
   var backBtn = qs('#' + formId + '_back');
   if (nextBtn) nextBtn.addEventListener('click', function() {
-    if (currentStep < totalSteps - 1) showStep(currentStep + 1);
+    if (currentStep < totalSteps - 1) showStep(nextVisibleStep(currentStep, 1));
   });
   if (backBtn) backBtn.addEventListener('click', function() {
-    if (currentStep > 0) showStep(currentStep - 1);
+    if (currentStep > 0) showStep(nextVisibleStep(currentStep, -1));
   });
 
   // ---- live logic on field change ----

@@ -410,7 +410,7 @@ export default function formsRoutes(pool) {
       const {
         label, field_type, required, placeholder, helper_text,
         options, validation, logic_rules, visible_options,
-        attendee_type_ids, step_id, field_key, attendee_editable,
+        attendee_type_ids, step_id, field_key, attendee_editable, width,
       } = req.body;
 
       if (!label) return res.status(400).json({ error: 'label is required' });
@@ -476,8 +476,8 @@ export default function formsRoutes(pool) {
         `INSERT INTO event_registration_fields
            (event_id, step_id, label, field_type, required, placeholder, helper_text,
             options, validation, logic_rules, visible_options, attendee_type_ids, sort_order,
-            field_key, is_built_in, attendee_editable)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+            field_key, is_built_in, attendee_editable, width)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
         [
           ev.id, step_id ?? null, label, field_type || 'text', isRequired,
           placeholder ?? null, helper_text ?? null,
@@ -494,6 +494,7 @@ export default function formsRoutes(pool) {
           // PATCH /api/me. Forced off here so the toggle can't be smuggled in
           // at creation time on a keyed field.
           !resolvedKey && !!attendee_editable,
+          [12, 6, 4, 3].includes(Number(width)) ? Number(width) : 12,
         ]
       );
       res.status(201).json(rows[0]);
@@ -538,10 +539,16 @@ export default function formsRoutes(pool) {
       // person who answered it, in the app's profile screen. Per field, and off
       // by default, because "dietary requirement" and "which company do you
       // represent" are not the same decision.
+      // width: how many of the 12 columns this field spans (migration 046).
+      // group_style: how the group a `heading` field opens is presented.
       const allowed = ['label','field_type','required','placeholder','helper_text',
                        'options','validation','logic_rules','visible_options',
-                       'attendee_type_ids','step_id','sort_order','i18n','attendee_editable'];
-      const jsonFields = new Set(['options','validation','logic_rules','visible_options','i18n']);
+                       'attendee_type_ids','step_id','sort_order','i18n','attendee_editable',
+                       'width','group_style'];
+      const jsonFields = new Set(['options','validation','logic_rules','visible_options','i18n','group_style']);
+      if (req.body.width !== undefined && ![12, 6, 4, 3].includes(Number(req.body.width))) {
+        return res.status(400).json({ error: 'width must be 12, 6, 4 or 3' });
+      }
       const sets = []; const vals = []; let i = 1;
 
       for (const k of allowed) {

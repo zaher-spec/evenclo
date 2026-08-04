@@ -127,25 +127,6 @@ const A = {
 const gradient = (from, to, angle = 165) => ({ type: 'gradient', gradient: { from, to, angle } });
 const solid = (color) => ({ type: 'color', color });
 
-// Signature hero styling. Injected as scoped override_css on the hero section
-// only (one hero per page). Everything here is additive — the hero still
-// renders through renderHero, so all inline-editable fields and the section's
-// visual controls keep working; a client can tweak or clear this in the code
-// panel. Uses the aurora theme's own colors so it stays on-brand.
-const AURORA_HERO_CSS = [
-  '.evc-hero{background:',
-  'radial-gradient(120% 80% at 15% 8%, rgba(124,92,255,0.45) 0%, rgba(124,92,255,0) 55%),',
-  'radial-gradient(110% 75% at 85% 12%, rgba(224,73,196,0.38) 0%, rgba(224,73,196,0) 52%),',
-  'radial-gradient(120% 90% at 50% 100%, rgba(56,189,248,0.30) 0%, rgba(56,189,248,0) 55%),',
-  'linear-gradient(180deg, #070a16 0%, #0a0f22 100%);}',
-  '.evc-hero-overlay{background:radial-gradient(120% 120% at 50% 0%, rgba(7,10,22,0) 30%, rgba(7,10,22,0.55) 100%);}',
-  '.evc-hero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;',
-  'background-image:linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);',
-  'background-size:64px 64px;mask-image:radial-gradient(70% 60% at 50% 40%, #000 0%, transparent 75%);',
-  '-webkit-mask-image:radial-gradient(70% 60% at 50% 40%, #000 0%, transparent 75%);opacity:0.5;}',
-  '.evc-hero-badge{background:rgba(255,255,255,0.06);border-color:rgba(255,255,255,0.18);color:#e9e2ff;backdrop-filter:blur(6px);}',
-  '.evc-hero-title{background:linear-gradient(92deg,#ffffff 0%,#dcccff 46%,#ffdd9b 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}',
-].join('');
 
 const auroraTemplate = {
   key: 'aurora',
@@ -186,8 +167,20 @@ const auroraTemplate = {
           cta_label: 'Get Tickets', cta_url: '/register',
           cta2_label: 'Explore Schedule', cta2_url: '#schedule',
         },
-        settings: { anims: A.hero },
-        override_css: AURORA_HERO_CSS,
+        settings: {
+          // The luminous wash is three glow layers and a faint grid, all keyed
+          // to the theme's own colours; the wordmark is the gradient type fill.
+          background: gradient('#070a16', '#0a0f22', 180),
+          decor: [
+            { type: 'glow', at: 'top-start', color: 'primary', strength: 0.45, size: '70vw' },
+            { type: 'glow', at: 'top-end',   color: 'accent',  strength: 0.30, size: '62vw' },
+            { type: 'glow', at: 'bottom',    color: 'primary', strength: 0.28, size: '80vw' },
+            { type: 'grid', size: 64, color: 'text', opacity: 0.05, fade: 'bottom' },
+          ],
+          chip: { style: 'soft', case: 'upper', tracking: 0.08 },
+          type: { heading: { font: 'display', fill: 'gradient', tracking: -0.02 } },
+          anims: A.hero,
+        },
       },
 
       // Social-proof stats band right under the hero — instant credibility.
@@ -358,38 +351,7 @@ function phSvg(c1, c2, label = '') {
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
 }
 
-// Page-wide light polish, injected once via the navbar's override_css (it's the
-// first section on every page, so this <style> applies globally). Kept small and
-// safe to edit: it fixes the two things a light theme needs on top of the base —
-// a readable section kicker colour and soft lifted card shadows.
-const VIVID_POLISH_CSS = [
-  '.evc-label{color:var(--ev-primary);letter-spacing:.14em;}',
-  '.evc-speaker-card,.evc-ticket-card,.evc-testimonial-card,.evc-gallery-item{box-shadow:0 12px 30px rgba(30,27,58,.07);}',
-  '.evc-speaker-card:hover,.evc-ticket-card:hover{box-shadow:0 20px 44px rgba(225,29,116,.16);}',
-  '.evc-nav-link{font-weight:600;}',
-  '.evc-hero-cta,.evc-btn-primary{font-weight:700;}',
-].join('');
 
-// Signature light hero: soft multi-colour wash, floaty blurred blobs, a
-// gradient-clipped wordmark, and a light scrim (replacing the base dark hero
-// overlay). Scoped to the one hero on the page; additive, so all hero content
-// stays inline-editable.
-const VIVID_HERO_CSS = [
-  '.evc-hero{background:',
-  'radial-gradient(70% 60% at 12% 8%, #ffe1ec 0%, rgba(255,225,236,0) 60%),',
-  'radial-gradient(64% 60% at 88% 6%, #e9e2ff 0%, rgba(233,226,255,0) 60%),',
-  'radial-gradient(82% 82% at 50% 110%, #d7f0ff 0%, rgba(215,240,255,0) 60%),',
-  'linear-gradient(180deg,#fffdfc 0%,#fff6fa 100%);}',
-  '.evc-hero::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;filter:blur(4px);',
-  'background:',
-  'radial-gradient(closest-side, rgba(255,61,129,.18), transparent) 8% 76%/220px 220px no-repeat,',
-  'radial-gradient(closest-side, rgba(124,58,237,.15), transparent) 92% 24%/260px 260px no-repeat,',
-  'radial-gradient(closest-side, rgba(255,202,58,.22), transparent) 80% 88%/190px 190px no-repeat;}',
-  '.evc-hero-overlay{background:radial-gradient(120% 130% at 50% -10%, rgba(255,255,255,0) 45%, rgba(255,255,255,.5) 100%);}',
-  '.evc-hero-badge{background:#ffffff;border-color:#ffca3a;color:#b45309;box-shadow:0 8px 20px rgba(124,58,237,.10);}',
-  '.evc-hero-title{background:linear-gradient(96deg,#7c3aed 0%,#e11d74 52%,#ff922b 100%);-webkit-background-clip:text;background-clip:text;color:transparent;}',
-  '.evc-hero-subtitle{color:#57506f;}',
-].join('');
 
 const vividTemplate = {
   key: 'vivid',
@@ -419,7 +381,6 @@ const vividTemplate = {
           { label: 'Tickets', page_slug: '#tickets' },
           { label: 'FAQ', page_slug: '#faq' },
         ] },
-        override_css: VIVID_POLISH_CSS,
       },
 
       // Full-screen playful hero (video-ready in the builder)
@@ -431,8 +392,19 @@ const vividTemplate = {
           cta_label: 'Grab Your Spot', cta_url: '/register',
           cta2_label: 'See the Vibe', cta2_url: '#gallery',
         },
-        settings: { anims: A.hero },
-        override_css: VIVID_HERO_CSS,
+        settings: {
+          // Pastel wash + floaty blobs, as decor rather than a stylesheet.
+          background: gradient('#fffdfc', '#fff6fa', 180),
+          decor: [
+            { type: 'glow', at: 'top-start',    color: 'primary', strength: 0.18, size: '58vw' },
+            { type: 'glow', at: 'top-end',      color: '#7c3aed', strength: 0.15, size: '54vw' },
+            { type: 'glow', at: 'bottom',       color: 'accent',  strength: 0.22, size: '66vw' },
+          ],
+          chip: { style: 'soft', shape: 'pill', color: 'primary' },
+          type: { heading: { font: 'display', fill: 'gradient' } },
+          colors: { muted: '#57506f' },
+          anims: A.hero,
+        },
       },
 
       // Energetic stats band on a butter→blush pastel
@@ -565,7 +537,7 @@ const vividTemplate = {
       slug: 'register', title: 'Register', isHome: false, sortOrder: 1,
     });
     await insertSections(client, regId, [
-      { type: 'navbar', content: { cta_button_label: 'Grab Tickets', cta_button_url: '/register', nav_links: [] }, override_css: VIVID_POLISH_CSS },
+      { type: 'navbar', content: { cta_button_label: 'Grab Tickets', cta_button_url: '/register', nav_links: [] }, settings: { chip: { color: 'primary' } } },
       {
         type: 'registration_form',
         content: { heading: "Let's do this", success_message: "You're in! 🎉 Check your email for your QR ticket." },
@@ -825,15 +797,17 @@ const prismTemplate = {
 //  TEMPLATE 6 — "meridian"  (editorial conference: alternating ink/paper bands)
 //  A midnight hero under a starfield and concentric horizon rings, then the page
 //  alternates ink-dark and paper-light bands the way a printed programme does.
-//  The alternation is pure section settings — colors.bg/colors.surface flip the
-//  card colours per band — so every band stays a normal, editable section.
-//  Syne for display and IBM Plex Mono for the kickers are pulled in by the
-//  polish CSS; the theme font stays a full 400–900 family so the base @import
-//  never 404s.
+//
+//  This template carries NO override_css. Everything that makes it look like
+//  itself — three type families, the hero decor, the ruled stat band, the
+//  four-up cards, the split CTA — is settings the organizer can find and change
+//  in the Style tab. That is the whole point of it: it is not a skin bolted on
+//  over the component library, it is the component library used properly, and
+//  anything it does is available to every other event.
 // ════════════════════════════════════════════════════════════════════════════
 
-// Paper band: an inverted light section inside a dark theme. Cards go white,
-// hairlines re-derive from the ink text (see wrapSectionShell).
+// Paper band: an inverted light section inside a dark theme. Cards go white and
+// hairlines re-derive from the ink text (see wrapSectionShell's colors block).
 const paper = (extra = {}) => ({
   background: solid('#f3f0fa'),
   colors: { text: '#160f35', muted: '#4a4270', bg: '#f3f0fa', surface: '#ffffff' },
@@ -842,60 +816,39 @@ const paper = (extra = {}) => ({
 });
 const ink = (extra = {}) => ({ spacing: { paddingTop: 'lg', paddingBottom: 'lg' }, ...extra });
 
-// Page-wide polish, injected once through the navbar's override_css (first
-// section on every page). Two typefaces and the micro-typography that carries
-// this look: mono kickers, an uppercase display hero, and a stats band ruled
-// with hairlines instead of gaps.
-const MERIDIAN_POLISH_CSS = [
-  "@import url('https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap');",
-  "h1,h2,h3,h4,.evc-hero-title,.evc-stat-value,.evc-cd-val,.evc-ticket-price,.evc-ticket-amount",
-  "{font-family:'Syne',var(--ev-font);letter-spacing:-.03em;}",
-  // Syne has no Arabic; the translated page falls back to the theme face.
-  ':lang(ar) h1,:lang(ar) h2,:lang(ar) h3,:lang(ar) h4{font-family:var(--ev-font);}',
-  '.evc-label,.evc-stat-label,.evc-cd-lbl,.evc-countdown-label,.evc-gallery-caption,',
-  '.evc-session-time,.evc-session-track,.evc-sponsor-tier-name,.evc-ticket-period,',
-  '.evc-trust-signal,.evc-hero-badge,.evc-footer-bottom',
-  "{font-family:'IBM Plex Mono',ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;}",
-  '.evc-label{font-size:.6875rem;font-weight:500;color:var(--ev-text-muted);}',
-  '.evc-hero-badge{background:transparent;font-size:.6875rem;font-weight:500;}',
-  // Ruled stats band — 1px of border showing between cells, no gaps.
-  '.evc-stats-grid{gap:1px;background:var(--ev-border);border-block:1px solid var(--ev-border);text-align:start;}',
-  '.evc-stat{background:var(--ev-surface);padding:28px 22px;}',
-  '.evc-stat-label{margin-top:10px;}',
-].join('');
-
-// Signature hero: night gradient, a masked starfield, a magenta ground glow and
-// the concentric horizon rings. All additive and colour-derived from the theme,
-// so the organizer's colour picker still reaches it.
-const MERIDIAN_HERO_CSS = [
-  '.evc-hero{background:',
-  'radial-gradient(76% 60% at 50% 118%, color-mix(in srgb, var(--ev-primary) 46%, transparent) 0%, transparent 62%),',
-  'linear-gradient(178deg, var(--ev-bg) 0%, color-mix(in srgb, var(--ev-bg) 62%, var(--ev-primary)) 100%);}',
-  '.evc-hero::before{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;opacity:.42;',
-  'background-image:radial-gradient(rgba(255,255,255,.5) 1px, transparent 1px);background-size:44px 44px;',
-  'mask-image:linear-gradient(to bottom, rgba(0,0,0,1), transparent 58%);',
-  '-webkit-mask-image:linear-gradient(to bottom, rgba(0,0,0,1), transparent 58%);}',
-  '.evc-hero::after{content:"";position:absolute;left:50%;bottom:-30vw;width:104vw;height:104vw;',
-  'transform:translateX(-50%);border-radius:50%;z-index:1;pointer-events:none;',
-  'background:repeating-radial-gradient(circle at 50% 50%, transparent 0 62px,',
-  'color-mix(in srgb, var(--ev-accent) 24%, transparent) 62px 63px);',
-  'mask-image:linear-gradient(to top, rgba(0,0,0,1) 10%, transparent 62%);',
-  '-webkit-mask-image:linear-gradient(to top, rgba(0,0,0,1) 10%, transparent 62%);}',
-  '.evc-hero-overlay{background:linear-gradient(180deg, transparent 45%, color-mix(in srgb, var(--ev-bg) 88%, transparent) 100%);}',
-  '.evc-hero-title{text-transform:uppercase;font-weight:800;letter-spacing:-.045em;line-height:.9;}',
-].join('');
+// The two type treatments this look repeats: a tight display face for headings
+// and a wide-tracked mono for every small label.
+const DISPLAY = { font: 'display', tracking: -0.035 };
+const MONO    = { font: 'mono', tracking: 0.18, case: 'upper' };
+const TYPE    = { heading: DISPLAY, eyebrow: MONO };
 
 const meridianTemplate = {
   key: 'meridian',
   name: 'Meridian',
   tagline: 'An editorial conference site — midnight hero, then ink and paper bands.',
   theme: {
-    primary_color: '#e8447e', // magenta (hero glow, timeline, highlights)
-    accent_color: '#ffc24b',  // solar (CTA buttons, rings, kickers)
+    primary_color: '#e8447e', // magenta (hero glow, meters, highlights)
+    accent_color: '#ffc24b',  // solar (CTA buttons, rings, keynote tags)
     bg_color: '#0a0e2e',      // night
     surface_color: '#0d1236', // raised night panel
     text_color: '#f3f0fa',    // paper
-    font_family: 'Chivo',     // grotesque with the full 400–900 range
+    font_family: 'IBM Plex Sans', // body
+    // Three faces, each asking only for the weights it has. Syne stops at 800:
+    // under the old one-family-fits-all request (400..900) its 900 came back
+    // missing and every display heading rendered as fake bold, which is why
+    // this template originally settled for one compromise family.
+    design: {
+      v: 2,
+      fonts: {
+        display: { family: 'Syne',          weights: [600, 700, 800] },
+        body:    { family: 'IBM Plex Sans', weights: [400, 500, 600] },
+        mono:    { family: 'IBM Plex Mono', weights: [400, 500] },
+        arabic:  { family: 'Cairo',         weights: [400, 600, 700] },
+      },
+      tracking:  { display: -0.045, heading: -0.035, eyebrow: 0.18 },
+      container: { width: '1300px', gutter: 'clamp(18px,3vw,44px)' },
+      radius:    { sm: '6px', md: '14px', lg: '18px' },
+    },
   },
   async seed(client, eventId) {
     const homeId = await createPage(client, eventId, {
@@ -905,60 +858,112 @@ const meridianTemplate = {
     await insertSections(client, homeId, [
       {
         type: 'navbar',
-        content: { cta_button_label: 'Get Tickets', cta_button_url: '/register', nav_links: [
-          { label: 'About', page_slug: '#about' },
-          { label: 'Speakers', page_slug: '#speakers' },
-          { label: 'Schedule', page_slug: '#schedule' },
-          { label: 'Tickets', page_slug: '#tickets' },
-          { label: 'Venue', page_slug: '#venue' },
-          { label: 'FAQ', page_slug: '#faq' },
-        ] },
-        override_css: MERIDIAN_POLISH_CSS,
+        content: {
+          cta_button_label: 'Get tickets', cta_button_url: '/register',
+          cta2_button_label: 'Apply to speak', cta2_button_url: '#',
+          nav_links: [
+            { label: 'About', page_slug: '#about' },
+            { label: 'Speakers', page_slug: '#speakers' },
+            { label: 'Schedule', page_slug: '#schedule' },
+            { label: 'Tickets', page_slug: '#tickets' },
+            { label: 'Venue', page_slug: '#venue' },
+            { label: 'FAQ', page_slug: '#faq' },
+          ],
+        },
+        settings: { type: { eyebrow: MONO } },
       },
+
+      // The signature hero: starfield, ground glow and horizon rings are three
+      // decor layers, and every colour in them is a theme token — change the
+      // accent and the rings follow.
       {
         type: 'hero',
         content: {
-          title: '', badge_text: 'Registration open',
+          title: '', // falls back to the event title
+          pills: [
+            { text: 'Registration open', style: 'live' },
+            { text: 'Early bird pricing', style: 'hot' },
+          ],
           subtitle: 'Three days of talks, workshops and the conversations that happen between them.',
           cta_label: 'Get your ticket', cta_url: '/register',
           cta2_label: 'See the programme', cta2_url: '#schedule',
+          micro: 'Free transfer to a colleague until the week before.',
+          countdown: true,
+          scroll_cue: 'Scroll',
         },
-        settings: { anims: A.hero },
-        override_css: MERIDIAN_HERO_CSS,
+        settings: {
+          type: { heading: { font: 'display', case: 'upper', tracking: -0.045, leading: 0.9, size: '4xl' }, eyebrow: MONO },
+          chip: { style: 'outline', case: 'upper', tracking: 0.14, size: 11 },
+          decor: [
+            { type: 'stars', size: 44, opacity: 0.42, fade: 'bottom' },
+            { type: 'glow',  at: 'bottom', color: 'primary', strength: 0.42, size: '76vw' },
+            { type: 'rings', at: 'bottom', color: 'accent', strength: 0.24, gap: 62, fade: 'top' },
+          ],
+          anims: A.hero,
+        },
       },
-      {
-        type: 'countdown',
-        content: { label: 'Doors open in', live_label: 'We are live — welcome.' },
-        settings: { background: solid('#0d1236'), spacing: { paddingTop: 'md', paddingBottom: 'md' },
-          anims: { item: { preset: 'fade-up', duration: 600, stagger: 80 } } },
-      },
+
+      // Ruled figures band — hairline gaps instead of card gutters.
       {
         type: 'stats_social_proof',
-        content: { stats: [
-          { value: '3,000', label: 'Attendees' },
-          { value: '120',   label: 'Talks' },
-          { value: '64',    label: 'Exhibitors' },
-          { value: '22',    label: 'Countries' },
+        content: { layout: 'figures', stats: [
+          { value: '3,000', label: 'Attendees',  note: 'Capped, so the halls stay walkable' },
+          { value: '120',   label: 'Talks',      note: 'Every one vetted by the committee' },
+          { value: '64',    label: 'Exhibitors', note: 'One floor, no booth arms race' },
+          { value: '22',    label: 'Countries',  note: 'Mostly regional, some further out' },
         ] },
-        settings: { background: solid('#0d1236'), spacing: { paddingTop: 'none', paddingBottom: 'md' },
-          anims: { item: { preset: 'fade-up', duration: 560, stagger: 70 } } },
+        settings: {
+          background: solid('#0d1236'),
+          grid: { columns: 4, columnsMd: 2, columnsSm: 2, divider: 'hairline' },
+          card: { padding: 26 }, layout: { align: 'start' },
+          spacing: { paddingTop: 'none', paddingBottom: 'none' },
+          type: { eyebrow: MONO },
+          anims: { item: { preset: 'fade-up', duration: 560, stagger: 70 } },
+        },
       },
 
       // ── paper band ──
       {
         type: 'about_event',
         content: {
+          layout: 'split-cards',
           label: 'About the event', heading: 'For the people who ship, not the people who sell.',
+          description: 'Real cases, real numbers, and speakers who still have the scar tissue.',
+          meters_heading: "Who's in the room",
+          meters: [
+            { label: 'Product', value: '34%' },
+            { label: 'Engineering', value: '24%' },
+            { label: 'Design', value: '19%' },
+            { label: 'Growth & marketing', value: '15%' },
+            { label: 'Founders & investors', value: '8%' },
+          ],
           highlights: [
             { icon: '01', title: 'No pay-to-speak', description: 'Sponsors get booths and workshops. The main stage is earned through review.' },
             { icon: '02', title: 'Cases, not overviews', description: 'Every speaker brings one shipped thing: what it cost and what the numbers did.' },
             { icon: '03', title: 'Hallways are the programme', description: 'Long lunches, a quiet room, and matchmaking with people on your exact problem.' },
           ],
         },
-        settings: paper({ anims: A.center }),
+        settings: paper({ card: { style: 'fill', padding: 22 }, type: TYPE, anims: A.center }),
       },
-      { type: 'speakers',        content: { label: 'The lineup', heading: 'Speakers', people: [], source: 'live' }, settings: ink({ corners: 'soft', anims: A.headGrid }) },
-      { type: 'schedule_agenda', content: { label: 'Programme', heading: 'The days, hour by hour', days: [], source: 'live' }, settings: paper({ corners: 'soft', anims: A.headSlide }) },
+
+      {
+        type: 'speakers',
+        content: { label: 'The lineup', heading: 'Speakers', people: [], source: 'live' },
+        settings: ink({
+          grid: { columns: 4, columnsMd: 2, gap: 14 },
+          card: { style: 'ghost', padding: 20, hover: 'border' },
+          media: { shape: 'circle', aspect: '1/1' },
+          chip: { style: 'outline' }, type: TYPE, anims: A.headGrid,
+        }),
+      },
+
+      // Day pills over a ruled table — the printed-programme reading.
+      {
+        type: 'schedule_agenda',
+        content: { layout: 'grid', label: 'Programme', heading: 'The days, hour by hour', days: [], source: 'live' },
+        settings: paper({ chip: { style: 'soft', case: 'upper', size: 10 }, type: TYPE, anims: A.headSlide }),
+      },
+
       {
         type: 'gallery',
         content: {
@@ -970,33 +975,109 @@ const meridianTemplate = {
             { url: phSvg('#0e1338', '#ffc24b'), caption: 'The hallway track' },
           ],
         },
-        settings: ink({ corners: 'soft', anims: A.headZoom }),
+        settings: ink({
+          grid: { columns: 4, columnsMd: 2, gap: 12 },
+          media: { aspect: '4/3', captions: 'overlay' },
+          type: TYPE, anims: A.headZoom,
+        }),
       },
+
       {
         type: 'pricing_tickets',
-        content: { label: 'Tickets', heading: 'Every pass covers all days', subtitle: 'Early pricing ends when the allocation runs out — whichever comes first.', tiers: [] },
-        settings: paper({ corners: 'soft', anims: A.headGrid }),
+        content: {
+          label: 'Tickets', heading: 'Every pass covers all days',
+          subtitle: 'Early pricing ends when the allocation runs out — whichever comes first.',
+          footnote: 'Prices exclude VAT · Refundable in full up to a month before · Transferable to a colleague until the week before.',
+          tiers: [],
+        },
+        settings: paper({
+          grid: { columns: 4, columnsMd: 2, gap: 14 },
+          card: { style: 'outline', padding: 24 },
+          type: TYPE, anims: A.headGrid,
+        }),
       },
-      { type: 'testimonials', content: { label: 'From last year', heading: 'What the room said', items: [] }, settings: ink({ background: solid('#0d1236'), corners: 'soft', anims: A.headGrid }) },
-      { type: 'sponsors',     content: { label: 'Partners', heading: 'Backed by teams who hire from this room', tiers: [] }, settings: ink({ anims: A.headGrid }) },
-      { type: 'venue_location', content: { label: 'Venue', heading: 'Where it happens' }, settings: paper({ corners: 'soft', anims: A.headSlide }) },
-      { type: 'faq_accordion',  content: { label: 'FAQ', heading: 'Before you ask', faqs: [] }, settings: ink({ anims: A.headGrid }) },
+
+      {
+        type: 'testimonials',
+        content: { label: 'From last year', heading: 'What the room said', mark: 'quote', items: [] },
+        settings: ink({
+          background: solid('#0d1236'),
+          grid: { columns: 3, columnsMd: 1, gap: 14 },
+          card: { style: 'ghost', padding: 24 },
+          type: TYPE, anims: A.headGrid,
+        }),
+      },
+
+      {
+        type: 'sponsors',
+        content: {
+          layout: 'rows', label: 'Partners', heading: 'Backed by teams who hire from this room',
+          footer_text: 'Sponsor packages close before the programme is published. Booths, workshops and stage naming — never main-stage talks.',
+          footer_cta_label: 'Get the sponsor pack', footer_cta_url: '/exhibit',
+          tiers: [],
+        },
+        settings: ink({ chip: { style: 'text' }, type: TYPE, anims: A.headGrid }),
+      },
+
+      {
+        type: 'venue_location',
+        content: { label: 'Venue', heading: 'Where it happens', amenities: [
+          { label: 'Getting there', text: 'Add the nearest metro stop, shuttle or parking here.' },
+          { label: 'Access', text: 'Step-free routes, quiet room, and interpretation if you offer it.' },
+        ] },
+        settings: paper({ type: TYPE, anims: A.headSlide }),
+      },
+
+      {
+        type: 'faq_accordion',
+        content: { layout: 'columns', label: 'FAQ', heading: 'Before you ask', faqs: [] },
+        settings: ink({ type: TYPE, anims: A.headGrid }),
+      },
+
+      // Split band: the ask on one side, and on the other an email box that
+      // hands the address to the registration form to prefill (no list to run).
       {
         type: 'registration_cta',
         content: {
+          layout: 'split', label: 'Registration is open',
           heading: 'Seats are limited. Then the price goes up.',
           subtitle: 'Register in under a minute and get your QR ticket by email.',
           cta_label: 'Get your ticket', cta_url: '/register',
           trust_signals: ['Instant confirmation', 'Free transfer to a colleague'],
+          capture_label: 'Not ready yet?',
+          capture_text: 'Get the programme drop and one reminder before the price changes. Nothing else.',
+          capture_placeholder: 'name@company.com', capture_button_label: 'Keep me posted',
+          capture_fine_print: 'One email a month. Unsubscribe in a click.',
         },
         settings: {
           background: gradient('#2a1e63', '#8a2a55', 120),
           colors: { text: '#f3f0fa', muted: 'rgba(243,240,250,0.82)' },
           spacing: { paddingTop: 'xl', paddingBottom: 'xl' },
-          anims: A.band,
+          decor: [{ type: 'glow', at: 'top-end', color: 'accent', strength: 0.35, size: '52vw' }],
+          type: TYPE, anims: A.band,
         },
       },
-      { type: 'footer', content: { tagline: 'See you there.', links: [], social_links: [] }, settings: { background: solid('#080b24') } },
+
+      {
+        type: 'footer',
+        content: {
+          tagline: 'See you there.',
+          columns: [
+            { heading: 'Event', links: [
+              { label: 'About', url: '#about' }, { label: 'Speakers', url: '#speakers' },
+              { label: 'Schedule', url: '#schedule' }, { label: 'Venue', url: '#venue' } ] },
+            { heading: 'Take part', links: [
+              { label: 'Buy a ticket', url: '/register' }, { label: 'Exhibit or sponsor', url: '/exhibit' } ] },
+            { heading: 'Contact', links: [{ label: 'FAQ', url: '#faq' }] },
+          ],
+          legal_links: [], social_links: [],
+        },
+        settings: {
+          background: solid('#080b24'),
+          grid: { template: '1.4fr 1fr 1fr 1fr', gap: 40 },
+          chip: { style: 'outline' }, type: { eyebrow: MONO },
+        },
+      },
     ]);
 
     const regId = await createPage(client, eventId, {
@@ -1005,15 +1086,23 @@ const meridianTemplate = {
     await insertSections(client, regId, [
       {
         type: 'navbar',
-        content: { cta_button_label: 'Get Tickets', cta_button_url: '/register', nav_links: [] },
-        override_css: MERIDIAN_POLISH_CSS,
+        content: { cta_button_label: 'Get tickets', cta_button_url: '/register', nav_links: [] },
+        settings: { type: { eyebrow: MONO } },
       },
       {
         type: 'registration_form',
         content: { heading: 'Register', success_message: "You're in. Check your email for your QR ticket." },
-        settings: { background: gradient('#0d1236', '#0a0e2e', 178), spacing: { paddingTop: 'xl', paddingBottom: 'xl' } },
+        settings: {
+          background: gradient('#0d1236', '#0a0e2e', 178),
+          spacing: { paddingTop: 'xl', paddingBottom: 'xl' },
+          type: TYPE,
+        },
       },
-      { type: 'footer', content: { tagline: 'See you there.', links: [], social_links: [] }, settings: { background: solid('#080b24') } },
+      {
+        type: 'footer',
+        content: { tagline: 'See you there.', columns: [], legal_links: [], social_links: [] },
+        settings: { background: solid('#080b24'), type: { eyebrow: MONO } },
+      },
     ]);
   },
 };
