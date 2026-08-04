@@ -2,7 +2,7 @@ import express from 'express';
 import multer from 'multer';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
-import { applyLocalFields } from '../tz.js';
+import { applyLocalFields, resolveLocalTimes, safeTz } from '../tz.js';
 
 // Agenda (tracks + sessions) + Speakers modules, plus session-level check-in.
 // Mounted at /dashboard/api. Everything requires a tenant session and event
@@ -75,6 +75,7 @@ export default function programRoutes(pool) {
     return out.join('\r\n');
   }
   function parseCsv(text) {
+    text = String(text).replace(/^﻿/, ''); // Excel's BOM would hide the first header
     const rows = []; let row = [], field = '', inQ = false;
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
@@ -358,13 +359,16 @@ export default function programRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT s.title, s.description, t.name AS track, s.starts_at, s.ends_at, s.room AS location,
+        `SELECT s.title, s.description, t.name AS track,
+                to_char(s.starts_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS starts_at,
+                to_char(s.ends_at   AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS ends_at,
+                s.room AS location,
                 s.session_type, s.capacity, s.check_in_enabled, s.hidden,
                 COALESCE((SELECT string_agg(spk.full_name, '; ' ORDER BY ss.sort_order)
                           FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
                           WHERE ss.session_id = s.id), '') AS speakers
          FROM sessions s LEFT JOIN tracks t ON t.id = s.track_id
-         WHERE s.event_id = $1 ORDER BY s.sort_order`, [ev.id]);
+         WHERE s.event_id = $1 ORDER BY s.sort_order`, [ev.id, safeTz(ev.timezone)]);
       const headers = ['title', 'description', 'track', 'starts_at', 'ends_at', 'location', 'session_type', 'capacity', 'check_in_enabled', 'hidden', 'speakers'];
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', 'attachment; filename="sessions.csv"');
@@ -380,6 +384,17 @@ export default function programRoutes(pool) {
       const text = typeof req.body === 'string' ? req.body : (req.body.csv || '');
       const records = parseCsv(text);
       if (!records.length) return res.status(400).json({ error: 'No rows found' });
+      // CSV times are the venue's clock, same as every other schedule field — resolve
+      // them in one round trip rather than handing raw text to a timestamptz column.
+      const dayOnly = v => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v} 00:00` : v);
+      const at = await resolveLocalTimes(pool, ev.timezone, records.flatMap(r => [dayOnly(r.starts_at), dayOnly(r.ends_at)]));
+      for (let i = 0; i < records.length; i++) {
+        for (const [j, f] of [[0, 'starts_at'], [1, 'ends_at']]) {
+          const raw = records[i][f];
+          if (raw && !at[i * 2 + j]) return res.status(400).json({ error: `Row ${i + 2}: "${raw}" is not a valid date and time (use YYYY-MM-DD HH:MM)` });
+          records[i][f] = at[i * 2 + j] || null;
+        }
+      }
       await client.query('BEGIN');
       // preload tracks + speakers for name matching
       const { rows: tracks } = await client.query(`SELECT id, name FROM tracks WHERE event_id = $1`, [ev.id]);
@@ -402,8 +417,8 @@ export default function programRoutes(pool) {
         const { rows: ns } = await client.query(
           `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, check_in_enabled, capacity)
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
-          [ev.id, trackId, r.title, r.description || null, r.starts_at || null, r.ends_at || null, r.location || null,
-           r.session_type || 'talk', so, truthy(r.check_in_enabled), r.capacity ? parseInt(r.capacity, 10) : null]);
+          [ev.id, trackId, r.title, r.description || null, r.starts_at, r.ends_at, r.location || null,
+           r.session_type || 'talk', so, truthy(r.check_in_enabled), Number.isFinite(+r.capacity) && r.capacity ? parseInt(r.capacity, 10) : null]);
         if (r.speakers) {
           const names = r.speakers.split(/[;|]/).map(x => x.trim()).filter(Boolean);
           let ord = 0;
