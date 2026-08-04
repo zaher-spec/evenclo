@@ -1400,6 +1400,16 @@ function openThemeDrawer() {
   }, 500);
   const queue = (k, v) => { pending[k] = v; save(); };
 
+  // Same events.logo_url the setup wizard and the Overview tab write — the
+  // navbar, the footer, the cover, the exhibitor portal and every email read
+  // it, so there is one logo per event and this is a second door to it.
+  const lg = el(body, 'div', 'style-section');
+  lg.innerHTML = '<h4>Logo</h4>';
+  lg.appendChild(buildImageWidget(event_.logo_url || '', url => { event_.logo_url = url; queue('logo_url', url || null); }));
+  const lgNote = el(lg, 'p', 'field-note');
+  lgNote.textContent = 'Replaces the event name in the site header. Also used on the exhibitor portal and in emails. '
+    + 'With no logo the header shows the event name as text.';
+
   const co = el(body, 'div', 'style-section');
   co.innerHTML = '<h4>Colors</h4>';
   co.appendChild(colorField('Primary (buttons, links)', event_.primary_color || '#6c47ff', v => queue('primary_color', v)));

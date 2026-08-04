@@ -1243,6 +1243,13 @@ const SETTINGS_CSS = `
 .evc-sec-wrap { position: relative; }
 .evc-sw-overlay, .evc-sw-decor { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
 .evc-sw--layered > *:not(.evc-sw-overlay):not(.evc-sw-decor) { position: relative; z-index: 1; }
+/* Decor layers are deliberately oversized — a 104vw ring set, a glow hanging
+   off the bottom edge. Unclipped they widen the DOCUMENT, and since every
+   section is a centred max-width container, the whole page then sits off-centre
+   with dead space down one side; the narrower the viewport, the worse the
+   ratio, which is why it only ever showed up on phones. clip, not hidden, so a
+   sticky child inside a decorated section still sticks. */
+.evc-sw--layered { overflow: clip; }
 .evc-sw--bg > section, .evc-sw--bg > footer, .evc-sw--bg > header { background: transparent !important; }
 .evc-sw--pad > section, .evc-sw--pad > footer { padding-top: var(--sw-pt) !important; padding-bottom: var(--sw-pb) !important; }
 .evc-sec-wrap .evc-container { max-width: var(--sw-maxw, var(--ev-container, 1140px)); }
@@ -1633,8 +1640,11 @@ const KNOB_CSS = `
 .evc-reg-cta--split .evc-reg-cta-inner { display: grid; grid-template-columns: 1.15fr .85fr; gap: clamp(24px, 4vw, 60px); align-items: center; text-align: start; }
 .evc-reg-cta--split .evc-trust-signals { justify-content: flex-start; }
 .evc-cta-side-text { font-size: 0.95rem; margin-top: 10px; }
-.evc-cta-capture { display: flex; gap: 9px; margin-top: 16px; }
-.evc-cta-capture input { flex: 1; min-width: 0; height: 48px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--ev-border); background: color-mix(in srgb, var(--ev-bg) 45%, transparent); color: var(--ev-text); font-family: var(--ev-font); font-size: 0.95rem; }
+/* Wraps rather than overflows: an <input>'s intrinsic width (~20ch) is its
+   min-content contribution even with min-width:0, so a nowrap row here set the
+   whole grid track ~50px wider than a phone and pushed the page off-centre. */
+.evc-cta-capture { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 16px; }
+.evc-cta-capture input { flex: 1 1 200px; min-width: 0; height: 48px; padding: 0 18px; border-radius: 999px; border: 1px solid var(--ev-border); background: color-mix(in srgb, var(--ev-bg) 45%, transparent); color: var(--ev-text); font-family: var(--ev-font); font-size: 0.95rem; }
 .evc-cta-capture input:focus { outline: none; border-color: var(--ev-accent); }
 .evc-cta-fine { font-family: var(--ev-font-mono); font-size: 0.68rem; margin-top: 12px; color: var(--ev-text-muted); }
 @media (max-width: 860px) { .evc-reg-cta--split .evc-reg-cta-inner { grid-template-columns: 1fr; } }
@@ -3054,6 +3064,13 @@ dialog.evc-modal[open] { animation: evc-modal-in 0.28s cubic-bezier(.22,.61,.36,
 
 /* ── Responsive ─────────────────────────────────────────── */
 @media (max-width: 900px) {
+  /* The navbar collapses here, not at 640: brand + links + language + two CTAs
+     is ~950px of content, so between 641 and 900 the row ran past the viewport
+     and the CTAs sat off-screen. Everything it hides is in the hamburger. */
+  .evc-navbar-menu { display: none; }
+  .evc-navbar-actions .evc-nav-cta { display: none; }
+  .evc-hamburger { display: flex; }
+
   .evc-about-grid { grid-template-columns: 1fr; }
   .evc-about-visual { order: -1; }
   .evc-venue-grid { grid-template-columns: 1fr; }
@@ -3065,10 +3082,6 @@ dialog.evc-modal[open] { animation: evc-modal-in 0.28s cubic-bezier(.22,.61,.36,
 }
 
 @media (max-width: 640px) {
-  .evc-navbar-menu { display: none; }
-  .evc-navbar-actions .evc-nav-cta { display: none; }
-  .evc-hamburger { display: flex; }
-
   .evc-speakers-grid { grid-template-columns: 1fr; }
   .evc-testimonials-grid { grid-template-columns: 1fr; }
   .evc-pricing-grid { grid-template-columns: 1fr; }

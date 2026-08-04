@@ -99,6 +99,13 @@ export default function programRoutes(pool) {
   // Translations (migration 047): { ar: { title: '…' } }. Anything else is
   // dropped rather than written — this column is read by the public renderer.
   const i18nOf = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
+  // CSV carries the same translations as `<column>_ar`. Blank cells are stored as
+  // nothing at all, so the public page falls back to English key by key.
+  const arFromCsv = (r, map) => {
+    const a = {};
+    for (const k in map) if (r[map[k]]) a[k] = r[map[k]];
+    return Object.keys(a).length ? { ar: a } : null;
+  };
 
   // ════════════════════════════════════════════════════════════════════════
   //  TRACKS
@@ -361,7 +368,9 @@ export default function programRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { rows } = await pool.query(
+      // ?template=1 is the same file with no rows — what the import dialog hands
+      // out, so the header line can never drift from what the importer reads.
+      const rows = req.query.template ? [] : (await pool.query(
         `SELECT s.title, s.description, t.name AS track,
                 to_char(s.starts_at AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS starts_at,
                 to_char(s.ends_at   AT TIME ZONE $2, 'YYYY-MM-DD HH24:MI') AS ends_at,
@@ -369,12 +378,16 @@ export default function programRoutes(pool) {
                 s.session_type, s.capacity, s.check_in_enabled, s.hidden,
                 COALESCE((SELECT string_agg(spk.full_name, '; ' ORDER BY ss.sort_order)
                           FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
-                          WHERE ss.session_id = s.id), '') AS speakers
+                          WHERE ss.session_id = s.id), '') AS speakers,
+                s.i18n->'ar'->>'title' AS title_ar,
+                s.i18n->'ar'->>'description' AS description_ar,
+                s.i18n->'ar'->>'room' AS location_ar,
+                t.i18n->'ar'->>'name' AS track_ar
          FROM sessions s LEFT JOIN tracks t ON t.id = s.track_id
-         WHERE s.event_id = $1 ORDER BY s.sort_order`, [ev.id, safeTz(ev.timezone)]);
-      const headers = ['title', 'description', 'track', 'starts_at', 'ends_at', 'location', 'session_type', 'capacity', 'check_in_enabled', 'hidden', 'speakers'];
+         WHERE s.event_id = $1 ORDER BY s.sort_order`, [ev.id, safeTz(ev.timezone)])).rows;
+      const headers = ['title', 'description', 'track', 'starts_at', 'ends_at', 'location', 'session_type', 'capacity', 'check_in_enabled', 'hidden', 'speakers', 'title_ar', 'description_ar', 'location_ar', 'track_ar'];
       res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', 'attachment; filename="sessions.csv"');
+      res.setHeader('Content-Disposition', `attachment; filename="sessions${req.query.template ? '-template' : ''}.csv"`);
       res.send(toCsv(headers, rows));
     } catch (e) { next(e); }
   });
@@ -412,16 +425,20 @@ export default function programRoutes(pool) {
           trackId = trackByName.get(r.track.toLowerCase());
           if (!trackId) {
             const so = await nextSortC(client, 'tracks', 'event_id = $1', [ev.id]);
-            const { rows: nt } = await client.query(`INSERT INTO tracks (event_id, name, sort_order) VALUES ($1,$2,$3) RETURNING id`, [ev.id, r.track, so]);
+            // track_ar only lands on the row that first introduces the track —
+            // a track that already exists is translated in the Program editor.
+            const { rows: nt } = await client.query(`INSERT INTO tracks (event_id, name, sort_order, i18n) VALUES ($1,$2,$3,$4) RETURNING id`,
+              [ev.id, r.track, so, arFromCsv(r, { name: 'track_ar' })]);
             trackId = nt[0].id; trackByName.set(r.track.toLowerCase(), trackId);
           }
         }
         const so = await nextSortC(client, 'sessions', 'event_id = $1', [ev.id]);
         const { rows: ns } = await client.query(
-          `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, check_in_enabled, capacity)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, check_in_enabled, capacity, i18n)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
           [ev.id, trackId, r.title, r.description || null, r.starts_at, r.ends_at, r.location || null,
-           r.session_type || 'talk', so, truthy(r.check_in_enabled), Number.isFinite(+r.capacity) && r.capacity ? parseInt(r.capacity, 10) : null]);
+           r.session_type || 'talk', so, truthy(r.check_in_enabled), Number.isFinite(+r.capacity) && r.capacity ? parseInt(r.capacity, 10) : null,
+           arFromCsv(r, { title: 'title_ar', description: 'description_ar', room: 'location_ar' })]);
         if (r.speakers) {
           const names = r.speakers.split(/[;|]/).map(x => x.trim()).filter(Boolean);
           let ord = 0;
@@ -584,11 +601,16 @@ export default function programRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { rows } = await pool.query(
-        `SELECT full_name, title, organization, bio, photo_url, hidden FROM speakers WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
-      const headers = ['full_name', 'title', 'organization', 'bio', 'photo_url', 'hidden'];
+      const rows = req.query.template ? [] : (await pool.query(
+        `SELECT full_name, title, organization, bio, photo_url, hidden,
+                i18n->'ar'->>'full_name'    AS full_name_ar,
+                i18n->'ar'->>'title'        AS title_ar,
+                i18n->'ar'->>'organization' AS organization_ar,
+                i18n->'ar'->>'bio'          AS bio_ar
+           FROM speakers WHERE event_id = $1 ORDER BY sort_order`, [ev.id])).rows;
+      const headers = ['full_name', 'title', 'organization', 'bio', 'photo_url', 'hidden', 'full_name_ar', 'title_ar', 'organization_ar', 'bio_ar'];
       res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', 'attachment; filename="speakers.csv"');
+      res.setHeader('Content-Disposition', `attachment; filename="speakers${req.query.template ? '-template' : ''}.csv"`);
       res.send(toCsv(headers, rows));
     } catch (e) { next(e); }
   });
@@ -606,9 +628,10 @@ export default function programRoutes(pool) {
         if (!name) continue;
         const so = await nextSort('speakers', 'sort_order', 'event_id = $1', [ev.id]);
         await pool.query(
-          `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order)
-           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-          [ev.id, name, r.title || r.job_title || null, r.organization || null, r.bio || null, r.photo_url || null, so]);
+          `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, i18n)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+          [ev.id, name, r.title || r.job_title || null, r.organization || null, r.bio || null, r.photo_url || null, so,
+           arFromCsv(r, { full_name: 'full_name_ar', title: 'title_ar', organization: 'organization_ar', bio: 'bio_ar' })]);
         created++;
       }
       res.json({ created });

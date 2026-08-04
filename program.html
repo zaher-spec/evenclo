@@ -14,7 +14,7 @@ input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--
 input[type=checkbox]{ width:auto; }
 input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple); }
 label { display:block; font-size:11px; font-weight:600; color:var(--text-muted); margin:12px 0 4px; }
-.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:7px 13px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:7px 13px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; text-decoration:none; }
 .btn:hover { border-color:var(--border-lt); }
 .btn-primary { background:var(--purple); border-color:var(--purple); color:#fff; }
 .btn-sm { padding:4px 9px; font-size:11.5px; border-radius:6px; }
@@ -206,7 +206,8 @@ async function init(){
   $('attendees-link').href='/attendees.html?event='+encodeURIComponent(eventId);
   // The timezone lands before the first render, so no session time is ever
   // painted in the wrong zone and then corrected.
-  try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';AR_ON=!!(ev&&ev.arabic_enabled);}catch{ $('event-name').textContent=''; }
+  // There is no GET /events/:id — the list is the only read of an event row.
+  try{const ev=(await api('/events')||[]).find(e=>e.id===eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';AR_ON=!!ev&&ev.arabic_enabled!==false;}catch{ $('event-name').textContent=''; }
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>switchTab(t.dataset.tab));
   $('add-session').onclick=()=>openSession(null);
   $('add-track').onclick=()=>openTrack(null);
@@ -440,7 +441,18 @@ function openSpeaker(id){
   };
 }
 /* ---------- CSV import ---------- */
-function importCsv(kind){const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const text=await f.text();
+// The template is the export with no rows, so the columns handed out are always
+// the columns the importer reads — including the _ar translation ones.
+function importCsv(kind){
+  $('modal-inner').innerHTML=`<h3>Import ${kind}</h3>
+    <div class="hint">Download the template, fill one row per ${kind==='sessions'?'session':'speaker'}, and upload it. Column names must match; extra columns are ignored. Every row is added as new — nothing existing is replaced.${AR_ON?' The <code>_ar</code> columns are the Arabic version, and can be left blank.':''}</div>
+    <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button>
+      <a class="btn" href="${DASH}/events/${eventId}/${kind}/export?template=1">Download template</a>
+      <button class="btn btn-primary" id="imp-pick">Choose file…</button></div>`;
+  $('modal').classList.add('on');
+  $('imp-pick').onclick=()=>{closeModal();pickCsv(kind);};
+}
+function pickCsv(kind){const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;const text=await f.text();
   try{const r=await fetch(DASH+'/events/'+eventId+'/'+kind+'/import',{method:'POST',headers:{'Content-Type':'text/csv'},credentials:'include',body:text});const d=await r.json();if(!r.ok)throw new Error(d.error||'Import failed');toast('Imported '+d.created+' row(s)');await refresh();}catch(e){toast(e.message,1);}};inp.click();}
 /* ---------- session check-in drawer ---------- */
 let ciSession=null;

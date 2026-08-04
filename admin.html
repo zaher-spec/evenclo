@@ -785,6 +785,13 @@
           <h3>Event details</h3>
           <label class="ov-label">Event name</label>
           <input type="text" id="ov-title" class="ov-input" />
+          <label class="ov-label">Logo</label>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <img id="ov-logo-prev" alt="" style="width:56px;height:56px;object-fit:contain;border-radius:8px;background:#f0ecf6;border:1px solid var(--border);flex:none;display:none;" />
+            <input type="file" id="ov-logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="max-width:260px;" />
+            <button type="button" class="btn btn-secondary btn-sm" id="ov-logo-clear" style="display:none;">Remove</button>
+          </div>
+          <div class="sub" id="ov-logo-msg" style="margin-top:2px;">Shown in your site header, the exhibitor portal and your emails. Save details to apply.</div>
           <div class="ov-row2">
             <div><label class="ov-label">Starts</label><input type="datetime-local" id="ov-starts" class="ov-input" /></div>
             <div><label class="ov-label">Ends</label><input type="datetime-local" id="ov-ends" class="ov-input" /></div>
@@ -1295,10 +1302,44 @@
     } catch (err) { msg.textContent = err.message; }
   });
 
+  // Held locally so the logo saves with the rest of the details on one button
+  // rather than being a second, invisible save. '' means "clear it".
+  let ovLogoUrl = '';
+  function renderOvLogo() {
+    const img = document.getElementById('ov-logo-prev');
+    img.style.display = ovLogoUrl ? '' : 'none';
+    if (ovLogoUrl) img.src = ovLogoUrl;
+    document.getElementById('ov-logo-clear').style.display = ovLogoUrl ? '' : 'none';
+  }
+  document.getElementById('ov-logo-file').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    const msg = document.getElementById('ov-logo-msg');
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { msg.textContent = 'Image too large (max 5MB).'; e.target.value = ''; return; }
+    msg.textContent = 'Uploading…';
+    try {
+      const fd = new FormData(); fd.append('image', file);
+      const res = await fetch(`${DASH_API}/events/${currentEvent.id}/images`, { method: 'POST', body: fd, credentials: 'include' });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((d && d.error) || 'Upload failed');
+      ovLogoUrl = d.url;
+      renderOvLogo();
+      msg.textContent = 'Uploaded — hit Save details to apply.';
+    } catch (err) { msg.textContent = err.message; }
+    e.target.value = '';
+  });
+  document.getElementById('ov-logo-clear').addEventListener('click', () => {
+    ovLogoUrl = '';
+    renderOvLogo();
+    document.getElementById('ov-logo-msg').textContent = 'Logo cleared — hit Save details to apply.';
+  });
+
   async function loadOverview() {
     const ev = currentEvent;
     if (!ev) return;
     document.getElementById('ov-title').value   = ev.title || '';
+    ovLogoUrl = ev.logo_url || '';
+    renderOvLogo();
     renderOverviewTimezones(ev.timezone);
     document.getElementById('ov-starts').value  = isoToVenue(ev.starts_at, ev.timezone);
     document.getElementById('ov-ends').value    = isoToVenue(ev.ends_at, ev.timezone);
@@ -1790,6 +1831,7 @@
         venue_name: document.getElementById('ov-venue').value.trim(),
         venue_city: document.getElementById('ov-city').value.trim(),
         venue_address: document.getElementById('ov-address').value.trim(),
+        logo_url: ovLogoUrl || null,
       };
       const updated = await api(`/events/${currentEvent.id}`, { method: 'PATCH', body });
       currentEvent = { ...currentEvent, ...updated };
