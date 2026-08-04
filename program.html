@@ -58,6 +58,9 @@ label { display:block; font-size:11px; font-weight:600; color:var(--text-muted);
 .badge.cap { background:rgba(255,163,69,.16); color:#b5701e; }
 .badge.type { background:var(--surface2); color:var(--text-muted); }
 .emptybox { text-align:center; color:var(--text-dim); padding:40px 20px; }
+.ar-block { margin-top:14px; border:1px solid var(--border); border-radius:8px; padding:2px 10px 10px; background:var(--surface2); }
+.ar-block summary { cursor:pointer; font-size:11.5px; font-weight:700; color:var(--text-muted); padding:8px 0; }
+.ar-block input, .ar-block textarea { direction:rtl; text-align:right; }
 /* speakers grid */
 .spk-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:12px; }
 .spk-card { display:flex; gap:11px; align-items:flex-start; background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:12px; }
@@ -119,6 +122,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--text-muted);
   <button class="btn btn-sm" id="imp-sessions">Import CSV</button>
   <button class="btn btn-sm" id="exp-sessions">Export CSV</button>
   <input type="search" id="search-agenda" placeholder="Search sessions…" />
+  <button class="btn btn-sm" id="all-agenda">Select all</button>
   <span class="count-pill" id="count-agenda"></span>
 </div>
 <div class="bulkbar" id="bulk-agenda">
@@ -139,6 +143,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--text-muted);
   <button class="btn btn-sm" id="imp-speakers">Import CSV</button>
   <button class="btn btn-sm" id="exp-speakers">Export CSV</button>
   <input type="search" id="search-speakers" placeholder="Search speakers…" />
+  <button class="btn btn-sm" id="all-speakers">Select all</button>
   <span class="count-pill" id="count-speakers"></span>
 </div>
 <div class="bulkbar" id="bulk-speakers">
@@ -182,6 +187,15 @@ function fmtRange(a,b){
   return b?s+' – '+EvenTz.fmt(b,TZ,{hour:'2-digit',minute:'2-digit'}):s;
 }
 
+// Arabic translations (migration 047) live in an `i18n` jsonb column keyed by
+// language, same as the form builder. Blank fields are stored as nothing at all,
+// so the public page falls back to English per key.
+let AR_ON=false;
+const arv=(row,k)=>esc((((row&&row.i18n)||{}).ar||{})[k]||'');
+const av=id=>{const e=$(id);return e?e.value.trim():'';};
+function arBlock(rows){return AR_ON?`<details class="ar-block"><summary>العربية · Arabic (optional)</summary>${rows}</details>`:'';}
+function arBody(o){const a={};for(const k in o)if(o[k])a[k]=o[k];return Object.keys(a).length?{ar:a}:null;}
+
 let tracks=[],sessions=[],speakers=[],tab='agenda';
 const selA=new Set(),selP=new Set();
 
@@ -192,7 +206,7 @@ async function init(){
   $('attendees-link').href='/attendees.html?event='+encodeURIComponent(eventId);
   // The timezone lands before the first render, so no session time is ever
   // painted in the wrong zone and then corrected.
-  try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';}catch{ $('event-name').textContent=''; }
+  try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';AR_ON=!!(ev&&ev.arabic_enabled);}catch{ $('event-name').textContent=''; }
   document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>switchTab(t.dataset.tab));
   $('add-session').onclick=()=>openSession(null);
   $('add-track').onclick=()=>openTrack(null);
@@ -205,6 +219,8 @@ async function init(){
   $('search-speakers').oninput=renderSpeakers;
   $('ba-clear').onclick=()=>{selA.clear();renderAgenda();};
   $('bp-clear').onclick=()=>{selP.clear();renderSpeakers();};
+  $('all-agenda').onclick=()=>selectAll(selA,'#agenda-list .sess-cbx');
+  $('all-speakers').onclick=()=>selectAll(selP,'#speakers-list .spk-cbx');
   document.querySelectorAll('#bulk-agenda [data-ba]').forEach(b=>b.onclick=()=>bulkAgenda(b.dataset.ba));
   document.querySelectorAll('#bulk-speakers [data-bp]').forEach(b=>b.onclick=()=>bulkSpeakers(b.dataset.bp));
   $('ba-track').onchange=()=>{if($('ba-track').value){bulkAgenda('move_track',$('ba-track').value);$('ba-track').value='';}};
@@ -297,6 +313,13 @@ function renderSpeakers(){
   updateBulk();
 }
 /* ---------- bulk ---------- */
+// Selects what is on screen, so it follows the search box rather than fighting
+// it — the rendered checkboxes ARE the filtered list. "Clear" in the bulk bar is
+// the way back.
+function selectAll(sel,cbxSelector){
+  document.querySelectorAll(cbxSelector).forEach(c=>{sel.add(c.dataset.id);c.checked=true;});
+  updateBulk();
+}
 function updateBulk(){
   const ba=$('bulk-agenda'),bp=$('bulk-speakers');
   ba.classList.toggle('on',tab==='agenda'&&selA.size>0);
@@ -331,9 +354,10 @@ function openTrack(id){const t=id?tracks.find(x=>x.id===id):null;
   $('modal-inner').innerHTML=`<h3>${t?'Rename track':'New track'}</h3>
     <label>Name</label><input id="t-name" value="${t?esc(t.name):''}" placeholder="e.g. Day 1"/>
     <label>Colour</label><input type="color" id="t-color" value="${t?esc(t.color_hex||'#3a2451'):'#3a2451'}" style="width:60px;height:34px;padding:2px"/>
+    ${arBlock(`<label>الاسم — Name</label><input id="t-name-ar" value="${arv(t,'name')}"/>`)}
     <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="t-save">Save</button></div>`;
   $('modal').classList.add('on');
-  $('t-save').onclick=async()=>{const body={name:$('t-name').value.trim(),color_hex:$('t-color').value};if(!body.name)return toast('Name required',1);
+  $('t-save').onclick=async()=>{const body={name:$('t-name').value.trim(),color_hex:$('t-color').value,i18n:arBody({name:av('t-name-ar')})};if(!body.name)return toast('Name required',1);
     try{if(t)await api('/tracks/'+t.id,{method:'PATCH',body});else await api('/events/'+eventId+'/tracks',{method:'POST',body});closeModal();await refresh();}catch(e){toast(e.message,1);}};
 }
 let curSession=null;
@@ -351,6 +375,10 @@ function openSession(id){
       <div><label>Type</label><input id="s-type" value="${s?esc(s.session_type||'talk'):'talk'}" placeholder="talk / workshop / panel"/></div>
       <div><label>Capacity</label><input type="number" id="s-cap" value="${s&&s.capacity!=null?s.capacity:''}" placeholder="unlimited"/></div>
     </div>
+    ${arBlock(`
+      <label>العنوان — Title</label><input id="s-title-ar" value="${arv(s,'title')}"/>
+      <label>الوصف — Description</label><textarea id="s-desc-ar" rows="2">${arv(s,'description')}</textarea>
+      <label>المكان — Location</label><input id="s-room-ar" value="${arv(s,'room')}"/>`)}
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="s-ci" ${s&&s.check_in_enabled?'checked':''}/> Enable session check-in (scannable in the app)</label>
     <label>Speakers</label>
     <div class="pick-list" id="s-speakers">${speakers.map(sp=>`<div class="pick-row"><input type="checkbox" id="ss_${sp.id}" ${selSpk.has(sp.id)?'checked':''}/><label for="ss_${sp.id}">${esc(sp.full_name)}${sp.title?' — '+esc(sp.title):''}</label></div>`).join('')||'<div class="hint">No speakers yet — add them in the Speakers tab.</div>'}</div>
@@ -377,7 +405,8 @@ async function saveSession(s){
     // Sent as typed, on the venue's clock — the server resolves it.
     location:$('s-room').value,starts_at_local:$('s-start').value||null,ends_at_local:$('s-end').value||null,
     session_type:$('s-type').value||'talk',capacity:$('s-cap').value?parseInt($('s-cap').value,10):null,
-    check_in_enabled:$('s-ci').checked,speakers:speakersSel};
+    check_in_enabled:$('s-ci').checked,speakers:speakersSel,
+    i18n:arBody({title:av('s-title-ar'),description:av('s-desc-ar'),room:av('s-room-ar')})};
   if(!body.title)return toast('Title required',1);
   try{if(s)await api('/sessions/'+s.id,{method:'PATCH',body});else await api('/events/'+eventId+'/sessions',{method:'POST',body});closeModal();await refresh();toast('Saved');}catch(e){toast(e.message,1);}
 }
@@ -392,6 +421,11 @@ function openSpeaker(id){
       <div><label>Photo</label><div style="display:flex;gap:6px;align-items:center"><img id="p-photo-prev" src="${s&&s.photo_url?esc(s.photo_url):''}" style="width:34px;height:34px;border-radius:7px;object-fit:cover;background:var(--surface2)"/><button class="btn btn-sm" id="p-photo-btn" type="button">Upload</button></div><input type="hidden" id="p-photo" value="${s&&s.photo_url?esc(s.photo_url):''}"/></div>
     </div>
     <label>Bio</label><textarea id="p-bio" rows="3">${s?esc(s.bio||''):''}</textarea>
+    ${arBlock(`
+      <label>الاسم — Full name</label><input id="p-name-ar" value="${arv(s,'full_name')}"/>
+      <label>المسمى الوظيفي — Job title</label><input id="p-title-ar" value="${arv(s,'title')}"/>
+      <label>الجهة — Organization</label><input id="p-org-ar" value="${arv(s,'organization')}"/>
+      <label>نبذة — Bio</label><textarea id="p-bio-ar" rows="3">${arv(s,'bio')}</textarea>`)}
     <label>Related sessions</label>
     <div class="pick-list" id="p-sessions">${sessions.map(se=>`<div class="pick-row"><input type="checkbox" id="ps_${se.id}" ${selSes.has(se.id)?'checked':''}/><label for="ps_${se.id}">${esc(se.title)}</label></div>`).join('')||'<div class="hint">No sessions yet — add them in the Agenda tab.</div>'}</div>
     <div class="modal-foot"><button class="btn" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="p-save">Save</button></div>`;
@@ -399,7 +433,8 @@ function openSpeaker(id){
   $('p-photo-btn').onclick=()=>{const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;try{toast('Uploading…');const r=await uploadFile('/events/'+eventId+'/images',f,'image');$('p-photo').value=r.url;$('p-photo-prev').src=r.url;toast('Uploaded');}catch(e){toast(e.message,1);}};inp.click();};
   $('p-save').onclick=async()=>{
     const session_ids=[...document.querySelectorAll('#p-sessions input:checked')].map(c=>c.id.slice(3));
-    const body={full_name:$('p-name').value.trim(),title:$('p-title').value,organization:$('p-org').value,bio:$('p-bio').value,photo_url:$('p-photo').value||null,session_ids};
+    const body={full_name:$('p-name').value.trim(),title:$('p-title').value,organization:$('p-org').value,bio:$('p-bio').value,photo_url:$('p-photo').value||null,session_ids,
+      i18n:arBody({full_name:av('p-name-ar'),title:av('p-title-ar'),organization:av('p-org-ar'),bio:av('p-bio-ar')})};
     if(!body.full_name)return toast('Name required',1);
     try{if(s)await api('/speakers/'+s.id,{method:'PATCH',body});else await api('/events/'+eventId+'/speakers',{method:'POST',body});closeModal();await refresh();toast('Saved');}catch(e){toast(e.message,1);}
   };

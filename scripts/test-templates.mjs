@@ -86,7 +86,16 @@ await t('§3b every seeded section type is renderable AND saveable', async () =>
         assert.ok(VALID.has(s.type), `${k} seeds "${s.type}" which the editor cannot save`);
 });
 await t('§3a THE BIG ONE: every section has anims (the classic bug)', async () => {
-  const exempt = new Set(['navbar','footer','registration_form','webgl_hero','cover']);
+  // The iframe-embed sections (registration_form, exhibit_apply, floor_plan,
+  // seating_plan, my_agenda, meetings, survey, real_estate_explorer) are exempt
+  // by definition rather than by name: the registry gives them the `decor` knob
+  // and nothing else, so there is no anims control to set and no content of
+  // their own to animate. Deriving it means a new embed type can't be forgotten.
+  const embeds = Object.keys(SECTIONS).filter(k => {
+    const kn = SECTIONS[k].knobs;
+    return Array.isArray(kn) && kn.length === 1 && kn[0] === 'decor';
+  });
+  const exempt = new Set(['navbar','footer','webgl_hero','cover', ...embeds]);
   const missing = [];
   for (const k of KEYS)
     for (const p of await seedOf(k))

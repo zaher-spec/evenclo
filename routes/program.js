@@ -96,6 +96,9 @@ export default function programRoutes(pool) {
     });
   }
   const truthy = v => /^(1|true|yes|y)$/i.test(String(v || '').trim());
+  // Translations (migration 047): { ar: { title: '…' } }. Anything else is
+  // dropped rather than written — this column is read by the public renderer.
+  const i18nOf = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
   // ════════════════════════════════════════════════════════════════════════
   //  TRACKS
@@ -120,8 +123,8 @@ export default function programRoutes(pool) {
       if (!name) return res.status(400).json({ error: 'name is required' });
       const so = await nextSort('tracks', 'sort_order', 'event_id = $1', [ev.id]);
       const { rows } = await pool.query(
-        `INSERT INTO tracks (event_id, name, color_hex, sort_order) VALUES ($1,$2,$3,$4) RETURNING *`,
-        [ev.id, name, color_hex || null, so]);
+        `INSERT INTO tracks (event_id, name, color_hex, sort_order, i18n) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [ev.id, name, color_hex || null, so, i18nOf(req.body.i18n)]);
       res.status(201).json(rows[0]);
     } catch (e) { next(e); }
   });
@@ -130,9 +133,9 @@ export default function programRoutes(pool) {
     try {
       const t = await ownTrack(req.params.id, req.user.tenant_id);
       if (!t) return res.status(404).json({ error: 'Track not found' });
-      const fields = ['name', 'color_hex', 'hidden'];
+      const fields = ['name', 'color_hex', 'hidden', 'i18n'];
       const sets = [], vals = [];
-      fields.forEach(f => { if (f in req.body) { vals.push(req.body[f]); sets.push(`${f} = $${vals.length}`); } });
+      fields.forEach(f => { if (f in req.body) { vals.push(f === 'i18n' ? i18nOf(req.body[f]) : req.body[f]); sets.push(`${f} = $${vals.length}`); } });
       if (!sets.length) return res.json(t);
       vals.push(t.id);
       const { rows } = await pool.query(`UPDATE tracks SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
@@ -246,10 +249,10 @@ export default function programRoutes(pool) {
       if (!lt.ok) return res.status(400).json({ error: lt.error });
       const so = await nextSort('sessions', 'sort_order', 'event_id = $1', [ev.id]);
       const { rows } = await pool.query(
-        `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+        `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity, i18n)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
         [ev.id, b.track_id || null, b.title, b.description || null, b.starts_at || null, b.ends_at || null,
-         b.location || b.room || null, b.session_type || 'talk', so, !!b.hidden, !!b.check_in_enabled, b.capacity || null]);
+         b.location || b.room || null, b.session_type || 'talk', so, !!b.hidden, !!b.check_in_enabled, b.capacity || null, i18nOf(b.i18n)]);
       const session = rows[0];
       if (Array.isArray(b.speakers)) await setSessionSpeakers(session.id, b.speakers);
       res.status(201).json(session);
@@ -265,9 +268,9 @@ export default function programRoutes(pool) {
       if (!lt.ok) return res.status(400).json({ error: lt.error });
       const map = { track_id: 'track_id', title: 'title', description: 'description', starts_at: 'starts_at',
         ends_at: 'ends_at', location: 'room', room: 'room', session_type: 'session_type', hidden: 'hidden',
-        check_in_enabled: 'check_in_enabled', capacity: 'capacity' };
+        check_in_enabled: 'check_in_enabled', capacity: 'capacity', i18n: 'i18n' };
       const sets = [], vals = [];
-      for (const k in map) if (k in b) { vals.push(b[k] === '' ? null : b[k]); sets.push(`${map[k]} = $${vals.length}`); }
+      for (const k in map) if (k in b) { vals.push(k === 'i18n' ? i18nOf(b[k]) : (b[k] === '' ? null : b[k])); sets.push(`${map[k]} = $${vals.length}`); }
       sets.push(`updated_at = now()`);
       vals.push(s.id);
       const { rows } = await pool.query(`UPDATE sessions SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
@@ -485,9 +488,9 @@ export default function programRoutes(pool) {
       if (!b.full_name && !b.name) return res.status(400).json({ error: 'full_name is required' });
       const so = await nextSort('speakers', 'sort_order', 'event_id = $1', [ev.id]);
       const { rows } = await pool.query(
-        `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, hidden)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-        [ev.id, b.full_name || b.name, b.title || b.job_title || null, b.organization || null, b.bio || null, b.photo_url || null, so, !!b.hidden]);
+        `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, hidden, i18n)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [ev.id, b.full_name || b.name, b.title || b.job_title || null, b.organization || null, b.bio || null, b.photo_url || null, so, !!b.hidden, i18nOf(b.i18n)]);
       const speaker = rows[0];
       if (Array.isArray(b.session_ids)) await setSpeakerSessions(speaker.id, b.session_ids);
       res.status(201).json(speaker);
@@ -500,9 +503,9 @@ export default function programRoutes(pool) {
       if (!sp) return res.status(404).json({ error: 'Speaker not found' });
       const b = req.body;
       const map = { full_name: 'full_name', name: 'full_name', title: 'title', job_title: 'title',
-        organization: 'organization', bio: 'bio', photo_url: 'photo_url', hidden: 'hidden' };
+        organization: 'organization', bio: 'bio', photo_url: 'photo_url', hidden: 'hidden', i18n: 'i18n' };
       const sets = [], vals = [];
-      for (const k in map) if (k in b) { vals.push(b[k] === '' ? null : b[k]); sets.push(`${map[k]} = $${vals.length}`); }
+      for (const k in map) if (k in b) { vals.push(k === 'i18n' ? i18nOf(b[k]) : (b[k] === '' ? null : b[k])); sets.push(`${map[k]} = $${vals.length}`); }
       sets.push(`updated_at = now()`);
       vals.push(sp.id);
       const { rows } = await pool.query(`UPDATE speakers SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);

@@ -3,7 +3,7 @@
 // Exports: renderPage, renderPageHtml, loadPage, hasSectionPages, seedDefaultTemplate
 
 import { getTemplate, DEFAULT_TEMPLATE_KEY } from './templates/site-templates.js';
-import { t, fontFor, localeFor, mergeI18n } from './i18n.js';
+import { t, fontFor, localeFor, mergeI18n, localize } from './i18n.js';
 
 // ---------- helpers ----------
 
@@ -310,7 +310,11 @@ function speakerDetailTpl(p) {
 function renderSpeakers(content, event) {
   const live = content.source === 'live';
   const peopleData = live
-    ? (((event && event.program && event.program.speakers) || []).map(sp => ({
+    // speakers.i18n (migration 047) holds the tenant's Arabic; localize falls
+    // back to the English column, then to the dictionary.
+    ? (((event && event.program && event.program.speakers) || [])
+        .map(raw => localize(raw, LANG, ['full_name', 'title', 'organization', 'bio', 'tag']))
+        .map(sp => ({
         name: sp.full_name, title: sp.title, company: sp.organization, bio: sp.bio, photo_url: sp.photo_url,
         // speakers.tag (migration 045) — "Opening keynote", "Design systems".
         tag: sp.tag, _live: true })))
@@ -420,16 +424,19 @@ function renderScheduleAgenda(content, event) {
     const prog = (event && event.program) || {};
     const tracks = prog.tracks || [];
     const sessions = prog.sessions || [];
-    const mapS = (s) => ({
-      time: [fmtTime(s.starts_at, event), fmtTime(s.ends_at, event)].filter(Boolean).join('–'),
-      track: s.room || '',
-      title: s.title || '',
-      speaker: s.speaker_names || '',
-      description: s.description || '',
-      handouts: s.handouts || [],
-    });
+    const mapS = (raw) => {
+      const s = localize(raw, LANG, ['title', 'description', 'room']);
+      return {
+        time: [fmtTime(s.starts_at, event), fmtTime(s.ends_at, event)].filter(Boolean).join('–'),
+        track: s.room || '',
+        title: s.title || '',
+        speaker: (LANG === 'ar' && raw.speaker_names_ar) || raw.speaker_names || '',
+        description: s.description || '',
+        handouts: s.handouts || [],
+      };
+    };
     if (tracks.length) {
-      days = tracks.map(t => ({ label: t.name, sessions: sessions.filter(s => s.track_id === t.id).map(mapS) }));
+      days = tracks.map(t => ({ label: localize(t, LANG, ['name']).name, sessions: sessions.filter(s => s.track_id === t.id).map(mapS) }));
       const ungrouped = sessions.filter(s => !s.track_id);
       if (ungrouped.length) days.push({ label: T(content.other_label || 'More'), sessions: ungrouped.map(mapS) });
       days = days.filter(d => d.sessions.length);
@@ -3689,17 +3696,23 @@ ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
 export async function loadProgramData(pool, eventId) {
   try {
     const [tracks, sessions, speakers] = await Promise.all([
-      pool.query(`SELECT id, name, color_hex FROM tracks WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
+      pool.query(`SELECT id, name, color_hex, i18n FROM tracks WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
       pool.query(
-        `SELECT s.id, s.track_id, s.title, s.description, s.starts_at, s.ends_at, s.room,
+        `SELECT s.id, s.track_id, s.title, s.description, s.starts_at, s.ends_at, s.room, s.i18n,
            COALESCE((SELECT string_agg(spk.full_name, ', ' ORDER BY ss.sort_order)
                      FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
                      WHERE ss.session_id = s.id AND spk.hidden = false), '') AS speaker_names,
+           -- The names are joined in SQL, so the translated join has to be built
+           -- here too. One column per language; LANGS is en + ar.
+           -- ponytail: add a column if a third language ever lands.
+           COALESCE((SELECT string_agg(COALESCE(spk.i18n->'ar'->>'full_name', spk.full_name), '، ' ORDER BY ss.sort_order)
+                     FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
+                     WHERE ss.session_id = s.id AND spk.hidden = false), '') AS speaker_names_ar,
            COALESCE((SELECT jsonb_agg(jsonb_build_object('file_name', file_name, 'file_url', file_url) ORDER BY sort_order)
                      FROM session_handouts WHERE session_id = s.id), '[]'::jsonb) AS handouts
          FROM sessions s WHERE s.event_id = $1 AND s.hidden = false
          ORDER BY s.sort_order, s.starts_at NULLS LAST, s.created_at`, [eventId]),
-      pool.query(`SELECT full_name, title, organization, bio, photo_url, tag FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
+      pool.query(`SELECT full_name, title, organization, bio, photo_url, tag, i18n FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
     ]);
     return { tracks: tracks.rows, sessions: sessions.rows, speakers: speakers.rows };
   } catch (e) {

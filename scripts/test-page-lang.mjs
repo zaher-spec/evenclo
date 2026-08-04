@@ -139,4 +139,42 @@ const plain = { id: 'p2', type: 'navbar', sort_order: 0, visible: true, content:
 deepSet(writeRoot(plain, 'en'), 'cta_button_label', 'Go now');
 assert.equal(plain.content.i18n, undefined, 'english editing creates no i18n key');
 
+// ── live program rows translate too (migration 047) ──────────────────
+// Speakers/Schedule bind to event.program, whose rows carry their own `i18n`
+// jsonb. Untranslated keys fall back to the English column exactly like sections.
+const program = {
+  tracks: [{ id: 't1', name: 'Day 1', i18n: { ar: { name: 'اليوم الأول' } } }],
+  sessions: [{
+    id: 'x1', track_id: 't1', title: 'Opening keynote', description: 'How we got here',
+    room: 'Hall A', speaker_names: 'Dana Fox', speaker_names_ar: 'دانة فوكس',
+    i18n: { ar: { title: 'الكلمة الافتتاحية' } },   // description deliberately untranslated
+  }],
+  speakers: [{
+    full_name: 'Dana Fox', title: 'CTO', organization: 'Acme', bio: 'Builds things',
+    i18n: { ar: { full_name: 'دانة فوكس', title: 'المديرة التقنية' } },
+  }],
+};
+const progSections = [
+  { id: 'g1', type: 'speakers', sort_order: 0, visible: true, content: { source: 'live', layout: 'grid' } },
+  { id: 'g2', type: 'schedule_agenda', sort_order: 1, visible: true, content: { source: 'live', layout: 'tabs' } },
+];
+const progAr = renderPageHtml(page, { ...event, program }, progSections, { lang: 'ar' });
+assert.ok(progAr.includes('الكلمة الافتتاحية'), 'session title translated');
+assert.ok(!progAr.includes('Opening keynote'), 'english session title replaced');
+assert.ok(progAr.includes('اليوم الأول'), 'track name translated');
+assert.ok(progAr.includes('المديرة التقنية'), 'speaker job title translated');
+assert.ok(progAr.includes('دانة فوكس'), 'speaker name translated, in the card and in the agenda row');
+assert.ok(!progAr.includes('Dana Fox'), 'the SQL-joined speaker list is translated too');
+assert.ok(progAr.includes('How we got here'), 'untranslated description falls back to english');
+assert.ok(progAr.includes('Acme'), 'untranslated organization falls back');
+
+const progEn = renderPageHtml(page, { ...event, program }, progSections, { lang: 'en' });
+assert.ok(progEn.includes('Opening keynote') && progEn.includes('Dana Fox') && progEn.includes('Day 1'));
+assert.ok(!progEn.includes('الكلمة الافتتاحية'), 'no arabic leaks into the english page');
+
+// A row with no i18n at all renders exactly as it did before the column existed.
+const plainProg = { tracks: [], sessions: [{ id: 'x2', title: 'Closing', description: '', room: '', speaker_names: '' }], speakers: [] };
+const plainAr = renderPageHtml(page, { ...event, program: plainProg }, progSections, { lang: 'ar' });
+assert.ok(plainAr.includes('Closing'), 'untranslated row still renders');
+
 console.log('page-lang: all assertions passed');

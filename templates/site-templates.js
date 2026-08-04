@@ -1104,6 +1104,35 @@ const meridianTemplate = {
         settings: { background: solid('#080b24'), type: { eyebrow: MONO } },
       },
     ]);
+
+    // This template's footer sells booths ("Exhibit or sponsor" -> /exhibit), so
+    // it seeds the page that link points at. Without a CMS page there, /exhibit
+    // falls back to the bare widget — no navbar, no footer, and nothing for the
+    // organizer to edit in the page builder.
+    const exhId = await createPage(client, eventId, {
+      slug: 'exhibit', title: 'Exhibit', isHome: false, sortOrder: 2,
+    });
+    await insertSections(client, exhId, [
+      {
+        type: 'navbar',
+        content: { cta_button_label: 'Get tickets', cta_button_url: '/register', nav_links: [] },
+        settings: { type: { eyebrow: MONO } },
+      },
+      {
+        type: 'exhibit_apply',
+        content: { heading: 'Exhibit or sponsor' },
+        settings: {
+          background: gradient('#0d1236', '#0a0e2e', 178),
+          spacing: { paddingTop: 'xl', paddingBottom: 'xl' },
+          type: TYPE,
+        },
+      },
+      {
+        type: 'footer',
+        content: { tagline: 'See you there.', columns: [], legal_links: [], social_links: [] },
+        settings: { background: solid('#080b24'), type: { eyebrow: MONO } },
+      },
+    ]);
   },
 };
 
