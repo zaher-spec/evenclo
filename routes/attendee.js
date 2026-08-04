@@ -203,7 +203,7 @@ export async function loadExhibitorDirectory(pool, event) {
   const { rows } = await pool.query(
     `SELECT x.id, x.company_name, x.logo_url, x.description, x.links, x.handouts,
             NOT x.meetings_opt_out AS meetings_open,
-            COALESCE((SELECT jsonb_agg(DISTINCT jsonb_build_object('code', u.code, 'hall_id', u.hall_id))
+            COALESCE((SELECT jsonb_agg(DISTINCT jsonb_build_object('id', u.id, 'code', u.code, 'hall_id', u.hall_id))
                         FROM exhibitor_packages xp
                         JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
                        WHERE xp.exhibitor_id = x.id AND xp.status <> 'cancelled'), '[]'::jsonb) AS booths,
