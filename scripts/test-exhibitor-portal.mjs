@@ -182,6 +182,11 @@ await t('a staff badge becomes a real registrant', async () => {
     `SELECT status, exhibitor_id FROM registrants WHERE exhibitor_id=$1 AND status='confirmed' LIMIT 1`, [A.exhibitor.id]);
   assert.ok(rows.length, 'no registrant created'); eq(rows[0].exhibitor_id, A.exhibitor.id);
 });
+await t('the primary contact is a registrant too — Attendees → Exhibitors reads that table', async () => {
+  const { rows } = await pool.query(
+    `SELECT exhibitor_id FROM registrants WHERE event_id=$1 AND lower(email)=lower($2)`, [ev.id, A.user.email]);
+  eq(rows.length, 1, 'primary contact has no registrant'); eq(rows[0].exhibitor_id, A.exhibitor.id);
+});
 await t('staff need an email — registrants.email is NOT NULL', async () => {
   eq((await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:'No Email' })).status, 400);
 });

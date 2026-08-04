@@ -304,7 +304,7 @@ function wire(){
     // straight out of this tab.
     ['add-btn','import-btn'].forEach(id=>{ $(id).style.display = tab==='exhibitors' ? 'none' : ''; });
     $('empty').textContent = tab==='exhibitors'
-      ? 'No exhibitor contacts match these filters. Booth staff appear here once an exhibitor adds them in their portal.'
+      ? 'No exhibitor contacts match these filters. Contacts appear here once an exhibitor is approved, and booth staff once they add them in their portal.'
       : 'No attendees match these filters.';
     selected.clear(); page=1; load();
   }));

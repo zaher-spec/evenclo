@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import { hashPassword } from '../auth.js';
+import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 
 // Sales logic shared between the public /exhibit routes and the settlement path
 // in routes/tickets.js. Lives here rather than in either so neither has to
@@ -116,10 +117,31 @@ export async function ensureExhibitorUser(client, exhibitorId, { email, name, ro
   const hit = (await client.query(
     `SELECT * FROM exhibitor_users WHERE exhibitor_id = $1 AND lower(email) = lower($2)`,
     [exhibitorId, email])).rows[0];
-  if (hit) return hit;
-  return (await client.query(
+  const user = hit || (await client.query(
     `INSERT INTO exhibitor_users (exhibitor_id, email, name, role) VALUES ($1,$2,$3,$4) RETURNING *`,
     [exhibitorId, email, name || null, role])).rows[0];
+  await ensureExhibitorRegistrant(client, exhibitorId, user);
+  return user;
+}
+
+// A booth contact who isn't a registrant has no badge, no QR, no check-in, and
+// never appears on Attendees → Exhibitors (that tab is `exhibitor_id IS NOT
+// NULL` over registrants). Approval, the organizer's grant, a public purchase
+// and the portal's staff form all route through ensureExhibitorUser, so this is
+// the one place it stays true — the portal already inserts the registrant
+// first, and the dupe check below makes that a no-op.
+async function ensureExhibitorRegistrant(client, exhibitorId, user) {
+  const ex = (await client.query(`SELECT event_id FROM exhibitors WHERE id = $1`, [exhibitorId])).rows[0];
+  if (!ex || !user.email) return;
+  const dupe = (await client.query(
+    `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`,
+    [ex.event_id, user.email])).rows[0];
+  if (dupe) return;
+  const type = await ensureExhibitorAttendeeType(client, ex.event_id);
+  await client.query(
+    `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status, payment_status, qr_code, attendee_type_id)
+     VALUES ($1,$2,$3,$4,'confirmed','paid',$5,$6)`,
+    [ex.event_id, exhibitorId, user.name || user.email, user.email, crypto.randomUUID(), type.id]);
 }
 
 // Mint the password that goes in the confirmation email, once.
