@@ -190,5 +190,49 @@ export default function adminRoutes(pool) {
     }
   });
 
+  // ---------- demo requests (inbound leads from evenclo.com) ----------
+  //
+  // These rows are evenclo's own, not a tenant's — they arrive from the public
+  // marketing form in routes/marketing.js and are worked here. Gated on
+  // employeeGate alone, like every other route in this file.
+
+  router.get('/demo-requests', employeeGate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT d.*, e.first_name AS handler_first_name, e.last_name AS handler_last_name
+           FROM demo_requests d
+           LEFT JOIN employees e ON e.id = d.handled_by
+          WHERE d.status = COALESCE($1, d.status)
+          ORDER BY d.created_at DESC`,
+        [req.query.status || null]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  const DEMO_STATUSES = ['new', 'contacted', 'closed'];
+
+  router.post('/demo-requests/:id/status', employeeGate, async (req, res, next) => {
+    try {
+      const status = String(req.body?.status || '');
+      if (!DEMO_STATUSES.includes(status)) {
+        return res.status(400).json({ error: `status must be one of: ${DEMO_STATUSES.join(', ')}` });
+      }
+      const current = (await pool.query(
+        `SELECT id, status FROM demo_requests WHERE id = $1`, [req.params.id])).rows[0];
+      if (!current) return res.status(404).json({ error: 'Demo request not found' });
+      if (current.status === status) return res.status(409).json({ error: `Already ${current.status}` });
+
+      // Status, who moved it and when, and the note all land in one UPDATE —
+      // a row that says 'contacted' with nobody's name on it is worse than useless.
+      const { rows } = await pool.query(
+        `UPDATE demo_requests
+            SET status = $2, note = COALESCE($3, note), handled_by = $4, handled_at = now()
+          WHERE id = $1
+        RETURNING *`,
+        [current.id, status, req.body?.note ? String(req.body.note).slice(0, 2000) : null, req.employee.id]);
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
   return router;
 }
