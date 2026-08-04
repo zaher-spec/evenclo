@@ -145,7 +145,9 @@ export default function registrantsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
-        `SELECT id, label, type, options FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
+        // The column is field_type; aliased so the shape callers already read
+        // (badge-designer.html, the app's filter UI) is unchanged.
+        `SELECT id, label, field_type AS type, options FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id]);
       res.json(rows);
     } catch (err) { next(err); }
   });
