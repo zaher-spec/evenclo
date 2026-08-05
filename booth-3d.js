@@ -41,10 +41,14 @@ const TOUCH_M = 0.5;
 // `logoMaterial` names the material inside that file which the exhibitor's own
 // logo gets hung on.
 export const STAND_TYPES = {
-  shell:   { label: 'Shell scheme', wall: 2.5, fascia: 0.30, carpet: true },
-  premium: { label: 'Premium build', wall: 3.5, fascia: 0.45, carpet: true },
-  raw:     { label: 'Raw space only', wall: 0,  fascia: 0,    carpet: false },
-  modern:  { label: 'Modern island build (large booths)', wall: 0, fascia: 0, carpet: true,
+  shell:   { label: 'Shell scheme', blurb: 'Walls, carpet and a branded fascia. The standard build.',
+             wall: 2.5, fascia: 0.30, carpet: true },
+  premium: { label: 'Premium build', blurb: 'Taller walls and a deeper fascia band.',
+             wall: 3.5, fascia: 0.45, carpet: true },
+  raw:     { label: 'Raw space only', blurb: 'Floor and nothing else — the exhibitor brings their own build.',
+             wall: 0, fascia: 0, carpet: false },
+  modern:  { label: 'Modern island', blurb: 'Furnished open-plan build. Suits large island booths.',
+             wall: 0, fascia: 0, carpet: true,
              model: '/booths/modern-stand.glb', logoMaterial: 'logo_3', footprint: [14.3, 12.2] },
 };
 const DEFAULT_TYPE = 'shell';

@@ -55,7 +55,7 @@ export default function packagesRoutes(pool) {
       requirements: Object.entries(REQUIREMENT_KINDS).map(([k, v]) => ({ kind: k, label: v.label, file: !!v.file })),
       // The stand-type dropdown derives from the same catalogue booth-3d.js
       // builds from, so the editor cannot offer a type the renderer can't draw.
-      stand_types: Object.entries(STAND_TYPES).map(([k, v]) => ({ key: k, label: v.label })),
+      stand_types: Object.entries(STAND_TYPES).map(([k, v]) => ({ key: k, label: v.label, blurb: v.blurb || '' })),
     });
   });
 
@@ -422,11 +422,17 @@ export default function packagesRoutes(pool) {
       const { rows } = await pool.query(
         // Who is standing on it, so the plan editor can show the same logo the
         // public plan does rather than a code the organizer has to cross-check.
+        // pe is the package's booth_space entitlement, carrying how its stands
+        // are built — without it the organizer's 3D view would draw every booth
+        // as a shell scheme while the public plan drew the real thing.
         `SELECT u.*, p.name AS package_name, h.name AS hall_name,
+                pe.config->>'stand_type' AS stand_type,
+                pe.config->>'model_url'  AS model_url,
                 x.company_name, x.logo_url AS company_logo
          FROM event_booth_units u
          LEFT JOIN event_packages ep ON ep.id=u.event_package_id
          LEFT JOIN exhibit_packages p ON p.id=ep.package_id
+         LEFT JOIN package_entitlements pe ON pe.package_id = p.id AND pe.kind = 'booth_space'
          LEFT JOIN tenant_venue_halls h ON h.id=u.hall_id
          LEFT JOIN LATERAL (
            SELECT ex.company_name, ex.logo_url FROM exhibitor_packages xp

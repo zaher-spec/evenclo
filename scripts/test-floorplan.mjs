@@ -6,6 +6,9 @@
 //   node scripts/test-floorplan.mjs
 
 import assert from 'assert';
+import fs from 'fs';
+import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
 import { normalizeProfile } from '../packages/sales.js';
@@ -57,17 +60,50 @@ function scriptOf(html) {
   assert.match(scriptOf(flat), /var CAN3D\s*=\s*false/, 'no 2D/3D toggle without floorplan_3d');
 
   const html = renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths });
-  // The 3D code is another few hundred lines inside the same template literal,
-  // and one stray backtick in it ships a blank plan.
   const js = scriptOf(html);
   assert.ok(html.includes('type="importmap"'), 'three.js needs its import map');
   assert.match(js, /var CAN3D\s*=\s*true/);
-  assert.ok(js.includes("import('/booth-3d.js')"), 'the 3D view must share the one geometry module');
+  assert.ok(js.includes("import('/booth-scene.js')"), 'the plan must mount the one shared scene');
   // Colours cross into WebGL, where there is no color-mix() and no CSS variable.
   assert.match(js, /"available":"#1f9d68"/, 'the legend palette must reach the shader as hex');
   // Every failure path ends at the 2D plan, which is a complete product alone.
   assert.match(js, /mode = '2d'/, 'a browser without WebGL must fall back, not blank');
   console.log('ok  3D view is opt-in and falls back to 2D');
+}
+
+// ── one scene, three hosts ─────────────────────────────────
+// booth-scene.js is the public plan, the organizer's floor plan editor and the
+// stand picker. It cannot be imported here (it pulls three.js off a CDN by a
+// bare specifier), so this checks the contract around it instead — which is
+// where the silent breakages live.
+{
+  const scene = fs.readFileSync(new URL('../booth-scene.js', import.meta.url), 'utf8');
+  // A syntax error here is a blank 3D view on every surface at once, and no
+  // other test loads this file.
+  execFileSync(process.execPath, ['--check', fileURLToPath(new URL('../booth-scene.js', import.meta.url))]);
+  assert.ok(scene.includes("from './booth-3d.js'"), 'the scene must take its geometry from the one module');
+  assert.match(scene, /if \(!focus\)/, 'a focused preview must not wire booth picking');
+
+  // Every host pins three.js in its own import map, because an import map has
+  // to be inline HTML. Two different pins on one page load two copies of
+  // three, and its instanceof checks then start failing in ways that look
+  // like anything but a version mismatch.
+  const pin = /three@(\d+\.\d+\.\d+)/;
+  const hosts = {
+    'floorplan-renderer.js': renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths }),
+    'exhibits.html': fs.readFileSync(new URL('../exhibits.html', import.meta.url), 'utf8'),
+    'booth-scene.js': scene,
+  };
+  const pins = {};
+  for (const [name, src] of Object.entries(hosts)) {
+    const m = src.match(pin);
+    assert.ok(m, `${name} does not pin a three.js version`);
+    pins[name] = m[1];
+  }
+  const versions = [...new Set(Object.values(pins))];
+  assert.strictEqual(versions.length, 1,
+    'every host must pin the same three.js: ' + JSON.stringify(pins));
+  console.log(`ok  one scene module, hosts agree on three ${versions[0]}`);
 }
 
 // ── stand mode (?booth=<id>) ───────────────────────────────
@@ -81,8 +117,9 @@ function scriptOf(html) {
   assert.ok(js.includes('fp-solo'), 'the stand stage is shorter than a hall view');
   // Neighbours are still loaded — who is next door is the reason to look.
   assert.ok(js.includes('A-1'), 'the stand preview keeps its neighbours');
-  // It picks nothing: the widget that iframed it owns the application.
-  assert.match(js, /if \(!focus\) \{/, 'a focused scene must not wire booth picking');
+  // It picks nothing — that invariant lives in booth-scene.js and is asserted
+  // in the "one scene, three hosts" block below.
+  assert.ok(js.includes('focus: focus'), 'the stand must be handed to the scene as its focus');
 
   // Without the flag it degrades to the 2D hall with that booth outlined,
   // which still answers "where is it and what is around it".

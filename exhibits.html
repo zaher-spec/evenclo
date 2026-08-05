@@ -4,6 +4,13 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Exhibits — evenclo.</title>
+<!-- three.js addons import the bare specifier "three", so booth-scene.js needs
+     this map declared by the page. floorplan-renderer.js emits the identical
+     one; scripts/test-floorplan.mjs fails if the two pins ever drift, because
+     two copies of three on one page break its own instanceof checks. -->
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
+</script>
 <style>
 :root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
   --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
@@ -64,6 +71,25 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .fp-b .fp-r { position:absolute; right:-4px; top:-4px; width:11px; height:11px; border-radius:50%; background:var(--purple2); cursor:grab; }
 .fp-tray { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
 .fp-tray .btn { font-size:11.5px; }
+/* 3D is the main view of the floor. 2D is still where precise work happens —
+   resize and rotate handles are a flat-plan idea — so the switch stays. */
+.fp-3d { position:relative; border:1px solid var(--border); border-radius:12px; background:var(--surface2); overflow:hidden; aspect-ratio:1.7; min-height:340px; }
+.fp-3d canvas { display:block; width:100%; height:100%; touch-action:none; }
+.fp-3d .fp-tip { position:absolute; z-index:2; pointer-events:none; display:none; background:var(--bg2); border:1px solid var(--border); border-radius:7px; padding:4px 8px; font-size:11.5px; font-weight:700; white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,.13); }
+.fp-3d .fp-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; color:var(--muted); font-size:12.5px; }
+.fp-seg { display:inline-flex; border:1px solid var(--border); border-radius:7px; overflow:hidden; }
+.fp-seg button { border:none; background:var(--bg2); color:var(--text); font:inherit; font-size:11.5px; font-weight:800; padding:0 11px; height:30px; cursor:pointer; }
+.fp-seg button.on { background:var(--purple2); color:#fff; }
+
+/* Stand picker in the package editor: cards you can see, not a dropdown. */
+.sp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; margin-bottom:10px; }
+.sp-card { border:1.5px solid var(--border); border-radius:9px; padding:9px; cursor:pointer; background:var(--bg2); text-align:left; font:inherit; }
+.sp-card.on { border-color:var(--purple2); background:color-mix(in srgb, var(--purple2) 8%, #fff); }
+.sp-card b { display:block; font-size:12px; font-weight:800; margin-bottom:2px; }
+.sp-card span { font-size:11px; color:var(--muted); line-height:1.35; display:block; }
+.sp-stage { position:relative; height:250px; border:1px solid var(--border); border-radius:10px; background:var(--surface2); overflow:hidden; margin-bottom:10px; }
+.sp-stage canvas { display:block; width:100%; height:100%; touch-action:none; }
+.sp-stage .fp-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:18px; color:var(--muted); font-size:12px; }
 .warn { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
 .shared { background:var(--surface2); border:1px solid var(--border); color:var(--purple2); border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
 .modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
@@ -185,6 +211,9 @@ tr:last-child td { border-bottom:none; }
       </div>
       <div class="fp-bar">
         <select id="fp-hall" style="width:auto;"></select>
+        <div class="fp-seg" id="fp-view">
+          <button data-view="3d" class="on">3D</button><button data-view="2d">2D</button>
+        </div>
         <button class="btn btn-sm" id="fp-move">Move to hall…</button>
         <button class="btn btn-sm" id="fp-bg">Background image</button>
         <label class="hint" style="margin:0;display:flex;align-items:center;gap:6px;">Hall width
@@ -192,7 +221,9 @@ tr:last-child td { border-bottom:none; }
         <span class="hint" id="fp-hint" style="margin:0;"></span>
         <button class="btn btn-primary btn-sm" id="bulk-btn" style="margin-left:auto;">Generate booths</button>
       </div>
-      <div class="fp-stage"><div class="fp-canvas" id="fp-canvas"></div></div>
+      <div class="fp-3d" id="fp-3d" hidden><div class="fp-tip" id="fp-tip3d"></div></div>
+      <div class="fp-stage" id="fp-2d"><div class="fp-canvas" id="fp-canvas"></div></div>
+      <p class="hint" id="fp-viewhint" style="margin:6px 0 0;"></p>
       <div id="fp-tray"></div>
     </div>
   </div>
@@ -282,7 +313,10 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
 }
-const closeModal = () => { document.getElementById('modal-bg').classList.remove('on'); state.editing = null; };
+// dropStandPreview: a modal that carried the stand picker leaves a live WebGL
+// context behind otherwise, and browsers only hand out about 16 of those before
+// they start killing the oldest one on the page.
+const closeModal = () => { dropStandPreview(); document.getElementById('modal-bg').classList.remove('on'); state.editing = null; };
 function openModal(html) {
   document.getElementById('modal').innerHTML = html;
   document.getElementById('modal-bg').classList.add('on');
@@ -469,6 +503,7 @@ function renderFloor() {
 
   const units = fpUnits();
   const placed = units.filter(u => u.geometry && u.geometry.w);
+  render3d(hall, placed);
   canvas.innerHTML = placed.map(u => {
     const g = u.geometry, co = u.company_name;
     return `<div class="fp-b ${esc(u.status)}" data-b="${u.id}" title="${esc(u.code + (co ? ' — ' + co : ''))}"
@@ -485,6 +520,103 @@ function renderFloor() {
        <div class="fp-tray">${tray.map(u => `<button class="btn btn-sm" data-place="${u.id}">${esc(u.code)} +</button>`).join('')}</div>`
     : (state.units.length ? '' : `<div class="empty">No booths yet. Generate some to start laying out the floor.</div>`);
 }
+
+// ── the 3D floor ───────────────────────────────────────────
+// The tenant's default view of their own hall, and the same booth-scene.js the
+// public plan mounts — so what they arrange here is what an attendee walks
+// through, rather than a rectangle that stands for it.
+//
+// 2D is still one click away and still the place for precise work: resize and
+// rotate are flat-plan gestures with handles on a box, and a 3D gizmo for them
+// is a much bigger build than the drag below.
+// ponytail: 3D moves booths and opens them. Resizing or turning one sends you
+// to 2D. Add gizmos when someone actually asks, not before.
+let fpView = localStorage.getItem('evc-fp-view') === '2d' ? '2d' : '3d';
+let scene3d = null;
+
+function drop3d(){
+  if (!scene3d) return;
+  try { scene3d.dispose(); } catch (e) {}
+  scene3d = null;
+  const box = document.getElementById('fp-3d');
+  box.querySelectorAll('canvas,.fp-msg').forEach(n => n.remove());
+}
+
+function msg3d(text){
+  const box = document.getElementById('fp-3d');
+  box.querySelectorAll('.fp-msg').forEach(n => n.remove());
+  box.insertAdjacentHTML('beforeend', `<div class="fp-msg">${esc(text)}</div>`);
+}
+
+function render3d(hall, placed){
+  const box = document.getElementById('fp-3d');
+  const flat = document.getElementById('fp-2d');
+  const hint = document.getElementById('fp-viewhint');
+  document.querySelectorAll('#fp-view button').forEach(b => b.classList.toggle('on', b.dataset.view === fpView));
+  box.hidden = fpView !== '3d';
+  flat.hidden = fpView === '3d';
+  hint.textContent = fpView === '3d'
+    ? 'Drag a stand to move it. Click one to edit it. Switch to 2D to resize or rotate.'
+    : 'Drag to move, corner handle to resize, round handle to rotate.';
+  drop3d();
+  if (fpView !== '3d') return;
+  if (!placed.length) return msg3d('Nothing placed yet — use the tray below.');
+
+  const token = {};
+  scene3d = { dispose(){ token.dead = true; } };
+  import('/booth-scene.js').then(async BS => {
+    if (token.dead) return;
+    if (!BS.canRender()) throw new Error('no webgl');
+    const M = await BS.loadThree();
+    if (token.dead) return;
+    const canvas = document.createElement('canvas');
+    box.insertBefore(canvas, box.firstChild);
+    const tip = document.getElementById('fp-tip3d');
+    scene3d = BS.createScene(M, canvas, {
+      hall: hall || {}, booths: placed, edit: true,
+      accent: '#FFA345',
+      // The console's own status vocabulary is wider than the public plan's —
+      // held and awaiting_payment are distinct things to an organizer.
+      colors: { available:'#1f9d68', reserved:'#e08a1e', held:'#e08a1e',
+                awaiting_payment:'#e08a1e', sold:'#624185', blocked:'#9aa0a6',
+                wall:'#e9e9ef', floor:'#efeaf6' },
+      onPick: u => boothModal(u.id),
+      onHover: (u, x, y) => {
+        if (!u) { tip.style.display = 'none'; return; }
+        tip.textContent = u.code + (u.company_name ? ' — ' + u.company_name : '');
+        tip.style.left = (x + 14) + 'px';
+        tip.style.top = (y + 14) + 'px';
+        tip.style.display = 'block';
+      },
+      // Rebuild the stands, not the scene: a full renderFloor() here would
+      // throw the camera back to its opening shot after every single drag,
+      // which makes laying out a row unusable.
+      onMove: async (u, geo) => {
+        u.geometry = geo;
+        try {
+          await api(`/booth-units/${u.id}`, { method:'PATCH', body:{ geometry: geo } });
+          if (scene3d && scene3d.setBooths) scene3d.setBooths(fpUnits().filter(x => x.geometry && x.geometry.w));
+        } catch (err) { toast(err.message, true); await loadEvent(); }
+      },
+    });
+  }).catch(() => {
+    if (token.dead) return;
+    scene3d = null;
+    // Falling back rather than sitting on an empty box. The 2D plan is the
+    // authoring surface either way.
+    fpView = '2d';
+    renderFloor();
+    toast('3D is unavailable in this browser — showing the flat plan.', true);
+  });
+}
+
+document.getElementById('fp-view').addEventListener('click', e => {
+  const v = e.target.dataset.view;
+  if (!v || v === fpView) return;
+  fpView = v;
+  localStorage.setItem('evc-fp-view', v);
+  renderFloor();
+});
 
 // Drag to move, corner handle to resize. Pointer events cover mouse and touch
 // with one code path — no gesture library for what is two subtractions.
@@ -870,12 +1002,65 @@ function entConfigHtml(kind, c = {}) {
     <option value="unit"${c.selection_mode === 'unit' ? ' selected' : ''}>They pick a specific booth</option>
   </select>
   <label>How the stand is built</label>
-  <select id="c-stand">${types.map(t => `<option value="${esc(t.key)}"${c.stand_type === t.key ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
-  <p class="hint">Only affects the 3D view. Walls go on the sides that touch a neighbour — that part is worked out from the plan, not set here.</p>
-  <label>Stand model (optional)</label>
+  <div class="sp-stage" id="sp-stage"></div>
+  <div class="sp-grid" id="sp-grid">${types.map(t => `
+    <button type="button" class="sp-card${(c.stand_type || 'shell') === t.key ? ' on' : ''}" data-stand="${esc(t.key)}">
+      <b>${esc(t.label)}</b><span>${esc(t.blurb || '')}</span>
+    </button>`).join('')}</div>
+  <input type="hidden" id="c-stand" value="${esc(c.stand_type || 'shell')}" />
+  <p class="hint">Walls go on the sides that touch a neighbour — that is worked out from the plan, not set here.</p>
+  <label>Or use your own model (optional)</label>
   <input id="c-model" type="url" placeholder="https://…/stand.glb" value="${esc(c.model_url || '')}" />
-  <p class="hint">A .glb of the real build replaces the generated one. Origin at the centre of the footprint, sitting on the floor — it gets scaled to whatever the booth measures.</p>
+  <p class="hint">A .glb of the real build replaces whatever is picked above. Origin at the centre of the footprint, sitting on the floor — it gets scaled to whatever the booth measures.</p>
   <div class="derived">A package carries at most one floor space. Selling two booths means two packages.</div>`;
+}
+
+// The stand picker: cards you can actually look at, with the model itself
+// turning next to them. A dropdown of names is no way to choose something whose
+// only meaningful property is what it looks like.
+let standPreview = null;
+function wireStandPicker() {
+  const grid = document.getElementById('sp-grid');
+  if (!grid) return;
+  grid.addEventListener('click', e => {
+    const card = e.target.closest('[data-stand]');
+    if (!card) return;
+    grid.querySelectorAll('.sp-card').forEach(c => c.classList.toggle('on', c === card));
+    document.getElementById('c-stand').value = card.dataset.stand;
+    showStand(card.dataset.stand);
+  });
+  showStand(document.getElementById('c-stand').value);
+}
+
+function dropStandPreview() {
+  if (standPreview) { try { standPreview.dispose(); } catch (e) {} standPreview = null; }
+  const stage = document.getElementById('sp-stage');
+  if (stage) stage.innerHTML = '';
+}
+
+function showStand(key) {
+  const stage = document.getElementById('sp-stage');
+  if (!stage) return;
+  dropStandPreview();
+  const token = {};
+  standPreview = { dispose(){ token.dead = true; } };
+  stage.innerHTML = '<div class="fp-msg">Loading…</div>';
+  import('/booth-scene.js').then(async BS => {
+    if (token.dead) return;
+    if (!BS.canRender()) throw new Error('no webgl');
+    const M = await BS.loadThree();
+    if (token.dead || !document.getElementById('sp-stage')) return;
+    stage.innerHTML = '';
+    const canvas = document.createElement('canvas');
+    stage.appendChild(canvas);
+    standPreview = BS.createStandPreview(M, canvas, key, { accent: '#FFA345', floor: '#efeaf6' });
+  }).catch(() => {
+    if (token.dead) return;
+    standPreview = null;
+    // The picker still works without the preview — the cards carry the names
+    // and the descriptions, and the value is already in the hidden input.
+    stage.innerHTML = '<div class="fp-msg">No 3D preview in this browser. The stand type still applies.</div>';
+  });
 }
 
 function readEntConfig(kind) {
@@ -901,6 +1086,7 @@ function addEntitlement(pkgId) {
   const conf = () => {
     const k = document.getElementById('m-kind').value;
     document.getElementById('m-conf').innerHTML = entConfigHtml(k);
+    wireStandPicker();
   };
   document.getElementById('m-kind').addEventListener('change', conf); conf();
   document.getElementById('m-save').addEventListener('click', async () => {
@@ -921,6 +1107,7 @@ function editEntitlement(pkgId, ent) {
     <div id="m-conf">${entConfigHtml(ent.kind, { ...(ent.config || {}), quantity: ent.quantity })}</div>
     <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
   wireModal();
+  wireStandPicker();
   document.getElementById('m-save').addEventListener('click', async () => {
     const body = ent.kind === 'booth_space'
       ? { config: readEntConfig(ent.kind) }
