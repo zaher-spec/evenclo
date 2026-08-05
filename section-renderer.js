@@ -40,6 +40,14 @@ function ef(path) {
 let LANG = 'en';
 function T(s) { return t(LANG, s); }
 
+// Read-only rendering. The two sections that embed a live widget (registration,
+// exhibit apply) propagate it into their iframe URL, so a page shown as a demo
+// somewhere else — the marketing site's services strip, a sales deck — can be
+// clicked through without creating a registrant or an application on a real
+// event. renderFormHtml/renderExhibitHtml already implement the actual guard;
+// this only carries the flag across the page -> section -> widget boundary.
+let PREVIEW = false;
+
 function escapeCssFont(value, fallback) {
   // Allow letters, digits, spaces, commas, dashes, plus signs for Google Fonts
   const cleaned = String(value || '').replace(/[^a-zA-Z0-9 ,+\-_]/g, '');
@@ -843,7 +851,7 @@ function renderRegistrationForm(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/register?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Registration form"))}"
+    <iframe class="evc-reg-frame" src="/register?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T("Registration form"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -875,7 +883,7 @@ function renderExhibitApply(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/exhibit?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Exhibitor application"))}"
+    <iframe class="evc-reg-frame" src="/exhibit?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T("Exhibitor application"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -3582,6 +3590,7 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   // preview is exempt: an author has to be able to write the translation before
   // switching it on, and nobody but them can see it.
   LANG = opts.lang === 'ar' && (EDITOR_MODE || event.arabic_enabled !== false) ? 'ar' : 'en';
+  PREVIEW = !!opts.preview;
   // Colours, type roles and the rest of the design tokens, as one generated
   // :root block. A Latin face renders Arabic as tofu, so an Arabic page falls
   // back to an Arabic-capable family — handled per role inside resolveFonts.
@@ -3698,6 +3707,7 @@ ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
 </html>`;
   EDITOR_MODE = false;
   LANG = 'en';
+  PREVIEW = false;
   return html;
 }
 

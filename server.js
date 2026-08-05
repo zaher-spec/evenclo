@@ -407,13 +407,20 @@ app.get('/register', async (req, res, next) => {
     // (not an iframed copy inside a page).
     const invite = req.query.invite ? await inviteForPrefill(pool, req.event.id, req.query.invite) : null;
 
+    // ?preview=1 renders the real page read-only: the form fills in and steps
+    // through, but doRegister/doCheckout short-circuit instead of POSTing, so
+    // nothing reaches the event. Used to show a live event off somewhere else
+    // (the marketing site's services strip) without registering anyone. It also
+    // stays out of page_views — a demo load is not a visit to their event.
+    const preview = req.query.preview === '1';
+
     if (req.query.embed !== '1' && !invite) {
       const result = await loadPage(pool, req.event.id, 'register');
       if (result) {
-        trackView(req, 'register');
+        if (!preview) trackView(req, 'register');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang, preview }));
       }
       // No CMS 'register' page — fall through to the bare form below.
     }
@@ -422,10 +429,10 @@ app.get('/register', async (req, res, next) => {
       pool.query(`SELECT * FROM event_form_steps WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
       pool.query(`SELECT * FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
     ]);
-    trackView(req, 'register');
+    if (!preview) trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
-      preview: false, embed: req.query.embed === '1', query: req.query, lang: req.lang,
+      preview, embed: req.query.embed === '1', query: req.query, lang: req.lang,
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null }));
   } catch (err) { next(err); }
 });
@@ -439,22 +446,26 @@ app.get('/register', async (req, res, next) => {
 app.get('/exhibit', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
+    // Same read-only mode as /register — an exhibit page shown as a demo must
+    // not be able to file a real package application.
+    const preview = req.query.preview === '1';
+
     if (req.query.embed !== '1') {
       const result = await loadPage(pool, req.event.id, 'exhibit');
       if (result) {
-        trackView(req, 'exhibit');
+        if (!preview) trackView(req, 'exhibit');
         [req.event.program, req.event.exhibit] = await Promise.all([
           loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang, preview }));
       }
       // No CMS 'exhibit' page — fall through to the bare widget below.
     }
     // Call the same function the API uses, so the page and /api/exhibit/packages
     // can never disagree about what's on sale or what's still available.
     const packages = await listExhibitPackages(pool, req.event);
-    trackView(req, 'exhibit');
+    if (!preview) trackView(req, 'exhibit');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderExhibitHtml({ event: req.event, packages, embed: req.query.embed === '1', lang: req.lang }));
+    res.send(renderExhibitHtml({ event: req.event, packages, preview, embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
 });
 
