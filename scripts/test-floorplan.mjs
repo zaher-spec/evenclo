@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
 import { normalizeProfile } from '../packages/sales.js';
+import { renderExhibitorPortalHtml } from '../exhibitor-portal-renderer.js';
 
 const event = { title: 'Expo', primary_color: '#624185', accent_color: '#FFA345' };
 const halls = [{ id: 'h1', name: 'Hall 1', plan_image_url: 'https://x/plan.png', plan_aspect: 2 }];
@@ -92,6 +93,7 @@ function scriptOf(html) {
   const hosts = {
     'floorplan-renderer.js': renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths }),
     'exhibits.html': fs.readFileSync(new URL('../exhibits.html', import.meta.url), 'utf8'),
+    'exhibitor-portal-renderer.js': renderExhibitorPortalHtml({ event }),
     'booth-scene.js': scene,
   };
   const pins = {};

@@ -10,6 +10,7 @@ import fs from 'fs';
 import {
   hallMetres, toMetres, openSides, standParts, frontFace, hitTest,
   modelFor, modelScale, STAND_TYPES, DEFAULT_HALL_WIDTH_M,
+  PROP_TYPES, normalizeStandConfig, standConfigParts, hitTestProp,
 } from '../booth-3d.js';
 
 // A 100m x 100m hall, so 1% of the plan is exactly 1m on both axes and every
@@ -199,6 +200,124 @@ const near = (a, b, msg) => assert.ok(Math.abs(a - b) < 1e-3, `${msg || ''} ${a}
   assert.strictEqual(frontFace(p, { n: true, e: true, s: false, w: false }), 'n');
   assert.strictEqual(frontFace(p, { n: false, e: true, s: false, w: false }), 'e');
   assert.strictEqual(frontFace(p, { n: false, e: false, s: false, w: false }), null);
+}
+
+// ── what the exhibitor puts in the stand ───────────────────
+{
+  // Every prop must be usable: a real size, at least one solid, and a label
+  // for the palette. A catalogue entry that renders nothing is a button that
+  // does nothing.
+  for (const [key, p] of Object.entries(PROP_TYPES)) {
+    assert.ok(p.label, `prop "${key}" has no label`);
+    assert.ok(p.w > 0 && p.d > 0, `prop "${key}" has no footprint`);
+    assert.ok(p.parts && p.parts.length, `prop "${key}" draws nothing`);
+    for (const s of p.parts) {
+      assert.ok(s.shape === 'box' || s.shape === 'cyl', `prop "${key}" has an unknown shape`);
+      assert.ok(s.w > 0 && s.h > 0 && s.d > 0, `prop "${key}" has a zero-size solid`);
+      // Real metres: furniture stands on the floor and is under 3m tall.
+      assert.ok(s.y - s.h / 2 > -0.01, `prop "${key}" sinks through the floor`);
+      assert.ok(s.y + s.h / 2 < 3, `prop "${key}" is over 3m tall — wrong units?`);
+    }
+  }
+}
+
+// ── the stand config validator ─────────────────────────────
+{
+  const ok = normalizeStandConfig({
+    items: [{ type: 'counter', x: 1.234, z: -0.5, rot: 725, scale: 9 }],
+    wall_image_url: 'https://x/art.png', carpet: '#FF0000',
+  });
+  assert.ok(ok.ok, ok.error);
+  const it = ok.value.items[0];
+  assert.strictEqual(it.x, 1.23, 'positions are rounded, not stored to 15 places');
+  assert.strictEqual(it.rot, 5, '725 degrees is 5 degrees');
+  assert.strictEqual(it.scale, 2, 'scale is clamped to something buildable');
+  assert.strictEqual(ok.value.wall_image_url, 'https://x/art.png');
+  assert.strictEqual(ok.value.carpet, '#FF0000');
+
+  // Negative rotation must not come back negative — the renderer turns by it.
+  assert.strictEqual(normalizeStandConfig({ items: [{ type: 'stool', x: 0, z: 0, rot: -90 }] }).value.items[0].rot, 270);
+
+  // An empty stand is a legal stand.
+  assert.deepStrictEqual(normalizeStandConfig(null).value, { items: [], wall_image_url: null, carpet: null });
+  assert.deepStrictEqual(normalizeStandConfig({}).value.items, []);
+
+  // Trust boundary: this artwork is hung on a public floor plan.
+  assert.ok(!normalizeStandConfig({ wall_image_url: 'javascript:alert(1)' }).ok, 'javascript: URL must be refused');
+  assert.ok(!normalizeStandConfig({ wall_image_url: 'data:text/html,<script>' }).ok, 'data: URL must be refused');
+  assert.ok(!normalizeStandConfig({ carpet: 'red; background:url(x)' }).ok, 'carpet must be a hex colour');
+  assert.ok(!normalizeStandConfig({ carpet: '#ff0' }).ok, 'short hex is refused — the renderer wants #rrggbb');
+
+  // Junk from a hand-rolled request must not reach the database.
+  assert.ok(!normalizeStandConfig({ items: [{ type: 'rocket', x: 0, z: 0 }] }).ok, 'unknown prop refused');
+  assert.ok(!normalizeStandConfig({ items: [{ type: 'stool', x: 'NaN', z: 0 }] }).ok, 'unparseable position refused');
+  assert.ok(!normalizeStandConfig({ items: Array(41).fill({ type: 'stool', x: 0, z: 0 }) }).ok, 'item cap enforced');
+  assert.ok(normalizeStandConfig({ items: Array(40).fill({ type: 'stool', x: 0, z: 0 }) }).ok, '40 is allowed');
+}
+
+// ── placing props inside the booth ─────────────────────────
+{
+  const p = { x: 30, z: 20, w: 6, d: 4, rot: 0 };
+
+  // Nothing to draw for an empty stand.
+  assert.deepStrictEqual(standConfigParts({ items: [] }, p), []);
+  assert.deepStrictEqual(standConfigParts(null, p), []);
+
+  // A prop at the centre keeps its own solids' offsets, in booth-local metres.
+  const one = standConfigParts({ items: [{ type: 'counter', x: 0, z: 0, rot: 0, scale: 1 }] }, p);
+  assert.strictEqual(one.length, PROP_TYPES.counter.parts.length);
+  assert.ok(one.every(s => s.kind === 'prop'), 'props are their own kind of part');
+  assert.ok(one.every(s => Math.abs(s.x) < 0.01 && Math.abs(s.z) < 0.01), 'centred prop sits at the origin');
+
+  // Everything stays inside the footprint. A booth resized smaller shuffles its
+  // furniture in rather than silently losing it off the edge.
+  const far = standConfigParts({ items: [{ type: 'sofa', x: 99, z: 99, rot: 0, scale: 1 }] }, p);
+  assert.ok(far.length, 'a prop pushed off the edge is kept, not dropped');
+  for (const s of far) {
+    assert.ok(Math.abs(s.x) <= p.w / 2 + 0.01, `prop escapes the booth in x (${s.x})`);
+    assert.ok(Math.abs(s.z) <= p.d / 2 + 0.01, `prop escapes the booth in z (${s.z})`);
+  }
+
+  // Rotation is accounted for when clamping: a 1.8m sofa turned 90 degrees is
+  // limited by the booth's DEPTH, not its width.
+  const turned = standConfigParts({ items: [{ type: 'sofa', x: 0, z: 99, rot: 90, scale: 1 }] },
+                                  { x: 0, z: 0, w: 6, d: 2, rot: 0 });
+  for (const s of turned) assert.ok(Math.abs(s.z) <= 1.01, `turned sofa escapes the shallow booth (${s.z})`);
+
+  // Scale reaches the solids, not just the footprint.
+  const big = standConfigParts({ items: [{ type: 'stool', x: 0, z: 0, rot: 0, scale: 2 }] }, p);
+  const small = standConfigParts({ items: [{ type: 'stool', x: 0, z: 0, rot: 0, scale: 1 }] }, p);
+  assert.ok(big[0].h > small[0].h * 1.9, 'scale must reach the geometry');
+
+  // A booth too small for the prop centres it rather than producing NaN.
+  const tiny = standConfigParts({ items: [{ type: 'sofa', x: 5, z: 5, rot: 0, scale: 1 }] },
+                                { x: 0, z: 0, w: 0.5, d: 0.5, rot: 0 });
+  assert.ok(tiny.every(s => Number.isFinite(s.x) && Number.isFinite(s.z)), 'no NaN in an over-full booth');
+}
+
+// ── picking a prop in the stand editor ─────────────────────
+{
+  const p = { x: 0, z: 0, w: 6, d: 4, rot: 0 };
+  const cfg = { items: [
+    { type: 'counter', x: -1, z: 0, rot: 0, scale: 1 },   // 1.2 x 0.6
+    { type: 'sofa',    x:  1.5, z: 1, rot: 90, scale: 1 }, // 1.8 x 0.8, turned
+  ] };
+
+  assert.strictEqual(hitTestProp(cfg, p, -1, 0), 0, 'centre of the counter');
+  assert.strictEqual(hitTestProp(cfg, p, -1.5, 0), 0, 'edge of the counter is still the counter');
+  assert.strictEqual(hitTestProp(cfg, p, -1, 1.5), -1, 'empty carpet picks nothing');
+  assert.strictEqual(hitTestProp(cfg, p, 0, 0), -1, 'the gap between two props is not a prop');
+
+  // The turned sofa is 0.8 wide and 1.8 deep where it stands.
+  assert.strictEqual(hitTestProp(cfg, p, 1.5, 1.8), 1, 'along the turned sofa');
+  assert.strictEqual(hitTestProp(cfg, p, 2.2, 1), -1, 'across the turned sofa is a miss');
+
+  // Overlapping props: the later one is drawn on top and is what got clicked.
+  const stacked = { items: [{ type: 'counter', x: 0, z: 0 }, { type: 'stool', x: 0, z: 0 }] };
+  assert.strictEqual(hitTestProp(stacked, p, 0, 0), 1, 'topmost wins');
+
+  assert.strictEqual(hitTestProp(null, p, 0, 0), -1, 'an empty stand picks nothing');
+  assert.strictEqual(hitTestProp({ items: [{ type: 'gone', x: 0, z: 0 }] }, p, 0, 0), -1, 'unknown type is not pickable');
 }
 
 // ── clicking the floor ─────────────────────────────────────

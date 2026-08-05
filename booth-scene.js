@@ -90,6 +90,9 @@ function model(M, url) {
  *   colors   status palette as hex (there is no CSS inside a shader)
  *   accent   the highlight/selection colour
  *   edit     allow dragging a stand across the floor
+ *   standEdit  with focus: drag the FURNITURE inside that one booth
+ *   onStand  (config, index) => void  a prop was dragged; config is live
+ *   onPickProp (index) => void        a prop was clicked, not dragged
  *   onPick   (booth) => void          a click that wasn't a drag or an orbit
  *   onHover  (booth, x, y) => void    x/y are canvas-relative, for a tooltip
  *   onMove   (booth, geometry) => void  drag committed; geometry is {x,y,w,h,rot}
@@ -160,6 +163,10 @@ export function createScene(M, canvas, opts) {
   // Outward normal of each face, and how far to turn a plane to look that way.
   const FACE = { n: { x: 0, z: -1, y: Math.PI }, s: { x: 0, z: 1, y: 0 },
                  e: { x: 1, z: 0, y: Math.PI / 2 }, w: { x: -1, z: 0, y: -Math.PI / 2 } };
+  // The wall behind a stand is the one opposite the side facing the aisle.
+  const OPPOSITE = { n: 's', s: 'n', e: 'w', w: 'e' };
+
+  const push = (map, key, g) => { const a = map.get(key); if (a) a.push(g); else map.set(key, [g]); };
 
   function clearStands() {
     stands.traverse((n) => {
@@ -201,7 +208,10 @@ export function createScene(M, canvas, opts) {
       if (focus && b.id !== focus.id) return 'ghost';
       return kind === 'wall' ? 'wall' : (buckets[b.status] ? b.status : 'blocked');
     };
-    const logos = [], models = [];
+    const logos = [], models = [], walls = [];
+    // Props carry their own colours, so they merge by colour instead of by
+    // status — a handful more draw calls for a whole hall of furnished stands.
+    const props = new Map();
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
     const v = new THREE.Vector3(), sc = new THREE.Vector3(1, 1, 1), UP = new THREE.Vector3(0, 1, 0);
 
@@ -210,6 +220,10 @@ export function createScene(M, canvas, opts) {
       const p = s.placement;
       const rot = p.rot * Math.PI / 180;
       const only = !focus || b.id === focus.id;
+      // What the exhibitor built. On the public plan it rides the company (only
+      // a booth someone holds can have been dressed); the portal editor hands
+      // it in directly on the booth.
+      const cfg = b.stand_config || (b.company && b.company.stand) || null;
 
       const url = B3.modelFor(b);
       if (url) {
@@ -230,7 +244,37 @@ export function createScene(M, canvas, opts) {
         q.setFromAxisAngle(UP, rot);
         v.set(p.x + lx, part.y, p.z + lz);
         g.applyMatrix4(m4.compose(v, q, sc));
-        buckets[bucketFor(b, part.kind)].push(g);
+        // A stand whose carpet the exhibitor chose keeps that colour: only a
+        // booth someone holds can have been dressed, so nothing legible about
+        // the status is lost by not painting its floor.
+        const dyed = part.kind === 'carpet' && cfg && cfg.carpet;
+        if (dyed) push(props, cfg.carpet, g);
+        else buckets[bucketFor(b, part.kind)].push(g);
+      }
+
+      // The furniture. Ghosted neighbours keep their shell and skip it.
+      if (cfg && only) {
+        for (const part of B3.standConfigParts(cfg, p)) {
+          const g = part.shape === 'cyl'
+            // 12 sides: these are 20cm stools seen across a hall, not hero props.
+            ? new THREE.CylinderGeometry(part.w / 2, part.w / 2, part.h, 12)
+            : new THREE.BoxGeometry(part.w, part.h, part.d);
+          // The solid turns by the booth AND the prop; its position was already
+          // put in booth-local space by standConfigParts, so that only turns by
+          // the booth.
+          const lx = part.x * Math.cos(rot) - part.z * Math.sin(rot);
+          const lz = part.x * Math.sin(rot) + part.z * Math.cos(rot);
+          q.setFromAxisAngle(UP, rot + (part.rot || 0) * Math.PI / 180);
+          v.set(p.x + lx, part.y, p.z + lz);
+          g.applyMatrix4(m4.compose(v, q, sc));
+          push(props, part.color, g);
+        }
+        // Their artwork, hung on the inside of the wall behind the stand.
+        const back = OPPOSITE[B3.frontFace(p, s.open)];
+        if (cfg.wall_image_url && back) {
+          const panel = s.parts.find((x) => x.kind === 'wall' && x.face === back);
+          if (panel) walls.push({ band: panel, face: back, p, rot, url: cfg.wall_image_url, inward: true });
+        }
       }
 
       // The fascia is the branded band at a real show, so that is where the
@@ -253,17 +297,30 @@ export function createScene(M, canvas, opts) {
         : new THREE.MeshLambertMaterial({ color: C[k] })));
     }
 
-    for (const L of logos) {
+    // Same trick one level down: a whole hall of furniture collapses to one
+    // mesh per colour used.
+    for (const [color, list] of props) {
+      const merged = M.merge(list, false);
+      list.forEach((g) => g.dispose());
+      if (merged) stands.add(new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ color })));
+    }
+
+    // Wall art and fascia logos are the same job — a texture on one face of one
+    // part — so they run through the same placement.
+    for (const L of logos.concat(walls)) {
       texture(THREE, L.url).then((tex) => {
         const f = FACE[L.face];
+        // A fascia logo sells to the aisle; wall art is for the people standing
+        // in the booth. Same face, opposite side of it.
+        const dir = L.inward ? -1 : 1;
         const span = (L.face === 'n' || L.face === 's') ? L.band.w : L.band.d;
         const mesh = new THREE.Mesh(
           new THREE.PlaneGeometry(span * 0.7, L.band.h * 0.72),
           new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
-        const lx = L.band.x + f.x * 0.08, lz = L.band.z + f.z * 0.08;
+        const lx = L.band.x + f.x * 0.08 * dir, lz = L.band.z + f.z * 0.08 * dir;
         mesh.position.set(L.p.x + lx * Math.cos(L.rot) - lz * Math.sin(L.rot), L.band.y,
                           L.p.z + lx * Math.sin(L.rot) + lz * Math.cos(L.rot));
-        mesh.rotation.y = f.y + L.rot;
+        mesh.rotation.y = f.y + L.rot + (L.inward ? Math.PI : 0);
         stands.add(mesh); draw();
       }).catch(() => {});
     }
@@ -412,9 +469,66 @@ export function createScene(M, canvas, opts) {
 
   const round1 = (n) => Math.round(n * 10) / 10;
 
+  // ── dressing one stand ───────────────────────────────────
+  // Same three handlers one scale down: the floor is the booth's own carpet and
+  // the things being dragged are its furniture. Positions stay booth-local, so
+  // a layout survives the organizer moving the booth across the hall.
+  function localAt(e) {
+    const p = floorAt(e);
+    if (!p || !focus) return null;
+    const m = B3.toMetres(focus.geometry, hall);
+    const a = -(m.rot || 0) * Math.PI / 180;
+    const dx = p.x - m.x, dz = p.z - m.z;
+    return { x: dx * Math.cos(a) - dz * Math.sin(a), z: dx * Math.sin(a) + dz * Math.cos(a) };
+  }
+
+  const onPropDown = (e) => {
+    moved = 0;
+    const l = localAt(e);
+    if (!l) return;
+    const i = B3.hitTestProp(focus.stand_config, null, l.x, l.z);
+    if (i < 0) return;
+    const it = focus.stand_config.items[i];
+    controls.enabled = false;
+    drag = { i, grabX: l.x - (it.x || 0), grabZ: l.z - (it.z || 0) };
+    canvas.setPointerCapture(e.pointerId);
+    canvas.style.cursor = 'grabbing';
+  };
+
+  const onPropMove = (e) => {
+    moved++;
+    const l = localAt(e);
+    if (!l) return;
+    if (!drag) {
+      // Only the cursor changes on hover — a highlight box round a stool at
+      // this zoom is more clutter than help.
+      canvas.style.cursor = B3.hitTestProp(focus.stand_config, null, l.x, l.z) >= 0 ? 'grab' : '';
+      return;
+    }
+    const it = focus.stand_config.items[drag.i];
+    it.x = l.x - drag.grabX;
+    it.z = l.z - drag.grabZ;
+    // standConfigParts does the clamping, so the prop stops at the wall here
+    // for exactly the same reason it will when it is saved and re-read.
+    build();
+  };
+
+  const onPropUp = () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    controls.enabled = true;
+    canvas.style.cursor = 'grab';
+    if (moved > 3) o.onStand && o.onStand(focus.stand_config, d.i);
+    else o.onPickProp && o.onPickProp(d.i);
+  };
+
   // A focused preview is already about the one booth you asked for: it orbits
   // and nothing else, so there is no second way to choose a stand.
-  if (!focus) {
+  if (focus && o.standEdit) {
+    canvas.addEventListener('pointerdown', onPropDown);
+    canvas.addEventListener('pointermove', onPropMove);
+    canvas.addEventListener('pointerup', onPropUp);
+  } else if (!focus) {
     canvas.addEventListener('pointerdown', onDown);
     canvas.addEventListener('pointermove', onMoveEvt);
     canvas.addEventListener('pointerup', onUp);
@@ -451,6 +565,9 @@ export function createScene(M, canvas, opts) {
   return {
     canvas, draw,
     setBooths(next) { booths = next || []; build(); draw(); },
+    // The stand editor edits the config in place and asks for a redraw; it owns
+    // the object, so there is nothing to copy back.
+    setStand(cfg) { if (focus) focus.stand_config = cfg; build(); draw(); },
     // A WebGL context left undisposed is not free: browsers hand out about 16
     // before they start killing the oldest, and switching halls or reopening
     // the picker would burn through them.
@@ -459,6 +576,9 @@ export function createScene(M, canvas, opts) {
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMoveEvt);
       canvas.removeEventListener('pointerup', onUp);
+      canvas.removeEventListener('pointerdown', onPropDown);
+      canvas.removeEventListener('pointermove', onPropMove);
+      canvas.removeEventListener('pointerup', onPropUp);
       canvas.removeEventListener('pointerleave', onLeave);
       controls.dispose();
       clearStands();

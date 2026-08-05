@@ -27,6 +27,9 @@ const PORTAL_STRINGS = [
   'Set the hours you can take meetings, approve or move the requests you get, and book other exhibitors. Your booth is the default place to meet.',
   'Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.',
   'Your stand listing', 'Shown to attendees when they tap your booth on the floor plan.',
+  'Design your stand', 'Click a piece to add it, then drag it around your booth.',
+  'Turn', 'Artwork for the back wall', 'Carpet colour',
+  '3D is unavailable in this browser. You can still set the artwork and carpet below.',
   'No description yet.', 'link(s)', 'No links', 'handout(s)', 'No handouts',
   'What we need from you', 'Deadlines are set by the organizer.',
   'Overdue by', 'Due in', 'days', 'Upload', 'Replace', 'Nothing outstanding.',
@@ -133,6 +136,15 @@ input:focus,textarea:focus { outline:none; border-color:var(--p); }
 .gate .btn { width:100%; margin-top:14px; padding:12px; }
 .gate .linkish { background:none; border:none; color:var(--p); font-size:12.5px; font-weight:700; padding:10px 0 0; text-decoration:underline; }
 .gate .ok { color:#8fe3ba; font-size:12.5px; margin-top:12px; }
+
+/* the stand editor */
+.st-view { position:relative; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:var(--card2); aspect-ratio:1.6; min-height:260px; margin:10px 0; }
+.st-view canvas { display:block; width:100%; height:100%; touch-action:none; }
+.st-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:18px; color:var(--muted); font-size:12.5px; }
+.st-pal { display:flex; flex-wrap:wrap; gap:6px; }
+.st-pal button, .st-sel button { padding:6px 10px; font-size:12px; }
+.st-sel { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:10px; padding:8px; border:1px solid var(--line); border-radius:9px; }
+.st-sel b { font-size:12.5px; margin-inline-end:auto; text-transform:capitalize; }
 `;
 }
 
@@ -251,7 +263,15 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${esc(T('Exhibitor portal'))} — ${esc(event.title || '')}</title>
 <link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFor(L, event.font_family || 'Inter'))}:wght@400;600;700;800&display=swap" rel="stylesheet" />
-<style>${css(event, L)}</style></head><body>
+<style>${css(event, L)}</style>
+<!-- The stand editor mounts the same booth-scene.js the plan and the console
+     do, and three's addons import the bare specifier "three". Declaring a map
+     costs nothing until something imports; the pin must match the other hosts
+     or the page loads two copies of three (test-floorplan.mjs checks). -->
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
+</script>
+</head><body>
 <div class="w">
   <div class="top">
     ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="" />` : ''}
@@ -273,13 +293,136 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   function money(n){ return Number(n||0).toLocaleString(); }
   var mb = qs('#mb'), m = qs('#m');
   function open(h){ m.innerHTML = h; mb.classList.add('on'); }
-  function close(){ mb.classList.remove('on'); }
+  // dropStand: the editor holds a WebGL context, and a modal dismissed by
+  // clicking the backdrop would otherwise leak one per open.
+  function close(){ dropStand(); mb.classList.remove('on'); }
   mb.addEventListener('click', function(e){ if (e.target === mb) close(); });
   qs('#out').addEventListener('click', function(){
     fetch('/exhibitor/logout',{method:'POST',credentials:'include'}).then(function(){ location.href='/exhibitor'; });
   });
 
   function daysLeft(d){ return Math.ceil((new Date(d) - new Date()) / 86400000); }
+
+  // ── the stand editor ─────────────────────────────────────
+  // Drag the furniture around your own booth. The same booth-scene.js the
+  // public plan and the organizer's console mount, in its one-booth mode with
+  // the props draggable — so what you arrange here is literally what a visitor
+  // walking the plan will see.
+  var stand = null;   // { scene, cfg, pkg, sel } while the editor is open
+  function dropStand(){
+    if (stand && stand.scene) { try { stand.scene.dispose(); } catch(e){} }
+    stand = null;
+  }
+  function standMsg(t){ var e = qs('#st-msg'); if (e) e.textContent = t; }
+
+  function openStand(pkg){
+    var cfg = pkg.stand_config && typeof pkg.stand_config === 'object'
+      ? JSON.parse(JSON.stringify(pkg.stand_config)) : {};
+    if (!Array.isArray(cfg.items)) cfg.items = [];
+    open(
+      '<h3>' + esc(S['Design your stand']) + ' — ' + esc(pkg.booth_code) + '</h3>' +
+      '<p class="sub">' + esc(S['Click a piece to add it, then drag it around your booth.']) + '</p>' +
+      '<div class="st-view" id="st-view"><div class="st-msg" id="st-msg">' + esc(S['Loading…']) + '</div></div>' +
+      '<div class="st-pal" id="st-pal"></div>' +
+      '<div class="st-sel" id="st-sel" hidden>' +
+        '<b id="st-selname"></b>' +
+        '<button class="ghost" data-act="rot">' + esc(S['Turn']) + '</button>' +
+        '<button class="ghost" data-act="small">–</button>' +
+        '<button class="ghost" data-act="big">+</button>' +
+        '<button class="ghost" data-act="del">' + esc(S['Remove']) + '</button>' +
+      '</div>' +
+      '<label>' + esc(S['Artwork for the back wall']) + '</label>' +
+      '<input id="st-wall" type="url" placeholder="https://…/artwork.png" value="' + esc(cfg.wall_image_url || '') + '" />' +
+      '<label>' + esc(S['Carpet colour']) + '</label>' +
+      '<input id="st-carpet" type="color" value="' + esc(cfg.carpet || '#efeaf6') + '" style="width:64px;padding:2px" />' +
+      '<div class="row"><button class="ghost" id="st-cancel">' + esc(S['Cancel']) + '</button>' +
+      '<button class="btn" id="st-save">' + esc(S['Save']) + '</button></div>');
+
+    var booth = { id: pkg.id, code: pkg.booth_code, status: 'sold',
+                  geometry: pkg.booth_geometry, stand_type: pkg.stand_type, stand_config: cfg };
+    var hall = { plan_width_m: pkg.plan_width_m, plan_aspect: pkg.plan_aspect };
+    stand = { cfg: cfg, pkg: pkg, sel: -1, scene: null };
+
+    Promise.all([import('/booth-scene.js'), import('/booth-3d.js')]).then(function(mods){
+      var BS = mods[0], B3 = mods[1];
+      if (!stand) return;
+      // The palette is the catalogue itself, so a prop added to booth-3d.js
+      // shows up here without this file being touched.
+      qs('#st-pal').innerHTML = Object.keys(B3.PROP_TYPES).map(function(k){
+        return '<button class="ghost" data-add="' + esc(k) + '">' + esc(B3.PROP_TYPES[k].label) + '</button>';
+      }).join('');
+      if (!BS.canRender()) throw new Error('no webgl');
+      return BS.loadThree().then(function(M){
+        if (!stand) return;
+        var view = qs('#st-view');
+        view.innerHTML = '';
+        var canvas = document.createElement('canvas');
+        view.appendChild(canvas);
+        stand.scene = BS.createScene(M, canvas, {
+          hall: hall, booths: [booth], focus: booth, standEdit: true,
+          accent: '#FFA345',
+          onPickProp: function(i){ selectProp(i); },
+          onStand: function(){ selectProp(stand.sel); },
+        });
+      });
+    }).catch(function(){
+      if (!stand) return;
+      // No 3D: the wall artwork and carpet still save, which is most of the
+      // value for an exhibitor on a locked-down machine.
+      standMsg(S['3D is unavailable in this browser. You can still set the artwork and carpet below.']);
+      var pal = qs('#st-pal'); if (pal) pal.innerHTML = '';
+    });
+
+    function selectProp(i){
+      if (!stand) return;
+      stand.sel = i;
+      var it = stand.cfg.items[i];
+      var box = qs('#st-sel');
+      box.hidden = !it;
+      if (it) qs('#st-selname').textContent = it.type;
+    }
+
+    qs('#st-pal').addEventListener('click', function(e){
+      var k = e.target.getAttribute('data-add');
+      if (!k || !stand) return;
+      // New pieces land in the middle; standConfigParts pulls them inside if
+      // the booth is too small for that.
+      stand.cfg.items.push({ type: k, x: 0, z: 0, rot: 0, scale: 1 });
+      if (stand.scene) stand.scene.setStand(stand.cfg);
+      selectProp(stand.cfg.items.length - 1);
+    });
+
+    qs('#st-sel').addEventListener('click', function(e){
+      var a = e.target.getAttribute('data-act');
+      if (!a || !stand || stand.sel < 0) return;
+      var it = stand.cfg.items[stand.sel];
+      if (!it) return;
+      if (a === 'rot') it.rot = ((it.rot || 0) + 90) % 360;
+      if (a === 'big') it.scale = Math.min(2, (it.scale || 1) + 0.25);
+      if (a === 'small') it.scale = Math.max(0.5, (it.scale || 1) - 0.25);
+      if (a === 'del') { stand.cfg.items.splice(stand.sel, 1); stand.sel = -1; }
+      if (stand.scene) stand.scene.setStand(stand.cfg);
+      selectProp(stand.sel);
+    });
+
+    qs('#st-cancel').addEventListener('click', function(){ dropStand(); close(); });
+
+    qs('#st-save').addEventListener('click', function(){
+      var btn = qs('#st-save'); btn.disabled = true;
+      var body = {
+        items: stand.cfg.items,
+        wall_image_url: qs('#st-wall').value.trim(),
+        carpet: qs('#st-carpet').value,
+      };
+      fetch('/exhibitor/packages/' + encodeURIComponent(pkg.id) + '/stand', {
+        method: 'PUT', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(function(r){ return r.json().then(function(j){ if (!r.ok) throw new Error(j.error || 'Save failed'); return j; }); })
+        .then(function(saved){ pkg.stand_config = saved; dropStand(); close(); })
+        .catch(function(err){ btn.disabled = false; standMsg(err.message); });
+    });
+  }
 
   function taskChip(t){
     if (t.status === 'approved') return '<span class="chip chip-ok">' + esc(S['approved']) + '</span>';
@@ -323,8 +466,15 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       if (p.status !== 'confirmed' && p.order_status === 'pending' && p.provider === 'manual_transfer') {
         pay = '<div style="margin-top:9px"><button class="ghost" data-proof="' + esc(p.id) + '">' + esc(S['Send transfer receipt']) + '</button></div>';
       }
+      // Only a booth you actually hold can be dressed, which is also what the
+      // server checks — the button is just the visible half of that rule.
+      var stand = '';
+      if (p.booth_code && p.booth_geometry) {
+        stand = '<div style="margin-top:9px"><button class="ghost" data-stand="' + esc(p.id) + '">' +
+                esc(S['Design your stand']) + '</button></div>';
+      }
       return '<div class="pk"><div class="pk-main"><div class="pk-name">' + esc(p.name) + ' ' + chip + '</div>' +
-             '<div class="pk-meta">' + meta.join(' · ') + '</div>' + pay + '</div></div>';
+             '<div class="pk-meta">' + meta.join(' · ') + '</div>' + pay + stand + '</div></div>';
     }).join('') : '<div class="empty">' + esc(S['Nothing yet.']) + '</div>';
     h += '</div>';
 
@@ -417,6 +567,10 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     var t = e.target;
     if (t.dataset && t.dataset.task) return taskModal(t.dataset.task);
     if (t.dataset && t.dataset.proof) return proofModal(t.dataset.proof);
+    if (t.dataset && t.dataset.stand) {
+      var pk = (D.packages || []).filter(function(x){ return String(x.id) === t.dataset.stand; })[0];
+      if (pk) return openStand(pk);
+    }
     if (t.dataset && t.dataset.rmstaff) {
       if (!confirm(S['Remove this staff member?'])) return;
       fetch('/api/exhibitor/staff/' + t.dataset.rmstaff, { method:'DELETE', credentials:'include' }).then(load);

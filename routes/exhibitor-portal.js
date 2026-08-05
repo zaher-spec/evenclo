@@ -9,6 +9,7 @@ import { resolveEvent, isEmail } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { mergeRequirements, mergeEntitlements, describeSpec } from '../packages/spec.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
+import { normalizeStandConfig } from '../booth-3d.js';
 import { sendTransferReceived, sendStaffBadgeReady } from '../exhibitor-emails.js';
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
@@ -35,11 +36,17 @@ export default function exhibitorPortalRoutes(pool) {
       `SELECT xp.id, xp.status, xp.acquisition, xp.charged_price, xp.currency,
               p.id AS catalog_id, p.name, p.kind,
               u.code AS booth_code, h.name AS hall_name,
+              -- What the stand editor needs: the layout, the footprint it has
+              -- to fit inside, and how the stand is built.
+              xp.stand_config, u.geometry AS booth_geometry,
+              h.plan_width_m, h.plan_aspect,
+              pe.config->>'stand_type' AS stand_type,
               o.id AS order_id, o.status AS order_status, o.total, o.invoice_number, o.payment_reference,
               o.hold_expires_at, o.provider
        FROM exhibitor_packages xp
        JOIN event_packages ep ON ep.id = xp.event_package_id
        JOIN exhibit_packages p ON p.id = ep.package_id
+       LEFT JOIN package_entitlements pe ON pe.package_id = p.id AND pe.kind = 'booth_space'
        LEFT JOIN event_booth_units u ON u.id = xp.event_booth_unit_id
        LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
        LEFT JOIN orders o ON o.id = xp.order_id
@@ -359,6 +366,25 @@ export default function exhibitorPortalRoutes(pool) {
           [req.exhibitor.id, p.logo_url || null, p.description || null]);
       }
       res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // How the exhibitor dressed their own booth. Scoped by exhibitor_id in the
+  // UPDATE itself, so a guessed package id from another company updates nothing
+  // rather than someone else's stand.
+  router.put('/exhibitor/packages/:id/stand', withEvent, gate, async (req, res, next) => {
+    try {
+      const cfg = normalizeStandConfig(req.body);
+      if (!cfg.ok) return res.status(400).json({ error: cfg.error });
+      const { rows } = await pool.query(
+        `UPDATE exhibitor_packages SET stand_config = $3, updated_at = now()
+         WHERE id = $1 AND exhibitor_id = $2 AND status <> 'cancelled'
+           AND event_booth_unit_id IS NOT NULL
+         RETURNING stand_config`,
+        [req.params.id, req.exhibitor.id, cfg.value]);
+      // No row means it is not theirs, cancelled, or has no booth to dress.
+      if (!rows.length) return res.status(404).json({ error: 'No booth to configure' });
+      res.json(rows[0].stand_config);
     } catch (e) { next(e); }
   });
 

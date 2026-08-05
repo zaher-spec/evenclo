@@ -221,7 +221,9 @@ tr:last-child td { border-bottom:none; }
         <span class="hint" id="fp-hint" style="margin:0;"></span>
         <button class="btn btn-primary btn-sm" id="bulk-btn" style="margin-left:auto;">Generate booths</button>
       </div>
-      <div class="fp-3d" id="fp-3d" hidden><div class="fp-tip" id="fp-tip3d"></div></div>
+      <!-- id is fp-stage3d, NOT fp-3d: that one is the "Offer a 3D view"
+           checkbox above, and getElementById would hand back the input. -->
+      <div class="fp-3d" id="fp-stage3d" hidden><div class="fp-tip" id="fp-tip3d"></div></div>
       <div class="fp-stage" id="fp-2d"><div class="fp-canvas" id="fp-canvas"></div></div>
       <p class="hint" id="fp-viewhint" style="margin:6px 0 0;"></p>
       <div id="fp-tray"></div>
@@ -538,18 +540,18 @@ function drop3d(){
   if (!scene3d) return;
   try { scene3d.dispose(); } catch (e) {}
   scene3d = null;
-  const box = document.getElementById('fp-3d');
+  const box = document.getElementById('fp-stage3d');
   box.querySelectorAll('canvas,.fp-msg').forEach(n => n.remove());
 }
 
 function msg3d(text){
-  const box = document.getElementById('fp-3d');
+  const box = document.getElementById('fp-stage3d');
   box.querySelectorAll('.fp-msg').forEach(n => n.remove());
   box.insertAdjacentHTML('beforeend', `<div class="fp-msg">${esc(text)}</div>`);
 }
 
 function render3d(hall, placed){
-  const box = document.getElementById('fp-3d');
+  const box = document.getElementById('fp-stage3d');
   const flat = document.getElementById('fp-2d');
   const hint = document.getElementById('fp-viewhint');
   document.querySelectorAll('#fp-view button').forEach(b => b.classList.toggle('on', b.dataset.view === fpView));
