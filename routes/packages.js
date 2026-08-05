@@ -11,6 +11,7 @@ import {
   ENTITLEMENT_KINDS, REQUIREMENT_KINDS, describeSpec, derivePixels,
   validateEntitlement, validateRequirement, hasBoothSpace,
 } from '../packages/spec.js';
+import { STAND_TYPES } from '../booth-3d.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
 import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 
@@ -52,6 +53,9 @@ export default function packagesRoutes(pool) {
     res.json({
       entitlements: Object.entries(ENTITLEMENT_KINDS).map(([k, v]) => ({ kind: k, label: v.label, v1: !!v.v1, fields: v.fields })),
       requirements: Object.entries(REQUIREMENT_KINDS).map(([k, v]) => ({ kind: k, label: v.label, file: !!v.file })),
+      // The stand-type dropdown derives from the same catalogue booth-3d.js
+      // builds from, so the editor cannot offer a type the renderer can't draw.
+      stand_types: Object.entries(STAND_TYPES).map(([k, v]) => ({ key: k, label: v.label })),
     });
   });
 
@@ -104,11 +108,19 @@ export default function packagesRoutes(pool) {
   // the image at render time) is what makes the editor and every viewer agree
   // on where a booth sits — percentage geometry needs a fixed box to mean
   // anything.
+  //
+  // plan_width_m is the same idea one step further: percentages fix where a
+  // booth is relative to the others, but nothing in them can tell a 3m wall
+  // from a 30m one, which the 3D view needs. One measurement — the depth comes
+  // off plan_aspect — so there is no second number to keep true.
   router.patch('/halls/:id', requireTenantUser, async (req, res, next) => {
     try {
       if (!await ownHall(req.params.id, req.user.tenant_id)) return res.status(404).json({ error: 'Hall not found' });
+      if (req.body.plan_width_m !== undefined && !(Number(req.body.plan_width_m) > 0)) {
+        return res.status(400).json({ error: 'Hall width must be a positive number of metres' });
+      }
       const sets = [], vals = []; let i = 1;
-      for (const f of ['name', 'plan_image_url', 'plan_aspect', 'sort_order']) {
+      for (const f of ['name', 'plan_image_url', 'plan_aspect', 'plan_width_m', 'sort_order']) {
         if (req.body[f] !== undefined) { sets.push(`${f}=$${i++}`); vals.push(req.body[f]); }
       }
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
@@ -217,6 +229,30 @@ export default function packagesRoutes(pool) {
       if (e.code === '23505') return res.status(400).json({ error: 'This package already has floor space — sell two booths as two packages' });
       next(e);
     }
+  });
+
+  // The kind is fixed once created — changing "floor space" into "staff badges"
+  // is a different entitlement, and DELETE already guards what that would
+  // orphan. Only the numbers and the config move, which is what makes this the
+  // way to set a stand type on a package that has already sold booths (deleting
+  // its floor space to re-add it is refused below, and rightly).
+  router.patch('/entitlements/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT e.* FROM package_entitlements e
+         JOIN exhibit_packages p ON p.id=e.package_id WHERE e.id=$1 AND p.tenant_id=$2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Entitlement not found' });
+      const cur = rows[0];
+      const quantity = req.body.quantity !== undefined ? req.body.quantity : cur.quantity;
+      const config = req.body.config !== undefined ? req.body.config : cur.config;
+      const v = validateEntitlement(cur.kind, quantity, config || {});
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      const { rows: out } = await pool.query(
+        `UPDATE package_entitlements SET quantity=$1, config=$2 WHERE id=$3 RETURNING *`,
+        [quantity, JSON.stringify(config || {}), req.params.id]);
+      res.json(out[0]);
+    } catch (e) { next(e); }
   });
 
   router.delete('/entitlements/:id', requireTenantUser, async (req, res, next) => {

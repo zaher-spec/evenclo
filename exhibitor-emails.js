@@ -22,7 +22,21 @@ export const DEFAULT_APPLICATION_PENDING_TEMPLATE = {
   subject: "We've received your application — {{event_title}}",
   body_html:
     `<p>Thanks — we have your application for <strong>{{package_name}}</strong> at {{event_title}}.</p>` +
-    `<p>The organizer will review it and email you a payment link if you're approved. <strong>Nothing has been charged</strong> and no space is reserved yet.</p>`,
+    `<p>The organizer will review it and email you either way. <strong>Nothing has been charged</strong> and no space is reserved yet — approval is what reserves your booth.</p>`,
+};
+export const DEFAULT_SUBMISSION_APPROVED_TEMPLATE = {
+  key: 'exhibitor_submission_approved', name: 'Requirement approved',
+  subject: 'Approved: {{requirement}} — {{event_title}}',
+  body_html:
+    `<p><strong>{{requirement}}</strong> is approved. Nothing more to do on that one.</p>`,
+};
+export const DEFAULT_SUBMISSION_REJECTED_TEMPLATE = {
+  key: 'exhibitor_submission_rejected', name: 'Requirement needs changes',
+  subject: 'Needs changes: {{requirement}} — {{event_title}}',
+  body_html:
+    `<p>We've looked at what you sent for <strong>{{requirement}}</strong> and it needs another go.</p>` +
+    `{{note_line}}` +
+    `<p>Re-submit from your exhibitor portal — the deadline hasn't moved.</p>`,
 };
 export const DEFAULT_APPLICATION_APPROVED_TEMPLATE = {
   key: 'exhibitor_application_approved', name: 'Exhibitor application approved',
@@ -218,6 +232,130 @@ export async function sendApplicationRejected({ pool, event, to, companyName, pa
   });
 }
 
+export const DEFAULT_REBOOK_INVITE_TEMPLATE = {
+  key: 'exhibitor_rebook_invite', name: 'Invitation to exhibit again',
+  subject: 'Exhibiting at {{event_title}}?',
+  body_html:
+    `<p>{{company_name}} exhibited with us at {{last_event}}, and we'd like you back for <strong>{{event_title}}</strong>.</p>` +
+    `<p>Packages and the floor plan are on the page below. Your company details carry over — you won't be starting from scratch.</p>`,
+};
+
+// "Would you like to come back?" — the one thing tenant_companies was built for
+// and nothing ever used. Deliberately an invitation to APPLY, not a booking:
+// creating space for last year's exhibitor without them asking is how an
+// organizer ends up holding a stand nobody paid for.
+export async function sendRebookInvite({ pool, event, to, companyName, lastEvent }) {
+  const tpl = await getEventTemplate(pool, event.id, 'exhibitor_rebook_invite', DEFAULT_REBOOK_INVITE_TEMPLATE);
+  const vars = {
+    company_name: esc(companyName), event_title: esc(event.title),
+    last_event: esc(lastEvent || 'a previous event'),
+  };
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: merge(tpl.subject, vars),
+    html: shell({
+      event,
+      heading: 'Exhibit with us again',
+      body: merge(tpl.body_html, vars),
+      cta: 'See this year’s packages', ctaUrl: applyUrlFor(event),
+      footNote: "Not the right person any more? Forward this on — whoever applies becomes the contact.",
+    }),
+  });
+}
+
+export const DEFAULT_REQUIREMENT_DUE_TEMPLATE = {
+  key: 'exhibitor_requirement_due', name: 'Requirement deadline reminder',
+  subject: '{{subject_lead}}: {{requirement}} — {{event_title}}',
+  body_html:
+    `<p>{{due_line}}</p>` +
+    `<p>Send it from your exhibitor portal. If it's a large print file, email it to the organizer instead and they'll mark this done.</p>`,
+};
+
+// Deadline chasing. due_at has been populated since requirements existed and
+// nothing ever read it, so a vendor who didn't reopen the portal after
+// confirmation simply went late in silence — the single most-requested thing on
+// every competing platform's exhibitor portal.
+//
+// Claimed by the same 7-day `reminded_at` window it then writes, so the cron
+// endpoint and the opportunistic request-traffic fallback can both call this
+// without double-sending. Runs across every event; there is nothing per-tenant
+// to configure and no schedule to forget to set up.
+export async function sendDueRequirementReminders(pool, { withinDays = 14, everyDays = 7 } = {}) {
+  const { rows } = await pool.query(
+    `SELECT t.id, t.requirement_key, t.due_at, x.company_name, x.id AS exhibitor_id,
+            to_jsonb(e.*) AS event
+       FROM exhibitor_tasks t
+       JOIN exhibitors x ON x.id = t.exhibitor_id
+       JOIN events e ON e.id = x.event_id
+      WHERE t.status IS DISTINCT FROM 'approved'
+        AND x.status = 'active'
+        AND t.due_at IS NOT NULL
+        AND t.due_at < now() + ($1 || ' days')::interval
+        AND (t.reminded_at IS NULL OR t.reminded_at < now() - ($2 || ' days')::interval)
+        -- Nothing to chase after the event has run.
+        AND (e.ends_at IS NULL OR e.ends_at > now())
+      ORDER BY t.due_at
+      LIMIT 200`, [String(withinDays), String(everyDays)]);
+
+  let sent = 0;
+  for (const t of rows) {
+    const label = (await pool.query(
+      `SELECT label FROM package_requirements WHERE key = $1 LIMIT 1`, [t.requirement_key])).rows[0];
+    const { rows: contacts } = await pool.query(
+      `SELECT email, name FROM exhibitor_users WHERE exhibitor_id = $1`, [t.exhibitor_id]);
+    const overdue = new Date(t.due_at) < new Date();
+    const when = new Date(t.due_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    const tpl = await getEventTemplate(pool, t.event.id, 'exhibitor_requirement_due', DEFAULT_REQUIREMENT_DUE_TEMPLATE);
+    const vars = {
+      company_name: esc(t.company_name), event_title: esc(t.event.title),
+      requirement: esc((label && label.label) || t.requirement_key),
+      subject_lead: overdue ? 'Overdue' : 'Due soon',
+      due_line: overdue
+        ? `<strong>${esc((label && label.label) || t.requirement_key)}</strong> was due on ${esc(when)} and we haven't had it yet.`
+        : `<strong>${esc((label && label.label) || t.requirement_key)}</strong> is due on ${esc(when)}.`,
+    };
+    try {
+      for (const c of contacts) {
+        await sendRawEmail({
+          toEmail: c.email, toName: c.name || t.company_name,
+          subject: merge(tpl.subject, vars),
+          html: shell({ event: t.event, heading: overdue ? 'This one is late' : 'Coming up', body: merge(tpl.body_html, vars) }),
+        });
+      }
+      sent++;
+    } catch (e) { console.error('requirement reminder', t.id, e.message); }
+    // Stamped whether or not the mail went out: a mail server that is down
+    // must not turn one reminder into a retry loop against every contact.
+    await pool.query(`UPDATE exhibitor_tasks SET reminded_at = now() WHERE id = $1`, [t.id]);
+  }
+  return sent;
+}
+
+// The organizer's verdict on a requirement submission. Rejection is the half
+// that has to travel: the portal and the app both show reviewer_note, but a
+// vendor who has already submitted has no reason to open either again, and the
+// deadline goes on running. Approval is quieter but still worth sending — it is
+// the only thing that tells them to stop worrying about the artwork.
+export async function sendSubmissionReviewed({ pool, event, to, companyName, label, approved, note, portalUrl }) {
+  const tpl = await getEventTemplate(pool, event.id,
+    approved ? 'exhibitor_submission_approved' : 'exhibitor_submission_rejected',
+    approved ? DEFAULT_SUBMISSION_APPROVED_TEMPLATE : DEFAULT_SUBMISSION_REJECTED_TEMPLATE);
+  const vars = {
+    company_name: esc(companyName), event_title: esc(event.title), requirement: esc(label),
+    note_line: note ? `<p><strong>What needs changing:</strong> ${esc(note)}</p>` : '',
+  };
+  return sendRawEmail({
+    toEmail: to.email, toName: to.name || companyName,
+    subject: merge(tpl.subject, vars),
+    html: shell({
+      event,
+      heading: approved ? 'Approved' : 'Needs changes',
+      body: merge(tpl.body_html, vars),
+      ...(portalUrl ? { cta: 'Open your exhibitor portal', ctaUrl: portalUrl } : {}),
+    }),
+  });
+}
+
 // Confirmed — this is the one that matters. It carries the magic link, and it is
 // the only way the exhibitor ever reaches their portal.
 export async function sendBoothConfirmed({ pool, event, to, companyName, packageName, boothCode, portalUrl, invoiceNumber, firstDeadline, password }) {
@@ -401,6 +539,11 @@ export async function sendExhibitorPasswordLink({ pool, event, to, token, expire
 
 export function portalUrlFor(event, token) {
   return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
+}
+// The public apply page. No token: a rebook invitation goes to a company, not
+// to an account — they may well send a different person this year.
+export function applyUrlFor(event) {
+  return `${origin(event)}/exhibit`;
 }
 // Same magic link, but tells the portal to bounce the signed-in exhibitor
 // straight to the capture screen instead of the portal home.

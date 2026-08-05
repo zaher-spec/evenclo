@@ -63,6 +63,7 @@ import { listExhibitPackages } from './routes/exhibit.js';
 import { decryptJson } from './crypto-util.js';
 import { accountFor } from './payments/manual-transfer.js';
 import { processScheduledEmails } from './email-templates.js';
+import { sendDueRequirementReminders } from './exhibitor-emails.js';
 import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
 import { verifyWebhookSignature as waVerifyWebhookSignature } from './lib/whatsapp/onboarding.js';
 import { allowedOrigin, parseExtraOrigins } from './lib/cors-origin.js';
@@ -252,6 +253,17 @@ app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ── Exhibitor requirement deadlines ──
+// Same shape again. Safe to call from either trigger: the sender claims a task
+// by the same 7-day window it then stamps, so two overlapping runs can't chase
+// the same vendor twice.
+app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
+  const secret = process.env.CRON_KEY;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  try { res.json({ reminded: await sendDueRequirementReminders(pool) }); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // Fallback: any traffic opportunistically triggers a check at most every 5 min,
 // so due emails and campaigns still go out even before Cloud Scheduler is
 // configured.
@@ -262,6 +274,7 @@ app.use((req, res, next) => {
     __lastCronCheck = now;
     processScheduledEmails(pool).catch(err => console.error('scheduled-emails:', err.message));
     dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
+    sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
   }
   next();
 });
@@ -501,12 +514,17 @@ app.get('/floorplan', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     const pick = req.query.pick || null;
+    // ?booth=<id> is the single-stand preview: the same renderer aimed at one
+    // booth, iframed above the exhibitor's application form. It sells nothing
+    // and picks nothing, so it rides whichever switch its host is already
+    // gated on rather than earning a third.
+    const focus = req.query.booth || null;
     // The two switches are independent: showing attendees the plan is not the
     // same decision as letting vendors reserve off it.
     if (pick ? !req.event.floorplan_in_apply : !req.event.floorplan_public) {
       return res.status(404).send('No floor plan is published for this event.');
     }
-    if (!pick && req.query.embed !== '1') {
+    if (!pick && !focus && req.query.embed !== '1') {
       const result = await loadPage(pool, req.event.id, 'floorplan');
       if (result) {
         trackView(req, 'floorplan');
@@ -517,9 +535,11 @@ app.get('/floorplan', async (req, res, next) => {
       // No CMS 'floorplan' page — fall through to the bare plan below.
     }
     const { halls, booths } = await loadFloorPlan(pool, req.event);
-    if (!pick) trackView(req, 'floorplan');
+    // A stand preview is not someone visiting the floor plan.
+    if (!pick && !focus) trackView(req, 'floorplan');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, embed: req.query.embed === '1', lang: req.lang }));
+    res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, focus,
+                                   embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
 });
 
@@ -812,6 +832,12 @@ app.get('/:pageSlug', async (req, res, next) => {
     res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
   } catch (err) { next(err); }
 });
+
+// The built-in stand models. A few MB each, immutable once built (a changed
+// stand is a new filename), and refetching one on every plan view would undo
+// the whole point of getting them down to a few MB. Mounted ahead of the
+// general static handler, which must keep its no-cache default for the HTML.
+app.use('/booths', express.static('booths', { maxAge: '365d', immutable: true }));
 
 app.use(express.static('.'));
 

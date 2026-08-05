@@ -28,3 +28,6 @@ evenclo-services.pdf
 # scripts/preview-template.mjs output
 preview-*.html
 meridian
+# The raw stand model is a 228MB authoring file. Only the built, de-branded
+# and optimised output (booths/*-stand.glb, a few MB) belongs in the repo.
+booths/stand.glb

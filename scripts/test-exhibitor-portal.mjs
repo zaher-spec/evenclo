@@ -191,5 +191,60 @@ await t('staff need an email — registrants.email is NOT NULL', async () => {
   eq((await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:'No Email' })).status, 400);
 });
 
+console.log('\nremoving a badge revokes the login');
+await t('a removed staff member loses their session immediately', async () => {
+  // ensureExhibitorUser makes the registrant too, so this is exactly the pair
+  // POST /exhibitor/staff creates.
+  const c = await pool.connect();
+  const u = await ensureExhibitorUser(c, B.exhibitor.id, { email: em('gone'), name:'Gone Soon', role:'staff' });
+  const { token } = await issueMagicLink(c, u.id, 'login');
+  c.release();
+  const { rows:[reg] } = await pool.query(
+    `SELECT id FROM registrants WHERE event_id=$1 AND lower(email)=lower($2)`, [ev.id, em('gone')]);
+
+  const cookieGone = await signIn(token);
+  eq((await as(cookieGone,'GET','/api/exhibitor/me')).status, 200, 'staff should reach the portal before removal');
+
+  eq((await as(cookieB,'DELETE',`/api/exhibitor/staff/${reg.id}`)).status, 200);
+
+  // The session is a 30-day JWT; nothing expires it but this row going away.
+  // Leave it behind and a dismissed employee keeps exporting the stand's leads.
+  eq((await as(cookieGone,'GET','/api/exhibitor/me')).status, 401, 'removed staff kept a working session');
+  const { rows } = await pool.query(`SELECT id FROM exhibitor_users WHERE id=$1`, [u.id]);
+  eq(rows.length, 0, 'the exhibitor_users row survived the removal');
+});
+await t("removing the primary contact's badge does not lock the company out", async () => {
+  const { rows:[reg] } = await pool.query(
+    `SELECT id FROM registrants WHERE event_id=$1 AND lower(email)=lower($2)`, [ev.id, B.user.email]);
+  eq((await as(cookieB,'DELETE',`/api/exhibitor/staff/${reg.id}`)).status, 200);
+  eq((await as(cookieB,'GET','/api/exhibitor/me')).status, 200, 'the booth owner must survive losing their badge');
+});
+
+console.log('\nrequirement submissions');
+await t('a client-supplied pending:// object is never stored', async () => {
+  // This is the whole D3 bug: the browser used to post the STRING
+  // 'pending://banner.pdf' and the server filed it as a submission, so the task
+  // went green with no file anywhere.
+  const { rows:[task] } = await pool.query(
+    `SELECT requirement_key FROM exhibitor_tasks WHERE exhibitor_id=$1 LIMIT 1`, [A.exhibitor.id]);
+  if (!task) return; // this fixture's package carries no requirements
+  const r = await as(cookieA,'POST',`/api/exhibitor/tasks/${encodeURIComponent(task.requirement_key)}/submit`,
+    { file_object:'pending://banner.pdf', file_name:'banner.pdf' });
+  eq(r.status, 400, 'a bare pending:// must be refused, not filed');
+  const { rows } = await pool.query(
+    `SELECT s.file_object FROM exhibitor_submissions s
+     JOIN exhibitor_tasks t ON t.id = s.task_id
+     WHERE t.exhibitor_id = $1 AND s.file_object LIKE 'pending://%'`, [A.exhibitor.id]);
+  eq(rows.length, 0, 'a pending:// row reached the table');
+});
+await t('a text answer still submits as JSON', async () => {
+  const { rows:[task] } = await pool.query(
+    `SELECT requirement_key FROM exhibitor_tasks WHERE exhibitor_id=$1 LIMIT 1`, [A.exhibitor.id]);
+  if (!task) return;
+  const r = await as(cookieA,'POST',`/api/exhibitor/tasks/${encodeURIComponent(task.requirement_key)}/submit`,
+    { value: { text: 'https://example.com/artwork' } });
+  eq(r.status, 201, JSON.stringify(r.data));
+});
+
 console.log(`\n${pass} passed\n`);
 srv.close(); await pool.end();

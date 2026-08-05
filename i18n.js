@@ -324,14 +324,29 @@ const AR = {
   'Submit application': 'إرسال الطلب',
   'Continue to payment': 'المتابعة إلى الدفع',
   'Working…': 'جاري التنفيذ…',
-  "The organizer reviews applications and will email you a payment link if you're approved. Nothing is charged now.": 'يراجع المنظم الطلبات وسيرسل لك رابط الدفع بالبريد الإلكتروني في حال الموافقة. لن يتم خصم أي مبلغ الآن.',
+  "The organizer reviews applications and will email you if you're approved. Nothing is charged now and no space is held yet.": 'يراجع المنظم الطلبات وسيرسل لك بريدًا إلكترونيًا في حال الموافقة. لن يتم خصم أي مبلغ الآن ولم يتم حجز أي مساحة بعد.',
   'Could not submit': 'تعذر الإرسال',
   'Application received': 'تم استلام الطلب',
   "We've sent a copy to": 'أرسلنا نسخة إلى',
-  'The organizer will review it and email you a payment link if approved.': 'سيراجعه المنظم ويرسل لك رابط الدفع بالبريد الإلكتروني في حال الموافقة.',
+  'The organizer will review it and email you either way.': 'سيراجعه المنظم ويرسل لك بريدًا إلكترونيًا في الحالتين.',
   'Please accept the terms to continue.': 'يرجى الموافقة على الشروط للمتابعة.',
   'Preview: applications are not submitted from the editor.': 'معاينة: لا تُرسل الطلبات من المحرر.',
   'Preview: this is where the payment starts. No order is created.': 'معاينة: هنا تبدأ عملية الدفع. لا يتم إنشاء أي طلب.',
+
+  // ── exhibitor portal: the sign-in gate ─────────────────────────────
+  'Sign in with the email address the organizer has for your company.': 'سجّل الدخول بالبريد الإلكتروني المسجّل لدى المنظم لشركتك.',
+  'Your email': 'بريدك الإلكتروني',
+  // 'Continue' and 'Sign in' are already in this table above — one entry each.
+  'Password': 'كلمة المرور',
+  '6-digit code': 'الرمز المكوّن من 6 أرقام',
+  'Email me a sign-in link instead': 'أرسل لي رابط تسجيل دخول بدلاً من ذلك',
+  'Enter your email address.': 'أدخل بريدك الإلكتروني.',
+  'Something went wrong. Try again.': 'حدث خطأ ما. حاول مرة أخرى.',
+  'If that address is on a booth here, a sign-in link is on its way. It works for 30 days.': 'إذا كان هذا البريد مسجّلاً على جناح هنا، فرابط تسجيل الدخول في طريقه إليك. يعمل الرابط لمدة 30 يومًا.',
+  'We emailed you a code. It expires in a few minutes.': 'أرسلنا لك رمزًا بالبريد الإلكتروني. تنتهي صلاحيته خلال دقائق.',
+  'Use the password from your booth confirmation email.': 'استخدم كلمة المرور الواردة في بريد تأكيد الجناح.',
+  'Your deadlines appear here as soon as your booking is confirmed.': 'ستظهر مواعيدك النهائية هنا فور تأكيد حجزك.',
+  'You can add stand staff once your booking is confirmed.': 'يمكنك إضافة طاقم الجناح بعد تأكيد حجزك.',
 
   // ── exhibit: bank transfer ─────────────────────────────────────────
   'Almost there': 'أوشكت على الانتهاء',

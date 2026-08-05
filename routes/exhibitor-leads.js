@@ -11,6 +11,7 @@ import { safeTz } from '../tz.js';
 import {
   DEFAULT_SHARE_FIELDS, buildContactSnapshot, snapshotToPairs,
   normalizeRating, normalizeTemperature, coerceAnswer, csvRow,
+  validateWebhookUrl, postLeadWebhook,
 } from '../lead-retrieval.js';
 
 export default function exhibitorLeadsRoutes(pool) {
@@ -251,9 +252,49 @@ export default function exhibitorLeadsRoutes(pool) {
         { event: req.event, exhibitor: req.exhibitor, user: req.exhibitorUser, attendee, settings, labels }, b);
       await client.query('COMMIT');
       const answers = await answersFor(lead.id);
-      res.status(201).json({ lead: serializeLead(lead, answers) });
+      const shaped = serializeLead(lead, answers);
+      // After COMMIT and not awaited: the booth's CRM being slow or down must
+      // never hold up the person standing at the stand.
+      postLeadWebhook(req.exhibitor.lead_webhook_url, {
+        event: { id: req.event.id, title: req.event.title, slug: req.event.slug },
+        exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
+        lead: shaped,
+      });
+      res.status(201).json({ lead: shaped });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
     finally { client.release(); }
+  });
+
+  // ---- where the leads should also go -------------------------------------
+  router.get('/exhibitor/leads/webhook', withEvent, gate, async (req, res) => {
+    res.json({ url: req.exhibitor.lead_webhook_url || null });
+  });
+
+  router.put('/exhibitor/leads/webhook', withEvent, gate, async (req, res, next) => {
+    try {
+      const v = validateWebhookUrl((req.body || {}).url);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      await pool.query(`UPDATE exhibitors SET lead_webhook_url = $2, updated_at = now() WHERE id = $1`,
+        [req.exhibitor.id, v.value]);
+      res.json({ url: v.value });
+    } catch (e) { next(e); }
+  });
+
+  // Prove it works before the show rather than discovering it didn't after.
+  router.post('/exhibitor/leads/webhook/test', withEvent, gate, async (req, res, next) => {
+    try {
+      const url = req.exhibitor.lead_webhook_url;
+      if (!url) return res.status(400).json({ error: 'Save a URL first.' });
+      await postLeadWebhook(url, {
+        test: true,
+        event: { id: req.event.id, title: req.event.title, slug: req.event.slug },
+        exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
+        lead: { name: 'Test Lead', email: 'test@example.com', rating: 5, temperature: 'hot', notes: 'This is a test from evenclo.' },
+      });
+      // postLeadWebhook swallows failures on purpose, so this confirms we sent,
+      // not that they accepted. Say exactly that.
+      res.json({ ok: true, sent: true });
+    } catch (e) { next(e); }
   });
 
   // ---- offline queue sync -------------------------------------------------
@@ -333,11 +374,29 @@ export default function exhibitorLeadsRoutes(pool) {
 
   // ---- export -------------------------------------------------------------
 
+  // Export was all-or-nothing: every lead, every time. On day three of a show
+  // that is the same 800 rows re-downloaded to find the 40 new ones, and the
+  // sales team de-duplicates by hand. `since` is the one that matters — the rest
+  // are cheap because the filtering is the same WHERE clause.
+  //
+  // Shared with the organizer's export in routes/leads.js so the two can't drift
+  // apart again; `hot` means the same thing in both places.
+  function leadFilter(q, params) {
+    const where = [];
+    if (q.since) { params.push(q.since); where.push(`captured_at >= $${params.length}`); }
+    if (q.until) { params.push(q.until); where.push(`captured_at < $${params.length}`); }
+    if (q.hot === '1' || q.hot === 'true') where.push(`(rating >= 4 OR temperature = 'hot')`);
+    if (q.temperature) { params.push(q.temperature); where.push(`temperature = $${params.length}`); }
+    return where.length ? ' AND ' + where.join(' AND ') : '';
+  }
+
   router.get('/exhibitor/leads/export.csv', withEvent, gate, async (req, res, next) => {
     try {
+      const params = [req.exhibitor.id];
+      const filter = leadFilter(req.query, params);
       const { rows } = await pool.query(
-        `SELECT * FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL ORDER BY captured_at`,
-        [req.exhibitor.id]);
+        `SELECT * FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL${filter} ORDER BY captured_at`,
+        params);
       const quals = await applicableQualifiers(req.event.id, req.exhibitor.id);
       const head = ['name', 'email'];
       // union of snapshot field labels across leads keeps columns stable
@@ -365,7 +424,9 @@ export default function exhibitorLeadsRoutes(pool) {
       }
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', 'attachment; filename="my-leads.csv"');
-      res.send(lines.join('\n'));
+      // BOM so Excel opens UTF-8 names (Arabic attendees) correctly — same as
+      // routes/reports.js does for every report export.
+      res.send('﻿' + lines.join('\n'));
     } catch (e) { next(e); }
   });
 

@@ -151,7 +151,7 @@ export async function loadSession(pool, event, sessionId, viewer) {
 
   const session = (await pool.query(
     `SELECT s.id, s.title, s.description, s.starts_at, s.ends_at, s.room,
-            s.session_type, s.capacity, s.qa_enabled,
+            s.session_type, s.capacity, s.qa_enabled, s.highlighted,
             t.name AS track_name, t.color_hex AS track_color,
             (SELECT COUNT(*) FROM session_bookmarks b WHERE b.session_id = s.id)::int AS saved_count,
             (s.qa_enabled OR EXISTS (

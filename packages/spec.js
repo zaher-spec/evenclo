@@ -6,12 +6,22 @@
 // They are not 1:1 — "2 lead-retrieval licences" implies nothing to submit, and
 // a POC is required regardless of entitlements.
 
+// The stand-type catalogue lives with the geometry that draws it, so the
+// package editor's dropdown and the 3D renderer can't disagree about what
+// "shell scheme" means.
+import { STAND_TYPES } from '../booth-3d.js';
+
 export const ENTITLEMENT_KINDS = {
   booth_space: {
     label: 'Floor space',
     v1: true,
     // Presence of this is what makes a package consume floor inventory.
-    fields: ['width_cm', 'height_cm', 'selection_mode'],
+    // stand_type/model_url are how the stand LOOKS in the 3D plan; they ride
+    // this config rather than earning columns, because a package is exactly
+    // the thing that means "Gold 6x3, shell scheme". Both optional — without
+    // them booth-3d.js extrudes a shell scheme from the geometry, which is
+    // what every event that predates 3D gets for free.
+    fields: ['width_cm', 'height_cm', 'selection_mode', 'stand_type', 'model_url'],
   },
   staff_badges:   { label: 'Staff badges', v1: true, fields: [] },
   logo_placement: { label: 'Logo placement', fields: ['surfaces'] },
@@ -103,6 +113,14 @@ export function validateEntitlement(kind, quantity, config = {}) {
     const sel = config.selection_mode || 'model';
     if (!['model', 'unit'].includes(sel)) return { ok: false, error: 'selection_mode must be "model" or "unit"' };
     if (q !== 1) return { ok: false, error: 'A package carries at most one floor space — sell two booths as two packages' };
+    if (config.stand_type && !STAND_TYPES[config.stand_type]) {
+      return { ok: false, error: `Unknown stand type "${config.stand_type}"` };
+    }
+    // The 3D plan hands this to a loader on a public page, so it is a trust
+    // boundary like the profile links in packages/sales.js — http(s) only.
+    if (config.model_url && !/^https?:\/\//i.test(String(config.model_url))) {
+      return { ok: false, error: 'Stand model must be an http(s) URL' };
+    }
   }
   return { ok: true };
 }

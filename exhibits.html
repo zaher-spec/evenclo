@@ -61,6 +61,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .fp-b.on { outline:2px solid var(--accent); outline-offset:1px; }
 .fp-b img { max-width:88%; max-height:88%; object-fit:contain; }
 .fp-b .fp-h { position:absolute; right:-4px; bottom:-4px; width:11px; height:11px; border-radius:3px; background:var(--accent); cursor:nwse-resize; }
+.fp-b .fp-r { position:absolute; right:-4px; top:-4px; width:11px; height:11px; border-radius:50%; background:var(--purple2); cursor:grab; }
 .fp-tray { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
 .fp-tray .btn { font-size:11.5px; }
 .warn { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
@@ -131,13 +132,38 @@ tr:last-child td { border-bottom:none; }
     <div class="card">
       <h3>Needs your review</h3>
       <p class="sub">Nobody is holding a booth yet — approving confirms them immediately and reserves it. No payment step.</p>
+      <div id="apps-tools" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <input id="apps-q" placeholder="Search company or email" style="flex:1;min-width:180px;" />
+        <button class="btn btn-sm" id="apps-bulk">Approve all without a booth request</button>
+      </div>
       <div id="apps-list"></div>
+    </div>
+    <div class="card">
+      <h3>What we're waiting on</h3>
+      <p class="sub">Every requirement across every exhibitor. Approving or rejecting here is what the vendor sees in their portal — until now nothing wrote back and they were uploading into a void.</p>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;">
+        <select id="tasks-filter" style="min-width:160px;">
+          <option value="submitted">Waiting on you</option>
+          <option value="overdue">Overdue</option>
+          <option value="pending">Not sent yet</option>
+          <option value="">Everything</option>
+        </select>
+        <span class="sub" id="tasks-count" style="margin:0;"></span>
+      </div>
+      <div id="tasks-list"></div>
     </div>
     <div class="card">
       <h3>Confirmed exhibitors</h3>
       <p class="sub">Everyone with space or a sponsorship at this event. Their listing is what attendees see on the floor plan.</p>
+      <input id="exh-q" placeholder="Search company" style="margin-bottom:12px;" />
       <div id="exh-list"></div>
       <button class="btn btn-sm" id="comp-btn" style="margin-top:10px;">Grant a package (no charge)</button>
+    </div>
+    <div class="card" id="alumni-card" style="display:none;">
+      <h3>Exhibited before, not booked yet</h3>
+      <p class="sub">Companies from your other events who haven't come back for this one. Inviting them sends a link to the public packages page — it books nothing and holds no space.</p>
+      <div id="alumni-list"></div>
+      <button class="btn btn-sm btn-primary" id="alumni-invite" style="margin-top:10px;">Invite the selected</button>
     </div>
     <div class="card">
       <h3>Rejected</h3>
@@ -155,11 +181,14 @@ tr:last-child td { border-bottom:none; }
       <div class="fp-switches">
         <label><input type="checkbox" id="fp-public" /> <b>Show the floor plan to attendees</b><span class="hint">Publishes /floorplan. Add the <b>Floor Plan</b> section to a page to show it inline too.</span></label>
         <label><input type="checkbox" id="fp-apply" /> <b>Let vendors pick their booth on the plan</b><span class="hint">Off = the current list of booth codes on the application form.</span></label>
+        <label><input type="checkbox" id="fp-3d" /> <b>Offer a 3D view of the hall</b><span class="hint">Adds a 2D/3D switch to the plan. Stands are built from the boxes you drag below, so set the hall width so they come out the right size.</span></label>
       </div>
       <div class="fp-bar">
         <select id="fp-hall" style="width:auto;"></select>
         <button class="btn btn-sm" id="fp-move">Move to hall…</button>
         <button class="btn btn-sm" id="fp-bg">Background image</button>
+        <label class="hint" style="margin:0;display:flex;align-items:center;gap:6px;">Hall width
+          <input type="number" id="fp-width" min="1" step="1" style="width:74px;" /> m</label>
         <span class="hint" id="fp-hint" style="margin:0;"></span>
         <button class="btn btn-primary btn-sm" id="bulk-btn" style="margin-left:auto;">Generate booths</button>
       </div>
@@ -229,7 +258,7 @@ tr:last-child td { border-bottom:none; }
 <script src="/shell.js"></script>
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
-const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], formFields:[], editing:null };
+const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], formFields:[], tasks:[], alumni:[], editing:null };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => Number(n || 0).toLocaleString();
@@ -322,7 +351,7 @@ document.getElementById('ep-add').addEventListener('click', () => {
     </div>
     <label>How do they pay?</label>
     <select id="m-mode">
-      <option value="approval_first">Apply first — you approve, then they get a payment link</option>
+      <option value="approval_first">Apply first — approving confirms them and holds the booth, with no charge</option>
       <option value="instant">Pay immediately on selection</option>
       <option value="bank_transfer">Bank transfer — you reconcile manually</option>
     </select>
@@ -412,6 +441,7 @@ function renderFloor() {
   if (state.ev) {
     document.getElementById('fp-public').checked = !!state.ev.floorplan_public;
     document.getElementById('fp-apply').checked = !!state.ev.floorplan_in_apply;
+    document.getElementById('fp-3d').checked = !!state.ev.floorplan_3d;
   }
 
   // Only halls that actually hold booths, plus "no hall" when some booth has none.
@@ -426,6 +456,9 @@ function renderFloor() {
 
   const hall = currentHall();
   document.getElementById('fp-bg').disabled = !hall;
+  const wIn = document.getElementById('fp-width');
+  wIn.disabled = !hall;
+  wIn.value = hall ? (hall.plan_width_m || 60) : '';
   document.getElementById('fp-hint').textContent = hall
     ? (hall.plan_image_url ? 'Background set. Drag booths onto it.' : 'No background image — booths sit on a blank plan.')
     : 'These booths aren’t in a hall yet — use “Move to hall” to put them in one (halls are created in Catalog → Venues).';
@@ -439,9 +472,10 @@ function renderFloor() {
   canvas.innerHTML = placed.map(u => {
     const g = u.geometry, co = u.company_name;
     return `<div class="fp-b ${esc(u.status)}" data-b="${u.id}" title="${esc(u.code + (co ? ' — ' + co : ''))}"
-      style="left:${g.x}%;top:${g.y}%;width:${g.w}%;height:${g.h}%;">
+      style="left:${g.x}%;top:${g.y}%;width:${g.w}%;height:${g.h}%;${g.rot ? `transform:rotate(${g.rot}deg);` : ''}">
       ${u.company_logo ? `<img src="${esc(u.company_logo)}" alt="" />` : esc(u.code)}
       <span class="fp-h" data-rz="${u.id}"></span>
+      <span class="fp-r" data-rot="${u.id}"></span>
     </div>`;
   }).join('') || `<div class="empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">Nothing placed yet — use the tray below.</div>`;
 
@@ -459,13 +493,13 @@ function renderFloor() {
   let drag = null;
 
   canvas.addEventListener('pointerdown', e => {
-    const rz = e.target.dataset.rz;
+    const rz = e.target.dataset.rz, rot = e.target.dataset.rot;
     const box = e.target.closest('[data-b]');
     if (!box) return;
-    const u = state.units.find(x => x.id === (rz || box.dataset.b));
+    const u = state.units.find(x => x.id === (rz || rot || box.dataset.b));
     if (!u) return;
     const r = canvas.getBoundingClientRect();
-    drag = { u, box, mode: rz ? 'size' : 'move', r, g: { ...u.geometry },
+    drag = { u, box, mode: rz ? 'size' : rot ? 'turn' : 'move', r, g: { ...u.geometry },
              px: (e.clientX - r.left) / r.width * 100, py: (e.clientY - r.top) / r.height * 100 };
     box.setPointerCapture(e.pointerId);
     e.preventDefault();
@@ -473,12 +507,24 @@ function renderFloor() {
 
   canvas.addEventListener('pointermove', e => {
     if (!drag) return;
-    const dx = (e.clientX - drag.r.left) / drag.r.width * 100 - drag.px;
-    const dy = (e.clientY - drag.r.top) / drag.r.height * 100 - drag.py;
+    const nx = (e.clientX - drag.r.left) / drag.r.width * 100;
+    const ny = (e.clientY - drag.r.top) / drag.r.height * 100;
+    const dx = nx - drag.px, dy = ny - drag.py;
     const g = drag.g, s = drag.box.style;
     if (drag.mode === 'move') {
       s.left = Math.max(0, Math.min(100 - g.w, g.x + dx)) + '%';
       s.top  = Math.max(0, Math.min(100 - g.h, g.y + dy)) + '%';
+    } else if (drag.mode === 'turn') {
+      // Angle from the booth's own centre to the pointer, in the canvas's own
+      // aspect so the handle tracks the cursor instead of lagging it on a wide
+      // plan. Snapped to 5°, because real rows are straight and nobody wants
+      // 37.418°; hold Shift for the in-between angles.
+      const cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+      const a = Math.atan2((ny - cy) * drag.r.height, (nx - cx) * drag.r.width) * 180 / Math.PI;
+      // The handle lives at the top-right corner, so that corner's own angle is
+      // the zero — grab it and it stays under the cursor instead of jumping.
+      const deg = a - Math.atan2(-g.h * drag.r.height, g.w * drag.r.width) * 180 / Math.PI;
+      s.transform = 'rotate(' + (e.shiftKey ? round1(deg) : Math.round(deg / 5) * 5) + 'deg)';
     } else {
       s.width  = Math.max(2, Math.min(100 - g.x, g.w + dx)) + '%';
       s.height = Math.max(2, Math.min(100 - g.y, g.h + dy)) + '%';
@@ -488,12 +534,16 @@ function renderFloor() {
   canvas.addEventListener('pointerup', async e => {
     if (!drag) return;
     const { u, box } = drag; drag = null;
+    const turn = /rotate\(([-\d.]+)deg\)/.exec(box.style.transform);
     const geo = {
       x: round1(parseFloat(box.style.left)), y: round1(parseFloat(box.style.top)),
       w: round1(parseFloat(box.style.width)), h: round1(parseFloat(box.style.height)),
+      // Normalised to 0-359 so the value stored is the value the 3D view turns
+      // the stand by, with no negative-modulo surprise in between.
+      rot: turn ? ((round1(Number(turn[1])) % 360) + 360) % 360 : 0,
     };
     // A click that moved nothing is a click: open the booth instead of saving.
-    if (['x','y','w','h'].every(k => Math.abs(geo[k] - u.geometry[k]) < 0.15)) return boothModal(u.id);
+    if (['x','y','w','h','rot'].every(k => Math.abs(geo[k] - (u.geometry[k] || 0)) < 0.15)) return boothModal(u.id);
     u.geometry = geo;
     try { await api(`/booth-units/${u.id}`, { method:'PATCH', body:{ geometry: geo } }); }
     catch (err) { toast(err.message, true); await loadEvent(); }
@@ -537,13 +587,25 @@ document.getElementById('fp-move').addEventListener('click', () => {
   });
 });
 
-['fp-public','fp-apply'].forEach(id => document.getElementById(id).addEventListener('change', async e => {
-  const field = id === 'fp-public' ? 'floorplan_public' : 'floorplan_in_apply';
+const FP_SWITCHES = { 'fp-public': 'floorplan_public', 'fp-apply': 'floorplan_in_apply', 'fp-3d': 'floorplan_3d' };
+Object.keys(FP_SWITCHES).forEach(id => document.getElementById(id).addEventListener('change', async e => {
   try {
-    state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ [field]: e.target.checked } });
+    state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ [FP_SWITCHES[id]]: e.target.checked } });
     toast('Saved');
   } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
 }));
+
+// How wide the hall really is. The percentages already say where every booth
+// sits relative to the others; this is the one number that turns them into
+// metres, so a 3x3 stand comes out 3m tall-ish and not 30. 2D ignores it.
+document.getElementById('fp-width').addEventListener('change', async e => {
+  const hall = currentHall();
+  if (!hall) return;
+  const m = Number(e.target.value);
+  if (!(m > 0)) { e.target.value = hall.plan_width_m || 60; return; }
+  try { await api(`/halls/${hall.id}`, { method:'PATCH', body:{ plan_width_m: m } }); await loadCatalog(); renderFloor(); toast('Saved'); }
+  catch (err) { toast(err.message, true); }
+});
 
 // The background is the venue's own plan drawing. Its aspect is stored with it
 // so the editor and the public plan never disagree about where a booth sits.
@@ -738,7 +800,6 @@ async function openPackage(id) {
   let p;
   try { p = await api('/exhibit-packages/' + id); } catch (e) { return toast(e.message, true); }
   state.editing = p;
-  const entLabel = k => (state.kinds.entitlements.find(x => x.kind === k) || {}).label || k;
   openModal(`<h3>${esc(p.name)} <span class="pill pill-${p.kind==='sponsorship'?'spon':p.kind==='bundle'?'bundle':'booth'}">${esc(p.kind)}</span></h3>
     <p class="sub">Shared across all your events. Prices are set per event.</p>
 
@@ -746,7 +807,8 @@ async function openPackage(id) {
     <p class="sub">${p.has_booth_space ? 'Includes floor space, so it consumes booth inventory.' : 'No floor space — this never touches the floor plan.'}</p>
     <div id="ent-list">${(p.entitlements||[]).map(e => `<div class="item">
       <div class="it-main"><div class="it-name">${esc(entLabel(e.kind))}${e.quantity > 1 ? ` × ${e.quantity}` : ''}</div>
-      <div class="it-meta">${e.kind === 'booth_space' ? `${e.config.width_cm}×${e.config.height_cm} cm · vendor picks ${e.config.selection_mode === 'unit' ? 'a specific booth' : 'the type, you allocate'}` : esc(JSON.stringify(e.config) === '{}' ? '' : JSON.stringify(e.config))}</div></div>
+      <div class="it-meta">${e.kind === 'booth_space' ? `${e.config.width_cm}×${e.config.height_cm} cm · vendor picks ${e.config.selection_mode === 'unit' ? 'a specific booth' : 'the type, you allocate'} · ${esc(standLabel(e.config))}` : esc(JSON.stringify(e.config) === '{}' ? '' : JSON.stringify(e.config))}</div></div>
+      <button class="btn btn-sm" data-ent-edit="${e.id}">Edit</button>
       <button class="btn btn-sm btn-danger" data-ent-del="${e.id}">Remove</button></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>
     <button class="btn btn-sm" id="ent-add" style="margin-top:8px;">Add entitlement</button>
 
@@ -767,6 +829,8 @@ async function openPackage(id) {
     catch (e) { toast(e.message, true); }
   });
   document.getElementById('ent-list').addEventListener('click', async e => {
+    const edit = e.target.dataset.entEdit;
+    if (edit) return editEntitlement(id, (p.entitlements || []).find(x => x.id === edit));
     if (!e.target.dataset.entDel) return;
     try { await api('/entitlements/' + e.target.dataset.entDel, { method:'DELETE' }); await loadCatalog(); openPackage(id); toast('Removed'); }
     catch (err) { toast(err.message, true); }
@@ -780,6 +844,52 @@ async function openPackage(id) {
   document.getElementById('req-add').addEventListener('click', () => addRequirement(id));
 }
 
+// Both label helpers read the catalogue the server sent, so neither the
+// entitlement names nor the stand types are typed out a second time here.
+function entLabel(k) { return (state.kinds.entitlements.find(x => x.kind === k) || {}).label || k; }
+function standLabel(c) {
+  const types = state.kinds.stand_types || [];
+  const t = types.find(x => x.key === (c || {}).stand_type) || types[0];
+  return ((c || {}).model_url ? 'custom model' : (t && t.label) || 'Shell scheme');
+}
+
+// One config form, used by both Add and Edit — floor space grew a stand type
+// and a model URL, and two copies of those fields is two places to forget one.
+function entConfigHtml(kind, c = {}) {
+  if (kind !== 'booth_space') {
+    return `<label>How many?</label><input id="c-qty" type="number" min="1" value="${Number(c.quantity) || 1}" />`;
+  }
+  const types = (state.kinds.stand_types || []);
+  return `<div class="row">
+    <div><label>Width (cm)</label><input id="c-w" type="number" min="1" value="${Number(c.width_cm) || 400}" /></div>
+    <div><label>Depth (cm)</label><input id="c-h" type="number" min="1" value="${Number(c.height_cm) || 500}" /></div>
+  </div>
+  <label>How does the vendor choose?</label>
+  <select id="c-sel">
+    <option value="model"${c.selection_mode === 'unit' ? '' : ' selected'}>They pick the type, you allocate the booth</option>
+    <option value="unit"${c.selection_mode === 'unit' ? ' selected' : ''}>They pick a specific booth</option>
+  </select>
+  <label>How the stand is built</label>
+  <select id="c-stand">${types.map(t => `<option value="${esc(t.key)}"${c.stand_type === t.key ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</select>
+  <p class="hint">Only affects the 3D view. Walls go on the sides that touch a neighbour — that part is worked out from the plan, not set here.</p>
+  <label>Stand model (optional)</label>
+  <input id="c-model" type="url" placeholder="https://…/stand.glb" value="${esc(c.model_url || '')}" />
+  <p class="hint">A .glb of the real build replaces the generated one. Origin at the centre of the footprint, sitting on the floor — it gets scaled to whatever the booth measures.</p>
+  <div class="derived">A package carries at most one floor space. Selling two booths means two packages.</div>`;
+}
+
+function readEntConfig(kind) {
+  if (kind !== 'booth_space') return null;
+  const model = document.getElementById('c-model').value.trim();
+  return {
+    width_cm: Number(document.getElementById('c-w').value),
+    height_cm: Number(document.getElementById('c-h').value),
+    selection_mode: document.getElementById('c-sel').value,
+    stand_type: document.getElementById('c-stand').value,
+    ...(model ? { model_url: model } : {}),
+  };
+}
+
 function addEntitlement(pkgId) {
   const kinds = state.kinds.entitlements;
   openModal(`<h3>Add entitlement</h3>
@@ -790,29 +900,32 @@ function addEntitlement(pkgId) {
   wireModal();
   const conf = () => {
     const k = document.getElementById('m-kind').value;
-    const el = document.getElementById('m-conf');
-    if (k === 'booth_space') {
-      el.innerHTML = `<div class="row">
-        <div><label>Width (cm)</label><input id="c-w" type="number" min="1" value="400" /></div>
-        <div><label>Depth (cm)</label><input id="c-h" type="number" min="1" value="500" /></div>
-      </div>
-      <label>How does the vendor choose?</label>
-      <select id="c-sel">
-        <option value="model">They pick the type, you allocate the booth</option>
-        <option value="unit">They pick a specific booth</option>
-      </select>
-      <div class="derived">A package carries at most one floor space. Selling two booths means two packages.</div>`;
-    } else {
-      el.innerHTML = `<label>How many?</label><input id="c-qty" type="number" min="1" value="1" />`;
-    }
+    document.getElementById('m-conf').innerHTML = entConfigHtml(k);
   };
   document.getElementById('m-kind').addEventListener('change', conf); conf();
   document.getElementById('m-save').addEventListener('click', async () => {
     const kind = document.getElementById('m-kind').value;
     const body = kind === 'booth_space'
-      ? { kind, quantity:1, config:{ width_cm:Number(document.getElementById('c-w').value), height_cm:Number(document.getElementById('c-h').value), selection_mode:document.getElementById('c-sel').value } }
+      ? { kind, quantity:1, config: readEntConfig(kind) }
       : { kind, quantity:Number(document.getElementById('c-qty').value) || 1, config:{} };
     try { await api(`/exhibit-packages/${pkgId}/entitlements`, { method:'POST', body }); closeModal(); await loadCatalog(); openPackage(pkgId); toast('Added'); }
+    catch (e) { toast(e.message, true); }
+  });
+}
+
+// Editing exists because floor space can't be deleted once booths are laid out
+// against it — without this there'd be no way to give a live package a stand
+// type. The kind itself never changes.
+function editEntitlement(pkgId, ent) {
+  openModal(`<h3>${esc(entLabel(ent.kind))}</h3>
+    <div id="m-conf">${entConfigHtml(ent.kind, { ...(ent.config || {}), quantity: ent.quantity })}</div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const body = ent.kind === 'booth_space'
+      ? { config: readEntConfig(ent.kind) }
+      : { quantity: Number(document.getElementById('c-qty').value) || 1 };
+    try { await api(`/entitlements/${ent.id}`, { method:'PATCH', body }); closeModal(); await loadCatalog(); openPackage(pkgId); toast('Saved'); }
     catch (e) { toast(e.message, true); }
   });
 }
@@ -959,9 +1072,24 @@ function formAnswersHtml(a) {
 
 function renderApps() {
   const el = document.getElementById('apps-list');
-  const open = state.apps.filter(a => a.status === 'submitted');
-  document.getElementById('apps-count').textContent = open.length || '';
-  if (!open.length) { el.innerHTML = `<div class="empty">No pending applications.</div>`; return; }
+  const all = state.apps.filter(a => a.status === 'submitted');
+  // The badge counts everything outstanding; the list obeys the search box, so
+  // a filtered-down view never makes you think the queue got shorter.
+  document.getElementById('apps-count').textContent = all.length || '';
+  const q = (document.getElementById('apps-q')?.value || '').trim().toLowerCase();
+  const open = q
+    ? all.filter(a => `${a.company_name} ${a.contact_email}`.toLowerCase().includes(q))
+    : all;
+  const bulk = document.getElementById('apps-bulk');
+  // Bulk only ever touches applications that named no booth — those are the ones
+  // with nothing to allocate and nobody to turn down. Anything competing for a
+  // specific stand still goes one at a time, on purpose.
+  const bulkable = all.filter(a => !(a.preferred_units || []).length);
+  if (bulk) {
+    bulk.style.display = bulkable.length > 1 ? '' : 'none';
+    bulk.textContent = `Approve all ${bulkable.length} without a booth request`;
+  }
+  if (!open.length) { el.innerHTML = `<div class="empty">${all.length ? 'Nothing matches that search.' : 'No pending applications.'}</div>`; return; }
   el.innerHTML = open.map(a => {
     const units = (a.preferred_units || []).map(u => esc(u.code)).join(', ');
     return `<div class="item">
@@ -977,6 +1105,142 @@ function renderApps() {
     </div>`;
   }).join('');
 }
+
+// ── REQUIREMENTS: the organizer's half ──────────────────
+function renderTasks() {
+  const el = document.getElementById('tasks-list');
+  if (!el) return;
+  const mode = document.getElementById('tasks-filter').value;
+  const now = Date.now();
+  const overdue = t => t.due_at && new Date(t.due_at) < now && t.status !== 'approved';
+  const rows = (state.tasks || []).filter(t =>
+    mode === 'submitted' ? t.status === 'submitted'
+    : mode === 'overdue' ? overdue(t)
+    : mode === 'pending' ? (!t.status || t.status === 'pending')
+    : true);
+  const waiting = (state.tasks || []).filter(t => t.status === 'submitted').length;
+  const late = (state.tasks || []).filter(overdue).length;
+  document.getElementById('tasks-count').textContent =
+    [waiting ? `${waiting} waiting on you` : null, late ? `${late} overdue` : null].filter(Boolean).join(' · ')
+    || 'Nothing outstanding.';
+  if (!rows.length) { el.innerHTML = `<div class="empty">Nothing here.</div>`; return; }
+  el.innerHTML = rows.map(t => {
+    const due = t.due_at
+      ? `<span style="color:${overdue(t) ? 'var(--danger)' : 'inherit'}">due ${new Date(t.due_at).toLocaleDateString()}</span>` : 'no deadline';
+    const sent = t.submitted_at ? ` · sent ${new Date(t.submitted_at).toLocaleDateString()}` : '';
+    // A submission recorded before uploads worked has no file behind it, and the
+    // organizer needs to know that rather than clicking a dead link.
+    const stale = t.file_object && String(t.file_object).startsWith('pending://');
+    const file = t.submission_id && t.file_name
+      ? (stale
+          ? `<span style="color:var(--danger)">${esc(t.file_name)} — never actually uploaded</span>`
+          : `<a href="/dashboard/api/exhibitor-submissions/${t.submission_id}/file" target="_blank" rel="noopener">${esc(t.file_name)}</a>`)
+      : (t.value ? esc(t.value.text || JSON.stringify(t.value)) : '<span class="sub">nothing submitted</span>');
+    return `<div class="item">
+      <div class="it-main">
+        <div class="it-name">${esc(t.company_name)} — ${esc(t.label || t.requirement_key)}</div>
+        <div class="it-meta">${due}${sent} · ${esc(t.status || 'to do')}</div>
+        <div class="it-meta">${file}</div>
+        ${t.reviewer_note ? `<div class="it-meta" style="color:var(--danger)">${esc(t.reviewer_note)}</div>` : ''}
+      </div>
+      ${t.submission_id && t.status === 'submitted' ? `
+        <button class="btn btn-sm btn-primary" data-sub-ok="${t.submission_id}">Approve</button>
+        <button class="btn btn-sm btn-danger" data-sub-no="${t.submission_id}">Needs changes</button>` : ''}
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('tasks-list').addEventListener('click', async e => {
+  const ok = e.target.dataset.subOk, no = e.target.dataset.subNo;
+  if (ok) {
+    e.target.disabled = true;
+    try { const r = await api(`/exhibitor-submissions/${ok}`, { method:'PATCH', body:{ status:'approved' } });
+      await loadSales();
+      showToast(r.email_sent === false ? 'Approved — but the email to them failed' : 'Approved — they have been told', r.email_sent === false);
+    } catch (err) { showToast(err.message, true); e.target.disabled = false; }
+    return;
+  }
+  if (!no) return;
+  openModal(`<h3>Send it back</h3>
+    <p class="sub">They get an email and the requirement reopens in their portal. The deadline does not move.</p>
+    <label>What needs changing? *</label><textarea id="m-note" rows="3" placeholder="e.g. logo is too low-res — we need 300dpi at the printed size"></textarea>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-danger" id="m-save">Send back</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const b = document.getElementById('m-save'); b.disabled = true;
+    try {
+      await api(`/exhibitor-submissions/${no}`, { method:'PATCH', body:{ status:'rejected', reviewer_note: document.getElementById('m-note').value } });
+      closeModal(); await loadSales(); showToast('Sent back with your note');
+    } catch (err) { showToast(err.message, true); b.disabled = false; }
+  });
+});
+document.getElementById('tasks-filter').addEventListener('change', renderTasks);
+document.getElementById('apps-q').addEventListener('input', renderApps);
+document.getElementById('exh-q').addEventListener('input', renderExhibitors);
+
+// Bulk approve, armed then confirmed — the same two-step the Leads page uses,
+// because this one confirms bookings and cannot be undone from the console.
+let bulkArmed = false, bulkTimer = null;
+document.getElementById('apps-bulk').addEventListener('click', async () => {
+  const btn = document.getElementById('apps-bulk');
+  const targets = state.apps.filter(a => a.status === 'submitted' && !(a.preferred_units || []).length);
+  if (!targets.length) return;
+  if (!bulkArmed) {
+    bulkArmed = true;
+    btn.textContent = `Confirm — approve ${targets.length}, no booth assigned`;
+    btn.classList.add('btn-danger');
+    bulkTimer = setTimeout(() => { bulkArmed = false; btn.classList.remove('btn-danger'); renderApps(); }, 5000);
+    return;
+  }
+  clearTimeout(bulkTimer); bulkArmed = false; btn.disabled = true; btn.textContent = 'Approving…';
+  let ok = 0; const failed = [];
+  for (const a of targets) {
+    try { await api(`/exhibit-applications/${a.id}/approve`, { method:'POST', body:{ event_booth_unit_id: null, note: null } }); ok++; }
+    catch (e) { failed.push(a.company_name); }
+  }
+  btn.disabled = false; btn.classList.remove('btn-danger');
+  await loadSales(); await loadEvent();
+  showToast(failed.length ? `Approved ${ok} — failed: ${failed.join(', ')}` : `Approved ${ok}`, failed.length > 0);
+});
+
+// ── REBOOK ──────────────────────────────────────────────
+function renderAlumni() {
+  const card = document.getElementById('alumni-card');
+  const el = document.getElementById('alumni-list');
+  const rows = state.alumni || [];
+  card.style.display = rows.length ? '' : 'none';
+  if (!rows.length) return;
+  el.innerHTML = rows.map(a => {
+    const seen = a.last_seen ? new Date(a.last_seen).getFullYear() : '';
+    // No contact email means nothing to send to — show it, don't hide it, or
+    // the "invited 4 of 6" toast looks like a bug.
+    return `<div class="item">
+      <div class="it-main">
+        <label style="display:flex;gap:9px;align-items:flex-start;cursor:pointer;">
+          <input type="checkbox" data-alum="${a.id}" ${a.contact_email ? '' : 'disabled'} style="margin-top:3px;" />
+          <span>
+            <span class="it-name">${esc(a.name)}</span>
+            <span class="it-meta">${esc(a.last_event || '')}${seen ? ` · ${seen}` : ''} · ${a.contact_email ? esc(a.contact_email) : '<span style="color:var(--danger)">no contact on file</span>'}</span>
+          </span>
+        </label>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('alumni-invite').addEventListener('click', async () => {
+  const ids = [...document.querySelectorAll('[data-alum]:checked')].map(i => i.dataset.alum);
+  if (!ids.length) { showToast('Tick the companies to invite', true); return; }
+  const btn = document.getElementById('alumni-invite');
+  btn.disabled = true; btn.textContent = 'Sending…';
+  try {
+    const r = await api(`/events/${EVENT_ID}/exhibit-alumni/invite`, { method:'POST', body:{ company_ids: ids } });
+    showToast(r.skipped && r.skipped.length
+      ? `Invited ${r.sent} — skipped ${r.skipped.join(', ')}`
+      : `Invited ${r.sent}`, !!(r.skipped && r.skipped.length));
+  } catch (e) { showToast(e.message, true); }
+  btn.disabled = false; btn.textContent = 'Invite the selected';
+});
 
 function renderRejected() {
   const el = document.getElementById('rejected-list');
@@ -1024,7 +1288,11 @@ async function handleAppAction(e) {
           note: document.getElementById('m-note').value || null,
         }});
         closeModal(); await loadSales(); await loadEvent();
-        showToast(r.auto_rejected ? `Approved — ${r.auto_rejected} other application(s) turned down` : 'Approved and confirmed');
+        // The booth is held either way — but that email is the only copy of
+        // their password and the only portal link, so a failure has to be said
+        // out loud rather than logged on the server.
+        if (r.email_sent === false) showToast('Approved and confirmed — but their email failed to send. It carried the portal link and their password, so contact them directly.', true);
+        else showToast(r.auto_rejected ? `Approved — ${r.auto_rejected} other application(s) turned down` : 'Approved and confirmed');
       } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Approve & confirm'; }
     });
     return;
@@ -1108,24 +1376,93 @@ document.getElementById('proofs-list').addEventListener('click', async e => {
 // ── EXHIBITORS + COMPS ──────────────────────────────────
 function renderExhibitors() {
   const el = document.getElementById('exh-list');
-  if (!state.exhibitors.length) { el.innerHTML = `<div class="empty">Nobody yet.</div>`; return; }
-  el.innerHTML = state.exhibitors.map(x => {
+  const q = (document.getElementById('exh-q')?.value || '').trim().toLowerCase();
+  const list = q ? state.exhibitors.filter(x => (x.company_name || '').toLowerCase().includes(q)) : state.exhibitors;
+  if (!list.length) { el.innerHTML = `<div class="empty">${state.exhibitors.length ? 'Nothing matches that search.' : 'Nobody yet.'}</div>`; return; }
+  el.innerHTML = list.map(x => {
     const pk = (x.packages || []).map(p =>
       `${esc(p.package)}${p.booth ? ` (${esc(p.booth)})` : ''}${p.acquisition !== 'paid' ? ` — <b>${esc(p.acquisition)}</b>` : ''}`).join(' · ');
     const listed = [x.logo_url ? 'logo' : null, x.description ? 'description' : null,
                     (x.links||[]).length ? `${x.links.length} link(s)` : null,
                     (x.handouts||[]).length ? `${x.handouts.length} handout(s)` : null].filter(Boolean).join(', ');
+    // No contact at all means nobody can open this booth's portal — say so
+    // rather than printing a bare "0 contacts".
+    const contacts = x.contacts
+      ? `${x.contacts} contact${x.contacts == 1 ? '' : 's'}`
+      : '<span style="color:var(--danger)">no contact — nobody can sign in</span>';
     return `<div class="item">
       ${x.logo_url ? `<img src="${esc(x.logo_url)}" alt="" style="width:40px;height:40px;object-fit:contain;flex:none;" />` : ''}
       <div class="it-main">
         <div class="it-name">${esc(x.company_name)}</div>
-        <div class="it-meta">${pk || 'nothing yet'} · ${x.contacts} contact${x.contacts == 1 ? '' : 's'}</div>
+        <div class="it-meta">${pk || 'nothing yet'} · ${contacts}</div>
         <div class="it-meta">Listing: ${listed || '<span style="color:var(--danger)">nothing yet — their booth will show only a code</span>'}</div>
       </div>
+      <button class="btn btn-sm" data-x-contact="${x.id}">Add contact</button>
+      <button class="btn btn-sm" data-x-link="${x.id}">Resend link</button>
       <button class="btn btn-sm" data-x-edit="${x.id}">Listing</button>
     </div>`;
   }).join('');
 }
+
+// Getting a vendor back into their portal. The confirmation email is the only
+// copy of their password and the only link they were ever sent, so "I can't get
+// in" used to need DB surgery.
+document.getElementById('exh-list').addEventListener('click', e => {
+  const linkId = e.target.dataset.xLink, addId = e.target.dataset.xContact;
+  if (linkId) {
+    const x = state.exhibitors.find(v => v.id === linkId);
+    const list = x.contact_list || [];
+    openModal(`<h3>Resend sign-in link</h3>
+      <p class="sub">Emails ${esc(x.company_name)} a fresh link to their portal, good for 30 days. Their password is unchanged — we can't read it back, so re-sending one would only invalidate the one they may already have.</p>
+      <label>Send to</label>
+      <select id="m-who">
+        <option value="">Primary contact${list.filter(c => c.role === 'primary').length > 1 ? 's' : ''}</option>
+        ${list.map(c => `<option value="${esc(c.email)}">${esc(c.name || c.email)} — ${esc(c.email)} (${esc(c.role)})</option>`).join('')}
+      </select>
+      ${list.length ? '' : '<p class="hint" style="color:var(--danger)">This exhibitor has no contact yet. Add one first.</p>'}
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save"${list.length ? '' : ' disabled'}>Send link</button></div>`);
+    wireModal();
+    document.getElementById('m-save').addEventListener('click', async () => {
+      const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Sending…';
+      try {
+        const r = await api(`/exhibitors/${linkId}/resend-link`, { method:'POST', body:{ email: document.getElementById('m-who').value || null } });
+        closeModal();
+        if (r.failed && r.failed.length) showToast(`Sent ${r.sent} — but ${r.failed.join(', ')} failed`, true);
+        else showToast(`Sign-in link sent to ${r.sent} contact(s)`);
+      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Send link'; }
+    });
+    return;
+  }
+  if (addId) {
+    const x = state.exhibitors.find(v => v.id === addId);
+    openModal(`<h3>Add a contact for ${esc(x.company_name)}</h3>
+      <p class="sub">They get a booth badge and their own portal sign-in, emailed straight to them. Use this when the person who booked has left, or when a vendor can't get into the portal to add their own stand staff.</p>
+      <label>Full name *</label><input id="m-cn" />
+      <label>Email *</label><input id="m-ce" type="email" />
+      <label>Role</label>
+      <select id="m-cr">
+        <option value="primary">Primary contact — the person you deal with</option>
+        <option value="staff">Stand staff — badge and lead capture</option>
+      </select>
+      <p class="hint">Staff badges added here do not count against the package's badge allowance — that cap is enforced in the vendor's own portal.</p>
+      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add &amp; email them</button></div>`);
+    wireModal();
+    document.getElementById('m-save').addEventListener('click', async () => {
+      const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Adding…';
+      try {
+        const r = await api(`/exhibitors/${addId}/users`, { method:'POST', body:{
+          name: document.getElementById('m-cn').value,
+          email: document.getElementById('m-ce').value,
+          role: document.getElementById('m-cr').value,
+        }});
+        closeModal(); await loadSales();
+        if (r.email_sent === false) showToast("Added — but their email failed to send. It carried the portal link and their password, so contact them directly.", true);
+        else showToast('Added — badge and sign-in emailed');
+      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Add & email them'; }
+    });
+    return;
+  }
+});
 
 // The organizer's override of what a vendor put up. Same columns the vendor
 // edits in their own portal — one profile, two doors.
@@ -1191,7 +1528,7 @@ function compModal(unitId) {
   wireModal();
   document.getElementById('m-save').addEventListener('click', async () => {
     try {
-      await api(`/events/${EVENT_ID}/exhibit-comps`, { method:'POST', body:{
+      const r = await api(`/events/${EVENT_ID}/exhibit-comps`, { method:'POST', body:{
         event_package_id: document.getElementById('m-pkg').value,
         event_booth_unit_id: document.getElementById('m-unit').value || null,
         company_name: document.getElementById('m-co').value,
@@ -1200,20 +1537,26 @@ function compModal(unitId) {
         acquisition: document.getElementById('m-acq').value,
         grant_reason: document.getElementById('m-why').value,
       }});
-      closeModal(); await loadSales(); await loadEvent(); showToast('Granted — portal link sent');
+      closeModal(); await loadSales(); await loadEvent();
+      // "portal link sent" must not be claimed when the send threw.
+      if (r.email_sent === false) showToast('Granted — but their email failed to send. It carried the portal link and their password, so contact them directly.', true);
+      else showToast('Granted — portal link sent');
     } catch (e) { showToast(e.message, true); }
   });
 }
 
 async function loadSales() {
-  const [apps, proofs, exhibitors, fields] = await Promise.all([
+  const [apps, proofs, exhibitors, fields, tasks, alumni] = await Promise.all([
     api(`/events/${EVENT_ID}/exhibit-applications`),
     api(`/events/${EVENT_ID}/payment-proofs`),
     api(`/events/${EVENT_ID}/exhibitors`),
     api(`/events/${EVENT_ID}/exhibitor-form-fields`),
+    api(`/events/${EVENT_ID}/exhibitor-tasks`),
+    api(`/events/${EVENT_ID}/exhibit-alumni`),
   ]);
-  state.apps = apps; state.proofs = proofs; state.exhibitors = exhibitors; state.formFields = fields.fields || [];
-  renderApps(); renderProofs(); renderExhibitors(); renderRejected(); renderFormFields();
+  state.apps = apps; state.proofs = proofs; state.exhibitors = exhibitors;
+  state.formFields = fields.fields || []; state.tasks = tasks; state.alumni = alumni;
+  renderApps(); renderProofs(); renderExhibitors(); renderRejected(); renderFormFields(); renderTasks(); renderAlumni();
 }
 
 // ── VENUES ──────────────────────────────────────────────

@@ -5,6 +5,11 @@
 
 import { t, dirFor, fontFor } from './i18n.js';
 import { scriptJson } from './script-json.js';
+import { PRIVATE_MAX_BYTES } from './private-upload.js';
+
+// One number, from the module that enforces it — so the copy can never promise
+// a size the upload will reject.
+const MAX_UPLOAD_MB = Math.round(PRIVATE_MAX_BYTES / (1024 * 1024));
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -17,6 +22,7 @@ const PORTAL_STRINGS = [
   'confirmed', 'awaiting payment',
   'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.',
   'Capture leads', 'Open lead capture',
+  'meeting requests', 'leads captured', 'requirements done',
   'Meetings', 'Open my meetings',
   'Set the hours you can take meetings, approve or move the requests you get, and book other exhibitors. Your booth is the default place to meet.',
   'Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.',
@@ -24,12 +30,17 @@ const PORTAL_STRINGS = [
   'No description yet.', 'link(s)', 'No links', 'handout(s)', 'No handouts',
   'What we need from you', 'Deadlines are set by the organizer.',
   'Overdue by', 'Due in', 'days', 'Upload', 'Replace', 'Nothing outstanding.',
+  'Your deadlines appear here as soon as your booking is confirmed.',
+  'You can add stand staff once your booking is confirmed.',
   'Stand staff', '{used} of {total} badges used', '(no photo)', 'No staff added yet.',
   'Add staff member', "You've used all your badges. Ask the organizer if you need more.",
   'Remove this staff member?',
   'Download the template',
   'it has the trim, bleed and safe zone already marked. Design into it and your artwork will be the right size.',
-  'File', "Large print files can take a while. Don't close this tab until it finishes.",
+  'File',
+  'Up to {mb} MB. Larger print files have to go to the organizer directly — they can mark this done for you.',
+  'That file is over {mb} MB. Send it to the organizer directly.',
+  'Something went wrong. Try again.',
   'Your answer', 'Choose a file first.', 'Enter something first.',
   'They get a badge and can scan in at the door.', 'Full name', 'Email',
   'Edit staff badge', 'Badge photo', '(optional)',
@@ -38,6 +49,18 @@ const PORTAL_STRINGS = [
   'Send your transfer receipt', 'Reference', 'Receipt', 'Amount sent', 'Transfer date',
   'Reference you quoted', 'Attach the receipt.',
   "We'll check it against our bank statement and confirm by email. Your space stays held meanwhile.",
+];
+
+// The sign-in gate's own strings. Separate from PORTAL_STRINGS because the gate
+// ships to people who are NOT signed in and needs none of the portal's copy.
+const GATE_STRINGS = [
+  'Your email', 'Continue', 'Sign in', 'Password', '6-digit code',
+  'Email me a sign-in link instead',
+  'Enter your email address.',
+  'Something went wrong. Try again.',
+  'If that address is on a booth here, a sign-in link is on its way. It works for 30 days.',
+  'We emailed you a code. It expires in a few minutes.',
+  'Use the password from your booth confirmation email.',
 ];
 
 function css(event, lang = 'en') {
@@ -85,12 +108,18 @@ button { font:inherit; cursor:pointer; }
 .task-due.late { color:#ff8fa3; font-weight:700; }
 .empty { color:var(--dim); font-size:13px; text-align:center; padding:22px; }
 label { display:block; font-size:11.5px; font-weight:700; color:var(--muted); margin:12px 0 4px; }
-input[type=text],input[type=email],input[type=file],input[type=date],input[type=number],textarea {
+input[type=text],input[type=email],input[type=password],input[type=file],input[type=date],input[type=number],textarea {
   width:100%; background:var(--bg); border:1px solid var(--line); color:var(--t); border-radius:8px; padding:10px 11px; font:inherit; font-size:13.5px; }
 input:focus,textarea:focus { outline:none; border-color:var(--p); }
 .row { display:flex; gap:10px; flex-wrap:wrap; } .row>div { flex:1; min-width:130px; }
 .bar { height:6px; background:color-mix(in srgb,var(--t) 12%,transparent); border-radius:4px; overflow:hidden; margin:8px 0 4px; }
-.bar i { display:block; height:100%; background:var(--p); }
+.bar i { display:block; height:100%; background:var(--p); transition:width .3s ease; }
+.tiles { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px; }
+.tile { flex:1; min-width:104px; background:var(--s); border:1px solid var(--line); border-radius:13px; padding:14px 15px; }
+.tile-due { border-color:color-mix(in srgb,var(--a) 55%,transparent); }
+.tile-n { font-size:25px; font-weight:800; line-height:1.1; }
+.tile-due .tile-n { color:var(--a); }
+.tile-l { font-size:11px; color:var(--muted); margin-top:3px; }
 .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:flex-start; justify-content:center; padding:30px 16px; overflow-y:auto; z-index:50; }
 .modal-bg.on { display:flex; }
 .modal { background:var(--s); border:1px solid var(--line); border-radius:15px; padding:22px; width:100%; max-width:500px; }
@@ -100,12 +129,27 @@ input:focus,textarea:focus { outline:none; border-color:var(--p); }
 .gate { max-width:420px; margin:14vh auto; text-align:center; padding:0 20px; }
 .gate h1 { font-size:22px; font-weight:800; margin-bottom:10px; }
 .gate p { color:var(--muted); font-size:14px; line-height:1.6; }
+.gate form { margin-top:22px; text-align:${lang === 'ar' ? 'right' : 'left'}; }
+.gate .btn { width:100%; margin-top:14px; padding:12px; }
+.gate .linkish { background:none; border:none; color:var(--p); font-size:12.5px; font-weight:700; padding:10px 0 0; text-decoration:underline; }
+.gate .ok { color:#8fe3ba; font-size:12.5px; margin-top:12px; }
 `;
 }
 
+// The way in when the emailed link is gone. It used to say "There is no
+// password" and stop there — which was never true (039 gave every event a
+// password/OTP mode) and left an exhibitor whose link expired with nothing to do
+// but phone the organizer, who until now had no resend button either.
+//
+// No new server routes: this drives the same /api/exhibitor/auth/* endpoints the
+// mobile app uses. They sit above resolveEvent, so they answer on the event
+// subdomain too, and they set the portal cookie on success — the page just
+// reloads into the portal afterwards.
 export function renderExhibitorGateHtml({ event, error, lang = 'en' }) {
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const T = (x) => t(L, x);
+  const S = {};
+  for (const k of GATE_STRINGS) S[k] = T(k);
   return `<!DOCTYPE html><html lang="${esc(L)}" dir="${dirFor(L)}"><head><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${esc(T('Exhibitor portal'))} — ${esc(event.title || '')}</title>
@@ -114,8 +158,85 @@ export function renderExhibitorGateHtml({ event, error, lang = 'en' }) {
 <div class="gate">
   ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="" style="max-height:44px;margin-bottom:18px;" />` : ''}
   <h1>${esc(T(error ? "This link didn't work" : 'Exhibitor portal'))}</h1>
-  <p>${error ? esc(error) : esc(T('Open the personal link the organizer emailed you to sign in. There is no password.'))}</p>
-</div></body></html>`;
+  <p>${error ? esc(error) : esc(T('Sign in with the email address the organizer has for your company.'))}</p>
+  <form id="f" autocomplete="on">
+    <label for="em">${esc(T('Your email'))}</label>
+    <input type="email" id="em" name="email" required autocomplete="username" />
+    <div id="step"></div>
+    <div class="err" id="e"></div>
+    <div class="ok" id="okmsg" style="display:none"></div>
+    <button class="btn" id="go" type="submit">${esc(T('Continue'))}</button>
+    <button class="linkish" id="magic" type="button">${esc(T('Email me a sign-in link instead'))}</button>
+  </form>
+</div>
+<script>
+(function(){
+  var S = ${scriptJson(S)};
+  // ?to=leads is how the lead scanner sends people here mid-show; put them back
+  // on the scanner rather than the portal home.
+  var TO = /(^|[?&])to=leads(&|$)/.test(location.search) ? '/lead-capture.html' : '/exhibitor';
+  var qs = function(s){ return document.querySelector(s); };
+  var mode = null, step = 'email';
+  function fail(m){ var e = qs('#e'); e.textContent = m; e.style.display = 'block'; }
+  function note(m){ var o = qs('#okmsg'); o.textContent = m; o.style.display = 'block'; }
+  function clear(){ qs('#e').style.display='none'; qs('#okmsg').style.display='none'; }
+  function post(p, b){
+    return fetch(p, { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include',
+      body: JSON.stringify(b) }).then(function(r){
+        return r.json().catch(function(){ return {}; }).then(function(d){
+          if (!r.ok) throw new Error(d.error || S['Something went wrong. Try again.']);
+          return d;
+        });
+      });
+  }
+  qs('#magic').addEventListener('click', function(){
+    clear();
+    var email = qs('#em').value.trim();
+    if (!email) return fail(S['Enter your email address.']);
+    qs('#magic').disabled = true;
+    // Always answers 200, even for an address that matches nobody — so this
+    // cannot be used to probe who exhibits here, and the copy must not promise
+    // that an email definitely went out.
+    post('/api/exhibitor/auth/request-link', { email: email }).then(function(){
+      note(S['If that address is on a booth here, a sign-in link is on its way. It works for 30 days.']);
+    }).catch(function(err){ fail(err.message); }).then(function(){ qs('#magic').disabled = false; });
+  });
+  qs('#f').addEventListener('submit', function(ev){
+    ev.preventDefault(); clear();
+    var email = qs('#em').value.trim();
+    if (!email) return fail(S['Enter your email address.']);
+    var go = qs('#go'); go.disabled = true;
+    var done = function(){ go.disabled = false; };
+    if (step === 'email') {
+      return post('/api/exhibitor/auth/start', { email: email }).then(function(d){
+        mode = d.mode;
+        if (mode === 'otp') {
+          return post('/api/exhibitor/auth/request-otp', { email: email }).then(function(r){
+            step = 'otp';
+            qs('#step').innerHTML = '<label for="code">' + S['6-digit code'] + '</label>' +
+              '<input type="text" id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" />';
+            note(S['We emailed you a code. It expires in a few minutes.']);
+            go.textContent = S['Sign in'];
+          });
+        }
+        step = 'password';
+        qs('#step').innerHTML = '<label for="pw">' + S['Password'] + '</label>' +
+          '<input type="password" id="pw" autocomplete="current-password" />';
+        note(S['Use the password from your booth confirmation email.']);
+        go.textContent = S['Sign in'];
+      }).then(done, function(err){ fail(err.message); done(); });
+    }
+    var path = step === 'otp' ? '/api/exhibitor/auth/verify-otp' : '/api/exhibitor/auth/login';
+    var body = step === 'otp'
+      ? { email: email, code: (qs('#code').value || '').trim() }
+      : { email: email, password: qs('#pw').value || '' };
+    // These set the portal cookie themselves, so there is nothing to store here.
+    post(path, body).then(function(){ location.href = TO; })
+      .catch(function(err){ fail(err.message); done(); });
+  });
+})();
+</script>
+</body></html>`;
 }
 
 export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
@@ -146,6 +267,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   var D = null;
   var S = ${scriptJson(S)};   // resolved UI strings for this language
   var MEETINGS_ON = ${event.meetings_enabled ? 'true' : 'false'};
+  var MAX_UPLOAD_MB = ${MAX_UPLOAD_MB};
   function qs(s,r){ return (r||document).querySelector(s); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];}); }
   function money(n){ return Number(n||0).toLocaleString(); }
@@ -172,6 +294,23 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     qs('#co').textContent = d.exhibitor.company_name;
     var h = '';
 
+    // The numbers, before the cards. Pending meeting requests in particular were
+    // invisible unless you opened /meetings and went looking — a booth could sit
+    // on three unanswered requests for the whole show.
+    var c = d.counts || {};
+    var tiles = [];
+    if (c.meeting_requests) tiles.push(['<a href="/meetings" style="text-decoration:none;color:inherit">' + c.meeting_requests + '</a>', S['meeting requests'], true]);
+    if (d.lead_capture) tiles.push(['<a href="/lead-capture.html" style="text-decoration:none;color:inherit">' + (c.leads || 0) + '</a>', S['leads captured'], false]);
+    if (c.tasks_total) tiles.push([c.tasks_done + '/' + c.tasks_total, S['requirements done'], c.tasks_done < c.tasks_total]);
+    if (tiles.length) {
+      h += '<div class="tiles">' + tiles.map(function(t){
+        return '<div class="tile' + (t[2] ? ' tile-due' : '') + '"><div class="tile-n">' + t[0] + '</div><div class="tile-l">' + esc(t[1]) + '</div></div>';
+      }).join('') + '</div>';
+      if (c.tasks_total) {
+        h += '<div class="bar" style="margin:-4px 0 18px"><i style="width:' + Math.round(c.tasks_done / c.tasks_total * 100) + '%"></i></div>';
+      }
+    }
+
     h += '<div class="card"><h2>' + esc(S['What you have']) + '</h2><p class="sub">' + esc(S['Your booking for']) + ' ' + esc(d.event.title) + '</p>';
     h += d.packages.length ? d.packages.map(function(p){
       var meta = [];
@@ -190,10 +329,14 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     h += '</div>';
 
     // The door to lead capture. Without this the scanner is unreachable from the
-    // portal — an exhibitor would have to be told the URL out of band.
-    h += '<div class="card"><h2>' + esc(S['Capture leads']) + '</h2>' +
-         '<p class="sub">' + esc(S['Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.']) + '</p>' +
-         '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(S['Open lead capture']) + ' →</a></div>';
+    // portal — an exhibitor would have to be told the URL out of band. Gated the
+    // way MEETINGS_ON gates meetings: when the organizer has capture switched off
+    // the link only leads to "Lead capture is turned off for this event."
+    if (d.lead_capture) {
+      h += '<div class="card"><h2>' + esc(S['Capture leads']) + '</h2>' +
+           '<p class="sub">' + esc(S['Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.']) + '</p>' +
+           '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(S['Open lead capture']) + ' →</a></div>';
+    }
 
     // Meetings, when the organizer runs them. A link rather than an embedded
     // copy: /meetings is the same screen the exhibitor app shows, and the
@@ -216,9 +359,16 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
              (x.handouts.length ? x.handouts.length + ' ' + esc(S['handout(s)']) : esc(S['No handouts'])) + '</div>' +
          '</div><button class="ghost" id="editprofile">' + esc(S['Edit']) + '</button></div></div>';
 
+    // These two cards used to be hidden outright until a package was confirmed,
+    // which hid the deadlines from exactly the exhibitor who still had time to
+    // meet them — and said nothing about why the page looked half empty. Show
+    // them always; when the booking isn't through yet, say so.
     var confirmed = d.packages.some(function(p){ return p.status === 'confirmed'; });
-    if (confirmed) {
-      h += '<div class="card"><h2>' + esc(S['What we need from you']) + '</h2><p class="sub">' + esc(S['Deadlines are set by the organizer.']) + '</p>';
+
+    h += '<div class="card"><h2>' + esc(S['What we need from you']) + '</h2><p class="sub">' + esc(S['Deadlines are set by the organizer.']) + '</p>';
+    if (!confirmed) {
+      h += '<div class="empty">' + esc(S['Your deadlines appear here as soon as your booking is confirmed.']) + '</div></div>';
+    } else {
       h += d.tasks.length ? d.tasks.map(function(t){
         var due = '';
         if (t.due_at) {
@@ -234,9 +384,14 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
                esc(t.status === 'pending' ? S['Upload'] : S['Replace']) + '</button></div>';
       }).join('') : '<div class="empty">' + esc(S['Nothing outstanding.']) + '</div>';
       h += '</div>';
+    }
 
-      var b = d.badges;
-      h += '<div class="card"><h2>' + esc(S['Stand staff']) + '</h2><p class="sub">' + esc(S['{used} of {total} badges used'].replace('{used}', b.used).replace('{total}', b.allowance)) + '</p>' +
+    var b = d.badges;
+    h += '<div class="card"><h2>' + esc(S['Stand staff']) + '</h2>';
+    if (!confirmed) {
+      h += '<div class="empty">' + esc(S['You can add stand staff once your booking is confirmed.']) + '</div></div>';
+    } else {
+      h += '<p class="sub">' + esc(S['{used} of {total} badges used'].replace('{used}', b.used).replace('{total}', b.allowance)) + '</p>' +
            '<div class="bar"><i style="width:' + (b.allowance ? Math.min(100, b.used/b.allowance*100) : 0) + '%"></i></div>' +
            (b.staff.length ? b.staff.map(function(s){
              return '<div class="task"><div class="task-main"><div class="task-name">' + esc(s.full_name) +
@@ -285,29 +440,36 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
         : '') +
       (isFile
         ? '<label>' + esc(S['File']) + '</label><input type="file" id="f" />' +
-          '<p class="note">' + esc(S["Large print files can take a while. Don't close this tab until it finishes."]) + '</p>'
+          '<p class="note">' + esc(S['Up to {mb} MB. Larger print files have to go to the organizer directly — they can mark this done for you.'].replace('{mb}', MAX_UPLOAD_MB)) + '</p>'
         : '<label>' + esc(S['Your answer']) + '</label><textarea id="v" rows="4"></textarea>') +
       '<div class="err" id="e"></div>' +
       '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
       '<button class="btn" id="go" style="flex:1">' + esc(S['Submit']) + '</button></div>');
     qs('#go').addEventListener('click', function(){
-      var body;
+      var opts = { method:'POST', credentials:'include' };
       if (isFile) {
         var f = qs('#f').files[0];
         if (!f) return fail(S['Choose a file first.']);
-        // Phase 4 replaces this with a resumable signed-URL upload direct to GCS.
-        // Cloud Run caps request bodies at 32MB, so print artwork cannot go
-        // through the server at all — this records the intent only.
-        body = { file_object: 'pending://' + f.name, file_name: f.name, file_meta: { size: f.size, type: f.type } };
+        // Caught here as well as server-side so a 40MB banner fails instantly
+        // instead of after a long upload that was never going to be accepted.
+        if (f.size > MAX_UPLOAD_MB * 1024 * 1024) {
+          return fail(S['That file is over {mb} MB. Send it to the organizer directly.'].replace('{mb}', MAX_UPLOAD_MB));
+        }
+        // A real multipart upload. This used to post the STRING
+        // 'pending://<name>' and nothing else — the task went green, the
+        // organizer saw a submission, and the file existed nowhere.
+        var fd = new FormData();
+        fd.append('file', f);
+        opts.body = fd;
       } else {
         var v = qs('#v').value;
         if (!v.trim()) return fail(S['Enter something first.']);
-        body = { value: { text: v } };
+        opts.headers = { 'Content-Type':'application/json' };
+        opts.body = JSON.stringify({ value: { text: v } });
       }
       qs('#go').disabled = true;
-      fetch('/api/exhibitor/tasks/' + encodeURIComponent(key) + '/submit',
-        { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include', body: JSON.stringify(body) })
-        .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); }); })
+      fetch('/api/exhibitor/tasks/' + encodeURIComponent(key) + '/submit', opts)
+        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(d){ if (!r.ok) throw new Error(d.error || S['Something went wrong. Try again.']); }); })
         .then(function(){ close(); return load(); })
         .catch(function(err){ fail(err.message); qs('#go').disabled = false; });
     });
@@ -421,10 +583,16 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       var f = qs('#f').files[0];
       if (!f) return fail(S['Attach the receipt.']);
       qs('#go').disabled = true;
+      // multipart, not JSON: the route is upload.single('file') and a receipt is
+      // a real bank document that has to reach the private bucket. Let the
+      // browser set Content-Type so the multipart boundary is right.
+      var fd = new FormData();
+      fd.append('file', f);
+      fd.append('amount_claimed', qs('#amt').value || '');
+      fd.append('transfer_date', qs('#dt').value || '');
+      fd.append('reference', qs('#ref').value || '');
       fetch('/api/exhibitor/orders/' + encodeURIComponent(p.order_id || '') + '/proof',
-        { method:'POST', headers:{'Content-Type':'application/json'}, credentials:'include',
-          body: JSON.stringify({ file_object:'pending://' + f.name, file_name:f.name,
-            amount_claimed: Number(qs('#amt').value)||null, transfer_date: qs('#dt').value||null, reference: qs('#ref').value }) })
+        { method:'POST', credentials:'include', body: fd })
         .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error); }); })
         .then(function(){ close(); return load(); })
         .catch(function(err){ fail(err.message); qs('#go').disabled = false; });

@@ -9,7 +9,9 @@ page: lead-capture.html
 
 > note: This guide is for **exhibitors**, not event organizers. If you are organizing the event, see [Send the capture link to your exhibitors](leads-distribute) instead.
 
-The event organizer sends you a link. That link is the lead scanner — there is no app to download and no account to create.
+The event organizer sends you a link. That link is the lead scanner — nothing to download, and it opens straight in your phone's browser.
+
+If the link is gone or has expired, you do not need to wait for the organizer: open `/exhibitor` on the event's web address and sign in with your email. Depending on how the organizer set the event up you will either be asked for the password from your booth confirmation email, or emailed a 6-digit code. There is also an **Email me a sign-in link instead** button on that screen.
 
 ## Steps
 
@@ -49,6 +51,8 @@ Once open, you can scan attendee badges — see [Scan and save a lead](exhibitor
 
 **The camera does not open.** Camera permission was refused. Check your browser's site settings for the page and allow it, then reload.
 
-**You lost the link.** Ask the organizer to resend it.
+**You lost the link.** Sign in with your email at `/exhibitor` instead, or ask the organizer to resend it — they have a **Resend link** button on every exhibitor.
+
+**Your session expired mid-show.** The scanner shows a **Sign in** button. Anything still queued on that phone is kept and syncs once you are back in.
 
 **You want a separate link per person.** Not needed. One link covers your whole team.

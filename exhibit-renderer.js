@@ -78,6 +78,9 @@ input:focus, select:focus { outline: none; border-color: var(--exb-primary); }
    itself every fit() pass. */
 .exb-plan { width: 100%; height: 640px; border: 1px solid var(--exb-line); border-radius: 14px; display: block; background: var(--exb-surface); }
 @media (max-width: 700px) { .exb-plan { height: 460px; } }
+/* The stand you're about to apply for, above the form asking you to commit to
+   it. Short on purpose — it sits over a form somebody is trying to fill in. */
+.exb-stand { width: 100%; height: 240px; border: 0; border-radius: 12px; display: block; margin-bottom: 14px; background: var(--exb-surface); }
 .exb-more { font-size: 16px; font-weight: 800; margin: 36px 0 14px; }
 .exb-units { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; margin-top: 6px; max-height: 220px; overflow-y: auto; padding: 2px; }
 .exb-unit { border: 1px solid var(--exb-line); background: var(--exb-bg); color: var(--exb-text); border-radius: 9px; padding: 10px 6px; font-size: 13px; font-weight: 700; text-align: center; }
@@ -341,6 +344,13 @@ ${embed ? `<style>
     var apply = p.sales_mode === 'approval_first';
     var picked = sel.code || (sel.unit ? (p.units.filter(function(u){ return u.id === sel.unit; })[0] || {}).code : null);
     open(
+      // The stand itself, above the form. Only with the plan on: the same
+      // /floorplan route serves it, gated on the same floorplan_in_apply
+      // switch, so a list-mode event has nothing to point the iframe at.
+      (PLAN_FIRST && sel.unit
+        ? '<iframe class="exb-stand" src="' + esc(API_BASE) + '/floorplan?booth=' + encodeURIComponent(sel.unit) +
+          '&pick=any&embed=1&lang=' + ${scriptJson(LANG)} + '" title="' + esc(${J('Booth')}) + '"></iframe>'
+        : '') +
       '<h3>' + (apply ? ${J('Apply for')} : ${J('Buy')}) + ' ' + esc(p.name) + '</h3>' +
       '<p class="exb-sub">' + (picked ? ${J('Booth')} + ' ' + esc(picked) + ' · ' : '') + esc(p.currency) + ' ' + money(p.price) + '</p>' +
       '<label>' + ${J('Company name')} + ' *</label><input type="text" id="f-co" autocomplete="organization" />' +
@@ -365,7 +375,7 @@ ${embed ? `<style>
         '<button class="exb-ghost" data-close>' + ${J('Cancel')} + '</button>' +
         '<button class="exb-cta" id="f-submit" style="flex:1">' + (apply ? ${J('Submit application')} : ${J('Continue to payment')}) + '</button>' +
       '</div>' +
-      (apply ? '<p class="exb-note">' + ${J("The organizer reviews applications and will email you a payment link if you're approved. Nothing is charged now.")} + '</p>' : ''));
+      (apply ? '<p class="exb-note">' + ${J("The organizer reviews applications and will email you if you're approved. Nothing is charged now and no space is held yet.")} + '</p>' : ''));
     qs('#f-submit').addEventListener('click', apply ? submitApply : submitCheckout);
   }
 
@@ -392,7 +402,7 @@ ${embed ? `<style>
         if (!x.ok) throw new Error(x.d.error || ${J('Could not submit')});
         open('<div class="exb-done"><h3>' + ${J('Application received')} + '</h3>' +
              '<p class="exb-sub" style="text-align:center">' + ${J("We've sent a copy to")} + ' ' + esc((qs('#f-email')||{}).value) + '. ' +
-             ${J('The organizer will review it and email you a payment link if approved.')} + '</p>' +
+             ${J('The organizer will review it and email you either way.')} + '</p>' +
              '<button class="exb-ghost" style="margin-top:18px" data-close>' + ${J('Close')} + '</button></div>');
       }).catch(function(err){ fail(err.message); });
   }

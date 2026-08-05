@@ -45,6 +45,62 @@ function scriptOf(html) {
   console.log('ok  public plan renders, escapes company names');
 }
 
+// ── the 3D view ────────────────────────────────────────────
+// Opt-in per event. Off, the page must be exactly the page it was before 3D
+// existed — no import map, no toggle, no three.js on a plan nobody asked to be
+// three-dimensional.
+{
+  const flat = renderFloorPlanHtml({ event, halls, booths });
+  assert.ok(!flat.includes('importmap'), 'no import map without floorplan_3d');
+  assert.ok(!flat.includes('cdn.jsdelivr.net'), 'three.js must not be referenced at all');
+  // The toggle is built from this flag at runtime, so this is what gates it.
+  assert.match(scriptOf(flat), /var CAN3D\s*=\s*false/, 'no 2D/3D toggle without floorplan_3d');
+
+  const html = renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths });
+  // The 3D code is another few hundred lines inside the same template literal,
+  // and one stray backtick in it ships a blank plan.
+  const js = scriptOf(html);
+  assert.ok(html.includes('type="importmap"'), 'three.js needs its import map');
+  assert.match(js, /var CAN3D\s*=\s*true/);
+  assert.ok(js.includes("import('/booth-3d.js')"), 'the 3D view must share the one geometry module');
+  // Colours cross into WebGL, where there is no color-mix() and no CSS variable.
+  assert.match(js, /"available":"#1f9d68"/, 'the legend palette must reach the shader as hex');
+  // Every failure path ends at the 2D plan, which is a complete product alone.
+  assert.match(js, /mode = '2d'/, 'a browser without WebGL must fall back, not blank');
+  console.log('ok  3D view is opt-in and falls back to 2D');
+}
+
+// ── stand mode (?booth=<id>) ───────────────────────────────
+// One booth on its own, iframed above the application form and mounted inside
+// the detail panel. Same renderer, same data, aimed at one stand.
+{
+  const ev3d = { ...event, floorplan_3d: true };
+  const html = renderFloorPlanHtml({ event: ev3d, halls, booths, focus: 'b2', pick: 'any', embed: true });
+  const js = scriptOf(html);
+  assert.match(js, /var FOCUS\s*=\s*"b2"/, 'stand mode carries the booth id');
+  assert.ok(js.includes('fp-solo'), 'the stand stage is shorter than a hall view');
+  // Neighbours are still loaded — who is next door is the reason to look.
+  assert.ok(js.includes('A-1'), 'the stand preview keeps its neighbours');
+  // It picks nothing: the widget that iframed it owns the application.
+  assert.match(js, /if \(!focus\) \{/, 'a focused scene must not wire booth picking');
+
+  // Without the flag it degrades to the 2D hall with that booth outlined,
+  // which still answers "where is it and what is around it".
+  const flat = scriptOf(renderFloorPlanHtml({ event, halls, booths, focus: 'b2', pick: 'any', embed: true }));
+  assert.match(flat, /var CAN3D\s*=\s*false/);
+  assert.match(flat, /picked = solo\.id/, '2D fallback must outline the booth asked for');
+
+  // A booth that isn't laid out has no shape to build, and an id that no
+  // longer resolves must collapse rather than dropping a whole hall into the
+  // small box a caller sized for one stand.
+  assert.match(js, /solo\.geometry && solo\.geometry\.w/, 'an unplaced booth must not go 3D');
+  assert.match(js, /if \(FOCUS && !solo\)/, 'a stale booth id must render nothing');
+
+  // The hall view is unchanged by any of this.
+  assert.match(scriptOf(renderFloorPlanHtml({ event: ev3d, halls, booths })), /var FOCUS\s*=\s*null/);
+  console.log('ok  stand mode renders one booth, picks nothing');
+}
+
 // ── pick mode ──────────────────────────────────────────────
 {
   const html = renderFloorPlanHtml({ event, halls, booths, pick: 'ep1', embed: true });
@@ -63,6 +119,16 @@ function scriptOf(html) {
   assert.match(js, /var PICK\s*=\s*"any"/, 'plan-first mode carries the "any" sentinel');
   assert.match(js, /PICK === 'any'/, 'every free booth must be pickable, not just one package');
   assert.match(js, /pkg: b\.event_package_id/, 'the pick must report which package the booth belongs to');
+
+  // The chosen stand is shown above the form that asks you to commit to it.
+  // The iframe is the same /floorplan route on the same switch, so plan-off
+  // events (which have nothing to point it at) must not emit it.
+  const on = renderExhibitHtml({ event: { ...event, floorplan_in_apply: true }, packages: [] });
+  const onJs = on.match(/<script>([\s\S]*?)<\/script>/)[1];
+  new Function(onJs);
+  assert.match(onJs, /PLAN_FIRST && sel\.unit/, 'the stand preview is gated on the plan being on');
+  assert.ok(onJs.includes('/floorplan?booth='), 'and reuses the one plan renderer rather than a second viewer');
+  assert.ok(on.includes('.exb-stand'), 'the preview needs its own height above a form');
 }
 
 // ── the two exhibit flows ──────────────────────────────────

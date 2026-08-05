@@ -55,7 +55,7 @@ export async function loadAgenda(pool, event, { req = null } = {}) {
 
   const { rows } = await pool.query(
     `SELECT s.id, s.track_id, s.title, s.description, s.starts_at, s.ends_at,
-            s.room, s.session_type, s.capacity,
+            s.room, s.session_type, s.capacity, s.qa_enabled, s.highlighted,
             -- Which day of the conference this is, in the venue's timezone and
             -- not the reader's. Both the page and the app group by it, so it is
             -- data rather than a formatted label.

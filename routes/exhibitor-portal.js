@@ -101,7 +101,35 @@ export default function exhibitorPortalRoutes(pool) {
       `SELECT id, full_name, email, status, photo_url FROM registrants WHERE exhibitor_id = $1 AND status <> 'cancelled' ORDER BY registered_at`,
       [exhibitor.id])).rows;
 
+    // Whether the Capture leads card has anywhere to send them. Absent row means
+    // on, the same default routes/exhibitor-leads.js#loadSettings applies.
+    const lc = (await pool.query(
+      `SELECT enabled FROM lead_capture_settings WHERE event_id = $1`, [event.id])).rows[0];
+
+    // The three numbers the portal never showed. "You have 3 meeting requests"
+    // is the one that actually costs money to miss — it was only visible by
+    // opening /meetings and looking.
+    const counts = (await pool.query(
+      `SELECT (SELECT count(*) FROM leads
+                WHERE exhibitor_id = $1 AND deleted_at IS NULL) AS leads,
+              (SELECT count(*) FROM meetings
+                WHERE to_exhibitor_id = $1 AND status = 'pending') AS meeting_requests`,
+      [exhibitor.id])).rows[0];
+
+    // Onboarding progress, counted the same way the tasks card renders: a
+    // required task is done when the organizer has approved it, not when the
+    // vendor uploaded something.
+    const required = tasks.filter(t => t.required !== false);
+    const done = required.filter(t => t.status === 'approved').length;
+
     return {
+      lead_capture: lc ? lc.enabled : true,
+      counts: {
+        leads: Number(counts.leads) || 0,
+        meeting_requests: Number(counts.meeting_requests) || 0,
+        tasks_done: done,
+        tasks_total: required.length,
+      },
       exhibitor: {
         id: exhibitor.id, company_name: exhibitor.company_name, company_tax_id: exhibitor.company_tax_id,
         // What attendees see on the floor plan — edited below, live immediately.
@@ -122,7 +150,14 @@ export default function exhibitorPortalRoutes(pool) {
 
   // Submit or resubmit a requirement. Versioned: artwork gets rejected and
   // resubmitted, and you need the history when a vendor says they sent it.
-  router.post('/exhibitor/tasks/:key/submit', withEvent, gate, async (req, res, next) => {
+  //
+  // Accepts both shapes on one route: multipart when there's a file, JSON when
+  // the requirement is a text/URL answer. It used to take a `file_object` of
+  // 'pending://<name>' straight from the browser and store it — so the task went
+  // green, the organizer saw a submission, and no file existed anywhere. That is
+  // refused below; the mobile app was right to hand print artwork to a laptop
+  // rather than pretend (see evenclo-mobile TaskSubmitScreen).
+  router.post('/exhibitor/tasks/:key/submit', withEvent, gate, upload.single('file'), async (req, res, next) => {
     const client = await pool.connect();
     try {
       const task = (await pool.query(
@@ -131,7 +166,20 @@ export default function exhibitorPortalRoutes(pool) {
       if (!task) return res.status(404).json({ error: 'Nothing to submit for that' });
       if (task.status === 'approved') return res.status(409).json({ error: 'That has already been approved' });
 
-      const { value, file_object, file_name, file_meta } = req.body;
+      let { value, file_object, file_name, file_meta } = req.body;
+      // Never again: a client-supplied object name is not a file.
+      if (file_object && String(file_object).startsWith('pending://')) file_object = null;
+      // Multipart bodies arrive as strings.
+      if (typeof value === 'string' && value) { try { value = JSON.parse(value); } catch { value = { text: value }; } }
+
+      if (req.file) {
+        const v = validatePrivateFile(req.file);
+        if (!v.ok) return res.status(400).json({ error: v.error });
+        const up = await uploadPrivateFile(`events/${req.event.id}/requirements`, req.file);
+        file_object = up.file_object;
+        file_name = up.file_name;
+        file_meta = { size: req.file.size, type: req.file.mimetype };
+      }
       if (!value && !file_object) return res.status(400).json({ error: 'Nothing submitted' });
 
       await client.query('BEGIN');
@@ -252,14 +300,36 @@ export default function exhibitorPortalRoutes(pool) {
     }
   });
 
+  // Removing a badge must also kill the login. requireExhibitor joins the session
+  // straight onto exhibitor_users, so deleting that row 401s the holder on their
+  // very next request — leaving it behind let a dismissed staffer keep a valid
+  // 30-day session and go on exporting the stand's whole lead list.
   router.delete('/exhibitor/staff/:id', withEvent, gate, async (req, res, next) => {
+    const client = await pool.connect();
     try {
-      const { rowCount } = await pool.query(
-        `UPDATE registrants SET status = 'cancelled' WHERE id = $1 AND exhibitor_id = $2`,
-        [req.params.id, req.exhibitor.id]);
-      if (!rowCount) return res.status(404).json({ error: 'Not found' });
+      await client.query('BEGIN');
+      const reg = (await client.query(
+        `UPDATE registrants SET status = 'cancelled' WHERE id = $1 AND exhibitor_id = $2
+         RETURNING email`,
+        [req.params.id, req.exhibitor.id])).rows[0];
+      if (!reg) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Not found' }); }
+
+      // role='staff' only. The primary contact owns the booth and 049 gave them a
+      // badge too, so cancelling that badge must not lock the company out of its
+      // own portal.
+      const user = (await client.query(
+        `SELECT id FROM exhibitor_users
+         WHERE exhibitor_id = $1 AND lower(email) = lower($2) AND role = 'staff'`,
+        [req.exhibitor.id, reg.email])).rows[0];
+      if (user) {
+        // Tokens first: a pending set-password link is a live way back in.
+        await client.query(`DELETE FROM exhibitor_tokens WHERE exhibitor_user_id = $1`, [user.id]);
+        await client.query(`DELETE FROM exhibitor_users WHERE id = $1`, [user.id]);
+      }
+      await client.query('COMMIT');
       res.json({ ok: true });
-    } catch (e) { next(e); }
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
   });
 
   // Billing details plus the public profile the floor plan renders. Goes live
@@ -357,6 +427,18 @@ export default function exhibitorPortalRoutes(pool) {
       if (!pp || !pp.file_object) return res.status(404).json({ error: 'Not found' });
       if (!await streamPrivateFile(pp.file_object, res)) return res.status(404).json({ error: 'File missing' });
     } catch (e) { next(e); }
+  });
+
+  // multer aborts oversize uploads before the handler runs, and its raw error is
+  // a 500 with no useful text. Print artwork routinely exceeds the private cap,
+  // so this is now an expected outcome, not an edge case — say the number.
+  router.use((err, req, res, next) => {
+    if (err && err.code === 'LIMIT_FILE_SIZE') {
+      return res.status(413).json({
+        error: `That file is over ${Math.round(PRIVATE_MAX_BYTES / (1024 * 1024))} MB. Print artwork usually is — send it to the organizer directly and they'll mark this done.`,
+      });
+    }
+    next(err);
   });
 
   return router;

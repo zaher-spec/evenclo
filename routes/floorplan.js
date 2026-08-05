@@ -15,21 +15,25 @@ import { resolveEvent } from '../auth.js';
 // Deliberately omits `notes` — that column is the organizer's own scratchpad.
 export async function loadFloorPlan(pool, event) {
   const halls = (await pool.query(
-    `SELECT DISTINCT h.id, h.name, h.plan_image_url, h.plan_aspect, h.sort_order
+    `SELECT DISTINCT h.id, h.name, h.plan_image_url, h.plan_aspect, h.plan_width_m, h.sort_order
      FROM tenant_venue_halls h
      JOIN event_booth_units u ON u.hall_id = h.id
      WHERE u.event_id = $1 ORDER BY h.sort_order, h.name`, [event.id])).rows;
 
+  // pe is the booth_space entitlement — the package's own idea of how its
+  // stands are built (shell scheme, a real .glb, …). One row per package by a
+  // unique index, so this cannot multiply the booths.
   const { rows } = await pool.query(
     `SELECT u.id, u.code, u.status, u.geometry, u.specs, u.price_override, u.hall_id,
             ep.id AS event_package_id, ep.price AS package_price, ep.currency, ep.sales_mode,
-            p.name AS package_name,
-            x.company_name, x.logo_url, x.description, x.links, x.handouts
+            p.name AS package_name, pe.config AS booth_config,
+            x.company_name, x.logo_url, x.description, x.links, x.handouts, x.stand_config
      FROM event_booth_units u
      LEFT JOIN event_packages ep ON ep.id = u.event_package_id
      LEFT JOIN exhibit_packages p ON p.id = ep.package_id
+     LEFT JOIN package_entitlements pe ON pe.package_id = p.id AND pe.kind = 'booth_space'
      LEFT JOIN LATERAL (
-       SELECT ex.company_name, ex.logo_url, ex.description, ex.links, ex.handouts
+       SELECT ex.company_name, ex.logo_url, ex.description, ex.links, ex.handouts, xp.stand_config
        FROM exhibitor_packages xp JOIN exhibitors ex ON ex.id = xp.exhibitor_id
        WHERE xp.event_booth_unit_id = u.id AND xp.status <> 'cancelled'
        ORDER BY xp.created_at DESC LIMIT 1
@@ -54,18 +58,26 @@ export async function loadFloorPlan(pool, event) {
     price: r.price_override != null ? Number(r.price_override)
          : r.package_price != null ? Number(r.package_price) : null,
     currency: r.currency || null,
+    // How this stand is built in 3D. Both optional: with neither, booth-3d.js
+    // extrudes a shell scheme straight out of the geometry, which is what every
+    // event laid out before 3D existed gets for nothing.
+    stand_type: r.booth_config?.stand_type || null,
+    model_url: r.booth_config?.model_url || null,
     // Only a booth that's actually taken carries a company — an available
-    // stand must never leak the last vendor who looked at it.
+    // stand must never leak the last vendor who looked at it. The stand the
+    // exhibitor dressed is part of that same reveal: an empty booth must not
+    // show the furniture of whoever nearly bought it.
     company: r.company_name && r.status !== 'available' && r.status !== 'blocked' ? {
       name: r.company_name, logo_url: r.logo_url, description: r.description,
       links: Array.isArray(r.links) ? r.links : [],
       handouts: Array.isArray(r.handouts) ? r.handouts : [],
+      stand: r.stand_config && typeof r.stand_config === 'object' ? r.stand_config : null,
     } : null,
   }));
 
   // Booths laid out without a hall still need a canvas to sit on.
   if (booths.some(b => !b.hall_id)) {
-    halls.push({ id: null, name: halls.length ? 'Unassigned' : 'Floor plan', plan_image_url: null, plan_aspect: 1.5 });
+    halls.push({ id: null, name: halls.length ? 'Unassigned' : 'Floor plan', plan_image_url: null, plan_aspect: 1.5, plan_width_m: 60 });
   }
   return { halls, booths };
 }

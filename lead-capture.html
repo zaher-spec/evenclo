@@ -108,11 +108,50 @@ textarea { min-height:64px; resize:vertical; }
       <textarea id="notes" placeholder="What did you talk about?"></textarea>
       <button class="save" id="save">Save lead</button>
     </div>
+    <!-- Your own qualifiers. The API for these has existed since lead retrieval
+         shipped and the organizer's Leads page advertises them — but no screen
+         ever rendered an editor, so it was an API-only feature. -->
+    <details class="card" id="myq-card">
+      <summary style="cursor:pointer">Your own questions</summary>
+      <div class="muted" style="margin:8px 0 12px">Only your booth sees these, on top of the organizer's. Removing one keeps the answers you already collected.</div>
+      <div id="myq-list"></div>
+      <input id="myq-label" placeholder="e.g. Which product line?" autocomplete="off" />
+      <select id="myq-kind">
+        <option value="select">Pick one</option>
+        <option value="multiselect">Pick several</option>
+        <option value="text">Free text</option>
+        <option value="boolean">Yes / no</option>
+        <option value="rating">Rating out of 5</option>
+      </select>
+      <input id="myq-opts" placeholder="Choices, comma separated" autocomplete="off" />
+      <button class="save" id="myq-add">Add question</button>
+    </details>
+    <!-- Push each lead straight into whatever the booth already uses. One
+         generic webhook is what HubSpot, Salesforce, Zapier and Make all
+         accept, so there is no per-CRM integration to configure. -->
+    <details class="card" id="hook-card">
+      <summary style="cursor:pointer">Send leads to your CRM</summary>
+      <div class="muted" style="margin:8px 0 12px">We POST each saved lead as JSON to a URL you choose — a HubSpot, Zapier or Make webhook works as-is. Must be https. CSV export keeps working either way.</div>
+      <input id="hook-url" placeholder="https://hooks.zapier.com/…" autocomplete="off" />
+      <div style="display:flex;gap:8px">
+        <button class="save" id="hook-save" style="flex:1">Save</button>
+        <button class="save" id="hook-test" style="flex:1">Send a test</button>
+      </div>
+      <div class="muted" id="hook-msg" style="margin-top:8px"></div>
+    </details>
   </div>
 
   <!-- LIST -->
   <div id="view-list" class="hidden">
-    <div class="toolbar"><span class="cnt" id="list-cnt"></span><a id="export" href="/api/exhibitor/leads/export.csv">Export CSV</a></div>
+    <div class="toolbar">
+      <span class="cnt" id="list-cnt"></span>
+      <select id="export-scope">
+        <option value="">Everything</option>
+        <option value="today">Today only</option>
+        <option value="hot">Hot only</option>
+      </select>
+      <a id="export" href="/api/exhibitor/leads/export.csv">Export CSV</a>
+    </div>
     <div id="stats"></div>
     <div id="leads"></div>
   </div>
@@ -177,7 +216,14 @@ const PREVIEW_EVENT = new URLSearchParams(location.search).get('preview');
     if(CFG.consent_note){ $('consent').textContent=CFG.consent_note; }
     if(!CFG.enabled){ $('view-cap').innerHTML='<div class="muted">Lead capture is turned off for this event. Ask the organizer to enable it.</div>'; }
   } catch(err){
-    if(err.status===401){ document.querySelector('.wrap').innerHTML='<div class="muted">Please open your exhibitor portal link to sign in, then reload this page.</div>'; return; }
+    // A dead end here lands mid-show, on the floor, with a queue at the stand —
+    // so it has to be a button, not an instruction to go find an old email.
+    if(err.status===401){
+      document.querySelector('.wrap').innerHTML =
+        '<div class="card" style="text-align:center"><div class="muted" style="margin-bottom:14px">Your sign-in has expired. Sign in again to keep scanning — anything still queued on this device is kept.</div>'
+        + '<a class="btn" href="/exhibitor?to=leads" style="display:inline-block;text-decoration:none">Sign in</a></div>';
+      return;
+    }
     // Offline: fall back to cached config so the booth keeps working.
     const cached=localStorage.getItem('evenclo_lead_cfg_'+EVENT_KEY);
     if(cached){ CFG=JSON.parse(cached); $('co').textContent=(CFG.exhibitor&&CFG.exhibitor.company_name||'')+' · offline'; }
@@ -193,9 +239,82 @@ const PREVIEW_EVENT = new URLSearchParams(location.search).get('preview');
   document.querySelectorAll('.temps button').forEach(b=>b.addEventListener('click',()=>{
     const t=b.dataset.t; cur.temperature = cur.temperature===t?null:t; paintTemp();
   }));
+  renderMyQuestions();
+  $('myq-add').addEventListener('click', addMyQuestion);
+  loadWebhook();
+  $('hook-save').addEventListener('click', saveWebhook);
+  $('hook-test').addEventListener('click', testWebhook);
+  // "Today only" is the one people actually want — the day's haul, not the same
+  // 800 rows again. Built here so the link is a plain <a> and still works when
+  // the browser is the thing doing the download.
+  $('export-scope').addEventListener('change', e=>{
+    const v=e.target.value;
+    let qs='';
+    if(v==='today'){ const d=new Date(); d.setHours(0,0,0,0); qs='?since='+encodeURIComponent(d.toISOString()); }
+    else if(v==='hot'){ qs='?hot=1'; }
+    $('export').href='/api/exhibitor/leads/export.csv'+qs;
+  });
   renderPending();
   window.addEventListener('online', sync);
 })();
+
+// ── the booth's own qualifiers ─────────────────────────────────────────────
+function renderMyQuestions(){
+  const card=$('myq-card'); if(!card) return;
+  // Offline the config is cached but writes would fail, so don't offer them.
+  const mine=((CFG&&CFG.qualifiers)||[]).filter(q=>q.own);
+  $('myq-list').innerHTML = mine.length
+    ? mine.map(q=>'<div class="row" style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
+        +'<span style="flex:1">'+esc(q.label)+' <span class="muted">· '+esc(q.kind)+'</span></span>'
+        +'<button data-rmq="'+q.id+'">Remove</button></div>').join('')
+    : '<div class="muted" style="margin-bottom:8px">None yet.</div>';
+  $('myq-list').querySelectorAll('[data-rmq]').forEach(b=>b.addEventListener('click', async ()=>{
+    b.disabled=true;
+    try{ await api('/exhibitor/leads/qualifiers/'+b.dataset.rmq,{method:'DELETE'});
+      CFG=await api('/exhibitor/leads/config'); renderMyQuestions(); }
+    catch(e){ b.disabled=false; alert(e.message); }
+  }));
+}
+
+// ── the booth's CRM webhook ────────────────────────────────────────────────
+async function loadWebhook(){
+  try{ const r=await api('/exhibitor/leads/webhook'); $('hook-url').value=r.url||''; }
+  catch{ /* offline: leave the box alone rather than blanking a saved URL */ }
+}
+async function saveWebhook(){
+  const b=$('hook-save'); b.disabled=true; $('hook-msg').textContent='';
+  try{
+    const r=await api('/exhibitor/leads/webhook',{method:'PUT',body:{url:$('hook-url').value}});
+    $('hook-msg').textContent = r.url ? 'Saved. New leads will be sent there.' : 'Cleared — leads stay in evenclo only.';
+  }catch(e){ $('hook-msg').textContent=e.message; }
+  b.disabled=false;
+}
+async function testWebhook(){
+  const b=$('hook-test'); b.disabled=true; $('hook-msg').textContent='';
+  try{
+    await api('/exhibitor/leads/webhook/test',{method:'POST'});
+    // Deliberately not "it worked": we don't fail a scan on their CRM being
+    // down, so we never learn whether they accepted it.
+    $('hook-msg').textContent='Test lead sent. Check the receiving end — we do not wait for a reply.';
+  }catch(e){ $('hook-msg').textContent=e.message; }
+  b.disabled=false;
+}
+
+async function addMyQuestion(){
+  const label=$('myq-label').value.trim();
+  if(!label){ alert('Give the question a label.'); return; }
+  const kind=$('myq-kind').value;
+  const options=$('myq-opts').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if((kind==='select'||kind==='multiselect') && options.length<2){ alert('Give at least two choices, comma separated.'); return; }
+  const btn=$('myq-add'); btn.disabled=true;
+  try{
+    await api('/exhibitor/leads/qualifiers',{method:'POST',body:{label,kind,options}});
+    $('myq-label').value=''; $('myq-opts').value='';
+    CFG=await api('/exhibitor/leads/config');
+    renderMyQuestions();
+  }catch(e){ alert(e.message); }
+  btn.disabled=false;
+}
 
 function showTab(which){
   $('tab-cap').classList.toggle('on', which==='cap');

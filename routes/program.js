@@ -256,10 +256,10 @@ export default function programRoutes(pool) {
       if (!lt.ok) return res.status(400).json({ error: lt.error });
       const so = await nextSort('sessions', 'sort_order', 'event_id = $1', [ev.id]);
       const { rows } = await pool.query(
-        `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity, i18n)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order, hidden, check_in_enabled, capacity, i18n, highlighted)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
         [ev.id, b.track_id || null, b.title, b.description || null, b.starts_at || null, b.ends_at || null,
-         b.location || b.room || null, b.session_type || 'talk', so, !!b.hidden, !!b.check_in_enabled, b.capacity || null, i18nOf(b.i18n)]);
+         b.location || b.room || null, b.session_type || 'talk', so, !!b.hidden, !!b.check_in_enabled, b.capacity || null, i18nOf(b.i18n), !!b.highlighted]);
       const session = rows[0];
       if (Array.isArray(b.speakers)) await setSessionSpeakers(session.id, b.speakers);
       res.status(201).json(session);
@@ -275,7 +275,8 @@ export default function programRoutes(pool) {
       if (!lt.ok) return res.status(400).json({ error: lt.error });
       const map = { track_id: 'track_id', title: 'title', description: 'description', starts_at: 'starts_at',
         ends_at: 'ends_at', location: 'room', room: 'room', session_type: 'session_type', hidden: 'hidden',
-        check_in_enabled: 'check_in_enabled', capacity: 'capacity', i18n: 'i18n' };
+        check_in_enabled: 'check_in_enabled', capacity: 'capacity', i18n: 'i18n',
+        highlighted: 'highlighted' };
       const sets = [], vals = [];
       for (const k in map) if (k in b) { vals.push(k === 'i18n' ? i18nOf(b[k]) : (b[k] === '' ? null : b[k])); sets.push(`${map[k]} = $${vals.length}`); }
       sets.push(`updated_at = now()`);

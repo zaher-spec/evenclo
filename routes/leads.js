@@ -244,18 +244,47 @@ export default function leadsRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // Same filters as the exhibitor's own export (?since / ?until / ?hot /
+  // ?temperature), so "everything since yesterday" means one thing in this
+  // product rather than two.
   router.get('/events/:eventId/leads/export.csv', async (req, res, next) => {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const params = [ev.id];
+      const where = [];
+      if (req.query.since) { params.push(req.query.since); where.push(`l.captured_at >= $${params.length}`); }
+      if (req.query.until) { params.push(req.query.until); where.push(`l.captured_at < $${params.length}`); }
+      if (req.query.hot === '1' || req.query.hot === 'true') where.push(`(l.rating >= 4 OR l.temperature = 'hot')`);
+      if (req.query.temperature) { params.push(req.query.temperature); where.push(`l.temperature = $${params.length}`); }
+      const filter = where.length ? ' AND ' + where.join(' AND ') : '';
+
       const { rows } = await pool.query(
-        `SELECT x.company_name, l.rating, l.temperature, l.notes, l.contact_snapshot, l.captured_at
+        `SELECT l.id, x.company_name, l.rating, l.temperature, l.notes, l.contact_snapshot, l.captured_at
          FROM leads l JOIN exhibitors x ON x.id = l.exhibitor_id
-         WHERE l.event_id = $1 AND l.deleted_at IS NULL ORDER BY x.company_name, l.captured_at`, [ev.id]);
+         WHERE l.event_id = $1 AND l.deleted_at IS NULL${filter}
+         ORDER BY x.company_name, l.captured_at`, params);
+
+      // The organizer's export used to drop qualifier answers entirely while the
+      // exhibitor's kept them — the same leads, two different sheets. Only the
+      // EVENT-WIDE questions go in: a booth's own private qualifiers are its own
+      // business and would make every other row ragged.
+      const quals = (await pool.query(
+        `SELECT id, label FROM lead_qualifiers
+         WHERE event_id = $1 AND active AND exhibitor_id IS NULL ORDER BY sort_order, created_at`, [ev.id])).rows;
+      const answers = {};
+      if (quals.length && rows.length) {
+        const { rows: ans } = await pool.query(
+          `SELECT lead_id, qualifier_id, value FROM lead_answers WHERE lead_id = ANY($1::uuid[])`,
+          [rows.map(r => r.id)]);
+        for (const a of ans) (answers[a.lead_id] ||= {})[a.qualifier_id] = a.value;
+      }
+
       const extraLabels = [];
       for (const r of rows) for (const f of (r.contact_snapshot?.fields || []))
         if (!extraLabels.includes(f.label)) extraLabels.push(f.label);
-      const head = ['exhibitor', 'name', 'email', ...extraLabels, 'rating', 'temperature', 'notes', 'captured_at'];
+      const head = ['exhibitor', 'name', 'email', ...extraLabels,
+                    'rating', 'temperature', 'notes', 'captured_at', ...quals.map(q => q.label)];
       const lines = [csvRow(head)];
       for (const r of rows) {
         const snap = r.contact_snapshot || {};
@@ -264,11 +293,18 @@ export default function leadsRoutes(pool) {
         for (const l of extraLabels) cells.push(fmap[l] ?? '');
         cells.push(r.rating, r.temperature || '', r.notes || '',
                    r.captured_at ? new Date(r.captured_at).toISOString() : '');
+        const mine = answers[r.id] || {};
+        for (const q of quals) {
+          const v = mine[q.id];
+          cells.push(Array.isArray(v) ? v.join('; ') : (v == null ? '' : v));
+        }
         lines.push(csvRow(cells));
       }
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename="leads-${ev.slug || 'event'}.csv"`);
-      res.send(lines.join('\n'));
+      // BOM so Excel opens UTF-8 names (Arabic attendees) correctly — same as
+      // routes/reports.js does for every report export.
+      res.send('﻿' + lines.join('\n'));
     } catch (e) { next(e); }
   });
 

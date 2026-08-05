@@ -273,6 +273,7 @@ function renderAgenda(){
 function sessRow(s){
   const spk=(s.speakers||[]).map(x=>esc(x.full_name)).join(', ');
   const badges=(s.hidden?'<span class="badge hid">hidden</span>':'')
+    +(s.highlighted?'<span class="badge type">★ highlight</span>':'')
     +(s.check_in_enabled?`<span class="badge ci">✓ check-in · ${s.checked_in_count||0}</span>`:'')
     +(s.capacity?`<span class="badge cap">cap ${s.capacity}</span>`:'')
     +(s.session_type&&s.session_type!=='talk'?`<span class="badge type">${esc(s.session_type)}</span>`:'');
@@ -381,6 +382,7 @@ function openSession(id){
       <label>الوصف — Description</label><textarea id="s-desc-ar" rows="2">${arv(s,'description')}</textarea>
       <label>المكان — Location</label><input id="s-room-ar" value="${arv(s,'room')}"/>`)}
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="s-ci" ${s&&s.check_in_enabled?'checked':''}/> Enable session check-in (scannable in the app)</label>
+    <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="s-hl" ${s&&s.highlighted?'checked':''}/> Highlight — show this one on the app's home screen for its day</label>
     <label>Speakers</label>
     <div class="pick-list" id="s-speakers">${speakers.map(sp=>`<div class="pick-row"><input type="checkbox" id="ss_${sp.id}" ${selSpk.has(sp.id)?'checked':''}/><label for="ss_${sp.id}">${esc(sp.full_name)}${sp.title?' — '+esc(sp.title):''}</label></div>`).join('')||'<div class="hint">No speakers yet — add them in the Speakers tab.</div>'}</div>
     <label>Handouts <span class="hint" style="font-weight:400">(PDF, DOCX, PPTX, PNG · 25MB)</span></label>
@@ -406,7 +408,7 @@ async function saveSession(s){
     // Sent as typed, on the venue's clock — the server resolves it.
     location:$('s-room').value,starts_at_local:$('s-start').value||null,ends_at_local:$('s-end').value||null,
     session_type:$('s-type').value||'talk',capacity:$('s-cap').value?parseInt($('s-cap').value,10):null,
-    check_in_enabled:$('s-ci').checked,speakers:speakersSel,
+    check_in_enabled:$('s-ci').checked,highlighted:$('s-hl').checked,speakers:speakersSel,
     i18n:arBody({title:av('s-title-ar'),description:av('s-desc-ar'),room:av('s-room-ar')})};
   if(!body.title)return toast('Title required',1);
   try{if(s)await api('/sessions/'+s.id,{method:'PATCH',body});else await api('/events/'+eventId+'/sessions',{method:'POST',body});closeModal();await refresh();toast('Saved');}catch(e){toast(e.message,1);}

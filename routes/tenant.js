@@ -272,7 +272,9 @@ export default function tenantRoutes(pool) {
       const allowedFields = ['title', 'status', 'starts_at', 'ends_at', 'timezone', 'venue_name', 'venue_city', 'venue_address', 'logo_url', 'primary_color', 'accent_color', 'bg_color', 'surface_color', 'text_color', 'font_family', 'rtl', 'locale', 'arabic_enabled', 'description',
         // Two independent floor-plan switches: publishing the plan to attendees
         // is not the same decision as letting vendors reserve off it.
-        'floorplan_public', 'floorplan_in_apply',
+        // floorplan_3d is a third, orthogonal one: 2D stays the default view
+        // and the fallback, so this only offers the switch (migration 055).
+        'floorplan_public', 'floorplan_in_apply', 'floorplan_3d',
         // Publishing the seating plan and publishing the NAMES on it are two
         // different decisions -- see migrations/032_seating.sql.
         'seating_public', 'seating_public_mode',
