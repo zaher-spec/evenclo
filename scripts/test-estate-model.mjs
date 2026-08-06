@@ -18,7 +18,7 @@ import {
   entryScene, sceneBySlug, modelUrlFor, unitsFor, isSellable, reserveUrl,
   formatPrice, panelValues, renderPanel, slugify, escapeHtml,
   DEFAULT_PANEL_TEMPLATE, RAW_PLACEHOLDERS, PANEL_PLACEHOLDERS,
-  BLOCK_TYPES, renderPanelBody,
+  BLOCK_TYPES, renderPanelBody, blockAppliesTo,
 } from '../estate-model.js';
 import { inspectGlb, LIMITS } from '../estate-optimize.js';
 
@@ -258,6 +258,31 @@ test('every advertised block type produces something for a full context', () => 
     const html = renderPanelBody({ blocks: [{ type: key, html: 'x' }] }, c);
     assert.ok(html.length, `block "${key}" is offered in the editor but renders nothing`);
   }
+});
+
+test('a block can be limited to named scenes', () => {
+  const c = { scene: scenes[3], unit: units[0], project, strings: {}, units: [] };   // scene 'type-a'
+  const blocks = [
+    { type: 'title' },                                   // everywhere
+    { type: 'reserve', scenes: 'type-a' },               // unit pages only
+    { type: 'text', html: 'masterplan only', scenes: 'masterplan' },
+  ];
+  const onTypeA = renderPanelBody({ blocks }, c);
+  assert.ok(onTypeA.includes('exp-block-title'), 'an unscoped block shows everywhere');
+  assert.ok(onTypeA.includes('exp-block-reserve'), 'a block naming this scene shows');
+  assert.ok(!onTypeA.includes('masterplan only'), 'a block naming another scene does not');
+
+  const onPlan = renderPanelBody({ blocks }, { ...c, scene: scenes[0], unit: null });
+  assert.ok(onPlan.includes('masterplan only'));
+  assert.ok(!onPlan.includes('exp-block-reserve'), 'no reserve button on the masterplan');
+});
+
+test('scene scoping is a list, tolerant of spacing and case', () => {
+  assert.equal(blockAppliesTo({ scenes: ' Type-A , tower-1 ' }, { slug: 'tower-1' }), true);
+  assert.equal(blockAppliesTo({ scenes: 'type-a' }, { slug: 'TYPE-A' }), true);
+  assert.equal(blockAppliesTo({ scenes: 'type-b' }, { slug: 'type-a' }), false);
+  assert.equal(blockAppliesTo({}, { slug: 'anything' }), true, 'blank means everywhere');
+  assert.equal(blockAppliesTo({ scenes: '  ' }, { slug: 'x' }), true);
 });
 
 /* ---------------- odds and ends ---------------- */

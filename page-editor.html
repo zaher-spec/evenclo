@@ -800,7 +800,17 @@ function buildFields(container, fields, data, prefix, s, src) {
         add.textContent = `+ Add ${f.itemLabel.toLowerCase()}`;
         add.addEventListener('click', () => {
           const blank = {};
-          f.itemFields.forEach(itf => { if (itf.type === 'list') blank[itf.key] = []; else if (itf.type === 'checkbox') blank[itf.key] = false; else blank[itf.key] = ''; });
+          f.itemFields.forEach(itf => {
+            if (itf.type === 'list') blank[itf.key] = [];
+            else if (itf.type === 'checkbox') blank[itf.key] = false;
+            // A select with no value still SHOWS its first option, so storing
+            // '' saves something the editor never displayed — the item looks
+            // configured and renders as nothing. Seed it with what is on screen.
+            else if (itf.type === 'select' && itf.options && itf.options.length) {
+              blank[itf.key] = Array.isArray(itf.options[0]) ? itf.options[0][0] : itf.options[0];
+            }
+            else blank[itf.key] = '';
+          });
           items.push(blank);
           put(path, items);
           renderList();

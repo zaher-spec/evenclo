@@ -279,9 +279,24 @@ function renderBlock(block, ctx) {
   }
 }
 
+/**
+ * Whether a block belongs on the scene currently being shown.
+ *
+ * Blank means everywhere, which is what most blocks want. Naming scenes is for
+ * the panels that genuinely differ: a masterplan has no price and nothing to
+ * reserve, while a unit type has both. Comma-separated slugs, so one block can
+ * serve a group of towers without being copied per tower.
+ */
+function blockAppliesTo(block, scene) {
+  const only = String((block && block.scenes) || '').trim();
+  if (!only) return true;
+  const slug = String((scene && scene.slug) || '').toLowerCase();
+  return only.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).includes(slug);
+}
+
 function renderBlocks(blocks, ctx) {
   const list = (Array.isArray(blocks) && blocks.length) ? blocks : DEFAULT_BLOCKS();
-  return list.map(b => renderBlock(b, ctx)).join('');
+  return list.filter(b => blockAppliesTo(b, ctx.scene)).map(b => renderBlock(b, ctx)).join('');
 }
 
 // What a project gets before anyone writes a template — a complete panel, so a
@@ -319,4 +334,5 @@ export {
   specsTableHtml, featuresHtml, paymentHtml, reserveCtaHtml,
   PANEL_PLACEHOLDERS, RAW_PLACEHOLDERS, DEFAULT_PANEL_TEMPLATE,
   BLOCK_TYPES, DEFAULT_BLOCKS, renderBlock, renderBlocks, renderPanelBody, unitLine,
+  blockAppliesTo,
 };

@@ -344,7 +344,10 @@ export const SECTIONS = {
           ['features','Feature list'], ['payment','Payment terms'], ['units','Unit list'],
           ['reserve','Reserve button'], ['text','Static text'], ['html','Custom HTML']] },
         { key:'label', label:'Title above it (optional)', type:'text' },
-        { key:'html', label:'Content — for the Static text and Custom HTML blocks', type:'textarea' } ] },
+        { key:'html', label:'Content — for the Static text and Custom HTML blocks', type:'textarea' },
+        // A masterplan panel has no price and nothing to reserve; a unit type
+        // has both. Blank means the block shows on every scene.
+        { key:'scenes', label:'Only on these scenes (optional)', type:'text', hint:'Scene slugs, comma separated — e.g. type-a, type-b. Leave blank to show everywhere.' } ] },
       { key:'panel', label:'Panel position', type:'select',
         options:[['right','Floating right'],['left','Floating left'],['hidden','No panel']] },
       { key:'panel_width', label:'Panel width (px)', type:'text' },
@@ -353,7 +356,11 @@ export const SECTIONS = {
         options:[['pill','Pill with label'],['dot','Dot only']] },
       { key:'stops', label:'Camera stop buttons', type:'select',
         options:[['chips','Chips along the bottom'],['list','Stacked list'],['hidden','Hidden']] },
-      { key:'stop_notes', label:'Show the note under each stop', type:'checkbox' } ] },
+      { key:'stop_notes', label:'Show the note under each stop', type:'checkbox' },
+      // The section's own Advanced-tab CSS lands on the parent page and cannot
+      // reach inside the frame, so restyling the explorer needs its own field.
+      { key:'panel_css', label:'Custom CSS for the explorer', type:'textarea',
+        hint:'Applied inside the 3D viewer. Useful selectors: .exp-panel (the overlay), .exp-block, .exp-cta, .evc-est-pin (hotspots), .exp-stops button, .exp-cut.' } ] },
   custom: { label:'Custom Block', icon:'</>', desc:'Free block — pair with the Advanced tab for full HTML/CSS/JS.',
     defaults:{ heading:'', body:'' },
     fields:[

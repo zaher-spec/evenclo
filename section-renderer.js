@@ -1048,10 +1048,16 @@ function renderRealEstateExplorer(content, event) {
     pins: content.pins || 'pill',
     stops: content.stops || 'chips',
     notes: content.stop_notes !== false,
+    // Injected inside the frame. A section's own override_css lands on the
+    // PARENT page and so cannot reach anything in here — this is the only way
+    // to restyle the panel, the pins or the chips.
+    css: String(content.panel_css || '').trim() || null,
   };
 
+  // NOT evc-reg-form-inner: that is the registration form's 520px reading
+  // column, and it was quietly squeezing a 3D viewport into half the page.
   return `<section class="evc-section evc-reg-form-section${full ? ' evc-re-full' : ''}" id="${id}">
-  <div class="${full ? 'evc-re-bleed' : 'evc-container evc-reg-form-inner'}">
+  <div class="${full ? 'evc-re-bleed' : 'evc-container'}">
     ${heading}
     <iframe class="evc-reg-frame" id="${id}-f" src="/explore?embed=1&amp;lang=${LANG}${scene}" title="${escapeAttr(T("3D property explorer"))}"
             loading="lazy"

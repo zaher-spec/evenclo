@@ -279,7 +279,7 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
   // posted in by the section. Until (or unless) that arrives, the defaults
   // below are a complete product — /explore is a real page on its own.
   var CFG = { blocks: null, panel: 'right', panelWidth: 360, panelOpen: true,
-              pins: 'pill', stops: 'chips', notes: true };
+              pins: 'pill', stops: 'chips', notes: true, css: null };
 
   // REGISTERED SYNCHRONOUSLY, BEFORE THE FIRST await, AND THEN ANNOUNCED.
   // The parent posts its config when the iframe fires its load event, which
@@ -309,6 +309,12 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
 
   applyCfg = function(){
     var panel = qs('#exp-panel');
+    if (CFG.css) {
+      // One style element, reused, so re-applying config does not stack copies.
+      var st = document.getElementById('exp-custom-css');
+      if (!st) { st = document.createElement('style'); st.id = 'exp-custom-css'; document.head.appendChild(st); }
+      st.textContent = CFG.css;
+    }
     document.documentElement.style.setProperty('--exp-panel-w', (CFG.panelWidth || 360) + 'px');
     panel.classList.toggle('exp-panel-left', CFG.panel === 'left');
     qs('#exp-stage').classList.toggle('exp-pins-dot', CFG.pins === 'dot');

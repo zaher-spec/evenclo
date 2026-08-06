@@ -78,7 +78,7 @@ const KNOWN_GAPS = {
   // config posted into it, so there is nothing on the page to click and type
   // into. The panel's own blocks live inside the iframe, which click-to-edit
   // cannot reach across either. Drawer form only.
-  real_estate_explorer: ['scene', 'height', 'panel_width'],
+  real_estate_explorer: ['scene', 'height', 'panel_width', 'panel_css'],
 };
 t('no text field lost its inline handle', () => {
   const news = [], fixed = [];

@@ -338,7 +338,6 @@
   ],
   "real_estate_explorer": [
     "evc-container",
-    "evc-reg-form-inner",
     "evc-reg-form-section",
     "evc-reg-frame",
     "evc-reg-heading",
