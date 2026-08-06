@@ -29,7 +29,7 @@ steps:
       - '--image=me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
       - '--region=me-west1'
       - '--add-cloudsql-instances=evenclo-app:me-west1:evenclo-db'
-      - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest,WHATSAPP_TOKEN=whatsapp-token:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,APS_CLIENT_ID=aps-client-id:latest,APS_CLIENT_SECRET=aps-client-secret:latest'
+      - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest,WHATSAPP_TOKEN=whatsapp-token:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest'
       # --set-env-vars REPLACES the whole set on every deploy. A variable added
       # by hand with `gcloud run services update` is therefore wiped by the next
       # push to main — new ones belong on this line and nowhere else.

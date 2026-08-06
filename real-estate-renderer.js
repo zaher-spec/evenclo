@@ -1,23 +1,31 @@
 // real-estate-renderer.js
-// Public 3D compound/unit explorer at /explore on an event subdomain.
-// Mirrors exhibit-renderer.js/form-renderer.js deliberately: pure function,
-// same branding contract (primary/accent/bg/surface/text/font off the event
-// row), client JS built into a template literal. Served at /explore; the
-// exhibit_apply-style section iframe uses the same renderer via ?embed=1 —
-// never fork them.
+// The public 3D property explorer at /explore on an event subdomain. Pure
+// function, same branding contract as exhibit-renderer.js / form-renderer.js
+// (primary/accent/bg/surface/text/font off the event row), client JS in a
+// template literal. The page-editor's real_estate_explorer section embeds this
+// same renderer via ?embed=1 — never fork them.
 //
-// Flow: load the compound model (Autodesk Viewer) -> hotspot per unit,
-// positioned via viewer.worldToClient() and repositioned on camera change ->
-// click a hotspot -> detail panel with that unit's own Viewer instance +
-// specs -> "I'm interested" CTA -> /register?unit=<unit_id>.
+// Flow: load the entry scene's GLB -> pins for its hotspots -> click a pin ->
+// swap to that scene (camera flies, model loads if it has its own) -> the unit
+// list narrows to whatever the pin's filter said -> pick a unit -> its panel ->
+// "Reserve" -> /register?unit=<id>.
 //
-// NOTE: the exact Autodesk Viewer SDK API surface below (env string, event
-// constant names) follows Autodesk's own current documentation, but this
-// can't be exercised end-to-end without real APS credentials — verify
-// against Autodesk's docs during the first real integration pass.
+// ONE WEBGL CONTEXT FOR THE WHOLE VISIT. Navigating a compound is a dozen
+// scene changes, and a page load per tower would tear down and rebuild the
+// renderer every time — browsers hand out about sixteen contexts before they
+// start killing the oldest. So the whole graph ships in the first payload
+// (it is rows of JSON; only the GLBs are big), scenes swap client-side, and
+// history.pushState keeps Back working and every scene linkable.
+//
+// The rules about what a scene SHOWS live in estate-model.js, which the server
+// imports and the browser pulls as /estate-model.js — one file, so the panel
+// rendered here server-side and the panel re-rendered after a click cannot
+// drift apart.
 
 import { scriptJson } from './script-json.js';
 import { t, dirFor, fontFor } from './i18n.js';
+import { THREE_VERSION } from './estate-scene.js';
+import { entryScene, sceneBySlug, unitsFor, renderPanel, formatPrice } from './estate-model.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const escAttr = esc;
@@ -34,39 +42,58 @@ const EXPLORE_CSS = `
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--exp-bg); color: var(--exp-text); font-family: FONT; height: 100%; }
-.exp-wrap { position: relative; width: 100%; height: 100vh; min-height: 480px; overflow: hidden; }
-.exp-head { position: absolute; inset-block-start: 0; inset-inline: 0; z-index: 5; padding: 16px 20px; display: flex; align-items: center; gap: 12px; background: linear-gradient(to bottom, color-mix(in srgb, var(--exp-bg) 85%, transparent), transparent); pointer-events: none; }
-.exp-head img { max-height: 30px; }
-.exp-title { font-size: 16px; font-weight: 800; }
-#exp-viewer { position: absolute; inset: 0; }
-.exp-hotspot { position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: var(--exp-accent); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.35); cursor: pointer; z-index: 4; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #1a1a1a; animation: exp-pulse 2s infinite; }
-@keyframes exp-pulse { 0%,100% { box-shadow: 0 2px 8px rgba(0,0,0,.35), 0 0 0 0 color-mix(in srgb, var(--exp-accent) 60%, transparent); } 50% { box-shadow: 0 2px 8px rgba(0,0,0,.35), 0 0 0 8px transparent; } }
-.exp-hotspot.sold, .exp-hotspot.reserved { background: var(--exp-muted); animation: none; }
-.exp-panel-bg { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: none; align-items: center; justify-content: center; z-index: 20; padding: 20px; }
-.exp-panel-bg.on { display: flex; }
-.exp-panel { background: var(--exp-surface); border-radius: 16px; width: 100%; max-width: 720px; max-height: 90vh; overflow-y: auto; }
-.exp-panel-viewer { width: 100%; height: 320px; background: #10131a; position: relative; }
-.exp-panel-body { padding: 20px 24px 24px; }
-.exp-panel h3 { font-size: 19px; font-weight: 800; margin-bottom: 4px; }
-.exp-panel .exp-sub { color: var(--exp-muted); font-size: 13px; margin-bottom: 14px; }
-.exp-specs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-bottom: 16px; font-size: 13.5px; }
-.exp-specs div b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--exp-muted); font-weight: 700; margin-bottom: 2px; }
-.exp-price { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
-.exp-status { display: inline-block; font-size: 11px; font-weight: 800; text-transform: uppercase; padding: 3px 9px; border-radius: 20px; margin-bottom: 14px; }
-.exp-status.available { background: color-mix(in srgb, #1f9d68 20%, transparent); color: #1f9d68; }
-.exp-status.reserved  { background: color-mix(in srgb, #e08a1e 20%, transparent); color: #e08a1e; }
-.exp-status.sold      { background: color-mix(in srgb, var(--exp-muted) 30%, transparent); color: var(--exp-muted); }
-.exp-cta { display: inline-block; width: 100%; text-align: center; background: var(--exp-primary); color: #fff; border: none; border-radius: 10px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; text-decoration: none; }
-.exp-cta:disabled, .exp-cta.disabled { opacity: .5; cursor: default; pointer-events: none; }
-.exp-close { position: absolute; inset-block-start: 12px; inset-inline-end: 14px; background: none; border: none; font-size: 22px; color: var(--exp-muted); cursor: pointer; z-index: 2; }
-/* Hotspots are positioned from worldToClient() pixel coordinates via the
-   physical left property, which never mirrors: the 3D scene must not flip. */
-#exp-viewer { direction: ltr; }
-.exp-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--exp-muted); font-size: 14px; }
+.exp-wrap { display: grid; grid-template-columns: 1fr 360px; height: 100vh; min-height: 480px; }
+.exp-stage { position: relative; overflow: hidden; background: #0e1214; }
+.exp-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.exp-head { position: absolute; inset-block-start: 0; inset-inline: 0; z-index: 5; padding: 14px 18px; display: flex; align-items: center; gap: 10px; background: linear-gradient(to bottom, rgba(0,0,0,.45), transparent); pointer-events: none; }
+.exp-head img { max-height: 28px; }
+.exp-crumbs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; pointer-events: auto; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.exp-crumbs button { background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; text-decoration: underline; }
+.exp-crumbs span[aria-current] { opacity: .75; text-decoration: none; }
+.exp-tools { position: absolute; inset-block-end: 0; inset-inline: 0; z-index: 5; padding: 14px 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: linear-gradient(to top, rgba(0,0,0,.5), transparent); }
+.exp-stops { display: flex; gap: 6px; flex-wrap: wrap; }
+.exp-stops button { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.22); border-radius: 999px; padding: 6px 12px; font: 600 12px/1 inherit; cursor: pointer; }
+.exp-stops button.on { background: var(--exp-accent); color: #1a1a1a; border-color: transparent; }
+.exp-cut { display: flex; align-items: center; gap: 8px; color: #fff; font-size: 12px; margin-inline-start: auto; }
+.exp-cut input { width: 130px; }
+/* Pins are placed from projected pixel coordinates via the physical left/top
+   properties, which never mirror. The 3D scene must not flip in Arabic. */
+.exp-stage { direction: ltr; }
+.evc-est-pin { background: var(--exp-accent); color: #1a1a1a; border: 2px solid #fff; border-radius: 999px; padding: 5px 11px; font: 800 12px/1 sans-serif; cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,.4); white-space: nowrap; }
+.evc-est-pin:hover { transform: translate(-50%,-50%) scale(1.06); }
+.exp-side { background: var(--exp-surface); overflow-y: auto; padding: 22px; direction: inherit; }
+.exp-title { font-size: 15px; font-weight: 800; margin-bottom: 12px; }
+.exp-panel h3 { font-size: 19px; font-weight: 800; margin: 0 0 6px; }
+.exp-panel p { margin: 0 0 10px; font-size: 13.5px; color: var(--exp-muted); }
+.exp-panel .exp-price { font-size: 21px; font-weight: 800; color: var(--exp-text); margin-bottom: 10px; }
+.exp-specs, .exp-payment { width: 100%; border-collapse: collapse; margin-bottom: 14px; font-size: 13px; }
+.exp-specs th, .exp-payment th { text-align: start; font-weight: 600; color: var(--exp-muted); padding: 5px 0; border-bottom: 1px solid var(--exp-line); }
+.exp-specs td, .exp-payment td { text-align: end; padding: 5px 0; border-bottom: 1px solid var(--exp-line); }
+.exp-features { margin: 0 0 14px; padding-inline-start: 18px; font-size: 13px; }
+.exp-cta { display: block; text-align: center; background: var(--exp-primary); color: #fff; border-radius: 10px; padding: 13px; font-size: 15px; font-weight: 700; text-decoration: none; margin-top: 6px; }
+.exp-cta-off { background: color-mix(in srgb, var(--exp-muted) 25%, transparent); color: var(--exp-muted); }
+.exp-units { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 16px; }
+.exp-units caption { text-align: start; font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--exp-muted); padding-bottom: 6px; }
+.exp-units th { text-align: start; font-size: 11px; text-transform: uppercase; color: var(--exp-muted); font-weight: 700; padding: 4px 6px; }
+.exp-units td { padding: 7px 6px; border-top: 1px solid var(--exp-line); }
+.exp-units tr[data-unit] { cursor: pointer; }
+.exp-units tr[data-unit]:hover td { background: color-mix(in srgb, var(--exp-text) 6%, transparent); }
+.exp-units tr.on td { background: color-mix(in srgb, var(--exp-accent) 18%, transparent); }
+.exp-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; }
+.exp-dot.available { background: #1f9d68; } .exp-dot.reserved { background: #e08a1e; } .exp-dot.sold { background: var(--exp-muted); }
+.exp-units a { color: var(--exp-accent); font-weight: 700; text-decoration: none; }
+.exp-muted { color: var(--exp-muted); }
+.exp-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px; color: rgba(255,255,255,.75); font-size: 14px; text-align: center; padding: 30px; }
+.exp-bar { width: 180px; height: 3px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; }
+.exp-bar i { display: block; height: 100%; width: 0; background: var(--exp-accent); transition: width .2s; }
 .exp-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--exp-muted); font-size: 14px; text-align: center; padding: 40px; }
+@media (max-width: 900px) {
+  .exp-wrap { grid-template-columns: 1fr; grid-template-rows: 56dvh auto; height: auto; }
+  .exp-stage { position: sticky; top: 0; z-index: 2; }
+}
 `;
 
-export function renderRealEstateHtml({ event, projects = [], preview = false, previewApiBase = '', embed = false, lang = 'en' }) {
+export function renderRealEstateHtml({ event, projects = [], preview = false, embed = false, lang = 'en', scene: wantScene = null }) {
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const T = (s) => t(L, s);
   const primary = event.primary_color || '#6c47ff';
@@ -83,35 +110,68 @@ export function renderRealEstateHtml({ event, projects = [], preview = false, pr
     .replace(/TEXT/g, text).replace('FONT', `'${font}', sans-serif`);
 
   const project = projects[0] || null;
+  const scenes = (project && project.scenes) || [];
+  const start = (project && (sceneBySlug(scenes, wantScene) || entryScene(scenes))) || null;
 
-  // Spec labels double as the KEYS of unit.specs_override, so they can only be
-  // translated at display time — never in the merge. This map is display-only;
-  // specsList() below still matches on the untranslated English label.
-  const specLabels = {};
-  for (const ty of (project && project.unit_types) || []) {
-    for (const s of (ty.specs || [])) if (s && s.label) specLabels[s.label] = T(s.label);
-    for (const u of (project.units || [])) {
-      for (const k of Object.keys(u.specs_override || {})) specLabels[k] = T(k);
-    }
-  }
+  // Strings are resolved here, once, into one object. The dictionary never
+  // crosses into the browser — same rule floorplan-renderer.js follows.
   const STR = {
-    floor: T('Floor'),
-    interested: T("I'm interested — Register"),
-    reserved: T('Reserved'), sold: T('Sold'), close: T('Close'),
-    unitNotReady: T("This unit's 3D model isn't ready yet."),
-    compoundNotReady: T("This compound's 3D model isn't ready yet."),
-    status: { available: T('Available'), reserved: T('Reserved'), sold: T('Sold') },
-    spec: specLabels,
+    reserve: T("I'm interested — Register"),
+    reserveShort: T('Reserve'),
+    reserved: T('Reserved'), sold: T('Sold'), available: T('Available'),
+    units: T('Available units'), unit: T('Unit'), price: T('Price'),
+    floor: T('Floor'), building: T('Building'),
+    loading: T('Loading 3D model…'),
+    overview: T('Overview'),
+    noModel: T("This part of the compound doesn't have a 3D model yet."),
+    no3d: T('3D is unavailable in this browser — the details below still apply.'),
   };
 
-  const body = project
-    ? `<div class="exp-head">
-         ${event.logo_url ? `<img src="${escAttr(event.logo_url)}" alt="${escAttr(event.title || '')}" />` : ''}
-         <span class="exp-title">${esc(project.name)}</span>
-       </div>
-       <div id="exp-viewer"></div>
-       <div class="exp-loading" id="exp-loading">${esc(T('Loading 3D model…'))}</div>`
-    : `<div class="exp-empty">${esc(T('Nothing to explore here yet.'))}</div>`;
+  // The first panel is rendered server-side so the page is readable before any
+  // JavaScript runs, and stays readable if WebGL never starts.
+  const firstPanel = start ? renderPanel(project.panel_template, start, null, project, STR) : '';
+  const firstUnits = start ? unitsFor(start, project.units, null) : [];
+
+  // Every available unit carries its own reserve link, in the table itself.
+  // Selecting a row to see its panel is a JavaScript nicety; being able to
+  // register interest is the point of the page, and it must survive without.
+  const unitsTableHtml = (units) => !units.length ? '' : `<table class="exp-units">
+      <caption>${esc(STR.units)}</caption>
+      <thead><tr><th>${esc(STR.unit)}</th><th>${esc(STR.floor)}</th><th>${esc(STR.price)}</th><th></th></tr></thead>
+      <tbody>${units.map(u => `<tr data-unit="${escAttr(u.id)}">
+        <td><span class="exp-dot ${escAttr(u.status)}"></span>${esc(u.unit_code)}</td>
+        <td>${esc(u.floor || '')}</td>
+        <td>${esc(formatPrice(u, project.currency))}</td>
+        <td>${u.status === 'available'
+          ? `<a target="_top" href="/register?unit=${escAttr(u.id)}">${esc(T('Reserve'))}</a>`
+          : `<span class="exp-muted">${esc(u.status === 'sold' ? STR.sold : STR.reserved)}</span>`}</td>
+      </tr>`).join('')}</tbody>
+    </table>`;
+
+  const body = !project || !start
+    ? `<div class="exp-empty">${esc(T('Nothing to explore here yet.'))}</div>`
+    : `<div class="exp-wrap">
+    <div class="exp-stage" id="exp-stage">
+      <div class="exp-head">
+        ${event.logo_url ? `<img src="${escAttr(event.logo_url)}" alt="${escAttr(event.title || '')}" />` : ''}
+        <nav class="exp-crumbs" id="exp-crumbs"><span aria-current="page">${esc(start.name)}</span></nav>
+      </div>
+      <div class="exp-loading" id="exp-loading">${esc(STR.loading)}<span class="exp-bar"><i id="exp-bar"></i></span></div>
+      <div class="exp-tools" id="exp-tools" hidden>
+        <div class="exp-stops" id="exp-stops"></div>
+        <label class="exp-cut" id="exp-cutwrap" hidden>${esc(T('Section'))}
+          <input type="range" id="exp-cut" min="0" max="1" step="0.01" value="1" />
+        </label>
+      </div>
+    </div>
+    <div class="exp-side">
+      <div class="exp-panel" id="exp-panel">${firstPanel}</div>
+      <div id="exp-unitlist">${unitsTableHtml(firstUnits)}</div>
+    </div>
+  </div>`;
+
+  // three.js is only pulled in when there is actually a model to show it.
+  const anyModel = scenes.some(s => s.model_url);
 
   return `<!DOCTYPE html>
 <html lang="${escAttr(L)}" dir="${dirFor(L)}">
@@ -122,8 +182,9 @@ export function renderRealEstateHtml({ event, projects = [], preview = false, pr
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
-<link rel="stylesheet" href="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/style.min.css" type="text/css" />
-<script src="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/viewer3D.min.js"></script>
+${anyModel ? `<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/examples/jsm/"}}
+</script>` : ''}
 <style>${css}</style>
 ${embed ? `<style>
   /* Embedded inside a page-builder section: the section gives the iframe a
@@ -134,128 +195,171 @@ ${embed ? `<style>
 </style>` : ''}
 </head>
 <body>
-<div class="exp-wrap">${body}</div>
-
-<div class="exp-panel-bg" id="exp-panel-bg">
-  <div class="exp-panel" id="exp-panel"></div>
-</div>
-
+${body}
+${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
+     import below is dynamic and absolute, and the modules they pull in are
+     modules themselves, so the import map still resolves three's bare
+     specifiers for them. */''}
 <script>
-(function(){
-  var PREVIEW = ${preview};
-  var API_BASE = PREVIEW ? ${scriptJson(previewApiBase || '')} : '';
+(async function(){
   var PROJECT = ${scriptJson(project)};
   var S       = ${scriptJson(STR)};   // resolved UI strings for this language
-  var mainViewer = null, panelViewer = null;
-  var hotspots = [];
+  var START   = ${scriptJson(start && start.id)};
+  var PREVIEW = ${scriptJson(!!preview)};
+  if (!PROJECT || !PROJECT.scenes || !PROJECT.scenes.length) return;
 
-  function qs(s, r){ return (r||document).querySelector(s); }
-  function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function money(n){ return n==null ? null : Number(n).toLocaleString(); }
+  var EM = await import('/estate-model.js');
+  var qs = function(s){ return document.querySelector(s); };
 
-  function getAccessToken(onSuccess){
-    fetch(API_BASE + '/api/real-estate/viewer-token', { credentials: 'include' })
-      .then(function(r){ return r.json(); })
-      .then(function(d){ onSuccess(d.access_token, 3600); })
-      .catch(function(){ /* Viewer surfaces its own auth error */ });
-  }
+  // The trail behind the visitor. The breadcrumb is history, not stored
+  // parentage — which is what lets one "Type A" scene read correctly whether
+  // it was reached from Tower 1 or Tower 6.
+  var trail = [{ scene: EM.sceneBySlug(PROJECT.scenes, START), filter: null }];
+  var selected = null;
+  var view = null;      // the three.js explorer, or null when there is no WebGL
+  var loadedUrl = null;
 
-  function initViewer(container, urn, onLoaded){
-    var options = { env: 'AutodeskProduction2', api: 'streamingV2', getAccessToken: getAccessToken };
-    Autodesk.Viewing.Initializer(options, function(){
-      var viewer = new Autodesk.Viewing.GuiViewer3D(container);
-      viewer.start();
-      Autodesk.Viewing.Document.load('urn:' + urn, function(doc){
-        var viewable = doc.getRoot().getDefaultGeometry();
-        viewer.loadDocumentNode(doc, viewable).then(function(){ onLoaded(viewer); });
-      }, function(){ /* translation not ready or load failed */ });
+  function here(){ return trail[trail.length - 1]; }
+
+  function renderCrumbs(){
+    var el = qs('#exp-crumbs');
+    if (!el) return;
+    el.innerHTML = trail.map(function(step, i){
+      var name = step.scene.name;
+      return i === trail.length - 1
+        ? '<span aria-current="page">' + EM.escapeHtml(name) + '</span>'
+        : '<button type="button" data-crumb="' + i + '">' + EM.escapeHtml(name) + '</button><span>/</span>';
+    }).join('');
+    el.querySelectorAll('[data-crumb]').forEach(function(b){
+      b.addEventListener('click', function(){
+        trail = trail.slice(0, Number(b.dataset.crumb) + 1);
+        selected = null;
+        show(true);
+      });
     });
   }
 
-  function placeHotspots(){
-    if (!PROJECT || !mainViewer) return;
-    var wrap = qs('.exp-wrap');
-    hotspots.forEach(function(h){ h.el.remove(); });
-    hotspots = [];
-    (PROJECT.units || []).forEach(function(u){
-      if (!u.hotspot_position) return;
-      var el = document.createElement('div');
-      el.className = 'exp-hotspot' + (u.status !== 'available' ? ' ' + u.status : '');
-      el.title = u.unit_code;
-      el.addEventListener('click', function(){ openUnit(u); });
-      wrap.appendChild(el);
-      hotspots.push({ el: el, pos: u.hotspot_position });
+  function renderSide(){
+    var step = here();
+    var units = EM.unitsFor(step.scene, PROJECT.units, step.filter);
+    qs('#exp-panel').innerHTML = EM.renderPanel(PROJECT.panel_template, step.scene, selected, PROJECT, S);
+
+    var list = qs('#exp-unitlist');
+    list.innerHTML = !units.length ? '' :
+      '<table class="exp-units"><caption>' + EM.escapeHtml(S.units) + '</caption>' +
+      '<thead><tr><th>' + EM.escapeHtml(S.unit) + '</th><th>' + EM.escapeHtml(S.floor) + '</th><th>' + EM.escapeHtml(S.price) + '</th><th></th></tr></thead><tbody>' +
+      units.map(function(u){
+        return '<tr data-unit="' + EM.escapeHtml(u.id) + '"' + (selected && selected.id === u.id ? ' class="on"' : '') + '>' +
+          '<td><span class="exp-dot ' + EM.escapeHtml(u.status) + '"></span>' + EM.escapeHtml(u.unit_code) + '</td>' +
+          '<td>' + EM.escapeHtml(u.floor || '') + '</td>' +
+          '<td>' + EM.escapeHtml(EM.formatPrice(u, PROJECT.currency)) + '</td>' +
+          '<td>' + (EM.isSellable(u)
+            ? '<a target="_top" href="' + EM.escapeHtml(EM.reserveUrl(u)) + '">' + EM.escapeHtml(S.reserveShort) + '</a>'
+            : '<span class="exp-muted">' + EM.escapeHtml(u.status === 'sold' ? S.sold : S.reserved) + '</span>') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+
+    list.querySelectorAll('[data-unit]').forEach(function(tr){
+      tr.addEventListener('click', function(){
+        var id = tr.dataset.unit;
+        selected = (selected && selected.id === id) ? null : units.filter(function(u){ return u.id === id; })[0] || null;
+        renderSide();
+      });
     });
-    repositionHotspots();
   }
 
-  function repositionHotspots(){
-    if (!mainViewer) return;
-    hotspots.forEach(function(h){
-      var pt = mainViewer.worldToClient({ x: h.pos.x, y: h.pos.y, z: h.pos.z });
-      if (!pt) { h.el.style.display = 'none'; return; }
-      h.el.style.display = '';
-      h.el.style.left = pt.x + 'px';
-      h.el.style.top = pt.y + 'px';
-    });
+  function status(text, progress){
+    var el = qs('#exp-loading'), bar = qs('#exp-bar');
+    if (!el) return;
+    el.hidden = progress === 1;
+    if (progress === 1) return;
+    el.firstChild.textContent = text;
+    if (bar) bar.style.width = Math.max(0, progress * 100) + '%';
   }
 
-  function openUnit(u){
-    var type = (PROJECT.unit_types || []).filter(function(t){ return t.id === u.unit_type_id; })[0] || null;
-    var specs = specsList(type, u);
-    var canRegister = u.status === 'available';
-    qs('#exp-panel').innerHTML =
-      '<button class="exp-close" data-close aria-label="' + esc(S.close) + '">×</button>' +
-      '<div class="exp-panel-viewer" id="exp-panel-viewer"></div>' +
-      '<div class="exp-panel-body">' +
-        '<h3>' + esc(u.unit_code) + '</h3>' +
-        '<div class="exp-sub">' + esc([u.building, u.floor ? S.floor + ' ' + u.floor : ''].filter(Boolean).join(' · ')) + '</div>' +
-        '<span class="exp-status ' + esc(u.status) + '">' + esc(S.status[u.status] || u.status) + '</span>' +
-        (money(u.price) ? '<div class="exp-price">' + esc(u.currency || '') + ' ' + money(u.price) + '</div>' : '') +
-        (type && type.description ? '<p style="margin-bottom:12px;">' + esc(type.description) + '</p>' : '') +
-        // Spec labels are translated for display only. specsList() matched them
-        // against specs_override's keys using the untranslated label above.
-        (specs.length ? '<div class="exp-specs">' + specs.map(function(s){ return '<div><b>' + esc(S.spec[s.label] || s.label) + '</b>' + esc(s.value) + '</div>'; }).join('') + '</div>' : '') +
-        '<a class="exp-cta' + (canRegister ? '' : ' disabled') + '" href="' + (canRegister ? '/register?unit=' + encodeURIComponent(u.id) : '#') + '">' +
-          esc(canRegister ? S.interested : (u.status === 'reserved' ? S.reserved : S.sold)) +
-        '</a>' +
-      '</div>';
-    qs('#exp-panel-bg').classList.add('on');
-    qs('[data-close]').addEventListener('click', closeUnit);
-    if (type && type.status === 'ready' && type.urn) {
-      initViewer(qs('#exp-panel-viewer'), type.urn, function(v){ panelViewer = v; });
-    } else {
-      qs('#exp-panel-viewer').innerHTML = '<div class="exp-loading">' + esc(S.unitNotReady) + '</div>';
+  async function show(push){
+    var step = here();
+    renderCrumbs();
+    renderSide();
+    if (push !== false && !PREVIEW) {
+      try { history.pushState({ s: step.scene.slug }, '', '?s=' + encodeURIComponent(step.scene.slug)); } catch (e) {}
     }
-  }
-  function closeUnit(){
-    qs('#exp-panel-bg').classList.remove('on');
-    if (panelViewer) { panelViewer.finish(); panelViewer = null; }
-  }
-  qs('#exp-panel-bg').addEventListener('click', function(e){ if (e.target.id === 'exp-panel-bg') closeUnit(); });
+    if (!view) return;
 
-  function specsList(type, unit){
-    var base = (type && Array.isArray(type.specs)) ? type.specs : [];
-    var overrides = (unit.specs_override && typeof unit.specs_override === 'object') ? unit.specs_override : {};
-    var merged = base.map(function(s){ return { label: s.label, value: (overrides[s.label] !== undefined ? overrides[s.label] : s.value) }; });
-    Object.keys(overrides).forEach(function(label){
-      if (!merged.some(function(m){ return m.label === label; })) merged.push({ label: label, value: overrides[label] });
-    });
-    return merged;
+    var url = EM.modelUrlFor(step.scene, loadedUrl);
+    if (url && url !== loadedUrl) {
+      if (!(await view.load(url, status))) return;
+      loadedUrl = url;
+    }
+    view.setStops(step.scene.stops || []);
+    view.setHotspots(step.scene.hotspots || []);
+    renderStops(step.scene.stops || []);
+    var cut = qs('#exp-cutwrap'), range = view.cutRange();
+    cut.hidden = false;
+    var input = qs('#exp-cut');
+    input.min = range[0]; input.max = range[1]; input.step = (range[1] - range[0]) / 200;
+    input.value = view.getCut();
+    qs('#exp-tools').hidden = false;
   }
 
-  if (PROJECT && PROJECT.overview_urn) {
-    initViewer(qs('#exp-viewer'), PROJECT.overview_urn, function(v){
-      mainViewer = v;
-      var loading = qs('#exp-loading'); if (loading) loading.remove();
-      placeHotspots();
-      v.addEventListener(Autodesk.Viewing.CAMERA_CHANGE_EVENT, repositionHotspots);
-      window.addEventListener('resize', repositionHotspots);
+  function renderStops(stops){
+    var el = qs('#exp-stops');
+    el.innerHTML = stops.map(function(s, i){
+      return '<button type="button" data-stop="' + i + '">' + EM.escapeHtml(s.label || (S.overview + ' ' + (i + 1))) + '</button>';
+    }).join('');
+    el.querySelectorAll('[data-stop]').forEach(function(b){
+      b.addEventListener('click', function(){
+        view.goTo(Number(b.dataset.stop));
+        el.querySelectorAll('button').forEach(function(x){ x.classList.toggle('on', x === b); });
+      });
     });
-  } else if (PROJECT) {
-    var loading = qs('#exp-loading');
-    if (loading) loading.textContent = S.compoundNotReady;
+    var first = el.querySelector('button'); if (first) first.classList.add('on');
   }
+
+  function go(hotspot){
+    if (hotspot.unit_id) {
+      // A pin on an individual apartment selects it rather than navigating —
+      // there is nowhere further down to go.
+      var step = here();
+      var units = EM.unitsFor(step.scene, PROJECT.units, step.filter);
+      selected = units.filter(function(u){ return u.id === hotspot.unit_id; })[0]
+              || PROJECT.units.filter(function(u){ return u.id === hotspot.unit_id; })[0] || null;
+      renderSide();
+      return;
+    }
+    var next = EM.sceneBySlug(PROJECT.scenes, hotspot.target_scene_id);
+    if (!next) return;
+    trail.push({ scene: next, filter: hotspot.filter || null });
+    selected = null;
+    show();
+  }
+
+  window.addEventListener('popstate', function(){
+    if (trail.length > 1) { trail.pop(); selected = null; show(false); }
+  });
+
+  // 2D is a complete product on its own here: the panel, the specs and the
+  // unit list are already on the page, server-rendered. No WebGL, CDN down,
+  // offline or blocked drops back to that rather than showing an apology.
+  var stage = qs('#exp-stage');
+  if (!stage) return;
+  try {
+    var ES = await import('/estate-scene.js');
+    if (!ES.canRender() || !PROJECT.scenes.some(function(s){ return s.model_url; })) throw new Error('no 3d');
+    var M = await ES.loadThree();
+    var canvas = document.createElement('canvas');
+    stage.insertBefore(canvas, stage.firstChild);
+    view = ES.createExplorer(M, canvas, {
+      onStatus: status,
+      onHotspot: go,
+      background: 0x0e1214,
+    });
+    qs('#exp-cut').addEventListener('input', function(e){ view.setCut(Number(e.target.value)); });
+  } catch (e) {
+    view = null;
+    status(S.no3d, 0);
+    var el = qs('#exp-loading'); if (el) { el.hidden = false; el.innerHTML = EM.escapeHtml(S.no3d); }
+  }
+  await show(false);
 })();
 </script>
 </body>

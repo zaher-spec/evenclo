@@ -1027,12 +1027,18 @@ function renderRealEstateExplorer(content, event) {
   const id = `evc-re-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
     ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  // Clamped rather than trusted: a height typed as "1e9" or "0" would give the
+  // page an unusable iframe, and the field is free text so both are reachable.
+  const height = Math.min(1400, Math.max(320, parseInt(content.height, 10) || 640));
+  // ?s=<slug> opens the explorer on one building, so a tower can have its own
+  // page without a second explorer existing.
+  const scene = content.scene ? `&amp;s=${encodeURIComponent(String(content.scene).trim())}` : '';
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/explore?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("3D compound explorer"))}"
+    <iframe class="evc-reg-frame" src="/explore?embed=1&amp;lang=${LANG}${scene}" title="${escapeAttr(T("3D property explorer"))}"
             loading="lazy"
-            style="width:100%;border:0;display:block;height:640px;"></iframe>
+            style="width:100%;border:0;display:block;height:${height}px;"></iframe>
   </div>
 </section>`;
 }

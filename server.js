@@ -502,7 +502,12 @@ app.get('/explore', async (req, res, next) => {
     const projects = await loadRealEstateProjects(pool, req.event);
     trackView(req, 'explore');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderRealEstateHtml({ event: req.event, projects, embed: req.query.embed === '1', lang: req.lang }));
+    // ?s=<slug> deep-links one scene, so a sales rep can send "Tower 3" rather
+    // than "open the explorer and click the third building".
+    res.send(renderRealEstateHtml({
+      event: req.event, projects, embed: req.query.embed === '1',
+      lang: req.lang, scene: req.query.s || null,
+    }));
   } catch (err) { next(err); }
 });
 

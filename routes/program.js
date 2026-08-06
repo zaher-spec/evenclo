@@ -3,6 +3,7 @@ import multer from 'multer';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
 import { applyLocalFields, resolveLocalTimes, safeTz } from '../tz.js';
+import { parseCsv, toCsv } from '../csv-util.js';
 
 // Agenda (tracks + sessions) + Speakers modules, plus session-level check-in.
 // Mounted at /dashboard/api. Everything requires a tenant session and event
@@ -63,38 +64,9 @@ export default function programRoutes(pool) {
     return rows[0].n;
   }
 
-  // ── tiny CSV helpers ────────────────────────────────────────────────────
-  function csvEscape(v) {
-    if (v == null) return '';
-    const s = String(v);
-    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }
-  function toCsv(headers, rows) {
-    const out = [headers.map(csvEscape).join(',')];
-    for (const r of rows) out.push(headers.map(h => csvEscape(r[h])).join(','));
-    return out.join('\r\n');
-  }
-  function parseCsv(text) {
-    text = String(text).replace(/^﻿/, ''); // Excel's BOM would hide the first header
-    const rows = []; let row = [], field = '', inQ = false;
-    for (let i = 0; i < text.length; i++) {
-      const c = text[i];
-      if (inQ) {
-        if (c === '"') { if (text[i + 1] === '"') { field += '"'; i++; } else inQ = false; }
-        else field += c;
-      } else if (c === '"') inQ = true;
-      else if (c === ',') { row.push(field); field = ''; }
-      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
-      else if (c === '\r') { /* skip */ }
-      else field += c;
-    }
-    if (field.length || row.length) { row.push(field); rows.push(row); }
-    if (!rows.length) return [];
-    const headers = rows[0].map(h => h.trim().toLowerCase());
-    return rows.slice(1).filter(r => r.some(c => c !== '')).map(r => {
-      const o = {}; headers.forEach((h, i) => o[h] = (r[i] || '').trim()); return o;
-    });
-  }
+  // CSV reading/writing lives in csv-util.js — the real-estate price-sheet
+  // import needs the same parser, and two of them would be two sets of
+  // quoting bugs.
   const truthy = v => /^(1|true|yes|y)$/i.test(String(v || '').trim());
   // Translations (migration 047): { ar: { title: '…' } }. Anything else is
   // dropped rather than written — this column is read by the public renderer.

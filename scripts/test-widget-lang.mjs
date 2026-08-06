@@ -53,12 +53,16 @@ assert.ok(fpAr.includes('S.status[b.status]'), 'status goes through the map');
 
 // ── real estate ──────────────────────────────────────────────────────
 const project = {
-  id: 'p', name: 'Palm Compound', overview_urn: 'urn:x',
-  unit_types: [{ id: 't1', name: 'Villa', urn: 'u', status: 'ready',
-                 specs: [{ label: 'Bedrooms', value: '3' }], description: 'nice' }],
-  units: [{ id: 'u1', unit_type_id: 't1', unit_code: 'V-1', building: 'B1', floor: 2,
-            price: 500000, currency: 'EGP', status: 'available',
-            hotspot_position: { x: 0, y: 0, z: 0 }, specs_override: { Bedrooms: '4' } }],
+  id: 'p', name: 'Palm Compound', currency: 'EGP', panel_template: null,
+  payment_terms: [['Down payment', '10%']],
+  scenes: [
+    { id: 's0', slug: 'masterplan', name: 'Masterplan', is_entry: true, model_url: 'https://cdn/c.glb',
+      hotspots: [{ pos: [1, 0, 2], label: 'Villas', target_scene_id: 'sv', filter: { building: 'B1' } }] },
+    { id: 'sv', slug: 'villa', name: 'Villa', model_url: 'https://cdn/v.glb',
+      specs: [{ label: 'Bedrooms', value: '3' }], content: { description: 'nice', features: ['Garden'] } },
+  ],
+  units: [{ id: 'u1', scene_id: 'sv', unit_code: 'V-1', building: 'B1', floor: 2,
+            price: 500000, currency: 'EGP', status: 'available', specs_override: { Bedrooms: '4' } }],
 };
 for (const lang of ['en', 'ar']) {
   const h = renderRealEstateHtml({ event, projects: [project], lang });
@@ -66,15 +70,30 @@ for (const lang of ['en', 'ar']) {
   scriptsParse(h, `realestate/${lang}`);
 }
 const reAr = renderRealEstateHtml({ event, projects: [project], lang: 'ar' });
+const reEn = renderRealEstateHtml({ event, projects: [project], lang: 'en' });
 assert.ok(reAr.includes('أنا مهتم'), 'interested CTA translated');
 assert.ok(reAr.includes('جاري تحميل النموذج'), 'loading message translated');
-// specs_override is keyed BY THE ENGLISH LABEL. Translating the key would
-// silently break the override match, so the key must survive verbatim and only
-// the display string may be translated.
+// specs_override is keyed BY THE ENGLISH LABEL — it is matched against the
+// scene's own spec labels in estate-model.js. Translating the key would
+// silently break the match, so the key must survive verbatim into the payload.
 assert.ok(reAr.includes('"Bedrooms":"4"'), 'override key stays english');
-assert.ok(/"Bedrooms":"[^"]*[؀-ۿ]/.test(reAr), 'and has an arabic display label');
-assert.ok(reAr.includes('S.spec[s.label] || s.label'), 'label translated at display time only');
-assert.ok(reAr.includes('#exp-viewer { direction: ltr; }'), '3D scene pinned to LTR');
+// The 3D scene must never mirror: pins are placed from projected pixel
+// coordinates through physical left/top.
+assert.ok(reAr.includes('.exp-stage { direction: ltr; }'), '3D scene pinned to LTR');
+// The panel is rendered server-side too, so the page reads before any JS runs
+// and still reads if WebGL never starts.
+assert.ok(reEn.includes('Masterplan'), 'the entry scene renders without JavaScript');
+assert.ok(reEn.includes('importmap'), 'three.js import map emitted when a scene has a model');
+// ...and is not emitted when nothing can use it.
+const noModel = renderRealEstateHtml({
+  event, lang: 'en',
+  projects: [{ ...project, scenes: project.scenes.map(s => ({ ...s, model_url: null })) }],
+});
+assert.ok(!noModel.includes('importmap'), 'no three.js for a project with no models at all');
+// ?s=<slug> opens one scene directly rather than the entry.
+const deep = renderRealEstateHtml({ event, projects: [project], lang: 'en', scene: 'villa' });
+assert.ok(deep.includes('aria-current="page">Villa<'), 'deep link opens the named scene');
+assert.ok(deep.includes('/register?unit=u1'), 'and its unit carries the reserve link');
 
 // ── exhibit apply widget ─────────────────────────────────────────────
 const packages = [{

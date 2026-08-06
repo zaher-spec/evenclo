@@ -138,9 +138,10 @@ type, exhibitor (the company) vs exhibitor staff (registrants attached to it),
 party (either side of a 1:1 meeting), booth unit, package, entitlement.
 
 **Undecided / in progress.** Meta (Facebook) ads integration is parked pending
-Business Portfolio verification. Real-estate/APS is code-complete but blocked
-externally. Exhibitor matchmaking (as distinct from meeting scheduling) is
-unbuilt.
+Business Portfolio verification. The 3D property explorer was rebuilt off
+Autodesk onto three.js + GLB — it no longer depends on anything external, but
+has not yet been run against a real client's model. Exhibitor matchmaking (as
+distinct from meeting scheduling) is unbuilt.
 
 ## Brand Commitments
 

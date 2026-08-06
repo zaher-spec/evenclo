@@ -4,27 +4,33 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Real Estate — evenclo.</title>
+<!-- three.js addons import the bare specifier "three", so estate-scene.js needs
+     this map declared before any module loads. Same pinned version as
+     booth-scene.js and floorplan-renderer.js: two copies of three on one page
+     break its own instanceof checks. -->
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
+</script>
 <style>
 :root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
   --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
 input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+textarea { min-height:80px; resize:vertical; }
+textarea.code { font-family:ui-monospace,'SF Mono',Consolas,monospace; font-size:12px; min-height:190px; white-space:pre; }
 label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
 .btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
 .btn:hover { border-color:var(--border-lt); }
 .btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
-.btn-primary:disabled { opacity:.5; cursor:default; }
+.btn-primary:disabled, .btn:disabled { opacity:.5; cursor:default; }
 .btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
 .btn-danger { color:var(--danger); }
 .topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
 .brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
 .brand span { color:var(--purple2); }
 .spacer { flex:1; }
-.tabs { display:flex; gap:2px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
-.tab { padding:12px 16px; font-size:12.5px; font-weight:700; color:var(--muted); cursor:pointer; border-bottom:2px solid transparent; }
-.tab.on { color:var(--purple2); border-bottom-color:var(--purple2); }
-.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+.wrap { max-width:1180px; margin:0 auto; padding:20px 16px 60px; }
 .view { display:none; } .view.on { display:block; }
 .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
 .card h3 { font-size:14px; margin-bottom:3px; }
@@ -39,8 +45,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
 .pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
 .pill-ready { background:#e6f4ee; color:var(--ok); }
-.pill-translating, .pill-pending { background:#fdf0e2; color:#b06d1a; }
-.pill-failed { background:#fbe9ee; color:var(--danger); }
+.pill-pending { background:#fdf0e2; color:#b06d1a; }
+.pill-entry { background:var(--surface2); color:var(--purple2); }
 .modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
 .modal-bg.on { display:flex; }
 .modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:640px; }
@@ -50,82 +56,185 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .toast.on { opacity:1; }
 .toast.err { background:var(--danger); }
 .back-link { color:var(--muted); font-size:12px; cursor:pointer; margin-bottom:10px; display:inline-block; }
-#viewer-stage { width:100%; height:420px; background:#10131a; border-radius:10px; position:relative; overflow:hidden; }
-.viewer-hint { position:absolute; top:10px; left:10px; z-index:5; background:rgba(0,0,0,.6); color:#fff; font-size:11.5px; padding:6px 10px; border-radius:6px; }
+table { width:100%; border-collapse:collapse; font-size:12.5px; }
+th { text-align:start; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); padding:6px 8px; }
+td { padding:8px; border-top:1px solid var(--border); }
+tbody tr:hover td { background:var(--surface2); }
+
+/* ── the authoring stage ── */
+.stage-grid { display:grid; grid-template-columns:1fr 300px; gap:14px; }
+@media (max-width:1000px) { .stage-grid { grid-template-columns:1fr; } }
+#stage { position:relative; width:100%; height:460px; background:#10131a; border-radius:10px; overflow:hidden; }
+#stage canvas { display:block; width:100%; height:100%; touch-action:none; }
+#stage.arming { cursor:crosshair; outline:2px solid var(--accent); outline-offset:-2px; }
+.stage-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:8px; color:#cfc7e2; font-size:12.5px; text-align:center; padding:24px; }
+.stage-hint { position:absolute; top:10px; inset-inline-start:10px; z-index:5; background:rgba(0,0,0,.62); color:#fff; font-size:11.5px; padding:6px 10px; border-radius:6px; max-width:70%; }
+.stage-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+.stage-tools .cut { display:flex; align-items:center; gap:7px; font-size:11.5px; color:var(--muted); margin-inline-start:auto; }
+.stage-tools .cut input { width:150px; }
+.evc-est-pin { background:var(--accent); color:#241436; border:2px solid #fff; border-radius:999px; padding:4px 10px; font:800 11px/1 sans-serif; cursor:pointer; box-shadow:0 2px 10px rgba(0,0,0,.45); white-space:nowrap; }
+.drop { border:2px dashed var(--border-lt); border-radius:10px; padding:26px 16px; text-align:center; color:var(--muted); cursor:pointer; }
+.drop.over { border-color:var(--purple2); background:var(--surface2); color:var(--purple2); }
+.verdict { margin-top:10px; font-size:12px; border-radius:8px; padding:10px 12px; border:1px solid var(--border); background:var(--bg); }
+.verdict.bad { border-color:var(--danger); background:#fbe9ee; }
+.verdict.warn { border-color:#e2b578; background:#fdf0e2; }
+.verdict ul { margin:6px 0 0; padding-inline-start:18px; }
+.verdict code { font-family:ui-monospace,Consolas,monospace; }
+.bar { height:4px; border-radius:4px; background:var(--surface2); overflow:hidden; margin-top:8px; }
+.bar i { display:block; height:100%; width:0; background:var(--purple2); transition:width .2s; }
+.mini { font-size:11px; color:var(--muted); }
+.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chip { border:1px solid var(--border); border-radius:999px; padding:4px 10px; font-size:11.5px; display:flex; align-items:center; gap:6px; background:var(--bg2); }
+.chip button { border:none; background:none; color:var(--dim); cursor:pointer; font-size:13px; line-height:1; padding:0; }
+.chip button:hover { color:var(--danger); }
+.kv { display:flex; gap:6px; margin-bottom:6px; }
+.kv input { flex:1; }
 </style>
-<link rel="stylesheet" href="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/style.min.css" type="text/css" />
-<script src="https://developer.api.autodesk.com/modelderivative/v2/viewers/7.*/viewer3D.min.js"></script>
 </head>
 <body>
 <div class="topbar">
   <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
-  <span class="spacer"></span>
-</div>
-<div class="tabs">
-  <div class="tab on" data-tab="projects">Projects</div>
+  <div class="spacer"></div>
+  <span class="mini" id="who"></span>
 </div>
 
 <div class="wrap">
-  <!-- ── PROJECT LIST ── -->
+
+  <!-- ── list of compounds ── -->
   <div class="view on" id="view-projects">
     <div class="card">
       <h3>Compounds</h3>
-      <p class="sub">A compound is created once and can be shown at any of your events.</p>
+      <p class="sub">A compound is modelled once and shown at any number of events.</p>
       <div id="proj-list"></div>
-      <button class="btn btn-primary btn-sm" id="proj-add" style="margin-top:10px;">New compound</button>
+      <button class="btn btn-primary" id="proj-new" style="margin-top:10px;">New compound</button>
     </div>
   </div>
 
-  <!-- ── PROJECT DETAIL ── -->
+  <!-- ── one compound ── -->
   <div class="view" id="view-project">
-    <span class="back-link" id="proj-back">← All compounds</span>
+    <span class="back-link" id="back">← All compounds</span>
+
     <div class="card">
-      <h3 id="proj-name">…</h3>
+      <h3 id="p-title"></h3>
+      <p class="sub">Everything a visitor sees at <code id="p-url"></code>.</p>
       <div class="row">
-        <div><label>Name</label><input id="proj-name-input" /></div>
-        <div><label>Description</label><input id="proj-desc-input" /></div>
+        <div><label>Name</label><input id="p-name" /></div>
+        <div style="max-width:120px;"><label>Currency</label><input id="p-currency" placeholder="EGP" /></div>
       </div>
-      <button class="btn btn-sm" id="proj-save" style="margin-top:8px;">Save</button>
+      <label>Description</label>
+      <textarea id="p-desc"></textarea>
+      <button class="btn btn-primary btn-sm" id="p-save" style="margin-top:12px;">Save</button>
+      <button class="btn btn-sm btn-danger" id="p-del" style="margin-top:12px;">Delete compound</button>
     </div>
 
+    <!-- ── scenes ── -->
     <div class="card">
-      <h3>Overview model <span id="proj-overview-status"></span></h3>
-      <p class="sub">The whole-compound 3D model (Revit/AutoCAD). Uploaded once, translated by Autodesk, then explorable on your event page.</p>
-      <input type="file" id="overview-file" accept=".rvt,.rfa,.dwg,.dxf,.nwd,.ifc" />
-      <button class="btn btn-primary btn-sm" id="overview-upload-btn" style="margin-top:8px;">Upload &amp; translate</button>
-      <p class="sub" id="overview-progress" style="margin-top:8px;"></p>
+      <h3>Scenes</h3>
+      <p class="sub">One scene per model: the masterplan, a tower, a unit type. Clicking a hotspot on one scene takes the visitor to another, so the depth is whatever this compound needs — a single apartment is one scene with no hotspots.</p>
+      <div id="scene-list"></div>
+      <button class="btn btn-sm" id="scene-new" style="margin-top:8px;">Add scene</button>
     </div>
 
-    <div class="card">
-      <h3>Hotspot placement</h3>
-      <p class="sub">Pick a unit below, then click its location on the model to place its hotspot. Requires the overview model to be ready.</p>
-      <div class="row" style="margin-bottom:10px;">
-        <div><label>Unit</label><select id="hotspot-unit-select"></select></div>
-        <div style="flex:none; align-self:flex-end;"><button class="btn btn-sm" id="hotspot-place-btn">Place hotspot</button></div>
+    <!-- ── the scene being authored ── -->
+    <div class="card" id="scene-editor" hidden>
+      <h3 id="s-title"></h3>
+      <p class="sub" id="s-sub"></p>
+
+      <div class="stage-grid">
+        <div>
+          <div id="stage"><div class="stage-msg" id="stage-msg">Upload a model to start.</div></div>
+          <div class="stage-tools" id="stage-tools" hidden>
+            <button class="btn btn-sm btn-primary" id="t-capture">Capture stop</button>
+            <button class="btn btn-sm" id="t-hotspot">Add hotspot</button>
+            <label class="cut">Section
+              <input type="range" id="t-cut" min="0" max="1" step="0.01" />
+            </label>
+          </div>
+          <p class="mini" style="margin-top:6px;">Orbit to the shot you want, then <b>Capture stop</b>. Visitors fly between stops in the order below.</p>
+        </div>
+
+        <div>
+          <label style="margin-top:0;">Camera stops</label>
+          <div id="s-stops"><div class="empty" style="padding:14px;">None yet</div></div>
+
+          <label>Hotspots</label>
+          <div id="s-hotspots"><div class="empty" style="padding:14px;">None yet</div></div>
+        </div>
       </div>
-      <div id="viewer-stage"><div class="viewer-hint" id="viewer-hint" style="display:none;">Click anywhere on the model to place the pin</div></div>
+
+      <div class="row" style="margin-top:16px;">
+        <div><label>Scene name</label><input id="s-name" /></div>
+        <div><label>URL slug</label><input id="s-slug" /></div>
+        <div style="max-width:170px;"><label>Kind</label>
+          <select id="s-kind">
+            <option value="">—</option><option value="compound">Compound</option>
+            <option value="building">Building</option><option value="unit_type">Unit type</option>
+          </select>
+        </div>
+      </div>
+      <label><input type="checkbox" id="s-entry" style="width:auto;" /> Open the explorer on this scene</label>
+
+      <label>Description</label>
+      <textarea id="s-desc"></textarea>
+
+      <label>Features (one per line)</label>
+      <textarea id="s-features"></textarea>
+
+      <label>Specs</label>
+      <div id="s-specs"></div>
+      <button class="btn btn-sm" id="spec-add">Add spec</button>
+
+      <div class="modal-foot" style="justify-content:flex-start;">
+        <button class="btn btn-primary btn-sm" id="s-save">Save scene</button>
+        <button class="btn btn-sm btn-danger" id="s-del">Delete scene</button>
+      </div>
+
+      <label style="margin-top:20px;">Model</label>
+      <div class="drop" id="drop">
+        <b>Drop a .glb here</b><br /><span class="mini">or click to choose. It is checked, optimized and uploaded in your browser.</span>
+        <input type="file" id="file" accept=".glb,model/gltf-binary" hidden />
+      </div>
+      <div class="bar" id="up-bar" hidden><i></i></div>
+      <div id="verdict"></div>
     </div>
 
-    <div class="card">
-      <h3>Unit types</h3>
-      <p class="sub">The thing that's actually translated/rendered — a repeated floor plan needs only one type, even if many physical units use it.</p>
-      <div id="type-list"></div>
-      <button class="btn btn-primary btn-sm" id="type-add" style="margin-top:10px;">Add unit type</button>
-    </div>
-
+    <!-- ── units ── -->
     <div class="card">
       <h3>Units</h3>
-      <p class="sub">The physical, sellable units — what a visitor picks in the explorer.</p>
+      <p class="sub">The sellable apartments. A visitor picks one and reserves it, which sends them to your registration form with the unit already attached.</p>
       <div id="unit-list"></div>
-      <button class="btn btn-primary btn-sm" id="unit-add" style="margin-top:10px;">Add unit</button>
+      <div class="stage-tools">
+        <button class="btn btn-sm" id="unit-new">Add unit</button>
+        <button class="btn btn-sm" id="unit-import">Import price sheet…</button>
+      </div>
     </div>
 
+    <!-- ── panel template ── -->
     <div class="card">
-      <h3>Shown at events</h3>
-      <div id="event-bind-list"></div>
-      <div class="row" style="margin-top:10px;">
-        <div><select id="event-bind-select"></select></div>
-        <div style="flex:none;"><button class="btn btn-sm" id="event-bind-add">Add to event</button></div>
+      <h3>Spec panel</h3>
+      <p class="sub">The markup beside the 3D view. Leave it blank for the built-in layout.</p>
+      <textarea class="code" id="p-panel"></textarea>
+      <p class="mini" id="ph-list" style="margin-top:8px;"></p>
+      <button class="btn btn-primary btn-sm" id="panel-save" style="margin-top:10px;">Save panel</button>
+    </div>
+
+    <!-- ── payment terms ── -->
+    <div class="card">
+      <h3>Payment terms</h3>
+      <p class="sub">Shown by <code>{{payment_terms}}</code>. Same for every unit in the compound.</p>
+      <div id="p-terms"></div>
+      <button class="btn btn-sm" id="term-add">Add term</button>
+      <button class="btn btn-primary btn-sm" id="terms-save">Save terms</button>
+    </div>
+
+    <!-- ── event binding ── -->
+    <div class="card">
+      <h3>Shown at</h3>
+      <p class="sub">Binding a compound to an event adds a hidden “Interested unit” field to that event’s registration form, so a reservation lands on the attendee’s record.</p>
+      <div id="bind-list"></div>
+      <div class="stage-tools">
+        <select id="bind-select" style="max-width:280px;"></select>
+        <button class="btn btn-sm" id="bind-add">Show at this event</button>
       </div>
     </div>
   </div>
@@ -138,9 +247,15 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 <script>
 'use strict';
 const DASH = '/dashboard/api';
-const state = { projects: [], project: null, events: [] };
+const state = { projects: [], project: null, scene: null, events: [] };
+let view = null;          // the three.js explorer
+let ES = null, M = null;  // estate-scene module + its three bag
+let EM = null;            // estate-model, for the placeholder list
+let arming = false;       // "Add hotspot" waiting for a click on the model
+let sceneToken = null;
 
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function $(id){ return document.getElementById(id); }
 async function api(path, opts = {}) {
   const res = await fetch(DASH + path, {
     ...opts, credentials:'include',
@@ -151,317 +266,642 @@ async function api(path, opts = {}) {
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
-function toast(msg, isErr){ const t=document.getElementById('toast'); t.textContent=msg; t.classList.toggle('err',!!isErr); t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),2500); }
-function openModal(html){ document.getElementById('modal').innerHTML = html; document.getElementById('modal-bg').classList.add('on'); }
-function closeModal(){ document.getElementById('modal-bg').classList.remove('on'); }
-document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+function toast(msg, isErr){ const t=$('toast'); t.textContent=msg; t.classList.toggle('err',!!isErr); t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),2800); }
+function openModal(html){ $('modal').innerHTML = html; $('modal-bg').classList.add('on'); wireModal(); }
+function closeModal(){ $('modal-bg').classList.remove('on'); }
+$('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
 function wireModal(){ document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeModal)); }
-function statusPill(s){ return `<span class="pill pill-${esc(s)}">${esc(s)}</span>`; }
+const mb = n => (n/1048576).toFixed(1) + ' MB';
 
-// ── chunked direct-to-APS upload (server never sees the file bytes) ──
-const UPLOAD_PART_BYTES = 95 * 1024 * 1024; // stays under S3's ~100MB single-PUT ceiling
-async function uploadAndTranslate(basePath, file, onProgress) {
-  const partCount = Math.max(1, Math.ceil(file.size / UPLOAD_PART_BYTES));
-  onProgress('Requesting upload…');
-  const { object_key, upload_key, urls } = await api(`${basePath}/upload-url`, { method:'POST', body:{ file_name: file.name, part_count: partCount } });
-  for (let i = 0; i < urls.length; i++) {
-    onProgress(`Uploading part ${i+1}/${urls.length}…`);
-    const start = i * UPLOAD_PART_BYTES, end = Math.min(file.size, start + UPLOAD_PART_BYTES);
-    const putRes = await fetch(urls[i], { method:'PUT', body: file.slice(start, end) });
-    if (!putRes.ok) throw new Error(`Upload failed on part ${i+1}`);
-  }
-  onProgress('Finalizing…');
-  const row = await api(`${basePath}/complete`, { method:'POST', body:{ object_key, upload_key } });
-  onProgress('Translating — this can take a minute or two…');
-  return pollStatus(basePath, onProgress);
-}
-async function pollStatus(basePath, onProgress) {
-  for (let i = 0; i < 60; i++) {
-    const { status, progress } = await api(`${basePath}/status`);
-    if (status === 'ready') { onProgress('Ready'); return status; }
-    if (status === 'failed') { onProgress('Translation failed'); return status; }
-    onProgress(`Translating${progress ? ' (' + progress + ')' : ''}…`);
-    await new Promise(r => setTimeout(r, 5000));
-  }
-  onProgress('Still translating — check back shortly.');
-  return 'translating';
-}
+/* ── compounds ─────────────────────────────────────────── */
 
-// ── projects ──────────────────────────────────────────────
-async function loadProjects() {
+async function loadProjects(){
   state.projects = await api('/real-estate-projects');
-  renderProjectList();
+  const el = $('proj-list');
+  el.innerHTML = state.projects.length ? state.projects.map(p => `
+    <div class="item" data-open="${esc(p.id)}">
+      <div class="it-main">
+        <div class="it-name">${esc(p.name)}</div>
+        <div class="it-meta">${p.scene_count} scene${p.scene_count === '1' ? '' : 's'} · ${p.unit_count} unit${p.unit_count === '1' ? '' : 's'}</div>
+      </div>
+      <span class="mini">Open →</span>
+    </div>`).join('') : '<div class="empty">No compounds yet.</div>';
+  el.querySelectorAll('[data-open]').forEach(d => d.addEventListener('click', () => openProject(d.dataset.open)));
 }
-function renderProjectList() {
-  const el = document.getElementById('proj-list');
-  if (!state.projects.length) { el.innerHTML = '<div class="empty">No compounds yet.</div>'; return; }
-  el.innerHTML = state.projects.map(p => `
-    <div class="item" data-open="${p.id}">
-      <div class="it-main"><div class="it-name">${esc(p.name)}</div>
-        <div class="it-meta">${statusPill(p.overview_status)}</div></div>
-    </div>`).join('');
-  el.querySelectorAll('[data-open]').forEach(x => x.addEventListener('click', () => openProject(x.dataset.open)));
+
+$('proj-new').addEventListener('click', () => {
+  openModal(`<h3>New compound</h3>
+    <label>Name</label><input id="np-name" placeholder="Palm Heights" />
+    <label>Currency</label><input id="np-currency" value="EGP" />
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+    <button class="btn btn-primary" id="np-save">Create</button></div>`);
+  $('np-save').addEventListener('click', async () => {
+    try {
+      const p = await api('/real-estate-projects', { method:'POST', body:{ name:$('np-name').value, currency:$('np-currency').value } });
+      closeModal(); await loadProjects(); openProject(p.id);
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+async function openProject(id){
+  state.project = await api(`/real-estate-projects/${id}`);
+  state.scene = null;
+  $('view-projects').classList.remove('on');
+  $('view-project').classList.add('on');
+  $('p-title').textContent = state.project.name;
+  $('p-url').textContent = '/explore';
+  $('p-name').value = state.project.name || '';
+  $('p-currency').value = state.project.currency || '';
+  $('p-desc').value = state.project.description || '';
+  $('p-panel').value = state.project.panel_template || '';
+  $('scene-editor').hidden = true;
+  dropScene();
+  renderScenes(); renderUnits(); renderTerms(); renderPlaceholders();
+  await loadEvents();
 }
-document.getElementById('proj-add').addEventListener('click', async () => {
-  const name = prompt('Compound name?');
-  if (!name) return;
-  try { const p = await api('/real-estate-projects', { method:'POST', body:{ name } }); await loadProjects(); openProject(p.id); }
+$('back').addEventListener('click', () => {
+  dropScene();
+  $('view-project').classList.remove('on');
+  $('view-projects').classList.add('on');
+  loadProjects();
+});
+
+$('p-save').addEventListener('click', async () => {
+  try {
+    state.project = Object.assign(state.project, await api(`/real-estate-projects/${state.project.id}`, { method:'PATCH',
+      body:{ name:$('p-name').value, currency:$('p-currency').value, description:$('p-desc').value } }));
+    $('p-title').textContent = state.project.name;
+    toast('Saved');
+  } catch (e) { toast(e.message, true); }
+});
+$('p-del').addEventListener('click', async () => {
+  if (!confirm(`Delete "${state.project.name}" and everything in it? This cannot be undone.`)) return;
+  try { await api(`/real-estate-projects/${state.project.id}`, { method:'DELETE' }); $('back').click(); }
   catch (e) { toast(e.message, true); }
 });
-document.getElementById('proj-back').addEventListener('click', () => { setTab('projects'); loadProjects(); });
 
-async function openProject(id) {
-  state.project = await api(`/real-estate-projects/${id}`);
-  setTab('project');
-  renderProjectDetail();
-}
-function setTab(tab) {
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + tab));
-}
+/* ── scenes ────────────────────────────────────────────── */
 
-function renderProjectDetail() {
-  const p = state.project;
-  document.getElementById('proj-name').textContent = p.name;
-  document.getElementById('proj-name-input').value = p.name;
-  document.getElementById('proj-desc-input').value = p.description || '';
-  document.getElementById('proj-overview-status').innerHTML = statusPill(p.overview_status);
-  renderTypeList();
-  renderUnitList();
-  renderHotspotUnitSelect();
-  renderEventBinds();
+function renderScenes(){
+  const el = $('scene-list');
+  const list = state.project.scenes;
+  el.innerHTML = list.length ? list.map(s => `
+    <div class="item${state.scene && state.scene.id === s.id ? ' active' : ''}" data-scene="${esc(s.id)}">
+      <div class="it-main">
+        <div class="it-name">${esc(s.name)}
+          ${s.is_entry ? '<span class="pill pill-entry">entry</span>' : ''}
+          <span class="pill ${s.model_url ? 'pill-ready' : 'pill-pending'}">${s.model_url ? 'model' : 'no model'}</span></div>
+        <div class="it-meta">/explore?s=${esc(s.slug)} · ${(s.stops||[]).length} stop(s) · ${(s.hotspots||[]).length} hotspot(s)
+          ${s.model_meta && s.model_meta.triangles ? ' · ' + Number(s.model_meta.triangles).toLocaleString() + ' tris' : ''}</div>
+      </div>
+    </div>`).join('') : '<div class="empty">No scenes yet. Add one, then drop its model on it.</div>';
+  el.querySelectorAll('[data-scene]').forEach(d => d.addEventListener('click', () => editScene(d.dataset.scene)));
 }
 
-document.getElementById('proj-save').addEventListener('click', async () => {
+$('scene-new').addEventListener('click', () => {
+  openModal(`<h3>Add scene</h3>
+    <label>Name</label><input id="ns-name" placeholder="Tower 3" />
+    <label>Kind</label><select id="ns-kind"><option value="">—</option>
+      <option value="compound">Compound</option><option value="building">Building</option><option value="unit_type">Unit type</option></select>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+    <button class="btn btn-primary" id="ns-save">Add</button></div>`);
+  $('ns-save').addEventListener('click', async () => {
+    try {
+      const s = await api(`/real-estate-projects/${state.project.id}/scenes`, { method:'POST',
+        body:{ name:$('ns-name').value, kind:$('ns-kind').value } });
+      closeModal();
+      state.project.scenes.push(s);
+      renderScenes(); editScene(s.id);
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+async function editScene(id){
+  const s = state.project.scenes.find(x => x.id === id);
+  if (!s) return;
+  state.scene = s;
+  renderScenes();
+  $('scene-editor').hidden = false;
+  $('s-title').textContent = s.name;
+  $('s-sub').textContent = s.model_meta && s.model_meta.bytes
+    ? `${mb(s.model_meta.bytes)} · ${Number(s.model_meta.triangles || 0).toLocaleString()} triangles`
+    : 'No model uploaded yet.';
+  $('s-name').value = s.name || '';
+  $('s-slug').value = s.slug || '';
+  $('s-kind').value = s.kind || '';
+  $('s-entry').checked = !!s.is_entry;
+  $('s-desc').value = (s.content && s.content.description) || '';
+  $('s-features').value = ((s.content && s.content.features) || []).join('\n');
+  $('verdict').innerHTML = '';
+  renderSpecs(); renderStops(); renderHotspots();
+  await mountScene();
+  $('scene-editor').scrollIntoView({ behavior:'smooth', block:'start' });
+}
+
+/* ── the 3D stage ──────────────────────────────────────── */
+
+function dropScene(){
+  sceneToken = null;
+  if (view) { try { view.dispose(); } catch (e) {} view = null; }
+  const st = $('stage');
+  const c = st.querySelector('canvas'); if (c) c.remove();
+  const hint = st.querySelector('.stage-hint'); if (hint) hint.remove();
+  $('stage-tools').hidden = true;
+}
+
+function stageMsg(text){
+  let el = $('stage-msg');
+  if (!el) { el = document.createElement('div'); el.className = 'stage-msg'; el.id = 'stage-msg'; $('stage').appendChild(el); }
+  el.hidden = false;
+  el.textContent = text;
+}
+
+async function mountScene(){
+  dropScene();
+  const s = state.scene;
+  if (!s || !s.model_url) { stageMsg('Upload a model to start.'); return; }
+
+  // Claimed synchronously so switching scenes mid-import still tears down the
+  // one that is on its way — same guard floorplan-renderer.js uses.
+  const token = {};
+  sceneToken = token;
+  stageMsg('Starting 3D…');
   try {
-    const body = { name: document.getElementById('proj-name-input').value.trim(), description: document.getElementById('proj-desc-input').value };
-    const p = await api(`/real-estate-projects/${state.project.id}`, { method:'PATCH', body });
-    Object.assign(state.project, p);
-    renderProjectDetail();
+    ES = ES || await import('/estate-scene.js');
+    if (sceneToken !== token) return;
+    if (!ES.canRender()) throw new Error('This browser has no WebGL.');
+    M = M || await ES.loadThree();
+    if (sceneToken !== token) return;
+
+    const canvas = document.createElement('canvas');
+    $('stage').insertBefore(canvas, $('stage').firstChild);
+    view = ES.createExplorer(M, canvas, {
+      // No idle drift while authoring: a camera that wanders off on its own
+      // makes "capture this exact shot" impossible.
+      idleOrbit: false,
+      onStatus: (text, progress) => {
+        if (progress === 1) { const el = $('stage-msg'); if (el) el.hidden = true; return; }
+        stageMsg(text);
+      },
+      onHotspot: (h) => {
+        const target = state.project.scenes.find(x => x.id === h.target_scene_id);
+        toast(target ? `Goes to ${target.name}` : 'Goes nowhere yet');
+      },
+      onPickPoint: (pos) => {
+        if (!arming) return;
+        armHotspot(false);
+        addHotspot(pos);
+      },
+    });
+    if (!(await view.load(s.model_url))) return;
+    if (sceneToken !== token) { dropScene(); return; }
+    view.setStops(s.stops || []);
+    view.setHotspots(pinsFor(s));
+    const r = view.cutRange();
+    const cut = $('t-cut');
+    cut.min = r[0]; cut.max = r[1]; cut.step = (r[1] - r[0]) / 200; cut.value = view.getCut();
+    $('stage-tools').hidden = false;
+  } catch (e) {
+    if (sceneToken !== token) return;
+    view = null;
+    stageMsg(e.message || 'The 3D view could not start. Everything else on this page still works.');
+  }
+}
+
+// Pin labels name the destination, because that is the thing being checked.
+function pinsFor(s){
+  return (s.hotspots || []).map(h => {
+    const target = state.project.scenes.find(x => x.id === h.target_scene_id);
+    const unit = (state.project.units || []).find(u => u.id === h.unit_id);
+    return { ...h, label: h.label || (target && target.name) || (unit && unit.unit_code) || '?' };
+  });
+}
+
+$('t-cut').addEventListener('input', e => { if (view) view.setCut(Number(e.target.value)); });
+
+$('t-capture').addEventListener('click', async () => {
+  if (!view) return;
+  const stop = view.capture();
+  stop.id = 'stop-' + Math.random().toString(36).slice(2, 8);
+  stop.label = 'Stop ' + ((state.scene.stops || []).length + 1);
+  state.scene.stops = (state.scene.stops || []).concat(stop);
+  renderStops();
+  await saveScene({ stops: state.scene.stops });
+  view.setStops(state.scene.stops);
+  toast('Stop captured');
+});
+
+function armHotspot(on){
+  arming = on;
+  $('stage').classList.toggle('arming', on);
+  $('t-hotspot').textContent = on ? 'Click the model…' : 'Add hotspot';
+  let hint = $('stage').querySelector('.stage-hint');
+  if (on && !hint) {
+    hint = document.createElement('div');
+    hint.className = 'stage-hint';
+    hint.textContent = 'Click the spot on the model where the pin should sit.';
+    $('stage').appendChild(hint);
+  } else if (!on && hint) hint.remove();
+}
+$('t-hotspot').addEventListener('click', () => {
+  if (!view) return;
+  armHotspot(!arming);
+});
+
+function addHotspot(pos){
+  const others = state.project.scenes.filter(s => s.id !== state.scene.id);
+  openModal(`<h3>New hotspot</h3>
+    <p class="mini">At ${pos.map(n => n.toFixed(2)).join(', ')}</p>
+    <label>Label on the pin</label><input id="nh-label" placeholder="Tower 3" />
+    <label>Clicking it goes to</label>
+    <select id="nh-target"><option value="">— nowhere yet —</option>
+      ${others.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
+    <label>Only show units from this building (optional)</label>
+    <input id="nh-filter" placeholder="Tower 3" />
+    <p class="mini">This is what lets one “Type A” scene serve every tower: arriving through this pin, the unit list shows only that building’s apartments.</p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+    <button class="btn btn-primary" id="nh-save">Add</button></div>`);
+  $('nh-save').addEventListener('click', async () => {
+    const h = { pos, label: $('nh-label').value.trim() };
+    const target = $('nh-target').value;
+    if (target) h.target_scene_id = target;
+    const f = $('nh-filter').value.trim();
+    if (f) h.filter = { building: f };
+    state.scene.hotspots = (state.scene.hotspots || []).concat(h);
+    closeModal();
+    renderHotspots();
+    await saveScene({ hotspots: state.scene.hotspots });
+    if (view) view.setHotspots(pinsFor(state.scene));
+  });
+}
+
+function renderStops(){
+  const list = state.scene.stops || [];
+  $('s-stops').innerHTML = list.length ? list.map((s, i) => `
+    <div class="kv">
+      <input data-stop="${i}" value="${esc(s.label || '')}" />
+      <button class="btn btn-sm" data-go="${i}">▸</button>
+      <button class="btn btn-sm btn-danger" data-rm-stop="${i}">×</button>
+    </div>`).join('') : '<div class="empty" style="padding:14px;">None yet</div>';
+  $('s-stops').querySelectorAll('[data-go]').forEach(b =>
+    b.addEventListener('click', () => view && view.goTo(Number(b.dataset.go))));
+  $('s-stops').querySelectorAll('[data-rm-stop]').forEach(b =>
+    b.addEventListener('click', async () => {
+      state.scene.stops.splice(Number(b.dataset.rmStop), 1);
+      renderStops();
+      await saveScene({ stops: state.scene.stops });
+      if (view) view.setStops(state.scene.stops);
+    }));
+  $('s-stops').querySelectorAll('[data-stop]').forEach(inp =>
+    inp.addEventListener('change', async () => {
+      state.scene.stops[Number(inp.dataset.stop)].label = inp.value;
+      await saveScene({ stops: state.scene.stops });
+    }));
+}
+
+function renderHotspots(){
+  const list = state.scene.hotspots || [];
+  $('s-hotspots').innerHTML = list.length ? `<div class="chips">${list.map((h, i) => {
+    const target = state.project.scenes.find(s => s.id === h.target_scene_id);
+    const to = target ? target.name : (h.unit_id ? 'a unit' : 'nowhere');
+    return `<span class="chip">${esc(h.label || to)} → ${esc(to)}${h.filter && h.filter.building ? ' · ' + esc(h.filter.building) : ''}
+      <button data-rm-hot="${i}" title="Remove">×</button></span>`;
+  }).join('')}</div>` : '<div class="empty" style="padding:14px;">None yet</div>';
+  $('s-hotspots').querySelectorAll('[data-rm-hot]').forEach(b =>
+    b.addEventListener('click', async () => {
+      state.scene.hotspots.splice(Number(b.dataset.rmHot), 1);
+      renderHotspots();
+      await saveScene({ hotspots: state.scene.hotspots });
+      if (view) view.setHotspots(pinsFor(state.scene));
+    }));
+}
+
+function renderSpecs(){
+  const list = (state.scene.specs || []);
+  $('s-specs').innerHTML = list.map((s, i) => `
+    <div class="kv">
+      <input data-spec-l="${i}" value="${esc(s.label || '')}" placeholder="Built-up area" />
+      <input data-spec-v="${i}" value="${esc(s.value || '')}" placeholder="96 m²" />
+      <button class="btn btn-sm btn-danger" data-rm-spec="${i}">×</button>
+    </div>`).join('');
+  $('s-specs').querySelectorAll('[data-rm-spec]').forEach(b =>
+    b.addEventListener('click', () => { state.scene.specs.splice(Number(b.dataset.rmSpec), 1); renderSpecs(); }));
+}
+$('spec-add').addEventListener('click', () => {
+  state.scene.specs = (state.scene.specs || []).concat({ label:'', value:'' });
+  renderSpecs();
+});
+
+// PATCH the one field that changed and update in place. A full reload here
+// would throw the camera back to its opening shot after every edit, which
+// makes capturing a sequence of stops unusable.
+async function saveScene(patch){
+  try {
+    const row = await api(`/scenes/${state.scene.id}`, { method:'PATCH', body: patch });
+    Object.assign(state.scene, row);
+    renderScenes();
+    return row;
+  } catch (e) { toast(e.message, true); throw e; }
+}
+
+$('s-save').addEventListener('click', async () => {
+  const specs = [];
+  $('s-specs').querySelectorAll('[data-spec-l]').forEach((inp, i) => {
+    const v = $('s-specs').querySelector(`[data-spec-v="${i}"]`);
+    if (inp.value.trim()) specs.push({ label: inp.value.trim(), value: v ? v.value : '' });
+  });
+  try {
+    await saveScene({
+      name: $('s-name').value, slug: $('s-slug').value, kind: $('s-kind').value || null,
+      is_entry: $('s-entry').checked, specs,
+      content: {
+        description: $('s-desc').value,
+        features: $('s-features').value.split('\n').map(x => x.trim()).filter(Boolean),
+      },
+    });
+    // is_entry is exclusive, so any other scene may have just lost it.
+    if ($('s-entry').checked) state.project.scenes.forEach(s => { s.is_entry = s.id === state.scene.id; });
+    $('s-title').textContent = state.scene.name;
+    renderScenes();
+    toast('Saved');
+  } catch (e) { /* saveScene toasted */ }
+});
+
+$('s-del').addEventListener('click', async () => {
+  if (!confirm(`Delete the scene "${state.scene.name}"?`)) return;
+  try {
+    await api(`/scenes/${state.scene.id}`, { method:'DELETE' });
+    dropScene();
+    $('scene-editor').hidden = true;
+    state.scene = null;
+    state.project = await api(`/real-estate-projects/${state.project.id}`);
+    renderScenes(); renderUnits();
+  } catch (e) { toast(e.message, true); }
+});
+
+/* ── the model drop ────────────────────────────────────── */
+// Read the header, show the verdict, optimize in a worker, upload straight to
+// GCS. The server never sees the bytes and never spends a second of CPU on them.
+
+const drop = $('drop');
+drop.addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', e => { if (e.target.files[0]) handleFile(e.target.files[0]); });
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) handleFile(f); });
+
+function showVerdict(v, extra){
+  const bad = !v.ok;
+  $('verdict').className = 'verdict' + (bad ? ' bad' : (v.warnings.length ? ' warn' : ''));
+  $('verdict').innerHTML =
+    `<b>${esc(v.generator)}</b> · ${mb(v.bytes)} · ${Number(v.triangles).toLocaleString()} triangles · ` +
+    `${v.meshes} meshes, ${v.images} images · geometry ${mb(v.geometryBytes)} / textures ${mb(v.textureBytes)}` +
+    (v.reasons.length ? `<ul>${v.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : '') +
+    (v.warnings.length ? `<ul>${v.warnings.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : '') +
+    (extra ? `<div style="margin-top:6px;">${extra}</div>` : '');
+}
+
+async function sha256Hex(buf){
+  const d = await crypto.subtle.digest('SHA-256', buf);
+  return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function progress(p){
+  const bar = $('up-bar');
+  bar.hidden = p == null;
+  if (p != null) bar.firstElementChild.style.width = Math.max(0, p * 100) + '%';
+}
+
+async function handleFile(file){
+  if (!state.scene) return toast('Pick a scene first', true);
+  $('verdict').className = 'verdict';
+  $('verdict').textContent = 'Reading…';
+  progress(0.02);
+  const buffer = await file.arrayBuffer();
+
+  const worker = new Worker('/estate-optimize.js', { type: 'module' });
+  worker.postMessage({ buffer }, [buffer]);
+
+  worker.onmessage = async (e) => {
+    const m = e.data;
+    if (m.type === 'verdict') { showVerdict(m.verdict); return; }
+    if (m.type === 'rejected') {
+      progress(null); worker.terminate();
+      // Not an error the console can fix — the model has to change. The
+      // reasons are already on screen and each one names what to do.
+      toast('This model needs work before it can be used', true);
+      return;
+    }
+    if (m.type === 'progress') { progress(m.progress); $('verdict').lastChild && null; return; }
+    if (m.type === 'error') {
+      progress(null); worker.terminate();
+      $('verdict').className = 'verdict bad';
+      $('verdict').textContent = m.message;
+      return;
+    }
+    if (m.type !== 'done') return;
+    worker.terminate();
+    try {
+      const sha = await sha256Hex(m.buffer);
+      const sign = await api(`/scenes/${state.scene.id}/upload-url`, { method:'POST', body:{ sha256: sha, bytes: m.buffer.byteLength } });
+      if (!sign.exists) {
+        progress(0.9);
+        const put = await fetch(sign.url, {
+          method:'PUT', body: m.buffer,
+          headers:{ 'Content-Type':'model/gltf-binary', 'x-goog-content-length-range': `0,${200*1024*1024}` },
+        });
+        if (!put.ok) throw new Error(`Upload failed (${put.status}). Check the bucket's CORS rule allows PUT.`);
+      }
+      const row = await api(`/scenes/${state.scene.id}/model`, { method:'POST', body:{ object_name: sign.object_name, model_meta: m.meta } });
+      Object.assign(state.scene, row);
+      progress(null);
+      showVerdict({ ...m.meta, generator:'optimized', ok:true, reasons:[], warnings:[],
+                    geometryBytes: m.meta.bytes - 0, textureBytes: 0 },
+        `Uploaded. <b>${mb(m.meta.source_bytes)} → ${mb(m.meta.bytes)}</b>${sign.exists ? ' (already on the server — reused)' : ''}.`);
+      renderScenes();
+      await editScene(state.scene.id);
+    } catch (err) {
+      progress(null);
+      $('verdict').className = 'verdict bad';
+      $('verdict').textContent = err.message;
+    }
+  };
+}
+
+/* ── units ─────────────────────────────────────────────── */
+
+function renderUnits(){
+  const units = state.project.units || [];
+  const sceneName = id => (state.project.scenes.find(s => s.id === id) || {}).name || '—';
+  $('unit-list').innerHTML = units.length ? `<table>
+    <thead><tr><th>Unit</th><th>Building</th><th>Floor</th><th>Scene</th><th>Price</th><th>Status</th><th></th></tr></thead>
+    <tbody>${units.map(u => `<tr>
+      <td><b>${esc(u.unit_code)}</b></td><td>${esc(u.building || '')}</td><td>${esc(u.floor || '')}</td>
+      <td>${esc(sceneName(u.scene_id))}</td>
+      <td>${u.price == null ? '' : esc((u.currency || '') + ' ' + Number(u.price).toLocaleString())}</td>
+      <td>${esc(u.status)}</td>
+      <td style="text-align:end;white-space:nowrap;">
+        <button class="btn btn-sm" data-edit-unit="${esc(u.id)}">Edit</button>
+        <button class="btn btn-sm btn-danger" data-rm-unit="${esc(u.id)}">×</button></td>
+    </tr>`).join('')}</tbody></table>` : '<div class="empty">No units yet. Add one, or import the price sheet.</div>';
+
+  $('unit-list').querySelectorAll('[data-edit-unit]').forEach(b =>
+    b.addEventListener('click', () => unitModal(units.find(u => u.id === b.dataset.editUnit))));
+  $('unit-list').querySelectorAll('[data-rm-unit]').forEach(b =>
+    b.addEventListener('click', async () => {
+      if (!confirm('Delete this unit?')) return;
+      try {
+        await api(`/units/${b.dataset.rmUnit}`, { method:'DELETE' });
+        state.project.units = units.filter(u => u.id !== b.dataset.rmUnit);
+        renderUnits();
+      } catch (e) { toast(e.message, true); }
+    }));
+}
+
+function unitModal(u){
+  const isNew = !u;
+  u = u || { status:'available', currency: state.project.currency };
+  openModal(`<h3>${isNew ? 'Add unit' : esc(u.unit_code)}</h3>
+    <div class="row">
+      <div><label>Unit code</label><input id="u-code" value="${esc(u.unit_code || '')}" /></div>
+      <div><label>Building</label><input id="u-building" value="${esc(u.building || '')}" /></div>
+      <div><label>Floor</label><input id="u-floor" value="${esc(u.floor || '')}" /></div>
+    </div>
+    <label>Scene (which model this unit is)</label>
+    <select id="u-scene"><option value="">—</option>
+      ${state.project.scenes.map(s => `<option value="${esc(s.id)}"${s.id === u.scene_id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+    <div class="row">
+      <div><label>Price</label><input id="u-price" value="${u.price == null ? '' : esc(u.price)}" /></div>
+      <div><label>Currency</label><input id="u-currency" value="${esc(u.currency || '')}" /></div>
+      <div><label>Status</label><select id="u-status">
+        ${['available','reserved','sold'].map(s => `<option${s === u.status ? ' selected' : ''}>${s}</option>`).join('')}</select></div>
+    </div>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+    <button class="btn btn-primary" id="u-save">Save</button></div>`);
+  $('u-save').addEventListener('click', async () => {
+    const body = {
+      unit_code:$('u-code').value, building:$('u-building').value, floor:$('u-floor').value,
+      scene_id:$('u-scene').value || null, price:$('u-price').value, currency:$('u-currency').value,
+      status:$('u-status').value,
+    };
+    try {
+      if (isNew) await api(`/real-estate-projects/${state.project.id}/units`, { method:'POST', body });
+      else await api(`/units/${u.id}`, { method:'PATCH', body });
+      closeModal();
+      state.project = await api(`/real-estate-projects/${state.project.id}`);
+      renderUnits();
+    } catch (e) { toast(e.message, true); }
+  });
+}
+$('unit-new').addEventListener('click', () => unitModal(null));
+
+$('unit-import').addEventListener('click', () => {
+  openModal(`<h3>Import price sheet</h3>
+    <p class="mini">Paste the CSV. First row is the header. <code>scene</code> matches a scene by name or slug.
+    Re-importing a corrected sheet updates matching units in place rather than duplicating them.</p>
+    <label>building,unit_code,scene,floor,price,status</label>
+    <textarea class="code" id="imp" placeholder="building,unit_code,scene,floor,price,status
+Tower 1,A-101,Type A,1,6450000,available
+Tower 3,A-207,Type A,2,6800000,available"></textarea>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
+    <button class="btn btn-primary" id="imp-go">Import</button></div>`);
+  $('imp-go').addEventListener('click', async () => {
+    try {
+      const r = await api(`/real-estate-projects/${state.project.id}/units/import`, {
+        method:'POST', headers:{ 'Content-Type':'text/csv' }, body:$('imp').value });
+      closeModal();
+      toast(`${r.created} added, ${r.updated} updated`);
+      state.project = await api(`/real-estate-projects/${state.project.id}`);
+      renderUnits();
+    } catch (e) { toast(e.message, true); }
+  });
+});
+
+/* ── panel template + payment terms ────────────────────── */
+
+async function renderPlaceholders(){
+  EM = EM || await import('/estate-model.js');
+  $('ph-list').innerHTML = 'Available: ' + EM.PANEL_PLACEHOLDERS()
+    .map(p => `<code>{{${p}}}</code>`).join(' ') +
+    '. Values are escaped; the four block placeholders emit their own markup.';
+  if (!$('p-panel').value) $('p-panel').placeholder = EM.DEFAULT_PANEL_TEMPLATE();
+}
+$('panel-save').addEventListener('click', async () => {
+  try {
+    await api(`/real-estate-projects/${state.project.id}`, { method:'PATCH', body:{ panel_template: $('p-panel').value } });
+    state.project.panel_template = $('p-panel').value;
     toast('Saved');
   } catch (e) { toast(e.message, true); }
 });
 
-// ── overview model upload ──────────────────────────────────
-document.getElementById('overview-upload-btn').addEventListener('click', async () => {
-  const file = document.getElementById('overview-file').files[0];
-  if (!file) return toast('Choose a file first', true);
-  const btn = document.getElementById('overview-upload-btn'); btn.disabled = true;
-  const progressEl = document.getElementById('overview-progress');
-  try {
-    const status = await uploadAndTranslate(`/real-estate-projects/${state.project.id}/overview`, file, msg => progressEl.textContent = msg);
-    state.project.overview_status = status;
-    document.getElementById('proj-overview-status').innerHTML = statusPill(status);
-    toast(status === 'ready' ? 'Overview model ready' : 'Upload complete — ' + status);
-  } catch (e) { toast(e.message, true); }
-  finally { btn.disabled = false; }
-});
-
-// ── unit types ──────────────────────────────────────────────
-function renderTypeList() {
-  const el = document.getElementById('type-list');
-  const types = state.project.unit_types || [];
-  if (!types.length) { el.innerHTML = '<div class="empty">No unit types yet.</div>'; return; }
-  el.innerHTML = types.map(t => `
-    <div class="item">
-      <div class="it-main"><div class="it-name">${esc(t.name)} ${statusPill(t.status)}</div>
-        <div class="it-meta">${(t.specs||[]).length} spec${(t.specs||[]).length===1?'':'s'}</div></div>
-      <input type="file" style="width:auto;display:none" class="type-file" data-type="${t.id}" accept=".rvt,.rfa,.dwg,.dxf,.nwd,.ifc" />
-      <button class="btn btn-sm" data-upload-type="${t.id}">Upload model</button>
-      <button class="btn btn-sm btn-danger" data-del-type="${t.id}">Remove</button>
+function renderTerms(){
+  const list = state.project.payment_terms || [];
+  $('p-terms').innerHTML = list.map((t, i) => `
+    <div class="kv">
+      <input data-term-l="${i}" value="${esc(Array.isArray(t) ? t[0] : t.label)}" placeholder="Down payment" />
+      <input data-term-v="${i}" value="${esc(Array.isArray(t) ? t[1] : t.value)}" placeholder="10%" />
+      <button class="btn btn-sm btn-danger" data-rm-term="${i}">×</button>
     </div>`).join('');
-  el.querySelectorAll('[data-upload-type]').forEach(b => b.addEventListener('click', () => {
-    el.querySelector(`.type-file[data-type="${b.dataset.uploadType}"]`).click();
-  }));
-  el.querySelectorAll('.type-file').forEach(inp => inp.addEventListener('change', async () => {
-    const file = inp.files[0]; if (!file) return;
-    const typeId = inp.dataset.type;
-    try {
-      const status = await uploadAndTranslate(`/unit-types/${typeId}/model`, file, msg => toast(msg));
-      const t = state.project.unit_types.find(x => x.id === typeId); if (t) t.status = status;
-      renderTypeList();
-    } catch (e) { toast(e.message, true); }
-  }));
-  el.querySelectorAll('[data-del-type]').forEach(b => b.addEventListener('click', async () => {
-    if (!confirm('Remove this unit type?')) return;
-    await api(`/unit-types/${b.dataset.delType}`, { method:'DELETE' });
-    state.project.unit_types = state.project.unit_types.filter(t => t.id !== b.dataset.delType);
-    renderTypeList(); renderHotspotUnitSelect();
-  }));
+  $('p-terms').querySelectorAll('[data-rm-term]').forEach(b =>
+    b.addEventListener('click', () => { state.project.payment_terms.splice(Number(b.dataset.rmTerm), 1); renderTerms(); }));
 }
-document.getElementById('type-add').addEventListener('click', async () => {
-  const name = prompt('Unit type name? (e.g. "Type A — 2BR")');
-  if (!name) return;
-  try {
-    const t = await api(`/real-estate-projects/${state.project.id}/unit-types`, { method:'POST', body:{ name } });
-    state.project.unit_types = state.project.unit_types || [];
-    state.project.unit_types.push(t);
-    renderTypeList();
-  } catch (e) { toast(e.message, true); }
+$('term-add').addEventListener('click', () => {
+  state.project.payment_terms = (state.project.payment_terms || []).concat([['', '']]);
+  renderTerms();
 });
-
-// ── units ──────────────────────────────────────────────────
-function renderUnitList() {
-  const el = document.getElementById('unit-list');
-  const units = state.project.units || [];
-  if (!units.length) { el.innerHTML = '<div class="empty">No units yet.</div>'; return; }
-  el.innerHTML = units.map(u => {
-    const type = (state.project.unit_types||[]).find(t => t.id === u.unit_type_id);
-    return `<div class="item">
-      <div class="it-main"><div class="it-name">${esc(u.unit_code)} <span class="pill pill-${u.status==='available'?'ready':u.status==='sold'?'failed':'translating'}">${esc(u.status)}</span></div>
-        <div class="it-meta">${esc(type ? type.name : 'No type assigned')}${u.price?' · '+esc(u.currency||'')+' '+Number(u.price).toLocaleString():''}${u.hotspot_position?' · hotspot placed':' · no hotspot yet'}</div></div>
-      <button class="btn btn-sm" data-edit-unit="${u.id}">Edit</button>
-      <button class="btn btn-sm btn-danger" data-del-unit="${u.id}">Remove</button>
-    </div>`;
-  }).join('');
-  el.querySelectorAll('[data-edit-unit]').forEach(b => b.addEventListener('click', () => editUnitModal(b.dataset.editUnit)));
-  el.querySelectorAll('[data-del-unit]').forEach(b => b.addEventListener('click', async () => {
-    if (!confirm('Remove this unit?')) return;
-    await api(`/units/${b.dataset.delUnit}`, { method:'DELETE' });
-    state.project.units = state.project.units.filter(u => u.id !== b.dataset.delUnit);
-    renderUnitList(); renderHotspotUnitSelect();
-  }));
-}
-document.getElementById('unit-add').addEventListener('click', async () => {
-  const unit_code = prompt('Unit code? (e.g. "A-101")');
-  if (!unit_code) return;
-  try {
-    const u = await api(`/real-estate-projects/${state.project.id}/units`, { method:'POST', body:{ unit_code } });
-    state.project.units = state.project.units || [];
-    state.project.units.push(u);
-    renderUnitList(); renderHotspotUnitSelect();
-  } catch (e) { toast(e.message, true); }
-});
-function editUnitModal(id) {
-  const u = state.project.units.find(x => x.id === id);
-  const typeOpts = (state.project.unit_types||[]).map(t => `<option value="${t.id}"${t.id===u.unit_type_id?' selected':''}>${esc(t.name)}</option>`).join('');
-  openModal(`<h3>Edit ${esc(u.unit_code)}</h3>
-    <label>Unit type</label><select id="m-type"><option value="">— none —</option>${typeOpts}</select>
-    <div class="row">
-      <div><label>Building</label><input id="m-building" value="${esc(u.building||'')}" /></div>
-      <div><label>Floor</label><input id="m-floor" value="${esc(u.floor||'')}" /></div>
-    </div>
-    <div class="row">
-      <div><label>Price</label><input id="m-price" type="number" value="${u.price!=null?u.price:''}" /></div>
-      <div><label>Currency</label><input id="m-currency" value="${esc(u.currency||'USD')}" /></div>
-    </div>
-    <label>Status</label>
-    <select id="m-status">
-      <option value="available"${u.status==='available'?' selected':''}>Available</option>
-      <option value="reserved"${u.status==='reserved'?' selected':''}>Reserved</option>
-      <option value="sold"${u.status==='sold'?' selected':''}>Sold</option>
-    </select>
-    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
-  wireModal();
-  document.getElementById('m-save').addEventListener('click', async () => {
-    try {
-      const body = {
-        unit_type_id: document.getElementById('m-type').value || null,
-        building: document.getElementById('m-building').value,
-        floor: document.getElementById('m-floor').value,
-        price: document.getElementById('m-price').value ? Number(document.getElementById('m-price').value) : null,
-        currency: document.getElementById('m-currency').value,
-        status: document.getElementById('m-status').value,
-      };
-      const updated = await api(`/units/${id}`, { method:'PATCH', body });
-      Object.assign(u, updated);
-      closeModal(); renderUnitList();
-    } catch (e) { toast(e.message, true); }
+$('terms-save').addEventListener('click', async () => {
+  const terms = [];
+  $('p-terms').querySelectorAll('[data-term-l]').forEach((inp, i) => {
+    const v = $('p-terms').querySelector(`[data-term-v="${i}"]`);
+    if (inp.value.trim()) terms.push([inp.value.trim(), v ? v.value : '']);
   });
-}
-
-// ── hotspot placement (Autodesk Viewer) ─────────────────────
-let hotspotViewer = null;
-function renderHotspotUnitSelect() {
-  const sel = document.getElementById('hotspot-unit-select');
-  sel.innerHTML = (state.project.units||[]).map(u => `<option value="${u.id}">${esc(u.unit_code)}${u.hotspot_position?' (placed)':''}</option>`).join('');
-}
-// NOTE: viewer.hitTest(x, y, ignoreTransparent) -> {point:{x,y,z}, dbId} is the
-// standard documented way to get a 3D world point from a canvas click in the
-// Autodesk Viewer SDK. This can't be exercised without real APS credentials —
-// verify the exact method/return shape against Autodesk's current docs during
-// the first real integration pass.
-document.getElementById('hotspot-place-btn').addEventListener('click', async () => {
-  if (state.project.overview_status !== 'ready') return toast('Overview model isn\'t translated yet', true);
-  const unitId = document.getElementById('hotspot-unit-select').value;
-  if (!unitId) return toast('Add a unit first', true);
-  document.getElementById('viewer-hint').style.display = '';
-  if (!hotspotViewer) await initHotspotViewer();
-  const canvas = hotspotViewer.container;
-  const clickHandler = function(evt) {
-    const rect = canvas.getBoundingClientRect();
-    const x = evt.clientX - rect.left, y = evt.clientY - rect.top;
-    const hit = hotspotViewer.hitTest(x, y, true);
-    if (!hit || !hit.point) return;
-    canvas.removeEventListener('click', clickHandler);
-    document.getElementById('viewer-hint').style.display = 'none';
-    savHotspot(unitId, { x: hit.point.x, y: hit.point.y, z: hit.point.z, dbId: hit.dbId || null });
-  };
-  canvas.addEventListener('click', clickHandler);
-});
-async function savHotspot(unitId, pos) {
   try {
-    const updated = await api(`/units/${unitId}`, { method:'PATCH', body:{ hotspot_position: pos } });
-    const u = state.project.units.find(x => x.id === unitId); if (u) Object.assign(u, updated);
-    renderUnitList(); renderHotspotUnitSelect();
-    toast('Hotspot placed for ' + updated.unit_code);
+    await api(`/real-estate-projects/${state.project.id}`, { method:'PATCH', body:{ payment_terms: terms } });
+    state.project.payment_terms = terms;
+    renderTerms(); toast('Saved');
   } catch (e) { toast(e.message, true); }
-}
-function initHotspotViewer() {
-  return new Promise(resolve => {
-    const options = {
-      env: 'AutodeskProduction2', api: 'streamingV2',
-      getAccessToken: function(onSuccess) {
-        api('/real-estate/viewer-token').then(d => onSuccess(d.access_token, 3600)).catch(() => {});
-      },
-    };
-    Autodesk.Viewing.Initializer(options, function () {
-      hotspotViewer = new Autodesk.Viewing.GuiViewer3D(document.getElementById('viewer-stage'));
-      hotspotViewer.start();
-      Autodesk.Viewing.Document.load('urn:' + state.project.overview_urn, function (doc) {
-        const viewable = doc.getRoot().getDefaultGeometry();
-        hotspotViewer.loadDocumentNode(doc, viewable).then(() => resolve());
-      }, function () { toast('Could not load the model', true); resolve(); });
-    });
-  });
-}
+});
 
-// ── event bindings ──────────────────────────────────────────
-async function renderEventBinds() {
-  const events = state.events.length ? state.events : await api('/events');
-  state.events = events;
-  const sel = document.getElementById('event-bind-select');
-  sel.innerHTML = events.map(e => `<option value="${e.id}">${esc(e.title)}</option>`).join('');
-  // Bindings are event-scoped in the API (no cross-event list endpoint), so
-  // check each event this tenant has for whether this project is bound.
-  const list = document.getElementById('event-bind-list');
-  list.innerHTML = '<div class="empty">Loading…</div>';
-  const rows = [];
-  for (const ev of events) {
-    try {
-      const erps = await api(`/events/${ev.id}/real-estate-projects`);
-      const hit = erps.find(x => x.project_id === state.project.id);
-      if (hit) rows.push({ ...hit, event_title: ev.title });
-    } catch (e) { /* ignore events this admin can't see */ }
-  }
-  list.innerHTML = rows.length ? rows.map(r => `
-    <div class="item"><div class="it-main"><div class="it-name">${esc(r.event_title)}</div></div>
-      <button class="btn btn-sm btn-danger" data-unbind="${r.id}">Remove</button></div>`).join('')
-    : '<div class="empty">Not shown at any event yet.</div>';
-  list.querySelectorAll('[data-unbind]').forEach(b => b.addEventListener('click', async () => {
-    await api(`/event-real-estate-projects/${b.dataset.unbind}`, { method:'DELETE' });
-    renderEventBinds();
-  }));
+/* ── event binding ─────────────────────────────────────── */
+
+async function loadEvents(){
+  if (!state.events.length) state.events = await api('/events');
+  renderBinds();
 }
-document.getElementById('event-bind-add').addEventListener('click', async () => {
-  const eventId = document.getElementById('event-bind-select').value;
+function renderBinds(){
+  // The bound list comes back with the project, so this is no longer a request
+  // per event the way it used to be.
+  const bound = state.project.events || [];
+  $('bind-list').innerHTML = bound.length ? bound.map(b => `
+    <div class="item" style="cursor:default;">
+      <div class="it-main"><div class="it-name">${esc(b.title)}</div>
+        <div class="it-meta">${esc(b.slug)}.evenclo.com/explore</div></div>
+      <button class="btn btn-sm btn-danger" data-unbind="${esc(b.id)}">Remove</button>
+    </div>`).join('') : '<div class="empty">Not shown at any event yet.</div>';
+  $('bind-list').querySelectorAll('[data-unbind]').forEach(b =>
+    b.addEventListener('click', async () => {
+      try {
+        await api(`/event-real-estate-projects/${b.dataset.unbind}`, { method:'DELETE' });
+        state.project.events = bound.filter(x => x.id !== b.dataset.unbind);
+        renderBinds();
+      } catch (e) { toast(e.message, true); }
+    }));
+  const boundIds = new Set(bound.map(b => b.event_id));
+  $('bind-select').innerHTML = '<option value="">Choose an event…</option>' +
+    state.events.filter(e => !boundIds.has(e.id)).map(e => `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join('');
+}
+$('bind-add').addEventListener('click', async () => {
+  const eventId = $('bind-select').value;
   if (!eventId) return;
   try {
     await api(`/events/${eventId}/real-estate-projects`, { method:'POST', body:{ project_id: state.project.id } });
-    toast('Added'); renderEventBinds();
+    state.project = await api(`/real-estate-projects/${state.project.id}`);
+    renderBinds();
+    toast('Added — the registration form now carries an “Interested unit” field');
   } catch (e) { toast(e.message, true); }
 });
 
-loadProjects();
+loadProjects().catch(e => toast(e.message, true));
 </script>
 </body>
 </html>

@@ -73,6 +73,10 @@ const KNOWN_GAPS = {
   // Whole section opted out of click-to-edit (noInlineEdit): it borrows the
   // pricing renderer under a different content shape. Drawer form only.
   workshops_services: ['heading', 'subtitle'],
+  // Not text on the page at all: which scene the explorer opens on and how
+  // tall its viewport is. Both end up inside the iframe's src and style, so
+  // there is nothing on the page to click and type into. Drawer form only.
+  real_estate_explorer: ['scene', 'height'],
 };
 t('no text field lost its inline handle', () => {
   const news = [], fixed = [];

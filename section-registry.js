@@ -324,11 +324,15 @@ export const SECTIONS = {
     fields:[
       { key:'survey_id', label:'Which survey', type:'select', optionsFrom:'surveys' },
       { key:'heading', label:'Heading above the survey (optional)', type:'text' } ] },
-  real_estate_explorer: { label:'3D Compound Explorer', icon:'🏗️', desc:'Embeds your live 3D compound/unit explorer — visitors click a unit to see its own model, specs and a registration CTA.',
-    defaults:{ heading:'' },
-    note:'This shows the real 3D explorer exactly as visitors see it at /explore. The compound, unit types and units are managed in the Real Estate page — only the optional heading above it is set here.',
+  real_estate_explorer: { label:'3D Property Explorer', icon:'🏗️', desc:'Embeds your live 3D explorer — visitors click a building to walk into it, then a unit to see its model, specs and a reserve button.',
+    defaults:{ heading:'', scene:'', height:'640' },
+    note:'This shows the real 3D explorer exactly as visitors see it at /explore. The compound, its scenes, the camera stops and the units are managed in the Real Estate page — only the framing is set here.',
     fields:[
-      { key:'heading', label:'Heading above the widget (optional)', type:'text' } ] },
+      { key:'heading', label:'Heading above the widget (optional)', type:'text' },
+      // A page can open on one building rather than the masterplan, so a
+      // tower gets its own page without a second explorer being built.
+      { key:'scene', label:'Open on this scene (optional)', type:'text', hint:'The scene slug, e.g. tower-3. Leave blank to open on the compound.' },
+      { key:'height', label:'Viewer height (px)', type:'text', hint:'A 3D viewport needs a real height. 640 suits most pages; 800 for a full-bleed hero.' } ] },
   custom: { label:'Custom Block', icon:'</>', desc:'Free block — pair with the Advanced tab for full HTML/CSS/JS.',
     defaults:{ heading:'', body:'' },
     fields:[
