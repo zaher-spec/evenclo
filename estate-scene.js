@@ -97,6 +97,11 @@ function fetchGlb(url, onProgress) {
   return bufCache.get(url);
 }
 
+// Generous: a heavy-but-legitimate model on a slow phone is allowed to take a
+// while. This is here to turn a silent hang into a sentence, not to police
+// performance.
+const PARSE_TIMEOUT_MS = 90000;
+
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const v3 = (THREE, a, fallback) => new THREE.Vector3(
   ...(Array.isArray(a) && a.length === 3 ? a.map(Number) : (fallback || [0, 0, 0])));
@@ -228,7 +233,18 @@ export function createExplorer(M, canvas, opts = {}) {
       status('Building geometry', 0.65);
       const loader = new M.GLTFLoader();
       loader.setMeshoptDecoder(M.MeshoptDecoder);
-      const gltf = await new Promise((res, rej) => loader.parse(buf, '', res, rej));
+      // GLTFLoader.parse() can hang with NEITHER callback firing — a texture
+      // that never decodes is enough to do it, and an uncompressed 28 MB PNG
+      // set will sit here for minutes looking identical to a deadlock. Without
+      // this the only symptom is a status line that never changes, which is
+      // unactionable for whoever is looking at it and nearly undiagnosable
+      // remotely. Say so instead, and name the likely cause.
+      const gltf = await Promise.race([
+        new Promise((res, rej) => loader.parse(buf, '', res, rej)),
+        new Promise((_, rej) => setTimeout(
+          () => rej(new Error(`still decoding after ${Math.round(PARSE_TIMEOUT_MS / 1000)}s — the model is probably carrying uncompressed textures. Re-upload it so the optimizer can convert them.`)),
+          PARSE_TIMEOUT_MS)),
+      ]);
       const obj = gltf.scene;
       obj.traverse((o) => {
         if (!o.isMesh) return;
