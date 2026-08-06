@@ -41,6 +41,12 @@ const EXPLORE_CSS = `
   --exp-line:    color-mix(in srgb, TEXT 14%, transparent);
 }
 * { box-sizing: border-box; }
+/* The hidden attribute's display:none comes from the user-agent stylesheet, so
+   any author-level display declaration beats it. .exp-loading, .exp-tools and
+   .exp-cut are all display:flex and all toggled through el.hidden — without
+   this they stay on screen forever, and the loading overlay in particular ends
+   up parked over a model that loaded perfectly well. */
+[hidden] { display: none !important; }
 html, body { margin: 0; padding: 0; background: var(--exp-bg); color: var(--exp-text); font-family: FONT; height: 100%; }
 .exp-wrap { display: grid; grid-template-columns: 1fr 360px; height: 100vh; min-height: 480px; }
 .exp-stage { position: relative; overflow: hidden; background: #0e1214; }

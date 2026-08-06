@@ -222,7 +222,11 @@ export function createExplorer(M, canvas, opts = {}) {
   }
 
   async function load(url, onStatus) {
-    const status = onStatus || opts.onStatus || (() => {});
+    const report = onStatus || opts.onStatus || (() => {});
+    // Silenced once disposed. A load in flight when the host swaps scenes would
+    // otherwise keep writing into a status line that now belongs to the scene
+    // that replaced it — the stale message wins because it arrives last.
+    const status = (text, progress) => { if (alive) report(text, progress); };
     if (!url) { status('No model for this scene.', -1); return false; }
 
     if (parsed.has(url)) { mount(parsed.get(url)); status('Ready', 1); return true; }
@@ -521,6 +525,12 @@ export function createExplorer(M, canvas, opts = {}) {
       envRT.texture.dispose();
       pmrem.dispose();
       renderer.dispose();
+      // renderer.dispose() frees three's own objects but NOT the WebGL context
+      // itself — only this does. The console mounts a new renderer on every
+      // scene click and every upload, and a browser hands out about sixteen
+      // contexts before it starts killing the oldest, so without this a long
+      // authoring session quietly runs the tab out of them.
+      try { renderer.forceContextLoss(); } catch (e) { /* already lost */ }
     },
   };
 
