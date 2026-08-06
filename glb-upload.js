@@ -6,14 +6,39 @@ import { Storage } from '@google-cloud/storage';
 // caps, a way to kill a Cloud Run instance at this size. So the bytes never
 // touch the server: it signs a URL, the browser PUTs straight to GCS.
 //
-// DEPLOY PREREQUISITE: the bucket needs a CORS rule allowing PUT, or the
-// browser's preflight fails and no amount of app code helps.
+// TWO DEPLOY PREREQUISITES. Both fail closed and neither is fixable in app
+// code, so check them first when an upload breaks.
 //
-//   gsutil cors set - gs://evenclo-event-assets <<'JSON'
-//   [{"origin":["https://*.evenclo.com"],"method":["PUT","GET","HEAD"],
-//     "responseHeader":["Content-Type","x-goog-content-length-range"],
-//     "maxAgeSeconds":3600}]
-//   JSON
+// 1. The runtime service account must be able to SIGN. Cloud Run has no private
+//    key, so getSignedUrl() falls back to the IAM Credentials signBlob API —
+//    which the default compute SA may not call without being granted the right
+//    to sign as itself. Without it every /upload-url returns 500 with
+//    "Permission 'iam.serviceAccounts.signBlob' denied", before any bytes move.
+//
+//      gcloud services enable iamcredentials.googleapis.com
+//      gcloud iam service-accounts add-iam-policy-binding <SA> \
+//        --member=serviceAccount:<SA> --role=roles/iam.serviceAccountTokenCreator
+//
+//    (If granting that is ever unacceptable, bucket.file(x).createResumableUpload()
+//    returns a session URI authorized by the ambient token and needs no signing
+//    capability at all — same three-step shape, ~15 lines here.)
+//
+// 2. The bucket needs a CORS rule allowing PUT, or the browser's preflight
+//    fails and the upload never starts.
+//
+//      gcloud storage buckets update gs://evenclo-event-assets --cors-file=cors.json
+//      [{"origin":["*"],"method":["PUT","GET","HEAD"],
+//        "responseHeader":["Content-Type","x-goog-content-length-range"],
+//        "maxAgeSeconds":3600}]
+//
+//    The origin is "*" because GCS CORS matches origins EXACTLY — it has no
+//    subdomain wildcard, and "https://*.evenclo.com" silently matches nothing —
+//    while every event has its own subdomain, so there is no finite list to
+//    enumerate. It costs nothing here: this bucket already grants
+//    allUsers:objectViewer at the IAM level (see image-upload.js), so every
+//    object in it is world-readable regardless, and the PUT is authorised by
+//    the signature on the URL rather than by CORS. Private files live in
+//    evenclo-private-docs, which has neither of those properties.
 
 const BUCKET_NAME = 'evenclo-event-assets';
 const storage = new Storage();          // ADC, same as image-upload.js

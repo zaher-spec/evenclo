@@ -127,7 +127,7 @@ export function inspectGlb(buffer) {
     reasons.push(`The model measures ${span.toFixed(2)} units across, which is not metres. Apply scale in Blender and re-export with +Y up.`);
   }
   if (textureBytes > report.geometryBytes && textureBytes > 20 * 1048576) {
-    warnings.push(`Textures are ${mb(textureBytes)} of ${mb(report.bytes)}. Geometry compression will not touch them — downscale the texture set to 2K at source for a much smaller model.`);
+    warnings.push(`Textures are ${mb(textureBytes)} of ${mb(report.bytes)}. They will be capped at 2048px and re-encoded as WebP, which usually removes most of that — but a model built from 8K material libraries is better fixed at source.`);
   }
   if (report.images > 150) {
     warnings.push(`${report.images} images. Most of these are usually a material library that was never atlased.`);
@@ -150,16 +150,66 @@ export function inspectGlb(buffer) {
  * `simplify` is deliberately absent: it bought 12.63 -> 11.40 MB and risks
  * eating architectural detail, which is the one thing the buyer is looking at.
  *
- * DEVIATION FROM THE KIT: no texture step. The kit resized to 1024 and
- * re-encoded to WebP, and that single step produced its entire §5.2 failure
- * class — libvips rejecting CMYK JPEGs and 16-bit PNGs out of print-sourced
- * material libraries, environment-dependent enough that "works here" meant
- * nothing. It is also usually aimed at the wrong target: meshopt on geometry
- * took 12.63 -> 5.69 MB, where the textures were 0.72 MB to begin with. So the
- * verdict REPORTS the texture/geometry split and tells the employee to fix
- * textures at source when they dominate, and the worker only touches geometry,
- * where the win is and where nothing throws.
+ * TEXTURES ARE HANDLED HERE, through the canvas, and that is a correction.
+ * This step was originally left out on the grounds that it produced the kit's
+ * entire §5.2 failure class — libvips rejecting CMYK JPEGs and 16-bit PNGs out
+ * of print-sourced material libraries. That reasoning does not survive the move
+ * into the browser: those were *libvips* faults, and a canvas only ever decodes
+ * what the browser can already display, so the failure mode is not reachable
+ * here. Leaving it out produced a real client model of 2.7 MB of geometry and
+ * 28.1 MB across 53 PNGs — a file this tool had built and could not then open,
+ * because GLTFLoader decodes every one of those during parse(). Reporting the
+ * split in the verdict was not enough; a warning that the output is unusable is
+ * still an unusable output.
  * ------------------------------------------------------------------ */
+
+/**
+ * Downscale and re-encode every texture, in the worker, using nothing but the
+ * platform. WebP rather than JPEG/PNG because it carries alpha, so there is no
+ * need to guess which maps have it — and three.js reads EXT_texture_webp
+ * natively. Per-texture fail-soft: anything that will not decode or will not
+ * encode smaller keeps its original bytes.
+ */
+async function compressTextures(doc, extensions, opts, say) {
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') {
+    say('Textures — skipped (no canvas in this worker)', 0.8);
+    return { saved: 0, count: 0 };
+  }
+  const maxSize = opts.maxTexture || 2048;
+  const quality = opts.textureQuality || 0.85;
+  const textures = doc.getRoot().listTextures();
+  let saved = 0, count = 0, anyWebp = false;
+
+  for (let i = 0; i < textures.length; i++) {
+    const tex = textures[i];
+    const src = tex.getImage();
+    if (!src || !src.length) continue;
+    say(`Compressing textures (${i + 1}/${textures.length})`, 0.72 + 0.13 * (i / textures.length));
+    try {
+      const bitmap = await createImageBitmap(new Blob([src], { type: tex.getMimeType() }));
+      const scale = Math.min(1, maxSize / Math.max(bitmap.width, bitmap.height));
+      const w = Math.max(1, Math.round(bitmap.width * scale));
+      const h = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = new OffscreenCanvas(w, h);
+      canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h);
+      bitmap.close();
+      const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+      // A browser with no WebP encoder silently hands back a PNG. Taking it
+      // would declare EXT_texture_webp over bytes that are not WebP.
+      if (!blob || blob.type !== 'image/webp') throw new Error('no webp encoder');
+      const out = new Uint8Array(await blob.arrayBuffer());
+      if (out.length >= src.length) continue;      // never make a texture bigger
+      saved += src.length - out.length;
+      count++;
+      anyWebp = true;
+      tex.setImage(out).setMimeType('image/webp');
+    } catch (err) {
+      console.warn('[estate-optimize] texture kept as-is:', err && err.message);
+    }
+  }
+  if (anyWebp) doc.createExtension(extensions.EXTTextureWebP).setRequired(true);
+  return { saved, count };
+}
 
 async function loadTools() {
   const [core, functions, extensions, meshopt] = await Promise.all([
@@ -172,7 +222,7 @@ async function loadTools() {
   return { core, functions, extensions, MeshoptEncoder: meshopt.MeshoptEncoder };
 }
 
-export async function optimizeGlb(buffer, onProgress) {
+export async function optimizeGlb(buffer, onProgress, opts = {}) {
   const say = onProgress || (() => {});
   say('Loading tools', 0.05);
   const { core, functions, extensions, MeshoptEncoder } = await loadTools();
@@ -184,21 +234,19 @@ export async function optimizeGlb(buffer, onProgress) {
   say('Reading model', 0.15);
   const doc = await io.readBinary(new Uint8Array(buffer));
 
+  // dedup runs before the textures are touched so identical maps collapse to
+  // one image and are only re-encoded once.
   const steps = [
     ['Flattening the scene graph', functions.flatten()],
     ['Removing duplicates', functions.dedup()],
     ['Finding repeated geometry', functions.instance({ min: 2 })],
     ['Merging draw calls', functions.join()],
     ['Welding vertices', functions.weld()],
-    // meshopt() quantizes as part of its own work, so the kit's separate
-    // `quantize` step is not repeated here — running both quantizes twice and
-    // the second pass is measurably worse, not better.
-    ['Compressing geometry', functions.meshopt({ encoder: MeshoptEncoder, level: 'high' })],
   ];
 
   for (let i = 0; i < steps.length; i++) {
     const [label, fn] = steps[i];
-    say(label, 0.2 + 0.65 * (i / steps.length));
+    say(label, 0.2 + 0.5 * (i / steps.length));
     try {
       await doc.transform(fn);
     } catch (err) {
@@ -206,11 +254,24 @@ export async function optimizeGlb(buffer, onProgress) {
       // benefits from everything else, and shipping something slightly larger
       // beats handing back nothing at all.
       console.warn(`[estate-optimize] "${label}" failed, skipping:`, err);
-      say(`${label} — skipped`, 0.2 + 0.65 * ((i + 1) / steps.length));
+      say(`${label} — skipped`, 0.2 + 0.5 * ((i + 1) / steps.length));
     }
   }
 
-  say('Writing', 0.9);
+  const tex = await compressTextures(doc, extensions, opts, say);
+
+  // meshopt last, so it compresses the buffers as they will actually ship. It
+  // quantizes as part of its own work, so the kit's separate `quantize` step is
+  // not repeated — running both quantizes twice and the second pass is
+  // measurably worse, not better.
+  say('Compressing geometry', 0.86);
+  try {
+    await doc.transform(functions.meshopt({ encoder: MeshoptEncoder, level: 'high' }));
+  } catch (err) {
+    console.warn('[estate-optimize] meshopt failed, skipping:', err);
+  }
+
+  say('Writing', 0.94);
   const out = await io.writeBinary(doc);
   say('Done', 1);
   // .slice() because writeBinary may hand back a view onto a larger buffer,
@@ -224,7 +285,7 @@ export async function optimizeGlb(buffer, onProgress) {
  * ------------------------------------------------------------------ */
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   self.onmessage = async (e) => {
-    const { buffer, force } = e.data || {};
+    const { buffer, force, options } = e.data || {};
     try {
       const verdict = inspectGlb(buffer);
       self.postMessage({ type: 'verdict', verdict });
@@ -234,7 +295,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
       }
       const before = buffer.byteLength;
       const out = await optimizeGlb(buffer, (label, progress) =>
-        self.postMessage({ type: 'progress', label, progress }));
+        self.postMessage({ type: 'progress', label, progress }), options || {});
       // Re-read the optimized file so model_meta records what is actually
       // being served, not what arrived.
       const after = inspectGlb(out);
@@ -244,6 +305,7 @@ if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScop
         meta: {
           bytes: after.bytes, triangles: after.triangles, meshes: after.meshes,
           materials: after.materials, images: after.images,
+          texture_bytes: after.textureBytes, geometry_bytes: after.geometryBytes,
           bbox: after.bbox, source_bytes: before,
         },
       }, [out]);

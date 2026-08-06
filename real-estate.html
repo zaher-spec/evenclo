@@ -716,7 +716,7 @@ async function handleFile(file){
       Object.assign(state.scene, row);
       progress(null);
       showVerdict({ ...m.meta, generator:'optimized', ok:true, reasons:[], warnings:[],
-                    geometryBytes: m.meta.bytes - 0, textureBytes: 0 },
+                    geometryBytes: m.meta.geometry_bytes, textureBytes: m.meta.texture_bytes },
         `Uploaded. <b>${mb(m.meta.source_bytes)} → ${mb(m.meta.bytes)}</b>${sign.exists ? ' (already on the server — reused)' : ''}.`);
       renderScenes();
       await editScene(state.scene.id);
