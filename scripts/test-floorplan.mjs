@@ -117,11 +117,43 @@ function scriptOf(html) {
   const js = scriptOf(html);
   assert.match(js, /var FOCUS\s*=\s*"b2"/, 'stand mode carries the booth id');
   assert.ok(js.includes('fp-solo'), 'the stand stage is shorter than a hall view');
-  // Neighbours are still loaded — who is next door is the reason to look.
-  assert.ok(js.includes('A-1'), 'the stand preview keeps its neighbours');
   // It picks nothing — that invariant lives in booth-scene.js and is asserted
   // in the "one scene, three hosts" block below.
   assert.ok(js.includes('focus: focus'), 'the stand must be handed to the scene as its focus');
+
+  // Above an application form this is a picture of the booth you chose, not the
+  // floor plan again: the scene is handed ONE booth and told to stand it on a
+  // pad. It used to get every placed booth in the hall with the neighbours
+  // ghosted, so the plan showed up underneath the thing it was meant to show.
+  assert.match(js, /mount3d\('fp-stage',\s*h,\s*\[solo\],\s*solo,\s*true\)/,
+    'stand mode must hand the scene only the chosen booth, with solo set');
+  assert.ok(js.includes('solo: !!solo'), 'the solo flag must reach createScene');
+  // The panel preview on the hall plan is the opposite case and keeps its
+  // neighbours — who is next door is half of why anyone picks a spot.
+  assert.ok(js.includes('A-1'), 'the hall data still carries the neighbours');
+}
+
+// ── the 2D/3D switch ───────────────────────────────────────
+// A segmented control showing both options with the live one lit. The old
+// single button showed the mode you would switch TO while highlighting itself
+// when 3D was on — a filled button reading "2D" while you were looking at 3D.
+{
+  const swHtml = renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths });
+  const swJs = scriptOf(swHtml);
+  assert.ok(!swHtml.includes('fp-mode'), 'the old single-button toggle is gone');
+  assert.ok(swHtml.includes('.fp-seg'), 'the segmented control must be styled');
+  assert.match(swJs, /data-mode="2d"/, 'both modes must be on screen');
+  assert.match(swJs, /data-mode="3d"/, 'both modes must be on screen');
+  // Exactly one side is lit, whichever way round the flag falls.
+  const lit = swJs.match(/is3d \? '' : ' class="on"'/) && swJs.match(/is3d \? ' class="on"' : ''/);
+  assert.ok(lit, 'exactly one segment is lit, and it is the live one');
+  console.log('ok  2D/3D switch is a segmented control, live side lit');
+}
+
+// ── stand mode, continued ──────────────────────────────────
+{
+  const ev3d = { ...event, floorplan_3d: true };
+  const js = scriptOf(renderFloorPlanHtml({ event: ev3d, halls, booths, focus: 'b2', pick: 'any', embed: true }));
 
   // Without the flag it degrades to the 2D hall with that booth outlined,
   // which still answers "where is it and what is around it".

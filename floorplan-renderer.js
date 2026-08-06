@@ -97,8 +97,14 @@ html, body { margin: 0; padding: 0; background: var(--fp-bg); color: var(--fp-te
 
 /* 3D view. The 2D plan above is the default and the fallback — everything here
    is additive and only reaches the page for an event with floorplan_3d on. */
-.fp-mode { border: 1px solid var(--fp-line); background: var(--fp-surface); color: var(--fp-text); border-radius: 8px; padding: 0 11px; height: 32px; font-size: 12px; font-weight: 800; cursor: pointer; font-family: inherit; letter-spacing: .03em; }
-.fp-mode.on { background: var(--fp-primary); border-color: var(--fp-primary); color: #fff; }
+/* A segmented control, not a single toggle. The old one showed the mode you
+   would switch TO while highlighting itself when 3D was active — so in 3D it
+   was a filled button reading "2D", which says the opposite of what is true.
+   Both options are on screen now and the live one is lit, same as the
+   organizer's editor. */
+.fp-seg { display: inline-flex; border: 1px solid var(--fp-line); border-radius: 8px; overflow: hidden; }
+.fp-seg button { border: none; background: var(--fp-surface); color: var(--fp-text); font-family: inherit; font-size: 12px; font-weight: 800; letter-spacing: .03em; padding: 0 12px; height: 32px; cursor: pointer; }
+.fp-seg button.on { background: var(--fp-primary); color: #fff; }
 .fp-stage { position: relative; direction: ltr; border: 1px solid var(--fp-line); border-radius: 14px; overflow: hidden; background: var(--fp-surface); aspect-ratio: 1.6; max-height: 72vh; }
 .fp-stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 /* The stand preview: shorter than a hall view, because it sits above a form
@@ -232,7 +238,10 @@ ${can3d ? `<script type="importmap">
             'aspect-ratio:' + (Number(h.plan_aspect) || 1.5) + ';' +
             (h.plan_image_url ? 'background-image:url(' + esc(h.plan_image_url).replace(/[()]/g,'') + ');' : '') +
           '">' + placed.map(boothHtml).join('') + '</div></div>';
-      if (is3d) mount3d('fp-stage', h, placed, solo);
+      // Just this stand. It used to get the whole hall with the neighbours
+      // ghosted, which above an application form reads as "here is the floor
+      // plan again" rather than "here is the booth you picked".
+      if (is3d) mount3d('fp-stage', h, [solo], solo, true);
       return;
     }
 
@@ -241,11 +250,13 @@ ${can3d ? `<script type="importmap">
         (HALLS.length > 1 ? HALLS.map(function(x){
           return '<button class="fp-hall' + ((x.id||null)===(hall||null)?' on':'') + '" data-hall="' + esc(x.id||'') + '">' + esc(x.name) + '</button>';
         }).join('') : '') +
-        '<div class="fp-zoom">' +
-          (CAN3D ? '<button class="fp-mode' + (is3d ? ' on' : '') + '" data-mode="' + (is3d ? '2d' : '3d') + '">' +
-            esc(is3d ? S.view2d : S.view3d) + '</button>' : '') +
-          (is3d ? '' : '<button data-zoom="-1">\\u2212</button><button data-zoom="1">+</button>') +
-        '</div>' +
+        (CAN3D ? '<div class="fp-seg">' +
+          '<button' + (is3d ? '' : ' class="on"') + ' data-mode="2d">' + esc(S.view2d) + '</button>' +
+          '<button' + (is3d ? ' class="on"' : '') + ' data-mode="3d">' + esc(S.view3d) + '</button>' +
+        '</div>' : '') +
+        // Zoom is a 2D idea — in 3D you orbit. Dropped entirely rather than
+        // left as an empty bordered box next to the switch.
+        (is3d ? '' : '<div class="fp-zoom"><button data-zoom="-1">\\u2212</button><button data-zoom="1">+</button></div>') +
       '</div>' +
       (is3d
         ? '<div class="fp-stage" id="fp-stage"><div class="fp-tip" id="fp-tip"></div></div>'
@@ -361,7 +372,8 @@ ${can3d ? `<script type="importmap">
   }
 
   // focus = the booth this scene is about, or null for the whole hall.
-  function mount3d(key, h, placed, focus){
+  // solo  = that booth on its own, with no hall under it.
+  function mount3d(key, h, placed, focus, solo){
     var stage = document.getElementById(key);
     if (!stage) return;
     // Claimed synchronously, so a hall switch during the import still tears
@@ -378,7 +390,7 @@ ${can3d ? `<script type="importmap">
         stage.insertBefore(canvas, stage.firstChild);
         var tip = document.getElementById('fp-tip');
         scenes[key] = BS.createScene(M, canvas, {
-          hall: h, booths: placed, focus: focus, colors: C, accent: '${accent}',
+          hall: h, booths: placed, focus: focus, solo: !!solo, colors: C, accent: '${accent}',
           onPick: function(b){ openBooth(b.id); },
           onHover: tip && !focus ? function(b, x, y){
             if (!b) { tip.style.display = 'none'; return; }

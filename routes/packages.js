@@ -519,6 +519,27 @@ export default function packagesRoutes(pool) {
     }
   });
 
+  // Clearing out a bulk generate that came out wrong. One statement rather than
+  // the browser firing 200 DELETEs, and it inherits the same rule as the single
+  // delete: a booth someone has reserved or bought is not swept up by a tidy-up.
+  router.delete('/events/:eventId/booth-units/unplaced', requireTenantUser, async (req, res, next) => {
+    try {
+      if (!await ownEvent(req.params.eventId, req.user.tenant_id)) return res.status(404).json({ error: 'Event not found' });
+      // Scoped to the hall the organizer is looking at, exactly like the tray
+      // they are clearing. No hall_id means the "Unassigned" view, which is a
+      // real bucket here and not "every hall".
+      const hallId = req.query.hall_id || null;
+      const { rowCount } = await pool.query(
+        `DELETE FROM event_booth_units
+          WHERE event_id = $1
+            AND status IN ('available','blocked')
+            AND (geometry IS NULL OR geometry->>'w' IS NULL)
+            AND hall_id IS NOT DISTINCT FROM $2`,
+        [req.params.eventId, hallId]);
+      res.json({ deleted: rowCount });
+    } catch (e) { next(e); }
+  });
+
   router.delete('/booth-units/:id', requireTenantUser, async (req, res, next) => {
     try {
       const { rows: own } = await pool.query(

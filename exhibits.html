@@ -69,8 +69,19 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .fp-b img { max-width:88%; max-height:88%; object-fit:contain; }
 .fp-b .fp-h { position:absolute; right:-4px; bottom:-4px; width:11px; height:11px; border-radius:3px; background:var(--accent); cursor:nwse-resize; }
 .fp-b .fp-r { position:absolute; right:-4px; top:-4px; width:11px; height:11px; border-radius:50%; background:var(--purple2); cursor:grab; }
-.fp-tray { display:flex; flex-wrap:wrap; gap:6px; margin-top:12px; }
+.fp-tray { display:flex; flex-wrap:wrap; gap:6px; }
 .fp-tray .btn { font-size:11.5px; }
+.fp-trayhead { display:flex; align-items:center; gap:10px; margin:14px 0 4px; }
+.fp-trayhead h4 { font-size:11.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0; margin-inline-end:auto; }
+.fp-chip { display:inline-flex; align-items:center; gap:6px; cursor:grab; user-select:none;
+  border:1px solid var(--border); border-radius:7px; background:var(--surface); padding:4px 4px 4px 9px; font-size:11.5px; font-weight:700; }
+.fp-chip:active { cursor:grabbing; }
+.fp-chip.dragging { opacity:.4; }
+.fp-chip b { display:inline-flex; align-items:center; justify-content:center; width:17px; height:17px; border-radius:5px;
+  color:var(--muted); font-weight:700; cursor:pointer; }
+.fp-chip b:hover { background:var(--danger); color:#fff; }
+/* Drop targets light up so it is obvious the plan will take the booth. */
+.fp-stage.drop, .fp-3d.drop { outline:2px dashed var(--primary); outline-offset:-4px; }
 /* 3D is the main view of the floor. 2D is still where precise work happens —
    resize and rotate handles are a flat-plan idea — so the switch stays. */
 .fp-3d { position:relative; border:1px solid var(--border); border-radius:12px; background:var(--surface2); overflow:hidden; aspect-ratio:1.7; min-height:340px; }
@@ -496,7 +507,7 @@ function renderFloor() {
   wIn.disabled = !hall;
   wIn.value = hall ? (hall.plan_width_m || 60) : '';
   document.getElementById('fp-hint').textContent = hall
-    ? (hall.plan_image_url ? 'Background set. Drag booths onto it.' : 'No background image — booths sit on a blank plan.')
+    ? (hall.plan_image_url ? 'Background set.' : 'No background image — booths sit on a blank plan.')
     : 'These booths aren’t in a hall yet — use “Move to hall” to put them in one (halls are created in Catalog → Venues).';
 
   const canvas = document.getElementById('fp-canvas');
@@ -516,10 +527,21 @@ function renderFloor() {
     </div>`;
   }).join('') || `<div class="empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">Nothing placed yet — use the tray below.</div>`;
 
+  // A tray booth is a real booth that simply has nowhere to stand yet, so it
+  // gets the same two things a placed one has: somewhere to drag it, and a way
+  // to delete it. Before this the only route to Delete was the modal on a
+  // PLACED booth, so clearing a bad generate meant placing every booth first.
   const tray = units.filter(u => !(u.geometry && u.geometry.w));
   document.getElementById('fp-tray').innerHTML = tray.length
-    ? `<h4 style="font-size:11.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:14px 0 0;">Not placed yet (${tray.length})</h4>
-       <div class="fp-tray">${tray.map(u => `<button class="btn btn-sm" data-place="${u.id}">${esc(u.code)} +</button>`).join('')}</div>`
+    ? `<div class="fp-trayhead">
+         <h4>Not placed yet (${tray.length})</h4>
+         <button class="btn btn-sm btn-danger" id="fp-clear">Delete all ${tray.length}</button>
+       </div>
+       <p class="hint" style="margin:0 0 8px;">Drag one onto the plan to place it exactly, or click it to drop it in the middle.</p>
+       <div class="fp-tray">${tray.map(u => `
+         <span class="fp-chip" draggable="true" data-place="${u.id}" title="Drag onto the plan, or click to place">
+           ${esc(u.code)}<b data-del="${u.id}" title="Delete ${esc(u.code)}">×</b>
+         </span>`).join('')}</div>`
     : (state.units.length ? '' : `<div class="empty">No booths yet. Generate some to start laying out the floor.</div>`);
 }
 
@@ -685,15 +707,97 @@ document.getElementById('fp-view').addEventListener('click', e => {
 })();
 const round1 = n => Math.round(n * 10) / 10;
 
-document.getElementById('fp-tray').addEventListener('click', async e => {
-  const id = e.target.dataset.place;
-  if (!id) return;
-  // Drop it in the middle, slightly offset per booth so a batch doesn't stack
-  // into one unclickable pile.
+// Place a tray booth. `at` is the plan point it should be CENTRED on, in
+// percentages; without one it lands in the middle, offset per booth so a batch
+// doesn't stack into one unclickable pile.
+async function placeUnit(id, at) {
   const n = fpUnits().filter(u => u.geometry && u.geometry.w).length;
-  const geo = { ...DEFAULT_GEO, x: DEFAULT_GEO.x + (n % 5) * 10 - 20, y: DEFAULT_GEO.y + Math.floor(n / 5) % 4 * 10 - 15 };
+  const geo = at
+    ? { ...DEFAULT_GEO, x: round1(clampPct(at.x - DEFAULT_GEO.w / 2, DEFAULT_GEO.w)),
+                        y: round1(clampPct(at.y - DEFAULT_GEO.h / 2, DEFAULT_GEO.h)) }
+    : { ...DEFAULT_GEO, x: DEFAULT_GEO.x + (n % 5) * 10 - 20, y: DEFAULT_GEO.y + Math.floor(n / 5) % 4 * 10 - 15 };
   try { await api(`/booth-units/${id}`, { method:'PATCH', body:{ geometry: geo } }); await loadEvent(); }
   catch (err) { toast(err.message, true); }
+}
+// Keep the whole booth on the plan: geometry.x/y are the top-left corner, so
+// the corner can only run from 0 to 100 minus the booth's own size.
+const clampPct = (v, size) => Math.min(Math.max(v, 0), 100 - size);
+
+document.getElementById('fp-tray').addEventListener('click', async e => {
+  const del = e.target.dataset.del;
+  if (del) {
+    const u = state.units.find(x => x.id === del);
+    if (!confirm(`Delete booth ${u ? u.code : ''}?`)) return;
+    try { await api(`/booth-units/${del}`, { method:'DELETE' }); await loadEvent(); toast('Deleted'); }
+    catch (err) { toast(err.message, true); }
+    return;
+  }
+  const chip = e.target.closest('[data-place]');
+  if (chip) placeUnit(chip.dataset.place, null);
+});
+
+// Native drag and drop — the browser already does the pointer tracking, the
+// ghost image and the cross-element handoff, and it gets touch long-press for
+// free on the platforms that support it.
+let dragUnit = null;
+document.getElementById('fp-tray').addEventListener('dragstart', e => {
+  const chip = e.target.closest('[data-place]');
+  if (!chip) return;
+  dragUnit = chip.dataset.place;
+  chip.classList.add('dragging');
+  e.dataTransfer.effectAllowed = 'move';
+  // Firefox refuses to start a drag unless something is on the dataTransfer.
+  e.dataTransfer.setData('text/plain', dragUnit);
+});
+document.getElementById('fp-tray').addEventListener('dragend', e => {
+  const chip = e.target.closest('[data-place]');
+  if (chip) chip.classList.remove('dragging');
+  dragUnit = null;
+});
+
+// Both views take a drop: the flat plan reads the point straight off its own
+// box, the 3D one asks the scene to raycast it onto the floor.
+for (const [id, pointAt] of [
+  ['fp-2d', e => {
+    const r = document.getElementById('fp-canvas').getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    return { x: (e.clientX - r.left) / r.width * 100, y: (e.clientY - r.top) / r.height * 100 };
+  }],
+  ['fp-stage3d', e => (scene3d && scene3d.hallPointAt ? scene3d.hallPointAt(e.clientX, e.clientY) : null)],
+]) {
+  const box = document.getElementById(id);
+  box.addEventListener('dragover', e => {
+    if (!dragUnit) return;
+    e.preventDefault();                 // without this the drop never fires
+    e.dataTransfer.dropEffect = 'move';
+    box.classList.add('drop');
+  });
+  box.addEventListener('dragleave', e => { if (e.target === box) box.classList.remove('drop'); });
+  box.addEventListener('drop', e => {
+    box.classList.remove('drop');
+    if (!dragUnit) return;
+    e.preventDefault();
+    const at = pointAt(e);
+    // A drop the 3D view can't put on the floor (dropped on the sky) still
+    // places the booth rather than silently doing nothing.
+    placeUnit(dragUnit, at);
+    dragUnit = null;
+  });
+}
+
+// Clearing a generate that came out wrong. Server-side in one statement, and
+// it refuses anything reserved or sold — so this cannot wipe a booth someone
+// has already paid for, however enthusiastically it is clicked.
+document.getElementById('fp-tray').addEventListener('click', async e => {
+  if (e.target.id !== 'fp-clear') return;
+  const n = fpUnits().filter(u => !(u.geometry && u.geometry.w)).length;
+  if (!confirm(`Delete ${n} booth${n > 1 ? 's' : ''} that haven't been placed?\n\nBooths that are reserved or sold are kept.`)) return;
+  const q = fpHall ? `?hall_id=${encodeURIComponent(fpHall)}` : '';
+  try {
+    const r = await api(`/events/${state.ev.id}/booth-units/unplaced${q}`, { method:'DELETE' });
+    await loadEvent();
+    toast(`Deleted ${r.deleted}${r.deleted < n ? ` — ${n - r.deleted} kept (reserved or sold)` : ''}`);
+  } catch (err) { toast(err.message, true); }
 });
 
 document.getElementById('fp-hall').addEventListener('change', e => { fpHall = e.target.value || null; renderFloor(); });

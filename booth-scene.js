@@ -87,6 +87,8 @@ function model(M, url) {
  *   hall     the hall row — plan_width_m, plan_aspect, plan_image_url
  *   booths   the placed booths in it
  *   focus    one booth to be about; the rest go translucent. null = whole hall
+ *   solo     with focus: that stand ALONE on a pad — no hall, no neighbours.
+ *            For a preview above a form, where the hall is not the question.
  *   colors   status palette as hex (there is no CSS inside a shader)
  *   accent   the highlight/selection colour
  *   edit     allow dragging a stand across the floor
@@ -138,16 +140,24 @@ export function createScene(M, canvas, opts) {
   key.position.set(HM.w * 0.4, HM.w, HM.d * 0.2);
   scene.add(key);
 
-  // The plan image the organizer already uploaded becomes the actual floor.
+  // Two kinds of ground. A hall view stands on the organizer's own plan image,
+  // which is the whole point of it. A `solo` view is a product shot of one
+  // stand — showing the hall under it puts the booth in the corner of a mostly
+  // empty floor and answers a question nobody asked, so it gets a pad just
+  // wider than the stand and no plan image at all.
+  const solo = !!(focus && o.solo);
   const floorMat = new THREE.MeshBasicMaterial({ color: C.floor });
-  if (hall.plan_image_url) {
+  if (hall.plan_image_url && !solo) {
     texture(THREE, hall.plan_image_url)
       .then((t) => { floorMat.map = t; floorMat.needsUpdate = true; draw(); })
       .catch(() => {});
   }
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(HM.w, HM.d), floorMat);
+  const pad = solo ? Math.max(fm.w, fm.d) * 1.8 : 0;
+  const floor = new THREE.Mesh(
+    solo ? new THREE.PlaneGeometry(pad, pad) : new THREE.PlaneGeometry(HM.w, HM.d), floorMat);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(HM.w / 2, 0, HM.d / 2);
+  if (solo) floor.position.set(fm.x, 0, fm.z);
+  else floor.position.set(HM.w / 2, 0, HM.d / 2);
   scene.add(floor);
 
   // Everything that depends on the booths hangs here, so a rebuild is one
@@ -568,6 +578,17 @@ export function createScene(M, canvas, opts) {
     // The stand editor edits the config in place and asks for a redraw; it owns
     // the object, so there is nothing to copy back.
     setStand(cfg) { if (focus) focus.stand_config = cfg; build(); draw(); },
+    // Where a screen point lands on the hall floor, in the plan percentages the
+    // database stores. Lets a host make the 3D view a drop target without
+    // knowing anything about cameras. Null when the pointer is off the floor.
+    hallPointAt(clientX, clientY) {
+      const r = canvas.getBoundingClientRect();
+      ndc.x = (clientX - r.left) / r.width * 2 - 1;
+      ndc.y = -((clientY - r.top) / r.height) * 2 + 1;
+      ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObject(floor)[0];
+      return hit ? { x: hit.point.x / HM.w * 100, y: hit.point.z / HM.d * 100 } : null;
+    },
     // A WebGL context left undisposed is not free: browsers hand out about 16
     // before they start killing the oldest, and switching halls or reopening
     // the picker would burn through them.
@@ -610,7 +631,7 @@ export function createStandPreview(M, canvas, standTypeKey, opts) {
     specs: [], company: null,
   };
   return createScene(M, canvas, {
-    hall, booths: [booth], focus: booth,
+    hall, booths: [booth], focus: booth, solo: true,
     colors: { ...(opts && opts.colors), floor: (opts && opts.floor) || '#f2f2f6' },
     accent: opts && opts.accent,
   });
