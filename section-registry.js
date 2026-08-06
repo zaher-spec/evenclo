@@ -325,14 +325,35 @@ export const SECTIONS = {
       { key:'survey_id', label:'Which survey', type:'select', optionsFrom:'surveys' },
       { key:'heading', label:'Heading above the survey (optional)', type:'text' } ] },
   real_estate_explorer: { label:'3D Property Explorer', icon:'🏗️', desc:'Embeds your live 3D explorer — visitors click a building to walk into it, then a unit to see its model, specs and a reserve button.',
-    defaults:{ heading:'', scene:'', height:'640' },
-    note:'This shows the real 3D explorer exactly as visitors see it at /explore. The compound, its scenes, the camera stops and the units are managed in the Real Estate page — only the framing is set here.',
+    defaults:{ heading:'', scene:'', height:'640', panel:'right', panel_width:'360', panel_open:true,
+               pins:'pill', stops:'chips', stop_notes:true, blocks:[] },
+    note:'The compound, its scenes, the camera stops, the hotspots and the units are managed in the Real Estate page. What you set here is how the explorer is framed on this page and what the floating spec panel is made of.',
     fields:[
       { key:'heading', label:'Heading above the widget (optional)', type:'text' },
-      // A page can open on one building rather than the masterplan, so a
-      // tower gets its own page without a second explorer being built.
+      // A page can open on one building rather than the masterplan, so a tower
+      // gets its own page without a second explorer being built.
       { key:'scene', label:'Open on this scene (optional)', type:'text', hint:'The scene slug, e.g. tower-3. Leave blank to open on the compound.' },
-      { key:'height', label:'Viewer height (px)', type:'text', hint:'A 3D viewport needs a real height. 640 suits most pages; 800 for a full-bleed hero.' } ] },
+      { key:'height', label:'Viewer height', type:'select', hint:'A 3D viewport needs a real height, so this is never automatic.',
+        options:[['480','Compact — 480px'],['640','Standard — 640px'],['800','Tall — 800px'],['full','Full screen']] },
+      // The panel is composed here rather than in the Real Estate console: it
+      // is page furniture, and the same compound shown at two events may want
+      // to say different things about it.
+      { key:'blocks', label:'Spec panel', type:'list', itemLabel:'Block', itemFields:[
+        { key:'type', label:'Block', type:'select', options:[
+          ['title','Scene / unit title'], ['price','Price and status'], ['specs','Specifications table'],
+          ['features','Feature list'], ['payment','Payment terms'], ['units','Unit list'],
+          ['reserve','Reserve button'], ['text','Static text'], ['html','Custom HTML']] },
+        { key:'label', label:'Title above it (optional)', type:'text' },
+        { key:'html', label:'Content — for the Static text and Custom HTML blocks', type:'textarea' } ] },
+      { key:'panel', label:'Panel position', type:'select',
+        options:[['right','Floating right'],['left','Floating left'],['hidden','No panel']] },
+      { key:'panel_width', label:'Panel width (px)', type:'text' },
+      { key:'panel_open', label:'Panel starts open', type:'checkbox' },
+      { key:'pins', label:'Hotspot pins', type:'select', hint:'Pill shows the label; a dot is a bare marker for a busy masterplan.',
+        options:[['pill','Pill with label'],['dot','Dot only']] },
+      { key:'stops', label:'Camera stop buttons', type:'select',
+        options:[['chips','Chips along the bottom'],['list','Stacked list'],['hidden','Hidden']] },
+      { key:'stop_notes', label:'Show the note under each stop', type:'checkbox' } ] },
   custom: { label:'Custom Block', icon:'</>', desc:'Free block — pair with the Advanced tab for full HTML/CSS/JS.',
     defaults:{ heading:'', body:'' },
     fields:[

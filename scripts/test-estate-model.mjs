@@ -18,6 +18,7 @@ import {
   entryScene, sceneBySlug, modelUrlFor, unitsFor, isSellable, reserveUrl,
   formatPrice, panelValues, renderPanel, slugify, escapeHtml,
   DEFAULT_PANEL_TEMPLATE, RAW_PLACEHOLDERS, PANEL_PLACEHOLDERS,
+  BLOCK_TYPES, renderPanelBody,
 } from '../estate-model.js';
 import { inspectGlb, LIMITS } from '../estate-optimize.js';
 
@@ -182,6 +183,81 @@ test('a scene with no unit selected renders without holes', () => {
   assert.ok(!out.includes('{{'), 'no placeholder survives');
   assert.ok(!out.includes('undefined'));
   assert.ok(!out.includes('null'));
+});
+
+/* ---------------- panel blocks (composed in the page editor) ---------------- */
+
+const ctx = (blocks, unit) => ({
+  cfg: blocks ? { blocks } : null,
+  ctx: { scene: scenes[3], unit: unit || null, project, strings: {}, units: unitsFor(scenes[3], units, null) },
+});
+
+test('blocks render in the order the page editor put them in', () => {
+  const { cfg, ctx: c } = ctx([{ type: 'reserve' }, { type: 'title' }], units[0]);
+  const html = renderPanelBody(cfg, c);
+  assert.ok(html.indexOf('exp-block-reserve') < html.indexOf('exp-block-title'), 'order is the editor\'s, not ours');
+});
+
+test('an empty or absent block list falls back to a complete panel', () => {
+  const { ctx: c } = ctx(null, units[0]);
+  for (const cfg of [null, {}, { blocks: [] }, { blocks: null }]) {
+    const html = renderPanelBody(cfg, c);
+    assert.ok(html.includes('exp-block-title'), 'a page that set nothing still gets a real panel');
+    assert.ok(html.includes('/register?unit=u1'));
+  }
+});
+
+test('a project with a hand-written template still gets it when no blocks are set', () => {
+  const withTpl = { ...project, panel_template: 'TEMPLATED {{unit_code}}' };
+  const c = { scene: scenes[3], unit: units[0], project: withTpl, strings: {}, units: [] };
+  assert.ok(renderPanelBody(null, c).includes('TEMPLATED A-101'), 'the console template is not orphaned by the new blocks');
+  // ...but blocks win when a page defines them, so the page editor is not
+  // silently overridden by a leftover template.
+  assert.ok(renderPanelBody({ blocks: [{ type: 'title' }] }, c).includes('exp-block-title'));
+});
+
+test('an unknown block type renders nothing rather than throwing', () => {
+  const { ctx: c } = ctx(null, units[0]);
+  // A page saved against a newer vocabulary must degrade, not break.
+  assert.equal(renderPanelBody({ blocks: [{ type: 'not_a_block' }] }, c), '');
+  assert.doesNotThrow(() => renderPanelBody({ blocks: [null, {}, { type: '' }] }, c));
+});
+
+test('unit-only blocks stay quiet when nothing is selected', () => {
+  const { ctx: c } = ctx(null, null);
+  assert.equal(renderPanelBody({ blocks: [{ type: 'price' }] }, c), '', 'no unit, no price');
+  assert.ok(renderPanelBody({ blocks: [{ type: 'title' }] }, c).includes('Type A'), 'the scene title still shows');
+});
+
+test('the custom HTML block is emitted, the static text block is escaped', () => {
+  const { ctx: c } = ctx(null, units[0]);
+  // html is admin-authored, same trust as the custom section type.
+  assert.ok(renderPanelBody({ blocks: [{ type: 'html', html: '<hr id="x">' }] }, c).includes('<hr id="x">'));
+  // text is not markup, whoever typed it.
+  const txt = renderPanelBody({ blocks: [{ type: 'text', html: '<b>hi</b>' }] }, c);
+  assert.ok(txt.includes('&lt;b&gt;hi&lt;/b&gt;') && !txt.includes('<b>hi</b>'));
+});
+
+test('a block label becomes its heading, and an unlabelled block has none', () => {
+  const { ctx: c } = ctx(null, units[0]);
+  assert.ok(renderPanelBody({ blocks: [{ type: 'specs', label: 'The numbers' }] }, c).includes('>The numbers<'));
+  assert.ok(!renderPanelBody({ blocks: [{ type: 'specs' }] }, c).includes('exp-block-title'));
+});
+
+test('the units block marks the selected row and links only sellable ones', () => {
+  const c = { scene: scenes[3], unit: units[1], project, strings: {}, units: unitsFor(scenes[3], units, null) };
+  const html = renderPanelBody({ blocks: [{ type: 'units' }] }, c);
+  assert.ok(html.includes('data-unit="u2" class="on"'), 'the selected unit is marked for the click handler');
+  assert.ok(html.includes('/register?unit=u1'));
+  assert.ok(!html.includes('/register?unit=u3'), 'a sold unit gets no link');
+});
+
+test('every advertised block type produces something for a full context', () => {
+  const c = { scene: scenes[3], unit: units[0], project, strings: {}, units: unitsFor(scenes[3], units, null) };
+  for (const { key } of BLOCK_TYPES()) {
+    const html = renderPanelBody({ blocks: [{ type: key, html: 'x' }] }, c);
+    assert.ok(html.length, `block "${key}" is offered in the editor but renders nothing`);
+  }
 });
 
 /* ---------------- odds and ends ---------------- */

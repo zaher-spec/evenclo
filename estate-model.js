@@ -193,6 +193,97 @@ function renderPanel(template, scene, unit, project, strings) {
   });
 }
 
+/* ------------------------------------------------------------------ *
+ * Panel blocks.
+ *
+ * The spec panel is composed in the page editor as an ordered list of blocks,
+ * each of which reads the CURRENT selection. The same function renders the
+ * first panel server-side and every later one in the browser as the visitor
+ * clicks around, so what an editor arranges is what a buyer reads.
+ *
+ * A block is {type, label?, html?}. Anything whose type is unknown renders
+ * nothing rather than throwing — a page saved against a newer vocabulary must
+ * degrade, not break.
+ * ------------------------------------------------------------------ */
+
+function BLOCK_TYPES() {
+  return [
+    { key: 'title',    label: 'Scene / unit title' },
+    { key: 'price',    label: 'Price and status' },
+    { key: 'specs',    label: 'Specifications table' },
+    { key: 'features', label: 'Feature list' },
+    { key: 'payment',  label: 'Payment terms' },
+    { key: 'units',    label: 'Unit list' },
+    { key: 'reserve',  label: 'Reserve button' },
+    { key: 'text',     label: 'Static text' },
+    { key: 'html',     label: 'Custom HTML' },
+  ];
+}
+
+// A panel that is worth looking at before anyone opens the page editor.
+function DEFAULT_BLOCKS() {
+  return [
+    { type: 'title' }, { type: 'price' }, { type: 'specs' },
+    { type: 'features' }, { type: 'units' }, { type: 'payment' }, { type: 'reserve' },
+  ];
+}
+
+function unitLine(unit, strings) {
+  const S = strings || {};
+  const bits = [];
+  if (unit.building) bits.push(unit.building);
+  if (unit.floor) bits.push(`${S.floor || 'Floor'} ${unit.floor}`);
+  return bits.join(' · ');
+}
+
+function unitsBlockHtml(units, project, strings, selectedId) {
+  const S = strings || {};
+  if (!units.length) return '';
+  return `<table class="exp-units"><tbody>${units.map(u => `<tr data-unit="${escapeHtml(u.id)}"${u.id === selectedId ? ' class="on"' : ''}>
+    <td><span class="exp-dot ${escapeHtml(u.status)}"></span>${escapeHtml(u.unit_code)}</td>
+    <td>${escapeHtml(u.floor || '')}</td>
+    <td>${escapeHtml(formatPrice(u, project && project.currency))}</td>
+    <td>${isSellable(u)
+      ? `<a target="_top" href="${escapeHtml(reserveUrl(u))}">${escapeHtml(S.reserveShort || 'Reserve')}</a>`
+      : `<span class="exp-muted">${escapeHtml(u.status === 'sold' ? (S.sold || 'Sold') : (S.reserved || 'Reserved'))}</span>`}</td>
+  </tr>`).join('')}</tbody></table>`;
+}
+
+function renderBlock(block, ctx) {
+  const { scene, unit, project, strings, units } = ctx;
+  const S = strings || {};
+  const v = panelValues(scene, unit, project, S);
+  const wrap = (body, cls) => body ? `<div class="exp-block exp-block-${cls}">${block.label ? `<h4 class="exp-block-title">${escapeHtml(block.label)}</h4>` : ''}${body}</div>` : '';
+
+  switch (block && block.type) {
+    case 'title':
+      return wrap(
+        `<h3 class="exp-title">${escapeHtml(unit ? unit.unit_code : v.scene_name)}</h3>` +
+        (unit ? `<p class="exp-sub">${escapeHtml(unitLine(unit, S))}</p>` : '') +
+        (v.description ? `<p class="exp-desc">${escapeHtml(v.description)}</p>` : ''), 'title');
+    case 'price':
+      if (!unit) return '';
+      return wrap(
+        (v.price ? `<div class="exp-price">${escapeHtml(v.price)}</div>` : '') +
+        `<span class="exp-status ${escapeHtml(unit.status)}">${escapeHtml(S[unit.status] || unit.status)}</span>`, 'price');
+    case 'specs':    return wrap(v.specs_table, 'specs');
+    case 'features': return wrap(v.features, 'features');
+    case 'payment':  return wrap(v.payment_terms, 'payment');
+    case 'units':    return wrap(unitsBlockHtml(units || [], project, S, unit && unit.id), 'units');
+    case 'reserve':  return wrap(v.reserve_cta, 'reserve');
+    case 'text':     return wrap(block.html ? `<p>${escapeHtml(block.html)}</p>` : '', 'text');
+    // Authored by an admin in the page editor, same trust level as the custom
+    // section type, so it is emitted as written.
+    case 'html':     return wrap(block.html || '', 'html');
+    default:         return '';
+  }
+}
+
+function renderBlocks(blocks, ctx) {
+  const list = (Array.isArray(blocks) && blocks.length) ? blocks : DEFAULT_BLOCKS();
+  return list.map(b => renderBlock(b, ctx)).join('');
+}
+
 // What a project gets before anyone writes a template — a complete panel, so a
 // compound is presentable the moment its scenes are uploaded.
 function DEFAULT_PANEL_TEMPLATE() {
@@ -208,9 +299,24 @@ function DEFAULT_PANEL_TEMPLATE() {
   ].join('\n');
 }
 
+/**
+ * The panel, whichever way this project authors it. Blocks composed in the page
+ * editor win; a project that still carries a hand-written {{placeholder}}
+ * template keeps using it; anything else gets the default blocks. Three routes
+ * in, one function out, so no caller has to know which is in play.
+ */
+function renderPanelBody(cfg, ctx) {
+  if (cfg && Array.isArray(cfg.blocks) && cfg.blocks.length) return renderBlocks(cfg.blocks, ctx);
+  if (ctx.project && String(ctx.project.panel_template || '').trim()) {
+    return renderPanel(ctx.project.panel_template, ctx.scene, ctx.unit, ctx.project, ctx.strings);
+  }
+  return renderBlocks(null, ctx);
+}
+
 export {
   escapeHtml, slugify, entryScene, sceneBySlug, modelUrlFor, unitsFor,
   isSellable, reserveUrl, formatPrice, panelValues, renderPanel,
   specsTableHtml, featuresHtml, paymentHtml, reserveCtaHtml,
   PANEL_PLACEHOLDERS, RAW_PLACEHOLDERS, DEFAULT_PANEL_TEMPLATE,
+  BLOCK_TYPES, DEFAULT_BLOCKS, renderBlock, renderBlocks, renderPanelBody, unitLine,
 };

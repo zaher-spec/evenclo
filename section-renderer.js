@@ -4,6 +4,7 @@
 
 import { getTemplate, DEFAULT_TEMPLATE_KEY } from './templates/site-templates.js';
 import { t, fontFor, localeFor, mergeI18n, localize } from './i18n.js';
+import { scriptJson } from './script-json.js';
 
 // ---------- helpers ----------
 
@@ -1027,19 +1028,46 @@ function renderRealEstateExplorer(content, event) {
   const id = `evc-re-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
     ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
-  // Clamped rather than trusted: a height typed as "1e9" or "0" would give the
-  // page an unusable iframe, and the field is free text so both are reachable.
-  const height = Math.min(1400, Math.max(320, parseInt(content.height, 10) || 640));
+  // "full" fills the screen; anything else is clamped rather than trusted,
+  // since a height typed as "1e9" or "0" would give the page an unusable frame.
+  const full = String(content.height) === 'full';
+  const height = full ? '100dvh' : `${Math.min(1400, Math.max(320, parseInt(content.height, 10) || 640))}px`;
   // ?s=<slug> opens the explorer on one building, so a tower can have its own
   // page without a second explorer existing.
   const scene = content.scene ? `&amp;s=${encodeURIComponent(String(content.scene).trim())}` : '';
-  return `<section class="evc-section evc-reg-form-section" id="${id}">
-  <div class="evc-container evc-reg-form-inner">
+
+  // How the explorer is dressed, and what its floating panel is made of. Posted
+  // in rather than passed on the URL: the blocks carry authored HTML, which a
+  // query string is the wrong place for. The explorer ships complete defaults,
+  // so a page that never sends this still renders a finished product.
+  const cfg = {
+    blocks: Array.isArray(content.blocks) ? content.blocks.filter(b => b && b.type) : null,
+    panel: content.panel || 'right',
+    panelWidth: Math.min(680, Math.max(240, parseInt(content.panel_width, 10) || 360)),
+    panelOpen: content.panel_open !== false,
+    pins: content.pins || 'pill',
+    stops: content.stops || 'chips',
+    notes: content.stop_notes !== false,
+  };
+
+  return `<section class="evc-section evc-reg-form-section${full ? ' evc-re-full' : ''}" id="${id}">
+  <div class="${full ? 'evc-re-bleed' : 'evc-container evc-reg-form-inner'}">
     ${heading}
-    <iframe class="evc-reg-frame" src="/explore?embed=1&amp;lang=${LANG}${scene}" title="${escapeAttr(T("3D property explorer"))}"
+    <iframe class="evc-reg-frame" id="${id}-f" src="/explore?embed=1&amp;lang=${LANG}${scene}" title="${escapeAttr(T("3D property explorer"))}"
             loading="lazy"
-            style="width:100%;border:0;display:block;height:${height}px;"></iframe>
+            style="width:100%;border:0;display:block;height:${height};"></iframe>
   </div>
+  <script>
+  (function(){
+    var f = document.getElementById('${id}-f');
+    var cfg = ${scriptJson(cfg)};
+    var send = function(){ try { f.contentWindow.postMessage({ type: 'evc-estate-config', config: cfg }, '*'); } catch (e) {} };
+    // Both, because a cached iframe can finish before this script parses and
+    // then the load event never comes.
+    f.addEventListener('load', send);
+    if (f.contentWindow && f.contentDocument && f.contentDocument.readyState === 'complete') send();
+  })();
+  </script>
 </section>`;
 }
 
@@ -3024,6 +3052,10 @@ dialog.evc-modal[open] { animation: evc-modal-in 0.28s cubic-bezier(.22,.61,.36,
 
 /* ── Registration Form ──────────────────────────────────── */
 .evc-reg-form-section { background: var(--ev-surface); }
+/* The explorer at "full" height: edge to edge, no container gutter and no
+   section padding, because the model IS the page at that size. */
+.evc-re-full { padding: 0 !important; }
+.evc-re-bleed { width: 100%; max-width: none; padding: 0; }
 .evc-reg-form-inner { max-width: 520px; }
 .evc-reg-heading { margin-bottom: 32px; }
 .evc-reg-form { display: flex; flex-direction: column; gap: 16px; }
