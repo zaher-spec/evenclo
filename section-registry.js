@@ -350,7 +350,7 @@ export const SECTIONS = {
         { key:'html', label:'Content — for the Static text and Custom HTML blocks', type:'textarea' },
         // A masterplan panel has no price and nothing to reserve; a unit type
         // has both. Blank means the block shows on every scene.
-        { key:'scenes', label:'Only on these scenes (optional)', type:'text', hint:'Scene slugs, comma separated — e.g. type-a, type-b. Leave blank to show everywhere.' } ] },
+        { key:'scenes', label:'Only on these scenes (optional)', type:'text', hint:'Scene names or slugs, comma separated — e.g. Tower 1, Type A. Leave blank to show on every scene.' } ] },
       { key:'panel', label:'Panel position', type:'select',
         options:[['right','Floating right'],['left','Floating left'],['hidden','No panel']] },
       { key:'panel_width', label:'Panel width (px)', type:'text' },

@@ -290,8 +290,14 @@ function renderBlock(block, ctx) {
 function blockAppliesTo(block, scene) {
   const only = String((block && block.scenes) || '').trim();
   if (!only) return true;
-  const slug = String((scene && scene.slug) || '').toLowerCase();
-  return only.split(',').map(s => s.trim().toLowerCase()).filter(Boolean).includes(slug);
+  if (!scene) return false;
+  // Matched on the NAME as readily as the slug, both normalised. Whoever fills
+  // this in is looking at a scene called "Tower 1" in the Real Estate console;
+  // requiring them to know it is stored as "tower-1" produces a block that
+  // silently never appears, which is indistinguishable from a broken panel.
+  const norm = (s) => (String(s || '').trim() ? slugify(s) : '');
+  const want = new Set([norm(scene.slug), norm(scene.name)].filter(Boolean));
+  return only.split(',').map(norm).filter(Boolean).some(s => want.has(s));
 }
 
 function renderBlocks(blocks, ctx) {

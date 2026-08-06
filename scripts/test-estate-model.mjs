@@ -277,6 +277,19 @@ test('a block can be limited to named scenes', () => {
   assert.ok(!onPlan.includes('exp-block-reserve'), 'no reserve button on the masterplan');
 });
 
+test('scene scoping accepts the display name, not just the slug', () => {
+  // What someone actually types is what they see in the Real Estate console:
+  // "Tower 1", not "tower-1". Requiring the slug produced a block that never
+  // rendered anywhere, which looked exactly like a broken panel.
+  const s3 = { slug: 'tower-3', name: 'Tower 3' };
+  assert.equal(blockAppliesTo({ scenes: 'Tower 3' }, s3), true, 'the name works');
+  assert.equal(blockAppliesTo({ scenes: 'tower-3' }, s3), true, 'the slug still works');
+  assert.equal(blockAppliesTo({ scenes: 'TOWER 3' }, s3), true);
+  assert.equal(blockAppliesTo({ scenes: 'Tower 1, Tower 3' }, s3), true, 'either entry in a list');
+  assert.equal(blockAppliesTo({ scenes: 'Tower 1' }, s3), false, 'a genuine miss is still a miss');
+  assert.equal(blockAppliesTo({ scenes: 'Tower 1' }, null), false, 'no scene, no match');
+});
+
 test('scene scoping is a list, tolerant of spacing and case', () => {
   assert.equal(blockAppliesTo({ scenes: ' Type-A , tower-1 ' }, { slug: 'tower-1' }), true);
   assert.equal(blockAppliesTo({ scenes: 'type-a' }, { slug: 'TYPE-A' }), true);
