@@ -1062,8 +1062,14 @@ function renderRealEstateExplorer(content, event) {
     var f = document.getElementById('${id}-f');
     var cfg = ${scriptJson(cfg)};
     var send = function(){ try { f.contentWindow.postMessage({ type: 'evc-estate-config', config: cfg }, '*'); } catch (e) {} };
-    // Both, because a cached iframe can finish before this script parses and
-    // then the load event never comes.
+    // The explorer says when it is listening, and that is the send that
+    // actually matters: its listener goes up before its first await, but the
+    // frame's own load event fires earlier still, so a send timed on that
+    // alone lands before anything can hear it and the page silently keeps the
+    // defaults. The other two are belt and braces for a cached frame.
+    window.addEventListener('message', function(e){
+      if (e.source === f.contentWindow && e.data && e.data.type === 'evc-estate-ready') send();
+    });
     f.addEventListener('load', send);
     if (f.contentWindow && f.contentDocument && f.contentDocument.readyState === 'complete') send();
   })();

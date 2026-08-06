@@ -275,14 +275,29 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
   var PREVIEW = ${scriptJson(!!preview)};
   if (!PROJECT || !PROJECT.scenes || !PROJECT.scenes.length) return;
 
-  var EM = await import('/estate-model.js');
-  var qs = function(s){ return document.querySelector(s); };
-
   // Panel composition and the look of the furniture come from the page editor,
-  // posted in by the section on load. Until (or unless) that arrives, the
-  // defaults below are a complete product — /explore is a real page on its own.
+  // posted in by the section. Until (or unless) that arrives, the defaults
+  // below are a complete product — /explore is a real page on its own.
   var CFG = { blocks: null, panel: 'right', panelWidth: 360, panelOpen: true,
               pins: 'pill', stops: 'chips', notes: true };
+
+  // REGISTERED SYNCHRONOUSLY, BEFORE THE FIRST await, AND THEN ANNOUNCED.
+  // The parent posts its config when the iframe fires its load event, which
+  // happens well before a dynamic import resolves — so a listener installed
+  // after the await never hears it, and the page silently keeps defaults. The
+  // config is buffered here and applied once there is something to apply it
+  // to; the ready ping covers the parent that has not sent yet.
+  var pending = null, applyCfg = null;
+  window.addEventListener('message', function(e){
+    var d = e.data;
+    if (!d || d.type !== 'evc-estate-config' || !d.config) return;
+    for (var k in d.config) if (d.config[k] != null) CFG[k] = d.config[k];
+    if (applyCfg) applyCfg(); else pending = true;
+  });
+  try { parent.postMessage({ type: 'evc-estate-ready' }, '*'); } catch (e) {}
+
+  var EM = await import('/estate-model.js');
+  var qs = function(s){ return document.querySelector(s); };
 
   // The trail behind the visitor. The breadcrumb is history, not stored
   // parentage — which is what lets one "Type A" scene read correctly whether it
@@ -292,7 +307,7 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
 
   function here(){ return trail[trail.length - 1]; }
 
-  function applyCfg(){
+  applyCfg = function(){
     var panel = qs('#exp-panel');
     document.documentElement.style.setProperty('--exp-panel-w', (CFG.panelWidth || 360) + 'px');
     panel.classList.toggle('exp-panel-left', CFG.panel === 'left');
@@ -302,20 +317,13 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
     else setPanel(CFG.panelOpen !== false);
     if (CFG.stops === 'hidden') qs('#exp-stops').hidden = true;
     renderSide();
-  }
+  };
   function setPanel(open){
     qs('#exp-panel').hidden = !open;
     qs('#exp-open').hidden = open || CFG.panel === 'hidden';
   }
   qs('#exp-close').addEventListener('click', function(){ setPanel(false); });
   qs('#exp-open').addEventListener('click', function(){ setPanel(true); });
-
-  window.addEventListener('message', function(e){
-    var d = e.data;
-    if (!d || d.type !== 'evc-estate-config' || !d.config) return;
-    for (var k in d.config) if (d.config[k] != null) CFG[k] = d.config[k];
-    applyCfg();
-  });
 
   function renderCrumbs(){
     var el = qs('#exp-crumbs');
