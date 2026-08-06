@@ -751,7 +751,21 @@ function buildFields(container, fields, data, prefix, s, src) {
       wrap.innerHTML = `<label>${escapeHtml(f.label)}</label>`;
       const listWrap = document.createElement('div');
       wrap.appendChild(listWrap);
-      const items = Array.isArray(val) ? val : [];
+      let items = Array.isArray(val) ? val : [];
+      // A field marked seedFromDefault shows its default list rather than an
+      // empty box, because the thing it configures ALREADY renders that list on
+      // the page. Without this the editor shows nothing, the first "+ Add"
+      // replaces an invisible default set with one item, and it reads as having
+      // wiped the section. Opt-in per field so lists that are legitimately
+      // empty (an FAQ someone cleared) stay empty.
+      if (f.seedFromDefault && !items.length) {
+        const dflt = ((SECTIONS[s.type] || {}).defaults || {})[f.key];
+        if (Array.isArray(dflt) && dflt.length) {
+          items = JSON.parse(JSON.stringify(dflt));
+          put(path, items);
+          scheduleContentSave(s);
+        }
+      }
       // While translating, the English list drives how many items exist: you
       // translate the items that are there, you don't add language-only ones.
       const srcItems = Array.isArray(srcVal) ? srcVal : [];

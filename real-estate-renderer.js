@@ -90,6 +90,12 @@ html, body { margin: 0; padding: 0; background: var(--exp-bg); color: var(--exp-
 .exp-stops button:hover { background: rgba(12,14,18,.85); }
 .exp-stops button.on { background: var(--exp-accent); color: #1a1a1a; border-color: transparent; }
 .exp-stops-list { flex-direction: column; align-items: flex-start; }
+/* The bottom bar runs the width of the stage, so an open panel sits on top of
+   whichever end it is pinned to — the slider on the right, the stop buttons on
+   the left. Give the bar the panel's width back as padding while it is open. */
+.exp-stage.panel-right .exp-bottom { padding-inline-end: calc(var(--exp-panel-w) + 30px); }
+.exp-stage.panel-left  .exp-bottom { padding-inline-start: calc(var(--exp-panel-w) + 30px); }
+.exp-stage.panel-left  .exp-top    { padding-inline-start: calc(var(--exp-panel-w) + 30px); }
 .exp-cut { display: flex; align-items: center; gap: 9px; color: #fff; font-size: 12px; font-weight: 600;
   background: rgba(12,14,18,.62); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.16);
   border-radius: 999px; padding: 7px 15px; margin-inline-start: auto; }
@@ -163,6 +169,11 @@ html, body { margin: 0; padding: 0; background: var(--exp-bg); color: var(--exp-
   .exp-panel { inset-block: auto 0; inset-inline: 0; width: auto; max-width: none;
     max-height: 58dvh; border-radius: 18px 18px 0 0; }
   .exp-bottom { inset-block-end: auto; inset-block-start: 58px; background: none; }
+  /* The sheet spans the full width down here, so there is no side to dodge —
+     the desktop padding would just squeeze the controls into a column. */
+  .exp-stage.panel-right .exp-bottom,
+  .exp-stage.panel-left .exp-bottom,
+  .exp-stage.panel-left .exp-top { padding-inline: 18px; }
   .exp-cut { margin-inline-start: 0; }
   .exp-open { inset-block-end: 16px; inset-inline: 16px; }
 }
@@ -309,6 +320,14 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
 
   applyCfg = function(){
     var panel = qs('#exp-panel');
+    var root = document.documentElement;
+    var C = CFG.colors || {};
+    // Every surface in here is built on these three variables, so setting the
+    // accent once repaints the pins, the active stop chip, the slider thumb and
+    // the reserve button together.
+    if (C.surface) root.style.setProperty('--exp-surface', C.surface);
+    if (C.text) { root.style.setProperty('--exp-text', C.text); root.style.setProperty('--exp-muted', C.text); }
+    if (C.accent) { root.style.setProperty('--exp-accent', C.accent); root.style.setProperty('--exp-primary', C.accent); }
     if (CFG.css) {
       // One style element, reused, so re-applying config does not stack copies.
       var st = document.getElementById('exp-custom-css');
@@ -327,6 +346,11 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
   function setPanel(open){
     qs('#exp-panel').hidden = !open;
     qs('#exp-open').hidden = open || CFG.panel === 'hidden';
+    // Only reserve room for the panel while it is actually up — closing it
+    // should give the stage its full width back.
+    var stage = qs('#exp-stage');
+    stage.classList.toggle('panel-right', open && CFG.panel !== 'left' && CFG.panel !== 'hidden');
+    stage.classList.toggle('panel-left', open && CFG.panel === 'left');
   }
   qs('#exp-close').addEventListener('click', function(){ setPanel(false); });
   qs('#exp-open').addEventListener('click', function(){ setPanel(true); });

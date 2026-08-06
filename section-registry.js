@@ -326,7 +326,10 @@ export const SECTIONS = {
       { key:'heading', label:'Heading above the survey (optional)', type:'text' } ] },
   real_estate_explorer: { label:'3D Property Explorer', icon:'🏗️', desc:'Embeds your live 3D explorer — visitors click a building to walk into it, then a unit to see its model, specs and a reserve button.',
     defaults:{ heading:'', scene:'', height:'640', panel:'right', panel_width:'360', panel_open:true,
-               pins:'pill', stops:'chips', stop_notes:true, blocks:[] },
+               pins:'pill', stops:'chips', stop_notes:true, panel_bg:'', panel_text:'', accent:'',
+               blocks:[
+                 { type:'title' }, { type:'price' }, { type:'specs' }, { type:'features' },
+                 { type:'units' }, { type:'payment' }, { type:'reserve' } ] },
     note:'The compound, its scenes, the camera stops, the hotspots and the units are managed in the Real Estate page. What you set here is how the explorer is framed on this page and what the floating spec panel is made of.',
     fields:[
       { key:'heading', label:'Heading above the widget (optional)', type:'text' },
@@ -338,7 +341,7 @@ export const SECTIONS = {
       // The panel is composed here rather than in the Real Estate console: it
       // is page furniture, and the same compound shown at two events may want
       // to say different things about it.
-      { key:'blocks', label:'Spec panel', type:'list', itemLabel:'Block', itemFields:[
+      { key:'blocks', label:'Spec panel', type:'list', itemLabel:'Block', seedFromDefault:true, itemFields:[
         { key:'type', label:'Block', type:'select', options:[
           ['title','Scene / unit title'], ['price','Price and status'], ['specs','Specifications table'],
           ['features','Feature list'], ['payment','Payment terms'], ['units','Unit list'],
@@ -357,6 +360,13 @@ export const SECTIONS = {
       { key:'stops', label:'Camera stop buttons', type:'select',
         options:[['chips','Chips along the bottom'],['list','Stacked list'],['hidden','Hidden']] },
       { key:'stop_notes', label:'Show the note under each stop', type:'checkbox' },
+      // The explorer inherits the event's branding by default. These override
+      // it for this page only — they drive CSS variables the whole widget is
+      // built on, so the accent reaches the pins, the active stop chip, the
+      // section slider and the reserve button together.
+      { key:'panel_bg', label:'Panel background', type:'text', hint:'Any CSS colour, e.g. #101018 or rgba(20,16,32,.9). Blank uses your event surface colour.' },
+      { key:'panel_text', label:'Panel text colour', type:'text', hint:'Blank uses your event text colour.' },
+      { key:'accent', label:'Accent — pins, active stop, slider', type:'text', hint:'Blank uses your event accent colour.' },
       // The section's own Advanced-tab CSS lands on the parent page and cannot
       // reach inside the frame, so restyling the explorer needs its own field.
       { key:'panel_css', label:'Custom CSS for the explorer', type:'textarea',

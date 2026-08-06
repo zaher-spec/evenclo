@@ -1052,6 +1052,14 @@ function renderRealEstateExplorer(content, event) {
     // PARENT page and so cannot reach anything in here — this is the only way
     // to restyle the panel, the pins or the chips.
     css: String(content.panel_css || '').trim() || null,
+    // Set as CSS variables inside the frame, so one accent value reaches the
+    // pins, the active stop chip, the slider and the reserve button at once.
+    // Blank means inherit the event's branding, which is the normal case.
+    colors: {
+      surface: String(content.panel_bg || '').trim() || null,
+      text: String(content.panel_text || '').trim() || null,
+      accent: String(content.accent || '').trim() || null,
+    },
   };
 
   // NOT evc-reg-form-inner: that is the registration form's 520px reading
