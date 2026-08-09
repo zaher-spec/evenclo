@@ -666,10 +666,22 @@ function searchBox(lang) {
   </div>`;
 }
 
-function shell(lang, { title, description, body, canonical }) {
+const KB_ORIGIN = 'https://knowledge.evenclo.com';
+
+function shell(lang, { title, description, body, canonical, jsonLd }) {
   const dir = dirFor(lang);
   const other = lang === 'ar' ? 'en' : 'ar';
   const otherLabel = lang === 'ar' ? 'English' : 'العربية';
+  // hreflang has to be fully qualified — a relative href is ignored, which is
+  // what `href="?lang=ar"` was doing here — and every URL in a cluster has to
+  // point at every other one INCLUDING itself, or Google drops the cluster.
+  // The query string is a legitimate URL for this: unlike the marketing home
+  // page, ?lang=ar really does return a different document, rendered per
+  // language on the server.
+  const alt = canonical
+    ? ['en', 'ar'].map(l => `<link rel="alternate" hreflang="${l}" href="${esc(canonical)}${l === 'en' ? '' : '?lang=ar'}">`).join('\n')
+      + `\n<link rel="alternate" hreflang="x-default" href="${esc(canonical)}">`
+    : `<link rel="alternate" hreflang="${other}" href="?lang=${other}">`;
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}">
 <head>
@@ -677,8 +689,9 @@ function shell(lang, { title, description, body, canonical }) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description || '')}">
-${canonical ? `<link rel="canonical" href="${esc(canonical)}">` : ''}
-<link rel="alternate" hreflang="${other}" href="?lang=${other}">
+${canonical ? `<link rel="canonical" href="${esc(canonical)}${lang === 'ar' ? '?lang=ar' : ''}">` : ''}
+${alt}
+${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : ''}
 <link rel="stylesheet" href="/kb-tokens.css">
 <style>${CSS}</style>
 </head>
@@ -781,10 +794,44 @@ export function renderKbArticle(lang, a) {
   </section>` : ''}
 </main>`;
 
+  const url = `${KB_ORIGIN}/a/${a.slug}`;
   return shell(lang, {
     title: `${a.title} — ${t(lang, 'evenclo help center')}`,
     description: a.summary,
-    canonical: `https://knowledge.evenclo.com/a/${a.slug}`,
+    canonical: url,
+    // 128 guides is the largest indexable surface either property has, and it
+    // was carrying no structured data at all. TechArticle rather than Article:
+    // these are step-by-step instructions for operating software, which is what
+    // the type is for, and it is what a retrieval pass wants to distinguish
+    // from marketing copy on the main site.
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'TechArticle',
+          '@id': `${url}#article`,
+          headline: a.title,
+          description: a.summary,
+          inLanguage: lang,
+          articleSection: catLabel(cat, lang),
+          keywords: a.keywords || undefined,
+          mainEntityOfPage: url,
+          isPartOf: { '@type': 'WebSite', name: t(lang, 'evenclo help center'), url: KB_ORIGIN + '/' },
+          author: { '@type': 'Organization', name: 'evenclo', url: 'https://evenclo.com/' },
+          publisher: { '@type': 'Organization', name: 'evenclo', url: 'https://evenclo.com/' },
+          about: { '@type': 'SoftwareApplication', name: 'evenclo', applicationCategory: 'BusinessApplication', operatingSystem: 'Web, Android' },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          '@id': `${url}#breadcrumb`,
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: t(lang, 'Help center'), item: KB_ORIGIN + '/' },
+            { '@type': 'ListItem', position: 2, name: catLabel(cat, lang), item: `${KB_ORIGIN}/c/${cat.key}` },
+            { '@type': 'ListItem', position: 3, name: a.title, item: url },
+          ],
+        },
+      ],
+    },
     body,
   });
 }
@@ -801,10 +848,39 @@ export function renderKbCategory(lang, catKey) {
     ${g.articles.map(a => `<li><a href="/a/${esc(a.slug)}"><strong>${esc(a.title)}</strong><span>${esc(a.summary)}</span></a></li>`).join('')}
   </ul>
 </main>`;
+  const url = `${KB_ORIGIN}/c/${g.cat.key}`;
   return shell(lang, {
     title: `${catLabel(g.cat, lang)} — ${t(lang, 'evenclo help center')}`,
     description: catBlurb(g.cat, lang),
-    canonical: `https://knowledge.evenclo.com/c/${g.cat.key}`,
+    canonical: url,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          '@id': `${url}#page`,
+          name: catLabel(g.cat, lang),
+          description: catBlurb(g.cat, lang),
+          url,
+          inLanguage: lang,
+        },
+        {
+          '@type': 'ItemList',
+          '@id': `${url}#list`,
+          itemListElement: g.articles.map((a, i) => ({
+            '@type': 'ListItem', position: i + 1, name: a.title, url: `${KB_ORIGIN}/a/${a.slug}`,
+          })),
+        },
+        {
+          '@type': 'BreadcrumbList',
+          '@id': `${url}#breadcrumb`,
+          itemListElement: [
+            { '@type': 'ListItem', position: 1, name: t(lang, 'Help center'), item: KB_ORIGIN + '/' },
+            { '@type': 'ListItem', position: 2, name: catLabel(g.cat, lang), item: url },
+          ],
+        },
+      ],
+    },
     body,
   });
 }

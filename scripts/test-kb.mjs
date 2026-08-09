@@ -16,9 +16,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CATEGORIES, mdToHtml, getArticle, allArticles, byCategory, searchIndex,
-  captureList, loadErrors, renderKbHome, renderKbArticle, renderKbCategory,
-  renderKbNotFound, renderSitemap,
+  CATEGORIES, mdToHtml, getArticle, allArticles, byCategory, searchIndex, captureList, loadErrors, renderKbHome, renderKbArticle, renderKbCategory, renderKbNotFound, renderSitemap,
 } from '../kb-renderer.js';
 import { dirFor } from '../i18n.js';
 
@@ -364,6 +362,35 @@ t('no page inlines a bare JSON payload into a script block', () => {
   for (const page of [renderKbHome('en'), renderKbHome('ar')]) {
     const scripts = page.match(/<script>[\s\S]*?<\/script>/g) || [];
     for (const s of scripts) assert.ok(!/<\/script>/.test(s.slice(8, -9)));
+  }
+});
+
+t('articles and categories carry structured data', () => {
+  const a = getArticle('en', 'checkin-scan');
+  for (const [page, types] of [
+    [renderKbArticle('en', a), ['TechArticle', 'BreadcrumbList']],
+    [renderKbCategory('en', 'onsite'), ['CollectionPage', 'ItemList', 'BreadcrumbList']],
+  ]) {
+    const m = page.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+    assert.ok(m, 'no ld+json block');
+    const graph = JSON.parse(m[1])['@graph'];
+    for (const type of types) assert.ok(graph.some(n => n['@type'] === type), `missing ${type}`);
+    // JSON.stringify will happily emit </script> and end the block early.
+    assert.ok(!/<\/script>/.test(m[1]));
+  }
+});
+
+t('hreflang is absolute, reciprocal and self-referencing', () => {
+  // A relative hreflang href is ignored outright, and a cluster that does not
+  // include the page itself is dropped. Both were true here before.
+  for (const [lang, page] of [['en', renderKbArticle('en', getArticle('en', 'checkin-scan'))],
+    ['ar', renderKbArticle('ar', getArticle('ar', 'checkin-scan'))]]) {
+    const links = [...page.matchAll(/hreflang="([a-z-]+)" href="([^"]+)"/g)].map(m => [m[1], m[2]]);
+    assert.equal(links.length, 3, `${lang}: expected en, ar and x-default`);
+    for (const [, href] of links) assert.match(href, /^https:\/\/knowledge\.evenclo\.com\//, 'hreflang must be absolute');
+    assert.ok(links.some(([l]) => l === 'x-default'));
+    const canon = page.match(/rel="canonical" href="([^"]+)"/)[1];
+    assert.ok(links.some(([, href]) => href === canon), `${lang}: no self-referencing alternate`);
   }
 });
 
