@@ -165,8 +165,8 @@ export function renderExhibitorGateHtml({ event, error, lang = 'en' }) {
   return `<!DOCTYPE html><html lang="${esc(L)}" dir="${dirFor(L)}"><head><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${esc(T('Exhibitor portal'))} — ${esc(event.title || '')}</title>
-<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFor(L, event.font_family || 'Inter'))}:wght@400;600;700;800&display=swap" rel="stylesheet" />
-<style>${css(event, L)}</style></head><body>
+<style>${css(event, L)}</style>
+<link rel="stylesheet" href="/portal-skin.css" /></head><body>
 <div class="gate">
   ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="" style="max-height:44px;margin-bottom:18px;" />` : ''}
   <h1>${esc(T(error ? "This link didn't work" : 'Exhibitor portal'))}</h1>
@@ -262,8 +262,8 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   return `<!DOCTYPE html><html lang="${esc(L)}" dir="${dirFor(L)}"><head><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>${esc(T('Exhibitor portal'))} — ${esc(event.title || '')}</title>
-<link href="https://fonts.googleapis.com/css2?family=${encodeURIComponent(fontFor(L, event.font_family || 'Inter'))}:wght@400;600;700;800&display=swap" rel="stylesheet" />
 <style>${css(event, L)}</style>
+<link rel="stylesheet" href="/portal-skin.css" />
 <!-- The stand editor mounts the same booth-scene.js the plan and the console
      do, and three's addons import the bare specifier "three". Declaring a map
      costs nothing until something imports; the pin must match the other hosts

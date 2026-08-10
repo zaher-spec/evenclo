@@ -536,6 +536,10 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
 })();
 </script>`;
 
+  // portal-skin.css only for the exhibitor's own view (no ?t=, no pick): they
+  // arrive here from the portal and the two must not be two themes. An
+  // attendee's link and the card iframed into the registration form stay on the
+  // event's branding.
   return `<!DOCTYPE html>
 <html lang="${esc(L)}" dir="${dirFor(L)}">
 <head>
@@ -547,6 +551,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${esc(gfUrl)}" rel="stylesheet" />
 <style>${css}</style>
+${!token && !pick ? `<link rel="stylesheet" href="/portal-skin.css" />` : ''}
 ${embed ? `<style>html, body { background: transparent !important; } .mt-wrap { padding: 0 0 8px; } .mt-tabs { position: static; }</style>` : ''}
 </head>
 <body><div class="mt-wrap">${embed ? '' : `

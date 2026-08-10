@@ -1,0 +1,184 @@
+/* portal-skin.css
+ *
+ * dashboard-skin.css for the screens the backend's own users work in but that
+ * are not dashboard pages: the exhibitor portal and its sign-in gate, the
+ * exhibitor's meetings screen, and the lead scanner. Same palette, same faces,
+ * same weights — so a vendor moving portal -> leads -> meetings never changes
+ * theme, and none of it looks like a different product from the dashboard.
+ *
+ * Why not just link dashboard-skin.css: that sheet is 12.5px type and 34px rows
+ * for a desk, and it repaints every checkbox as a settings switch. These three
+ * are held one-handed in a hall. Everything below the palette is therefore
+ * touch-sized, and there are no toggles here.
+ *
+ * How it works, exactly like the dashboard skin: each page keeps its own
+ * <style> for LAYOUT and this file is linked after it, redefining the tokens
+ * that page already draws itself out of. Three token vocabularies, one :root —
+ * --p/--a/--s/--t (portal), --mt-* (meetings), --purple/--surface/... (lead
+ * capture). They do not collide.
+ *
+ * NOT loaded by /meetings?t= or ?pick=1 — an attendee's meetings page and the
+ * card iframed into the registration form stay on the event's own branding.
+ *
+ * Rule for anything added here: tokens, type, radius, borders, focus rings.
+ * Layout belongs to the page. No color-mix() — Safari < 16.2 drops the whole
+ * declaration and these are phones.
+ */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+  /* ── the palette, same numbers as dashboard-skin.css ───── */
+  --pu:#6B3FA0; --pu-l:#9A6BD0; --pu-d:#4A2F66;
+  --em:#E8722C;
+  --pg:#F3F0F6; --cd:#ffffff; --cd2:#FAF8FC; --wl:#F5F2F8;
+  --bd:#E3E0EA; --bd2:#EDE9F2;
+  --tx:#1A1523; --tx2:#5C5470; --tx3:#9B93A8;
+  --sh:0 1px 2px rgba(98,65,133,.06);
+  --sh2:0 12px 32px rgba(98,65,133,.16);
+  --sans:'IBM Plex Sans Arabic',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.22,1,.36,1);
+  --r:10px; --r2:14px;
+
+  /* ── exhibitor portal + gate ───────────────────────────── */
+  --p:var(--pu); --a:var(--em);
+  --bg:var(--pg); --s:var(--cd); --t:var(--tx);
+  --muted:var(--tx2); --dim:var(--tx3); --line:var(--bd);
+  --card2:var(--wl);
+
+  /* ── meetings ──────────────────────────────────────────── */
+  --mt-primary:var(--pu); --mt-accent:var(--em);
+  --mt-bg:var(--pg); --mt-surface:var(--cd); --mt-text:var(--tx);
+  --mt-muted:var(--tx2); --mt-line:var(--bd);
+
+  /* ── lead capture ──────────────────────────────────────── */
+  --purple:var(--pu); --accent:var(--em);
+  --surface:var(--cd); --surface2:var(--wl);
+  --border:var(--bd); --text:var(--tx); --text-muted:var(--tx2);
+  /* these three are BUTTON backgrounds under white text, not chip text —
+     the dashboard's lighter #22C55E/#F59E0B would not carry it */
+  --ok:#1E7E3A; --warm:#B3691B; --cold:#2F6FBF;
+  --danger:#D93A4A;
+}
+
+/* ── type ────────────────────────────────────────────────── */
+body, html body { font-family:var(--sans); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; }
+::selection { background:rgba(232,114,44,.22); }
+h1, h2, h3 { letter-spacing:-.02em; }
+b, strong { font-weight:500; }
+
+/* The mono micro-label. Guarded the same way the dashboard skin guards it: a
+   browser without :has() drops the rule and labels stay as the page wrote
+   them, which is the harmless way for this to fail. Kept in its own rule for
+   that reason — .lbl and .mt-day must not ride on :has() support. */
+label:not(:has(input)):not(:has(select)):not(:has(textarea)) {
+  font-family:var(--mono); font-size:9.5px; font-weight:400;
+  letter-spacing:.16em; text-transform:uppercase; color:var(--tx3);
+}
+.lbl, .mt-day {
+  font-family:var(--mono); font-size:9.5px; font-weight:400;
+  letter-spacing:.16em; text-transform:uppercase; color:var(--tx3);
+}
+/* Arabic is cursive: letter-spacing pulls the joins apart and IBM Plex Mono has
+   no Arabic at all. The exhibitor portal is the one skinned surface that really
+   ships in Arabic, so the micro-label keeps its size and colour there and gives
+   up the mono/tracking/uppercase, none of which mean anything in Arabic. */
+html[dir=rtl] label, html[dir=rtl] .lbl, html[dir=rtl] .mt-day {
+  font-family:var(--sans); font-size:11.5px;
+  letter-spacing:0; text-transform:none;
+}
+.mono, code, pre { font-family:var(--mono); }
+
+/* ── controls, everywhere ────────────────────────────────── */
+input, select, textarea { font-family:inherit; border-radius:9px; border:1px solid var(--bd); }
+input:focus, select:focus, textarea:focus {
+  outline:0; border-color:var(--pu); box-shadow:0 0 0 3px rgba(107,63,160,.18);
+}
+button:focus-visible, a:focus-visible { outline:0; box-shadow:0 0 0 3px rgba(107,63,160,.24); }
+button { transition:background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .1s var(--ease); }
+button:active { transform:scale(.985); }
+input[type=radio], input[type=checkbox] { accent-color:var(--pu); }
+
+/* A scrollbar is chrome, not content. */
+* { scrollbar-width:thin; scrollbar-color:var(--bd) transparent; }
+::-webkit-scrollbar { width:9px; height:9px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:var(--bd); border-radius:99px; }
+
+/* ─────────────────────────────────────────────────────────
+   EXHIBITOR PORTAL + GATE
+   Weight is for hierarchy, not emphasis — the page shouts at 700/800
+   throughout, one step is enough. Selectors copied from the page so they
+   match on specificity.
+   ───────────────────────────────────────────────────────── */
+.top h1 { font-weight:400; }
+.card { border-radius:var(--r2); box-shadow:var(--sh); }
+.card h2, .modal h3 { font-weight:500; }
+.pk-name, .task-name { font-weight:500; }
+.task-due.late { color:#B3261E; font-weight:500; }
+.btn { border-radius:9px; font-weight:500; background:var(--pu); }
+.btn:hover { filter:none; background:var(--pu-d); }
+.ghost { border-radius:9px; font-weight:400; color:var(--tx2); }
+.ghost:hover { border-color:var(--pu-l); color:var(--pu); }
+.tile { border-radius:var(--r2); box-shadow:var(--sh); }
+.tile-n { font-weight:300; font-feature-settings:'tnum'; }
+.tile-due { border-color:rgba(232,114,44,.55); }
+.bar { background:var(--wl); }
+.st-view { background:var(--wl); }
+
+/* The chips were written for white text on a dark card. */
+.chip { font-weight:500; letter-spacing:0; }
+.chip-ok   { background:rgba(34,197,94,.12);  color:#1E7E3A; }
+.chip-wait { background:rgba(245,158,11,.16); color:#B3691B; }
+.chip-due  { background:rgba(239,68,68,.12);  color:#B3261E; }
+.chip-dim  { background:var(--wl);            color:var(--tx3); }
+.err { background:rgba(239,68,68,.08); border-color:rgba(239,68,68,.3); color:#B3261E; }
+.gate h1 { font-weight:300; }
+.gate .ok { color:#1E7E3A; }
+.gate .linkish { font-weight:400; color:var(--pu); }
+.modal { border-radius:var(--r2); box-shadow:var(--sh2); }
+.modal-bg { background:rgba(26,21,35,.45); }
+
+/* ─────────────────────────────────────────────────────────
+   MEETINGS (exhibitor view only)
+   ───────────────────────────────────────────────────────── */
+.mt-head h1 { font-weight:300; }
+.mt-tabs button { font-weight:400; border-radius:var(--r); }
+.mt-tabs button.on { font-weight:500; }
+.mt-card { border-radius:var(--r2); box-shadow:var(--sh); }
+.mt-card h3 { font-weight:500; }
+.mt-when { font-weight:500; }
+.mt-pill { font-weight:500; letter-spacing:0; }
+.mt-pending { background:rgba(232,114,44,.14); color:#B3691B; }
+.mt-acts button, .mt-win button { border-radius:9px; font-weight:400; }
+.mt-acts button.primary { font-weight:500; }
+.mt-acts button.primary:hover { background:var(--pu-d); border-color:var(--pu-d); }
+.mt-slot { font-weight:400; }
+.mt-note h2, .mt-modal h3 { font-weight:500; }
+.mt-tip { background:rgba(232,114,44,.12); border-radius:var(--r2); }
+.mt-modal { border-radius:var(--r2); box-shadow:var(--sh2); }
+.mt-modal-bg { background:rgba(26,21,35,.45); }
+.mt-logo { border-radius:var(--r); border:1px solid var(--bd); }
+
+/* ─────────────────────────────────────────────────────────
+   LEAD CAPTURE
+   Touch sizes stay exactly as the page set them; only the theme moves.
+   ───────────────────────────────────────────────────────── */
+.top .brand { font-weight:500; }
+.tabs button { font-weight:400; }
+.tabs button.on { font-weight:500; }
+.attn-name { font-weight:400; }
+.scan-big, .save { border-radius:var(--r2); font-weight:500; }
+.temps button, .row-actions button, .manual button { border-radius:var(--r); font-weight:400; }
+.chips .chip { border-radius:99px; font-weight:400; }
+.pill { font-weight:500; letter-spacing:0; }
+.pill.hot  { background:rgba(217,58,74,.12);  color:#B3261E; }
+.pill.warm { background:rgba(245,158,11,.16); color:#B3691B; }
+.pill.cold { background:rgba(59,130,246,.12); color:#2456A0; }
+.pending { background:rgba(232,114,44,.10); border-color:rgba(232,114,44,.45); border-radius:var(--r); }
+.pending button { background:var(--em); color:#fff; font-weight:500; border-radius:8px; }
+.roi, .lead-item, .consent { border-radius:var(--r2); }
+.roi-tile b, .roi-day b { font-weight:300; font-feature-settings:'tnum'; }
+.lead-item .nm { font-weight:500; }
+.flash { background:#14101B; font-weight:400; border-radius:var(--r); box-shadow:var(--sh2); }
+.toolbar a { font-weight:400; border-radius:var(--r); }
