@@ -1,5 +1,18 @@
 # Trigger build on push to main branch
 steps:
+  # Parse every module before building anything. A syntax error only surfaces at
+  # `import` time, so without this the first thing that notices is Cloud Run —
+  # after a full image build, as a revision that never listens on $PORT. The
+  # usual cause is prose: a backtick or a ${ } inside a // comment that is itself
+  # inside one of the client-script template literals. Runs in the repo so
+  # package.json's "type": "module" applies; outside it, Node's CommonJS-first
+  # fallback swallows exactly these.
+  - name: 'node:20'
+    entrypoint: bash
+    args:
+      - '-c'
+      - 'find . -path ./node_modules -prune -o -name "*.js" -print -o -name "*.mjs" -print | xargs -n1 node --check'
+
   # Build the container image, tagged with the short SHA of the commit
   - name: 'gcr.io/cloud-builders/docker'
     args:
