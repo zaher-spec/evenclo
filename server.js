@@ -56,6 +56,7 @@ import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
 import attendeeMobileAuthRoutes from './routes/attendee-mobile.js';
 import appLinksRoutes from './routes/applinks.js';
 import marketingRoutes from './routes/marketing.js';
+import chatRoutes from './routes/chat.js';
 import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
@@ -289,6 +290,8 @@ app.use('/api', attendeeMobileAuthRoutes(pool));    // mobile attendee sign-in (
 // The "get a demo" form on evenclo.com. Same reason: whoever fills it in has no
 // event and no tenant yet, and it posts to the bare domain.
 app.use('/api', marketingRoutes(pool));             // public demo requests
+// The sales assistant on the same site, filing leads through the same table.
+app.use('/api', chatRoutes(pool));                  // public site chatbot (SSE)
 // App Links / Universal Links: the two well-known files and the /o opener.
 // Above resolveEvent on purpose — they must answer on every host, including
 // app.evenclo.com where no event resolves.

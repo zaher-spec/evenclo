@@ -234,5 +234,43 @@ export default function adminRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // ---------- site chat transcripts ----------
+  //
+  // The point of storing conversations (migration 058) is reading them: what
+  // visitors actually asked is the list of gaps in chat-kb.md, and the ones
+  // that did NOT become a lead are the interesting half. No UI — same as demo
+  // requests above, these are read through the API until someone works the
+  // queue daily enough to want a screen.
+
+  router.get('/site-chats', employeeGate, async (req, res, next) => {
+    try {
+      // `?lead=1` narrows to the conversations that produced a demo request.
+      const { rows } = await pool.query(
+        `SELECT c.id, c.lang, c.source, c.message_count, c.input_tokens, c.output_tokens,
+                c.demo_request_id, c.created_at, c.last_at,
+                d.name AS lead_name, d.email AS lead_email,
+                (SELECT content FROM site_chat_messages m
+                  WHERE m.chat_id = c.id AND m.role = 'user' ORDER BY m.id LIMIT 1) AS opening
+           FROM site_chats c
+           LEFT JOIN demo_requests d ON d.id = c.demo_request_id
+          WHERE ($1::boolean IS NULL OR (c.demo_request_id IS NOT NULL) = $1)
+          ORDER BY c.created_at DESC
+          LIMIT 200`,
+        [req.query.lead === undefined ? null : req.query.lead === '1']);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  router.get('/site-chats/:id', employeeGate, async (req, res, next) => {
+    try {
+      const chat = (await pool.query(`SELECT * FROM site_chats WHERE id = $1`, [req.params.id])).rows[0];
+      if (!chat) return res.status(404).json({ error: 'Chat not found' });
+      const { rows: messages } = await pool.query(
+        `SELECT role, content, created_at FROM site_chat_messages WHERE chat_id = $1 ORDER BY id`,
+        [chat.id]);
+      res.json({ ...chat, messages });
+    } catch (err) { next(err); }
+  });
+
   return router;
 }

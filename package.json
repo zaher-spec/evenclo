@@ -8,6 +8,7 @@
     "start": "node server.js"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.68.0",
     "@google-cloud/storage": "^7.21.0",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
