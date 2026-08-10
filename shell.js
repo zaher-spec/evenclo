@@ -70,22 +70,35 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    body.evenshell-on { padding-inline-start: 190px; }
-    #evenshell { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: 190px; z-index: 500;
-      display: flex; flex-direction: column; gap: 3px; padding: 14px 8px; box-sizing: border-box;
-      background: #3a2451; font: 600 13px/1.2 -apple-system, 'Segoe UI', Roboto, sans-serif; }
-    #evenshell a, #evenshell button { color: rgba(255,255,255,.72); text-decoration: none; padding: 9px 12px;
-      border-radius: 8px; white-space: nowrap; display: block; background: none; border: none;
-      font: inherit; text-align: start; cursor: pointer; }
-    #evenshell a:hover, #evenshell button:hover { color: #fff; background: rgba(255,255,255,.08); }
-    #evenshell a.es-active { color: #2a1200; background: #FFA345; }
-    #evenshell .es-brand { font-weight: 800; font-size: 16px; color: #fff; margin-bottom: 10px; }
-    #evenshell .es-brand span { color: #FFA345; }
-    #evenshell .es-event { color: rgba(255,255,255,.55); font-size: 11px; padding: 0 12px 10px;
+    body.evenshell-on { padding-inline-start: 214px; }
+    /* The rail is the darkest thing on screen — near-black with a purple cast,
+       not the brand purple itself. A saturated 190px block beside a white table
+       is what made this look like an admin panel rather than a product. */
+    #evenshell { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: 214px; z-index: 500;
+      display: flex; flex-direction: column; gap: 2px; padding: 14px 10px 10px; box-sizing: border-box;
+      background: #14101B; border-inline-end: 1px solid rgba(241,237,243,.07);
+      font: 400 12.5px/1.2 'IBM Plex Sans Arabic', -apple-system, 'Segoe UI', Roboto, sans-serif; }
+    #evenshell a, #evenshell button { color: rgba(241,237,243,.62); text-decoration: none;
+      display: flex; align-items: center; height: 32px; padding: 0 10px;
+      border-radius: 7px; white-space: nowrap; background: none; border: none;
+      font: inherit; text-align: start; cursor: pointer; position: relative;
+      transition: color .15s cubic-bezier(.22,1,.36,1), background .15s cubic-bezier(.22,1,.36,1); }
+    #evenshell a:hover, #evenshell button:hover { color: #F1EDF3; background: rgba(241,237,243,.06); }
+    /* Active is a wash plus a 2px ember stripe. The old full-orange fill put the
+       loudest colour on the page on whatever you happened to be looking at. */
+    #evenshell a.es-active { color: #F1EDF3; background: rgba(154,107,208,.20); font-weight: 500; }
+    #evenshell a.es-active::before { content: ''; position: absolute; inset-inline-start: 0;
+      top: 8px; bottom: 8px; width: 2px; background: #E8722C; border-radius: 2px; }
+    #evenshell .es-brand { font-weight: 600; font-size: 17px; letter-spacing: -.045em;
+      color: #F1EDF3; height: auto; margin-bottom: 10px; padding: 4px 10px 10px; }
+    #evenshell .es-brand:hover { background: none; }
+    #evenshell .es-brand span { color: #E8722C; }
+    #evenshell .es-event { color: rgba(241,237,243,.45); font-size: 11px; padding: 0 10px 10px;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #evenshell .es-spacer { flex: 1; }
-    #evenshell .es-role { font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
-      color: rgba(255,255,255,.5); padding: 0 12px 6px; }
+    #evenshell .es-role { font-family: 'IBM Plex Mono', ui-monospace, monospace;
+      font-size: 9.5px; text-transform: uppercase; letter-spacing: .18em;
+      color: rgba(241,237,243,.35); padding: 0 10px 6px; }
     body.evenshell-on .topbar .brand, body.evenshell-on #back-link, body.evenshell-on .top > a { display: none !important; }
     @media (max-width: 760px) {
       body.evenshell-on { padding-inline-start: 0; padding-top: 46px; }
@@ -98,7 +111,7 @@
          position:fixed escapes the ancestor's overflow. */
       #evenshell .es-group.es-open .es-group-body {
         display: flex; gap: 4px; position: fixed; top: 46px; inset-inline-start: 0; inset-inline-end: 0;
-        margin: 0; padding: 6px 8px; background: #3a2451; border-inline-start: none;
+        margin: 0; padding: 6px 8px; background: #1B1226; border-inline-start: none;
         border-top: 1px solid rgba(255,255,255,.14); box-shadow: 0 10px 24px rgba(0,0,0,.35);
         overflow-x: auto; z-index: 501; }
     }
@@ -114,7 +127,7 @@
   const bar = document.createElement('nav');
   bar.id = 'evenshell';
   // Hidden until boot() confirms a session — otherwise the login screens
-  // flash a 190px indent before the nav decides it shouldn't be there.
+  // flash a 214px indent before the nav decides it shouldn't be there.
   bar.style.display = 'none';
   bar.innerHTML = `<a class="es-brand" href="#" id="es-home">evenclo<span>.</span></a>
     <span class="es-event" id="es-event"></span>
