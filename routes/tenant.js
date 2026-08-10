@@ -283,6 +283,14 @@ export default function tenantRoutes(pool) {
         'meetings_enabled', 'meetings_allow_a2a', 'meetings_allow_a2x', 'meetings_allow_x2x',
         'meetings_slot_minutes', 'meetings_force_slot_minutes', 'meetings_exhibitor_approval',
         'meetings_day_start', 'meetings_day_end',
+        // Networking (migrations/061). OFF by default and switched on knowingly:
+        // turning it on publishes a delegate list to every confirmed attendee.
+        // match_weights is the organizer's thumb on the ranking — NULL means
+        // the defaults in matchmaking.js, so a fresh event needs no setup.
+        'networking_enabled', 'match_weights',
+        // Points and the leaderboard (migration 065). Its own switch: a
+        // directory is not a competition, and an organizer may want either.
+        'gamification_enabled', 'point_values',
         // How exhibitors sign in to the mobile app (migrations/039).
         'exhibitor_signin_mode',
         // Which carousels the attendee app's home screen shows

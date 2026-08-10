@@ -84,11 +84,38 @@ label { display:block; font-size:11.5px; font-weight:700; color:var(--mt-muted);
 .mt-day { font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em;
   color:var(--mt-muted); margin:14px 0 2px; }
 
+/* A company's diary is up to four days of quarter-hours. Open, three results
+   fill the screen and nothing is scannable — so the times live behind a
+   <details>, which is the whole accordion: no JS opens or closes this. */
+.mt-acc { margin-top:11px; border-top:1px solid var(--mt-line); }
+.mt-acc > summary { list-style:none; cursor:pointer; display:flex; align-items:center; gap:6px;
+  min-height:42px; font-size:12.5px; font-weight:700; color:var(--mt-primary); }
+.mt-acc > summary::-webkit-details-marker { display:none; }
+.mt-acc > summary::after { content:'\\25BE'; margin-inline-start:auto; font-size:11px;
+  transition:transform .15s ease; }
+.mt-acc[open] > summary::after { transform:rotate(180deg); }
+.mt-acc > .mt-day:first-of-type { margin-top:2px; }
+
 .mt-win { display:flex; gap:6px; align-items:center; margin-bottom:8px; flex-wrap:wrap; }
 .mt-win input { flex:1 1 120px; width:auto; }
 .mt-win button { border:1px solid var(--mt-line); background:transparent; color:var(--mt-muted);
   border-radius:9px; min-height:40px; padding:0 12px; font-size:16px; cursor:pointer; font-family:inherit; }
 
+.mt-why { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.mt-why span { font-size:11px; padding:2px 8px; border-radius:999px;
+  background:color-mix(in srgb,var(--mt-primary) 10%,transparent); color:var(--mt-primary); }
+.mt-person { display:flex; gap:10px; align-items:center; }
+.mt-av { width:38px; height:38px; border-radius:999px; object-fit:cover; flex:0 0 38px;
+  background:color-mix(in srgb,var(--mt-text) 8%,transparent); }
+.mt-dot { display:inline-block; width:6px; height:6px; border-radius:999px;
+  background:var(--mt-accent); margin-inline-start:6px; vertical-align:middle; }
+.mt-thread { display:flex; flex-direction:column; gap:8px; margin:12px 0; }
+.mt-bub { max-width:78%; padding:9px 12px; border-radius:14px; font-size:13.5px; line-height:1.45;
+  background:var(--mt-surface); border:1px solid var(--mt-line); align-self:flex-start; }
+.mt-bub.me { align-self:flex-end; background:var(--mt-primary); color:#fff; border-color:transparent; }
+.mt-bub time { display:block; font-size:10.5px; opacity:.7; margin-top:3px; }
+.mt-send { display:flex; gap:7px; align-items:flex-end; }
+.mt-send textarea { flex:1; min-height:44px; }
 .mt-note { text-align:center; padding:40px 18px; }
 .mt-note .mt-mark { font-size:34px; line-height:1; margin-bottom:12px; }
 .mt-note h2 { font-size:18px; font-weight:800; margin:0 0 7px; }
@@ -127,6 +154,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
     noOne: T('Nobody is taking meetings yet'),
     noOneBody: T('When exhibitors and attendees set their availability, they appear here.'),
     noSlots: T('No open slots'),
+    slotsAvail: T('{n} times available'),
     search: T('Search by name'),
     searchFirst: T('Who do you want to meet?'),
     searchFirstBody: T('Search for a company or a name to see when they are free.'),
@@ -149,6 +177,20 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
     addWindow: T('Add a time window'), saved: T('Saved'),
     picked: T('{n} meeting(s) selected'), pickHint: T('Pick a slot with any exhibitor — your meetings are requested when you finish registering.'),
     autoConfirm: T('The organizer has meetings set to be accepted automatically.'),
+    // networking (migration 061)
+    people: T('People'), suggested: T('Who you should meet'),
+    suggestedBody: T('Ranked from what you and they picked, and what you have both done here. Search above to find someone specific.'),
+    noSuggestions: T('Nothing to suggest yet'),
+    noSuggestionsBody: T('Pick a few interests on your profile and this fills up. Until then, search by name above.'),
+    connect: T('Connect'), requested: T('Requested'), accept2: T('Accept'), ignore: T('Ignore'),
+    message: T('Message'), send: T('Send'), typeHere: T('Write a message'),
+    myConnections: T('My connections'), waitingOnYou: T('Waiting on you'),
+    findPeople: T('Search people by name'), nobodyYet: T('Nobody here yet.'),
+    connSent: T('Request sent'), back: T('Back'),
+    leaderboard: T('Leaderboard'), points: T('points'), yourPlace: T('You are'),
+    stands: T('stands'), sessionsAttended: T('sessions'), connections: T('connections'),
+    notPlayingYet: T('Visit a stand, sit in a session or connect with someone to get on the board.'),
+    hiddenNote: T('You are hidden from other attendees. Turn that off in the app or your profile to appear here.'),
   };
 
   const body = `<div class="mt-err" id="mt-err"></div><div id="mt-root"></div>
@@ -159,15 +201,23 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
 (function(){
   var S     = ${scriptJson(STR)};
   var TOK   = ${scriptJson(token)};
+  var NET   = ${event.networking_enabled && token && !pick ? 'true' : 'false'};
   var PICK  = ${pick ? 'true' : 'false'};
   var TZ    = ${scriptJson(event.timezone || 'UTC')};
   var LOC   = ${scriptJson(localeFor(L))};
   var FOCUS = ${scriptJson(focusId)};
   var qs    = TOK ? ('?t=' + encodeURIComponent(TOK)) : '';
-  var tab   = PICK ? 'book' : 'mine';
-  var state = { me:null, settings:{}, prefs:{}, availability:{windows:[]}, meetings:[], parties:null, locations:null };
+  // ?tab=people is where the connection-request email lands. Whitelisted, so
+  // the param can only ever choose a tab that exists.
+  var wanted = (location.search.match(/[?&]tab=(mine|book|people|diary)/) || [])[1];
+  var tab   = PICK ? 'book' : (wanted && (wanted !== 'people' || NET) ? wanted : 'mine');
+  var state = { me:null, settings:{}, prefs:{}, availability:{windows:[]}, meetings:[], parties:null, locations:null,
+                suggestions:null, people:null, connections:[], thread:null, msgs:[], board:null };
+  var poll = null;   // only ticks while a chat thread is open
   var picks = [];              // pick mode only: [{exhibitor_id, starts_at, name, label}]
+  var accOpen = {};            // which slot accordions are expanded, by party key
   var q     = '';              // the booking search — no query, no directory call
+  var pq    = '';              // the people search, kept apart so the two tabs don't fight
   var root  = document.getElementById('mt-root');
   var errEl = document.getElementById('mt-err');
 
@@ -206,6 +256,27 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   function loadDirectory(q){
     return api('/meetings/directory' + (q ? '?q=' + encodeURIComponent(q) : ''))
       .then(function(d){ state.parties = d.parties; });
+  }
+  function loadSuggestions(){
+    return api('/networking/suggestions').then(function(d){ state.suggestions = d.suggestions || []; })
+      .catch(function(){ state.suggestions = []; });   // networking off is not an error to shout about
+  }
+  function loadPeople(q){
+    return Promise.all([
+      api('/networking/people' + (q ? '?q=' + encodeURIComponent(q) : '')),
+      api('/networking/connections'),
+      // 404 when the organizer has not switched the leaderboard on, which is a
+      // configuration, not an error — the section simply does not appear.
+      api('/leaderboard').catch(function(){ return null; }),
+    ]).then(function(r){
+      state.people = r[0].people || [];
+      state.connections = r[1].connections || [];
+      state.board = r[2];
+    });
+  }
+  function loadThread(id){
+    return api('/networking/connections/' + encodeURIComponent(id) + '/messages')
+      .then(function(d){ state.msgs = d.messages || []; });
   }
   function loadLocations(){
     if (state.locations) return Promise.resolve();
@@ -268,7 +339,19 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
         '<div class="mt-grow"><h3>' + esc(p.name) + '</h3>' +
           '<div class="mt-meta">' + esc(p.attendee_type || p.description || '') + '</div></div>' +
       '</div>' +
+      // Why this person, in their words not a percentage. A score nobody can
+      // read is a score nobody trusts.
+      ((p.reasons || []).length
+        ? '<div class="mt-why">' + p.reasons.map(function(r){ return '<span>' + esc(r) + '</span>'; }).join('') + '</div>'
+        : '') +
       (!slots.length ? '<div class="mt-meta" style="margin-top:8px">' + esc(S.noSlots) + '</div>' :
+        // Closed by default: the search returns a list of companies, and a list
+        // you have to scroll past a hundred quarter-hours to read is not a list.
+        // Anything already picked forces its own card open, or the pick would be
+        // invisible behind a shut accordion.
+        '<details class="mt-acc"' + (accOpen[key] || chosen.length ? ' open' : '') + '>' +
+        '<summary data-acc="' + esc(key) + '">' + esc(S.slotsAvail.replace('{n}', slots.length)) +
+          (order.length ? ' \\u00B7 ' + esc(order[0]) : '') + '</summary>' +
         order.slice(0,4).map(function(d){
           return '<div class="mt-day">' + esc(d) + '</div><div class="mt-slots">' +
             byDay[d].slice(0,24).map(function(s){
@@ -277,7 +360,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
                 '" data-kind="' + esc(p.kind) + '" data-id="' + esc(p.id) + '" data-name="' + esc(p.name) + '">' +
                 esc(timeOf(s.starts_at)) + '</button>';
             }).join('') + '</div>';
-        }).join('')) +
+        }).join('') + '</details>') +
     '</div>';
   }
 
@@ -298,6 +381,112 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
              '</h2><p>' + esc(S.noOneBody) + '</p></div>';
     }
     return head + state.parties.map(partyCard).join('');
+  }
+
+  // ---- people ------------------------------------------------------------
+  // One tab, one job: the humans. Connections first because a pending request
+  // is the only thing here that is waiting on you.
+  function connRow(c){
+    var pending = c.status === 'pending';
+    var mine = c.outgoing;
+    return '<div class="mt-card"><div class="mt-person">' +
+      (c.other_photo ? '<img class="mt-av" src="' + esc(c.other_photo) + '" alt="" />' : '<div class="mt-av"></div>') +
+      '<div class="mt-grow"><h3>' + esc(c.other_name) +
+        (c.last_message_at ? '<span class="mt-dot"></span>' : '') + '</h3>' +
+        '<div class="mt-meta">' + esc(c.other_headline || '') + '</div></div>' +
+      '</div>' +
+      '<div class="mt-acts">' +
+        (pending && !mine
+          ? '<button class="primary" data-conn="' + esc(c.id) + '" data-do="accept">' + esc(S.accept2) + '</button>' +
+            '<button data-conn="' + esc(c.id) + '" data-do="decline">' + esc(S.ignore) + '</button>'
+          : pending
+            ? '<button disabled>' + esc(S.requested) + '</button>'
+            : '<button class="primary" data-thread="' + esc(c.id) + '">' + esc(S.message) +
+              (c.messages ? ' (' + c.messages + ')' : '') + '</button>') +
+      '</div></div>';
+  }
+
+  function personRow(p, connectedIds){
+    var known = connectedIds[String(p.id)];
+    return '<div class="mt-card"><div class="mt-person">' +
+      (p.photo_url ? '<img class="mt-av" src="' + esc(p.photo_url) + '" alt="" />' : '<div class="mt-av"></div>') +
+      '<div class="mt-grow"><h3>' + esc(p.name) + '</h3>' +
+        '<div class="mt-meta">' + esc([p.headline, p.attendee_type].filter(Boolean).join(' · ')) + '</div>' +
+        ((p.interests || []).length
+          ? '<div class="mt-why">' + p.interests.slice(0, 4).map(function(i){ return '<span>' + esc(i) + '</span>'; }).join('') + '</div>'
+          : '') +
+      '</div></div>' +
+      '<div class="mt-acts">' +
+        (known
+          ? '<button disabled>' + esc(known === 'pending' ? S.requested : S.connect) + '</button>'
+          : '<button class="primary" data-connect="' + esc(p.id) + '">' + esc(S.connect) + '</button>') +
+      '</div></div>';
+  }
+
+  // ---- the leaderboard -----------------------------------
+  // Loaded with the People tab because that is where someone already is when
+  // they wonder how they are doing. Absent entirely when the organizer has not
+  // switched it on: the endpoint 404s and this stays null.
+  function boardHtml(){
+    if (!state.board) return '';
+    var b = state.board;
+    var me = b.me;
+    return '<div class="mt-day">' + esc(S.leaderboard) + '</div>' +
+      (me
+        ? '<div class="mt-card"><div class="mt-row">' +
+            '<div class="mt-grow"><h3>' + esc(S.yourPlace) + ' ' + me.place + '</h3>' +
+            '<div class="mt-meta">' + me.score + ' ' + esc(S.points) + ' · ' +
+              [me.counts.booth_visit ? me.counts.booth_visit + ' ' + S.stands : null,
+               me.counts.session_checkin ? me.counts.session_checkin + ' ' + S.sessionsAttended : null,
+               me.counts.connection ? me.counts.connection + ' ' + S.connections : null]
+                .filter(Boolean).join(' · ') + '</div></div></div></div>'
+        : '<div class="mt-card"><div class="mt-meta">' + esc(S.notPlayingYet) + '</div></div>') +
+      b.board.map(function(r){
+        var mine = me && r.place === me.place && r.score === me.score;
+        return '<div class="mt-card"' + (mine ? ' style="border-color:var(--mt-primary)"' : '') + '>' +
+          '<div class="mt-person">' +
+            '<div class="mt-av" style="display:flex;align-items:center;justify-content:center;font-weight:800">' + r.place + '</div>' +
+            '<div class="mt-grow"><h3>' + esc(r.name) + '</h3>' +
+            '<div class="mt-meta">' + r.score + ' ' + esc(S.points) + '</div></div>' +
+          '</div></div>';
+      }).join('');
+  }
+
+  function renderPeople(){
+    if (state.thread) return renderThread();
+    var head = '<input type="search" id="mt-pq" placeholder="' + esc(S.findPeople) + '" value="' + esc(pq) + '" />';
+    if (!state.people) return head + '<div class="mt-note"><p>\u2026</p></div>';
+
+    // A connection in ANY state means "do not offer Connect again" — the pair
+    // index would refuse it anyway, and a button that always errors is worse
+    // than no button.
+    var byId = {};
+    state.connections.forEach(function(c){ byId[String(c.other_id)] = c.status; });
+
+    var waiting = state.connections.filter(function(c){ return c.status === 'pending' && !c.outgoing; });
+    var rest    = state.connections.filter(function(c){ return !(c.status === 'pending' && !c.outgoing); });
+
+    return head +
+      (waiting.length ? '<div class="mt-day">' + esc(S.waitingOnYou) + '</div>' + waiting.map(connRow).join('') : '') +
+      (rest.length ? '<div class="mt-day">' + esc(S.myConnections) + '</div>' + rest.map(connRow).join('') : '') +
+      '<div class="mt-day">' + esc(S.people) + '</div>' +
+      (state.people.length
+        ? state.people.map(function(p){ return personRow(p, byId); }).join('')
+        : '<div class="mt-note"><p>' + esc(S.nobodyYet) + '</p></div>') +
+      boardHtml();
+  }
+
+  function renderThread(){
+    var c = state.connections.filter(function(x){ return String(x.id) === String(state.thread); })[0] || {};
+    return '<div class="mt-acts" style="margin:0 0 10px"><button data-back="1">' + esc(S.back) + '</button></div>' +
+      '<h3 style="margin:0 0 2px">' + esc(c.other_name || '') + '</h3>' +
+      '<div class="mt-meta">' + esc(c.other_headline || '') + '</div>' +
+      '<div class="mt-thread">' + state.msgs.map(function(m){
+        return '<div class="mt-bub' + (m.mine ? ' me' : '') + '">' + esc(m.body) +
+          '<time>' + esc(fmt(m.created_at, {hour:'2-digit', minute:'2-digit'})) + '</time></div>';
+      }).join('') + '</div>' +
+      '<div class="mt-send"><textarea id="mt-msg" rows="1" placeholder="' + esc(S.typeHere) + '"></textarea>' +
+      '<button class="mt-slot" data-send="1">' + esc(S.send) + '</button></div>';
   }
 
   // ---- availability ------------------------------------------------------
@@ -342,11 +531,17 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
 
   // ---- shell -------------------------------------------------------------
   function render(){
+    var strip = [['mine',S.mine],['book',S.book]];
+    if (NET) strip.push(['people', S.people]);
+    strip.push(['diary', S.diary]);
     var tabs = PICK ? '' : '<div class="mt-tabs">' +
-      [['mine',S.mine],['book',S.book],['diary',S.diary]].map(function(x){
+      strip.map(function(x){
         return '<button data-tab="' + x[0] + '"' + (tab === x[0] ? ' class="on"' : '') + '>' + esc(x[1]) + '</button>';
       }).join('') + '</div>';
-    var body = tab === 'mine' ? renderMine() : tab === 'book' ? renderBook() : renderDiary();
+    var body = tab === 'mine' ? renderMine()
+             : tab === 'book' ? renderBook()
+             : tab === 'people' ? renderPeople()
+             : renderDiary();
     root.innerHTML = tabs + body;
     if (FOCUS) { var el = document.getElementById('m-' + FOCUS); if (el) el.scrollIntoView({block:'center'}); FOCUS = null; }
   }
@@ -442,11 +637,29 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
 
   // ---- events ------------------------------------------------------------
   document.addEventListener('click', function(e){
-    var el = e.target.closest ? e.target.closest('[data-tab],[data-act],[data-slot],[data-add],[data-del],[data-save-diary],[data-save-prefs],[data-close]') : null;
+    var el = e.target.closest ? e.target.closest('[data-tab],[data-act],[data-slot],[data-acc],[data-add],[data-del],[data-save-diary],[data-save-prefs],[data-close]') : null;
     if (!el) return;
     if (el.dataset.close !== undefined) return closeModal();
+    if (el.dataset.acc !== undefined) {
+      // <details> opens itself — all this does is remember which ones are open,
+      // because picking a slot re-renders the whole list and an accordion that
+      // snapped shut on every tap would be unusable. The default action runs
+      // after this handler, so .open is still the OLD value here.
+      accOpen[el.dataset.acc] = !el.parentNode.open;
+      return;
+    }
     if (el.dataset.tab) {
       tab = el.dataset.tab;
+      state.thread = null; stopPoll();
+      // Each tab fetches what it needs the first time it is opened, not on load
+      // — the suggestions call ranks the whole directory and nobody who came
+      // here to answer one request should pay for it.
+      if (tab === 'book' && NET && !q && !state.suggestions) {
+        return loadSuggestions().then(render).catch(function(x){ showErr(x.message); });
+      }
+      if (tab === 'people' && !state.people) {
+        return loadPeople('').then(render).catch(function(x){ showErr(x.message); });
+      }
       // Saving a diary or a preference drops the cached directory, because both
       // change what the slots are. Only refetch if a search is actually open.
       if (tab === 'book' && q && !state.parties) return loadDirectory(q).then(render).catch(function(x){ showErr(x.message); });
@@ -463,6 +676,35 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
       picks = picks.filter(function(p){ return p.exhibitor_id !== id; });
       if (!had) picks.push({ exhibitor_id: id, starts_at: at, name: name });
       reportPicks(); return render();
+    }
+    if (el.dataset.connect) {
+      el.disabled = true; showErr('');
+      return api('/networking/connections', { method:'POST', body:{ registrant_id: el.dataset.connect } })
+        .then(function(){ return loadPeople(pq); }).then(render)
+        .catch(function(x){ showErr(x.message); el.disabled = false; });
+    }
+    if (el.dataset.conn) {
+      el.disabled = true; showErr('');
+      return api('/networking/connections/' + encodeURIComponent(el.dataset.conn),
+                 { method:'PATCH', body:{ action: el.dataset.do } })
+        .then(function(){ return loadPeople(pq); }).then(render)
+        .catch(function(x){ showErr(x.message); el.disabled = false; });
+    }
+    if (el.dataset.thread) {
+      state.thread = el.dataset.thread; state.msgs = [];
+      return loadThread(state.thread).then(function(){ render(); startPoll(); })
+        .catch(function(x){ showErr(x.message); });
+    }
+    if (el.dataset.back) { state.thread = null; stopPoll(); return render(); }
+    if (el.dataset.send) {
+      var box = document.getElementById('mt-msg');
+      var body = box ? box.value.trim() : '';
+      if (!body) return;
+      el.disabled = true;
+      return api('/networking/connections/' + encodeURIComponent(state.thread) + '/messages',
+                 { method:'POST', body:{ body: body } })
+        .then(function(m){ if (box) box.value = ''; state.msgs.push(m); render(); startPoll(); })
+        .catch(function(x){ showErr(x.message); el.disabled = false; });
     }
     if (el.dataset.add !== undefined) {
       var base = new Date(); base.setMinutes(0,0,0); base.setHours(base.getHours()+1);
@@ -506,12 +748,42 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   // filter client-side is the payload we are trying to avoid.
   var qTimer = null;
   // render() rebuilds the input, so the caret has to be put back after it.
+  // No websockets anywhere in this product, and a chat that only updates when
+  // you reopen it is not a chat. Five seconds, and ONLY while a thread is on
+  // screen — closing it stops the timer rather than leaving one per open.
+  function startPoll(){
+    stopPoll();
+    poll = setInterval(function(){
+      if (!state.thread) return stopPoll();
+      var before = state.msgs.length;
+      loadThread(state.thread).then(function(){
+        // Redraw ONLY when something arrived: render() rebuilds the body, and
+        // rebuilding it under someone's fingers empties the box they are
+        // typing in.
+        if (state.thread && state.msgs.length !== before) render();
+      }).catch(function(){});
+    }, 5000);
+  }
+  function stopPoll(){ if (poll) { clearInterval(poll); poll = null; } }
+
   function renderKeepingCaret(){
     render();
     var el = document.getElementById('mt-q');
     if (el) { el.focus(); el.setSelectionRange(q.length, q.length); }
   }
   document.addEventListener('input', function(e){
+    if (e.target.id === 'mt-pq') {
+      clearTimeout(qTimer);
+      pq = e.target.value;
+      qTimer = setTimeout(function(){
+        loadPeople(pq).then(function(){
+          render();
+          var el = document.getElementById('mt-pq');
+          if (el) { el.focus(); el.setSelectionRange(pq.length, pq.length); }
+        }).catch(function(x){ showErr(x.message); });
+      }, 300);
+      return;
+    }
     if (e.target.id !== 'mt-q') return;
     clearTimeout(qTimer);
     q = e.target.value;
@@ -529,7 +801,12 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   if (PICK) {
     render();
   } else {
-    loadMine().then(render).catch(function(e){
+    loadMine().then(function(){
+      // Whatever tab we are opening on has to have its data before the first
+      // paint, or the deep link lands on a spinner that never resolves.
+      if (tab === 'people') return loadPeople('');
+      if (tab === 'book' && NET) return loadSuggestions();
+    }).then(render).catch(function(e){
       root.innerHTML = '<div class="mt-tip">' + esc(e.message || S.signIn) + '</div>';
     });
   }

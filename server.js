@@ -53,12 +53,18 @@ import { renderRealEstateHtml } from './real-estate-renderer.js';
 import exhibitorPortalRoutes from './routes/exhibitor-portal.js';
 import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
 import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
+import speakerPortalRoutes from './routes/speaker-portal.js';
+import networkingRoutes from './routes/networking.js';
+import exhibitorProductsRoutes from './routes/exhibitor-products.js';
+import integrationRoutes from './routes/integrations.js';
 import attendeeMobileAuthRoutes from './routes/attendee-mobile.js';
 import appLinksRoutes from './routes/applinks.js';
 import marketingRoutes from './routes/marketing.js';
 import chatRoutes from './routes/chat.js';
 import { redeemToken, issueExhibitorSession, readExhibitorToken, clearExhibitorSession } from './exhibitor-auth.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from './exhibitor-portal-renderer.js';
+import { redeemSpeakerToken, issueSpeakerSession, readSpeakerToken, clearSpeakerSession } from './speaker-auth.js';
+import { renderSpeakerPortalHtml, renderSpeakerGateHtml } from './speaker-portal-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from './exhibit-renderer.js';
 import { generateQrCodePng } from './email.js';
 import { listExhibitPackages } from './routes/exhibit.js';
@@ -285,6 +291,10 @@ app.use((req, res, next) => {
 // Exhibitor app sign-in is NOT event-scoped — the account says which event it
 // belongs to — so it mounts above resolveEvent and answers on any host,
 // including dashboard.evenclo.com where no event resolves.
+// The machine API. Mounted here, above resolveEvent, for the same reason the
+// mobile auth routes are: an automation tool authenticates as the tenant and
+// names the event by id, never by subdomain.
+app.use('/api/v1', integrationRoutes(pool));
 app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
 app.use('/api', attendeeMobileAuthRoutes(pool));    // mobile attendee sign-in (Bearer)
 // The "get a demo" form on evenclo.com. Same reason: whoever fills it in has no
@@ -336,6 +346,9 @@ app.use('/api', sponsorsRoutes(pool));
 app.use('/api', liveRoutes(pool));
 app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
+app.use('/api', speakerPortalRoutes(pool));
+app.use('/api', networkingRoutes(pool));
+app.use('/api', exhibitorProductsRoutes(pool));
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if
@@ -816,6 +829,35 @@ app.get('/exhibitor', async (req, res, next) => {
 
 app.post('/exhibitor/logout', (req, res) => {
   clearExhibitorSession(res);
+  res.json({ ok: true });
+});
+
+// Speaker portal. Same shape as /exhibitor above: ?t=<token> redeems into a
+// session cookie and redirects, so the bearer token never lingers in the
+// address bar or leaks through Referer to third-party assets.
+app.get('/speaker', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const raw = req.query.t;
+    if (raw) {
+      const r = await redeemSpeakerToken(pool, raw);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      if (!r.ok) return res.status(401).send(renderSpeakerGateHtml({ event: req.event, error: r.error, lang: req.lang }));
+      if (String(r.event_id) !== String(req.event.id)) {
+        return res.status(403).send(renderSpeakerGateHtml({ event: req.event, error: 'That link belongs to a different event.', lang: req.lang }));
+      }
+      issueSpeakerSession(res, { speakerId: r.speaker_id, eventId: r.event_id });
+      return res.redirect('/speaker');
+    }
+    const session = readSpeakerToken(req);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (!session) return res.status(401).send(renderSpeakerGateHtml({ event: req.event, lang: req.lang }));
+    res.send(renderSpeakerPortalHtml({ event: req.event, lang: req.lang }));
+  } catch (err) { next(err); }
+});
+
+app.post('/speaker/logout', (req, res) => {
+  clearSpeakerSession(res);
   res.json({ ok: true });
 });
 

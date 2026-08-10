@@ -1,0 +1,403 @@
+// routes/exhibitor-products.js
+// An exhibitor's own catalogue, and the attendee's way of saying "tell me more".
+// Mounted at /api, event-subdomain only.
+//
+// Two audiences, two credentials, one file because they are two ends of one
+// thing:
+//   the booth   — requireExhibitor, writes its own products and nobody else's
+//   an attendee — attendeeViewer, reads any booth's and can enquire about one
+//
+// It also owns the booth's own GATEWAY (migration 063). That belongs here
+// rather than with the organizer's payment settings because it is the booth's
+// money: the credentials are theirs, the sale settles into their account, and
+// evenclo is never in the settlement path. Same encryption and same adapter
+// registry as the organizer's own gateways — the only new thing is whose row it
+// is, and scripts/test-payment-fence.mjs keeps those two apart.
+//
+// **An enquiry is a lead.** Not a new inbox. It writes the same `leads` row a
+// badge scan writes, so it lands in the exhibitor's lead list, the organizer's
+// export, the booth's own CRM webhook and the ROI scoreboard without any of
+// those learning a new shape. The only difference is product_id and the fact
+// that nobody scanned anything — captured_by stays NULL, which is exactly what
+// "they came to us" means.
+
+import express from 'express';
+import multer from 'multer';
+import { resolveEvent } from '../auth.js';
+import { requireExhibitor } from '../exhibitor-auth.js';
+import { attendeeViewer } from '../attendee-auth.js';
+import { rateLimitMiddleware } from '../bot-protection.js';
+import { t } from '../i18n.js';
+import { uploadEventImage, validateImageFile } from '../image-upload.js';
+import {
+  DEFAULT_SHARE_FIELDS, buildContactSnapshot, snapshotToPairs, postLeadWebhook,
+} from '../lead-retrieval.js';
+import { fireWebhooks } from '../webhooks.js';
+import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
+import { encryptJson, decryptJson, isEncryptionConfigured, maskSecret } from '../crypto-util.js';
+
+const MAX_PRODUCTS = 200;
+
+export default function exhibitorProductsRoutes(pool) {
+  const router = express.Router();
+  const withEvent = resolveEvent(pool);
+  const gate = requireExhibitor(pool);
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+  // Enquiring emails a stand and writes a lead, so it is the one that needs a
+  // fuse. Reading a catalogue does not.
+  const askLimiter = rateLimitMiddleware(pool, { name: 'product_enquiry', limit: 30, windowSec: 600 });
+
+  const shape = (p) => ({
+    id: p.id, exhibitor_id: p.exhibitor_id, name: p.name, sku: p.sku || null,
+    description: p.description || null,
+    price: p.price == null ? null : Number(p.price), currency: p.currency || null,
+    image_url: p.image_url || null, active: p.active, sort_order: p.sort_order,
+  });
+
+  const clean = (b) => ({
+    name: String(b?.name || '').trim().slice(0, 160),
+    sku: String(b?.sku || '').trim().slice(0, 60) || null,
+    description: String(b?.description || '').trim().slice(0, 2000) || null,
+    // An empty box means "no price shown", not zero. Zero is a real price.
+    price: b?.price === '' || b?.price == null ? null : Number(b.price),
+    currency: String(b?.currency || '').trim().slice(0, 8).toUpperCase() || null,
+    image_url: String(b?.image_url || '').trim() || null,
+  });
+
+  // ── the booth's own catalogue ───────────────────────────
+  router.get('/exhibitor/products', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM exhibitor_products WHERE exhibitor_id = $1 ORDER BY sort_order, created_at`,
+        [req.exhibitor.id]);
+      res.json({ products: rows.map(shape) });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/exhibitor/products', withEvent, gate, async (req, res, next) => {
+    try {
+      const p = clean(req.body);
+      if (!p.name) return res.status(400).json({ error: 'Give it a name' });
+      if (p.price != null && !Number.isFinite(p.price)) return res.status(400).json({ error: 'Price has to be a number' });
+      const n = (await pool.query(
+        `SELECT count(*)::int AS n FROM exhibitor_products WHERE exhibitor_id = $1`, [req.exhibitor.id])).rows[0].n;
+      if (n >= MAX_PRODUCTS) return res.status(409).json({ error: `A stand can list up to ${MAX_PRODUCTS} products.` });
+      // Default the currency to whatever this booth was billed in, so the
+      // common case needs no thought and the number on the stand matches the
+      // number on the invoice.
+      if (!p.currency) {
+        p.currency = (await pool.query(
+          `SELECT currency FROM exhibitor_packages WHERE exhibitor_id = $1 AND currency IS NOT NULL LIMIT 1`,
+          [req.exhibitor.id])).rows[0]?.currency || null;
+      }
+      const { rows } = await pool.query(
+        `INSERT INTO exhibitor_products (exhibitor_id, event_id, name, sku, description, price, currency, image_url, sort_order)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [req.exhibitor.id, req.event.id, p.name, p.sku, p.description, p.price, p.currency, p.image_url, n]);
+      res.status(201).json(shape(rows[0]));
+    } catch (e) {
+      if (e.code === '23505') return res.status(409).json({ error: 'You already have a product with that SKU' });
+      next(e);
+    }
+  });
+
+  router.patch('/exhibitor/products/:id', withEvent, gate, async (req, res, next) => {
+    try {
+      const b = req.body || {};
+      const p = clean(b);
+      const sets = [], vals = [];
+      for (const k of ['name', 'sku', 'description', 'price', 'currency', 'image_url']) {
+        if (!(k in b)) continue;
+        if (k === 'name' && !p.name) return res.status(400).json({ error: 'Give it a name' });
+        vals.push(p[k]); sets.push(`${k} = $${vals.length}`);
+      }
+      if ('active' in b) { vals.push(!!b.active); sets.push(`active = $${vals.length}`); }
+      if (!sets.length) return res.json({ ok: true });
+      sets.push('updated_at = now()');
+      vals.push(req.params.id, req.exhibitor.id);
+      const { rows } = await pool.query(
+        `UPDATE exhibitor_products SET ${sets.join(', ')}
+          WHERE id = $${vals.length - 1} AND exhibitor_id = $${vals.length} RETURNING *`, vals);
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      res.json(shape(rows[0]));
+    } catch (e) {
+      if (e.code === '23505') return res.status(409).json({ error: 'You already have a product with that SKU' });
+      next(e);
+    }
+  });
+
+  router.delete('/exhibitor/products/:id', withEvent, gate, async (req, res, next) => {
+    try {
+      // Enquiries survive: leads.product_id is ON DELETE SET NULL, so deleting a
+      // product never deletes the interest it generated.
+      const { rowCount } = await pool.query(
+        `DELETE FROM exhibitor_products WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found' });
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/exhibitor/products/image', withEvent, gate, upload.single('file'), async (req, res, next) => {
+    try {
+      const v = validateImageFile(req.file);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      res.json({ url: await uploadEventImage(req.event.id, req.file) });   // returns the URL itself
+    } catch (e) { next(e); }
+  });
+
+  // ── the booth's own gateway ─────────────────────────────
+  // Never returns credentials, only whether there are any and what is masked —
+  // the same rule the organizer's own payment settings follow.
+  router.get('/exhibitor/payments', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT id, provider, label, mode, is_active, credentials_enc, updated_at
+           FROM tenant_payment_providers WHERE exhibitor_id = $1 ORDER BY provider`,
+        [req.exhibitor.id]);
+      res.json({
+        // manual_transfer is excluded on purpose: "pay me by bank transfer"
+        // between a visitor and a stand is a conversation, not a checkout, and
+        // it has no webhook to settle itself.
+        catalogue: providerCatalog().filter(p => p.provider !== 'manual_transfer'),
+        connected: rows.map(r => {
+          let masked = {};
+          try {
+            const creds = decryptJson(r.credentials_enc) || {};
+            for (const k of Object.keys(creds)) masked[k] = maskSecret(String(creds[k] ?? ''));
+          } catch { masked = {}; }
+          return { id: r.id, provider: r.provider, label: r.label, mode: r.mode,
+                   is_active: r.is_active, updated_at: r.updated_at, masked };
+        }),
+      });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/exhibitor/payments', withEvent, gate, async (req, res, next) => {
+    try {
+      if (!isEncryptionConfigured()) return res.status(500).json({ error: 'Payments are not configured on this server yet.' });
+      const { provider, label, credentials } = req.body || {};
+      const mode = String(req.body?.mode || 'live') === 'live' ? 'live' : 'test';
+      if (!isValidProvider(provider) || provider === 'manual_transfer') {
+        return res.status(400).json({ error: 'Unknown provider' });
+      }
+      const adapter = getAdapter(provider);
+      if (adapter.deprecated) return res.status(400).json({ error: `${adapter.label} can no longer be connected` });
+      const v = adapter.validateConfig(credentials || {}, { mode });
+      if (!v.ok) return res.status(400).json({ error: v.error });
+
+      // One row per provider per booth (migration 063), so reconnecting
+      // replaces the keys rather than leaving two rows nobody can tell apart.
+      const { rows } = await pool.query(
+        `INSERT INTO tenant_payment_providers (tenant_id, exhibitor_id, provider, label, mode, credentials_enc)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (exhibitor_id, provider) WHERE exhibitor_id IS NOT NULL
+         DO UPDATE SET label = EXCLUDED.label, mode = EXCLUDED.mode,
+                       credentials_enc = EXCLUDED.credentials_enc, is_active = true, updated_at = now()
+         RETURNING id, provider, label, mode, is_active`,
+        [req.event.tenant_id, req.exhibitor.id, provider, label || adapter.label, mode, encryptJson(credentials || {})]);
+      res.status(201).json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // Ask the gateway whether the keys work, before a customer finds out.
+  router.post('/exhibitor/payments/:id/test', withEvent, gate, async (req, res, next) => {
+    try {
+      const row = (await pool.query(
+        `SELECT * FROM tenant_payment_providers WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id])).rows[0];
+      if (!row) return res.status(404).json({ error: 'Not connected' });
+      const adapter = getAdapter(row.provider);
+      if (!adapter.testConnection) return res.json({ ok: true, note: 'This provider has nothing to test.' });
+      const out = await adapter.testConnection({ creds: decryptJson(row.credentials_enc), mode: row.mode });
+      res.json(out);
+    } catch (e) { res.status(200).json({ ok: false, error: e.message }); }
+  });
+
+  router.delete('/exhibitor/payments/:id', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM tenant_payment_providers WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not connected' });
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── what an attendee sees ───────────────────────────────
+  // Public: this is a shop window, and the floor plan already shows the stand
+  // to anyone who opens it.
+  router.get('/exhibitors/:id/products', withEvent, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT p.* FROM exhibitor_products p
+           JOIN exhibitors x ON x.id = p.exhibitor_id
+          WHERE p.exhibitor_id = $1 AND p.event_id = $2 AND p.active AND x.status = 'active'
+          ORDER BY p.sort_order, p.created_at`,
+        [req.params.id, req.event.id]);
+      res.json({ products: rows.map(shape) });
+    } catch (e) { next(e); }
+  });
+
+  // ── "tell me more" ──────────────────────────────────────
+  router.post('/exhibitor-products/:id/enquire', withEvent, askLimiter, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      // Enquiring hands your contact details to a company, so it needs a real
+      // attendee — the same rule the live Q&A applies for the same reason.
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'Open the personal link from your email to enquire.') });
+
+      const product = (await pool.query(
+        `SELECT p.*, x.company_name, x.lead_webhook_url
+           FROM exhibitor_products p JOIN exhibitors x ON x.id = p.exhibitor_id
+          WHERE p.id = $1 AND p.event_id = $2 AND p.active AND x.status = 'active'`,
+        [req.params.id, req.event.id])).rows[0];
+      if (!product) return res.status(404).json({ error: t(req.lang, 'That product is no longer listed.') });
+
+      // The attendee's own choice, honoured here as everywhere else: opting out
+      // of lead sharing means a stand cannot get your details, including when
+      // you ask them a question.
+      const me = (await pool.query(
+        `SELECT r.id, r.full_name, r.email, r.phone, r.lead_opt_out,
+                ty.name AS attendee_type_name
+           FROM registrants r LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+          WHERE r.id = $1`, [viewer.id])).rows[0];
+      if (!me || me.lead_opt_out) {
+        return res.status(403).json({ error: t(req.lang, 'You have turned off sharing your details with exhibitors.') });
+      }
+
+      // The snapshot is built exactly the way a scanned lead's is — same share
+      // fields, same registration answers, same labels — or the stand would get
+      // two different contact shapes for the same person.
+      const [settings, answers, labelRows] = await Promise.all([
+        pool.query(`SELECT share_fields FROM lead_capture_settings WHERE event_id = $1`, [req.event.id]),
+        pool.query(`SELECT field_id::text AS field_id, value FROM registration_responses WHERE registrant_id = $1`, [me.id]),
+        pool.query(`SELECT id::text AS id, label FROM event_registration_fields WHERE event_id = $1`, [req.event.id]),
+      ]);
+      const responses = {}; for (const r of answers.rows) responses[r.field_id] = r.value;
+      const fieldLabels = {}; for (const r of labelRows.rows) fieldLabels[r.id] = r.label;
+      const snapshot = buildContactSnapshot(me,
+        (settings.rows[0] && settings.rows[0].share_fields) || DEFAULT_SHARE_FIELDS,
+        { responses, fieldLabels });
+
+      const note = String(req.body?.note || '').trim().slice(0, 1000);
+      // The product is named in the note as well as the column, because a CRM
+      // reading the webhook has one text field and this is the sentence a
+      // salesperson needs.
+      const notes = `Asked about ${product.name}${product.sku ? ` (${product.sku})` : ''}` + (note ? `\n${note}` : '');
+
+      await client.query('BEGIN');
+      // One enquiry per attendee per booth becomes one lead: asking about a
+      // second product appends rather than making a duplicate contact the stand
+      // has to merge by hand.
+      const existing = (await client.query(
+        `SELECT id, notes FROM leads
+          WHERE exhibitor_id = $1 AND registrant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+        [product.exhibitor_id, me.id])).rows[0];
+      let lead;
+      if (existing) {
+        lead = (await client.query(
+          `UPDATE leads SET notes = COALESCE(NULLIF($2,''), notes), contact_snapshot = $3, product_id = COALESCE(product_id, $4)
+            WHERE id = $1 RETURNING *`,
+          [existing.id, [existing.notes, notes].filter(Boolean).join('\n\n'), JSON.stringify(snapshot), product.id])).rows[0];
+      } else {
+        lead = (await client.query(
+          `INSERT INTO leads (event_id, exhibitor_id, registrant_id, captured_by, notes, contact_snapshot, product_id, captured_at)
+           VALUES ($1,$2,$3,NULL,$4,$5,$6,now()) RETURNING *`,
+          [req.event.id, product.exhibitor_id, me.id, notes, JSON.stringify(snapshot), product.id])).rows[0];
+      }
+      await client.query('COMMIT');
+
+      const shaped = {
+        id: lead.id, captured_at: lead.captured_at, notes: lead.notes,
+        product: { id: product.id, name: product.name, sku: product.sku },
+        contact: snapshotToPairs(lead.contact_snapshot),
+      };
+      // Same two hooks a scanned lead fires, neither awaited: a stand's CRM
+      // being down must not fail somebody asking them a question.
+      postLeadWebhook(product.lead_webhook_url, {
+        event: { id: req.event.id, title: req.event.title, slug: req.event.slug },
+        exhibitor: { id: product.exhibitor_id, company_name: product.company_name },
+        lead: shaped,
+      });
+      fireWebhooks(pool, req.event.id, 'lead.created', {
+        exhibitor: { id: product.exhibitor_id, company_name: product.company_name },
+        lead: shaped,
+      });
+
+      res.status(201).json({ ok: true, exhibitor: product.company_name });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
+  });
+
+  // ── the booth's own numbers ─────────────────────────────
+  // Everything a stand can currently be measured on, in one call. It is
+  // deliberately the same arithmetic the organizer's aggregate below runs per
+  // exhibitor — one definition of "an enquiry", so a booth and the organizer
+  // never argue about a number.
+  router.get('/exhibitor/report', withEvent, gate, async (req, res, next) => {
+    try {
+      res.json(await boothReport(pool, req.exhibitor.id));
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}
+
+// Shared by the booth's own report and the organizer's aggregate. Exported so
+// there is one place that decides what "leads", "enquiries" and "conversion"
+// mean for a stand.
+export async function boothReport(pool, exhibitorId) {
+  const [totals, byProduct, byDay, spend] = await Promise.all([
+    pool.query(
+      `SELECT
+         (SELECT count(*)::int FROM exhibitor_products WHERE exhibitor_id = $1) AS products,
+         (SELECT count(*)::int FROM exhibitor_products WHERE exhibitor_id = $1 AND active) AS products_live,
+         (SELECT count(*)::int FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL) AS leads,
+         -- An enquiry walked in off the catalogue; a scan was collected at the
+         -- stand. captured_by IS NULL is what tells them apart.
+         (SELECT count(*)::int FROM leads
+           WHERE exhibitor_id = $1 AND deleted_at IS NULL AND product_id IS NOT NULL) AS enquiries,
+         (SELECT count(*)::int FROM leads
+           WHERE exhibitor_id = $1 AND deleted_at IS NULL AND captured_by IS NOT NULL) AS scans,
+         (SELECT count(*)::int FROM meetings
+           WHERE to_exhibitor_id = $1 AND status = 'confirmed') AS meetings_confirmed`,
+      [exhibitorId]),
+    pool.query(
+      `SELECT p.id, p.name, p.sku, p.price, p.currency, p.active,
+              (SELECT count(*)::int FROM leads l WHERE l.product_id = p.id AND l.deleted_at IS NULL) AS enquiries
+         FROM exhibitor_products p WHERE p.exhibitor_id = $1
+        ORDER BY enquiries DESC, p.sort_order`,
+      [exhibitorId]),
+    // Grouped in the VENUE's day, not the server's — the same rule every other
+    // bucketed query in this codebase follows (see tz.js).
+    pool.query(
+      `SELECT to_char(date_trunc('day', l.captured_at AT TIME ZONE e.timezone), 'YYYY-MM-DD') AS day,
+              count(*)::int AS n
+         FROM leads l JOIN exhibitors x ON x.id = l.exhibitor_id JOIN events e ON e.id = x.event_id
+        WHERE l.exhibitor_id = $1 AND l.deleted_at IS NULL
+        GROUP BY 1 ORDER BY 1`,
+      [exhibitorId]),
+    // What they paid for the stand. charged_price, not list_price: a comped or
+    // approved package cost them nothing, and a cost-per-lead computed off the
+    // rate card would be a number nobody recognises.
+    pool.query(
+      `SELECT COALESCE(sum(charged_price), 0)::numeric AS spend, max(currency) AS currency
+         FROM exhibitor_packages WHERE exhibitor_id = $1 AND status <> 'cancelled'`, [exhibitorId]),
+  ]);
+  const t = totals.rows[0];
+  const paid = Number(spend.rows[0].spend) || 0;
+  return {
+    totals: t,
+    // Of everyone who reached this booth, how many came through the catalogue.
+    enquiry_share: t.leads ? Math.round((t.enquiries / t.leads) * 100) : 0,
+    spend: paid, currency: spend.rows[0].currency || null,
+    // null, never Infinity and never 0: a booth that paid nothing has no
+    // cost per lead, and a stand with no leads yet has not got one *yet*.
+    // Printing 0 would read as "free leads", which is the opposite.
+    cost_per_lead: paid > 0 && t.leads > 0 ? Math.round((paid / t.leads) * 100) / 100 : null,
+    products: byProduct.rows,
+    by_day: byDay.rows,
+  };
+}

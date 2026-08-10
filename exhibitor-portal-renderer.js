@@ -22,6 +22,18 @@ const PORTAL_STRINGS = [
   'confirmed', 'awaiting payment',
   'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.',
   'Capture leads', 'Open lead capture',
+  'What you sell', 'Save',
+  'Get paid', 'Connect', 'Connected', 'Disconnect', 'Test', 'Working', 'Test mode', 'Live',
+  'Connect your own payment account and money from your products goes straight to you, it never passes through the organizer.',
+  'Nothing is connected yet. Your products still show; there is just no way to pay for them.',
+  'Your numbers', 'enquiries', 'badge scans', 'total leads', 'confirmed meetings',
+  'Most asked about', 'Nothing yet, numbers appear as people find your stand.',
+  'cost per lead', 'you paid',
+  'Your products', 'Add a product', 'Name', 'SKU', 'Price', 'Photo', 'Description',
+  'Listed on your stand for attendees to browse. Someone who enquires becomes a lead — in your lead list, your export and your CRM, exactly like a badge scan.',
+  'No products yet.', 'Remove this product?', 'enquiries',
+  'Pick what you sell and attendees looking for it are shown your stand. This is the only thing matchmaking has to go on.',
+  'The organizer has not set up any categories yet.', 'Saved',
   'meeting requests', 'leads captured', 'requirements done',
   'Meetings', 'Open my meetings',
   'Set the hours you can take meetings, approve or move the requests you get, and book other exhibitors. Your booth is the default place to meet.',
@@ -488,6 +500,41 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
            '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(S['Open lead capture']) + ' →</a></div>';
     }
 
+    // The catalogue. Deliberately below the listing and above requirements:
+    // this is the part of the portal a vendor comes back to during the show.
+    h += '<div class="card"><h2>' + esc(S['Your products']) + '</h2>' +
+         '<p class="sub">' + esc(S['Listed on your stand for attendees to browse. Someone who enquires becomes a lead — in your lead list, your export and your CRM, exactly like a badge scan.']) + '</p>' +
+         '<div id="prod-list"><div class="empty">' + esc(S['Loading…']) + '</div></div>' +
+         '<button class="ghost" id="prod-add" style="margin-top:10px">' + esc(S['Add a product']) + '</button></div>';
+
+    // Their own numbers, above the catalogue on purpose: an exhibitor opens
+    // this page during the show to find out whether it is working, not to add
+    // another product.
+    h += '<div class="card"><h2>' + esc(S['Your numbers']) + '</h2>' +
+         '<div class="tiles" id="rep-tiles"></div><div id="rep-products"></div></div>';
+
+    h += '<div class="card"><h2>' + esc(S['Get paid']) + '</h2>' +
+         '<p class="sub">' + esc(S['Connect your own payment account and money from your products goes straight to you, it never passes through the organizer.']) + '</p>' +
+         '<div id="pay-list"></div></div>';
+
+    // What this booth sells. It is the only input matchmaking has for the
+    // buyer↔seller side, so it says so — an exhibitor who skips this is simply
+    // never recommended to anybody.
+    if (d.networking) {
+      var picked = {};
+      (d.interests || []).forEach(function(i){ picked[i] = true; });
+      h += '<div class="card"><h2>' + esc(S['What you sell']) + '</h2>' +
+           '<p class="sub">' + esc(S['Pick what you sell and attendees looking for it are shown your stand. This is the only thing matchmaking has to go on.']) + '</p>' +
+           ((d.interest_catalogue || []).length
+             ? '<div class="st-pal" id="int-list">' + d.interest_catalogue.map(function(i){
+                 return '<button class="ghost' + (picked[i.id] ? ' on' : '') + '" data-int="' + esc(i.id) + '"' +
+                        (picked[i.id] ? ' style="border-color:var(--p);color:var(--p)"' : '') + '>' + esc(i.label) + '</button>';
+               }).join('') + '</div>' +
+               '<button class="btn" id="int-save" style="margin-top:12px">' + esc(S['Save']) + '</button>'
+             : '<div class="empty">' + esc(S['The organizer has not set up any categories yet.']) + '</div>') +
+           '</div>';
+    }
+
     // Meetings, when the organizer runs them. A link rather than an embedded
     // copy: /meetings is the same screen the exhibitor app shows, and the
     // portal session cookie already signs them into it.
@@ -560,11 +607,218 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   function load(){
     return fetch('/api/exhibitor/me',{credentials:'include'})
       .then(function(r){ if (r.status === 401) { location.href = '/exhibitor'; throw new Error('signed out'); } return r.json(); })
-      .then(function(d){ D = d; render(); });
+      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport()]); });
+  }
+
+  // ── the catalogue ────────────────────────────────────────
+  // Fetched separately from /exhibitor/me: it changes far more often than the
+  // rest of the portal, and a vendor adding six products should not re-run the
+  // requirement materialisation six times.
+  var PRODUCTS = [];
+  function jreq(url, opts){
+    opts = opts || {};
+    return fetch(url, {
+      method: opts.method || 'GET', credentials: 'include',
+      headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    }).then(function(r){
+      return r.json().catch(function(){ return {}; }).then(function(d){
+        if (!r.ok) throw new Error(d.error || S['Something went wrong. Try again.']);
+        return d;
+      });
+    });
+  }
+  function loadProducts(){
+    if (!qs('#prod-list')) return Promise.resolve();
+    return jreq('/api/exhibitor/products').then(function(d){ PRODUCTS = d.products || []; renderProducts(); })
+      .catch(function(){ /* the card simply stays empty */ });
+  }
+  // ---- the numbers ----------------------------------------
+  function renderReport(r){
+    var el = qs('#rep-tiles');
+    if (!el) return;
+    var t = r.totals;
+    var tile = function(n, label, due){
+      return '<div class="tile' + (due ? ' tile-due' : '') + '"><div class="tile-n">' + n +
+             '</div><div class="tile-l">' + esc(label) + '</div></div>';
+    };
+    el.innerHTML =
+      tile(t.enquiries, S['enquiries'], t.enquiries > 0) +
+      tile(t.scans, S['badge scans']) +
+      tile(t.leads, S['total leads']) +
+      tile(t.meetings_confirmed, S['confirmed meetings']) +
+      // Only shown once there is something to divide. A stand that paid nothing
+      // has no cost per lead, and one with no leads yet has not got one *yet* —
+      // printing 0 would read as "free leads", which is the opposite.
+      (r.cost_per_lead != null
+        ? tile((r.currency || '') + ' ' + money(r.cost_per_lead), S['cost per lead'])
+        : '') +
+      (r.spend ? tile((r.currency || '') + ' ' + money(r.spend), S['you paid']) : '');
+    var top = (r.products || []).filter(function(p){ return p.enquiries > 0; }).slice(0, 5);
+    qs('#rep-products').innerHTML = top.length
+      ? '<div class="task-spec" style="margin-top:14px">' + esc(S['Most asked about']) + '</div>' +
+        top.map(function(p){
+          return '<div class="task"><div class="task-main"><div class="task-name">' + esc(p.name) + '</div></div>' +
+                 '<span class="chip chip-wait">' + p.enquiries + '</span></div>';
+        }).join('')
+      : '<div class="note">' + esc(S['Nothing yet, numbers appear as people find your stand.']) + '</div>';
+  }
+
+  // ---- getting paid ---------------------------------------
+  // The money never touches the organizer: these are the booth's own gateway
+  // credentials, encrypted with the same key and read by the same adapters as
+  // the organizer's, but owned by this row and nobody else's.
+  var PAY = {};
+  function renderPayments(d){
+    var el = qs('#pay-list');
+    if (!el) return;
+    var connected = d.connected || [];
+    var rows = connected.map(function(c){
+      return '<div class="task"><div class="task-main">' +
+        '<div class="task-name">' + esc(c.label || c.provider) +
+          ' <span class="chip chip-ok">' + esc(S['Connected']) + '</span>' +
+          (c.mode === 'test' ? ' <span class="chip chip-dim">' + esc(S['Test mode']) + '</span>' : '') + '</div>' +
+        '<div class="task-spec">' + Object.keys(c.masked || {}).map(function(k){
+          return esc(k) + ': ' + esc(c.masked[k]);
+        }).join(' · ') + '</div></div>' +
+        '<button class="ghost" data-pay-test="' + esc(c.id) + '">' + esc(S['Test']) + '</button>' +
+        '<button class="ghost" data-pay-del="' + esc(c.id) + '">' + esc(S['Disconnect']) + '</button></div>';
+    }).join('');
+
+    var have = {};
+    connected.forEach(function(c){ have[c.provider] = true; });
+    var offers = (d.catalogue || []).filter(function(p){ return p.implemented && !have[p.provider]; });
+
+    el.innerHTML = (rows || '<div class="empty">' + esc(S['Nothing is connected yet. Your products still show; there is just no way to pay for them.']) + '</div>') +
+      (offers.length ? '<div class="st-pal" style="margin-top:12px">' + offers.map(function(p){
+        return '<button class="ghost" data-pay-add="' + esc(p.provider) + '">' + esc(S['Connect']) + ' ' + esc(p.label) + '</button>';
+      }).join('') + '</div>' : '');
+  }
+
+  function paymentModal(provider){
+    var def = (PAY.catalogue || []).filter(function(p){ return p.provider === provider; })[0];
+    if (!def) return;
+    open('<h3>' + esc(S['Connect']) + ' ' + esc(def.label) + '</h3>' +
+      '<p class="note" style="margin-top:0">' + esc(S['Connect your own payment account and money from your products goes straight to you, it never passes through the organizer.']) + '</p>' +
+      def.fields.map(function(f){
+        return '<label>' + esc(f.label) + (f.required ? ' *' : '') + '</label>' +
+               '<input type="' + (f.secret ? 'password' : 'text') + '" id="pf_' + esc(f.key) + '" />' +
+               (f.hint ? '<div class="note">' + esc(f.hint) + '</div>' : '');
+      }).join('') +
+      '<label>' + esc(S['Test mode']) + '</label>' +
+      '<select id="pf-mode"><option value="live">' + esc(S['Live']) + '</option>' +
+        '<option value="test">' + esc(S['Test mode']) + '</option></select>' +
+      '<div class="err" id="pf-err"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px">' +
+        '<button class="ghost" id="pf-cancel">' + esc(S['Cancel']) + '</button>' +
+        '<button class="btn" id="pf-save">' + esc(S['Save']) + '</button></div>');
+    qs('#pf-cancel').addEventListener('click', close);
+    qs('#pf-save').addEventListener('click', function(){
+      var creds = {};
+      def.fields.forEach(function(f){ var n = qs('#pf_' + f.key); creds[f.key] = n ? n.value : ''; });
+      var btn = qs('#pf-save'); btn.disabled = true;
+      jreq('/api/exhibitor/payments', { method:'POST', body: {
+        provider: provider, mode: qs('#pf-mode').value, credentials: creds,
+      }}).then(function(){ close(); return loadPayments(); })
+        .catch(function(e){
+          btn.disabled = false;
+          var box = qs('#pf-err'); box.textContent = e.message; box.style.display = 'block';
+        });
+    });
+  }
+
+  function loadPayments(){
+    if (!qs('#pay-list')) return Promise.resolve();
+    return jreq('/api/exhibitor/payments').then(function(d){ PAY = d; renderPayments(d); })
+      .catch(function(){ /* the card stays quiet rather than shouting */ });
+  }
+  function loadReport(){
+    if (!qs('#rep-tiles')) return Promise.resolve();
+    return jreq('/api/exhibitor/report').then(renderReport).catch(function(){});
+  }
+
+  function renderProducts(){
+    var el = qs('#prod-list');
+    if (!el) return;
+    if (!PRODUCTS.length) { el.innerHTML = '<div class="empty">' + esc(S['No products yet.']) + '</div>'; return; }
+    el.innerHTML = PRODUCTS.map(function(p){
+      return '<div class="task">' +
+        (p.image_url ? '<img src="' + esc(p.image_url) + '" style="width:44px;height:44px;border-radius:8px;object-fit:cover" />' : '') +
+        '<div class="task-main"><div class="task-name">' + esc(p.name) +
+          (p.active ? '' : ' <span class="chip chip-dim">' + esc(S['optional']) + '</span>') + '</div>' +
+          '<div class="task-spec">' +
+            [p.sku, p.price != null ? (p.currency || '') + ' ' + money(p.price) : null]
+              .filter(Boolean).map(esc).join(' · ') + '</div></div>' +
+        '<button class="ghost" data-prod-edit="' + esc(p.id) + '">' + esc(S['Edit']) + '</button>' +
+        '<button class="ghost" data-prod-del="' + esc(p.id) + '">' + esc(S['Remove']) + '</button>' +
+      '</div>';
+    }).join('');
+  }
+  function productModal(id){
+    var p = PRODUCTS.filter(function(x){ return x.id === id; })[0] || {};
+    open('<h3>' + esc(p.id ? S['Edit'] : S['Add a product']) + '</h3>' +
+      '<label>' + esc(S['Name']) + '</label><input type="text" id="pd-name" value="' + esc(p.name || '') + '" />' +
+      '<div class="row">' +
+        '<div><label>' + esc(S['SKU']) + '</label><input type="text" id="pd-sku" value="' + esc(p.sku || '') + '" /></div>' +
+        '<div><label>' + esc(S['Price']) + '</label><input type="number" step="0.01" id="pd-price" value="' + (p.price == null ? '' : esc(p.price)) + '" /></div>' +
+      '</div>' +
+      '<label>' + esc(S['Description']) + '</label><textarea id="pd-desc" rows="3">' + esc(p.description || '') + '</textarea>' +
+      '<label>' + esc(S['Photo']) + '</label>' +
+      '<div style="display:flex;gap:10px;align-items:center">' +
+        '<img id="pd-img" src="' + esc(p.image_url || '') + '" style="width:52px;height:52px;border-radius:9px;object-fit:cover;background:var(--card2)" />' +
+        '<input type="file" id="pd-file" accept="image/*" />' +
+      '</div>' +
+      '<div class="err" id="pd-err"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px">' +
+        '<button class="ghost" id="pd-cancel">' + esc(S['Cancel']) + '</button>' +
+        '<button class="btn" id="pd-save">' + esc(S['Save']) + '</button></div>');
+    var url = p.image_url || null;
+    qs('#pd-cancel').addEventListener('click', close);
+    qs('#pd-file').addEventListener('change', function(){
+      var f = qs('#pd-file').files[0];
+      if (!f) return;
+      var fd = new FormData(); fd.append('file', f);
+      fetch('/api/exhibitor/products/image', { method:'POST', credentials:'include', body: fd })
+        .then(function(r){ return r.json(); })
+        .then(function(d){ if (d.url) { url = d.url; qs('#pd-img').src = d.url; } });
+    });
+    qs('#pd-save').addEventListener('click', function(){
+      var body = {
+        name: qs('#pd-name').value, sku: qs('#pd-sku').value,
+        price: qs('#pd-price').value, description: qs('#pd-desc').value, image_url: url || '',
+      };
+      var btn = qs('#pd-save'); btn.disabled = true;
+      jreq(p.id ? '/api/exhibitor/products/' + p.id : '/api/exhibitor/products',
+           { method: p.id ? 'PATCH' : 'POST', body: body })
+        .then(function(){ close(); return loadProducts(); })
+        .catch(function(e){
+          btn.disabled = false;
+          var box = qs('#pd-err'); box.textContent = e.message; box.style.display = 'block';
+        });
+    });
   }
 
   document.addEventListener('click', function(e){
     var t = e.target;
+    if (t.dataset && t.dataset.payAdd) return paymentModal(t.dataset.payAdd);
+    if (t.dataset && t.dataset.payDel) {
+      if (!confirm(S['Disconnect'] + '?')) return;
+      return jreq('/api/exhibitor/payments/' + t.dataset.payDel, { method:'DELETE' })
+        .then(loadPayments).catch(function(e){ alert(e.message); });
+    }
+    if (t.dataset && t.dataset.payTest) {
+      t.disabled = true;
+      return jreq('/api/exhibitor/payments/' + t.dataset.payTest + '/test', { method:'POST' })
+        .then(function(r){ t.disabled = false; t.textContent = r.ok ? S['Working'] : (r.error || S['Test']); })
+        .catch(function(e){ t.disabled = false; t.textContent = e.message; });
+    }
+    if (t.id === 'prod-add') return productModal(null);
+    if (t.dataset && t.dataset.prodEdit) return productModal(t.dataset.prodEdit);
+    if (t.dataset && t.dataset.prodDel) {
+      if (!confirm(S['Remove this product?'])) return;
+      return jreq('/api/exhibitor/products/' + t.dataset.prodDel, { method:'DELETE' })
+        .then(loadProducts).catch(function(e){ alert(e.message); });
+    }
     if (t.dataset && t.dataset.task) return taskModal(t.dataset.task);
     if (t.dataset && t.dataset.proof) return proofModal(t.dataset.proof);
     if (t.dataset && t.dataset.stand) {
@@ -578,6 +832,27 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     }
     if (t.dataset && t.dataset.editstaff) return editStaffModal(t.dataset.editstaff);
     if (t.id === 'addstaff') return staffModal();
+    // Toggling is local until Save: picking eight categories should be eight
+    // taps and one write, not eight writes.
+    if (t.dataset.int) {
+      var on = t.classList.toggle('on');
+      t.style.borderColor = on ? 'var(--p)' : '';
+      t.style.color = on ? 'var(--p)' : '';
+      return;
+    }
+    if (t.id === 'int-save') {
+      var ids = [];
+      [].forEach.call(document.querySelectorAll('#int-list .on'), function(b){ ids.push(b.dataset.int); });
+      t.disabled = true;
+      return fetch('/api/exhibitor/interests', {
+        method: 'PATCH', credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ interests: ids }),
+      }).then(function(r){
+        if (!r.ok) throw new Error(S['Something went wrong. Try again.']);
+        t.disabled = false; t.textContent = S['Saved'];
+      }).catch(function(e){ t.disabled = false; alert(e.message); });
+    }
     if (t.id === 'editprofile') return profileModal();
     if (t.hasAttribute && t.hasAttribute('data-close')) close();
   });

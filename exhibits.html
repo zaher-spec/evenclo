@@ -55,6 +55,25 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .item .it-name { font-weight:700; }
 .item .it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
 .empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
+/* exhibitor directory + dossier. Geometry only — dashboard-skin.css owns the
+   colour of .chip and the radius of .modal. */
+.xgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
+.xcard { border:1px solid var(--border); border-radius:12px; background:var(--surface);
+  padding:14px; width:100%; text-align:start; font:inherit; color:inherit; cursor:pointer; }
+.xcard:hover { border-color:var(--purple); }
+.xcard .xlogo { height:34px; max-width:100%; object-fit:contain; object-position:left center; display:block; margin-bottom:9px; }
+.xcard .xname { font-weight:700; font-size:13px; }
+.xcard .xmeta { font-size:11px; color:var(--muted); margin-top:3px; }
+.chip { display:inline-block; font-size:10.5px; padding:2px 8px; border-radius:20px; }
+.chips { display:flex; flex-wrap:wrap; gap:5px; }
+.xcard .chips { margin-top:9px; }
+.modal.wide { max-width:880px; }
+.dsec { border-top:1px solid var(--border); margin-top:16px; padding-top:14px; }
+.dsec h4 { font-size:12px; margin:0 0 9px; }
+.dstats { display:flex; flex-wrap:wrap; gap:22px; }
+.dstat b { display:block; font-size:21px; font-weight:400; line-height:1.15; font-variant-numeric:tabular-nums; }
+.dstat span { font-size:10.5px; color:var(--muted); }
+.dsec .item { margin-bottom:6px; }
 /* floor plan editor */
 .fp-switches { display:flex; flex-wrap:wrap; gap:10px 24px; margin-bottom:14px; }
 .fp-switches label { display:flex; align-items:baseline; gap:7px; font-size:12.5px; flex-wrap:wrap; }
@@ -132,7 +151,8 @@ tr:last-child td { border-bottom:none; }
 </div>
 <div class="tabs">
   <div class="tab on" data-tab="packages">Packages</div>
-  <div class="tab" data-tab="exhibitors">Exhibitors <span class="badge" id="apps-count"></span></div>
+  <div class="tab" data-tab="exhibitors">Exhibitors</div>
+  <div class="tab" data-tab="operations">Operations <span class="badge" id="apps-count"></span></div>
   <div class="tab" data-tab="payments">Payments <span class="badge" id="pay-count"></span></div>
   <div class="tab" data-tab="floor">Floor plan</div>
   <div class="tab" data-tab="meetings">Meetings <span class="badge" id="mtg-count"></span></div>
@@ -164,9 +184,24 @@ tr:last-child td { border-bottom:none; }
     </div>
   </div>
 
-  <!-- ── EXHIBITORS: applications and roster in one place, because "who is
-       coming" is one question, not three tabs' worth. ── -->
+  <!-- ── EXHIBITORS: one card per company, opening its dossier. This tab
+       answers "tell me about this exhibitor"; Operations below answers "what
+       do I have to do today". They were the same tab and the second question
+       always drowned out the first. ── -->
   <div class="view" id="view-exhibitors">
+    <div class="card">
+      <h3>Exhibitors</h3>
+      <p class="sub">Everyone with space or a sponsorship. Open one for its booths, requirements, staff, leads and meetings in one place.</p>
+      <div id="fr-box" style="margin-bottom:16px;"></div>
+      <input id="dir-q" placeholder="Search company" style="margin-bottom:12px;" />
+      <div id="dir-grid"></div>
+      <button class="btn btn-sm" id="comp-btn" style="margin-top:12px;">Grant a package (no charge)</button>
+    </div>
+  </div>
+
+  <!-- ── OPERATIONS: the queues. Applications, requirement review, rebooking
+       and rejections — the work, not the companies. ── -->
+  <div class="view" id="view-operations">
     <div class="card">
       <h3>Needs your review</h3>
       <p class="sub">Nobody is holding a booth yet — approving confirms them immediately and reserves it. No payment step.</p>
@@ -189,13 +224,6 @@ tr:last-child td { border-bottom:none; }
         <span class="sub" id="tasks-count" style="margin:0;"></span>
       </div>
       <div id="tasks-list"></div>
-    </div>
-    <div class="card">
-      <h3>Confirmed exhibitors</h3>
-      <p class="sub">Everyone with space or a sponsorship at this event. Their listing is what attendees see on the floor plan.</p>
-      <input id="exh-q" placeholder="Search company" style="margin-bottom:12px;" />
-      <div id="exh-list"></div>
-      <button class="btn btn-sm" id="comp-btn" style="margin-top:10px;">Grant a package (no charge)</button>
     </div>
     <div class="card" id="alumni-card" style="display:none;">
       <h3>Exhibited before, not booked yet</h3>
@@ -271,6 +299,29 @@ tr:last-child td { border-bottom:none; }
         </div>
       </div>
     </div>
+    <!-- Networking sits with meetings because they are one screen to an
+         organizer: a suggestion's only useful ending is a booking. -->
+    <div class="card">
+      <h3>Networking &amp; matchmaking</h3>
+      <p class="sub">Attendees see who they should meet, can find each other, and can connect and chat. Suggestions are ranked from the interests below plus what people have already done here — sessions saved, stands scanned.</p>
+      <div class="fp-switches">
+        <label><input type="checkbox" id="nw-on" /> <b>Turn networking on</b><span class="hint" style="color:var(--danger)">This publishes a delegate list to every confirmed attendee. They can hide themselves, but the default is visible.</span></label>
+      </div>
+      <div id="nw-settings" style="display:none;">
+        <p class="sub" style="margin-top:10px;">Both sides pick from this one list — attendees say what they are looking for, exhibitors say what they sell. Matching on free text is matching on spelling, which is why there is a list at all.</p>
+        <div id="nw-list"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <input id="nw-new" placeholder="Cold chain, Halal certification, Packaging…" style="flex:1;min-width:220px;" />
+          <button class="btn btn-sm btn-primary" id="nw-add">Add</button>
+        </div>
+        <p class="hint">Paste a comma-separated list to add several at once. Re-pasting the same list adds nothing.</p>
+      </div>
+      <!-- Its own switch: a delegate directory is not a competition, and an
+           organizer may well want one without the other. -->
+      <div class="fp-switches" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px;">
+        <label><input type="checkbox" id="gm-on" /> <b>Score attendees and show a leaderboard</b><span class="hint">Points for visiting stands, attending sessions, connecting and answering surveys. Anyone hidden from the directory is off the board too.</span></label>
+      </div>
+    </div>
     <div class="card">
       <h3>Booked meetings</h3>
       <p class="sub">Everything on the schedule, whoever booked it. Cancelling here tells both sides.</p>
@@ -303,7 +354,7 @@ tr:last-child td { border-bottom:none; }
 <script src="/shell.js"></script>
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
-const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], formFields:[], tasks:[], alumni:[], editing:null };
+const state = { ev:null, kinds:null, catalog:[], eventPkgs:[], units:[], venues:[], apps:[], proofs:[], exhibitors:[], formFields:[], tasks:[], alumni:[], editing:null, dossier:null, interests:[], floor:null };
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money = n => Number(n || 0).toLocaleString();
@@ -331,8 +382,12 @@ async function api(path, opts = {}) {
 // context behind otherwise, and browsers only hand out about 16 of those before
 // they start killing the oldest one on the page.
 const closeModal = () => { dropStandPreview(); document.getElementById('modal-bg').classList.remove('on'); state.editing = null; };
-function openModal(html) {
-  document.getElementById('modal').innerHTML = html;
+// `wide` is for the exhibitor dossier, which is a page's worth of content in a
+// modal. Reset every time or the next small modal inherits it.
+function openModal(html, wide) {
+  const m = document.getElementById('modal');
+  m.className = wide ? 'modal wide' : 'modal';
+  m.innerHTML = html;
   document.getElementById('modal-bg').classList.add('on');
 }
 document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
@@ -1470,7 +1525,6 @@ document.getElementById('tasks-list').addEventListener('click', async e => {
 });
 document.getElementById('tasks-filter').addEventListener('change', renderTasks);
 document.getElementById('apps-q').addEventListener('input', renderApps);
-document.getElementById('exh-q').addEventListener('input', renderExhibitors);
 
 // Bulk approve, armed then confirmed — the same two-step the Leads page uses,
 // because this one confirms bookings and cannot be undone from the console.
@@ -1667,103 +1721,149 @@ document.getElementById('proofs-list').addEventListener('click', async e => {
   });
 });
 
-// ── EXHIBITORS + COMPS ──────────────────────────────────
-function renderExhibitors() {
-  const el = document.getElementById('exh-list');
-  const q = (document.getElementById('exh-q')?.value || '').trim().toLowerCase();
+/* The floor in numbers. This is the renewal conversation: a stand that can see
+   40 enquiries against its name renews, and one that generated four is a
+   conversation worth having before the invoice goes out. Sortable because the
+   only question anyone asks of this table is "who is at the bottom". */
+let floorSort = 'leads';
+function renderFloorReport() {
+  const box = document.getElementById('fr-box');
+  if (!box || !state.floor) return;
+  const { exhibitors, totals } = state.floor;
+  if (!exhibitors.length) { box.innerHTML = ''; return; }
+  const rows = [...exhibitors].sort((a, b) => (b[floorSort] || 0) - (a[floorSort] || 0)
+    || String(a.company_name).localeCompare(String(b.company_name)));
+  const col = (k, label) =>
+    `<th style="cursor:pointer${floorSort === k ? ';color:var(--purple)' : ''}" data-fr-sort="${k}">${label}</th>`;
+  box.innerHTML = `
+    <div class="dstats" style="margin-bottom:14px">
+      <div class="dstat"><b>${totals.exhibitors}</b><span>exhibitors</span></div>
+      <div class="dstat"><b>${totals.with_products}</b><span>listing products</span></div>
+      <div class="dstat"><b>${totals.enquiries}</b><span>product enquiries</span></div>
+      <div class="dstat"><b>${totals.scans}</b><span>badge scans</span></div>
+      <div class="dstat"><b>${totals.meetings}</b><span>confirmed meetings</span></div>
+      <div class="dstat"><b>${totals.with_gateway}</b><span>taking payment</span></div>
+      <div class="dstat"><b>${totals.cost_per_lead != null ? money(totals.cost_per_lead) : '—'}</b><span>cost per lead</span></div>
+    </div>
+    <div class="scroller"><table>
+      <thead><tr><th>Exhibitor</th>${col('products', 'Products')}${col('enquiries', 'Enquiries')}${col('scans', 'Scans')}${col('leads', 'Leads')}${col('meetings', 'Meetings')}${col('spend', 'Paid')}<th>Cost / lead</th></tr></thead>
+      <tbody>${rows.map(r => `<tr data-fr-open="${r.id}" style="cursor:pointer">
+        <td>${esc(r.company_name)}${r.gateway_connected ? ' <span class="chip">paid</span>' : ''}${r.products && !r.interests ? ' <span class="chip pending">no categories</span>' : ''}</td>
+        <td class="num">${r.products}</td><td class="num">${r.enquiries}</td>
+        <td class="num">${r.scans}</td><td class="num">${r.leads}</td><td class="num">${r.meetings}</td>
+        <td class="num">${r.spend ? esc(r.currency || '') + ' ' + money(r.spend) : '—'}</td>
+        <td class="num">${r.cost_per_lead != null ? esc(r.currency || '') + ' ' + money(r.cost_per_lead) : '—'}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`;
+}
+async function loadFloorReport() {
+  try { state.floor = await api(`/events/${EVENT_ID}/exhibitor-report`); renderFloorReport(); }
+  catch (e) { /* the card simply does not appear */ }
+}
+document.getElementById('fr-box')?.addEventListener('click', e => {
+  const sort = e.target.dataset.frSort;
+  if (sort) { floorSort = sort; return renderFloorReport(); }
+  const row = e.target.closest('[data-fr-open]');
+  // A row is a shortcut into the dossier: the number is the question, the
+  // dossier is the answer.
+  if (row) openDossier(row.dataset.frOpen);
+});
+
+// ── EXHIBITOR DIRECTORY + DOSSIER ───────────────────────
+// One card per company. Everything the organizer knows about a booth is behind
+// it — the old flat list showed three facts and hid the other forty behind
+// "ask the vendor".
+function renderDirectory() {
+  const el = document.getElementById('dir-grid');
+  const q = (document.getElementById('dir-q')?.value || '').trim().toLowerCase();
   const list = q ? state.exhibitors.filter(x => (x.company_name || '').toLowerCase().includes(q)) : state.exhibitors;
   if (!list.length) { el.innerHTML = `<div class="empty">${state.exhibitors.length ? 'Nothing matches that search.' : 'Nobody yet.'}</div>`; return; }
+  el.className = 'xgrid';
   el.innerHTML = list.map(x => {
-    const pk = (x.packages || []).map(p =>
-      `${esc(p.package)}${p.booth ? ` (${esc(p.booth)})` : ''}${p.acquisition !== 'paid' ? ` — <b>${esc(p.acquisition)}</b>` : ''}`).join(' · ');
-    const listed = [x.logo_url ? 'logo' : null, x.description ? 'description' : null,
-                    (x.links||[]).length ? `${x.links.length} link(s)` : null,
-                    (x.handouts||[]).length ? `${x.handouts.length} handout(s)` : null].filter(Boolean).join(', ');
-    // No contact at all means nobody can open this booth's portal — say so
-    // rather than printing a bare "0 contacts".
-    const contacts = x.contacts
-      ? `${x.contacts} contact${x.contacts == 1 ? '' : 's'}`
-      : '<span style="color:var(--danger)">no contact — nobody can sign in</span>';
-    return `<div class="item">
-      ${x.logo_url ? `<img src="${esc(x.logo_url)}" alt="" style="width:40px;height:40px;object-fit:contain;flex:none;" />` : ''}
-      <div class="it-main">
-        <div class="it-name">${esc(x.company_name)}</div>
-        <div class="it-meta">${pk || 'nothing yet'} · ${contacts}</div>
-        <div class="it-meta">Listing: ${listed || '<span style="color:var(--danger)">nothing yet — their booth will show only a code</span>'}</div>
-      </div>
-      <button class="btn btn-sm" data-x-contact="${x.id}">Add contact</button>
-      <button class="btn btn-sm" data-x-link="${x.id}">Resend link</button>
-      <button class="btn btn-sm" data-x-edit="${x.id}">Listing</button>
-    </div>`;
+    const booths = (x.packages || []).map(p => p.booth).filter(Boolean).join(', ');
+    const pk = (x.packages || []).map(p => p.package).join(', ');
+    // Counted off state.tasks, which the Operations tab already loaded — the
+    // card must not cost a request per exhibitor.
+    const mine = (state.tasks || []).filter(t => t.exhibitor_id === x.id);
+    const waiting = mine.filter(t => t.status === 'submitted').length;
+    const late = mine.filter(t => t.due_at && new Date(t.due_at) < Date.now() && t.status !== 'approved').length;
+    const chips = [
+      booths ? `<span class="chip">${esc(booths)}</span>` : '',
+      waiting ? `<span class="chip pending">${waiting} to review</span>` : '',
+      late ? `<span class="chip rejected">${late} overdue</span>` : '',
+      x.contacts ? '' : '<span class="chip rejected">no contact</span>',
+    ].filter(Boolean).join('');
+    return `<button class="xcard" data-dossier="${x.id}">
+      ${x.logo_url ? `<img class="xlogo" src="${esc(x.logo_url)}" alt="" />` : ''}
+      <div class="xname">${esc(x.company_name)}</div>
+      <div class="xmeta">${esc(pk || 'nothing yet')}</div>
+      <div class="chips">${chips}</div>
+    </button>`;
   }).join('');
 }
 
-// Getting a vendor back into their portal. The confirmation email is the only
-// copy of their password and the only link they were ever sent, so "I can't get
-// in" used to need DB surgery.
-document.getElementById('exh-list').addEventListener('click', e => {
-  const linkId = e.target.dataset.xLink, addId = e.target.dataset.xContact;
-  if (linkId) {
-    const x = state.exhibitors.find(v => v.id === linkId);
-    const list = x.contact_list || [];
-    openModal(`<h3>Resend sign-in link</h3>
-      <p class="sub">Emails ${esc(x.company_name)} a fresh link to their portal, good for 30 days. Their password is unchanged — we can't read it back, so re-sending one would only invalidate the one they may already have.</p>
-      <label>Send to</label>
-      <select id="m-who">
-        <option value="">Primary contact${list.filter(c => c.role === 'primary').length > 1 ? 's' : ''}</option>
-        ${list.map(c => `<option value="${esc(c.email)}">${esc(c.name || c.email)} — ${esc(c.email)} (${esc(c.role)})</option>`).join('')}
-      </select>
-      ${list.length ? '' : '<p class="hint" style="color:var(--danger)">This exhibitor has no contact yet. Add one first.</p>'}
-      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save"${list.length ? '' : ' disabled'}>Send link</button></div>`);
-    wireModal();
-    document.getElementById('m-save').addEventListener('click', async () => {
-      const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Sending…';
-      try {
-        const r = await api(`/exhibitors/${linkId}/resend-link`, { method:'POST', body:{ email: document.getElementById('m-who').value || null } });
-        closeModal();
-        if (r.failed && r.failed.length) showToast(`Sent ${r.sent} — but ${r.failed.join(', ')} failed`, true);
-        else showToast(`Sign-in link sent to ${r.sent} contact(s)`);
-      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Send link'; }
-    });
-    return;
-  }
-  if (addId) {
-    const x = state.exhibitors.find(v => v.id === addId);
-    openModal(`<h3>Add a contact for ${esc(x.company_name)}</h3>
-      <p class="sub">They get a booth badge and their own portal sign-in, emailed straight to them. Use this when the person who booked has left, or when a vendor can't get into the portal to add their own stand staff.</p>
-      <label>Full name *</label><input id="m-cn" />
-      <label>Email *</label><input id="m-ce" type="email" />
-      <label>Role</label>
-      <select id="m-cr">
-        <option value="primary">Primary contact — the person you deal with</option>
-        <option value="staff">Stand staff — badge and lead capture</option>
-      </select>
-      <p class="hint">Staff badges added here do not count against the package's badge allowance — that cap is enforced in the vendor's own portal.</p>
-      <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add &amp; email them</button></div>`);
-    wireModal();
-    document.getElementById('m-save').addEventListener('click', async () => {
-      const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Adding…';
-      try {
-        const r = await api(`/exhibitors/${addId}/users`, { method:'POST', body:{
-          name: document.getElementById('m-cn').value,
-          email: document.getElementById('m-ce').value,
-          role: document.getElementById('m-cr').value,
-        }});
-        closeModal(); await loadSales();
-        if (r.email_sent === false) showToast("Added — but their email failed to send. It carried the portal link and their password, so contact them directly.", true);
-        else showToast('Added — badge and sign-in emailed');
-      } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Add & email them'; }
-    });
-    return;
-  }
+document.getElementById('dir-q').addEventListener('input', renderDirectory);
+document.getElementById('dir-grid').addEventListener('click', e => {
+  const b = e.target.closest('[data-dossier]');
+  if (b) openDossier(b.dataset.dossier);
 });
+
+// The three actions that used to be buttons on the old roster row. Extracted so
+// the dossier can offer the same ones rather than growing its own copies.
+function resendLinkModal(x) {
+  const list = x.contact_list || [];
+  openModal(`<h3>Resend sign-in link</h3>
+    <p class="sub">Emails ${esc(x.company_name)} a fresh link to their portal, good for 30 days. Their password is unchanged — we can't read it back, so re-sending one would only invalidate the one they may already have.</p>
+    <label>Send to</label>
+    <select id="m-who">
+      <option value="">Primary contact${list.filter(c => c.role === 'primary').length > 1 ? 's' : ''}</option>
+      ${list.map(c => `<option value="${esc(c.email)}">${esc(c.name || c.email)} — ${esc(c.email)} (${esc(c.role)})</option>`).join('')}
+    </select>
+    ${list.length ? '' : '<p class="hint" style="color:var(--danger)">This exhibitor has no contact yet. Add one first.</p>'}
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save"${list.length ? '' : ' disabled'}>Send link</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Sending…';
+    try {
+      const r = await api(`/exhibitors/${x.id}/resend-link`, { method:'POST', body:{ email: document.getElementById('m-who').value || null } });
+      closeModal();
+      if (r.failed && r.failed.length) showToast(`Sent ${r.sent} — but ${r.failed.join(', ')} failed`, true);
+      else showToast(`Sign-in link sent to ${r.sent} contact(s)`);
+    } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Send link'; }
+  });
+}
+
+function addContactModal(x) {
+  openModal(`<h3>Add a contact for ${esc(x.company_name)}</h3>
+    <p class="sub">They get a booth badge and their own portal sign-in, emailed straight to them. Use this when the person who booked has left, or when a vendor can't get into the portal to add their own stand staff.</p>
+    <label>Full name *</label><input id="m-cn" />
+    <label>Email *</label><input id="m-ce" type="email" />
+    <label>Role</label>
+    <select id="m-cr">
+      <option value="primary">Primary contact — the person you deal with</option>
+      <option value="staff">Stand staff — badge and lead capture</option>
+    </select>
+    <p class="hint">Staff badges added here do not count against the package's badge allowance — that cap is enforced in the vendor's own portal.</p>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Add &amp; email them</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const b = document.getElementById('m-save'); b.disabled = true; b.textContent = 'Adding…';
+    try {
+      const r = await api(`/exhibitors/${x.id}/users`, { method:'POST', body:{
+        name: document.getElementById('m-cn').value,
+        email: document.getElementById('m-ce').value,
+        role: document.getElementById('m-cr').value,
+      }});
+      closeModal(); await loadSales();
+      if (r.email_sent === false) showToast("Added — but their email failed to send. It carried the portal link and their password, so contact them directly.", true);
+      else showToast('Added — badge and sign-in emailed');
+    } catch (err) { showToast(err.message, true); b.disabled = false; b.textContent = 'Add & email them'; }
+  });
+}
 
 // The organizer's override of what a vendor put up. Same columns the vendor
 // edits in their own portal — one profile, two doors.
-document.getElementById('exh-list').addEventListener('click', e => {
-  const id = e.target.dataset.xEdit;
-  if (!id) return;
-  const x = state.exhibitors.find(v => v.id === id);
+function listingModal(x) {
   const lines = (arr, k) => (arr || []).map(i => `${i[k] || ''} | ${i.url}`).join('\n');
   openModal(`<h3>${esc(x.company_name)} — public listing</h3>
     <p class="sub">What attendees see when they tap this stand. The exhibitor edits this themselves too; whatever is saved last wins.</p>
@@ -1783,7 +1883,7 @@ document.getElementById('exh-list').addEventListener('click', e => {
   }).filter(Boolean);
   document.getElementById('m-save').addEventListener('click', async () => {
     try {
-      await api(`/exhibitors/${id}`, { method:'PATCH', body:{
+      await api(`/exhibitors/${x.id}`, { method:'PATCH', body:{
         logo_url: document.getElementById('m-logo').value.trim(),
         description: document.getElementById('m-desc').value,
         links: parseLinks(document.getElementById('m-links').value, 'label'),
@@ -1791,6 +1891,217 @@ document.getElementById('exh-list').addEventListener('click', e => {
       }});
       closeModal(); await loadSales(); await loadEvent(); toast('Saved');
     } catch (err) { toast(err.message, true); }
+  });
+}
+
+// ── THE DOSSIER ─────────────────────────────────────────
+// One request. /exhibitors/:id/dossier is the vendor's own portal payload plus
+// contacts, leads, meetings and the application — assembled server-side by the
+// same loadPortal the portal uses, so "what have they sent us" and "what have I
+// sent" cannot disagree.
+const dtime = v => v ? new Date(v).toLocaleString([], { dateStyle:'medium', timeStyle:'short' }) : '';
+const ddate = v => v ? new Date(v).toLocaleDateString() : '';
+
+async function openDossier(id) {
+  const x = state.exhibitors.find(v => v.id === id);
+  openModal(`<h3>${esc(x ? x.company_name : 'Exhibitor')}</h3><div class="empty">Loading…</div>`, true);
+  let d;
+  try { d = await api(`/exhibitors/${id}/dossier`); }
+  catch (err) { openModal(`<h3>Couldn't open that</h3><p class="sub">${esc(err.message)}</p>
+    <div class="modal-foot"><button class="btn" data-close>Close</button></div>`); wireModal(); return; }
+  state.dossier = id;
+  openModal(dossierHtml(d), true);
+  wireModal();
+}
+
+function dossierHtml(d) {
+  const x = d.exhibitor;
+  const stat = (n, l) => `<div class="dstat"><b>${n}</b><span>${esc(l)}</span></div>`;
+  return `
+  <h3 style="display:flex;align-items:center;gap:10px;">
+    ${x.logo_url ? `<img src="${esc(x.logo_url)}" alt="" style="height:30px;max-width:120px;object-fit:contain;" />` : ''}
+    ${esc(x.company_name)}
+  </h3>
+  <div class="dstats">
+    ${stat(`${d.counts.tasks_done}/${d.counts.tasks_total}`, 'requirements done')}
+    ${stat(d.badges.used + (d.badges.allowance ? ' / ' + d.badges.allowance : ''), 'staff badges')}
+    ${stat(d.leads.total, 'leads captured')}
+    ${stat(d.meetings.length, 'meetings')}
+  </div>
+
+  <div class="dsec">
+    <h4>Booths and packages</h4>
+    ${d.packages.length ? d.packages.map(p => {
+      const where = [p.booth_code ? `booth ${esc(p.booth_code)}` : null, p.hall_name ? esc(p.hall_name) : null].filter(Boolean).join(' · ');
+      const money2 = p.charged_price != null ? `${esc(p.currency || '')} ${money(p.charged_price)}` : '';
+      const order = p.order_id
+        ? `${esc(p.order_status || '')}${p.invoice_number ? ` · invoice ${esc(p.invoice_number)}` : ''}${p.payment_reference ? ` · ref ${esc(p.payment_reference)}` : ''}`
+        : 'no order — granted or approved';
+      return `<div class="item"><div class="it-main">
+        <div class="it-name">${esc(p.name)} <span class="chip">${esc(p.status)}</span></div>
+        <div class="it-meta">${where || 'no booth assigned'} · ${esc(p.acquisition || '')} ${money2}</div>
+        <div class="it-meta">${order}</div>
+      </div></div>`;
+    }).join('') : '<div class="empty">Nothing booked.</div>'}
+  </div>
+
+  <div class="dsec">
+    <h4>Requirements</h4>
+    ${d.tasks.length ? d.tasks.map(t => {
+      const last = (t.submissions || [])[0];
+      const overdue = t.due_at && new Date(t.due_at) < Date.now() && t.status !== 'approved';
+      const file = last
+        ? (last.file_name
+            ? `<a href="/dashboard/api/exhibitor-submissions/${last.id}/file" target="_blank" rel="noopener">${esc(last.file_name)}</a>`
+            : esc((last.value && (last.value.text || JSON.stringify(last.value))) || ''))
+        : '<span class="sub">nothing submitted</span>';
+      return `<div class="item"><div class="it-main">
+        <div class="it-name">${esc(t.label || t.requirement_key)} <span class="chip">${esc(t.status || 'to do')}</span></div>
+        <div class="it-meta" ${overdue ? 'style="color:var(--danger)"' : ''}>${t.due_at ? 'due ' + ddate(t.due_at) : 'no deadline'}${last ? ' · v' + last.version + ' sent ' + ddate(last.submitted_at) : ''}${t.required === false ? ' · optional' : ''}</div>
+        <div class="it-meta">${file}</div>
+        ${last && last.reviewer_note ? `<div class="it-meta" style="color:var(--danger)">${esc(last.reviewer_note)}</div>` : ''}
+      </div>
+      ${last && t.status === 'submitted' ? `
+        <button class="btn btn-sm btn-primary" data-dsub-ok="${last.id}">Approve</button>
+        <button class="btn btn-sm btn-danger" data-dsub-no="${last.id}">Needs changes</button>` : ''}
+      </div>`;
+    }).join('') : '<div class="empty">No requirements on their packages.</div>'}
+  </div>
+
+  <div class="dsec">
+    <h4>Contacts and stand staff</h4>
+    ${d.contacts.length ? d.contacts.map(c => `<div class="item"><div class="it-main">
+      <div class="it-name">${esc(c.name || c.email)} <span class="chip">${esc(c.role)}</span></div>
+      <div class="it-meta">${esc(c.email)}</div>
+    </div></div>`).join('')
+      : '<div class="empty" style="color:var(--danger)">No contact — nobody can sign in to this booth.</div>'}
+    ${d.badges.staff.length ? d.badges.staff.map(s => `<div class="item"><div class="it-main">
+      <div class="it-name">${esc(s.full_name || s.email)} <span class="chip">badge</span></div>
+      <div class="it-meta">${esc(s.email || '')} · ${esc(s.status || '')}</div>
+    </div></div>`).join('') : ''}
+  </div>
+
+  <div class="dsec">
+    <h4>Leads ${d.leads.total > d.leads.recent.length ? `<span class="sub">— newest ${d.leads.recent.length} of ${d.leads.total}</span>` : ''}</h4>
+    ${d.leads.recent.length ? d.leads.recent.map(l => {
+      const who = (l.display || []).filter(pr => pr.value).slice(0, 2).map(pr => esc(pr.value)).join(' · ');
+      return `<div class="item"><div class="it-main">
+        <div class="it-name">${who || '(no contact shared)'} ${l.temperature ? `<span class="chip">${esc(l.temperature)}</span>` : ''}${l.product ? ` <span class="chip pending">${esc(l.product)}</span>` : ''}</div>
+        <div class="it-meta">${l.rating ? '★'.repeat(l.rating) + ' · ' : ''}${dtime(l.captured_at)}</div>
+        ${l.notes ? `<div class="it-meta">${esc(l.notes)}</div>` : ''}
+      </div></div>`;
+    }).join('') : '<div class="empty">No leads captured yet.</div>'}
+  </div>
+
+  <div class="dsec">
+    <h4>Meetings</h4>
+    ${d.meetings.length ? d.meetings.map(m => {
+      const other = m.direction === 'outgoing' ? m.to : m.from;
+      return `<div class="item"><div class="it-main">
+        <div class="it-name">${esc(other.name || '')} <span class="chip">${esc(m.status)}</span></div>
+        <div class="it-meta">${dtime(m.starts_at)}${m.location ? ' · ' + esc(m.location) : ''} · ${m.direction === 'outgoing' ? 'they asked' : 'asked of them'}</div>
+      </div></div>`;
+    }).join('') : '<div class="empty">Nothing booked.</div>'}
+  </div>
+
+  ${d.application ? `<div class="dsec">
+    <h4>How they applied</h4>
+    <div class="item"><div class="it-main">
+      <div class="it-name">${esc(d.application.package_name)} <span class="chip">${esc(d.application.status)}</span></div>
+      <div class="it-meta">${esc(d.application.contact_name || '')} · ${esc(d.application.contact_email || '')}${d.application.contact_phone ? ' · ' + esc(d.application.contact_phone) : ''} · ${ddate(d.application.created_at)}</div>
+      ${formAnswersHtml(d.application)}
+      ${d.application.review_note ? `<div class="it-meta">${esc(d.application.review_note)}</div>` : ''}
+    </div></div>
+  </div>` : ''}
+
+  ${(d.products || []).length ? `<div class="dsec">
+    <h4>Their catalogue <span class="sub">— attendees browse this on the floor plan</span></h4>
+    ${d.products.map(p => `<div class="item"><div class="it-main">
+      <div class="it-name">${esc(p.name)}${p.active ? '' : ' <span class="chip">hidden</span>'}</div>
+      <div class="it-meta">${[p.sku, p.price != null ? `${esc(p.currency || '')} ${money(p.price)}` : null].filter(Boolean).join(' · ') || 'no price shown'}</div>
+    </div><span class="chip">${p.enquiries} ${p.enquiries === 1 ? 'enquiry' : 'enquiries'}</span></div>`).join('')}
+  </div>` : ''}
+
+  ${d.networking ? `<div class="dsec">
+    <h4>What they sell <span class="sub">— what matchmaking suggests them for</span></h4>
+    ${(d.interest_catalogue || []).length ? `<div class="chips" id="d-int">
+      ${d.interest_catalogue.map(i => {
+        const on = (d.interests || []).some(x => String(x) === String(i.id));
+        return `<button class="btn btn-sm${on ? ' btn-primary' : ''}" data-dint="${i.id}">${esc(i.label)}</button>`;
+      }).join('')}
+    </div>
+    <button class="btn btn-sm" data-dint-save="1" style="margin-top:10px">Save</button>
+    <div class="it-meta">The exhibitor can set this themselves in their portal. Set it for them when they haven't — nobody gets suggested for a category nobody picked.</div>`
+      : '<div class="empty">No categories yet. Add them on the Meetings tab.</div>'}
+  </div>` : ''}
+
+  <div class="dsec">
+    <h4>Public listing</h4>
+    <div class="it-meta">${x.description ? esc(x.description) : '<span style="color:var(--danger)">nothing yet — their booth will show only a code</span>'}</div>
+    <div class="it-meta">${(x.links || []).length} link(s) · ${(x.handouts || []).length} handout(s)</div>
+  </div>
+
+  <div class="modal-foot">
+    <button class="btn" data-close>Close</button>
+    <button class="btn" data-dact="contact">Add contact</button>
+    <button class="btn" data-dact="link">Resend sign-in link</button>
+    <button class="btn btn-primary" data-dact="listing">Edit listing</button>
+  </div>`;
+}
+
+// The dossier's own actions. Bound on #modal once, not per open — openModal
+// replaces innerHTML, so a listener attached to the content would leak one
+// per view.
+document.getElementById('modal').addEventListener('click', async e => {
+  const act = e.target.dataset.dact;
+  if (act) {
+    const x = state.exhibitors.find(v => v.id === state.dossier);
+    if (!x) return;
+    if (act === 'contact') return addContactModal(x);
+    if (act === 'link') return resendLinkModal(x);
+    if (act === 'listing') return listingModal(x);
+  }
+  // Local until Save: picking eight categories is eight taps and one write.
+  if (e.target.dataset.dint) {
+    e.target.classList.toggle('btn-primary');
+    return;
+  }
+  if (e.target.dataset.dintSave) {
+    const ids = [...document.querySelectorAll('#d-int .btn-primary')].map(b => b.dataset.dint);
+    e.target.disabled = true;
+    try {
+      await api(`/exhibitors/${state.dossier}/interests`, { method:'PATCH', body:{ interests: ids } });
+      showToast('Saved');
+    } catch (err) { showToast(err.message, true); }
+    e.target.disabled = false;
+    return;
+  }
+  const ok = e.target.dataset.dsubOk, no = e.target.dataset.dsubNo;
+  if (ok) {
+    e.target.disabled = true;
+    try {
+      const r = await api(`/exhibitor-submissions/${ok}`, { method:'PATCH', body:{ status:'approved' } });
+      showToast(r.email_sent === false ? 'Approved — but the email to them failed' : 'Approved — they have been told', r.email_sent === false);
+      await loadSales();
+      await openDossier(state.dossier);        // straight back to where they were
+    } catch (err) { showToast(err.message, true); e.target.disabled = false; }
+    return;
+  }
+  if (!no) return;
+  const back = state.dossier;
+  openModal(`<h3>Send it back</h3>
+    <p class="sub">They get an email and the requirement reopens in their portal. The deadline does not move.</p>
+    <label>What needs changing? *</label><textarea id="m-note" rows="3" placeholder="e.g. logo is too low-res — we need 300dpi at the printed size"></textarea>
+    <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-danger" id="m-save">Send back</button></div>`);
+  wireModal();
+  document.getElementById('m-save').addEventListener('click', async () => {
+    const b = document.getElementById('m-save'); b.disabled = true;
+    try {
+      await api(`/exhibitor-submissions/${no}`, { method:'PATCH', body:{ status:'rejected', reviewer_note: document.getElementById('m-note').value } });
+      showToast('Sent back with your note');
+      await loadSales();
+      await openDossier(back);
+    } catch (err) { showToast(err.message, true); b.disabled = false; }
   });
 });
 
@@ -1850,7 +2161,7 @@ async function loadSales() {
   ]);
   state.apps = apps; state.proofs = proofs; state.exhibitors = exhibitors;
   state.formFields = fields.fields || []; state.tasks = tasks; state.alumni = alumni;
-  renderApps(); renderProofs(); renderExhibitors(); renderRejected(); renderFormFields(); renderTasks(); renderAlumni();
+  renderApps(); renderProofs(); renderDirectory(); renderRejected(); renderFormFields(); renderTasks(); renderAlumni();
 }
 
 // ── VENUES ──────────────────────────────────────────────
@@ -1914,6 +2225,8 @@ async function loadEvent() {
 // /events/:id every other switch on this page uses. The list is read-only
 // apart from cancelling — organizers arbitrate, they don't book for people.
 const MT_FIELDS = {
+  'nw-on': 'networking_enabled',
+  'gm-on': 'gamification_enabled',
   'mt-on':'meetings_enabled', 'mt-a2a':'meetings_allow_a2a', 'mt-a2x':'meetings_allow_a2x',
   'mt-x2x':'meetings_allow_x2x', 'mt-approval':'meetings_exhibitor_approval',
   'mt-force':'meetings_force_slot_minutes', 'mt-minutes':'meetings_slot_minutes',
@@ -1930,7 +2243,62 @@ function renderMeetingSettings() {
     else el.value = state.ev[field] ?? 30;
   }
   document.getElementById('mt-settings').style.display = state.ev.meetings_enabled ? '' : 'none';
+  const nw = document.getElementById('nw-on');
+  if (nw) {
+    nw.checked = !!state.ev.networking_enabled;
+    document.getElementById('nw-settings').style.display = state.ev.networking_enabled ? '' : 'none';
+  }
 }
+
+/* The shared interest vocabulary. Both sides pick from it — attendees say what
+   they want, exhibitors say what they sell — so the counts next to each label
+   are the honest signal for whether matchmaking has anything to work with. */
+function renderInterests() {
+  const el = document.getElementById('nw-list');
+  if (!el) return;
+  const list = state.interests || [];
+  if (!list.length) {
+    el.innerHTML = '<div class="empty">No interests yet. Suggestions need these — without them there is nothing to match on.</div>';
+    return;
+  }
+  el.innerHTML = list.map(i => `<div class="item">
+    <div class="it-main">
+      <div class="it-name">${esc(i.label)}${i.active ? '' : ' <span class="chip">off</span>'}</div>
+      <div class="it-meta">${i.attendees} attendee${i.attendees === 1 ? '' : 's'} · ${i.exhibitors} exhibitor${i.exhibitors === 1 ? '' : 's'}</div>
+    </div>
+    <button class="btn btn-sm" data-int-toggle="${i.id}" data-active="${i.active ? '1' : ''}">${i.active ? 'Turn off' : 'Turn on'}</button>
+    <button class="btn btn-sm btn-danger" data-int-del="${i.id}">Delete</button>
+  </div>`).join('');
+}
+async function loadInterests() {
+  try { const r = await api(`/events/${EVENT_ID}/interests`); state.interests = r.interests; renderInterests(); }
+  catch (e) { /* networking may simply be off; the card is hidden anyway */ }
+}
+document.getElementById('nw-add')?.addEventListener('click', async () => {
+  const box = document.getElementById('nw-new');
+  // One paste of a comma-separated list is how anyone actually enters twenty.
+  const labels = box.value.split(',').map(x => x.trim()).filter(Boolean);
+  if (!labels.length) return;
+  try {
+    const r = await api(`/events/${EVENT_ID}/interests`, { method:'POST', body:{ labels } });
+    box.value = ''; await loadInterests();
+    toast(r.skipped ? `Added ${r.added}, ${r.skipped} already there` : `Added ${r.added}`);
+  } catch (e) { toast(e.message, true); }
+});
+document.getElementById('nw-list')?.addEventListener('click', async (e) => {
+  const off = e.target.dataset.intToggle, del = e.target.dataset.intDel;
+  try {
+    if (off) {
+      // Turning one off keeps every pick already made against it and just stops
+      // anyone choosing it — usually what "remove this" means mid-show.
+      await api(`/interests/${off}`, { method:'PATCH', body:{ active: !e.target.dataset.active } });
+    } else if (del) {
+      if (!confirm('Delete it? Everyone who picked it loses that pick.')) return;
+      await api(`/interests/${del}`, { method:'DELETE' });
+    } else return;
+    await loadInterests();
+  } catch (err) { toast(err.message, true); }
+});
 function renderMeetingList(data) {
   const badge = document.getElementById('mtg-count');
   const live = (data.meetings || []).filter(m => m.status === 'pending' || m.status === 'confirmed');
@@ -2066,7 +2434,7 @@ async function init() {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
   try {
     state.kinds = await api('/exhibit/kinds');
-    await Promise.all([loadCatalog(), loadEvent(), loadSales(), loadMeetings()]);
+    await Promise.all([loadCatalog(), loadEvent(), loadSales(), loadMeetings(), loadInterests(), loadFloorReport()]);
     // shell.js self-mounts and derives the active link from the pathname.
     const tab = new URLSearchParams(location.search).get('tab');
     if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();

@@ -557,3 +557,7 @@ function appLinkFor(event, token, mode) {
   const m = mode ? `&mode=${encodeURIComponent(mode)}` : '';
   return `evenclo://exhibitor?t=${encodeURIComponent(token)}&event=${encodeURIComponent(event.slug)}${m}`;
 }
+
+// The event's own origin, alongside emailShell above — speaker-emails.js builds
+// a portal URL the same way rather than hardcoding the domain a second time.
+export { origin as eventOrigin };

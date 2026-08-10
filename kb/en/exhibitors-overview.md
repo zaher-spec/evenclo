@@ -28,15 +28,23 @@ The **price and availability** are set per event. So "Gold Sponsor" is defined o
 
 Build the catalog once, properly, and every future event gets faster.
 
-## The five tabs
+## The tabs
 
 **Packages** — which catalog packages this event sells, and at what price.
 
-**Exhibitors** — applications waiting on you, and confirmed exhibitors.
+**Exhibitors** — one card per company. Open one and you get everything about
+that exhibitor in one place: their booths and what they paid, every requirement
+and what they have sent for it, their contacts and stand staff, the leads they
+have captured and the meetings in their diary.
+
+**Operations** — the work rather than the companies: applications waiting on
+you, requirements to review, past exhibitors to invite back, and rejections.
 
 **Payments** — bank transfer receipts to check.
 
 **Floor plan** — halls, booths, and whether attendees can see the plan.
+
+**Meetings** — 1:1 meeting settings and the booked diary.
 
 **Catalog** — your shared package definitions, venues and halls.
 

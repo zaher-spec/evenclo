@@ -344,6 +344,78 @@ export function meetingsAdminRoutes(pool) {
 
   // Cancelling on someone's behalf: the organizer owns the venue, and a
   // double-booked room is theirs to unpick.
+  // ── the shared interest vocabulary (migration 061) ─────
+  // Matching on free text is matching on spelling, so the organizer defines the
+  // list once and both sides pick from it. It lives with the meeting settings
+  // because networking and meetings are one screen to an organizer — a
+  // suggestion's only useful ending is a booking.
+  router.get('/events/:eventId/interests', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      const { rows } = await pool.query(
+        `SELECT i.id, i.label, i.sort_order, i.active,
+                (SELECT count(*)::int FROM registrant_interests r WHERE r.interest_id = i.id) AS attendees,
+                (SELECT count(*)::int FROM exhibitor_interests x WHERE x.interest_id = i.id) AS exhibitors
+           FROM event_interests i WHERE i.event_id = $1
+          ORDER BY i.sort_order, i.label`, [ev.id]);
+      res.json({ interests: rows });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/interests', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      // One paste of a list is how anybody actually enters twenty of these.
+      const labels = (Array.isArray(req.body?.labels) ? req.body.labels : [req.body?.label])
+        .map(x => String(x || '').trim()).filter(Boolean).slice(0, 200);
+      if (!labels.length) return res.status(400).json({ error: 'Give it a name' });
+      const start = (await pool.query(
+        `SELECT COALESCE(max(sort_order), -1) + 1 AS n FROM event_interests WHERE event_id = $1`, [ev.id])).rows[0].n;
+      let added = 0;
+      for (const [i, label] of labels.entries()) {
+        // The unique index is on lower(label), so a re-paste of the same list
+        // is a no-op rather than a duplicate nobody can tell apart.
+        const r = await pool.query(
+          `INSERT INTO event_interests (event_id, label, sort_order) VALUES ($1,$2,$3)
+           ON CONFLICT DO NOTHING RETURNING id`, [ev.id, label.slice(0, 80), start + i]);
+        if (r.rowCount) added++;
+      }
+      res.status(201).json({ added, skipped: labels.length - added });
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/interests/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const b = req.body || {};
+      const sets = [], vals = [];
+      if (typeof b.label === 'string' && b.label.trim()) { vals.push(b.label.trim().slice(0, 80)); sets.push(`label = $${vals.length}`); }
+      if ('active' in b) { vals.push(!!b.active); sets.push(`active = $${vals.length}`); }
+      if (Number.isFinite(Number(b.sort_order))) { vals.push(Number(b.sort_order)); sets.push(`sort_order = $${vals.length}`); }
+      if (!sets.length) return res.json({ ok: true });
+      vals.push(req.params.id, req.user.tenant_id);
+      const { rows } = await pool.query(
+        `UPDATE event_interests i SET ${sets.join(', ')}
+           FROM events e WHERE e.id = i.event_id AND i.id = $${vals.length - 1} AND e.tenant_id = $${vals.length}
+        RETURNING i.id, i.label, i.active, i.sort_order`, vals);
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // Deletes the picks with it, by cascade. Deactivating instead keeps the
+  // history and just stops anyone choosing it — which is usually what an
+  // organizer means mid-show.
+  router.delete('/interests/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM event_interests i USING events e
+          WHERE e.id = i.event_id AND i.id = $1 AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found' });
+      res.json({ deleted: true });
+    } catch (e) { next(e); }
+  });
+
   router.delete('/meetings/:id', requireTenantUser, async (req, res, next) => {
     try {
       const { rowCount } = await pool.query(

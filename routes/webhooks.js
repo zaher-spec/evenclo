@@ -6,6 +6,8 @@
 // management rather than with the reports.
 
 import express from 'express';
+import { randomBytes } from 'crypto';
+import { hashToken } from '../packages/sales.js';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { validateWebhookUrl, newSecret, postWebhook, envelope, TOPICS, TOPIC_KEYS } from '../webhooks.js';
 
@@ -129,6 +131,52 @@ export default function webhooksAdminRoutes(pool) {
         [req.params.id, req.user.tenant_id]);
       if (!rowCount) return res.status(404).json({ error: 'Webhook not found' });
       res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── API keys (migration 064) ────────────────────────────
+  // The credential an automation tool authenticates with. Tenant-wide, not
+  // per-event: a Zapier connection is set up once and then picks events from a
+  // dropdown, and asking someone to make a key per event is how an integration
+  // stops being worth finishing.
+  router.get('/api-keys', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT k.id, k.name, k.prefix, k.created_at, k.last_used_at, k.revoked_at,
+                (SELECT count(*)::int FROM webhooks w WHERE w.api_key_id = k.id) AS subscriptions
+           FROM tenant_api_keys k WHERE k.tenant_id = $1 ORDER BY k.created_at DESC`,
+        [req.user.tenant_id]);
+      res.json({ keys: rows });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/api-keys', requireTenantUser, async (req, res, next) => {
+    try {
+      const name = String(req.body?.name || '').trim().slice(0, 80) || 'Integration';
+      // 32 bytes base64url. The prefix is stored in clear so a human can tell
+      // two keys apart in the list; the rest exists only as a hash.
+      const raw = 'evk_' + randomBytes(32).toString('base64url');
+      const { rows } = await pool.query(
+        `INSERT INTO tenant_api_keys (tenant_id, name, key_hash, prefix, created_by)
+         VALUES ($1,$2,$3,$4,$5) RETURNING id, name, prefix, created_at`,
+        [req.user.tenant_id, name, hashToken(raw), raw.slice(0, 12), req.user.id]);
+      // Shown once and never again — there is no endpoint that can return it,
+      // because we do not have it.
+      res.status(201).json({ ...rows[0], key: raw });
+    } catch (e) { next(e); }
+  });
+
+  // Revoking deletes the row, and the ON DELETE CASCADE on webhooks.api_key_id
+  // takes its subscriptions with it. That is the only honest meaning of
+  // "disconnect this integration": leaving the hooks firing into a Zap nobody
+  // owns is worse than deleting them.
+  router.delete('/api-keys/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM tenant_api_keys WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not found' });
+      res.json({ deleted: true });
     } catch (e) { next(e); }
   });
 

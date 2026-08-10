@@ -33,7 +33,17 @@ export async function loadFloorPlan(pool, event) {
      LEFT JOIN exhibit_packages p ON p.id = ep.package_id
      LEFT JOIN package_entitlements pe ON pe.package_id = p.id AND pe.kind = 'booth_space'
      LEFT JOIN LATERAL (
-       SELECT ex.company_name, ex.logo_url, ex.description, ex.links, ex.handouts, xp.stand_config
+       SELECT ex.id AS exhibitor_id, ex.company_name, ex.logo_url, ex.description,
+              ex.links, ex.handouts, xp.stand_config,
+              -- What they sell (migration 062). Same reveal rule as the rest of
+              -- the company block below: an available stand shows nothing.
+              COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                                 'id', pr.id, 'name', pr.name, 'sku', pr.sku,
+                                 'price', pr.price, 'currency', pr.currency,
+                                 'image_url', pr.image_url)
+                               ORDER BY pr.sort_order, pr.created_at)
+                          FROM exhibitor_products pr
+                         WHERE pr.exhibitor_id = ex.id AND pr.active), '[]'::jsonb) AS products
        FROM exhibitor_packages xp JOIN exhibitors ex ON ex.id = xp.exhibitor_id
        WHERE xp.event_booth_unit_id = u.id AND xp.status <> 'cancelled'
        ORDER BY xp.created_at DESC LIMIT 1
@@ -68,9 +78,11 @@ export async function loadFloorPlan(pool, event) {
     // exhibitor dressed is part of that same reveal: an empty booth must not
     // show the furniture of whoever nearly bought it.
     company: r.company_name && r.status !== 'available' && r.status !== 'blocked' ? {
+      id: r.exhibitor_id,
       name: r.company_name, logo_url: r.logo_url, description: r.description,
       links: Array.isArray(r.links) ? r.links : [],
       handouts: Array.isArray(r.handouts) ? r.handouts : [],
+      products: Array.isArray(r.products) ? r.products : [],
       stand: r.stand_config && typeof r.stand_config === 'object' ? r.stand_config : null,
     } : null,
   }));

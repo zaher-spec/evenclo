@@ -11,6 +11,13 @@ import { computeOrder } from '../payments/pricing.js';
 import { listExhibitPackages } from './exhibit.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
 import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink, ensureExhibitorPassword, normalizeProfile } from '../packages/sales.js';
+// The dossier is the vendor's own portal view plus what only the organizer
+// sees. Same function the portal calls, so the two can't disagree.
+import { loadPortal } from '../packages/portal-view.js';
+import { snapshotToPairs } from '../lead-retrieval.js';
+import { boothReport } from './exhibitor-products.js';
+import { fireWebhooks } from '../webhooks.js';
+import { loadParty, listMeetings } from '../meetings.js';
 import {
   sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, portalUrlFor,
   sendExhibitorLoginLink, sendStaffBadgeReady, sendSubmissionReviewed, sendRebookInvite,
@@ -130,6 +137,14 @@ export default function exhibitAdminRoutes(pool) {
 
       await audit(req, ev, 'exhibit.application.approved', 'package_application', app.id,
         { booth: unit ? unit.code : null, auto_rejected: losers.rows.length });
+
+      // The other way a booth gets confirmed — the first is a paid order
+      // settling in routes/tickets.js#settlePaidOrder. Both fire, because a
+      // path that skips the call is silently invisible to every integrator.
+      fireWebhooks(pool, ev.id, 'exhibitor.confirmed', {
+        exhibitor: { id: exhibitor.id, company_name: exhibitor.company_name || app.company_name },
+        package: { name: ep.name, booth: unit ? unit.code : null },
+      });
 
       // Mail outside the transaction: a bounced email must not roll back a hold.
       // But this one email carries the portal link AND the only copy of a
@@ -472,6 +487,171 @@ export default function exhibitAdminRoutes(pool) {
       `SELECT x.*, to_jsonb(e.*) AS event FROM exhibitors x JOIN events e ON e.id = x.event_id
        WHERE x.id = $1 AND e.tenant_id = $2`, [id, tenantId])).rows[0] || null;
   }
+
+  // ── the floor, in numbers ──────────────────────────────
+  // Every stand on one screen, so "who is getting value out of this show" is a
+  // sort rather than twenty dossiers. It is the renewal conversation: an
+  // exhibitor who can see 40 enquiries against their stand renews, and one who
+  // generated four is a conversation you want to have before the invoice.
+  //
+  // The per-exhibitor totals come from boothReport()'s definitions, so a booth's
+  // own report and this table can never disagree about what an enquiry is.
+  router.get('/events/:eventId/exhibitor-report', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+
+      // One grouped query rather than boothReport() per exhibitor: a floor of
+      // 200 stands would otherwise be 600 round trips to draw one table.
+      const { rows } = await pool.query(
+        `SELECT x.id, x.company_name, x.logo_url,
+                (SELECT count(*)::int FROM exhibitor_products p
+                  WHERE p.exhibitor_id = x.id) AS products,
+                (SELECT count(*)::int FROM leads l
+                  WHERE l.exhibitor_id = x.id AND l.deleted_at IS NULL) AS leads,
+                (SELECT count(*)::int FROM leads l
+                  WHERE l.exhibitor_id = x.id AND l.deleted_at IS NULL AND l.product_id IS NOT NULL) AS enquiries,
+                (SELECT count(*)::int FROM leads l
+                  WHERE l.exhibitor_id = x.id AND l.deleted_at IS NULL AND l.captured_by IS NOT NULL) AS scans,
+                (SELECT count(*)::int FROM meetings m
+                  WHERE m.to_exhibitor_id = x.id AND m.status = 'confirmed') AS meetings,
+                (SELECT count(*)::int FROM exhibitor_interests xi
+                  WHERE xi.exhibitor_id = x.id) AS interests,
+                -- charged_price, not list_price: a comped stand paid nothing,
+                -- and a cost-per-lead off the rate card is a number the
+                -- exhibitor would not recognise.
+                (SELECT COALESCE(sum(xp.charged_price), 0)::numeric FROM exhibitor_packages xp
+                  WHERE xp.exhibitor_id = x.id AND xp.status <> 'cancelled') AS spend,
+                (SELECT max(xp.currency) FROM exhibitor_packages xp
+                  WHERE xp.exhibitor_id = x.id AND xp.status <> 'cancelled') AS currency,
+                -- Has this booth connected its own gateway (migration 063)?
+                -- Not "how much did they take": the money never touches us and
+                -- we do not pretend to know.
+                EXISTS (SELECT 1 FROM tenant_payment_providers tp
+                         WHERE tp.exhibitor_id = x.id AND tp.is_active) AS gateway_connected
+           FROM exhibitors x
+          WHERE x.event_id = $1 AND x.status = 'active'
+          ORDER BY x.company_name`, [ev.id]);
+
+      for (const r of rows) {
+        r.spend = Number(r.spend) || 0;
+        // null, not zero and not Infinity — see boothReport() for why.
+        r.cost_per_lead = r.spend > 0 && r.leads > 0 ? Math.round((r.spend / r.leads) * 100) / 100 : null;
+      }
+      const sum = (k) => rows.reduce((a, r) => a + (r[k] || 0), 0);
+      res.json({
+        exhibitors: rows,
+        totals: {
+          exhibitors: rows.length,
+          products: sum('products'),
+          leads: sum('leads'),
+          enquiries: sum('enquiries'),
+          scans: sum('scans'),
+          meetings: sum('meetings'),
+          // The two numbers that say whether the catalogue was worth building.
+          with_products: rows.filter(r => r.products > 0).length,
+          with_gateway: rows.filter(r => r.gateway_connected).length,
+          spend: Math.round(sum('spend') * 100) / 100,
+          // The one number that says whether the floor paid for itself, and the
+          // only honest way to average it: total spend over total leads, never
+          // the mean of the per-booth averages.
+          cost_per_lead: sum('spend') > 0 && sum('leads') > 0
+            ? Math.round((sum('spend') / sum('leads')) * 100) / 100 : null,
+        },
+      });
+    } catch (e) { next(e); }
+  });
+
+  // The same numbers for one stand, straight from the shared definitions.
+  router.get('/exhibitors/:id/report', requireTenantUser, async (req, res, next) => {
+    try {
+      const x = await ownExhibitor(req.params.id, req.user.tenant_id);
+      if (!x) return res.status(404).json({ error: 'Exhibitor not found' });
+      res.json(await boothReport(pool, x.id));
+    } catch (e) { next(e); }
+  });
+
+  // ── one exhibitor, everything ──────────────────────────
+  // The organizer's answer to "tell me about this company" in one round trip.
+  // Deliberately not five endpoints the browser stitches together: half of this
+  // is already assembled by loadPortal for the vendor's own screen, and the
+  // rest is three small reads. Reusing loadPortal is the point — the organizer
+  // asking "what have they sent us" must get the same answer the vendor gets
+  // for "what have I sent".
+  router.get('/exhibitors/:id/dossier', requireTenantUser, async (req, res, next) => {
+    try {
+      const x = await ownExhibitor(req.params.id, req.user.tenant_id);
+      if (!x) return res.status(404).json({ error: 'Exhibitor not found' });
+      const event = x.event;
+      const view = await loadPortal(pool, x, event);
+
+      const contacts = (await pool.query(
+        `SELECT id, name, email, role, created_at FROM exhibitor_users
+         WHERE exhibitor_id = $1 ORDER BY (role = 'primary') DESC, created_at`, [x.id])).rows;
+
+      // Capped, newest first: a booth with 900 leads is a booth whose dossier
+      // must still open. The Leads page is where you read all of them.
+      const leadRows = (await pool.query(
+        `SELECT l.id, l.rating, l.temperature, l.notes, l.contact_snapshot, l.captured_at,
+                pr.name AS product_name
+           FROM leads l LEFT JOIN exhibitor_products pr ON pr.id = l.product_id
+          WHERE l.exhibitor_id = $1 AND l.deleted_at IS NULL
+          ORDER BY l.captured_at DESC LIMIT 25`, [x.id])).rows;
+      const leads = {
+        total: view.counts.leads,
+        recent: leadRows.map(l => ({
+          id: l.id, rating: l.rating, temperature: l.temperature, notes: l.notes || '',
+          product: l.product_name || null,
+          display: snapshotToPairs(l.contact_snapshot), captured_at: l.captured_at,
+        })),
+      };
+
+      // A booth is one diary (meetings.js#loadParty), so this is the same list
+      // the vendor sees at /meetings — not a second query that could disagree.
+      const party = await loadParty(pool, event, { exhibitorId: x.id });
+      const meetings = party ? await listMeetings(pool, event, party) : [];
+
+      const products = (await pool.query(
+        `SELECT id, name, sku, price, currency, active,
+                (SELECT count(*)::int FROM leads l WHERE l.product_id = p.id AND l.deleted_at IS NULL) AS enquiries
+           FROM exhibitor_products p WHERE exhibitor_id = $1 ORDER BY sort_order, created_at`,
+        [x.id])).rows;
+
+      // How they got here, and what they answered on the way in.
+      const application = (await pool.query(
+        `SELECT a.id, a.status, a.company_name, a.contact_name, a.contact_email, a.contact_phone,
+                a.form_response, a.created_at, a.reviewed_at, a.review_note, p.name AS package_name
+           FROM package_applications a
+           JOIN event_packages ep ON ep.id = a.event_package_id
+           JOIN exhibit_packages p ON p.id = ep.package_id
+          WHERE a.exhibitor_id = $1 ORDER BY a.created_at DESC LIMIT 1`, [x.id])).rows[0] || null;
+
+      res.json({ ...view, contacts, leads, meetings, application, products });
+    } catch (e) { next(e); }
+  });
+
+  // The organizer setting what a booth sells, on the exhibitor's behalf. Same
+  // columns the vendor edits in their own portal — one truth, two doors, exactly
+  // like the public listing above. It matters because matchmaking has nothing to
+  // match on until somebody fills this in, and an exhibitor who never opens
+  // their portal is precisely the one who never will.
+  router.patch('/exhibitors/:id/interests', requireTenantUser, async (req, res, next) => {
+    try {
+      const x = await ownExhibitor(req.params.id, req.user.tenant_id);
+      if (!x) return res.status(404).json({ error: 'Exhibitor not found' });
+      const wanted = Array.isArray(req.body?.interests) ? req.body.interests.filter(v => typeof v === 'string') : [];
+      const valid = (await pool.query(
+        `SELECT id FROM event_interests WHERE event_id = $1 AND active AND id = ANY($2::uuid[])`,
+        [x.event_id, wanted])).rows.map(r => r.id);
+      await pool.query(`DELETE FROM exhibitor_interests WHERE exhibitor_id = $1`, [x.id]);
+      for (const id of valid) {
+        await pool.query(
+          `INSERT INTO exhibitor_interests (exhibitor_id, interest_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+          [x.id, id]);
+      }
+      res.json({ interests: valid });
+    } catch (e) { next(e); }
+  });
 
   // ── getting an exhibitor back in ───────────────────────
   // The confirmation email carries the portal link and the only copy of a

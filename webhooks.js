@@ -17,10 +17,55 @@ import { createHmac, randomUUID, randomBytes } from 'crypto';
 export const TOPICS = [
   { key: 'registration.created', label: 'Someone registers' },
   { key: 'checkin.created',      label: 'Someone checks in' },
-  { key: 'lead.created',         label: 'A booth captures a lead' },
+  { key: 'lead.created',         label: 'A booth captures a lead, or an attendee enquires about a product' },
   { key: 'survey.response',      label: 'A survey is answered' },
+  { key: 'meeting.booked',       label: 'A 1:1 meeting is booked' },
+  { key: 'session.checkin',      label: 'Someone is scanned into a session' },
+  { key: 'exhibitor.confirmed',  label: 'A booth or sponsorship is confirmed' },
 ];
 export const TOPIC_KEYS = TOPICS.map(t => t.key);
+
+// One example body per topic, so an automation tool can build a Zap before the
+// event has produced a single real one. Zapier's "test trigger" step is where
+// most integrations die: with no sample there is nothing to map fields against,
+// and the organizer is told to go run a fake registration. These are shaped
+// exactly like the real envelopes — same keys, obviously fake values.
+export const TOPIC_SAMPLES = {
+  'registration.created': {
+    registrant: { id: '00000000-0000-4000-8000-000000000001', full_name: 'Sample Attendee',
+      email: 'sample@example.com', status: 'confirmed', qr_code: 'SAMPLE-QR', attendee_type: 'Visitor' },
+    order_id: null,
+  },
+  'checkin.created': {
+    registrant: { id: '00000000-0000-4000-8000-000000000001', full_name: 'Sample Attendee', email: 'sample@example.com' },
+    checked_in_at: '2026-01-01T09:00:00.000Z', gate: 'Main entrance',
+  },
+  'lead.created': {
+    exhibitor: { id: '00000000-0000-4000-8000-000000000002', company_name: 'Sample Exhibitor' },
+    lead: { id: '00000000-0000-4000-8000-000000000003', captured_at: '2026-01-01T11:30:00.000Z',
+      notes: 'Asked about Sample Product', product: { id: null, name: 'Sample Product', sku: 'SKU-1' },
+      contact: [{ label: 'Name', value: 'Sample Attendee' }, { label: 'Email', value: 'sample@example.com' }] },
+  },
+  'survey.response': {
+    survey: { id: '00000000-0000-4000-8000-000000000004', title: 'Sample feedback' },
+    response: { id: '00000000-0000-4000-8000-000000000005', submitted_at: '2026-01-01T16:00:00.000Z',
+      answers: [{ question: 'How was it?', value: 5 }] },
+  },
+  'meeting.booked': {
+    meeting: { id: '00000000-0000-4000-8000-000000000006', status: 'pending',
+      starts_at: '2026-01-01T13:00:00.000Z', ends_at: '2026-01-01T13:30:00.000Z', location: 'Stand A-12',
+      from: { kind: 'attendee', name: 'Sample Attendee' }, to: { kind: 'exhibitor', name: 'Sample Exhibitor' } },
+  },
+  'session.checkin': {
+    session: { id: '00000000-0000-4000-8000-000000000007', title: 'Sample session' },
+    registrant: { id: '00000000-0000-4000-8000-000000000001', full_name: 'Sample Attendee', email: 'sample@example.com' },
+    checked_in_at: '2026-01-01T14:00:00.000Z',
+  },
+  'exhibitor.confirmed': {
+    exhibitor: { id: '00000000-0000-4000-8000-000000000002', company_name: 'Sample Exhibitor' },
+    package: { name: 'Gold Sponsor', booth: 'A-12' },
+  },
+};
 
 // This is a URL a customer supplies and our server then fetches, which makes it
 // an SSRF hole unless it is fenced. https only, no credentials in the URL, and

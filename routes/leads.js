@@ -230,14 +230,20 @@ export default function leadsRoutes(pool) {
       params.push(per, (page - 1) * per);
       const { rows } = await pool.query(
         `SELECT l.id, l.exhibitor_id, x.company_name, l.rating, l.temperature, l.notes,
-                l.contact_snapshot, l.captured_at
+                l.contact_snapshot, l.captured_at, pr.name AS product_name,
+                -- Nobody scanned an enquiry: captured_by is NULL by definition,
+                -- and the organizer needs to see that it walked in rather than
+                -- being collected at the stand.
+                (l.captured_by IS NULL AND l.product_id IS NOT NULL) AS self_service
          FROM leads l JOIN exhibitors x ON x.id = l.exhibitor_id
+         LEFT JOIN exhibitor_products pr ON pr.id = l.product_id
          WHERE ${where} ORDER BY l.captured_at DESC LIMIT $${params.length-1} OFFSET $${params.length}`, params);
       const total = (await pool.query(`SELECT COUNT(*)::int AS n FROM leads l WHERE ${where}`, params.slice(0, params.length-2))).rows[0].n;
       res.json({
         rows: rows.map(r => ({
           id: r.id, exhibitor_id: r.exhibitor_id, company_name: r.company_name,
           rating: r.rating, temperature: r.temperature, notes: r.notes || '',
+          product: r.product_name || null, self_service: !!r.self_service,
           display: snapshotToPairs(r.contact_snapshot), captured_at: r.captured_at,
         })), total, page, per_page: per,
       });

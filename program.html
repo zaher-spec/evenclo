@@ -157,7 +157,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--text-muted);
 </div>
 
 <div class="wrap">
-  <div class="view on" id="view-agenda"><div id="agenda-list"></div></div>
+  <div class="view on" id="view-agenda"><div id="chg-box"></div><div id="agenda-list"></div></div>
   <div class="view" id="view-speakers"><div class="spk-grid" id="speakers-list"></div></div>
 </div>
 
@@ -197,7 +197,7 @@ const av=id=>{const e=$(id);return e?e.value.trim():'';};
 function arBlock(rows){return AR_ON?`<details class="ar-block"><summary>العربية · Arabic (optional)</summary>${rows}</details>`:'';}
 function arBody(o){const a={};for(const k in o)if(o[k])a[k]=o[k];return Object.keys(a).length?{ar:a}:null;}
 
-let tracks=[],sessions=[],speakers=[],tab='agenda';
+let tracks=[],sessions=[],speakers=[],changes=[],tab='agenda';
 const selA=new Set(),selP=new Set();
 
 if(!eventId){document.body.innerHTML='<p style="padding:40px">Missing ?event= parameter.</p>';}
@@ -237,13 +237,17 @@ function switchTab(t){tab=t;document.querySelectorAll('.tab').forEach(x=>x.class
   $('tb-agenda').style.display=t==='agenda'?'flex':'none';$('tb-speakers').style.display=t==='speakers'?'flex':'none';
   updateBulk();}
 async function refresh(){
-  [tracks,sessions,speakers]=await Promise.all([
-    api('/events/'+eventId+'/tracks'),api('/events/'+eventId+'/sessions'),api('/events/'+eventId+'/speakers')]);
+  [tracks,sessions,speakers,changes]=await Promise.all([
+    api('/events/'+eventId+'/tracks'),api('/events/'+eventId+'/sessions'),api('/events/'+eventId+'/speakers'),
+    // Swallowed on purpose: check-in staff can open this page but are not
+    // allowed this endpoint (CHECKIN_ALLOWED in routes/program.js), and a 403
+    // in the Promise.all would take the whole agenda down for them.
+    api('/events/'+eventId+'/session-change-requests').catch(()=>[])]);
   // populate selects
   $('ba-track').innerHTML='<option value="">Move to track…</option>'+tracks.map(t=>'<option value="'+t.id+'">'+esc(t.name)+'</option>').join('')+'<option value="__none">(no track)</option>';
   $('ba-speaker').innerHTML='<option value="">Assign speaker…</option>'+speakers.map(s=>'<option value="'+s.id+'">'+esc(s.full_name)+'</option>').join('');
   $('bp-session').innerHTML='<option value="">Add to session…</option>'+sessions.map(s=>'<option value="'+s.id+'">'+esc(s.title)+'</option>').join('');
-  renderAgenda();renderSpeakers();
+  renderAgenda();renderSpeakers();renderChanges();
 }
 /* ---------- AGENDA ---------- */
 function renderAgenda(){
@@ -291,6 +295,30 @@ function sessRow(s){
       <button class="btn btn-sm btn-danger" onclick="delSession('${s.id}')">Delete</button>
     </div></div>`;
 }
+/* Speakers asking for a fix. Notes, not edits — nothing here writes a session,
+   you open it and change it yourself, then mark the note done. Only shows up
+   when there is something open, so an event nobody has filed against looks
+   exactly as it did before. */
+function renderChanges(){
+  const box=$('chg-box');
+  if(!changes.length){box.innerHTML='';return;}
+  box.innerHTML=`<div class="emptybox" style="text-align:start;border-color:var(--accent);margin-bottom:14px;">
+    <b>${changes.length} speaker${changes.length===1?'':'s'} asked for a change</b>
+    ${changes.map(c=>`<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+      <div><b>${esc(c.session_title)}</b> · <span class="hint">${esc(c.speaker_name)}, ${new Date(c.created_at).toLocaleDateString()}</span></div>
+      <div style="margin:4px 0 8px">${esc(c.note)}</div>
+      <button class="btn btn-sm" onclick="openSessionById('${c.session_id}')">Open the session</button>
+      <button class="btn btn-sm btn-primary" onclick="resolveChange('${c.id}','done')">Done</button>
+      <button class="btn btn-sm" onclick="resolveChange('${c.id}','dismissed')">Dismiss</button>
+    </div>`).join('')}
+  </div>`;
+}
+function openSessionById(id){ const s=sessions.find(x=>x.id===id); if(s) openSession(id); else toast('That session is gone',1); }
+async function resolveChange(id,status){
+  try{ await api('/session-change-requests/'+id,{method:'PATCH',body:{status}}); await refresh(); toast(status==='done'?'Marked done':'Dismissed'); }
+  catch(e){ toast(e.message,1); }
+}
+
 /* ---------- SPEAKERS ---------- */
 function renderSpeakers(){
   const q=($('search-speakers').value||'').toLowerCase();
@@ -304,9 +332,10 @@ function renderSpeakers(){
       ${s.photo_url?`<img class="spk-photo" src="${esc(s.photo_url)}" alt=""/>`:`<div class="spk-photo"></div>`}
       <div class="spk-info"><div class="spk-name">${esc(s.full_name)}${s.hidden?' <span class="badge hid">hidden</span>':''}</div>
         <div class="spk-role">${esc([s.title,s.organization].filter(Boolean).join(' · '))||'&nbsp;'}</div>
-        <div class="spk-sessions">${n?('🎤 '+n+' session'+(n===1?'':'s')):'not assigned to a session'}</div></div>
+        <div class="spk-sessions">${n?('🎤 '+n+' session'+(n===1?'':'s')):'not assigned to a session'}${portalState(s)}</div></div>
       <div class="spk-actions">
         <button class="btn btn-sm" onclick="openSpeaker('${s.id}')">Edit</button>
+        <button class="btn btn-sm" onclick="sendPortalLink('${s.id}')"${s.email?'':' disabled title="Add an email address first"'}>${s.portal_link_sent_at?'Resend link':'Send link'}</button>
         <button class="btn btn-sm" onclick="dupSpeaker('${s.id}')">Duplicate</button>
         <button class="btn btn-sm" onclick="toggleHide('speaker','${s.id}',${!s.hidden})">${s.hidden?'Show':'Hide'}</button>
         <button class="btn btn-sm btn-danger" onclick="delSpeaker('${s.id}')">Del</button>
@@ -314,6 +343,25 @@ function renderSpeakers(){
   }).join('');
   document.querySelectorAll('#speakers-list .spk-cbx').forEach(c=>c.onchange=()=>{c.checked?selP.add(c.dataset.id):selP.delete(c.dataset.id);updateBulk();});
   updateBulk();
+}
+/* The speaker portal, from the organizer's side. One emailed link is the whole
+   sign-in, so "has it been sent" and "have they opened it" are the only two
+   states worth showing. */
+function portalState(s){
+  if(!s.email) return ' · <span style="color:var(--text-dim)">no email</span>';
+  if(s.last_seen_at) return ' · <span style="color:var(--ok)">portal opened</span>';
+  if(s.portal_link_sent_at) return ' · link sent '+new Date(s.portal_link_sent_at).toLocaleDateString();
+  return ' · <span style="color:var(--text-dim)">link not sent</span>';
+}
+async function sendPortalLink(id){
+  const s=speakers.find(x=>x.id===id);
+  if(!s||!s.email) return toast('Add an email address for them first',1);
+  // Sending replaces any previous token, which is also how you kill a link that
+  // went to the wrong address — say so, because it is not obvious.
+  if(s.portal_link_sent_at&&!confirm('Send '+s.full_name+' a fresh link? The previous one stops working.'))return;
+  try{ toast('Sending…'); const r=await api('/speakers/'+id+'/portal-link',{method:'POST'});
+    await refresh(); toast('Sent to '+r.sent_to); }
+  catch(e){ toast(e.message,1); }
 }
 /* ---------- bulk ---------- */
 // Selects what is on screen, so it follows the search box rather than fighting
@@ -422,6 +470,7 @@ function openSpeaker(id){
       <div><label>Full name</label><input id="p-name" value="${s?esc(s.full_name):''}"/></div>
       <div><label>Job title</label><input id="p-title" value="${s?esc(s.title||''):''}"/></div>
       <div><label>Organization</label><input id="p-org" value="${s?esc(s.organization||''):''}"/></div>
+      <div><label>Email <span class="hint">— opens their speaker page</span></label><input id="p-email" type="email" value="${s?esc(s.email||''):''}"/></div>
       <div><label>Photo</label><div style="display:flex;gap:6px;align-items:center"><img id="p-photo-prev" src="${s&&s.photo_url?esc(s.photo_url):''}" style="width:34px;height:34px;border-radius:7px;object-fit:cover;background:var(--surface2)"/><button class="btn btn-sm" id="p-photo-btn" type="button">Upload</button></div><input type="hidden" id="p-photo" value="${s&&s.photo_url?esc(s.photo_url):''}"/></div>
     </div>
     <label>Bio</label><textarea id="p-bio" rows="3">${s?esc(s.bio||''):''}</textarea>
@@ -437,7 +486,7 @@ function openSpeaker(id){
   $('p-photo-btn').onclick=()=>{const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;try{toast('Uploading…');const r=await uploadFile('/events/'+eventId+'/images',f,'image');$('p-photo').value=r.url;$('p-photo-prev').src=r.url;toast('Uploaded');}catch(e){toast(e.message,1);}};inp.click();};
   $('p-save').onclick=async()=>{
     const session_ids=[...document.querySelectorAll('#p-sessions input:checked')].map(c=>c.id.slice(3));
-    const body={full_name:$('p-name').value.trim(),title:$('p-title').value,organization:$('p-org').value,bio:$('p-bio').value,photo_url:$('p-photo').value||null,session_ids,
+    const body={full_name:$('p-name').value.trim(),email:$('p-email').value.trim(),title:$('p-title').value,organization:$('p-org').value,bio:$('p-bio').value,photo_url:$('p-photo').value||null,session_ids,
       i18n:arBody({full_name:av('p-name-ar'),title:av('p-title-ar'),organization:av('p-org-ar'),bio:av('p-bio-ar')})};
     if(!body.full_name)return toast('Name required',1);
     try{if(s)await api('/speakers/'+s.id,{method:'PATCH',body});else await api('/events/'+eventId+'/speakers',{method:'POST',body});closeModal();await refresh();toast('Saved');}catch(e){toast(e.message,1);}

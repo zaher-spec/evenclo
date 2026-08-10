@@ -2,8 +2,11 @@ import express from 'express';
 import multer from 'multer';
 import { requireTenantUser, roleGate } from '../auth.js';
 import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
+import { issueSpeakerLink } from '../speaker-auth.js';
+import { sendSpeakerPortalLink } from '../speaker-emails.js';
 import { applyLocalFields, resolveLocalTimes, safeTz } from '../tz.js';
 import { parseCsv, toCsv } from '../csv-util.js';
+import { fireWebhooks } from '../webhooks.js';
 
 // Agenda (tracks + sessions) + Speakers modules, plus session-level check-in.
 // Mounted at /dashboard/api. Everything requires a tenant session and event
@@ -454,6 +457,16 @@ export default function programRoutes(pool) {
   // ════════════════════════════════════════════════════════════════════════
   //  SPEAKERS
   // ════════════════════════════════════════════════════════════════════════
+  // portal_token_hash never leaves the server: it is the credential itself, and
+  // `SELECT sp.*` / `RETURNING *` would otherwise put it in a dashboard payload.
+  const stripToken = (r) => { if (r) delete r.portal_token_hash; return r; };
+  // Blank clears it. Not a full RFC validator — the address either receives the
+  // portal link or it does not, and the send result is the real feedback.
+  const emailOf = (v) => {
+    const e = String(v ?? '').trim().toLowerCase();
+    return e && e.includes('@') ? e : null;
+  };
+
   const SPEAKER_SELECT = `
     SELECT sp.*, COALESCE(se.sessions, '[]'::jsonb) AS sessions
     FROM speakers sp
@@ -466,7 +479,7 @@ export default function programRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(`${SPEAKER_SELECT} WHERE sp.event_id = $1 ORDER BY sp.sort_order, sp.created_at`, [ev.id]);
-      res.json(rows);
+      res.json(rows.map(stripToken));
     } catch (e) { next(e); }
   });
 
@@ -478,12 +491,12 @@ export default function programRoutes(pool) {
       if (!b.full_name && !b.name) return res.status(400).json({ error: 'full_name is required' });
       const so = await nextSort('speakers', 'sort_order', 'event_id = $1', [ev.id]);
       const { rows } = await pool.query(
-        `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, hidden, i18n)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
-        [ev.id, b.full_name || b.name, b.title || b.job_title || null, b.organization || null, b.bio || null, b.photo_url || null, so, !!b.hidden, i18nOf(b.i18n)]);
+        `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, hidden, i18n, email)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+        [ev.id, b.full_name || b.name, b.title || b.job_title || null, b.organization || null, b.bio || null, b.photo_url || null, so, !!b.hidden, i18nOf(b.i18n), emailOf(b.email)]);
       const speaker = rows[0];
       if (Array.isArray(b.session_ids)) await setSpeakerSessions(speaker.id, b.session_ids);
-      res.status(201).json(speaker);
+      res.status(201).json(stripToken(speaker));
     } catch (e) { next(e); }
   });
 
@@ -493,14 +506,18 @@ export default function programRoutes(pool) {
       if (!sp) return res.status(404).json({ error: 'Speaker not found' });
       const b = req.body;
       const map = { full_name: 'full_name', name: 'full_name', title: 'title', job_title: 'title',
-        organization: 'organization', bio: 'bio', photo_url: 'photo_url', hidden: 'hidden', i18n: 'i18n' };
+        organization: 'organization', bio: 'bio', photo_url: 'photo_url', hidden: 'hidden', i18n: 'i18n',
+        email: 'email' };
       const sets = [], vals = [];
-      for (const k in map) if (k in b) { vals.push(k === 'i18n' ? i18nOf(b[k]) : (b[k] === '' ? null : b[k])); sets.push(`${map[k]} = $${vals.length}`); }
+      for (const k in map) if (k in b) {
+        vals.push(k === 'i18n' ? i18nOf(b[k]) : k === 'email' ? emailOf(b[k]) : (b[k] === '' ? null : b[k]));
+        sets.push(`${map[k]} = $${vals.length}`);
+      }
       sets.push(`updated_at = now()`);
       vals.push(sp.id);
       const { rows } = await pool.query(`UPDATE speakers SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
       if (Array.isArray(b.session_ids)) await setSpeakerSessions(sp.id, b.session_ids);
-      res.json(rows[0]);
+      res.json(stripToken(rows[0]));
     } catch (e) { next(e); }
   });
 
@@ -526,7 +543,10 @@ export default function programRoutes(pool) {
         [sp.event_id, sp.full_name + ' (copy)', sp.title, sp.organization, sp.bio, sp.photo_url, so, sp.hidden]);
       await client.query(`INSERT INTO session_speakers (session_id, speaker_id, role, sort_order) SELECT session_id, $1, role, sort_order FROM session_speakers WHERE speaker_id = $2`, [rows[0].id, sp.id]);
       await client.query('COMMIT');
-      res.status(201).json(rows[0]);
+      // The copy gets no email and no portal link on purpose: two rows sharing
+      // one address is what the unique index refuses, and a duplicate is a
+      // drafting shortcut, not a second person.
+      res.status(201).json(stripToken(rows[0]));
     } catch (e) { await client.query('ROLLBACK'); next(e); } finally { client.release(); }
   });
 
@@ -575,13 +595,13 @@ export default function programRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const rows = req.query.template ? [] : (await pool.query(
-        `SELECT full_name, title, organization, bio, photo_url, hidden,
+        `SELECT full_name, email, title, organization, bio, photo_url, hidden,
                 i18n->'ar'->>'full_name'    AS full_name_ar,
                 i18n->'ar'->>'title'        AS title_ar,
                 i18n->'ar'->>'organization' AS organization_ar,
                 i18n->'ar'->>'bio'          AS bio_ar
            FROM speakers WHERE event_id = $1 ORDER BY sort_order`, [ev.id])).rows;
-      const headers = ['full_name', 'title', 'organization', 'bio', 'photo_url', 'hidden', 'full_name_ar', 'title_ar', 'organization_ar', 'bio_ar'];
+      const headers = ['full_name', 'email', 'title', 'organization', 'bio', 'photo_url', 'hidden', 'full_name_ar', 'title_ar', 'organization_ar', 'bio_ar'];
       res.setHeader('Content-Type', 'text/csv');
       res.setHeader('Content-Disposition', `attachment; filename="speakers${req.query.template ? '-template' : ''}.csv"`);
       res.send(toCsv(headers, rows));
@@ -595,19 +615,96 @@ export default function programRoutes(pool) {
       const text = typeof req.body === 'string' ? req.body : (req.body.csv || '');
       const records = parseCsv(text);
       if (!records.length) return res.status(400).json({ error: 'No rows found' });
-      let created = 0;
+      let created = 0, skipped = 0;
       for (const r of records) {
         const name = r.full_name || r.name;
         if (!name) continue;
         const so = await nextSort('speakers', 'sort_order', 'event_id = $1', [ev.id]);
-        await pool.query(
-          `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, i18n)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+        // DO NOTHING with no target: the only unique constraint on this table is
+        // (event_id, lower(email)), so re-importing the same sheet skips the
+        // people already loaded instead of failing the request halfway through
+        // or quietly creating a second row for the same address.
+        const ins = await pool.query(
+          `INSERT INTO speakers (event_id, full_name, title, organization, bio, photo_url, sort_order, i18n, email)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+           ON CONFLICT DO NOTHING RETURNING id`,
           [ev.id, name, r.title || r.job_title || null, r.organization || null, r.bio || null, r.photo_url || null, so,
-           arFromCsv(r, { full_name: 'full_name_ar', title: 'title_ar', organization: 'organization_ar', bio: 'bio_ar' })]);
-        created++;
+           arFromCsv(r, { full_name: 'full_name_ar', title: 'title_ar', organization: 'organization_ar', bio: 'bio_ar' }),
+           emailOf(r.email)]);
+        if (ins.rowCount) created++; else skipped++;
       }
-      res.json({ created });
+      res.json({ created, skipped });
+    } catch (e) { next(e); }
+  });
+
+  // ── the speaker portal link ────────────────────────────
+  // The whole sign-in: one emailed link, and this is the only thing that mints
+  // it. Issuing replaces any previous token, so this is also how you revoke a
+  // link that went to the wrong address — send a new one.
+  router.post('/speakers/:id/portal-link', requireTenantUser, async (req, res, next) => {
+    try {
+      const sp = await ownSpeaker(req.params.id, req.user.tenant_id);
+      if (!sp) return res.status(404).json({ error: 'Speaker not found' });
+      if (!sp.email) return res.status(400).json({ error: 'Add an email address for this speaker first.' });
+      const ev = await ownEvent(sp.event_id, req.user.tenant_id);
+
+      const { token, expires_at } = await issueSpeakerLink(pool, sp.id);
+      const n = (await pool.query(
+        `SELECT count(*)::int AS n FROM session_speakers WHERE speaker_id = $1`, [sp.id])).rows[0].n;
+      try {
+        await sendSpeakerPortalLink({
+          event: ev, to: { email: sp.email, name: sp.full_name },
+          token, expiresAt: expires_at, sessionCount: n,
+        });
+      } catch (e) {
+        // The token is already live. Say the send failed rather than pretending
+        // it went — the organizer's next move is to read the address again.
+        console.error('speaker portal link email', sp.id, e.message);
+        return res.status(502).json({ error: 'Could not send that email. Check the address.' });
+      }
+      res.json({ ok: true, sent_to: sp.email, expires_at });
+    } catch (e) { next(e); }
+  });
+
+  // ── "the room is wrong on the programme" ───────────────
+  // Speakers file these from their portal (migration 060). They are notes, not
+  // edits — the organizer reads one, opens the session and fixes it, then marks
+  // it done. Nothing here writes a session.
+  router.get('/events/:eventId/session-change-requests', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const status = req.query.status === '' ? null : (req.query.status || 'open');
+      const { rows } = await pool.query(
+        `SELECT c.id, c.session_id, c.note, c.status, c.created_at, c.resolved_at,
+                s.title AS session_title, sp.full_name AS speaker_name, sp.email AS speaker_email
+           FROM session_change_requests c
+           JOIN sessions s  ON s.id  = c.session_id
+           JOIN speakers sp ON sp.id = c.speaker_id
+          WHERE c.event_id = $1 ${status ? 'AND c.status = $2' : ''}
+          ORDER BY c.created_at DESC`,
+        status ? [ev.id, status] : [ev.id]);
+      res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/session-change-requests/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const status = req.body?.status;
+      if (!['open', 'done', 'dismissed'].includes(status)) {
+        return res.status(400).json({ error: 'status must be open, done or dismissed' });
+      }
+      const { rows } = await pool.query(
+        `UPDATE session_change_requests c
+            SET status = $3,
+                resolved_at = CASE WHEN $3 = 'open' THEN NULL ELSE now() END,
+                resolved_by = CASE WHEN $3 = 'open' THEN NULL ELSE $4::uuid END
+           FROM events e
+          WHERE c.id = $1 AND e.id = c.event_id AND e.tenant_id = $2
+        RETURNING c.id, c.status`,
+        [req.params.id, req.user.tenant_id, status, req.user.id]);
+      if (!rows.length) return res.status(404).json({ error: 'Not found' });
+      res.json(rows[0]);
     } catch (e) { next(e); }
   });
 
@@ -728,6 +825,16 @@ export default function programRoutes(pool) {
           `UPDATE session_check_ins SET checked_in_at = COALESCE(checked_in_at, now()), checked_out_at = NULL,
              method = $2, scanned_by = COALESCE($3, scanned_by), gate = COALESCE($4, gate) WHERE id = $1`,
           [cur.id, qr_code ? 'qr' : 'manual', scannedBy, gate || null]);
+      }
+      // Only a real first scan fires. A re-entry or a repeat scan of the same
+      // badge is not a new fact, and an integrator building "add to the
+      // attended list" would get duplicates from every door.
+      if (!already) {
+        fireWebhooks(pool, s.event_id, 'session.checkin', {
+          session: { id: s.id, title: s.title },
+          registrant: { id: reg.id, full_name: reg.full_name, email: reg.email },
+          checked_in_at: new Date().toISOString(), reentry,
+        });
       }
       res.json({ registrant: pick(reg), already_checked_in: already, reentry, session_check_in_disabled: !s.check_in_enabled });
     } catch (e) { next(e); }

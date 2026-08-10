@@ -21,6 +21,7 @@ import { sendRawEmail, getEventTemplate } from './email-templates.js';
 import { emailShell } from './exhibitor-emails.js';
 import { mergeInvite as merge } from './invitations.js';
 import { pushToParty } from './push.js';
+import { fireWebhooks } from './webhooks.js';
 import { safeTz, resolveLocalTime, resolveLocalTimes } from './tz.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -464,6 +465,9 @@ export async function bookMeeting(pool, event, {
 
     const meeting = rows[0];
     notify(pool, event, meeting, organizer ? 'scheduled' : 'booked').catch(e => console.error('meeting notify', e.message));
+    // Integrators asked for this one first: a booked meeting is the event a CRM
+    // wants to create a task from. Never awaited, like every other fire.
+    fireWebhooks(pool, event.id, 'meeting.booked', { meeting: shape(meeting) });
     return { ok: true, meeting: shape({ ...meeting, from_name: requester.name, to_name: target.name }, requester) };
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
   finally { client.release(); }

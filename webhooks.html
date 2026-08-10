@@ -66,6 +66,21 @@ pre { background:#2a2140; color:#e8e3f5; padding:12px 14px; border-radius:8px; f
     <div id="list"></div>
   </div>
 
+  <!-- Keys are what let Zapier and Make subscribe themselves, instead of
+       someone pasting a URL above by hand. -->
+  <div class="card">
+    <h3>Connect Zapier, Make or your own scripts</h3>
+    <p class="sub">A key lets an automation tool set up its own webhooks and take them down again — no URL
+      to paste, no secret to copy. It works across every event in this workspace, so you make one and pick
+      the event inside the tool.</p>
+    <div class="send-row">
+      <input id="k-name" maxlength="80" placeholder="What is it for — e.g. Zapier" style="flex:1;min-width:200px" />
+      <button class="btn btn-primary" id="k-add">Create a key</button>
+    </div>
+    <div id="new-key"></div>
+    <div id="k-list"></div>
+  </div>
+
   <div class="card">
     <h3>What we send</h3>
     <p class="sub">A JSON body, plus <code>X-Evenclo-Topic</code>, <code>X-Evenclo-Timestamp</code> and
@@ -126,6 +141,48 @@ function statusPill(w){
   const ok = w.last_status >= 200 && w.last_status < 300;
   return '<span class="pill ' + (ok?'ok':'bad') + '">' + (ok ? 'OK ' + w.last_status : esc(w.last_error || ('HTTP '+w.last_status))) + '</span>';
 }
+
+// Shown once, at creation, and never again — there is no endpoint that could
+// return it, because the server keeps only a hash.
+function showKey(k){
+  $('new-key').innerHTML = '<div class="warn"><b>Your key</b> — copy it now, this is the only time it is shown.'
+    + '<br><code>' + esc(k.key) + '</code>'
+    + '<br><span class="hint">Paste it into the tool as a Bearer token. The API is at '
+    + esc(location.origin.replace(/^https?:\/\/[^.]+\./, 'https://')) + '/api/v1</span></div>';
+}
+
+async function loadKeys(){
+  let d;
+  try { d = await api('/api-keys'); }
+  catch(e){ $('k-list').innerHTML = '<p class="sub">'+esc(e.message)+'</p>'; return; }
+  $('k-list').innerHTML = d.keys.length ? d.keys.map(k =>
+    '<div class="item"><div class="body">'
+    + '<div class="t">'+esc(k.name)+'</div>'
+    + '<div class="meta"><code>'+esc(k.prefix)+'…</code> · '
+      + (k.subscriptions ? k.subscriptions + ' subscription' + (k.subscriptions===1?'':'s') : 'no subscriptions yet')
+      + ' · ' + (k.last_used_at ? 'last used ' + new Date(k.last_used_at).toLocaleDateString() : 'never used')
+      + '</div></div>'
+    + '<button class="btn btn-sm btn-danger" data-krevoke="'+k.id+'">Revoke</button></div>').join('')
+    : '<p class="sub">No keys yet.</p>';
+}
+
+$('k-add').addEventListener('click', async () => {
+  const name = $('k-name').value.trim();
+  try {
+    const k = await api('/api-keys', { method:'POST', body:{ name } });
+    $('k-name').value = ''; showKey(k); await loadKeys(); toast('Key created');
+  } catch(e){ toast(e.message, true); }
+});
+
+$('k-list').addEventListener('click', async (e) => {
+  const id = e.target.dataset.krevoke;
+  if(!id) return;
+  // Revoking deletes the key's own subscriptions with it. Say so — an
+  // organizer who thinks this only stops future calls will be surprised.
+  if(!confirm('Revoke this key? Any webhooks the tool set up with it stop and are removed.')) return;
+  try { await api('/api-keys/'+id, { method:'DELETE' }); await loadKeys(); await load(); toast('Revoked'); }
+  catch(err){ toast(err.message, true); }
+});
 
 async function load(){
   let d;
@@ -205,6 +262,8 @@ async function remove(id){
   try { const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId); if(ev){ TZ = ev.timezone||'UTC'; document.title = ev.title+' — Webhooks'; } } catch(e){}
   $('add').addEventListener('click', add);
   load();
+  // Keys are workspace-wide, so this one does not depend on an event being open.
+  loadKeys();
 })();
 </script>
 </body>

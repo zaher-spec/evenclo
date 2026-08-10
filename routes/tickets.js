@@ -46,7 +46,10 @@ export function ticketsAdminRoutes(pool) {
     try {
       const { rows } = await pool.query(
         `SELECT id, provider, label, mode, is_active, (credentials_enc IS NOT NULL) AS has_credentials, updated_at
-         FROM tenant_payment_providers WHERE tenant_id = $1 ORDER BY provider, mode`, [req.user.tenant_id]);
+         FROM tenant_payment_providers
+         -- exhibitor_id IS NULL: a booth's own gateway (migration 063) lives in
+         -- this table too and is none of the organizer's business.
+         WHERE tenant_id = $1 AND exhibitor_id IS NULL ORDER BY provider, mode`, [req.user.tenant_id]);
       res.json(rows);
     } catch (e) { next(e); }
   });
@@ -75,7 +78,9 @@ export function ticketsAdminRoutes(pool) {
 
   router.patch('/payment-providers/:id', requireTenantUser, async (req, res, next) => {
     try {
-      const { rows: own } = await pool.query(`SELECT * FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      const { rows: own } = await pool.query(
+        `SELECT * FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2 AND exhibitor_id IS NULL`,
+        [req.params.id, req.user.tenant_id]);
       if (!own.length) return res.status(404).json({ error: 'Not found' });
       const sets = [], vals = [];
       if ('label' in req.body) { vals.push(req.body.label); sets.push(`label = $${vals.length}`); }
@@ -95,14 +100,18 @@ export function ticketsAdminRoutes(pool) {
 
   router.delete('/payment-providers/:id', requireTenantUser, async (req, res, next) => {
     try {
-      await pool.query(`DELETE FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      await pool.query(
+        `DELETE FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2 AND exhibitor_id IS NULL`,
+        [req.params.id, req.user.tenant_id]);
       res.json({ deleted: true });
     } catch (e) { next(e); }
   });
 
   router.post('/payment-providers/:id/test', requireTenantUser, async (req, res, next) => {
     try {
-      const { rows } = await pool.query(`SELECT * FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      const { rows } = await pool.query(
+        `SELECT * FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2 AND exhibitor_id IS NULL`,
+        [req.params.id, req.user.tenant_id]);
       if (!rows.length) return res.status(404).json({ error: 'Not found' });
       const creds = decryptJson(rows[0].credentials_enc);
       const result = await getAdapter(rows[0].provider).testConnection(creds);
@@ -143,7 +152,12 @@ export function ticketsAdminRoutes(pool) {
         await client.query(`DELETE FROM event_enabled_providers WHERE event_id = $1`, [ev.id]);
         let i = 0;
         for (const pid of b.enabled_provider_ids) {
-          const { rows: ok } = await client.query(`SELECT id FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2`, [pid, req.user.tenant_id]);
+          // The one that matters most: without exhibitor_id IS NULL an
+          // organizer could attach a BOOTH's gateway to ticket checkout and
+          // take the event's ticket money into someone else's account.
+          const { rows: ok } = await client.query(
+            `SELECT id FROM tenant_payment_providers WHERE id = $1 AND tenant_id = $2 AND exhibitor_id IS NULL`,
+            [pid, req.user.tenant_id]);
           if (ok.length) await client.query(`INSERT INTO event_enabled_providers (event_id, provider_id, sort_order) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [ev.id, pid, i++]);
         }
       }
@@ -775,6 +789,18 @@ export async function settlePaidOrder(pool, order, verified) {
   try {
     if (order.exhibitor_id) await notifyExhibitorConfirmed(pool, order);
   } catch (e) { console.error('exhibitor-confirmation email failed', order.id, e.message); }
+
+  // After COMMIT, so a receiver that immediately reads back the exhibitor sees
+  // a confirmed one. Both ways a booth gets confirmed fire this — the other is
+  // the organizer approving an application in routes/exhibit-admin.js — because
+  // a path that skips the call is silently invisible to every integrator.
+  if (order.exhibitor_id) {
+    const x = (await pool.query(`SELECT id, company_name FROM exhibitors WHERE id = $1`, [order.exhibitor_id])).rows[0];
+    if (x) fireWebhooks(pool, order.event_id, 'exhibitor.confirmed', {
+      exhibitor: { id: x.id, company_name: x.company_name },
+      order: { id: order.id, invoice_number: order.invoice_number || null, total: order.total },
+    });
+  }
 
   // email the ticket (QR). Invoice-PDF email is Phase 3; this at least delivers the ticket.
   try {

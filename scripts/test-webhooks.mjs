@@ -154,9 +154,22 @@ await t('every registration source sends one registrant shape', () => {
     ['attendee_type_id', 'checked_in_at', 'created_at', 'email', 'full_name', 'id', 'phone', 'qr_code', 'status'].sort());
   assert.equal(p.extra, undefined, 'unlisted columns leak through');
 });
-await t('the topics the UI offers are the topics the router accepts', () => {
-  assert.deepEqual(TOPIC_KEYS,
-    ['registration.created', 'checkin.created', 'lead.created', 'survey.response']);
+await t('the UI renders topics from the API, not its own copy', () => {
+  // This used to be a hand-maintained snapshot of the four original keys, so
+  // every intended addition failed it and the fix was to retype the list — a
+  // test that only ever asks to be edited. The real invariant is that there is
+  // ONE list: webhooks.html builds its checkboxes from what the API returned,
+  // so a topic added in webhooks.js reaches the editor with no second edit.
+  const page = readFileSync('webhooks.html', 'utf8');
+  assert.match(page, /TOPICS = d\.topics/, 'the editor stopped taking its topics from the API');
+  assert.match(page, /\$\('w-topics'\)\.innerHTML = TOPICS\.map/, 'the checkboxes are no longer rendered from that list');
+});
+
+await t('topic keys are well formed and unique', () => {
+  assert.equal(new Set(TOPIC_KEYS).size, TOPIC_KEYS.length, 'a topic key is duplicated');
+  for (const key of TOPIC_KEYS) {
+    assert.match(key, /^[a-z_]+\.[a-z_]+$/, `"${key}" is not noun.verb — receivers route on this string`);
+  }
 });
 await t('the booth lead hook still posts a bare object — receivers depend on it', async () => {
   received.length = 0;
@@ -172,4 +185,48 @@ await t('a booth with no URL is a no-op', async () => {
 });
 
 server.close();
+
+
+// ── the topic catalogue is a promise, not a list ──────────────
+// A topic an organizer can tick that nothing ever fires is worse than a missing
+// one: they build the integration, test it, and wait forever. These two checks
+// are why the catalogue can be trusted.
+import { TOPIC_SAMPLES } from '../webhooks.js';
+import { readdirSync, statSync, readFileSync } from 'fs';
+import { join } from 'path';
+
+const sources = [];
+(function walk(dir) {
+  for (const f of readdirSync(dir)) {
+    if (f === 'node_modules' || f === '.git' || f === 'graphify-out' || f === 'scripts') continue;
+    const full = join(dir, f);
+    if (statSync(full).isDirectory()) walk(full);
+    else if (f.endsWith('.js')) sources.push(readFileSync(full, 'utf8'));
+  }
+})('.');
+const allSource = sources.join('\n');
+
+console.log('\nthe catalogue');
+
+t('every topic is fired somewhere in the codebase', () => {
+  // Split on the call rather than building a regex per topic: the topic keys
+  // contain dots, and an escaping slip here would silently pass everything.
+  const calls = allSource.split('fireWebhooks(').slice(1).map(c => c.slice(0, 200));
+  for (const key of TOPIC_KEYS) {
+    assert.ok(calls.some(c => c.includes(`'${key}'`)),
+      `nothing calls fireWebhooks for "${key}" — organizers can subscribe to silence`);
+  }
+});
+
+t('every topic has a sample an automation tool can build against', () => {
+  for (const key of TOPIC_KEYS) {
+    assert.ok(TOPIC_SAMPLES[key], `no sample for "${key}" — Zapier's test-trigger step has nothing to map`);
+  }
+});
+
+t('a sample carries the same envelope keys as a real delivery', () => {
+  const real = JSON.parse(envelope('lead.created', TOPIC_SAMPLES['lead.created']));
+  assert.deepEqual(Object.keys(real).sort(), ['data', 'id', 'sent_at', 'topic']);
+});
+
 console.log(`\n${pass} passed\n`);

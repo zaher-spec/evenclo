@@ -213,7 +213,17 @@ export async function loadExhibitorDirectory(pool, event) {
                         FROM registrants r
                         LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
                        WHERE r.exhibitor_id = x.id AND r.event_id = $1
-                         AND r.status = 'confirmed'), '[]'::jsonb) AS staff
+                         AND r.status = 'confirmed'), '[]'::jsonb) AS staff,
+            -- What they sell (migration 062). Rides along rather than being a
+            -- second call: the app and the floor plan both open a stand and
+            -- immediately want to know what is on it.
+            COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                               'id', pr.id, 'name', pr.name, 'sku', pr.sku,
+                               'description', pr.description, 'price', pr.price,
+                               'currency', pr.currency, 'image_url', pr.image_url)
+                             ORDER BY pr.sort_order, pr.created_at)
+                        FROM exhibitor_products pr
+                       WHERE pr.exhibitor_id = x.id AND pr.active), '[]'::jsonb) AS products
        FROM exhibitors x
       WHERE x.event_id = $1 AND x.status = 'active'
       ORDER BY x.company_name`, [event.id]);

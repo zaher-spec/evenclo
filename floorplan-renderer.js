@@ -83,6 +83,18 @@ html, body { margin: 0; padding: 0; background: var(--fp-bg); color: var(--fp-te
 .fp-links { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .fp-links a, .fp-docs a { display: inline-block; font-size: 12.5px; font-weight: 700; text-decoration: none; color: var(--fp-text); border: 1px solid var(--fp-line); border-radius: 999px; padding: 6px 12px; }
 .fp-docs { display: flex; flex-direction: column; gap: 6px; }
+/* What the stand sells (migration 062). */
+.fp-day { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+  opacity: .6; margin: 14px 0 2px; }
+.fp-prods { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.fp-prod { display: flex; gap: 10px; align-items: center; }
+.fp-prod img { width: 46px; height: 46px; border-radius: 8px; object-fit: cover; flex: 0 0 46px; }
+.fp-prod-main { flex: 1; min-width: 0; }
+.fp-prod-name { font-weight: 700; font-size: 13.5px; }
+.fp-prod-meta { font-size: 11.5px; opacity: .7; }
+.fp-ask { border: 1px solid currentColor; background: none; color: inherit; border-radius: 999px;
+  padding: 7px 13px; font: inherit; font-size: 12px; cursor: pointer; min-height: 36px; flex: none; }
+.fp-ask:disabled { opacity: .55; cursor: default; }
 .fp-docs a { border-radius: 8px; }
 .fp-cta { display: block; width: 100%; text-align: center; background: var(--fp-primary); color: #fff; border: none; border-radius: 10px; padding: 14px; font-size: 15px; font-weight: 700; cursor: pointer; font-family: inherit; margin-top: 6px; }
 .fp-cta:disabled { opacity: .45; cursor: default; }
@@ -137,6 +149,9 @@ export function renderFloorPlanHtml({ event, halls = [], booths = [], embed = fa
     available: T('Available'), reserved: T('Reserved'), taken: T('Taken'),
     unplaced: T('Not placed on the plan'),
     download: T('Download'),
+    products: T('What they sell'), enquire: T('Enquire'), enquired: T('Sent'),
+    enquireHint: T('Open the personal link from your email to enquire.'),
+    enquireFailed: T('That did not work. Try again.'),
     choose: T('Choose this booth'),
     otherPackage: T('Part of a different package'),
     alreadyTaken: T('Already taken'),
@@ -208,6 +223,10 @@ ${can3d ? `<script type="importmap">
   function qs(s, r){ return (r||document).querySelector(s); }
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function money(n){ return n==null ? null : Number(n).toLocaleString(); }
+  // The plan itself is public. Enquiring is not — it hands your details to a
+  // company — so it rides the attendee's own personal link, the same ?t= the
+  // confirmation email hands out, and simply is not offered without one.
+  var TOK = (location.search.match(/[?&]t=([^&]+)/) || [])[1] || '';
   function inHall(b){ return (b.hall_id || null) === (hall || null); }
 
   function render(){
@@ -326,6 +345,22 @@ ${can3d ? `<script type="importmap">
     if (show3d) mount3d('fp-panel-3d', HALLS.filter(function(x){ return (x.id||null) === (b.hall_id||null); })[0] || {},
                         BOOTHS.filter(function(x){ return (x.hall_id||null) === (b.hall_id||null) && x.geometry && x.geometry.w; }), b);
     qs('[data-close]').addEventListener('click', close);
+    [].forEach.call(document.querySelectorAll('#fp-panel [data-ask]'), function(btn){
+      btn.addEventListener('click', function(){
+        btn.disabled = true;
+        fetch('/api/exhibitor-products/' + encodeURIComponent(btn.dataset.ask) +
+              '/enquire?t=' + encodeURIComponent(TOK), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin', body: '{}',
+        }).then(function(r){
+          return r.json().catch(function(){ return {}; }).then(function(d){
+            if (!r.ok) throw new Error(d.error || S.enquireFailed);
+            // No toast framework on this page, and the button IS the receipt.
+            btn.textContent = S.enquired;
+          });
+        }).catch(function(e){ btn.disabled = false; alert(e.message); });
+      });
+    });
     if (canPick) qs('#fp-pick').addEventListener('click', function(){
       picked = b.id;
       // The plan reports the choice; the apply widget owns the application and

@@ -2,20 +2,22 @@
  *
  * dashboard-skin.css for the screens the backend's own users work in but that
  * are not dashboard pages: the exhibitor portal and its sign-in gate, the
- * exhibitor's meetings screen, and the lead scanner. Same palette, same faces,
- * same weights — so a vendor moving portal -> leads -> meetings never changes
- * theme, and none of it looks like a different product from the dashboard.
+ * exhibitor's meetings screen, the lead scanner, and the speaker portal. Same
+ * palette, same faces, same weights — so a vendor moving portal -> leads ->
+ * meetings never changes theme, and none of it looks like a different product
+ * from the dashboard.
  *
  * Why not just link dashboard-skin.css: that sheet is 12.5px type and 34px rows
- * for a desk, and it repaints every checkbox as a settings switch. These three
- * are held one-handed in a hall. Everything below the palette is therefore
+ * for a desk, and it repaints every checkbox as a settings switch. These are
+ * held one-handed in a hall. Everything below the palette is therefore
  * touch-sized, and there are no toggles here.
  *
  * How it works, exactly like the dashboard skin: each page keeps its own
  * <style> for LAYOUT and this file is linked after it, redefining the tokens
  * that page already draws itself out of. Three token vocabularies, one :root —
- * --p/--a/--s/--t (portal), --mt-* (meetings), --purple/--surface/... (lead
- * capture). They do not collide.
+ * --p/--a/--s/--t (exhibitor portal), --mt-* (meetings), and
+ * --purple/--surface/... (lead capture, and the speaker portal which reuses
+ * that same set). They do not collide.
  *
  * NOT loaded by /meetings?t= or ?pick=1 — an attendee's meetings page and the
  * card iframed into the registration form stay on the event's own branding.
@@ -55,6 +57,7 @@
   --purple:var(--pu); --accent:var(--em);
   --surface:var(--cd); --surface2:var(--wl);
   --border:var(--bd); --text:var(--tx); --text-muted:var(--tx2);
+  --text-dim:var(--tx3); --dim:var(--tx3);
   /* these three are BUTTON backgrounds under white text, not chip text —
      the dashboard's lighter #22C55E/#F59E0B would not carry it */
   --ok:#1E7E3A; --warm:#B3691B; --cold:#2F6FBF;
@@ -154,11 +157,24 @@ input[type=radio], input[type=checkbox] { accent-color:var(--pu); }
 .mt-acts button.primary { font-weight:500; }
 .mt-acts button.primary:hover { background:var(--pu-d); border-color:var(--pu-d); }
 .mt-slot { font-weight:400; }
+.mt-acc > summary { font-weight:500; }
 .mt-note h2, .mt-modal h3 { font-weight:500; }
 .mt-tip { background:rgba(232,114,44,.12); border-radius:var(--r2); }
 .mt-modal { border-radius:var(--r2); box-shadow:var(--sh2); }
 .mt-modal-bg { background:rgba(26,21,35,.45); }
 .mt-logo { border-radius:var(--r); border:1px solid var(--bd); }
+
+/* ─────────────────────────────────────────────────────────
+   SPEAKER PORTAL
+   Reuses the exhibitor portal's class names on purpose, so everything above
+   already applies. Only the state chips are new — same three the dashboard
+   uses, so "waiting on you" is one colour across the whole product.
+   ───────────────────────────────────────────────────────── */
+.chip.confirmed { background:rgba(34,197,94,.12);  color:#1E7E3A; }
+.chip.pending   { background:rgba(245,158,11,.16); color:#B3691B; }
+.chip.rejected  { background:rgba(239,68,68,.12);  color:#B3261E; }
+.ses-t { font-weight:500; }
+.card h2 { font-weight:500; }
 
 /* ─────────────────────────────────────────────────────────
    LEAD CAPTURE
