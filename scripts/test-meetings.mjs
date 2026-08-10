@@ -125,6 +125,14 @@ console.log('\nrenderer');
     assert.match(js, /evenclo:meetings/, 'it postMessages its picks to the form');
   });
 
+  await t('no diary loads until a name is typed', () => {
+    const js = scriptOf(renderMeetingsHtml({ event, pick: true }));
+    // Booting the directory with an empty query derives slots for every party
+    // on the floor — the payload and the N+1 this search exists to avoid.
+    assert.ok(!/loadDirectory\(\s*(''|"")\s*\)/.test(js), 'no empty-query directory call');
+    assert.match(js, /if \(!q\)/, 'an empty search shows the prompt, not a list');
+  });
+
   await t('the embed drops the page chrome and the sticky tab bar', () => {
     const html = renderMeetingsHtml({ event, token: 'abc', embed: true });
     scriptOf(html);

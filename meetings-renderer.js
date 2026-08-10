@@ -128,6 +128,8 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
     noOneBody: T('When exhibitors and attendees set their availability, they appear here.'),
     noSlots: T('No open slots'),
     search: T('Search by name'),
+    searchFirst: T('Who do you want to meet?'),
+    searchFirstBody: T('Search for a company or a name to see when they are free.'),
     accept: T('Accept'), decline: T('Decline'), suggest: T('Suggest another time'),
     cancel: T('Cancel'), close: T('Close'), save: T('Save'), confirm: T('Confirm'),
     pending: T('Awaiting reply'), confirmed: T('Confirmed'), proposed: T('New time suggested'),
@@ -165,6 +167,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   var tab   = PICK ? 'book' : 'mine';
   var state = { me:null, settings:{}, prefs:{}, availability:{windows:[]}, meetings:[], parties:null, locations:null };
   var picks = [];              // pick mode only: [{exhibitor_id, starts_at, name, label}]
+  var q     = '';              // the booking search — no query, no directory call
   var root  = document.getElementById('mt-root');
   var errEl = document.getElementById('mt-err');
 
@@ -279,10 +282,17 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   }
 
   function renderBook(){
-    if (!state.parties) return '<div class="mt-note"><p>\\u2026</p></div>';
     var head = (PICK ? '<div class="mt-tip">' + esc(S.pickHint) +
                  (picks.length ? ' <strong>' + esc(S.picked.replace('{n}', picks.length)) + '</strong>' : '') + '</div>' : '') +
-      '<input type="search" id="mt-q" placeholder="' + esc(S.search) + '" value="" />';
+      '<input type="search" id="mt-q" placeholder="' + esc(S.search) + '" value="' + esc(q) + '" />';
+    // Nothing loads until a name is typed. Every party's diary at once is a page
+    // nobody reads, and the slots for a whole floor are the payload this widget
+    // exists to avoid shipping.
+    if (!q) {
+      return head + '<div class="mt-note"><div class="mt-mark">\\u{1F50D}</div><h2>' + esc(S.searchFirst) +
+             '</h2><p>' + esc(S.searchFirstBody) + '</p></div>';
+    }
+    if (!state.parties) return head + '<div class="mt-note"><p>\\u2026</p></div>';
     if (!state.parties.length) {
       return head + '<div class="mt-note"><div class="mt-mark">\\u{1F50D}</div><h2>' + esc(S.noOne) +
              '</h2><p>' + esc(S.noOneBody) + '</p></div>';
@@ -437,7 +447,9 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
     if (el.dataset.close !== undefined) return closeModal();
     if (el.dataset.tab) {
       tab = el.dataset.tab;
-      if (tab === 'book' && !state.parties) return loadDirectory('').then(render).catch(function(x){ showErr(x.message); });
+      // Saving a diary or a preference drops the cached directory, because both
+      // change what the slots are. Only refetch if a search is actually open.
+      if (tab === 'book' && q && !state.parties) return loadDirectory(q).then(render).catch(function(x){ showErr(x.message); });
       return render();
     }
     if (el.dataset.act) return respond(el.dataset.id, el.dataset.act);
@@ -493,16 +505,20 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   // browser: the list carries every party's slots, and shipping all of them to
   // filter client-side is the payload we are trying to avoid.
   var qTimer = null;
+  // render() rebuilds the input, so the caret has to be put back after it.
+  function renderKeepingCaret(){
+    render();
+    var el = document.getElementById('mt-q');
+    if (el) { el.focus(); el.setSelectionRange(q.length, q.length); }
+  }
   document.addEventListener('input', function(e){
     if (e.target.id !== 'mt-q') return;
     clearTimeout(qTimer);
-    var v = e.target.value;
+    q = e.target.value;
+    // Cleared search goes straight back to the prompt — no request, no wait.
+    if (!q) { state.parties = null; return renderKeepingCaret(); }
     qTimer = setTimeout(function(){
-      loadDirectory(v).then(function(){
-        render();
-        var q = document.getElementById('mt-q');
-        if (q) { q.value = v; q.focus(); q.setSelectionRange(v.length, v.length); }
-      }).catch(function(x){ showErr(x.message); });
+      loadDirectory(q).then(renderKeepingCaret).catch(function(x){ showErr(x.message); });
     }, 300);
   });
 
@@ -511,7 +527,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   // the cookie is httpOnly — so there is one path: ask, and show the sign-in
   // note if the answer is no.
   if (PICK) {
-    loadDirectory('').then(render).catch(function(e){ showErr(e.message); });
+    render();
   } else {
     loadMine().then(render).catch(function(e){
       root.innerHTML = '<div class="mt-tip">' + esc(e.message || S.signIn) + '</div>';
