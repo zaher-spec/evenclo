@@ -42,10 +42,12 @@ export function validatePrivateFile(file) {
 export async function uploadPrivateFile(prefix, file) {
   const ext = EXT[file.mimetype] || path.extname(file.originalname) || '';
   const objectName = `${prefix}/${randomUUID()}${ext}`;
+  // No `private: true` — that sets a legacy per-object ACL, which the bucket
+  // rejects outright (uniform bucket-level access + public access prevention).
+  // Privacy comes from the bucket, not from the object.
   await bucket.file(objectName).save(file.buffer, {
     contentType: file.mimetype,
     resumable: false,
-    private: true,
   });
   return {
     file_object: objectName,

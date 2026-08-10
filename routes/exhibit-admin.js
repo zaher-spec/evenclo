@@ -746,7 +746,7 @@ export default function exhibitAdminRoutes(pool) {
       if (String(s.file_object).startsWith('pending://')) {
         return res.status(409).json({ error: 'That was submitted before file uploads worked — ask them to send it again.' });
       }
-      await streamPrivateFile(res, s.file_object, s.file_name);
+      if (!await streamPrivateFile(s.file_object, res)) return res.status(404).json({ error: 'File missing' });
     } catch (e) { next(e); }
   });
 
