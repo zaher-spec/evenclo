@@ -404,4 +404,14 @@ test('the verdict never crashes on a GLB with nothing in it', () => {
   assert.equal(v.ok, true, 'empty is odd, not fatal — the warning is the right channel for it');
 });
 
+// The panel is composed in the page editor and posted into the frame, so a
+// config that arrives before the explorer is ready has to be buffered AND
+// flushed. It was buffered into a variable nothing read, which dropped every
+// page-editor setting on most loads and left the panel showing the defaults.
+test('a config that arrives early is actually applied', () => {
+  const src = fs.readFileSync(new URL('../real-estate-renderer.js', import.meta.url), 'utf8');
+  assert.match(src, /pending\s*=\s*true/, 'an early config is still buffered');
+  assert.match(src, /if \(pending\)[^\n]*applyCfg\(\)/, 'and the buffer is flushed once applyCfg exists');
+});
+
 console.log(`\n${ran} checks passed.`);

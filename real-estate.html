@@ -595,6 +595,14 @@ function renderSpecs(){
   $('s-specs').querySelectorAll('[data-rm-spec]').forEach(b =>
     b.addEventListener('click', () => { state.scene.specs.splice(Number(b.dataset.rmSpec), 1); renderSpecs(); }));
 }
+// The rows are redrawn from state on every add/remove, so what is typed has to
+// land in state as it is typed — otherwise "add another" blanks the row above.
+$('s-specs').addEventListener('input', (e) => {
+  const d = e.target.dataset || {};
+  const label = d.specL !== undefined;
+  const row = ((state.scene && state.scene.specs) || [])[Number(label ? d.specL : d.specV)];
+  if (row) row[label ? 'label' : 'value'] = e.target.value;
+});
 $('spec-add').addEventListener('click', () => {
   state.scene.specs = (state.scene.specs || []).concat({ label:'', value:'' });
   renderSpecs();
@@ -853,6 +861,17 @@ function renderTerms(){
   $('p-terms').querySelectorAll('[data-rm-term]').forEach(b =>
     b.addEventListener('click', () => { state.project.payment_terms.splice(Number(b.dataset.rmTerm), 1); renderTerms(); }));
 }
+// Same write-back as the spec rows above; a term may be a [label, value] pair
+// or an older {label, value} object.
+$('p-terms').addEventListener('input', (e) => {
+  const d = e.target.dataset || {};
+  const label = d.termL !== undefined;
+  if (!label && d.termV === undefined) return;
+  const row = ((state.project && state.project.payment_terms) || [])[Number(label ? d.termL : d.termV)];
+  if (!row) return;
+  if (Array.isArray(row)) row[label ? 0 : 1] = e.target.value;
+  else row[label ? 'label' : 'value'] = e.target.value;
+});
 $('term-add').addEventListener('click', () => {
   state.project.payment_terms = (state.project.payment_terms || []).concat([['', '']]);
   renderTerms();

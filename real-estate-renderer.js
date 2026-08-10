@@ -343,6 +343,12 @@ ${/* A plain script, not type="module" — same as floorplan-renderer.js. Every
     if (CFG.stops === 'hidden') qs('#exp-stops').hidden = true;
     renderSide();
   };
+  // The config almost always arrives while the import above is still resolving:
+  // the ready ping goes out before the await, and a postMessage beats a network
+  // fetch. Buffering it was the point of `pending` — flushing it here is what
+  // makes the buffer real, and without this the page keeps the default panel and
+  // every page-editor setting is silently dropped.
+  if (pending) { pending = null; applyCfg(); }
   function setPanel(open){
     qs('#exp-panel').hidden = !open;
     qs('#exp-open').hidden = open || CFG.panel === 'hidden';
