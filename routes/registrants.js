@@ -8,6 +8,7 @@ import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 import { applyLocalFields, safeTz } from '../tz.js';
+import { fireWebhooks, registrantPayload } from '../webhooks.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -175,6 +176,10 @@ export default function registrantsRoutes(pool) {
         await logComm(ev.id, reg.id, 'confirmation', `Your ticket for ${ev.title}`, r, req.user.id);
       }
       await audit(req, ev.id, 'registrant.create', 'registrant', reg.id, { email: reg.email });
+      // ponytail: the CSV import path deliberately does NOT fire — a 500-row
+      // upload would be 500 POSTs at someone's CRM. Fire per row there if a
+      // customer asks, behind a batch.
+      fireWebhooks(pool, ev.id, 'registration.created', { registrant: registrantPayload(reg), source: 'organizer' });
       res.status(201).json(reg);
     } catch (err) { next(err); }
   });
@@ -634,6 +639,9 @@ export default function registrantsRoutes(pool) {
         reg.checked_in_at = upd[0].checked_in_at;
         reg.checked_out_at = null;
         await logScan(ev.id, reg.id, reentry ? 'reentry' : 'in', how, req.user.id, gate);
+        // Arrival only. A check-OUT, an undo and a denied scan are all real
+        // events but none of them is what a CRM means by "they came".
+        fireWebhooks(pool, ev.id, 'checkin.created', { registrant: registrantPayload(reg), reentry, gate: gate || null, method: how });
       } else if (blocked) {
         await logScan(ev.id, reg.id, 'denied', how, req.user.id, gate);
       }
@@ -664,13 +672,15 @@ export default function registrantsRoutes(pool) {
         const at = s.scanned_at && !isNaN(Date.parse(s.scanned_at)) ? new Date(s.scanned_at) : new Date();
         try {
           const out = s.mode === 'out';
+          const cols = 'id, email, full_name, phone, status, attendee_type_id, qr_code, checked_in_at, created_at';
           const { rows: upd } = await pool.query(out
             ? `UPDATE registrants SET checked_out_at = COALESCE(checked_out_at, $3)
-               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL RETURNING id`
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL RETURNING ${cols}`
             : `UPDATE registrants SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL
-               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND status NOT IN ('cancelled','rejected') RETURNING id`,
+               WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND status NOT IN ('cancelled','rejected') RETURNING ${cols}`,
             [ev.id, key, at]);
           if (upd[0]) await logScan(ev.id, upd[0].id, out ? 'out' : 'in', 'sync', req.user.id, s.gate, at);
+          if (upd[0] && !out) fireWebhooks(pool, ev.id, 'checkin.created', { registrant: registrantPayload(upd[0]), reentry: false, gate: s.gate || null, method: 'sync' });
           results.push({ key, ok: upd.length > 0 });
         } catch (e) { results.push({ key, ok: false, error: e.message }); }
       }

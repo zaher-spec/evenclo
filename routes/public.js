@@ -9,6 +9,7 @@ import { validateSubmission } from '../form-renderer.js';
 import { bookFromRegistration, meetingSettings } from '../meetings.js';
 import { t, localeFor } from '../i18n.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
+import { fireWebhooks, registrantPayload } from '../webhooks.js';
 
 // Access to an event's attendee data on the public router.
 //
@@ -234,6 +235,8 @@ export default function publicRoutes(pool) {
       if (invite) await linkInvitationOnRegister(client, req.event.id, invite_token, reg);
 
       await client.query('COMMIT');
+
+      fireWebhooks(pool, req.event.id, 'registration.created', { registrant: registrantPayload(reg) });
 
       // Meetings card: the slots this attendee picked while registering. Booked
       // AFTER the commit and outside it on purpose — a slot that someone else

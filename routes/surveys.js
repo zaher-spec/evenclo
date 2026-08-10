@@ -18,6 +18,7 @@ import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { localize, t } from '../i18n.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { respondentKey, surveyClosedReason, validateAnswers } from '../survey-model.js';
+import { fireWebhooks } from '../webhooks.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -193,6 +194,16 @@ export default function surveysRoutes(pool) {
           [responseId, a.question_id, JSON.stringify(a.value)]);
       }
       await client.query('COMMIT');
+      // An anonymous survey stays anonymous on the way out too — the receiver
+      // gets the answers and no registrant.
+      fireWebhooks(pool, req.event.id, 'survey.response', {
+        response_id: responseId,
+        survey: { id: survey.id, title: survey.title || null, kind: survey.kind || 'survey', anonymous: !!survey.anonymous },
+        // id + name only: attendeeViewer deliberately never loads an email, and
+        // a receiver that wants one already has it from registration.created.
+        registrant: survey.anonymous || !registrant ? null : { id: registrant.id, full_name: registrant.full_name },
+        answers: clean,
+      });
       res.status(201).json({ ok: true, id: responseId, thank_you: survey.thank_you || null });
     } catch (e) {
       await client.query('ROLLBACK').catch(() => {});

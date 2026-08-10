@@ -12,6 +12,7 @@ import { applyLocalFields } from '../tz.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { fireWebhooks, registrantPayload } from '../webhooks.js';
 
 // Default hold for a card checkout. Adapters override it: a bank transfer needs
 // days, not minutes, because the buyer has to raise a PO and reach their bank.
@@ -780,6 +781,9 @@ export async function settlePaidOrder(pool, order, verified) {
     const ev = (await pool.query(`SELECT * FROM events WHERE id = $1`, [order.event_id])).rows[0];
     const reg = (await pool.query(`SELECT * FROM registrants WHERE id = $1`, [order.registrant_id])).rows[0];
     if (ev && reg) {
+      // A paid attendee is a registration; the pending row created at checkout
+      // was not one yet, which is why this fires here and not at the INSERT.
+      fireWebhooks(pool, ev.id, 'registration.created', { registrant: registrantPayload(reg), order_id: order.id });
       const overridden = await sendConfirmationViaOverride(pool, ev, reg);
       if (!overridden) await sendConfirmationEmail({
         toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code, eventTitle: ev.title,

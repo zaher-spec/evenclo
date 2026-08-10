@@ -54,6 +54,7 @@ export const CATEGORIES = [
   { key: 'marketing',       en: 'Marketing & communications', ar: 'التسويق والتواصل',            blurb: { en: 'Email templates, campaigns, scheduled sends and WhatsApp.', ar: 'قوالب البريد والحملات والإرسال المجدول وواتساب.' } },
   { key: 'reports',         en: 'Reports & your team',        ar: 'التقارير وفريقك',             blurb: { en: 'The 15 reports, CSV exports, and who on your team can do what.', ar: 'التقارير الخمسة عشر وتصدير CSV وصلاحيات فريقك.' } },
   { key: 'exhibitor-guide', en: 'Exhibitor guide',            ar: 'دليل العارض',                 audience: 'exhibitor', blurb: { en: 'For your exhibitors: signing in and capturing leads at the booth.', ar: 'لعارضيك: تسجيل الدخول وجمع بيانات العملاء في الجناح.' } },
+  { key: 'developers',      en: 'Developers',                 ar: 'المطورون',                    blurb: { en: 'Send your event data to your own systems with webhooks.', ar: 'أرسل بيانات فعاليتك إلى أنظمتك الخاصة عبر الويب هوك.' } },
 ];
 
 const CAT_BY_KEY = new Map(CATEGORIES.map(c => [c.key, c]));
@@ -218,7 +219,7 @@ function inline(text, lang) {
 }
 
 const CALLOUT_KINDS = { note: 'note', tip: 'tip', warning: 'warning', important: 'warning' };
-const BLOCK_START = /^(#{2,3}\s|&gt;\s?|---+\s*$|\s*\d+[.)]\s|\s*[-*]\s|\|)/;
+const BLOCK_START = /^(#{2,3}\s|&gt;\s?|---+\s*$|\s*\d+[.)]\s|\s*[-*]\s|\||```)/;
 
 // A pipe table, header row + separator + body. Present because several reference
 // guides are genuinely tabular — the permissions matrix, the 21 field types, the
@@ -286,6 +287,24 @@ export function mdToHtml(src, lang = 'en') {
         text = km[2];
       }
       out.push(`<div class="kb-callout kb-callout-${kind}"><span class="kb-dot" aria-hidden="true"></span><p>${inline(text, lang)}</p></div>`);
+      continue;
+    }
+
+    // Fenced code block. Here for the same reason tables are: the webhook
+    // reference has to show a JSON body and an HMAC check, and prose cannot.
+    // Everything between the fences is already escaped and goes out verbatim —
+    // no highlighting, no inline parsing, so a ** or a [link] in someone's
+    // sample stays exactly as typed. The language tag is kept as a class for
+    // styling and otherwise ignored.
+    const fence = /^```(\w*)\s*$/.exec(line);
+    if (fence) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++;   // the closing fence, or the end of the article if it was never closed
+      while (buf.length && !buf[buf.length - 1].trim()) buf.pop();   // no trailing blank line
+      const cls = fence[1] ? ` kb-lang-${fence[1].toLowerCase()}` : '';
+      out.push(`<pre class="kb-pre${cls}"><code>${buf.join('\n')}</code></pre>`);
       continue;
     }
 
@@ -461,6 +480,13 @@ a { color: inherit; text-decoration: none; }
 .kb-link:hover { color: var(--ev-purple-dark); border-bottom-color: var(--ev-purple-dark); }
 .kb-code { font-family: var(--ev-font-mono); font-size: 0.88em; background: var(--ev-surface-sunken);
   border-radius: var(--ev-radius-sm); padding: 2px 6px; }
+/* Code block. Always ltr, even on the Arabic side: a JSON body and a shell
+   command do not mirror, and reading one right-to-left is unusable. */
+.kb-pre { direction: ltr; text-align: left; margin: var(--ev-space-6) 0; padding: var(--ev-space-5);
+  overflow-x: auto; background: var(--ev-surface-sunken); border: 1px solid var(--ev-border);
+  border-radius: var(--ev-radius-lg); }
+.kb-pre code { font-family: var(--ev-font-mono); font-size: var(--ev-text-sm);
+  line-height: var(--ev-leading-snug); white-space: pre; }
 .kb-hr { border: 0; border-top: 1px solid var(--ev-border); margin: var(--ev-space-12) 0; }
 .kb-ul { margin: var(--ev-space-5) 0; padding-inline-start: var(--ev-space-6);
   display: flex; flex-direction: column; gap: var(--ev-space-2); }

@@ -1,0 +1,136 @@
+// routes/webhooks.js — the organizer's outbound webhooks, one CRUD surface.
+//
+// The delivery half is webhooks.js; this is only the console for it. Owner and
+// admin manage them, viewer reads: a webhook URL plus its secret is a standing
+// export of everything the event knows, so it sits at the same level as team
+// management rather than with the reports.
+
+import express from 'express';
+import { requireTenantUser, roleGate } from '../auth.js';
+import { validateWebhookUrl, newSecret, postWebhook, envelope, TOPICS, TOPIC_KEYS } from '../webhooks.js';
+
+// What the organizer sees. The secret is returned in full only on create — from
+// then on it is masked, the same rule the payment gateway credentials follow.
+function shape(w, { reveal = false } = {}) {
+  return {
+    id: w.id, url: w.url, topics: w.topics, description: w.description,
+    is_active: w.is_active, created_at: w.created_at,
+    last_status: w.last_status, last_at: w.last_at, last_error: w.last_error,
+    secret: reveal ? w.secret : w.secret.slice(0, 11) + '…',
+  };
+}
+
+function cleanTopics(raw) {
+  const list = Array.isArray(raw) ? raw.filter(t => TOPIC_KEYS.includes(t)) : [];
+  return [...new Set(list)];
+}
+
+export default function webhooksAdminRoutes(pool) {
+  const router = express.Router();
+  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer')));
+
+  async function ownEvent(req, res) {
+    const { rows } = await pool.query(`SELECT id, title, slug FROM events WHERE id=$1 AND tenant_id=$2`,
+      [req.params.eventId, req.user.tenant_id]);
+    if (!rows.length) { res.status(404).json({ error: 'Event not found' }); return null; }
+    return rows[0];
+  }
+
+  // Scoped by tenant through the event, not by the webhook id alone — the id is
+  // a uuid an admin could paste from another tenant's event.
+  async function ownWebhook(req, res) {
+    const { rows } = await pool.query(
+      `SELECT w.* FROM webhooks w JOIN events e ON e.id = w.event_id
+        WHERE w.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+    if (!rows.length) { res.status(404).json({ error: 'Webhook not found' }); return null; }
+    return rows[0];
+  }
+
+  router.get('/events/:eventId/webhooks', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      const { rows } = await pool.query(
+        `SELECT * FROM webhooks WHERE event_id = $1 ORDER BY created_at DESC`, [ev.id]);
+      res.json({ webhooks: rows.map(w => shape(w)), topics: TOPICS });
+    } catch (e) { next(e); }
+  });
+
+  router.post('/events/:eventId/webhooks', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      const b = req.body || {};
+      const u = validateWebhookUrl(b.url);
+      if (!u.ok) return res.status(400).json({ error: u.error });
+      if (!u.value) return res.status(400).json({ error: 'A URL is required.' });
+      const topics = cleanTopics(b.topics);
+      if (!topics.length) return res.status(400).json({ error: 'Pick at least one thing to send.' });
+
+      const { rows } = await pool.query(
+        `INSERT INTO webhooks (event_id, url, secret, topics, description)
+         VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+        [ev.id, u.value, newSecret(), topics, String(b.description || '').trim().slice(0, 200) || null]);
+      // The only time the secret is ever readable. The UI says so.
+      res.status(201).json(shape(rows[0], { reveal: true }));
+    } catch (e) { next(e); }
+  });
+
+  router.patch('/webhooks/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const w = await ownWebhook(req, res); if (!w) return;
+      const b = req.body || {};
+      const sets = [], vals = [w.id];
+      if (b.url !== undefined) {
+        const u = validateWebhookUrl(b.url);
+        if (!u.ok) return res.status(400).json({ error: u.error });
+        if (!u.value) return res.status(400).json({ error: 'A URL is required.' });
+        sets.push(`url = $${vals.push(u.value)}`);
+      }
+      if (b.topics !== undefined) {
+        const topics = cleanTopics(b.topics);
+        if (!topics.length) return res.status(400).json({ error: 'Pick at least one thing to send.' });
+        sets.push(`topics = $${vals.push(topics)}`);
+      }
+      if (b.description !== undefined) sets.push(`description = $${vals.push(String(b.description || '').trim().slice(0, 200) || null)}`);
+      if (b.is_active !== undefined) sets.push(`is_active = $${vals.push(!!b.is_active)}`);
+      if (!sets.length) return res.json(shape(w));
+      const { rows } = await pool.query(`UPDATE webhooks SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals);
+      res.json(shape(rows[0]));
+    } catch (e) { next(e); }
+  });
+
+  // Rotating is the only way to see a secret again — a "show me the secret"
+  // endpoint would make the masking theatre.
+  router.post('/webhooks/:id/rotate', requireTenantUser, async (req, res, next) => {
+    try {
+      const w = await ownWebhook(req, res); if (!w) return;
+      const { rows } = await pool.query(`UPDATE webhooks SET secret = $2 WHERE id = $1 RETURNING *`, [w.id, newSecret()]);
+      res.json(shape(rows[0], { reveal: true }));
+    } catch (e) { next(e); }
+  });
+
+  // Prove it works before the show rather than discovering it didn't after.
+  // Awaited and reported honestly, unlike the real fire.
+  router.post('/webhooks/:id/test', requireTenantUser, async (req, res, next) => {
+    try {
+      const w = await ownWebhook(req, res); if (!w) return;
+      const topic = TOPIC_KEYS.includes((req.body || {}).topic) ? req.body.topic : w.topics[0] || 'registration.created';
+      const payload = { test: true, registrant: { id: '00000000-0000-0000-0000-000000000000', email: 'test@example.com', full_name: 'Test Attendee', status: 'confirmed' } };
+      const r = await postWebhook(w.url, { secret: w.secret, topic, body: envelope(topic, payload) });
+      await pool.query(`UPDATE webhooks SET last_status = $2, last_at = now(), last_error = $3 WHERE id = $1`,
+        [w.id, r.status, r.error]);
+      res.json({ ok: !r.error, status: r.status, error: r.error });
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/webhooks/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rowCount } = await pool.query(
+        `DELETE FROM webhooks w USING events e WHERE w.event_id = e.id AND w.id = $1 AND e.tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rowCount) return res.status(404).json({ error: 'Webhook not found' });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  return router;
+}

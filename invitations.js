@@ -10,6 +10,7 @@
 // rest of the app does; the accept/decline HTTP endpoints live in server.js and
 // call acceptInvitation()/declineInvitation() here.
 import { randomUUID, randomBytes } from 'crypto';
+import { fireWebhooks, registrantPayload } from './webhooks.js';
 import { isEmail } from './auth.js';
 import { sendRawEmail } from './email-templates.js';
 import { normalizePhone, sendTemplate } from './whatsapp.js';
@@ -225,6 +226,7 @@ export async function acceptInvitation(pool, event, token, { sendConfirmation } 
       `UPDATE event_invitations SET status='accepted', registrant_id=$2, responded_at=now(), updated_at=now() WHERE id=$1`,
       [invite.id, reg.id]);
     await client.query('COMMIT');
+    fireWebhooks(pool, event.id, 'registration.created', { registrant: registrantPayload(reg), source: 'invitation' });
     if (sendConfirmation) Promise.resolve(sendConfirmation(reg)).catch(e => console.error('invite confirm email:', e && e.message));
     return { status: 'confirmed', invite, reg };
   } catch (e) {

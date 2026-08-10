@@ -34,6 +34,7 @@
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
+    { key: 'webhooks',  label: 'Webhooks',     href: ev => `/webhooks.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate.html?event=${ev.id}`,                   roles: ['owner','admin'] },
   ];
@@ -57,6 +58,7 @@
     if (/badge-designer\.html/.test(p)) return 'badges';
     if (/reports\.html/.test(p)) return 'reports';
     if (/team\.html/.test(p)) return 'team';
+    if (/webhooks\.html/.test(p)) return 'webhooks';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/real-estate\.html/.test(p)) return 'real-estate';
     if (/admin\.html/.test(p)) {

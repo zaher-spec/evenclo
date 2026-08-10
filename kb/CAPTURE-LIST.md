@@ -1,6 +1,6 @@
 # Screenshot capture list
 
-133 screenshots across 18 pages. Generated — do not edit by hand.
+136 screenshots across 19 pages. Generated — do not edit by hand.
 Run `node scripts/kb-capture-list.mjs` to refresh.
 
 Take them at a consistent window width (1440px works well), signed in as an
@@ -341,6 +341,10 @@ _Scan and save a lead_ — `/a/exhibitor-capture-lead`
 
 - [ ] `exhibitor-capture-01.png`          Lead capture app scanning a badge, with the manual code entry below
 
+_Send your leads straight to your CRM_ — `/a/exhibitor-leads-webhook`
+
+- [ ] `exhibitor-leads-webhook-01.png`    The lead capture page showing the webhook URL field with a saved https URL and the Send a test button
+
 _Review, edit and export your leads_ — `/a/exhibitor-my-leads`
 
 - [ ] `exhibitor-leads-01.png`            My leads tab listing captured leads with ratings and export action
@@ -512,6 +516,14 @@ _Set up early-bird pricing with price phases_ — `/a/tickets-phases`
 _Set your currency, tax and invoice numbering_ — `/a/tickets-settings`
 
 - [ ] `tickets-settings-01.png`           Payment settings panel with currency, invoice prefix and tax fields
+
+## webhooks.html
+
+
+_Send your event data to another system_ — `/a/webhooks`
+
+- [ ] `webhooks-01.png`                   The Webhooks page with a URL filled in and the four topic checkboxes ticked
+- [ ] `webhooks-02.png`                   A configured webhook in the list showing an OK 200 status, its topics and the Test, Pause, New secret and Remove buttons
 
 ## whatsapp.html
 

@@ -155,6 +155,42 @@ t('tables render inside a horizontally scrollable wrapper', () => {
   assert.match(html, /<td>Owner<\/td><td>Yes<\/td>/);
 });
 
+// The webhook reference is the reason fences exist: a JSON body and an HMAC
+// check cannot be written as prose. Everything inside one goes out verbatim.
+t('a fenced code block renders and keeps its language as a class', () => {
+  const { html } = mdToHtml('```json\n{ "a": 1 }\n```\n');
+  assert.match(html, /<pre class="kb-pre kb-lang-json"><code>/);
+  assert.match(html, /\{ &quot;a&quot;: 1 \}/);   // quotes escaped, like everywhere else
+  assert.ok(!/<p class="kb-p">/.test(html), 'the fence leaked into a paragraph');
+});
+
+t('a fence with no language still renders', () => {
+  assert.match(mdToHtml('```\nPOST /hook\n```\n').html, /<pre class="kb-pre"><code>POST \/hook<\/code><\/pre>/);
+});
+
+t('markdown inside a fence is left exactly as typed', () => {
+  const { html } = mdToHtml('```\n**not bold** and [not a link](x) and `not code`\n```\n');
+  assert.ok(!/<strong>/.test(html), 'bold was applied inside a code block');
+  assert.ok(!/kb-link/.test(html), 'a link was applied inside a code block');
+  assert.ok(html.includes('**not bold**'), 'the asterisks were eaten');
+});
+
+t('a fence cannot smuggle HTML past the escaper', () => {
+  const { html } = mdToHtml('```\n<script>alert(1)</script>\n```\n');
+  assert.ok(!/<script>/.test(html), 'a script tag survived inside a code block');
+  assert.match(html, /&lt;script&gt;/);
+});
+
+t('an unclosed fence ends at the article rather than eating the parser', () => {
+  const { html } = mdToHtml('## Heading\n\n```\nstill open\n');
+  assert.match(html, /<pre class="kb-pre"><code>still open<\/code><\/pre>/);
+});
+
+t('multi-line indentation and blank lines survive a fence', () => {
+  const { html } = mdToHtml('```js\nif (a) {\n\n  return b;\n}\n```\n');
+  assert.match(html, /if \(a\) \{\n\n {2}return b;\n\}/);
+});
+
 t('a horizontal rule renders', () => {
   assert.match(mdToHtml('a\n\n---\n\nb\n').html, /<hr class="kb-hr">/);
 });

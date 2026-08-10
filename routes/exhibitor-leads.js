@@ -13,6 +13,7 @@ import {
   normalizeRating, normalizeTemperature, coerceAnswer, csvRow,
   validateWebhookUrl, postLeadWebhook,
 } from '../lead-retrieval.js';
+import { fireWebhooks } from '../webhooks.js';
 
 export default function exhibitorLeadsRoutes(pool) {
   const router = express.Router();
@@ -257,6 +258,12 @@ export default function exhibitorLeadsRoutes(pool) {
       // never hold up the person standing at the stand.
       postLeadWebhook(req.exhibitor.lead_webhook_url, {
         event: { id: req.event.id, title: req.event.title, slug: req.event.slug },
+        exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
+        lead: shaped,
+      });
+      // The organizer's own hook sees every booth's leads; the booth's hook
+      // above sees only its own. Same event, two audiences.
+      fireWebhooks(pool, req.event.id, 'lead.created', {
         exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
         lead: shaped,
       });

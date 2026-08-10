@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Webhooks — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input:focus,select:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:820px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.warn { background:#fff6e8; border:1px solid #f0dcc0; color:#8a5200; border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin:10px 0; overflow-wrap:anywhere; }
+.topics { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:4px; }
+.topics label { display:flex; align-items:center; gap:6px; margin:0; font-size:12px; font-weight:500; color:var(--text); cursor:pointer; }
+.topics input { width:auto; }
+.send-row { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:14px; flex-wrap:wrap; }
+.item { border-bottom:1px solid var(--border); padding:12px 0; display:flex; gap:12px; align-items:flex-start; }
+.item:last-child { border-bottom:none; padding-bottom:0; }
+.item .body { flex:1; min-width:0; }
+.item .t { font-weight:700; font-size:12.5px; overflow-wrap:anywhere; font-family:ui-monospace,Menlo,Consolas,monospace; }
+.item .meta { color:var(--dim); font-size:11px; margin-top:6px; line-height:1.6; }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); }
+.pill.ok { background:#e6f6ee; color:var(--ok); } .pill.bad { background:#fdebef; color:var(--danger); }
+.pill.off { background:#eee; color:var(--dim); }
+.link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+code { font-family:ui-monospace,Menlo,Consolas,monospace; background:var(--surface2); padding:1px 5px; border-radius:4px; font-size:11.5px; }
+pre { background:#2a2140; color:#e8e3f5; padding:12px 14px; border-radius:8px; font-size:11.5px; line-height:1.6; overflow-x:auto; margin-top:8px; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h3>Send events to your own system</h3>
+    <p class="sub">Every time one of these happens, we POST it to a URL you control. That is how you get
+      registrations into a CRM, check-ins into a dashboard, or anything into Zapier or Make — without us
+      building a connector for each one.</p>
+    <div><label for="w-url">URL</label><input id="w-url" placeholder="https://hooks.zapier.com/…" /></div>
+    <div><label for="w-desc">What is it for (optional)</label><input id="w-desc" maxlength="200" placeholder="Salesforce lead sync" /></div>
+    <label>Send when</label>
+    <div class="topics" id="w-topics"></div>
+    <div class="send-row">
+      <span class="hint">https only. We will show you a signing secret once, when you add it.</span>
+      <button class="btn btn-primary" id="add">Add webhook</button>
+    </div>
+    <div id="new-secret"></div>
+  </div>
+
+  <div class="card">
+    <h3>Your webhooks</h3>
+    <p class="sub" id="list-sub">Nothing yet.</p>
+    <div id="list"></div>
+  </div>
+
+  <div class="card">
+    <h3>What we send</h3>
+    <p class="sub">A JSON body, plus <code>X-Evenclo-Topic</code>, <code>X-Evenclo-Timestamp</code> and
+      <code>X-Evenclo-Signature</code>. The signature is <code>sha256=</code> followed by the HMAC-SHA256 of
+      <code>timestamp + "." + the raw body</code>, keyed with your secret — check it before you trust the payload.</p>
+<pre>{
+  "id": "8f2c…",
+  "topic": "registration.created",
+  "sent_at": "2026-08-10T09:14:22.104Z",
+  "data": { "registrant": { "id": "…", "email": "…", "full_name": "…", "status": "confirmed" } }
+}</pre>
+    <p class="hint" style="margin-top:10px;">Reply 2xx. We wait 5 seconds, we do not retry, and a failure is
+      recorded next to the webhook rather than queued — so treat it as a live feed, not as the record. Bulk CSV
+      imports do not fire.</p>
+    <p class="hint" style="margin-top:10px;">Send your developer to
+      <a href="https://knowledge.evenclo.com/a/webhooks-reference" target="_blank" rel="noopener"
+         style="color:var(--purple2); font-weight:600;">the payload and signature reference</a> —
+      the exact JSON for each topic, and how to verify what we send.</p>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC';
+let TOPICS = [];
+let toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3600); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+function checkedTopics(){
+  return [...document.querySelectorAll('#w-topics input:checked')].map(i => i.value);
+}
+
+// The secret is readable exactly once. Say so plainly rather than letting an
+// organizer close the tab and discover it later.
+function showSecret(w, rotated){
+  $('new-secret').innerHTML = '<div class="warn"><b>' + (rotated ? 'New signing secret' : 'Signing secret')
+    + '</b> — copy it now, this is the only time it is shown'
+    + (rotated ? '. The old one stops working immediately.' : '.')
+    + '<br><code>' + esc(w.secret) + '</code></div>';
+}
+
+function statusPill(w){
+  if(!w.is_active) return '<span class="pill off">paused</span>';
+  if(w.last_status == null && !w.last_error) return '<span class="pill">never fired</span>';
+  const ok = w.last_status >= 200 && w.last_status < 300;
+  return '<span class="pill ' + (ok?'ok':'bad') + '">' + (ok ? 'OK ' + w.last_status : esc(w.last_error || ('HTTP '+w.last_status))) + '</span>';
+}
+
+async function load(){
+  let d;
+  try { d = await api('/events/'+eventId+'/webhooks'); }
+  catch(e){ $('list').innerHTML = '<p class="sub">'+esc(e.message)+'</p>'; return; }
+  if(!TOPICS.length){
+    TOPICS = d.topics || [];
+    $('w-topics').innerHTML = TOPICS.map(t =>
+      '<label><input type="checkbox" value="'+esc(t.key)+'" checked /> '+esc(t.label)+'</label>').join('');
+  }
+  $('list-sub').textContent = d.webhooks.length
+    ? d.webhooks.length + ' configured' : 'Nothing yet.';
+  $('list').innerHTML = d.webhooks.map(w =>
+    '<div class="item"><div class="body">'
+    + '<div class="t">'+esc(w.url)+'</div>'
+    + '<div class="meta">' + statusPill(w)
+      + ' · ' + esc((w.topics||[]).join(', '))
+      + (w.last_at ? ' · last ' + esc(EvenTz.fmt(w.last_at, TZ, {dateStyle:'medium', timeStyle:'short'})) : '')
+      + (w.description ? ' · ' + esc(w.description) : '')
+      + ' · secret <code>'+esc(w.secret)+'</code>'
+    + '</div></div>'
+    + '<button class="link" data-test="'+esc(w.id)+'">Test</button>'
+    + '<button class="link" data-toggle="'+esc(w.id)+'" data-active="'+(w.is_active?'1':'')+'">'+(w.is_active?'Pause':'Resume')+'</button>'
+    + '<button class="link" data-rotate="'+esc(w.id)+'">New secret</button>'
+    + '<button class="link link-danger" data-del="'+esc(w.id)+'">Remove</button></div>').join('');
+  $('list').querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', () => test(b.dataset.test)));
+  $('list').querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => toggle(b.dataset.toggle, !b.dataset.active)));
+  $('list').querySelectorAll('[data-rotate]').forEach(b => b.addEventListener('click', () => rotate(b.dataset.rotate)));
+  $('list').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => remove(b.dataset.del)));
+}
+
+async function add(){
+  const url = $('w-url').value.trim();
+  if(!url){ toast('A URL is needed', true); return; }
+  const topics = checkedTopics();
+  if(!topics.length){ toast('Pick at least one thing to send', true); return; }
+  $('add').disabled = true;
+  try {
+    const w = await api('/events/'+eventId+'/webhooks', { method:'POST', body:{ url, topics, description: $('w-desc').value.trim() } });
+    $('w-url').value=''; $('w-desc').value='';
+    showSecret(w, false);
+    toast('Added — send a test to check it');
+    load();
+  } catch(e){ toast(e.message, true); }
+  finally { $('add').disabled = false; }
+}
+
+// Awaited and reported honestly: unlike a real event, the point of a test is to
+// find out whether they accepted it.
+async function test(id){
+  try {
+    const r = await api('/webhooks/'+id+'/test', { method:'POST' });
+    toast(r.ok ? 'Delivered — they answered ' + r.status : 'Failed: ' + (r.error || r.status), !r.ok);
+    load();
+  } catch(e){ toast(e.message, true); }
+}
+
+async function toggle(id, active){
+  try { await api('/webhooks/'+id, { method:'PATCH', body:{ is_active: !!active } }); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function rotate(id){
+  if(!confirm('Generate a new signing secret? Anything verifying with the old one stops working the moment you do.')) return;
+  try { const w = await api('/webhooks/'+id+'/rotate', { method:'POST' }); showSecret(w, true); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function remove(id){
+  if(!confirm('Remove this webhook? We stop sending to it immediately.')) return;
+  try { await api('/webhooks/'+id, { method:'DELETE' }); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+(async function init(){
+  if(!eventId){ $('list').innerHTML='<p class="sub">Open Webhooks from an event.</p>'; return; }
+  try { const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId); if(ev){ TZ = ev.timezone||'UTC'; document.title = ev.title+' — Webhooks'; } } catch(e){}
+  $('add').addEventListener('click', add);
+  load();
+})();
+</script>
+</body>
+</html>

@@ -123,46 +123,7 @@ export function csvRow(cells) {
 // per-vendor integrations framework we would otherwise have to build and keep
 // working.
 //
-// This is a URL a stranger supplies and our server then fetches, which makes it
-// an SSRF hole unless it is fenced. https only, no credentials in the URL, and
-// no address that could be inside our own network.
-const BLOCKED_HOSTS = /^(localhost|.*\.local|.*\.internal|metadata\.google\.internal)$/i;
-const BLOCKED_IP = /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|fc|fd)/i;
-
-export function validateWebhookUrl(raw) {
-  const s = String(raw || '').trim();
-  if (!s) return { ok: true, value: null };           // clearing it is valid
-  let u;
-  try { u = new URL(s); } catch { return { ok: false, error: 'That is not a valid URL.' }; }
-  if (u.protocol !== 'https:') return { ok: false, error: 'The URL has to start with https://' };
-  if (u.username || u.password) return { ok: false, error: 'Put credentials in a query parameter or path, not in the URL host.' };
-  const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (BLOCKED_HOSTS.test(host) || BLOCKED_IP.test(host)) {
-    return { ok: false, error: 'That address is not reachable from the internet.' };
-  }
-  if (s.length > 500) return { ok: false, error: 'That URL is too long.' };
-  return { ok: true, value: u.href };
-}
-
-// Fire-and-forget on purpose: a booth's CRM being down must never fail the scan
-// in front of a queue of people. Nothing retries and nothing is queued — the CSV
-// export stays the source of truth, and this is the convenience on top.
-//
-// ponytail: no retry, no delivery log. Add a deliveries table if exhibitors
-// start asking which leads actually landed.
-export async function postLeadWebhook(url, payload) {
-  if (!url) return;
-  try {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 5000);
-    await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'User-Agent': 'evenclo-leads/1' },
-      body: JSON.stringify(payload),
-      signal: ctl.signal,
-      redirect: 'error',   // a redirect could land somewhere the checks rejected
-    }).finally(() => clearTimeout(timer));
-  } catch (e) {
-    console.error('lead webhook', e.message);
-  }
-}
+// Both halves now live in webhooks.js, alongside the organizer's event-level
+// hooks, so the SSRF fence and the fire-and-forget POST exist once. Re-exported
+// here because this is where every caller already imports them from.
+export { validateWebhookUrl, postLeadWebhook } from './webhooks.js';
