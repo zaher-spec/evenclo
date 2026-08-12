@@ -106,6 +106,7 @@ import { renderLandingPage } from './landing-template.js';
 import { renderPageHtml, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
 import { reportError } from './error-reporting.js';
+import postersRoutes, { posterGalleryPage } from './routes/posters.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -390,6 +391,11 @@ app.use('/api', reviewRoutes(pool));
 // someone present on a stage, so there is nothing to blind, and an exception
 // inside the blinded router is how a fence stops meaning anything.
 app.use('/api', judgingRoutes(pool));
+// The e-poster hall. Public-facing, so it sits with the other /api readers
+// rather than in the blinded review router — by the time a poster is published
+// there is nothing left to blind, and the visibility rule it does enforce
+// (accepted, notified, gallery on) lives in its own queries.
+app.use('/api', postersRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
@@ -470,6 +476,16 @@ app.get('/invite/:token/accept', async (req, res, next) => {
     if (result.status === 'notfound')  return res.status(404).send(renderInviteResultPage(req.event, 'notfound'));
     return res.status(500).send(renderInviteResultPage(req.event, 'error', { message: result.error }));
   } catch (err) { next(err); }
+});
+
+// The poster hall. Its own route rather than a page-builder section for the
+// same reason the abstract book has one: it is a streamed document of
+// unbounded length, and a section renderer builds a string. An organizer who
+// wants it inside a built page embeds it as an iframe section pointed here,
+// exactly how registration_form embeds /register.
+app.get('/posters', (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  return posterGalleryPage(pool)(req, res, next);
 });
 
 app.get('/invite/:token/decline', async (req, res, next) => {

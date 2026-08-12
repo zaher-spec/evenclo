@@ -673,7 +673,10 @@ export default function submitRoutes(pool) {
       const check = validatePrivateFile(req.file);
       if (!check.ok) return res.status(400).json({ error: check.error });
 
-      const kind = ['figure', 'table', 'video', 'slide_deck', 'consent', 'ethics_approval']
+      // Mirrors the CHECK in migrations/073. Two places, because a constraint
+      // cannot import — add a kind here and there, or the upload 500s on the
+      // constraint instead of answering 400.
+      const kind = ['figure', 'table', 'video', 'slide_deck', 'consent', 'ethics_approval', 'poster']
         .includes(req.body.kind) ? req.body.kind : 'figure';
 
       // The committee's own media cap, per kind.
