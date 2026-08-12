@@ -105,6 +105,7 @@ import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPageHtml, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
+import { reportError } from './error-reporting.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -236,6 +237,23 @@ try {
   console.warn('Meta ads integration disabled:', err.message);
 }
 
+// ── Health check ──
+// The target for a GCP uptime check. Above resolveEvent and answering on any
+// host, because the monitor hits the bare Cloud Run URL where no event
+// resolves. It touches the database on purpose: a health check that stays
+// green while Postgres is unreachable reports that the process is running,
+// which is not the question anyone is asking. Cheap enough to poll every
+// minute, and it is the one probe that would have told you before the room did.
+app.get('/healthz', async (req, res) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ ok: true });
+  } catch (err) {
+    reportError(err, { req, kind: 'healthz' });
+    res.status(503).json({ ok: false, error: 'database unreachable' });
+  }
+});
+
 // ── WhatsApp Cloud API webhook ──
 // GET = Meta's one-time verification handshake; POST = delivery/read receipts
 // and template approval updates. Configure this URL + WHATSAPP_VERIFY_TOKEN
@@ -262,11 +280,19 @@ app.post('/internal/webhooks/whatsapp', (req, res) => {
   waHandleWebhook(pool, req.body || {});
 });
 
+// When either trigger last ran. Cloud Scheduler stamps it on the way in and the
+// opportunistic fallback below reads it, so a healthy Scheduler switches the
+// fallback off by itself — no env var to set on deploy and no flag to remember
+// to flip. If Scheduler stops, the stamp goes stale and the fallback re-arms
+// within the same 5 minutes it always used.
+let __lastCronCheck = 0;
+
 // ── Scheduled emails processor ──
 // Primary: Cloud Scheduler POSTs here every 10 min with the shared secret.
 app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
   const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
   try { res.json({ processed: await processScheduledEmails(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -277,6 +303,7 @@ app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
 app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
   const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
   try { res.json({ dispatched: await dispatchDueCampaigns(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
@@ -288,14 +315,17 @@ app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
 app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
   const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
   try { res.json({ reminded: await sendDueRequirementReminders(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
 // Fallback: any traffic opportunistically triggers a check at most every 5 min,
 // so due emails and campaigns still go out even before Cloud Scheduler is
-// configured.
-let __lastCronCheck = 0;
+// configured. It goes quiet on its own once Scheduler is posting, because the
+// endpoints above stamp the same clock this reads — which is the point on
+// check-in day, when this work would otherwise be competing with the door for
+// the serving instance's CPU and pool connections.
 app.use((req, res, next) => {
   const now = Date.now();
   if (now - __lastCronCheck > 5 * 60 * 1000) {
@@ -972,16 +1002,19 @@ app.use('/booths', express.static('booths', { maxAge: '365d', immutable: true })
 app.use(express.static('.'));
 
 app.use((err, req, res, next) => {
-  console.error(err);
+  reportError(err, { req, kind: 'request' });
   res.status(500).json({ error: 'Something went wrong' });
 });
 
 // Process-level error handlers to prevent silent crashes
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('Unhandled Rejection at:', promise, 'reason:', reason);
+process.on('unhandledRejection', (reason) => {
+  // The promise itself is deliberately not logged: it serialises to
+  // "Promise { <rejected> }" and costs a line without saying anything. The
+  // reason carries the stack, and the stack is the whole report.
+  reportError(reason, { kind: 'unhandledRejection' });
 });
 process.on('uncaughtException', (err) => {
-  console.error('Uncaught Exception thrown:', err);
+  reportError(err, { kind: 'uncaughtException' });
   process.exit(1);
 });
 

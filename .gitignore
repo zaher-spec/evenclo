@@ -16,10 +16,13 @@ Manage
 gcloud
 git
 .claude/settings.local.json
-ERROR*
+# A 0-byte junk file from a stray shell redirect. This was `ERROR*`, which on
+# Windows (core.ignorecase=true) also swallowed error-reporting.js -- an ignored
+# source file still imports fine locally and is simply absent from the Docker
+# build, so the first sign of trouble is the container failing to boot.
+ERROR'
 .claude/
 CLAUDE.md
-migrations/
 SECURITY-NOTES.md
 graphify-out/
 ROADMAP.md
