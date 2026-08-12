@@ -193,9 +193,18 @@ export default function programRoutes(pool) {
     SELECT s.*, t.name AS track_name, t.color_hex AS track_color,
       COALESCE(sp.speakers, '[]'::jsonb) AS speakers,
       COALESCE(h.handouts, '[]'::jsonb) AS handouts,
-      COALESCE(ci.checked_in, 0) AS checked_in_count
+      COALESCE(ci.checked_in, 0) AS checked_in_count,
+      -- What the talk is about (074). Rides along in the query the editor
+      -- already makes, so the picker has its current value without a second
+      -- call per session.
+      COALESCE(si.interests, '[]'::jsonb) AS interests
     FROM sessions s
     LEFT JOIN tracks t ON t.id = s.track_id
+    LEFT JOIN LATERAL (
+      SELECT jsonb_agg(jsonb_build_object('id', x.interest_id, 'label', ei.label, 'source', x.source)
+             ORDER BY ei.sort_order) AS interests
+      FROM session_interests x JOIN event_interests ei ON ei.id = x.interest_id
+      WHERE x.session_id = s.id) si ON true
     LEFT JOIN LATERAL (
       SELECT jsonb_agg(jsonb_build_object('speaker_id', ss.speaker_id, 'role', ss.role,
              'full_name', spk.full_name, 'photo_url', spk.photo_url, 'sort_order', ss.sort_order)
@@ -260,6 +269,25 @@ export default function programRoutes(pool) {
       vals.push(s.id);
       const { rows } = await pool.query(`UPDATE sessions SET ${sets.join(', ')} WHERE id = $${vals.length} RETURNING *`, vals);
       if (Array.isArray(b.speakers)) await setSessionSpeakers(s.id, b.speakers);
+      // What the talk is ABOUT (074), on the same event_interests vocabulary
+      // people and booths already use. A human saving the picker replaces every
+      // row for this session, including anything a tagger inferred — which is
+      // exactly how 070 says a guess becomes somebody's own pick, rather than
+      // the two accumulating side by side.
+      if (Array.isArray(b.interests)) {
+        const ids = b.interests.filter(Boolean).slice(0, 20);
+        await pool.query(`DELETE FROM session_interests WHERE session_id = $1`, [s.id]);
+        if (ids.length) {
+          await pool.query(
+            // Scoped to the event on insert: an interest id from another event
+            // would otherwise attach a category this programme cannot show.
+            `INSERT INTO session_interests (session_id, interest_id, source)
+             SELECT $1, i.id, 'picked' FROM event_interests i
+              WHERE i.id = ANY($2::uuid[]) AND i.event_id = $3
+             ON CONFLICT DO NOTHING`,
+            [s.id, ids, s.event_id]);
+        }
+      }
       res.json(rows[0]);
     } catch (e) { next(e); }
   });

@@ -28,6 +28,7 @@ import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { appLink } from '../app-links.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
+import { recommendSessions, coverage } from '../session-recommendations.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -155,6 +156,80 @@ export default function agendaRoutes(pool) {
   router.get('/agenda', withEvent, async (req, res, next) => {
     try {
       res.json(await loadAgenda(pool, req.event, { req }));
+    } catch (e) { next(e); }
+  });
+
+  // "Talks you should be at." Needs a real attendee, because the whole answer
+  // is built out of what THEY saved and what THEY are interested in — there is
+  // no useful anonymous version of this, and pretending otherwise would just
+  // return the organizer's highlights with a personal-sounding label.
+  router.get('/agenda/recommendations', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'Open the personal link from your email to see this.') });
+
+      const [mine, saved, sessions, tags] = await Promise.all([
+        // source, not a hardcoded 'picked' (070): an interest the tagger
+        // guessed for this attendee must score as a guess on their side too,
+        // or a guess against a guess would read as two people agreeing.
+        pool.query(`SELECT interest_id::text AS id, source FROM registrant_interests WHERE registrant_id = $1`,
+          [viewer.id]),
+        pool.query(
+          `SELECT s.id::text AS id, s.starts_at, s.ends_at
+             FROM session_bookmarks b JOIN sessions s ON s.id = b.session_id
+            WHERE b.registrant_id = $1`, [viewer.id]),
+        pool.query(
+          // full_name, not name — the column loadAgenda above reads. Hidden
+          // speakers are left out here for the same reason they are left out
+          // there: "someone you are already seeing" must not name a person the
+          // programme does not show.
+          `SELECT s.id::text AS id, s.title, s.starts_at, s.ends_at, s.highlighted,
+                  COALESCE(json_agg(DISTINCT jsonb_build_object('id', sp.id::text, 'name', sp.full_name))
+                    FILTER (WHERE sp.id IS NOT NULL), '[]') AS speakers
+             FROM sessions s
+             LEFT JOIN session_speakers ss ON ss.session_id = s.id
+             LEFT JOIN speakers sp         ON sp.id = ss.speaker_id AND sp.hidden = false
+            WHERE s.event_id = $1 AND s.hidden = false
+            GROUP BY s.id`, [req.event.id]),
+        pool.query(
+          `SELECT si.session_id::text AS session_id, si.interest_id::text AS interest_id,
+                  si.source, ei.label
+             FROM session_interests si
+             JOIN event_interests ei ON ei.id = si.interest_id
+            WHERE ei.event_id = $1`, [req.event.id]),
+      ]);
+
+      // Which speakers they have already chosen to go and see. Read from the
+      // sessions they saved rather than stored separately — a second copy of
+      // "who I am seeing" is a second thing to keep in step.
+      const savedIds = saved.rows.map(r => r.id);
+      const savedSpeakerIds = new Set();
+      const byId = new Map(sessions.rows.map(s => [s.id, s]));
+      for (const id of savedIds) for (const sp of (byId.get(id) || {}).speakers || []) savedSpeakerIds.add(sp.id);
+
+      const interestsBySession = {}, labels = {};
+      for (const r of tags.rows) {
+        (interestsBySession[r.session_id] ||= {})[r.interest_id] = r.source;
+        labels[r.interest_id] = r.label;
+      }
+
+      const viewerShape = {
+        interests: Object.fromEntries(mine.rows.map(r => [r.id, r.source])),
+        savedSessionIds: new Set(savedIds),
+        savedSlots: saved.rows,
+        savedSpeakerIds,
+      };
+      const candidates = sessions.rows.map(s => ({
+        ...s, interests: interestsBySession[s.id] || {}, interestLabels: labels,
+      }));
+
+      const picks = recommendSessions(viewerShape, candidates, { limit: 10 });
+      res.json({
+        sessions: picks,
+        // Shipped alongside so a client can say "ask the organiser to tag the
+        // programme" instead of showing an unexplained empty list.
+        coverage: coverage(candidates),
+      });
     } catch (e) { next(e); }
   });
 
