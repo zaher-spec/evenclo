@@ -35,6 +35,10 @@ import {
 import { fireWebhooks } from '../webhooks.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
 import { encryptJson, decryptJson, isEncryptionConfigured, maskSecret } from '../crypto-util.js';
+import {
+  HOLD_MINUTES, makeReference, computeTotals, validateLine, singleCurrency,
+  canTransition, settleExhibitorOrder, salesReport,
+} from '../exhibitor-orders.js';
 
 const MAX_PRODUCTS = 200;
 
@@ -46,6 +50,8 @@ export default function exhibitorProductsRoutes(pool) {
   // Enquiring emails a stand and writes a lead, so it is the one that needs a
   // fuse. Reading a catalogue does not.
   const askLimiter = rateLimitMiddleware(pool, { name: 'product_enquiry', limit: 30, windowSec: 600 });
+  // Checkout reaches a third party's gateway, so it gets its own, tighter fuse.
+  const checkoutLimiter = rateLimitMiddleware(pool, { name: 'exhibitor_checkout', limit: 15, windowSec: 600 });
 
   const shape = (p) => ({
     id: p.id, exhibitor_id: p.exhibitor_id, name: p.name, sku: p.sku || null,
@@ -329,6 +335,208 @@ export default function exhibitorProductsRoutes(pool) {
       res.status(201).json({ ok: true, exhibitor: product.company_name });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
     finally { client.release(); }
+  });
+
+  // ── buying from a stand ─────────────────────────────────
+  // The money goes to the BOOTH's gateway, never the organizer's and never
+  // evenclo's, so there is no payout to make and nobody becomes a payment
+  // intermediary. Everything about the shape of that is in exhibitor-orders.js
+  // and migrations/072; this endpoint only gathers a basket and hands off.
+  router.post('/exhibitors/:id/checkout', withEvent, checkoutLimiter, async (req, res, next) => {
+    const client = await pool.connect();
+    let started = false;
+    try {
+      // Buying hands your name to a company and creates a record against you,
+      // so it needs a real attendee — the same rule enquiring follows.
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: t(req.lang, 'Open the personal link from your email to buy.') });
+
+      const booth = (await client.query(
+        `SELECT id, company_name FROM exhibitors WHERE id = $1 AND event_id = $2 AND status = 'active'`,
+        [req.params.id, req.event.id])).rows[0];
+      if (!booth) return res.status(404).json({ error: t(req.lang, 'That stand is not listed.') });
+
+      const items = Array.isArray(req.body?.items) ? req.body.items : [];
+      if (!items.length) return res.status(400).json({ error: t(req.lang, 'Nothing selected.') });
+
+      // Load every product first: the currency check needs the whole basket.
+      const lines = [], products = [];
+      for (const sel of items) {
+        const p = (await client.query(
+          `SELECT * FROM exhibitor_products WHERE id = $1 AND exhibitor_id = $2`,
+          [sel.product_id, booth.id])).rows[0];
+        const v = validateLine(p, sel.quantity);
+        if (!v.ok) return res.status(400).json({ error: t(req.lang, v.error) });
+        products.push(p);
+        lines.push({ product_id: p.id, product_name: p.name, sku: p.sku || null,
+                     unit_price: Number(p.price), quantity: Number(sel.quantity) });
+      }
+      const cur = singleCurrency(products);
+      if (!cur.ok) return res.status(400).json({ error: t(req.lang, cur.error) });
+
+      const totals = computeTotals(lines);
+      if (!(totals.total > 0)) return res.status(400).json({ error: t(req.lang, 'Nothing to pay for.') });
+
+      const me = (await client.query(
+        `SELECT id, full_name, email, phone FROM registrants WHERE id = $1`, [viewer.id])).rows[0];
+
+      // Which gateway, if any. A booth that has connected none can still take
+      // an order — it just becomes one they settle by hand, which is how most
+      // Egyptian stands actually work. Refusing the sale because no gateway is
+      // wired would lose the order outright.
+      const prov = (await client.query(
+        `SELECT * FROM tenant_payment_providers
+          WHERE exhibitor_id = $1 AND is_active = true
+          ORDER BY updated_at DESC LIMIT 1`, [booth.id])).rows[0];
+      const adapter = prov ? getAdapter(prov.provider) : null;
+      const online = !!(prov && adapter && adapter.implemented);
+
+      await client.query('BEGIN');
+      started = true;
+      const order = (await client.query(
+        `INSERT INTO exhibitor_orders
+           (exhibitor_id, event_id, registrant_id, buyer_name, buyer_email, buyer_phone,
+            status, currency, subtotal, total, reference, provider, provider_id, hold_expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,'pending',$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
+        [booth.id, req.event.id, me.id, me.full_name, me.email, me.phone || null,
+         cur.currency || 'EGP', totals.subtotal, totals.total, makeReference(),
+         online ? prov.provider : null, online ? prov.id : null,
+         online ? new Date(Date.now() + HOLD_MINUTES * 60000) : null])).rows[0];
+      for (const li of totals.items) {
+        await client.query(
+          `INSERT INTO exhibitor_order_items (order_id, product_id, product_name, sku, unit_price, quantity, line_total)
+           VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+          [order.id, li.product_id, li.product_name, li.sku, li.unit_price, li.quantity, li.line_total]);
+      }
+      await client.query('COMMIT');
+      started = false;
+
+      if (!online) {
+        // No gateway connected: the order stands and the stand collects. This
+        // is the manual path, and it is first-class rather than a fallback.
+        return res.status(201).json({
+          order_id: order.id, reference: order.reference, total: Number(order.total),
+          currency: order.currency, pay: 'at_stand', exhibitor: booth.company_name,
+        });
+      }
+
+      try {
+        const checkout = await adapter.createCheckout({
+          creds: decryptJson(prov.credentials_enc), currency: order.currency,
+          amount: Number(order.total), merchantOrderId: order.id,
+          buyer: { full_name: me.full_name, email: me.email, phone: me.phone },
+          items: totals.items.map(li => ({ ticket_name: li.product_name, unit_price: li.unit_price, quantity: li.quantity })),
+          origin: `https://${req.get('x-forwarded-host') || req.get('host')}`,
+        });
+        await pool.query(`UPDATE exhibitor_orders SET provider_ref = $2, updated_at = now() WHERE id = $1`,
+          [order.id, checkout.provider_ref]);
+        res.status(201).json({
+          order_id: order.id, reference: order.reference, total: Number(order.total),
+          currency: order.currency, pay: 'online', redirect_url: checkout.redirect_url,
+        });
+      } catch (gwErr) {
+        // The vendor's gateway being misconfigured must not lose the order —
+        // it falls back to one they settle by hand.
+        await pool.query(
+          `UPDATE exhibitor_orders SET error_message = $2, hold_expires_at = NULL, updated_at = now() WHERE id = $1`,
+          [order.id, String(gwErr.message).slice(0, 500)]);
+        res.status(201).json({
+          order_id: order.id, reference: order.reference, total: Number(order.total),
+          currency: order.currency, pay: 'at_stand', exhibitor: booth.company_name,
+        });
+      }
+    } catch (e) {
+      if (started) await client.query('ROLLBACK').catch(() => {});
+      next(e);
+    } finally { client.release(); }
+  });
+
+  // The buyer's own view, for the return page. Reference only — no contact
+  // details, because the order id travels in a URL.
+  router.get('/exhibitor-orders/:id/status', withEvent, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT status, reference, total, currency FROM exhibitor_orders WHERE id = $1 AND event_id = $2`,
+        [req.params.id, req.event.id]);
+      if (!rows.length) return res.status(404).json({ error: 'not found' });
+      res.json({ ...rows[0], total: Number(rows[0].total) });
+    } catch (e) { next(e); }
+  });
+
+  // ── the booth's own sales ───────────────────────────────
+  router.get('/exhibitor/orders', withEvent, gate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT o.*,
+                COALESCE(json_agg(json_build_object(
+                  'product_name', i.product_name, 'sku', i.sku,
+                  'unit_price', i.unit_price, 'quantity', i.quantity, 'line_total', i.line_total
+                ) ORDER BY i.product_name) FILTER (WHERE i.id IS NOT NULL), '[]') AS items
+           FROM exhibitor_orders o
+           LEFT JOIN exhibitor_order_items i ON i.order_id = o.id
+          WHERE o.exhibitor_id = $1
+          GROUP BY o.id ORDER BY o.created_at DESC LIMIT 500`,
+        [req.exhibitor.id]);
+      res.json({ orders: rows.map(o => ({
+        id: o.id, reference: o.reference, status: o.status,
+        buyer_name: o.buyer_name, buyer_email: o.buyer_email, buyer_phone: o.buyer_phone,
+        total: Number(o.total), currency: o.currency, settled_by: o.settled_by,
+        paid_at: o.paid_at, refunded_amount: Number(o.refunded_amount),
+        note: o.note, created_at: o.created_at, items: o.items,
+      })) });
+    } catch (e) { next(e); }
+  });
+
+  // Mark a sale paid by hand. Cash and bank transfer are how most stands in
+  // this market actually get paid, so this is a first-class path — the same
+  // call submission fees made — not a repair tool.
+  router.post('/exhibitor/orders/:id/mark-paid', withEvent, gate, async (req, res, next) => {
+    try {
+      const own = (await pool.query(
+        `SELECT id FROM exhibitor_orders WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id])).rows[0];
+      if (!own) return res.status(404).json({ error: 'Not found' });
+      const out = await settleExhibitorOrder(pool, own.id, {
+        by: 'manual',
+        provider_payment_id: `manual:${req.exhibitorUser?.email || 'stand'}`,
+        note: String(req.body?.note || '').trim().slice(0, 500) || null,
+      });
+      if (!out.ok) return res.status(409).json({ error: out.error });
+      res.json({ ok: true, already: !!out.already });
+    } catch (e) { next(e); }
+  });
+
+  // Record a refund the vendor has already made in their own gateway. evenclo
+  // never held the money, so there is nothing here to send back — this is
+  // bookkeeping, and saying otherwise would be a lie about who has the funds.
+  router.post('/exhibitor/orders/:id/record-refund', withEvent, gate, async (req, res, next) => {
+    try {
+      const order = (await pool.query(
+        `SELECT * FROM exhibitor_orders WHERE id = $1 AND exhibitor_id = $2`,
+        [req.params.id, req.exhibitor.id])).rows[0];
+      if (!order) return res.status(404).json({ error: 'Not found' });
+      const move = canTransition(order.status, 'refunded');
+      if (!move.ok) return res.status(409).json({ error: move.reason });
+      const amount = req.body?.amount == null || req.body.amount === ''
+        ? Number(order.total) : Number(req.body.amount);
+      if (!(amount > 0) || amount > Number(order.total) + 0.001) {
+        return res.status(400).json({ error: `Refund must be between 0 and ${Number(order.total).toFixed(2)}.` });
+      }
+      const { rows } = await pool.query(
+        `UPDATE exhibitor_orders
+            SET refunded_amount = $2, refunded_at = now(), updated_at = now(),
+                status = CASE WHEN $2 >= total - 0.001 THEN 'refunded' ELSE status END,
+                note = COALESCE(NULLIF($3,''), note)
+          WHERE id = $1 RETURNING status, refunded_amount`,
+        [order.id, +amount.toFixed(2), String(req.body?.note || '').trim().slice(0, 500)]);
+      res.json({ ok: true, status: rows[0].status, refunded_amount: Number(rows[0].refunded_amount) });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/exhibitor/sales-report', withEvent, gate, async (req, res, next) => {
+    try {
+      res.json(await salesReport(pool, req.exhibitor.id));
+    } catch (e) { next(e); }
   });
 
   // ── the booth's own numbers ─────────────────────────────

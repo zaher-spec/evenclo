@@ -13,6 +13,9 @@ import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitor
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
+import {
+  findExhibitorOrderForWebhook, verifyExhibitorCallback, settleExhibitorOrder, expireExhibitorHolds,
+} from '../exhibitor-orders.js';
 
 // Default hold for a card checkout. Adapters override it: a bank transfer needs
 // days, not minutes, because the buyer has to raise a PO and reach their bank.
@@ -689,7 +692,29 @@ export function paymentsPublicRoutes(pool) {
       // merchant_order_id on the legacy flow), so that's the primary key; the
       // gateway-side order id is the fallback for anything older.
       const order = await findWebhookOrder(providerName, req.body);
-      if (!order) return res.status(200).json({ ignored: true });
+      // Not one of the organizer's orders? It may be a booth's product sale,
+      // which lives in its own table for the reasons in migrations/072. One
+      // webhook URL serves both because a vendor configures their own gateway
+      // to point here and cannot be asked to know which of our tables they are
+      // in. Settlement is the booth's own, so none of the invoice-sequence /
+      // registrant-confirmation behaviour below can reach it.
+      if (!order) {
+        const boothOrder = await findExhibitorOrderForWebhook(pool, providerName, req.body);
+        if (!boothOrder) return res.status(200).json({ ignored: true });
+        if (boothOrder.status === 'paid') return res.status(200).json({ ok: true, already: true });
+        const check = await verifyExhibitorCallback(pool, boothOrder, { body: req.body, hmac: req.query.hmac });
+        if (!check.ok || !check.matched) return res.status(400).json({ error: 'signature check failed' });
+        if (check.status === 'paid') {
+          await settleExhibitorOrder(pool, boothOrder.id, {
+            provider_payment_id: check.provider_payment_id || null, by: 'gateway',
+          });
+        } else {
+          await pool.query(
+            `UPDATE exhibitor_orders SET status = $2, provider_payment_id = $3, updated_at = now() WHERE id = $1`,
+            [boothOrder.id, check.status === 'refunded' ? 'refunded' : 'failed', check.provider_payment_id || null]);
+        }
+        return res.status(200).json({ ok: true });
+      }
       // Trust the stored provider, not the URL — a legacy order must be verified
       // with the legacy adapter even though both post to /webhook/paymob.
       const adapter = getAdapter(order.provider);
@@ -734,7 +759,10 @@ export function paymentsPublicRoutes(pool) {
       await pool.query(`UPDATE registrants r SET status = 'cancelled' FROM orders o WHERE r.order_id = o.id AND o.status = 'expired' AND r.status = 'pending'`);
       // Same sweep frees lapsed booth holds rather than adding a second cron.
       const freed = await releaseExpiredExhibitorHolds(pool);
-      res.json({ expired: rowCount, exhibitor_packages_cancelled: freed.cancelled, booths_freed: freed.units_freed });
+      // ...and abandoned product checkouts, for the same reason.
+      const staleSales = await expireExhibitorHolds(pool);
+      res.json({ expired: rowCount, exhibitor_packages_cancelled: freed.cancelled,
+                 booths_freed: freed.units_freed, exhibitor_orders_expired: staleSales });
     } catch (e) { next(e); }
   });
 

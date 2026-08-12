@@ -81,4 +81,70 @@ t('order-driven lookups are NOT fenced', () => {
   }
 });
 
+// ── the other side of the same fence ───────────────────────────────────
+// tickets.js is the organizer's side. These two files are the BOOTH's, and the
+// failure there is the mirror image: a query that reaches for the tenant's
+// gateway instead of the booth's would settle a vendor's sale into the
+// organizer's bank account. Same table, same one-clause difference, opposite
+// direction — so it is swept the same way.
+console.log('\nthe booth side');
+
+const boothFiles = ['exhibitor-orders.js', 'routes/exhibitor-products.js'];
+const boothStatements = [];
+for (const f of boothFiles) {
+  const s = fs.readFileSync(f, 'utf8').replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const re = /tenant_payment_providers/g;
+  let mm;
+  while ((mm = re.exec(s))) {
+    boothStatements.push({ file: f, sql: s.slice(mm.index, s.indexOf('`', mm.index) + 1) });
+  }
+}
+
+t('the booth files are actually being swept', () => {
+  assert.ok(boothStatements.length >= 4, `only found ${boothStatements.length} — the sweep stopped working`);
+});
+
+t('a booth-side query names the booth, or is resolved from its own order', () => {
+  for (const st of boothStatements) {
+    // `exhibitor_id` anywhere, not `exhibitor_id = $`: the connect endpoint is
+    // an INSERT that names the column in its column list and its ON CONFLICT
+    // target rather than in a WHERE. The sharp assertion is the tenant-only one
+    // below; this one only catches a statement that forgot the booth entirely.
+    const byBooth = /exhibitor_id/.test(st.sql);
+    // verifyExhibitorCallback resolves the provider from the order's
+    // provider_id, exactly like the ticket webhook. That one is correct
+    // unfenced — it is how a booth's sale verifies against a booth's keys.
+    const byOrder = /WHERE id = \$1`/.test(st.sql);
+    assert.ok(byBooth || byOrder,
+      `${st.file}: a booth-side query is scoped by neither exhibitor nor order:\n       ${st.sql.replace(/\s+/g, ' ').slice(0, 160)}`);
+  }
+});
+
+t('no booth-side query narrows by tenant_id alone', () => {
+  // The money one. tenant_id here would mean "the organizer's gateway", and a
+  // vendor's customer would be paying the organizer.
+  for (const st of boothStatements) {
+    if (!/tenant_id\s*=\s*\$/.test(st.sql)) continue;
+    assert.ok(/exhibitor_id\s*=\s*\$/.test(st.sql),
+      `${st.file}: a booth-side query narrows by tenant only — a sale would settle into the organizer's account:\n       ${st.sql.replace(/\s+/g, ' ').slice(0, 160)}`);
+  }
+});
+
+t('booth sales never touch the organizer\'s settlement', () => {
+  // settlePaidOrder assigns the event's next invoice number and confirms a
+  // registrant. If exhibitor-orders.js ever calls it, buying a mug starts
+  // numbering the organizer's invoice run and confirming attendance.
+  // Comments stripped first: this file's own header explains at length why it
+  // does NOT call settlePaidOrder, and a test that cannot tell an explanation
+  // from a call is a test that punishes documentation.
+  const src2 = fs.readFileSync('exhibitor-orders.js', 'utf8')
+    .replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.ok(!/settlePaidOrder/.test(src2),
+    'a booth sale must not go through the organizer\'s settlement');
+  assert.ok(!/invoice_next_seq|invoice_number/.test(src2),
+    'a booth sale must not draw from the event invoice sequence');
+  assert.ok(!/UPDATE registrants/.test(src2),
+    'buying from a stand must not change anybody\'s registration status');
+});
+
 console.log(`\n${pass} passed\n`);
