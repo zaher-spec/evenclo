@@ -22,7 +22,7 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
 import { loadDirectory, meetingSettings } from '../meetings.js';
 import { weightsFor, rankCandidates, loadSignals } from '../matchmaking.js';
-import { loadBoard } from '../leaderboard.js';
+import { loadBoard, ACTIONS } from '../leaderboard.js';
 import { pushToParty } from '../push.js';
 import { sendConnectionRequest } from '../networking-emails.js';
 
@@ -135,6 +135,12 @@ export default function networkingRoutes(pool) {
       // Interests are replaced wholesale, and only from this event's own
       // vocabulary — an id from another event silently drops rather than
       // becoming a cross-event join nobody meant to make.
+      //
+      // This is also how a guessed tag (070) gets corrected: the picker shows
+      // guesses ticked like anything else, so saving turns the ones they kept
+      // into their own picks and deletes the ones they unticked. That is the
+      // right outcome — a person who read the list and pressed save has stated
+      // an intent, and the tagger must stop second-guessing them from here on.
       if (Array.isArray(b.interests)) {
         const valid = (await pool.query(
           `SELECT id FROM event_interests WHERE event_id = $1 AND active AND id = ANY($2::uuid[])`,
@@ -363,6 +369,10 @@ export default function networkingRoutes(pool) {
       const me = ranked.find(r => String(r.id) === String(viewer.id)) || null;
       res.json({
         board, total_players, points,
+        // The names for the keys in `counts`/`breakdown`, so the app labels a
+        // score from the same list the scorer counts rather than keeping its
+        // own copy — a copy is how "3 × " with a blank after it ships.
+        actions: ACTIONS.map(a => ({ key: a.key, label: t(req.lang, a.label) })),
         me: me ? { place: me.place, score: me.score, counts: me.counts, breakdown: me.breakdown } : null,
       });
     } catch (e) { next(e); }

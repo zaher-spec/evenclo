@@ -48,6 +48,27 @@ export async function ensureDefaultAttendeeType(db, eventId) {
     [eventId, template.id])).rows[0];
 }
 
+// The type an accepted presenting author registers under. Its own type rather
+// than the default one because a presenter's badge carries their reference code
+// and session slot, and because "how many presenters have actually registered"
+// is the question the program bridge's chase list is built on — a question that
+// needs an answer in the data, not in a spreadsheet of names.
+//
+// Priced at 0 and marked comp: a congress that charges its own speakers to
+// attend is a congress that loses them, and an organiser who does charge can
+// change the price on the type.
+export async function ensurePresenterAttendeeType(db, eventId) {
+  const existing = (await db.query(
+    `SELECT * FROM event_attendee_types WHERE event_id = $1 AND lower(name) = 'presenter' LIMIT 1`,
+    [eventId])).rows[0];
+  if (existing) return existing;
+  const template = await ensureTemplate(db, eventId, 'Presenter badge', DEFAULT_DESIGN);
+  return (await db.query(
+    `INSERT INTO event_attendee_types (event_id, name, price, requires_approval, is_default, sort_order, badge_template_id)
+     VALUES ($1, 'Presenter', 0, false, false, 5, $2) RETURNING *`,
+    [eventId, template.id])).rows[0];
+}
+
 export async function ensureExhibitorAttendeeType(db, eventId) {
   const existing = (await db.query(
     `SELECT * FROM event_attendee_types WHERE event_id = $1 AND is_exhibitor LIMIT 1`, [eventId])).rows[0];

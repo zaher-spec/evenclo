@@ -18,9 +18,9 @@ steps:
     args:
       - 'build'
       - '-t'
-      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
+      - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
       - '-t'
-      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
+      - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
       - '.'
 
   # Push both tags to Artifact Registry
@@ -28,7 +28,7 @@ steps:
     args:
       - 'push'
       - '--all-tags'
-      - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api'
+      - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api'
 
   # Deploy the newly built image to Cloud Run, preserving the same
   # secrets/env-vars/Cloud SQL connection/ingress settings used in the
@@ -39,10 +39,18 @@ steps:
       - 'run'
       - 'deploy'
       - 'evenclo-api'
-      - '--image=me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
-      - '--region=me-west1'
-      - '--add-cloudsql-instances=evenclo-app:me-west1:evenclo-db'
-      - '--set-secrets=DATABASE_URL=database-url:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest,WHATSAPP_TOKEN=whatsapp-token:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest'
+      - '--image=me-central1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
+      - '--region=me-central1'
+      # evenclo-db-central, NOT evenclo-db. Cloud SQL instance ids are unique per
+      # PROJECT, not per region, so the me-central1 instance could not reuse the
+      # old name. This must match the instance in database-url-central or the
+      # socket at /cloudsql/<name> is never mounted and every query is ENOENT.
+      - '--add-cloudsql-instances=evenclo-app:me-central1:evenclo-db-central'
+      # database-url-central, not database-url: the me-west1 stack still reads
+      # `database-url:latest` and must keep working as the rollback target until
+      # it is torn down. Switch this back to `database-url` (adding the
+      # me-central1 string as a new version there) once me-west1 is gone.
+      - '--set-secrets=DATABASE_URL=database-url-central:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest,WHATSAPP_TOKEN=whatsapp-token:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest'
       # --set-env-vars REPLACES the whole set on every deploy. A variable added
       # by hand with `gcloud run services update` is therefore wiped by the next
       # push to main — new ones belong on this line and nowhere else.
@@ -68,8 +76,8 @@ steps:
       - '--ingress=internal-and-cloud-load-balancing'
 
 images:
-  - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
-  - 'me-west1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
+  - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
+  - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api:latest'
 
 options:
   logging: CLOUD_LOGGING_ONLY

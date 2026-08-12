@@ -23,7 +23,12 @@
     { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'sponsors',  label: 'Sponsors',     href: ev => `/sponsors.html?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
+    { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'] },
+    { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
+    // The only surface `scientific` can reach. That role exists so a congress
+    // can hand the abstract call to a professor without handing them refunds.
+    { key: 'submissions', label: 'Submissions', href: ev => `/submissions.html?event=${ev.id}`,                   roles: ['owner','admin','scientific'] },
     { key: 'presenter', label: 'Live session', href: ev => `/presenter.html?event=${ev.id}`,                      roles: ['owner','admin','viewer'] },
     { key: 'seating',     label: 'Seating',     href: ev => `/seating.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Attendee Management' },
     { key: 'surveys',     label: 'Surveys',     href: ev => `/surveys.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
@@ -46,11 +51,14 @@
     if (/exhibits\.html/.test(p)) return 'exhibits';
     if (/sponsors\.html/.test(p)) return 'sponsors';
     if (/leads\.html/.test(p)) return 'leads';
+    if (/matchmaking\.html/.test(p)) return 'matchmaking';
+    if (/leaderboard\.html/.test(p)) return 'leaderboard';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
     if (/attendees\.html/.test(p)) return 'attendees';
     if (/invitations\.html/.test(p)) return 'invitations';
     if (/program\.html/.test(p)) return 'program';
+    if (/submissions\.html/.test(p)) return 'submissions';
     if (/presenter\.html/.test(p)) return 'presenter';
     if (/surveys\.html/.test(p)) return 'surveys';
     if (/seating\.html/.test(p)) return 'seating';

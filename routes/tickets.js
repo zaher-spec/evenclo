@@ -780,6 +780,15 @@ export async function settlePaidOrder(pool, order, verified) {
     // Booth/sponsorship orders confirm their packages and allocate the floor.
     // No-op for ticket orders, which have no exhibitor_packages rows.
     await confirmExhibitorPackages(client, order.id);
+    // A submission-fee order marks its abstract paid. No-op for every other
+    // order, which has submission_id NULL. Note the registrant UPDATE above
+    // also no-ops for these: paying to submit is not registering to attend, and
+    // that must stay true.
+    if (order.submission_id) {
+      await client.query(
+        `UPDATE submissions SET fee_status = 'paid', fee_paid_at = now(), fee_order_id = $2
+          WHERE id = $1`, [order.submission_id, order.id]);
+    }
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 

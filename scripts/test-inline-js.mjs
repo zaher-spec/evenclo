@@ -13,6 +13,8 @@ import fs from 'fs';
 import { renderMeetingsHtml } from '../meetings-renderer.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from '../exhibitor-portal-renderer.js';
 import { renderSpeakerPortalHtml, renderSpeakerGateHtml } from '../speaker-portal-renderer.js';
+import { renderSubmitPortalHtml, renderSubmitGateHtml } from '../submit-portal-renderer.js';
+import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-renderer.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -28,6 +30,13 @@ const PAGES = {
   'exhibitor gate':       renderExhibitorGateHtml({ event }),
   'speaker portal':       renderSpeakerPortalHtml({ event }),
   'speaker gate':         renderSpeakerGateHtml({ event }),
+  // The author page inlines submission-model.js's own source for its character
+  // counters, so this parse also catches a model change that breaks the page
+  // while leaving the server working.
+  'author portal':        renderSubmitPortalHtml({ event }),
+  'author gate':          renderSubmitGateHtml({ event }),
+  'reviewer portal':      renderReviewPortalHtml({ event }),
+  'reviewer gate':        renderReviewGateHtml({ event }),
 };
 
 console.log('\nwhat reaches the browser');

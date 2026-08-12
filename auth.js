@@ -154,7 +154,12 @@ export function requireEmployee(poolOrReq, res, next) {
 //   checkin — exactly what the door needs: attendee lookup, scan, stats,
 //             fixing a name at the door. (Existed already; unchanged.)
 //   viewer  — read-only everywhere an admin can read; can change nothing.
-export const TENANT_ROLES = ['owner', 'admin', 'finance', 'checkin', 'viewer'];
+//   scientific — the scientific committee: calls, submissions, reviewers,
+//             rubrics, decisions and the programme they produce. No money, no
+//             team. Its own role because a congress hands this to a professor
+//             who must never be able to issue a refund, and handing them
+//             `admin` to run the abstract call is how that happens.
+export const TENANT_ROLES = ['owner', 'admin', 'finance', 'checkin', 'viewer', 'scientific'];
 
 // Capability helpers routers compose with roleGate:
 export const can = {
@@ -163,6 +168,11 @@ export const can = {
   money:        (role) => role === 'owner' || role === 'admin' || role === 'finance',
   read:         (role) => role === 'owner' || role === 'admin' || role === 'finance' || role === 'viewer',
   checkin:      (role) => role === 'owner' || role === 'admin' || role === 'checkin',
+  // The submissions module's gate. Note it does NOT include `finance` or
+  // `viewer` for writes: an unblinded submission carries author names and, for
+  // clinical cases, patient-derived data, so read access here is a deliberate
+  // grant rather than the usual read-only spill.
+  scientific:   (role) => role === 'owner' || role === 'admin' || role === 'scientific',
 };
 
 // The common gate most content routers need: full access for admins, read-only
@@ -300,7 +310,7 @@ export function resolveEvent(pool, fallbackEventId) {
       // This deliberately does NOT use a generic "3+ dot-separated parts"
       // heuristic, since that incorrectly matches other multi-label hosts
       // that aren't tenant subdomains at all - e.g. the Cloud Run default
-      // URL "evenclo-api-378401350547.me-west1.run.app" has 4 parts and
+      // URL "evenclo-api-378401350547.me-central1.run.app" has 4 parts and
       // would otherwise be misidentified as slug="evenclo-api-378401350547".
       if (host === BASE_DOMAIN) {
         slug = null; // bare domain -> use fallback, not a tenant slug

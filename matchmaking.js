@@ -23,6 +23,7 @@
 // unbookable recommendation is a worse recommendation.
 export const DEFAULT_WEIGHTS = {
   interest: 10,        // per shared interest, up to interestCap
+  interestInferred: 5, // …but only half if either side's tag was a guess (070)
   interestCap: 4,
   buyerSeller: 12,     // attendee ↔ exhibitor with any overlap at all
   session: 4,          // per shared session, up to sessionCap
@@ -49,8 +50,12 @@ const shared = (a, b) => {
 };
 
 // Both arguments are signal bags, not database rows:
-//   { kind, id, interests:[id], interestLabels:{id:label},
+//   { kind, id, interests:[id], inferred:[id], interestLabels:{id:label},
 //     sessions:[id], attendeeTypeId, scannedBy:[exhibitorId], slots:[…] }
+//
+// `inferred` is the subset of `interests` the tagger guessed rather than the
+// person picking (migration 070). An overlap counts as a guess when EITHER side
+// guessed — half the weight, and the attendee is told it is a guess.
 //
 // Returns { score, reasons } — reasons are what the attendee is shown, so they
 // are written as sentences and ordered strongest-first, same order as the
@@ -62,16 +67,30 @@ export function scoreCandidate(viewer, candidate, weights = DEFAULT_WEIGHTS) {
 
   const both = shared(viewer.interests, candidate.interests);
   if (both.length) {
-    const counted = Math.min(both.length, w.interestCap);
-    score += counted * w.interest;
+    // A stated interest outranks a guessed one, and the two are never mixed
+    // into one sentence — "Both interested in X" and "Likely interested in Y"
+    // are different claims and an attendee can tell.
+    const guess = new Set([...(viewer.inferred || []), ...(candidate.inferred || [])].map(String));
+    const sure = both.filter(id => !guess.has(String(id)));
+    const maybe = both.filter(id => guess.has(String(id)));
+
+    const countedSure = Math.min(sure.length, w.interestCap);
+    score += countedSure * w.interest;
+    score += Math.min(maybe.length, Math.max(0, w.interestCap - countedSure)) * w.interestInferred;
+
     // Name the first two — "3 shared interests" tells someone less than
     // "Cold chain, Halal certification".
-    const labels = both.slice(0, 2).map(id => candidate.interestLabels?.[id] || viewer.interestLabels?.[id]).filter(Boolean);
-    reasons.push(labels.length
-      ? (both.length > labels.length
-          ? `Both interested in ${labels.join(', ')} +${both.length - labels.length} more`
-          : `Both interested in ${labels.join(', ')}`)
-      : `${both.length} shared interest${both.length === 1 ? '' : 's'}`);
+    const name = ids => ids.slice(0, 2)
+      .map(id => candidate.interestLabels?.[id] || viewer.interestLabels?.[id]).filter(Boolean);
+    const phrase = (lead, ids) => {
+      const labels = name(ids);
+      if (!labels.length) return `${ids.length} shared interest${ids.length === 1 ? '' : 's'}`;
+      return ids.length > labels.length
+        ? `${lead} ${labels.join(', ')} +${ids.length - labels.length} more`
+        : `${lead} ${labels.join(', ')}`;
+    };
+    if (sure.length)  reasons.push(phrase('Both interested in', sure));
+    if (maybe.length) reasons.push(phrase('Likely interested in', maybe));
   }
 
   // The buyer↔seller edge is the one the whole category is sold on, so an
@@ -139,10 +158,10 @@ export async function loadSignals(pool, event) {
   const [interests, regInt, exhInt, bookmarks, checkins, scans] = await Promise.all([
     pool.query(`SELECT id, label FROM event_interests WHERE event_id = $1 AND active`, [event.id]),
     pool.query(
-      `SELECT ri.registrant_id, ri.interest_id FROM registrant_interests ri
+      `SELECT ri.registrant_id, ri.interest_id, ri.source FROM registrant_interests ri
          JOIN event_interests ei ON ei.id = ri.interest_id WHERE ei.event_id = $1`, [event.id]),
     pool.query(
-      `SELECT xi.exhibitor_id, xi.interest_id FROM exhibitor_interests xi
+      `SELECT xi.exhibitor_id, xi.interest_id, xi.source FROM exhibitor_interests xi
          JOIN event_interests ei ON ei.id = xi.interest_id WHERE ei.event_id = $1`, [event.id]),
     pool.query(`SELECT registrant_id, session_id FROM session_bookmarks WHERE event_id = $1`, [event.id]),
     pool.query(
@@ -159,8 +178,17 @@ export async function loadSignals(pool, event) {
 
   const push = (map, k, v) => { (map[k] ||= []).push(v); };
   const byRegInterest = {}, byExhInterest = {}, bySession = {}, byScan = {};
-  for (const r of regInt.rows) push(byRegInterest, r.registrant_id, r.interest_id);
-  for (const r of exhInt.rows) push(byExhInterest, r.exhibitor_id, r.interest_id);
+  // Guessed tags (070) are kept in their own map rather than filtered out: they
+  // are worth scoring, just not worth as much, and the attendee is told.
+  const byRegGuess = {}, byExhGuess = {};
+  for (const r of regInt.rows) {
+    push(byRegInterest, r.registrant_id, r.interest_id);
+    if (r.source === 'inferred') push(byRegGuess, r.registrant_id, r.interest_id);
+  }
+  for (const r of exhInt.rows) {
+    push(byExhInterest, r.exhibitor_id, r.interest_id);
+    if (r.source === 'inferred') push(byExhGuess, r.exhibitor_id, r.interest_id);
+  }
   for (const r of bookmarks.rows) push(bySession, r.registrant_id, r.session_id);
   for (const r of checkins.rows) push(bySession, r.registrant_id, r.session_id);
   for (const r of scans.rows) push(byScan, r.registrant_id, r.exhibitor_id);
@@ -173,6 +201,7 @@ export async function loadSignals(pool, event) {
         kind, id,
         interestLabels: labels,
         interests: (kind === 'exhibitor' ? byExhInterest[id] : byRegInterest[id]) || [],
+        inferred: (kind === 'exhibitor' ? byExhGuess[id] : byRegGuess[id]) || [],
         sessions: kind === 'attendee' ? (bySession[id] || []) : [],
         scannedBy: kind === 'attendee' ? (byScan[id] || []) : [],
       };

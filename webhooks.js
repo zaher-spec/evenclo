@@ -22,6 +22,10 @@ export const TOPICS = [
   { key: 'meeting.booked',       label: 'A 1:1 meeting is booked' },
   { key: 'session.checkin',      label: 'Someone is scanned into a session' },
   { key: 'exhibitor.confirmed',  label: 'A booth or sponsorship is confirmed' },
+  { key: 'submission.received',  label: 'An abstract or case is submitted' },
+  { key: 'submission.withdrawn', label: 'An author withdraws a submission' },
+  { key: 'submission.decided',   label: 'The committee notifies a decision' },
+  { key: 'submission.author_responded', label: 'An author accepts or declines the offered format' },
 ];
 export const TOPIC_KEYS = TOPICS.map(t => t.key);
 
@@ -64,6 +68,31 @@ export const TOPIC_SAMPLES = {
   'exhibitor.confirmed': {
     exhibitor: { id: '00000000-0000-4000-8000-000000000002', company_name: 'Sample Exhibitor' },
     package: { name: 'Gold Sponsor', booth: 'A-12' },
+  },
+  // The by-line is included even at a double-blind call: this fires to the
+  // ORGANIZER's own integration, which is the one party that always sees it.
+  'submission.received': {
+    id: '00000000-0000-4000-8000-000000000008', reference_code: 'SAMPLE-0001',
+    title: 'A rare presentation of a common condition',
+    call: { id: '00000000-0000-4000-8000-000000000009', name: 'Clinical cases', slug: 'cases' },
+    is_late: false, submitted_at: '2026-01-01T21:00:00.000Z',
+    eligibility_passed: true, deident_status: 'cleared',
+    authors: [{ full_name: 'Sample Author', email: 'sample@example.com',
+      affiliation: 'Sample Institute', is_presenting: true, is_corresponding: true }],
+  },
+  'submission.withdrawn': {
+    id: '00000000-0000-4000-8000-000000000008', reference_code: 'SAMPLE-0001',
+    title: 'A rare presentation of a common condition', reason: 'Submitted in error',
+  },
+  'submission.decided': {
+    id: '00000000-0000-4000-8000-000000000008', reference_code: 'SAMPLE-0001',
+    title: 'A rare presentation of a common condition',
+    outcome: 'accept', presentation_format: 'oral', round: 1,
+    mean_score: 8.4, decided_at: '2026-01-15T10:00:00.000Z',
+  },
+  'submission.author_responded': {
+    id: '00000000-0000-4000-8000-000000000008', reference_code: 'SAMPLE-0001',
+    response: 'accepted', presentation_format: 'oral',
   },
 };
 

@@ -251,7 +251,9 @@ export default function programRoutes(pool) {
       const map = { track_id: 'track_id', title: 'title', description: 'description', starts_at: 'starts_at',
         ends_at: 'ends_at', location: 'room', room: 'room', session_type: 'session_type', hidden: 'hidden',
         check_in_enabled: 'check_in_enabled', capacity: 'capacity', i18n: 'i18n',
-        highlighted: 'highlighted' };
+        // What checking into THIS session is worth on the leaderboard. NULL is
+        // "whatever the event says", which is why '' clears it below.
+        highlighted: 'highlighted', points: 'points' };
       const sets = [], vals = [];
       for (const k in map) if (k in b) { vals.push(k === 'i18n' ? i18nOf(b[k]) : (b[k] === '' ? null : b[k])); sets.push(`${map[k]} = $${vals.length}`); }
       sets.push(`updated_at = now()`);

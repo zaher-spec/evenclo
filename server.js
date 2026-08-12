@@ -40,6 +40,8 @@ import agendaRoutes, { loadAgenda } from './routes/agenda.js';
 import attendeeRoutes from './routes/attendee.js';
 import { renderAgendaHtml } from './agenda-renderer.js';
 import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
+import matchmakingAdminRoutes from './routes/matchmaking.js';
+import leaderboardAdminRoutes from './routes/leaderboard.js';
 import announcementsRoutes, { announcementsAdminRoutes } from './routes/announcements.js';
 import sponsorsRoutes, { sponsorsAdminRoutes } from './routes/sponsors.js';
 import webhooksAdminRoutes from './routes/webhooks.js';
@@ -58,6 +60,18 @@ import networkingRoutes from './routes/networking.js';
 import exhibitorProductsRoutes from './routes/exhibitor-products.js';
 import integrationRoutes from './routes/integrations.js';
 import attendeeMobileAuthRoutes from './routes/attendee-mobile.js';
+import submissionsAdminRoutes from './routes/submissions-admin.js';
+import reviewAdminRoutes from './routes/review-admin.js';
+import submissionsProgramRoutes from './routes/submissions-program.js';
+import judgingRoutes from './routes/judging.js';
+import submissionsMobileAuthRoutes from './routes/submissions-mobile.js';
+import submitRoutes from './routes/submit.js';
+import reviewRoutes from './routes/review.js';
+import { renderSubmitPortalHtml, renderSubmitGateHtml } from './submit-portal-renderer.js';
+import { renderReviewPortalHtml, renderReviewGateHtml } from './review-portal-renderer.js';
+import {
+  redeemLink, issueSubmissionSession, readSubmissionToken, clearSubmissionSession,
+} from './submission-auth.js';
 import appLinksRoutes from './routes/applinks.js';
 import marketingRoutes from './routes/marketing.js';
 import chatRoutes from './routes/chat.js';
@@ -195,9 +209,14 @@ app.use('/dashboard/api', badgeRoutes(pool));
 app.use('/dashboard/api', reportsRoutes(pool));
 app.use('/dashboard/api', whatsappConnectRoutes(pool));
 app.use('/dashboard/api', meetingsAdminRoutes(pool));
+app.use('/dashboard/api', matchmakingAdminRoutes(pool));
+app.use('/dashboard/api', leaderboardAdminRoutes(pool));
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
 app.use('/dashboard/api', sponsorsAdminRoutes(pool));
 app.use('/dashboard/api', webhooksAdminRoutes(pool));
+app.use('/dashboard/api', submissionsAdminRoutes(pool));
+app.use('/dashboard/api', reviewAdminRoutes(pool));
+app.use('/dashboard/api', submissionsProgramRoutes(pool));
 
 // Meta (Facebook/Instagram) ads integration — only mounts if the Meta app
 // secrets are configured (lib/meta/config.js#assertMetaConfig); missing
@@ -297,6 +316,7 @@ app.use((req, res, next) => {
 app.use('/api/v1', integrationRoutes(pool));
 app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
 app.use('/api', attendeeMobileAuthRoutes(pool));    // mobile attendee sign-in (Bearer)
+app.use('/api', submissionsMobileAuthRoutes(pool)); // mobile reviewer/judge/author sign-in (Bearer)
 // The "get a demo" form on evenclo.com. Same reason: whoever fills it in has no
 // event and no tenant yet, and it posts to the bare domain.
 app.use('/api', marketingRoutes(pool));             // public demo requests
@@ -332,6 +352,14 @@ function normalizeLangParam(v) { return v === 'ar' || v === 'en' ? v : null; }
 
 app.use('/api', publicRoutes(pool));
 app.use('/api', paymentsPublicRoutes(pool));
+// The author and reviewer portals. After resolveEvent: an author arrives at
+// their congress's own address, and the reviewer session is pinned to it.
+app.use('/api', submitRoutes(pool));
+app.use('/api', reviewRoutes(pool));
+// The judge's phone. Its own router, not part of reviewRoutes: a judge watches
+// someone present on a stage, so there is nothing to blind, and an exception
+// inside the blinded router is how a fence stops meaning anything.
+app.use('/api', judgingRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
@@ -859,6 +887,56 @@ app.get('/speaker', async (req, res, next) => {
 app.post('/speaker/logout', (req, res) => {
   clearSpeakerSession(res);
   res.json({ ok: true });
+});
+
+// The author and reviewer portals. Same shape as /speaker: an emailed link
+// arrives as ?t=, is exchanged for a session cookie and then redirected away so
+// the token never sits in the address bar, in history, or in a referrer header.
+//
+// The two doors differ in one way that matters: an author's account is
+// TENANT-scoped and a reviewer's is EVENT-scoped, so the link check below asks
+// the corresponding question of each.
+app.get('/submit', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (req.query.t) {
+      const r = await redeemLink(pool, 'submitter', req.query.t);
+      if (!r.ok) return res.status(401).send(renderSubmitGateHtml({ event: req.event, error: r.error, lang: req.lang }));
+      if (String(r.row.tenant_id) !== String(req.tenant.id)) {
+        return res.status(403).send(renderSubmitGateHtml({
+          event: req.event, error: 'That link belongs to a different organiser.', lang: req.lang }));
+      }
+      issueSubmissionSession(res, 'submitter', { id: r.row.id, tenantId: r.row.tenant_id });
+      return res.redirect('/submit');
+    }
+    if (!readSubmissionToken(req, 'submitter')) {
+      return res.status(401).send(renderSubmitGateHtml({ event: req.event, lang: req.lang }));
+    }
+    res.send(renderSubmitPortalHtml({ event: req.event, lang: req.lang }));
+  } catch (err) { next(err); }
+});
+
+app.get('/review', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (req.query.t) {
+      const r = await redeemLink(pool, 'reviewer', req.query.t);
+      if (!r.ok) return res.status(401).send(renderReviewGateHtml({ event: req.event, error: r.error, lang: req.lang }));
+      if (String(r.row.event_id) !== String(req.event.id)) {
+        return res.status(403).send(renderReviewGateHtml({
+          event: req.event, error: 'That link belongs to a different event.', lang: req.lang }));
+      }
+      await pool.query(`UPDATE reviewers SET status = 'active' WHERE id = $1 AND status = 'invited'`, [r.row.id]);
+      issueSubmissionSession(res, 'reviewer', { id: r.row.id, eventId: r.row.event_id });
+      return res.redirect('/review');
+    }
+    if (!readSubmissionToken(req, 'reviewer')) {
+      return res.status(401).send(renderReviewGateHtml({ event: req.event, lang: req.lang }));
+    }
+    res.send(renderReviewPortalHtml({ event: req.event, lang: req.lang }));
+  } catch (err) { next(err); }
 });
 
 // Where the payment gateway redirects the buyer back to (Paymob appends

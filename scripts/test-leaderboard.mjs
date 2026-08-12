@@ -9,7 +9,7 @@
 //
 //   node scripts/test-leaderboard.mjs
 import assert from 'assert';
-import { scoreOf, pointsFor, rank, DEFAULT_POINTS } from '../leaderboard.js';
+import { scoreOf, pointsFor, rank, DEFAULT_POINTS, ACTIONS } from '../leaderboard.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -36,6 +36,18 @@ t('visiting a stand outscores sitting in a session', () => {
 
 t('an unknown count is ignored rather than scored', () => {
   assert.equal(scoreOf({ nonsense: 999 }).total, 0);
+});
+
+console.log('\nthe list of what earns points');
+
+t('every scored action has a name and a sentence, and nothing else does', () => {
+  // The organizer's screen is built from ACTIONS and the score from
+  // DEFAULT_POINTS. If those two lists ever drift, the page either offers a box
+  // that changes nothing or silently scores something nobody was shown.
+  assert.deepEqual(ACTIONS.map(a => a.key).sort(), Object.keys(DEFAULT_POINTS).sort());
+  for (const a of ACTIONS) {
+    assert.ok(a.label && a.earned, a.key + ' needs a label and a reason an attendee would accept');
+  }
 });
 
 console.log('\nweights');
@@ -65,6 +77,28 @@ t('re-weighting actually re-orders', () => {
   assert.deepEqual(board(DEFAULT_POINTS), ['B', 'A']);
   assert.deepEqual(board(pointsFor({ point_values: { survey: 100 } })), ['A', 'B'],
     'the weights an organizer sets have to change the answer or they are decoration');
+});
+
+console.log('\nper-session points');
+
+t('a session worth its own number replaces the weight, it does not add to it', () => {
+  // loadBoard sums coalesce(sessions.points, weight) in SQL because every row
+  // may be worth something different. Adding that on top of count × weight
+  // would pay twice for one check-in.
+  const { total, breakdown } = scoreOf({ session_checkin: 3 }, DEFAULT_POINTS, { session_checkin: 70 });
+  assert.equal(breakdown.session_checkin, 70);
+  assert.equal(total, 70);
+});
+
+t('a zeroed event weight still lets one session be worth something', () => {
+  // "Sessions are worth nothing here EXCEPT the keynote" has to be expressible,
+  // or the override is only ever a multiplier on a number you did not want.
+  const p = pointsFor({ point_values: { session_checkin: 0 } });
+  assert.equal(scoreOf({ session_checkin: 4 }, p, { session_checkin: 50 }).total, 50);
+});
+
+t('no session rows means no session points, not a fallback to the weight', () => {
+  assert.equal(scoreOf({ session_checkin: 0 }, DEFAULT_POINTS, { session_checkin: 0 }).total, 0);
 });
 
 console.log('\nranking');

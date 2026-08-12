@@ -126,4 +126,51 @@ t('re-weighting actually re-orders', () => {
   assert.deepEqual(flipped, ['room', 'keen'], 'the weights column has to change the answer or it is decoration');
 });
 
+// ── guessed interests (migration 070) ───────────────────────
+// The tagger fills the vocabulary in for people who never opened the picker.
+// What must stay true is that a guess is visibly a guess and is worth less than
+// a stated one — otherwise the first wrong suggestion costs the whole tab.
+console.log('\nguessed interests');
+
+t('a guess on either side reads as a guess and scores less', () => {
+  const sure = scoreCandidate(person('me', { interests: ['i1'] }),
+                              booth('b', { interests: ['i1'] }));
+  const mine = scoreCandidate(person('me', { interests: ['i1'], inferred: ['i1'] }),
+                              booth('b', { interests: ['i1'] }));
+  const theirs = scoreCandidate(person('me', { interests: ['i1'] }),
+                                booth('b', { interests: ['i1'], inferred: ['i1'] }));
+  assert.ok(mine.score < sure.score, 'my guess must be worth less than my pick');
+  assert.equal(mine.score, theirs.score, 'it does not matter which side guessed');
+  assert.match(sure.reasons[0], /^Both interested in/);
+  assert.match(mine.reasons[0], /^Likely interested in/);
+  assert.match(theirs.reasons[0], /Cold chain/, 'a guess still names the category');
+});
+
+t('stated and guessed are never mixed into one sentence', () => {
+  const me = person('me', { interests: ['i1', 'i2'] });
+  const { reasons } = scoreCandidate(me, booth('b', { interests: ['i1', 'i2'], inferred: ['i2'] }));
+  assert.equal(reasons.filter(r => /^Both interested in/.test(r)).length, 1);
+  assert.equal(reasons.filter(r => /^Likely interested in/.test(r)).length, 1);
+  assert.match(reasons[0], /Cold chain/, 'what they actually said comes first');
+  assert.ok(!/Halal/.test(reasons[0]), 'a guess must not be smuggled into the stated sentence');
+});
+
+t('guesses cannot lift a candidate past the cap a picker would hit', () => {
+  const ids = ['i1', 'i2', 'i3', 'i4', 'i5', 'i6'];
+  const capped = scoreCandidate(person('me', { interests: ids }), booth('b', { interests: ids }));
+  const half = scoreCandidate(person('me', { interests: ids }),
+                              booth('b', { interests: ids, inferred: ids }));
+  assert.ok(half.score < capped.score);
+  assert.equal(capped.score - DEFAULT_WEIGHTS.buyerSeller,
+    DEFAULT_WEIGHTS.interestCap * DEFAULT_WEIGHTS.interest,
+    'the cap still binds when everything is a stated interest');
+});
+
+t('a guessed overlap is still an overlap for buyer↔seller', () => {
+  const { reasons } = scoreCandidate(person('me', { interests: ['i1'], inferred: ['i1'] }),
+                                     booth('b', { interests: ['i1'] }));
+  assert.ok(reasons.some(r => /Exhibits what you are looking for/.test(r)),
+    'a guessed match is still a buyer meeting a seller — that is the whole point of guessing');
+});
+
 console.log(`\n${pass} passed\n`);

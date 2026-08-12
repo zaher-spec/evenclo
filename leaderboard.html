@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Leaderboard — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input:focus,select:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:900px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; } .row > div { flex:1; min-width:150px; }
+.actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:14px; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.warn { background:#fff6e8; border:1px solid #f0dcc0; color:#8a5200; border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
+.switch-row { display:flex; gap:10px; align-items:flex-start; }
+.switch-row input { width:auto; flex:0 0 auto; margin-top:2px; }
+.switch-row b { font-size:13px; }
+.tiles { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.tile { flex:1; min-width:130px; background:var(--surface2); border-radius:10px; padding:12px 14px; }
+.tile b { display:block; font-size:22px; font-variant-numeric:tabular-nums; line-height:1.15; }
+.tile span { font-size:11px; color:var(--muted); }
+.pts { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
+.pts .p { border:1px solid var(--border); border-radius:10px; padding:11px 12px; display:flex; gap:10px; align-items:flex-start; }
+.pts .p .t { flex:1; min-width:0; }
+.pts .p .t b { font-size:12.5px; display:block; }
+.pts .p .t span { font-size:11px; color:var(--dim); line-height:1.45; display:block; margin-top:3px; }
+.pts .p input { width:64px; flex:0 0 auto; text-align:center; font-variant-numeric:tabular-nums; font-weight:700; }
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); padding:0 8px 7px; font-weight:700; }
+td { padding:8px; border-top:1px solid var(--border); font-size:12.5px; vertical-align:middle; }
+td.n { font-variant-numeric:tabular-nums; text-align:right; }
+td.place { font-weight:700; color:var(--purple2); width:44px; }
+.scroll { overflow-x:auto; }
+.why { color:var(--dim); font-size:11px; margin-top:2px; }
+.off { opacity:.5; }
+.empty { color:var(--dim); font-size:12px; padding:10px 0; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <h3>Leaderboard</h3>
+    <p class="sub">Scores every confirmed attendee on what they actually did — nothing is stored, so
+      turning this on scores the event you have already run, and turning it off loses nothing.</p>
+    <div id="flags"></div>
+    <div class="switch-row">
+      <input type="checkbox" id="gm-on" />
+      <label for="gm-on" style="margin:0;color:var(--text);font-weight:400;">
+        <b>Score attendees and show a leaderboard</b>
+        <span class="hint">Attendees see the top 25 and their own place in the app. Anyone hidden from
+        the delegate directory is off the board too — a published list of names in rank order is not
+        something they opted into.</span></label>
+    </div>
+    <div class="tiles" id="tiles"></div>
+  </div>
+
+  <!-- The list of everything that can be worth a point, with the sentence an
+       attendee would accept as the reason they got it. -->
+  <div class="card">
+    <h3>What earns points</h3>
+    <p class="sub">Everything an attendee can do that counts. Set any of them to <b>0</b> to stop
+      rewarding it — zero is a real setting here, not a blank.</p>
+    <div class="pts" id="pts"></div>
+    <div class="actions">
+      <button class="btn btn-primary" id="p-save">Save points</button>
+      <button class="btn" id="p-reset">Back to defaults</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Sessions worth more</h3>
+    <p class="sub">A keynote and a coffee-break roundtable are not worth the same. Leave a session
+      blank and it is worth whatever <b>Checked into a session</b> says above; type a number and that
+      session is worth that instead. Only sessions with check-in switched on can award anything.</p>
+    <div class="scroll" id="sess"><p class="empty">Loading…</p></div>
+  </div>
+
+  <div class="card">
+    <h3>Live ranking</h3>
+    <p class="sub">The same order the attendees see, worked out from the rows as they stand right now.
+      Ties share a place.</p>
+    <div class="actions" style="margin:0 0 12px;">
+      <button class="btn" id="r-refresh">Refresh</button>
+      <button class="btn" id="r-csv">Export CSV</button>
+      <span class="hint" id="r-note"></span>
+    </div>
+    <div class="scroll" id="board"><p class="empty">Loading…</p></div>
+  </div>
+
+</div>
+<div id="toast"></div>
+<script src="/tz-browser.js"></script>
+<script src="/shell.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+const state = { d:null };
+let TZ = 'UTC', toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3600); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+// ── the switch ──────────────────────────────────────────────
+// gamification_enabled is a plain event column, so it rides the same PATCH
+// every other switch in the dashboard uses. There is no leaderboard-specific
+// endpoint for it and there should not be one.
+async function toggle(){
+  try {
+    await api('/events/' + eventId, { method:'PATCH', body:{ gamification_enabled: $('gm-on').checked } });
+    toast($('gm-on').checked ? 'Leaderboard is on' : 'Leaderboard is off');
+    await refresh();
+  } catch(err){ $('gm-on').checked = !$('gm-on').checked; toast(err.message, true); }
+}
+
+// ── points ──────────────────────────────────────────────────
+function renderPoints(d){
+  $('pts').innerHTML = d.actions.map(function(a){
+    return '<div class="p"><div class="t"><b>' + esc(a.label) + '</b><span>' + esc(a.earned) + '</span></div>'
+      + '<input type="number" min="0" step="1" id="pt-' + a.key + '" value="'
+      + (d.points[a.key] != null ? d.points[a.key] : d.defaults[a.key]) + '" /></div>';
+  }).join('');
+}
+async function savePoints(){
+  const out = {};
+  state.d.actions.forEach(function(a){ out[a.key] = Number($('pt-' + a.key).value); });
+  try { await api('/events/' + eventId + '/leaderboard/points', { method:'PATCH', body:{ points: out } });
+    toast('Saved'); await refresh(); }
+  catch(err){ toast(err.message, true); }
+}
+async function resetPoints(){
+  try { await api('/events/' + eventId + '/leaderboard/points', { method:'PATCH', body:{ points: null } });
+    toast('Back to defaults'); await refresh(); }
+  catch(err){ toast(err.message, true); }
+}
+
+// ── per-session values ──────────────────────────────────────
+// Saves through the session PATCH in routes/program.js — the same endpoint the
+// Program page uses, so there is one place a session is written.
+function renderSessions(d){
+  if(!d.sessions.length){ $('sess').innerHTML = '<p class="empty">No sessions on the programme yet.</p>'; return; }
+  $('sess').innerHTML = '<table><thead><tr><th>Session</th><th style="text-align:right">Checked in</th>'
+    + '<th style="width:120px">Points</th></tr></thead><tbody>'
+    + d.sessions.map(function(s){
+        const when = s.starts_at ? EvenTz.fmt(s.starts_at, TZ, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}) : '';
+        return '<tr class="' + (s.check_in_enabled ? '' : 'off') + '"><td><b>' + esc(s.title) + '</b>'
+          + '<div class="why">' + esc(when) + (s.check_in_enabled ? '' : ' · check-in off, scores nothing') + '</div></td>'
+          + '<td class="n">' + s.checkins + '</td>'
+          + '<td><input type="number" min="0" step="1" data-sess="' + s.id + '" value="'
+          + (s.points == null ? '' : s.points) + '" placeholder="' + d.points.session_checkin + '" /></td></tr>';
+      }).join('') + '</tbody></table>';
+}
+// '' clears the column back to NULL, which is what "use the event's number"
+// means — the PATCH already turns an empty string into NULL.
+async function saveSession(e){
+  const id = e.target.dataset.sess;
+  if(!id) return;
+  try { await api('/sessions/' + id, { method:'PATCH', body:{ points: e.target.value === '' ? '' : Number(e.target.value) } });
+    toast('Saved'); }
+  catch(err){ toast(err.message, true); }
+}
+
+// ── the standing ────────────────────────────────────────────
+function renderBoard(d){
+  const el = $('board');
+  if(!d.board.length){ el.innerHTML = '<p class="empty">Nobody has scored yet.</p>'; return; }
+  const keyed = {}; d.actions.forEach(function(a){ keyed[a.key] = a.label; });
+  el.innerHTML = '<table><thead><tr><th></th><th>Attendee</th><th style="text-align:right">Score</th></tr></thead><tbody>'
+    + d.board.map(function(r){
+        const why = d.actions.filter(function(a){ return r.counts[a.key]; })
+          .map(function(a){ return r.counts[a.key] + ' × ' + a.label.toLowerCase(); }).join(' · ');
+        return '<tr><td class="place">' + r.place + '</td><td><b>' + esc(r.name) + '</b>'
+          + '<div class="why">' + esc(why || 'nothing yet') + '</div></td>'
+          + '<td class="n"><b>' + r.score + '</b></td></tr>';
+      }).join('') + '</tbody></table>';
+  $('r-note').textContent = d.board.length < d.total_ranked
+    ? 'Showing the top ' + d.board.length + ' of ' + d.total_ranked + ' — the export has everyone.' : '';
+}
+
+function renderFlags(d){
+  const w = [];
+  if(!d.enabled) w.push('The leaderboard is switched off, so attendees cannot see any of this yet. Everything below is still worth setting up first.');
+  if(!d.total_players && d.enabled) w.push('Nobody has scored a single point yet. Until people check in, visit stands or answer something, the board will be empty in the app.');
+  if(d.opted_out) w.push(d.opted_out + (d.opted_out === 1 ? ' attendee has' : ' attendees have') + ' hidden themselves from the delegate directory, so they are off the board as well.');
+  $('flags').innerHTML = w.map(function(t){ return '<div class="warn">' + esc(t) + '</div>'; }).join('');
+}
+
+function render(d){
+  state.d = d;
+  $('gm-on').checked = d.enabled;
+  renderFlags(d);
+  $('tiles').innerHTML =
+      '<div class="tile"><b>' + d.total_players + '</b><span>attendees on the board</span></div>'
+    + '<div class="tile"><b>' + (d.board[0] ? d.board[0].score : 0) + '</b><span>top score</span></div>'
+    + '<div class="tile"><b>' + d.sessions.filter(function(s){ return s.points != null; }).length
+      + '</b><span>sessions worth their own points</span></div>';
+  renderPoints(d); renderSessions(d); renderBoard(d);
+}
+
+async function refresh(){
+  try { render(await api('/events/' + eventId + '/leaderboard')); }
+  catch(err){ toast(err.message, true); }
+}
+
+(async function init(){
+  if(!eventId){ document.querySelector('.wrap').innerHTML = '<p class="sub">Open the Leaderboard from an event.</p>'; return; }
+  try { const all = await api('/events'); const ev = (all || []).find(function(e){ return e.id === eventId; });
+    if(ev){ document.title = ev.title + ' — Leaderboard'; TZ = ev.timezone || TZ; } } catch(e){}
+  $('gm-on').addEventListener('change', toggle);
+  $('p-save').addEventListener('click', savePoints);
+  $('p-reset').addEventListener('click', resetPoints);
+  $('sess').addEventListener('change', saveSession);
+  $('r-refresh').addEventListener('click', refresh);
+  $('r-csv').addEventListener('click', function(){
+    location.href = '/dashboard/api/events/' + eventId + '/leaderboard.csv';
+  });
+  await refresh();
+})();
+</script>
+</body>
+</html>

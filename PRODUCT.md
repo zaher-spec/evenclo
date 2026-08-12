@@ -11,7 +11,7 @@ adaptive
 Existing codebase. Web: plain Node.js + Express (ES modules, raw `pg` SQL, no
 ORM) serving static HTML pages with vanilla JS — **no build step, no bundler, no
 SPA framework**. Each dashboard feature is its own `.html` file; `shell.js`
-injects the shared sidebar. Deployed to Cloud Run (`evenclo-api`, `me-west1`).
+injects the shared sidebar. Deployed to Cloud Run (`evenclo-api`, `me-central1`).
 
 The native mobile app (exhibitor lead capture and attendee-side screens, reached
 through `evenclo://` deep links and FCM push) is built **outside this repo** but

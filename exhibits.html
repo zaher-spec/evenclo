@@ -316,11 +316,11 @@ tr:last-child td { border-bottom:none; }
         </div>
         <p class="hint">Paste a comma-separated list to add several at once. Re-pasting the same list adds nothing.</p>
       </div>
-      <!-- Its own switch: a delegate directory is not a competition, and an
-           organizer may well want one without the other. -->
-      <div class="fp-switches" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px;">
-        <label><input type="checkbox" id="gm-on" /> <b>Score attendees and show a leaderboard</b><span class="hint">Points for visiting stands, attending sessions, connecting and answering surveys. Anyone hidden from the directory is off the board too.</span></label>
-      </div>
+      <!-- The leaderboard has its own switch and its own screen: a delegate
+           directory is not a competition, and points grew nine weights and a
+           per-session override that have no business on this tab. -->
+      <p class="hint" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px;">
+        Scoring attendees and showing a leaderboard is set up on the <b>Leaderboard</b> page.</p>
     </div>
     <div class="card">
       <h3>Booked meetings</h3>
@@ -2226,7 +2226,6 @@ async function loadEvent() {
 // apart from cancelling — organizers arbitrate, they don't book for people.
 const MT_FIELDS = {
   'nw-on': 'networking_enabled',
-  'gm-on': 'gamification_enabled',
   'mt-on':'meetings_enabled', 'mt-a2a':'meetings_allow_a2a', 'mt-a2x':'meetings_allow_a2x',
   'mt-x2x':'meetings_allow_x2x', 'mt-approval':'meetings_exhibitor_approval',
   'mt-force':'meetings_force_slot_minutes', 'mt-minutes':'meetings_slot_minutes',

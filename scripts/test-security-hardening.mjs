@@ -37,7 +37,7 @@ t('our own origins are allowed', () => {
   assert.equal(allowedOrigin('https://evenclo.com'), true);
   assert.equal(allowedOrigin('https://dashboard.evenclo.com'), true);
   assert.equal(allowedOrigin('https://some-event.evenclo.com'), true);
-  assert.equal(allowedOrigin('https://evenclo-api-1234.me-west1.run.app'), true);
+  assert.equal(allowedOrigin('https://evenclo-api-1234.me-central1.run.app'), true);
 });
 
 t('an arbitrary site is refused', () => {

@@ -14,14 +14,35 @@
 // Tuned so that the things that take real effort and real time outrank the
 // things you can do standing still. Visiting a stand and getting scanned is the
 // behaviour an organizer most wants to reward, because it is the one exhibitors
-// pay for.
+// pay for; saving a session to your agenda is worth almost nothing, because it
+// costs a tap and predicts nothing.
 export const DEFAULT_POINTS = {
-  session_checkin: 10,
+  event_checkin: 25,   // turning up at all — once, and the hardest one to fake
+  session_checkin: 10, // per session, and a session may be worth its own number
   booth_visit: 15,     // a stand scanned your badge
   connection: 8,       // an ACCEPTED connection — a request costs nothing
   meeting: 20,         // confirmed, both sides showed intent
   survey: 12,          // the scarcest thing at any event: feedback
+  poll: 5,             // a live poll in the room — one tap, so worth one tap
+  question: 8,         // asked in live Q&A and not moderated away
+  bookmark: 2,         // saved a session to their agenda
 };
+
+// The organizer's screen needs a name and a sentence for each of these, and the
+// only way those stay in step with what is actually counted is to live next to
+// the counting. `earned` is the sentence an attendee would accept as the reason
+// they got the points — if it can't be written, the signal isn't scoreable.
+export const ACTIONS = [
+  { key: 'event_checkin',   label: 'Checked in at the door',  earned: 'Their badge was scanned on arrival. Once per attendee, however many times they come and go.' },
+  { key: 'session_checkin', label: 'Checked into a session',  earned: 'Scanned into a session with check-in switched on. Individual sessions can be worth more or less than this — set that below.' },
+  { key: 'booth_visit',     label: 'Visited an exhibitor',    earned: 'A stand scanned their badge, or they sent it an enquiry. Counts distinct stands, so being scanned twice at one booth is still one visit.' },
+  { key: 'connection',      label: 'Made a connection',       earned: 'Another attendee accepted their connection request, or they accepted one. Requests on their own are worth nothing.' },
+  { key: 'meeting',         label: 'Held a 1:1 meeting',      earned: 'A meeting both sides confirmed, with an attendee or with a stand.' },
+  { key: 'survey',          label: 'Answered a survey',       earned: 'Submitted one of your surveys. Feedback is the scarcest thing at any event.' },
+  { key: 'poll',            label: 'Answered a live poll',    earned: 'Voted in a poll run live in a session.' },
+  { key: 'question',        label: 'Asked in live Q&A',       earned: 'Asked a question that the room saw. Questions moderated away or still pending score nothing.' },
+  { key: 'bookmark',        label: 'Saved a session',         earned: 'Added a session to their personal agenda. One tap, so keep it cheap or it is the easiest thing to farm.' },
+];
 
 export function pointsFor(event) {
   const p = event && event.point_values;
@@ -35,13 +56,17 @@ export function pointsFor(event) {
   return out;
 }
 
-// counts: { session_checkin, booth_visit, connection, meeting, survey }
-export function scoreOf(counts, points = DEFAULT_POINTS) {
+// counts: one number per ACTIONS key.
+// fixed: points already worked out for a key, used where a single weight cannot
+// express it — session check-ins, where every session may be worth a different
+// number and the sum has to happen next to the rows. When present it REPLACES
+// n × weight for that key rather than adding to it.
+export function scoreOf(counts, points = DEFAULT_POINTS, fixed = null) {
   let total = 0;
   const breakdown = {};
   for (const k of Object.keys(DEFAULT_POINTS)) {
     const n = Number(counts?.[k]) || 0;
-    const got = n * (points[k] ?? 0);
+    const got = (fixed && k in fixed) ? (Number(fixed[k]) || 0) : n * (points[k] ?? 0);
     if (got) breakdown[k] = got;
     total += got;
   }
@@ -69,18 +94,24 @@ export function rank(rows) {
 export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const points = pointsFor(event);
 
-  const [people, checkins, visits, connections, meetings, surveys] = await Promise.all([
+  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks] = await Promise.all([
     // Anyone hidden from the directory is hidden here too. A leaderboard is a
     // published list of names, and someone who opted out of being listed did
     // not opt into being listed in rank order.
     pool.query(
-      `SELECT id, full_name, photo_url FROM registrants
+      `SELECT id, full_name, photo_url, (checked_in_at IS NOT NULL) AS arrived FROM registrants
         WHERE event_id = $1 AND status = 'confirmed' AND exhibitor_id IS NULL
           AND NOT networking_opt_out`, [event.id]),
+    // The one signal whose weight is per-row: a session may carry its own
+    // `points`, so the sum happens here rather than as count × weight. `n` is
+    // still returned because the attendee is shown "3 sessions", not "30".
     pool.query(
-      `SELECT c.registrant_id AS id, count(*)::int AS n FROM session_check_ins c
+      `SELECT c.registrant_id AS id, count(*)::int AS n,
+              sum(coalesce(s.points, $2))::int AS pts
+         FROM session_check_ins c
          JOIN sessions s ON s.id = c.session_id
-        WHERE s.event_id = $1 AND c.checked_in_at IS NOT NULL GROUP BY 1`, [event.id]),
+        WHERE s.event_id = $1 AND c.checked_in_at IS NOT NULL GROUP BY 1`,
+      [event.id, points.session_checkin]),
     // Distinct stands, not scans: being scanned twice at one booth is one
     // visit, and counting it twice rewards a queue.
     pool.query(
@@ -94,20 +125,39 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
       `SELECT r.id, count(*)::int AS n FROM meetings m
          JOIN registrants r ON r.id IN (m.from_registrant_id, m.to_registrant_id)
         WHERE m.event_id = $1 AND m.status = 'confirmed' GROUP BY 1`, [event.id]),
+    // A poll is a survey with kind='poll' (037) — the same row, so the same
+    // read, split in the GROUP BY rather than queried twice. They are worth
+    // different amounts because one is a tap in a room and the other is five
+    // minutes at the end of a long day.
     pool.query(
-      `SELECT registrant_id AS id, count(*)::int AS n FROM survey_responses
-        WHERE event_id = $1 AND registrant_id IS NOT NULL GROUP BY 1`, [event.id]),
+      `SELECT sr.registrant_id AS id, s.kind, count(*)::int AS n
+         FROM survey_responses sr JOIN surveys s ON s.id = sr.survey_id
+        WHERE sr.event_id = $1 AND sr.registrant_id IS NOT NULL GROUP BY 1, 2`, [event.id]),
+    // Only what the room saw. Scoring a pending or moderated-away question
+    // would pay people for asking things nobody read.
+    pool.query(
+      `SELECT registrant_id AS id, count(*)::int AS n FROM session_questions
+        WHERE event_id = $1 AND registrant_id IS NOT NULL AND status = ANY($2) GROUP BY 1`,
+      [event.id, ['approved', 'answered']]),
+    pool.query(
+      `SELECT registrant_id AS id, count(*)::int AS n FROM session_bookmarks
+        WHERE event_id = $1 GROUP BY 1`, [event.id]),
   ]);
 
-  const map = (rs) => { const m = {}; for (const r of rs.rows) m[r.id] = r.n; return m; };
-  const c = map(checkins), v = map(visits), n = map(connections), mt = map(meetings), sv = map(surveys);
+  const map = (rs, f = 'n') => { const m = {}; for (const r of rs.rows) m[r.id] = r[f]; return m; };
+  const c = map(checkins), cp = map(checkins, 'pts'), v = map(visits);
+  const n = map(connections), mt = map(meetings), q = map(questions), bm = map(bookmarks);
+  const sv = {}, pl = {};
+  for (const r of answers.rows) (r.kind === 'poll' ? pl : sv)[r.id] = r.n;
 
   const rows = people.rows.map(p => {
     const counts = {
+      event_checkin: p.arrived ? 1 : 0,
       session_checkin: c[p.id] || 0, booth_visit: v[p.id] || 0,
       connection: n[p.id] || 0, meeting: mt[p.id] || 0, survey: sv[p.id] || 0,
+      poll: pl[p.id] || 0, question: q[p.id] || 0, bookmark: bm[p.id] || 0,
     };
-    const { total, breakdown } = scoreOf(counts, points);
+    const { total, breakdown } = scoreOf(counts, points, { session_checkin: cp[p.id] || 0 });
     return { id: p.id, name: p.full_name, photo_url: p.photo_url, score: total, counts, breakdown };
   });
 
