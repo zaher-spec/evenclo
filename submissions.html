@@ -355,6 +355,18 @@ function editCall(id){
       '<div><label>Late-breaking until</label><input type="datetime-local" id="c-late" value="'+esc(c.late_closes_at?window.EvenTz.toInput(c.late_closes_at):'')+'" /></div>'+
       '<div><label>Max per author</label><input type="number" id="c-max" value="'+esc(c.max_per_submitting_author==null?'':c.max_per_submitting_author)+'" /></div>'+
       '<div><label>Reference prefix</label><input type="text" id="c-prefix" value="'+esc(c.reference_prefix||'')+'" /></div>'+
+      // Which door authors come through. "Anyone" publishes the form at
+      // /submit/<slug> and lets someone identify themselves, file and pay in
+      // one go with no ticket; "registered delegates" is the original flow and
+      // the default, and the check is in the API, not in the page.
+      '<div><label>Who can submit</label><select id="c-access">'+
+        [['registered','Registered delegates only'],['public','Anyone (public form)']].map(o=>'<option value="'+o[0]+'"'+((c.access_mode||'registered')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+
+      '</select></div>'+
+      '<div><label>Submission fee</label><select id="c-fee-on">'+
+        [['false','Free'],['true','Charge a fee']].map(o=>'<option value="'+o[0]+'"'+(String(!!c.requires_fee)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+
+      '</select></div>'+
+      '<div><label>Fee amount</label><input type="number" step="0.01" id="c-fee-amt" value="'+esc(c.fee_amount==null?'':c.fee_amount)+'" /></div>'+
+      '<div><label>Fee currency</label><input type="text" id="c-fee-cur" placeholder="EGP" value="'+esc(c.fee_currency||'')+'" /></div>'+
       // The poster hall. Off by default because turning it on publishes named
       // authors' work, and only accepted submissions whose author has already
       // been notified ever appear — the query enforces that, not this box.
@@ -442,6 +454,10 @@ async function saveCall(){
       deident_mode:$('c-deident').value, reference_prefix:$('c-prefix').value,
       poster_gallery:$('c-posters').value==='true',
       poster_gallery_audience:$('c-poster-aud').value,
+      access_mode:$('c-access').value,
+      requires_fee:$('c-fee-on').value==='true',
+      fee_amount:$('c-fee-amt').value===''?null:Number($('c-fee-amt').value),
+      fee_currency:$('c-fee-cur').value.trim()||null,
       max_per_submitting_author:$('c-max').value===''?null:Number($('c-max').value),
       form_schema:collectSchema(),
       // The venue's clock, resolved server-side — the browser sends what the

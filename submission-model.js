@@ -393,3 +393,23 @@ export function callWindowState(call, now) {
   }
   return { reason: null, late: false };
 }
+
+// Who may file to this call (migration 076). Pure and here rather than in the
+// route because BOTH doors have to ask it — the portal's submit and the public
+// form's — and because the public page inlines this file's source, so the panel
+// that says "register first" and the check that refuses are the same rule.
+//
+// `registration` is the author's confirmed registrants row for this event, or
+// null. A 'public' call never looks at it: the whole point is that the author
+// has no account and no ticket yet.
+//   → a message to show the author, or null if they may submit.
+export function accessBlock(call, registration) {
+  if (!call) return 'No such call.';
+  // Gated unless the organiser explicitly said public — the same way round as
+  // the column's DEFAULT. Reading an unset value as public would publish the
+  // form of every call that predates migration 076, and of any query that
+  // forgets to select the column.
+  if (call.access_mode === 'public') return null;
+  if (registration) return null;
+  return 'This call is open to registered delegates. Please register for the event first, then submit with the same email address.';
+}

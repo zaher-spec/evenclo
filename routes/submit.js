@@ -22,12 +22,14 @@ import {
 import { sendAuthorLink, sendLoginCode, sendSubmissionReceipt } from '../submission-emails.js';
 import {
   validateSubmission, evaluateEligibility, callWindowState, referenceCode, normalizeTitle,
+  accessBlock,
 } from '../submission-model.js';
 import { scanSubmission } from '../submission-deident.js';
 import {
   validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES,
 } from '../private-upload.js';
 import { fireWebhooks } from '../webhooks.js';
+import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 import { getAdapter, isValidProvider } from '../payments/index.js';
 import { decryptJson } from '../crypto-util.js';
 
@@ -35,7 +37,8 @@ import { decryptJson } from '../crypto-util.js';
 // page; nothing else on the row is.
 const CALL_PUBLIC = `id, slug, name, description, i18n, type_key, opens_at, closes_at,
   late_closes_at, blind_mode, requires_fee, fee_amount, fee_currency,
-  form_schema, eligibility_schema, config, status, max_per_submitting_author`;
+  form_schema, eligibility_schema, config, status, max_per_submitting_author,
+  access_mode, deident_mode`;
 
 // One link request per address per window. In memory, which is the right size
 // for this: the cost of a restart is that someone can ask twice, and the thing
@@ -216,7 +219,7 @@ export default function submitRoutes(pool) {
       `SELECT s.*, c.name AS call_name, c.slug AS call_slug, c.form_schema, c.eligibility_schema,
               c.config, c.status AS call_status, c.opens_at, c.closes_at, c.late_closes_at,
               c.deident_mode, c.max_per_submitting_author, c.reference_prefix,
-              c.requires_fee, c.fee_amount, c.fee_currency,
+              c.requires_fee, c.fee_amount, c.fee_currency, c.access_mode,
               -- An outstanding request for revisions. It is the one thing that
               -- reopens a closed call for one author: the committee asked for
               -- the change after the deadline by definition, so refusing the
@@ -390,64 +393,86 @@ export default function submitRoutes(pool) {
 
   // ---- submit ---------------------------------------------------------------
 
-  router.post('/submit/submissions/:id/submit', gate, async (req, res, next) => {
-    const client = await pool.connect();
-    try {
-      const sub = await mine(req.params.id, req.submitter.id);
-      if (!sub) return res.status(404).json({ error: 'Submission not found' });
-      if (sub.status === 'withdrawn') return res.status(409).json({ error: 'This submission has been withdrawn' });
+  // Is this author allowed through this call's door? One round trip, and only
+  // for a 'registered' call — a public call has nothing to look up.
+  async function registrationFor(call, email) {
+    // Only an explicitly public call skips the lookup — same way round as
+    // accessBlock(), which decides what the answer means.
+    if (call.access_mode === 'public') return null;
+    const { rows } = await pool.query(
+      `SELECT id, status FROM registrants
+        WHERE event_id = $1 AND lower(email) = lower($2) AND status = 'confirmed' LIMIT 1`,
+      [call.event_id, email]);
+    return rows[0] || null;
+  }
 
-      const win = callWindowState(sub);
-      const blocked = editBlock(sub);
-      if (blocked) return res.status(409).json({ error: blocked });
+  // Everything that happens when an author presses Submit, in one place because
+  // there are now two doors onto it — the portal and the public form — and this
+  // is the transaction that must never be subtly different between them: the
+  // reference code, the immutable version, the de-identification verdict, the
+  // fee falling due and the receipt. A second copy is a congress that loses
+  // abstracts filed through whichever copy was not fixed.
+  //   → { status, body } — the caller only chooses how to send it.
+  async function fileSubmission(client, { sub, submitter, event, acknowledged }) {
+    if (sub.status === 'withdrawn') return { status: 409, body: { error: 'This submission has been withdrawn' } };
 
-      if (!String(sub.title || '').trim()) return res.status(400).json({ error: 'The submission needs a title' });
+    const win = callWindowState(sub);
+    const blocked = editBlock(sub);
+    if (blocked) return { status: 409, body: { error: blocked } };
 
-      const check = validateSubmission(sub.form_schema, sub.form_data, { draft: false });
-      if (!check.ok) {
-        return res.status(400).json({ error: 'Some answers still need attention', field_errors: check.errors, counts: check.counts });
+    // The gate is asked HERE rather than at the page, so a gated call cannot be
+    // filed by posting straight at the API.
+    const shut = accessBlock(sub, await registrationFor(sub, submitter.email));
+    if (shut) return { status: 403, body: { error: shut } };
+
+    if (!String(sub.title || '').trim()) return { status: 400, body: { error: 'The submission needs a title' } };
+
+    const check = validateSubmission(sub.form_schema, sub.form_data, { draft: false });
+    if (!check.ok) {
+      return { status: 400, body: { error: 'Some answers still need attention', field_errors: check.errors, counts: check.counts } };
+    }
+
+    const authors = (await pool.query(
+      `SELECT * FROM submission_authors WHERE submission_id = $1 ORDER BY order_index`, [sub.id])).rows;
+    if (!authors.some(a => a.is_presenting)) {
+      return { status: 400, body: { error: 'Mark which author will present' } };
+    }
+
+    // The per-author cap, counted at submit rather than at draft creation:
+    // drafts are free, filings are what the committee limits.
+    if (sub.max_per_submitting_author) {
+      const { rows } = await pool.query(
+        `SELECT COUNT(*)::int AS n FROM submissions
+          WHERE call_id = $1 AND submitting_author_id = $2 AND id <> $3
+            AND status IN ('submitted','under_review','decided')`,
+        [sub.call_id, submitter.id, sub.id]);
+      if (rows[0].n >= sub.max_per_submitting_author) {
+        return { status: 409, body: {
+          error: `This call accepts ${sub.max_per_submitting_author} submission${sub.max_per_submitting_author === 1 ? '' : 's'} per author and you have already filed that many.`,
+        } };
       }
+    }
 
-      const authors = (await pool.query(
-        `SELECT * FROM submission_authors WHERE submission_id = $1 ORDER BY order_index`, [sub.id])).rows;
-      if (!authors.some(a => a.is_presenting)) {
-        return res.status(400).json({ error: 'Mark which author will present' });
-      }
+    const eligibility = sub.eligibility_schema
+      ? evaluateEligibility(sub.eligibility_schema, sub.eligibility_data || {})
+      : null;
 
-      // The per-author cap, counted at submit rather than at draft creation:
-      // drafts are free, filings are what the committee limits.
-      if (sub.max_per_submitting_author) {
-        const { rows } = await pool.query(
-          `SELECT COUNT(*)::int AS n FROM submissions
-            WHERE call_id = $1 AND submitting_author_id = $2 AND id <> $3
-              AND status IN ('submitted','under_review','decided')`,
-          [sub.call_id, req.submitter.id, sub.id]);
-        if (rows[0].n >= sub.max_per_submitting_author) {
-          return res.status(409).json({
-            error: `This call accepts ${sub.max_per_submitting_author} submission${sub.max_per_submitting_author === 1 ? '' : 's'} per author and you have already filed that many.`,
-          });
-        }
-      }
+    // Everything the scanner reads: the answers, the title and the by-line it
+    // must not find inside them.
+    const scan = await scanSubmission({
+      schema: sub.form_schema, data: sub.form_data, title: sub.title,
+      authors, config: sub.config,
+    });
+    const blocking = sub.deident_mode === 'blocking' && scan.findings.length > 0;
+    if (blocking && !acknowledged) {
+      return { status: 409, body: {
+        error: 'This call requires submissions to be de-identified. Please review what we found.',
+        deident: scan,
+      } };
+    }
 
-      const eligibility = sub.eligibility_schema
-        ? evaluateEligibility(sub.eligibility_schema, sub.eligibility_data || {})
-        : null;
-
-      // Everything the scanner reads: the answers, the title and the by-line it
-      // must not find inside them.
-      const scan = await scanSubmission({
-        schema: sub.form_schema, data: sub.form_data, title: sub.title,
-        authors, config: sub.config,
-      });
-      const blocking = sub.deident_mode === 'blocking' && scan.findings.length > 0;
-      if (blocking && !req.body.deident_acknowledged) {
-        return res.status(409).json({
-          error: 'This call requires submissions to be de-identified. Please review what we found.',
-          deident: scan,
-        });
-      }
-
-      await client.query('BEGIN');
+    await client.query('BEGIN');
+    {
       // The reference code is claimed under a row lock on the call, so two
       // authors pressing submit in the same second cannot take the same number.
       // A sequence would leak gaps on every rolled-back submit, and a committee
@@ -494,7 +519,7 @@ export default function submitRoutes(pool) {
          VALUES ($1,$2,$3,$4,'submitter',$5)`,
         [sub.id, vrows[0].next,
          JSON.stringify({ ...saved, authors, deident: scan }),
-         JSON.stringify(files), req.submitter.id]);
+         JSON.stringify(files), submitter.id]);
 
       await client.query(
         `UPDATE submission_files SET deident_status = 'pending' WHERE submission_id = $1 AND deident_status = 'pending'`,
@@ -514,13 +539,13 @@ export default function submitRoutes(pool) {
       await client.query('COMMIT');
 
       sendSubmissionReceipt({
-        event: req.event, to: { email: req.submitter.email, name: req.submitter.full_name },
+        event, to: { email: submitter.email, name: submitter.full_name },
         submission: saved, call: sub,
       }).catch(err => console.error('receipt email failed:', err.message));
 
       // Never awaited and never allowed to throw — a customer's CRM being down
       // must not fail a submission.
-      fireWebhooks(pool, req.event.id, 'submission.received', {
+      fireWebhooks(pool, event.id, 'submission.received', {
         id: saved.id, reference_code: saved.reference_code, title: saved.title,
         call: { id: sub.call_id, name: sub.call_name, slug: sub.call_slug },
         is_late: saved.is_late, submitted_at: saved.submitted_at,
@@ -532,7 +557,20 @@ export default function submitRoutes(pool) {
         })),
       });
 
-      res.json({ submission: saved, deident: scan, eligibility });
+      return { status: 200, body: { submission: saved, deident: scan, eligibility } };
+    }
+  }
+
+  router.post('/submit/submissions/:id/submit', gate, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const sub = await mine(req.params.id, req.submitter.id);
+      if (!sub) return res.status(404).json({ error: 'Submission not found' });
+      const out = await fileSubmission(client, {
+        sub, submitter: req.submitter, event: req.event,
+        acknowledged: req.body.deident_acknowledged,
+      });
+      res.status(out.status).json(out.body);
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       next(err);
@@ -597,18 +635,21 @@ export default function submitRoutes(pool) {
   // registrant confirmation no-ops (registrant_id is NULL — paying to submit is
   // not registering to attend) and its invoice number is correctly the
   // organiser's.
-  router.post('/submit/submissions/:id/pay', gate, async (req, res, next) => {
-    try {
-      const sub = await mine(req.params.id, req.submitter.id);
-      if (!sub) return res.status(404).json({ error: 'Submission not found' });
-      if (!sub.requires_fee) return res.status(400).json({ error: 'This call has no submission fee' });
-      if (sub.fee_status === 'paid')   return res.status(409).json({ error: 'This fee has already been paid' });
-      if (sub.fee_status === 'waived') return res.status(409).json({ error: 'The committee has waived this fee' });
-      if (sub.status === 'draft') return res.status(409).json({ error: 'File the submission first, then pay' });
+  // Starting the gateway for a submission fee. Extracted because there are two
+  // moments an author pays — the portal's Pay button, and the public form which
+  // files and pays in one request — and the fence below is the one thing in this
+  // module that must not exist twice.
+  //   → { status, body }
+  async function startFeeCheckout({ sub, submitter, event, origin }) {
+    {
+      if (!sub.requires_fee) return { status: 400, body: { error: 'This call has no submission fee' } };
+      if (sub.fee_status === 'paid')   return { status: 409, body: { error: 'This fee has already been paid' } };
+      if (sub.fee_status === 'waived') return { status: 409, body: { error: 'The committee has waived this fee' } };
+      if (sub.status === 'draft') return { status: 409, body: { error: 'File the submission first, then pay' } };
 
       const amount = Number(sub.fee_amount);
       if (!Number.isFinite(amount) || amount <= 0) {
-        return res.status(400).json({ error: 'This call has no fee amount set' });
+        return { status: 400, body: { error: 'This call has no fee amount set' } };
       }
 
       // The event's own enabled gateway. `exhibitor_id IS NULL` is the fence
@@ -619,20 +660,20 @@ export default function submitRoutes(pool) {
         `SELECT p.* FROM event_enabled_providers ep
            JOIN tenant_payment_providers p ON p.id = ep.provider_id
           WHERE ep.event_id = $1 AND p.is_active = true AND p.exhibitor_id IS NULL
-          ORDER BY ep.sort_order LIMIT 1`, [req.event.id]);
+          ORDER BY ep.sort_order LIMIT 1`, [event.id]);
       const prov = provs[0];
       if (!prov || !isValidProvider(prov.provider)) {
-        return res.status(503).json({ error: 'This event has no payment method set up yet' });
+        return { status: 503, body: { error: 'This event has no payment method set up yet' } };
       }
       const currency = sub.fee_currency
         || (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id = $1`,
-             [req.event.id])).rows[0]?.currency || 'EGP';
+             [event.id])).rows[0]?.currency || 'EGP';
 
       const { rows: orderRows } = await pool.query(
         `INSERT INTO orders (event_id, submission_id, buyer_name, buyer_email, status, currency,
                              subtotal, tax_amount, total, provider, provider_id, idempotency_key)
          VALUES ($1,$2,$3,$4,'pending',$5,$6,0,$6,$7,$8,$9) RETURNING *`,
-        [req.event.id, sub.id, req.submitter.full_name || req.submitter.email, req.submitter.email,
+        [event.id, sub.id, submitter.full_name || submitter.email, submitter.email,
          currency, amount, prov.provider, prov.id, `sub-fee:${sub.id}:${Date.now()}`]);
       const order = orderRows[0];
 
@@ -641,21 +682,195 @@ export default function submitRoutes(pool) {
         const checkout = await adapter.createCheckout({
           creds: decryptJson(prov.credentials_enc), currency, amount,
           merchantOrderId: order.id,
-          buyer: { full_name: req.submitter.full_name || '', email: req.submitter.email, phone: req.submitter.phone },
+          buyer: { full_name: submitter.full_name || '', email: submitter.email, phone: submitter.phone },
           items: [{ ticket_name: `Submission fee — ${sub.reference_code || sub.call_name}`,
                     unit_price: amount, quantity: 1 }],
-          origin: `https://${req.get('x-forwarded-host') || req.get('host')}`,
+          origin,
         });
         await pool.query(`UPDATE orders SET provider_ref = $1, updated_at = now() WHERE id = $2`,
           [checkout.provider_ref, order.id]);
         await pool.query(`UPDATE submissions SET fee_order_id = $2 WHERE id = $1`, [sub.id, order.id]);
-        res.json({ order_id: order.id, redirect_url: checkout.redirect_url });
+        return { status: 200, body: { order_id: order.id, redirect_url: checkout.redirect_url } };
       } catch (gwErr) {
         await pool.query(
           `UPDATE orders SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1`,
           [order.id, String(gwErr.message).slice(0, 500)]);
-        res.status(502).json({ error: 'Could not start payment. Please try again.' });
+        return { status: 502, body: { error: 'Could not start payment. Please try again.' } };
       }
+    }
+  }
+
+  const originOf = (req) => `https://${req.get('x-forwarded-host') || req.get('host')}`;
+
+  router.post('/submit/submissions/:id/pay', gate, async (req, res, next) => {
+    try {
+      const sub = await mine(req.params.id, req.submitter.id);
+      if (!sub) return res.status(404).json({ error: 'Submission not found' });
+      const out = await startFeeCheckout({
+        sub, submitter: req.submitter, event: req.event, origin: originOf(req) });
+      res.status(out.status).json(out.body);
+    } catch (err) { next(err); }
+  });
+
+  // ---- the public form ------------------------------------------------------
+
+  // One request that identifies the author, files the abstract and starts the
+  // fee, for a call whose access_mode is 'public' (migration 076). It is the
+  // whole of the portal flow with the sign-in step moved to the END instead of
+  // the front — every rule it obeys is the one fileSubmission() already holds,
+  // and nothing about a submission filed here differs from one filed in the
+  // portal afterwards.
+  //
+  // It never signs in an EXISTING author. Typing a colleague's address would
+  // otherwise hand over their drafts, their by-lines and — at a double-blind
+  // call — the fact that they submitted at all. A brand-new account created by
+  // this very request has nothing to steal, so that one is signed in and lands
+  // straight in the portal to add figures; everybody else is emailed their link
+  // exactly as request-link does.
+  router.post('/submit/public/:slug',
+    rateLimitMiddleware(pool, { name: 'submit-public', limit: 10, windowSec: 3600 }),
+    eventGuard, async (req, res, next) => {
+    try {
+      if (looksAutomated(req.body)) return res.json({ ok: true }); // silently dropped
+      const email = String(req.body.email || '').trim().toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+        return res.status(400).json({ error: 'A valid email address is needed — the receipt and the decision both go there.' });
+      }
+
+      const { rows: calls } = await pool.query(
+        `SELECT * FROM submission_calls
+          WHERE event_id = $1 AND lower(slug) = lower($2) AND status <> 'draft'`,
+        [req.event.id, req.params.slug]);
+      const call = calls[0];
+      if (!call) return res.status(404).json({ error: 'No such call' });
+
+      const win = callWindowState(call);
+      if (win.reason) return res.status(409).json({ error: windowMessage(win.reason) });
+
+      // Refused BEFORE anything is written. fileSubmission() asks the same
+      // question again — that is the fence — but a gated call answering 403
+      // should not leave a draft behind to do it.
+      const shut = accessBlock(call, await registrationFor(call, email));
+      if (shut) return res.status(403).json({ error: shut, needs_registration: true });
+
+      // Same reason: a form that fails validation must not create a row. The
+      // author is typing into a page with no account and no drafts list, so an
+      // abandoned draft is one nobody can ever see or finish.
+      const title = String(req.body.title || '').trim();
+      if (!title) return res.status(400).json({ error: 'The submission needs a title' });
+      const check = validateSubmission(call.form_schema, req.body.form_data || {}, { draft: false });
+      if (!check.ok) {
+        return res.status(400).json({ error: 'Some answers still need attention', field_errors: check.errors, counts: check.counts });
+      }
+
+      const posted = Array.isArray(req.body.authors) ? req.body.authors.filter(a => String(a?.full_name || '').trim()) : [];
+      if (posted.length && !posted.some(a => a.is_presenting)) {
+        return res.status(400).json({ error: 'Mark which author will present' });
+      }
+
+      // The account. An unknown address gets one, the same as request-link:
+      // an author's first visit and their fifth are the same request.
+      let submitter = await findByEmail(pool, 'submitter', email, req.tenant.id);
+      const isNewAccount = !submitter;
+      if (!submitter) {
+        const { rows } = await pool.query(
+          `INSERT INTO submitters (tenant_id, email, full_name, phone, affiliation, department, country, orcid)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+           ON CONFLICT (tenant_id, lower(email)) DO UPDATE SET updated_at = now()
+           RETURNING *`,
+          [req.tenant.id, email, String(req.body.full_name || '').trim() || null,
+           req.body.phone || null, req.body.affiliation || null, req.body.department || null,
+           req.body.country || null, req.body.orcid || null]);
+        submitter = rows[0];
+      }
+      if (submitter.status === 'disabled') {
+        return res.status(403).json({ error: 'This account cannot submit. Please contact the organisers.' });
+      }
+
+      const { rows: created } = await pool.query(
+        `INSERT INTO submissions (call_id, track_id, event_id, tenant_id, submitting_author_id,
+                                  title, title_normalized, form_data, eligibility_data)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+        [call.id, req.body.track_id || null, req.event.id, req.tenant.id, submitter.id,
+         title, normalizeTitle(title), JSON.stringify(req.body.form_data || {}),
+         req.body.eligibility_data ? JSON.stringify(req.body.eligibility_data) : null]);
+      const submissionId = created[0].id;
+
+      // The by-line. Whatever the form collected, or the submitter alone —
+      // never empty, which is the same starting state the portal writes.
+      const byline = posted.length ? posted : [{
+        full_name: submitter.full_name || email, email,
+        affiliation: submitter.affiliation, department: submitter.department,
+        country: submitter.country, orcid: submitter.orcid,
+        is_presenting: true, is_corresponding: true,
+      }];
+      for (let i = 0; i < byline.length; i++) {
+        const a = byline[i];
+        await pool.query(
+          `INSERT INTO submission_authors
+             (submission_id, order_index, full_name, email, affiliation, department, city, country,
+              orcid, is_presenting, is_corresponding, is_submitter)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+          [submissionId, i, String(a.full_name || '').trim(), a.email || null, a.affiliation || null,
+           a.department || null, a.city || null, a.country || null, a.orcid || null,
+           !!a.is_presenting, !!a.is_corresponding,
+           String(a.email || '').toLowerCase() === email]);
+      }
+
+      const client = await pool.connect();
+      let out;
+      try {
+        out = await fileSubmission(client, {
+          sub: await mine(submissionId, submitter.id), submitter, event: req.event,
+          acknowledged: req.body.deident_acknowledged,
+        });
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally { client.release(); }
+
+      if (out.status !== 200) {
+        // Nothing was filed, so nothing should remain. A de-identification
+        // block is the common case here: the author acknowledges and posts
+        // again, and must not accumulate a draft each time.
+        await pool.query(`DELETE FROM submissions WHERE id = $1 AND status = 'draft'`, [submissionId]);
+        return res.status(out.status).json(out.body);
+      }
+      const saved = out.body.submission;
+
+      // Pay in the same breath. A gateway that is missing or down does NOT undo
+      // the submission — the fee is now `due`, which is a row the committee can
+      // chase, and losing an abstract to a payment outage on deadline night is
+      // the failure 069 was written to avoid.
+      let payment = null;
+      if (saved.fee_status === 'due') {
+        const pay = await startFeeCheckout({
+          sub: await mine(submissionId, submitter.id), submitter,
+          event: req.event, origin: originOf(req) });
+        payment = pay.status === 200
+          ? { redirect_url: pay.body.redirect_url, order_id: pay.body.order_id }
+          : { error: pay.body.error };
+      }
+
+      let token = null;
+      if (isNewAccount) {
+        token = issueSubmissionSession(res, 'submitter', { id: submitter.id, tenantId: submitter.tenant_id });
+      } else {
+        const link = await issueLink(pool, 'submitter', submitter.id);
+        sendAuthorLink({
+          event: req.event, to: { email, name: submitter.full_name },
+          token: link.token, expiresAt: link.expires_at,
+        }).catch(err => console.error('author link email failed:', err.message));
+      }
+
+      res.status(201).json({
+        ok: true,
+        submission: { id: saved.id, reference_code: saved.reference_code, is_late: saved.is_late,
+                      fee_status: saved.fee_status },
+        deident: out.body.deident, payment,
+        // The portal, either straight in (new account) or via the emailed link.
+        portal: token ? { url: '/submit' } : { emailed: true },
+      });
     } catch (err) { next(err); }
   });
 

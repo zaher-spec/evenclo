@@ -293,6 +293,12 @@ export const SECTIONS = {
     note:'This shows your real registration form exactly as attendees see it. The fields, steps, tickets and confirmation are all managed in the Form Builder — only the optional heading above it is set here.',
     fields:[
       { key:'heading', label:'Heading above the form (optional)', type:'text' } ] },
+  abstract_submission: { label:'Abstract Submission', icon:'🔬', desc:'Embeds the live abstract / clinical-case submission form for one of your calls — the committee’s own questions, the character limits and the submission fee included.',
+    defaults:{ heading:'', call_slug:'' },
+    note:'This shows the real submission form exactly as authors see it at /submit/<call>. The questions, deadlines, fee and who may submit are all set on the Submissions page — only the optional heading and which call to show are set here. A call set to "registered delegates only" will show a Register first panel instead of the form.',
+    fields:[
+      { key:'heading', label:'Heading above the form (optional)', type:'text' },
+      { key:'call_slug', label:'Which call (its address, e.g. abstracts)', type:'text' } ] },
   exhibit_apply: { label:'Exhibit Application', icon:'🏢', desc:'Embeds your live exhibit application widget — package selection, booth picker and checkout included.',
     defaults:{ heading:'' },
     note:'This shows the real exhibit application flow exactly as vendors see it at /exhibit. The packages, booths and custom questions are managed in the Exhibitors and Registration Form pages — only the optional heading above it is set here.',
@@ -401,7 +407,8 @@ export const SECTIONS = {
 // the knobs that reshape cards, grids and type have nothing to act on inside
 // them — showing the controls would just be a lie.
 for (const k of ['registration_form', 'exhibit_apply', 'floor_plan', 'seating_plan',
-                 'my_agenda', 'meetings', 'survey', 'real_estate_explorer']) {
+                 'my_agenda', 'meetings', 'survey', 'real_estate_explorer',
+                 'abstract_submission']) {
   SECTIONS[k].knobs = ['decor'];
 }
 // Whole-page chrome: no card grid, no media.
@@ -537,7 +544,7 @@ for (const [legacy, current] of [['header','navbar'], ['cta','registration_cta']
 export const SECTION_ORDER = [
   'navbar','hero','cover','webgl_hero','countdown','about_event','stats_social_proof','speakers',
   'schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials',
-  'gallery','venue_location','registration_cta','faq_accordion','registration_form','exhibit_apply',
+  'gallery','venue_location','registration_cta','faq_accordion','registration_form','abstract_submission','exhibit_apply',
   'floor_plan','seating_plan','my_agenda','meetings','survey','real_estate_explorer','custom','footer',
 ];
 

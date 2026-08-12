@@ -212,6 +212,12 @@ textarea { resize: vertical; min-height: 60px; }
   <button class="tab" data-form-mode="exhibitor">Exhibitor application</button>
   <button class="tab" data-form-mode="leads">Lead capture questions</button>
   <button class="tab" data-form-mode="survey">Survey</button>
+  <!-- Not a mode. An abstract form is sections with per-field character caps,
+       prose-only enforcement and per-field blinding — a vocabulary none of the
+       flat modes above has, and one submission-model.js already owns and the
+       author page already inlines. So this is the door to that editor rather
+       than a second copy of it here. -->
+  <a class="tab" id="abstract-form-link" href="#">Abstract / case form ↗</a>
   <span style="flex:1"></span>
   <button class="tab" id="preview-lang-btn" title="Preview language">EN</button>
 </div>
@@ -387,6 +393,7 @@ textarea { resize: vertical; min-height: 60px; }
 const params   = new URLSearchParams(location.search);
 const EVENT_ID = params.get('event');
 if (!EVENT_ID) { document.body.innerHTML = '<p style="padding:40px;color:#ff5e5e;">No event ID in URL. Add ?event=UUID</p>'; }
+document.getElementById('abstract-form-link').href = '/submissions.html?event=' + encodeURIComponent(EVENT_ID || '');
 
 let ev       = null;
 let fields   = [];

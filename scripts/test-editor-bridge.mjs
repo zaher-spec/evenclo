@@ -79,6 +79,10 @@ const KNOWN_GAPS = {
   // into. The panel's own blocks live inside the iframe, which click-to-edit
   // cannot reach across either. Drawer form only.
   real_estate_explorer: ['scene', 'height', 'panel_width', 'panel_css', 'panel_bg', 'panel_text', 'accent'],
+  // Same as the explorer's `scene`: which call to show ends up in the iframe's
+  // src, so there is nothing on the page to click and type into, and the form
+  // itself is inside the iframe where click-to-edit cannot reach. Drawer only.
+  abstract_submission: ['call_slug'],
 };
 t('no text field lost its inline handle', () => {
   const news = [], fixed = [];

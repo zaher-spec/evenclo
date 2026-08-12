@@ -43,6 +43,10 @@ const CALL_FIELDS = [
   // poster_gallery_audience is what rejects a bad value, so there is no second
   // copy of the allowed list here to drift from it.
   'poster_gallery', 'poster_gallery_audience',
+  // Which door authors come through (076). Same reasoning as the line above:
+  // the CHECK constraint rejects a bad value, so the allowed list lives in one
+  // place — the migration.
+  'access_mode',
 ];
 
 export default function submissionsAdminRoutes(pool) {
@@ -191,7 +195,8 @@ export default function submissionsAdminRoutes(pool) {
       const call = await ownCall(req.params.id, req.user.tenant_id);
       if (!call) return res.status(404).json({ error: 'Call not found' });
       const [tracks, stats] = await Promise.all([
-        pool.query(`SELECT t.*, u.full_name AS chair_name
+        pool.query(`SELECT t.*,
+                           NULLIF(TRIM(CONCAT_WS(' ', u.first_name, u.last_name)), '') AS chair_name
                       FROM submission_tracks t LEFT JOIN users u ON u.id = t.chair_user_id
                      WHERE t.call_id = $1 ORDER BY t.sort_order, t.name`, [call.id]),
         pool.query(

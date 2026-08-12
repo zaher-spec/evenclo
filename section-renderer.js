@@ -873,6 +873,51 @@ function renderRegistrationForm(content, event) {
 </script>`;
 }
 
+function renderAbstractSubmission(content, event) {
+  // Same reasoning as renderRegistrationForm: this section IS the live
+  // submission form. It embeds /submit/<call-slug>, so the committee's own
+  // questions, character caps, de-identification rules, fee and access mode are
+  // whatever the Submissions page says today — there is no second form here to
+  // fall out of step with the one authors actually file.
+  const id = `evc-as-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  const slug = String(content.call_slug || '').trim();
+  // No call chosen yet is an editor state, not a page state: an empty iframe
+  // pointed at /submit/ would render the author portal's sign-in gate inside
+  // the customer's own page, which is the one thing this section must not do.
+  if (!slug) {
+    return `<section class="evc-section evc-abstract-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <p style="opacity:.7;text-align:center;padding:36px 0">${escapeHtml(T('Choose which call this form should show.'))}</p>
+  </div>
+</section>`;
+  }
+  return `<section class="evc-section evc-abstract-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/submit/${encodeURIComponent(slug)}?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Abstract submission"))}"
+            loading="lazy" scrolling="no"
+            style="width:100%;border:0;display:block;min-height:520px;"></iframe>
+  </div>
+</section>
+<script>
+(function(){
+  var frame=document.getElementById('${id}').querySelector('.evc-reg-frame');
+  function fit(){
+    try{
+      var doc=frame.contentWindow.document;
+      var h=Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+      if(h>0) frame.style.height=h+'px';
+    }catch(e){/* not ready yet */}
+  }
+  frame.addEventListener('load',function(){ fit(); setInterval(fit,600); });
+  window.addEventListener('resize',fit);
+})();
+</script>`;
+}
+
 function renderExhibitApply(content, event) {
   // Same reasoning as renderRegistrationForm: this section IS the live
   // exhibit-application widget. It embeds /exhibit — the exact same
@@ -2107,6 +2152,7 @@ export const SECTION_RENDERERS = {
   faq_accordion:      renderFaqAccordion,
   registration_cta:   renderRegistrationCta,
   registration_form:  renderRegistrationForm,
+  abstract_submission: renderAbstractSubmission,
   exhibit_apply:      renderExhibitApply,
   real_estate_explorer: renderRealEstateExplorer,
   floor_plan:         renderFloorPlan,

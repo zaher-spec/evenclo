@@ -14,6 +14,7 @@ import { renderMeetingsHtml } from '../meetings-renderer.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from '../exhibitor-portal-renderer.js';
 import { renderSpeakerPortalHtml, renderSpeakerGateHtml } from '../speaker-portal-renderer.js';
 import { renderSubmitPortalHtml, renderSubmitGateHtml } from '../submit-portal-renderer.js';
+import { renderPublicSubmitHtml } from '../submit-public-renderer.js';
 import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-renderer.js';
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 
@@ -36,6 +37,13 @@ const PAGES = {
   // while leaving the server working.
   'author portal':        renderSubmitPortalHtml({ event }),
   'author gate':          renderSubmitGateHtml({ event }),
+  // Same inlined model, and this one is reached by strangers off the event's
+  // own home page rather than by an emailed link.
+  'public submit form':   renderPublicSubmitHtml({ event, call: {
+    id: 'c1', slug: 'abstracts', name: 'Abstracts', status: 'open', access_mode: 'public',
+    requires_fee: true, fee_amount: 500, fee_currency: 'EGP',
+    form_schema: [{ key: 'background', label: 'Background', kind: 'textarea', required: true, max_chars: 2000 }],
+  }, tracks: [{ id: 't1', name: 'Cardiology' }] }),
   'reviewer portal':      renderReviewPortalHtml({ event }),
   'reviewer gate':        renderReviewGateHtml({ event }),
   // The floor plan carries the booth panel, which is where an attendee enquires

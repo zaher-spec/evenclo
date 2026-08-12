@@ -68,6 +68,7 @@ import submissionsMobileAuthRoutes from './routes/submissions-mobile.js';
 import submitRoutes from './routes/submit.js';
 import reviewRoutes from './routes/review.js';
 import { renderSubmitPortalHtml, renderSubmitGateHtml } from './submit-portal-renderer.js';
+import { renderPublicSubmitHtml } from './submit-public-renderer.js';
 import { renderReviewPortalHtml, renderReviewGateHtml } from './review-portal-renderer.js';
 import {
   redeemLink, issueSubmissionSession, readSubmissionToken, clearSubmissionSession,
@@ -960,6 +961,33 @@ app.get('/submit', async (req, res, next) => {
       return res.status(401).send(renderSubmitGateHtml({ event: req.event, lang: req.lang }));
     }
     res.send(renderSubmitPortalHtml({ event: req.event, lang: req.lang }));
+  } catch (err) { next(err); }
+});
+
+// The public "submit your abstract" form for one call. Below /submit and above
+// /:pageSlug, so the portal keeps the bare path and a call slug can never be
+// eaten by the CMS page lookup.
+//
+// It is the same page whether it is visited directly or iframed by the
+// abstract_submission section — ?embed=1 only drops the page chrome, exactly as
+// /register does. No session: the door this page opens is the one-shot POST in
+// routes/submit.js, which decides for itself who may come through it.
+app.get('/submit/:slug', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const { rows } = await pool.query(
+      `SELECT * FROM submission_calls
+        WHERE event_id = $1 AND lower(slug) = lower($2) AND status <> 'draft'`,
+      [req.event.id, req.params.slug]);
+    if (!rows.length) return next();
+    const tracks = await pool.query(
+      `SELECT id, name FROM submission_tracks WHERE call_id = $1 ORDER BY sort_order, name`,
+      [rows[0].id]);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderPublicSubmitHtml({
+      event: req.event, call: rows[0], tracks: tracks.rows,
+      lang: req.lang, embed: req.query.embed === '1',
+    }));
   } catch (err) { next(err); }
 });
 

@@ -288,6 +288,15 @@
     "evc-sec-wrap",
     "evc-section"
   ],
+  "abstract_submission": [
+    "evc-abstract-form-section",
+    "evc-container",
+    "evc-reg-form-inner",
+    "evc-reg-frame",
+    "evc-reg-heading",
+    "evc-sec-wrap",
+    "evc-section"
+  ],
   "exhibit_apply": [
     "evc-container",
     "evc-reg-form-inner",
