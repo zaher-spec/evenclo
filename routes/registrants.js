@@ -1079,7 +1079,34 @@ export default function registrantsRoutes(pool) {
           `SELECT utm_source, utm_medium, utm_campaign, COUNT(*) AS n FROM page_views
            WHERE event_id = $1 AND utm_source IS NOT NULL GROUP BY 1,2,3 ORDER BY n DESC LIMIT 10`, [ev.id]),
       ]);
+      // App usage (migration 075). Its own block rather than more rows in the
+      // web funnel above: a page view is anonymous traffic with a referrer, an
+      // app event is a known attendee inside a session, and adding them
+      // together would make `conversion_pct` meaningless.
+      //
+      // `reach` is the number an organizer actually asks for — how many of the
+      // people who registered ever opened the app — so it is a distinct count
+      // of registrants, not a count of events.
+      const [appTot, appDay, appTop] = await Promise.all([
+        pool.query(
+          `SELECT COUNT(*)::int AS events,
+                  COUNT(DISTINCT registrant_id)::int AS reach
+             FROM app_events WHERE event_id = $1`, [ev.id]),
+        pool.query(
+          // Same venue-day rule as the two series above.
+          `SELECT date_trunc('day', occurred_at AT TIME ZONE $3)::date AS d,
+                  COUNT(DISTINCT registrant_id)::int AS n
+             FROM app_events
+            WHERE event_id = $1 AND occurred_at > NOW() - ($2 || ' days')::interval
+            GROUP BY 1 ORDER BY 1`, [ev.id, days, safeTz(ev.timezone)]),
+        pool.query(
+          `SELECT kind, name, COUNT(*)::int AS n, COUNT(DISTINCT registrant_id)::int AS people
+             FROM app_events WHERE event_id = $1 AND kind <> 'error'
+            GROUP BY 1, 2 ORDER BY n DESC LIMIT 15`, [ev.id]),
+      ]);
+
       const views = parseInt(tot.rows[0].views, 10), regs = parseInt(tot.rows[0].regs, 10);
+      const reach = appTot.rows[0].reach;
       res.json({
         days,
         views_total: views,
@@ -1089,6 +1116,17 @@ export default function registrantsRoutes(pool) {
         registrations_by_day: rDay.rows,
         referrers: refs.rows,
         utm: utms.rows,
+        app: {
+          events_total: appTot.rows[0].events,
+          reach,
+          // What share of registered attendees ever opened it — the adoption
+          // figure the whole category benchmarks on. null, never 0, when there
+          // is nobody to divide by: 0% adoption of an empty event reads as a
+          // failure rather than as "no data yet".
+          adoption_pct: regs ? Math.round(reach / regs * 1000) / 10 : null,
+          active_by_day: appDay.rows,
+          top: appTop.rows,
+        },
       });
     } catch (err) { next(err); }
   });

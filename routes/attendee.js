@@ -348,6 +348,62 @@ export default function attendeeRoutes(pool) {
   // happen. Loose enough that a phone paging through the hall never sees it.
   const directoryLimiter = rateLimitMiddleware(pool, { name: 'directory', limit: 120, windowSec: 600 });
 
+  // ── app telemetry (migration 075) ───────────────────────────────────────
+  // What the app is actually used for, so the organizer's analytics screen can
+  // answer "how did the app do" as well as "how did the website do".
+  //
+  // Batched, and every failure is silent by design: telemetry that can make an
+  // attendee's app show an error, or retry into a loop on a flat network, has
+  // cost more than it is worth. The app drops a batch it cannot send.
+  //
+  // NAMES ARE CLAMPED, not free text. A slug list the app controls keeps this a
+  // countable dimension rather than an open write channel into the database —
+  // and it is what stops a future screen quietly logging a title, an email or a
+  // search query into a table the organizer exports.
+  const telemetryLimiter = rateLimitMiddleware(pool, { name: 'app_telemetry', limit: 60, windowSec: 600 });
+  const MAX_BATCH = 50;
+  const SLUG = /^[a-z][a-z0-9_.]{0,39}$/;
+
+  router.post('/app/telemetry', withEvent, telemetryLimiter, async (req, res, next) => {
+    try {
+      // A real attendee only. Anonymous app telemetry would be a public write
+      // endpoint, and the number an organizer wants ("how many of MY attendees
+      // opened it") is not answerable without knowing who.
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: 'Not signed in' });
+
+      const rows = Array.isArray(req.body?.events) ? req.body.events.slice(0, MAX_BATCH) : [];
+      if (!rows.length) return res.json({ accepted: 0 });
+
+      const values = [], params = [];
+      for (const e of rows) {
+        const kind = ['screen', 'action', 'error'].includes(e?.kind) ? e.kind : null;
+        const name = typeof e?.name === 'string' ? e.name.trim().toLowerCase() : '';
+        if (!kind || !SLUG.test(name)) continue;      // dropped, not 400: one bad row must not lose the batch
+        const at = e.at && !isNaN(Date.parse(e.at)) ? new Date(e.at) : new Date();
+        // Props are bounded hard. Anything larger is a screen trying to log
+        // something it should not be logging.
+        let props = null;
+        try {
+          const j = e.props && typeof e.props === 'object' ? JSON.stringify(e.props) : null;
+          props = j && j.length <= 500 ? j : null;
+        } catch { props = null; }
+        const i = params.length;
+        params.push(req.event.id, viewer.id, kind, name, props,
+          String(e.platform || '').slice(0, 16) || null,
+          String(e.app_version || '').slice(0, 16) || null, at);
+        values.push(`($${i + 1},$${i + 2},'attendee',$${i + 3},$${i + 4},$${i + 5}::jsonb,$${i + 6},$${i + 7},$${i + 8})`);
+      }
+      if (!values.length) return res.json({ accepted: 0 });
+
+      await pool.query(
+        `INSERT INTO app_events
+           (event_id, registrant_id, principal, kind, name, props, platform, app_version, occurred_at)
+         VALUES ${values.join(',')}`, params);
+      res.json({ accepted: values.length });
+    } catch (e) { next(e); }
+  });
+
   router.get('/app/bootstrap', withEvent, async (req, res, next) => {
     try {
       res.json(await loadBootstrap(pool, req.event));
