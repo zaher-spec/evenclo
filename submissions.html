@@ -355,7 +355,17 @@ function editCall(id){
       '<div><label>Late-breaking until</label><input type="datetime-local" id="c-late" value="'+esc(c.late_closes_at?window.EvenTz.toInput(c.late_closes_at):'')+'" /></div>'+
       '<div><label>Max per author</label><input type="number" id="c-max" value="'+esc(c.max_per_submitting_author==null?'':c.max_per_submitting_author)+'" /></div>'+
       '<div><label>Reference prefix</label><input type="text" id="c-prefix" value="'+esc(c.reference_prefix||'')+'" /></div>'+
+      // The poster hall. Off by default because turning it on publishes named
+      // authors' work, and only accepted submissions whose author has already
+      // been notified ever appear — the query enforces that, not this box.
+      '<div><label>E-poster hall</label><select id="c-posters">'+
+        [['false','Closed'],['true','Published']].map(o=>'<option value="'+o[0]+'"'+(String(!!c.poster_gallery)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+
+      '</select></div>'+
+      '<div><label>Who can see it</label><select id="c-poster-aud">'+
+        [['attendees','Confirmed attendees only'],['public','Anyone with the link']].map(o=>'<option value="'+o[0]+'"'+((c.poster_gallery_audience||'attendees')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+
+      '</select></div>'+
     '</div>'+
+    '<p class="sub">The hall is at <code>/posters</code> on your event address. Only accepted submissions whose author has already been sent their letter appear there — publishing an acceptance before the author has read it is not something this will do.</p>'+
     '<h3 style="margin-top:18px">Form</h3>'+
     '<p class="sub">The character caps here are what the author\'s counter shows and what the server enforces — one number, not two.</p>'+
     '<div id="fields">'+schema.map(fieldRow).join('')+'</div>'+
@@ -430,6 +440,8 @@ async function saveCall(){
     const body={
       name:$('c-name').value, status:$('c-status').value, blind_mode:$('c-blind').value,
       deident_mode:$('c-deident').value, reference_prefix:$('c-prefix').value,
+      poster_gallery:$('c-posters').value==='true',
+      poster_gallery_audience:$('c-poster-aud').value,
       max_per_submitting_author:$('c-max').value===''?null:Number($('c-max').value),
       form_schema:collectSchema(),
       // The venue's clock, resolved server-side — the browser sends what the

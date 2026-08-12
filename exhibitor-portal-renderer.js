@@ -64,6 +64,14 @@ const PORTAL_STRINGS = [
   'Send your transfer receipt', 'Reference', 'Receipt', 'Amount sent', 'Transfer date',
   'Reference you quoted', 'Attach the receipt.',
   "We'll check it against our bank statement and confirm by email. Your space stays held meanwhile.",
+  // Sales. The money is the booth's own, and the copy has to keep saying so —
+  // a vendor's first question about a marketplace is always who holds the cash.
+  'Your sales', 'Orders from attendees who bought from your catalogue. The money goes straight to your own payment account — it never passes through the organizer, so refunds happen in your gateway and you record them here.',
+  'No orders yet.', 'paid', 'awaiting payment', 'refunded', 'expired', 'cancelled', 'failed',
+  'orders paid', 'taken', 'awaiting', 'average order',
+  'Mark as paid', 'Record a refund', 'Mark this order paid? Do it once the money is actually in your account.',
+  'How much did you refund? Leave it as it is to refund the whole order.',
+  'Paid by hand', 'Paid online', 'Reference',
 ];
 
 // The sign-in gate's own strings. Separate from PORTAL_STRINGS because the gate
@@ -513,6 +521,13 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     h += '<div class="card"><h2>' + esc(S['Your numbers']) + '</h2>' +
          '<div class="tiles" id="rep-tiles"></div><div id="rep-products"></div></div>';
 
+    // Sales sit between the catalogue and the gateway, which is the order a
+    // vendor actually thinks in: what I sell, what sold, how I get paid.
+    h += '<div class="card"><h2>' + esc(S['Your sales']) + '</h2>' +
+         '<p class="sub">' + esc(S['Orders from attendees who bought from your catalogue. The money goes straight to your own payment account — it never passes through the organizer, so refunds happen in your gateway and you record them here.']) + '</p>' +
+         '<div class="tiles" id="sales-tiles"></div>' +
+         '<div id="order-list"><div class="empty">' + esc(S['Loading…']) + '</div></div></div>';
+
     h += '<div class="card"><h2>' + esc(S['Get paid']) + '</h2>' +
          '<p class="sub">' + esc(S['Connect your own payment account and money from your products goes straight to you, it never passes through the organizer.']) + '</p>' +
          '<div id="pay-list"></div></div>';
@@ -607,7 +622,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   function load(){
     return fetch('/api/exhibitor/me',{credentials:'include'})
       .then(function(r){ if (r.status === 401) { location.href = '/exhibitor'; throw new Error('signed out'); } return r.json(); })
-      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport()]); });
+      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport(), loadOrders()]); });
   }
 
   // ── the catalogue ────────────────────────────────────────
@@ -663,6 +678,79 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
         }).join('')
       : '<div class="note">' + esc(S['Nothing yet, numbers appear as people find your stand.']) + '</div>';
   }
+
+  // ---- sales ----------------------------------------------
+  // Two calls rather than one: the tiles come from the same salesReport() the
+  // organizer reads, so a vendor and the organizer can never be shown different
+  // totals, and the list is the vendor's own working view.
+  var ORDERS = [];
+  function loadOrders(){
+    if (!qs('#order-list')) return Promise.resolve();
+    return Promise.all([
+      jreq('/api/exhibitor/orders').then(function(d){ ORDERS = d.orders || []; }),
+      jreq('/api/exhibitor/sales-report').then(renderSales).catch(function(){}),
+    ]).then(renderOrders).catch(function(){ qs('#order-list').innerHTML = ''; });
+  }
+  function renderSales(r){
+    var el = qs('#sales-tiles');
+    if (!el) return;
+    var cur = r.currency || '';
+    var tile = function(n, label, due){
+      return '<div class="tile' + (due ? ' tile-due' : '') + '"><div class="tile-n">' + n +
+             '</div><div class="tile-l">' + esc(label) + '</div></div>';
+    };
+    el.innerHTML =
+      tile(r.paid_orders, S['orders paid']) +
+      tile(cur + ' ' + money(r.revenue), S['taken']) +
+      // Highlighted only when there is something to chase.
+      tile(r.pending_orders, S['awaiting'], r.pending_orders > 0) +
+      (r.average_order_value != null ? tile(cur + ' ' + money(r.average_order_value), S['average order']) : '');
+  }
+  function renderOrders(){
+    var el = qs('#order-list');
+    if (!el) return;
+    if (!ORDERS.length) { el.innerHTML = '<div class="empty">' + esc(S['No orders yet.']) + '</div>'; return; }
+    el.innerHTML = ORDERS.map(function(o){
+      var chip = o.status === 'paid' ? 'chip-ok' : (o.status === 'pending' ? 'chip-wait' : 'chip-off');
+      var lines = (o.items || []).map(function(i){
+        return esc(i.quantity + ' × ' + i.product_name);
+      }).join(', ');
+      // Only a pending order can be marked paid, and only a paid one refunded —
+      // the server enforces it, but offering a button that always 409s is worse
+      // than not offering it.
+      var actions = '';
+      if (o.status === 'pending') {
+        actions += '<button class="ghost" data-paid="' + esc(o.id) + '">' + esc(S['Mark as paid']) + '</button>';
+      } else if (o.status === 'paid') {
+        actions += '<button class="ghost" data-refund="' + esc(o.id) + '">' + esc(S['Record a refund']) + '</button>';
+      }
+      return '<div class="task"><div class="task-main">' +
+        '<div class="task-name">' + esc(o.buyer_name || o.buyer_email || '') + ' · ' +
+          esc(o.currency || '') + ' ' + money(o.total) + '</div>' +
+        '<div class="task-spec">' + esc(S['Reference']) + ' ' + esc(o.reference) +
+          (lines ? ' — ' + lines : '') +
+          (o.settled_by === 'manual' ? ' · ' + esc(S['Paid by hand']) : '') +
+          (o.settled_by === 'gateway' ? ' · ' + esc(S['Paid online']) : '') + '</div>' +
+        '</div><span class="chip ' + chip + '">' + esc(S[o.status] || o.status) + '</span>' +
+        actions + '</div>';
+    }).join('');
+  }
+  // Delegated, because the list is redrawn after every action.
+  document.addEventListener('click', function(ev){
+    var paid = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-paid');
+    var ref  = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-refund');
+    if (paid) {
+      if (!confirm(S['Mark this order paid? Do it once the money is actually in your account.'])) return;
+      jreq('/api/exhibitor/orders/' + paid + '/mark-paid', { method: 'POST', body: {} })
+        .then(loadOrders).catch(function(e){ alert(e.message); });
+    } else if (ref) {
+      var amount = prompt(S['How much did you refund? Leave it as it is to refund the whole order.'], '');
+      if (amount === null) return;
+      jreq('/api/exhibitor/orders/' + ref + '/record-refund',
+        { method: 'POST', body: { amount: amount === '' ? null : amount } })
+        .then(loadOrders).catch(function(e){ alert(e.message); });
+    }
+  });
 
   // ---- getting paid ---------------------------------------
   // The money never touches the organizer: these are the booth's own gateway

@@ -15,6 +15,7 @@ import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from '../exhibitor
 import { renderSpeakerPortalHtml, renderSpeakerGateHtml } from '../speaker-portal-renderer.js';
 import { renderSubmitPortalHtml, renderSubmitGateHtml } from '../submit-portal-renderer.js';
 import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-renderer.js';
+import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -37,6 +38,12 @@ const PAGES = {
   'author gate':          renderSubmitGateHtml({ event }),
   'reviewer portal':      renderReviewPortalHtml({ event }),
   'reviewer gate':        renderReviewGateHtml({ event }),
+  // The floor plan carries the booth panel, which is where an attendee enquires
+  // about a product and buys one. It was missing from this sweep, which is
+  // exactly the file most exposed to it: the panel is built by concatenating
+  // strings inside a client script, so a stray backtick there is invisible to
+  // `node --check` on the outer module.
+  'floor plan':           renderFloorPlanHtml({ event, halls: [], booths: [] }),
 };
 
 console.log('\nwhat reaches the browser');

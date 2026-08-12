@@ -92,6 +92,19 @@ html, body { margin: 0; padding: 0; background: var(--fp-bg); color: var(--fp-te
 .fp-prod-main { flex: 1; min-width: 0; }
 .fp-prod-name { font-weight: 700; font-size: 13.5px; }
 .fp-prod-meta { font-size: 11.5px; opacity: .7; }
+.fp-prod-head { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .6; margin-bottom: 2px; }
+/* 34px tall: this panel is opened one-handed in a hall, so the two buttons sit
+   above the 30px that a thumb misses. */
+/* 34px tall because this panel is opened one-handed in a hall, so both buttons
+   clear the 30px a thumb misses. They use the same tokens as .fp-hall above:
+   Enquire is the quiet one, Buy is the filled one, and the filled one takes
+   white text rather than inherit — currentColor on both would be invisible. */
+.fp-mini { flex: 0 0 auto; min-height: 34px; padding: 6px 12px; border-radius: 8px;
+  border: 1px solid var(--fp-line); background: var(--fp-surface); color: var(--fp-text);
+  font-family: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.fp-mini:hover:not(:disabled) { border-color: var(--fp-primary); }
+.fp-mini:disabled { opacity: .5; cursor: default; }
+.fp-mini-buy { background: var(--fp-primary); border-color: var(--fp-primary); color: #fff; }
 .fp-ask { border: 1px solid currentColor; background: none; color: inherit; border-radius: 999px;
   padding: 7px 13px; font: inherit; font-size: 12px; cursor: pointer; min-height: 36px; flex: none; }
 .fp-ask:disabled { opacity: .55; cursor: default; }
@@ -150,6 +163,12 @@ export function renderFloorPlanHtml({ event, halls = [], booths = [], embed = fa
     unplaced: T('Not placed on the plan'),
     download: T('Download'),
     products: T('What they sell'), enquire: T('Enquire'), enquired: T('Sent'),
+    buy: T('Buy'), buying: T('One moment…'),
+    // The receipt for a stand that has no gateway connected. It has to name the
+    // reference, because that is the only thing the vendor can look the order
+    // up by when the visitor walks over to pay.
+    payAtStand: T('Ordered. Pay at the stand — quote {ref}.'),
+    buyFailed: T('That did not work. Try again.'),
     enquireHint: T('Open the personal link from your email to enquire.'),
     enquireFailed: T('That did not work. Try again.'),
     choose: T('Choose this booth'),
@@ -333,6 +352,32 @@ ${can3d ? `<script type="importmap">
             return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener noreferrer">' + esc(l.label || l.url) + '</a>'; }).join('') + '</div>' : '') +
         (co.handouts.length ? '<div class="fp-docs">' + co.handouts.map(function(d){
             return '<a href="' + esc(d.url) + '" target="_blank" rel="noopener noreferrer">\\u2193 ' + esc(d.name || S.download) + '</a>'; }).join('') + '</div>' : '') +
+        // The catalogue. routes/floorplan.js has always returned company.products
+        // and the CSS and the enquire handler have always been here — this
+        // markup was the missing third of it, so the list rendered nowhere.
+        //
+        // Enquire needs a real attendee (it hands your details to a company) and
+        // so does buying, which is why both buttons only appear on a personal
+        // ?t= link. Without one the catalogue still renders: a shop window
+        // nobody can knock on is still a shop window.
+        ((co.products && co.products.length) ? '<div class="fp-prods">' +
+          '<div class="fp-prod-head">' + esc(S.products) + '</div>' +
+          co.products.map(function(p){
+            var price = (p.price != null && Number(p.price) > 0)
+              ? esc(p.currency || '') + ' ' + money(p.price) : '';
+            return '<div class="fp-prod">' +
+              (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="" />' : '') +
+              '<div class="fp-prod-main">' +
+                '<div class="fp-prod-name">' + esc(p.name) + '</div>' +
+                '<div class="fp-prod-meta">' + [price, esc(p.sku || '')].filter(Boolean).join(' · ') + '</div>' +
+              '</div>' +
+              (TOK ? '<button class="fp-mini" data-ask="' + esc(p.id) + '">' + esc(S.enquire) + '</button>' : '') +
+              // Buying only makes sense with a price on it. A product with no
+              // price is "ask the stand", which is what Enquire is for.
+              (TOK && price ? '<button class="fp-mini fp-mini-buy" data-buy="' + esc(p.id) +
+                 '" data-booth="' + esc(co.id || '') + '">' + esc(S.buy) + '</button>' : '') +
+            '</div>';
+          }).join('') + '</div>' : '') +
       '</div>' : '') +
       (PICK ? '<button class="fp-cta" id="fp-pick"' + (canPick ? '' : ' disabled') + '>' +
         esc(canPick ? S.choose
@@ -359,6 +404,30 @@ ${can3d ? `<script type="importmap">
             btn.textContent = S.enquired;
           });
         }).catch(function(e){ btn.disabled = false; alert(e.message); });
+      });
+    });
+    // Buying. One product, quantity one — a cart on a floor-plan panel would be
+    // a second checkout to keep in step with the one the server already has.
+    // The money goes to the BOOTH's own gateway, so an online sale leaves this
+    // page entirely and a stand with no gateway gets an order to settle by hand.
+    [].forEach.call(document.querySelectorAll('#fp-panel [data-buy]'), function(btn){
+      btn.addEventListener('click', function(){
+        var was = btn.textContent;
+        btn.disabled = true; btn.textContent = S.buying;
+        fetch('/api/exhibitors/' + encodeURIComponent(btn.dataset.booth) +
+              '/checkout?t=' + encodeURIComponent(TOK), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({ items: [{ product_id: btn.dataset.buy, quantity: 1 }] }),
+        }).then(function(r){
+          return r.json().catch(function(){ return {}; }).then(function(d){
+            if (!r.ok) throw new Error(d.error || S.buyFailed);
+            if (d.pay === 'online' && d.redirect_url) { window.location.href = d.redirect_url; return; }
+            btn.textContent = was;
+            alert(S.payAtStand.replace('{ref}', d.reference || ''));
+            btn.disabled = false;
+          });
+        }).catch(function(e){ btn.disabled = false; btn.textContent = was; alert(e.message); });
       });
     });
     if (canPick) qs('#fp-pick').addEventListener('click', function(){

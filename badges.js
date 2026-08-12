@@ -250,12 +250,13 @@ export async function htmlToPdf(html, { width_mm, height_mm } = {}) {
     e.code = 'NO_PDF';
     throw e;
   }
-  // ponytail: fonts come from the Google Fonts <link> in pageShell, and
-  // networkidle0 below is what makes that safe. If Puppeteer is ever added to
-  // package.json, also install an Arabic font in the image (e.g. apt-get
-  // fonts-noto-core) — node:20-slim has none, so the local fallback stack in
-  // renderElement would resolve to nothing and Arabic would print as tofu on
-  // any design that doesn't pick a Google Arabic family.
+  // Fonts come from the Google Fonts <link> in pageShell, and networkidle0
+  // below is what makes that safe. The Dockerfile also installs fonts-noto-core
+  // now that Puppeteer is a real dependency: node:20-slim ships no fonts, so
+  // without it the local fallback stack in renderElement resolves to nothing
+  // and Arabic prints as tofu on any design that doesn't pick a Google Arabic
+  // family. The browser itself is Debian's chromium at
+  // PUPPETEER_EXECUTABLE_PATH, not a second copy downloaded by npm.
   const browser = await puppeteer.launch({ args: ['--no-sandbox', '--disable-setuid-sandbox'] });
   try {
     const page = await browser.newPage();

@@ -39,6 +39,10 @@ const CALL_FIELDS = [
   'blind_mode', 'requires_fee', 'fee_amount', 'fee_currency',
   'form_schema', 'eligibility_schema', 'config', 'deident_mode', 'status',
   'reference_prefix', 'rubric_id', 'judging_rubric_id',
+  // The e-poster hall (073). Both off/attendees by default; the CHECK on
+  // poster_gallery_audience is what rejects a bad value, so there is no second
+  // copy of the allowed list here to drift from it.
+  'poster_gallery', 'poster_gallery_audience',
 ];
 
 export default function submissionsAdminRoutes(pool) {
