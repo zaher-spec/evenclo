@@ -30,6 +30,47 @@ steps:
       - '--all-tags'
       - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api'
 
+  # Apply any pending migrations, AFTER the image is built and pushed but BEFORE
+  # the deploy. That order is deliberate: a failed build must not leave the
+  # schema ahead of the code, and a schema behind the code is the failure mode
+  # that actually takes the site down, so the migration goes last thing before
+  # traffic moves. Cloud Build stops on a failed step, so a migration that
+  # throws means no deploy.
+  #
+  # The proxy opens a UNIX SOCKET at the same /cloudsql/<instance> path Cloud Run
+  # mounts, which is why DATABASE_URL is used here completely unmodified — the
+  # secret already points at that socket. Rewriting a connection string in a
+  # build script is how CI quietly ends up talking to a different database than
+  # production.
+  #
+  # No IAM to add: builds run as <project-number>-compute@... which already
+  # holds roles/cloudsql.client and roles/secretmanager.secretAccessor.
+  - name: 'node:20'
+    entrypoint: bash
+    secretEnv: ['DATABASE_URL']
+    args:
+      - '-c'
+      - |
+        set -euo pipefail
+        PROXY_VERSION=v2.14.3
+        INSTANCE=evenclo-app:me-central1:evenclo-db-central
+        curl -fsSL -o /workspace/cloud-sql-proxy \
+          "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/$$PROXY_VERSION/cloud-sql-proxy.linux.amd64"
+        chmod +x /workspace/cloud-sql-proxy
+        mkdir -p /cloudsql
+        /workspace/cloud-sql-proxy --unix-socket /cloudsql "$$INSTANCE" &
+        SOCK="/cloudsql/$$INSTANCE/.s.PGSQL.5432"
+        # `sleep` is deliberately the last command in the body: under `set -e` a
+        # bare `[ -S ... ] && break` aborts the build on the first miss, which
+        # reads as "the proxy failed" when it simply had not started yet.
+        for _ in $$(seq 1 60); do
+          if [ -S "$$SOCK" ]; then break; fi
+          sleep 1
+        done
+        [ -S "$$SOCK" ] || { echo "cloud-sql-proxy never opened $$SOCK"; exit 1; }
+        npm ci --omit=dev
+        node scripts/migrate.mjs
+
   # Deploy the newly built image to Cloud Run, preserving the same
   # secrets/env-vars/Cloud SQL connection/ingress settings used in the
   # manual deploy command throughout today's session.
@@ -81,3 +122,11 @@ images:
 
 options:
   logging: CLOUD_LOGGING_ONLY
+
+# Read by the migration step only. Same secret the deployed service reads, on
+# purpose: two names for one database is how a migration lands somewhere the
+# app is not looking.
+availableSecrets:
+  secretManager:
+    - versionName: projects/evenclo-app/secrets/database-url-central/versions/latest
+      env: 'DATABASE_URL'
