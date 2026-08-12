@@ -263,13 +263,30 @@ export default function networkingRoutes(pool) {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const to = String(req.body?.registrant_id || '');
+      // Or the badge that was just scanned. Two people standing together
+      // pointing a phone at a badge is the oldest gesture at a conference, and
+      // it should land in the SAME connections table as tapping someone in the
+      // directory — not a second "contacts" store that exports a different
+      // answer to the same question.
+      const qr = String(req.body?.qr_code || '').trim();
       const note = String(req.body?.note || '').trim().slice(0, 300) || null;
-      if (!to || to === String(viewer.id)) return res.status(400).json({ error: t(req.lang, 'Pick someone to connect with.') });
+      if (!to && !qr) return res.status(400).json({ error: t(req.lang, 'Pick someone to connect with.') });
+      if (to && to === String(viewer.id)) return res.status(400).json({ error: t(req.lang, 'Pick someone to connect with.') });
 
       // Listable, at this event, not opted out. Same message for "no such
       // person" and "hidden" — the difference would leak who is here.
-      const target = (await pool.query(
-        `SELECT r.id FROM registrants r WHERE ${LISTABLE} AND r.id = $2`, [req.event.id, to])).rows[0];
+      //
+      // The scan path goes through the SAME fence deliberately: holding
+      // somebody's badge must not override their networking_opt_out, or the
+      // consent means nothing to anyone standing next to you.
+      const target = qr
+        ? (await pool.query(
+            `SELECT r.id FROM registrants r WHERE ${LISTABLE} AND r.qr_code = $2`, [req.event.id, qr])).rows[0]
+        : (await pool.query(
+            `SELECT r.id FROM registrants r WHERE ${LISTABLE} AND r.id = $2`, [req.event.id, to])).rows[0];
+      if (target && String(target.id) === String(viewer.id)) {
+        return res.status(400).json({ error: t(req.lang, 'That is your own badge.') });
+      }
       if (!target) return res.status(404).json({ error: t(req.lang, 'That person is not available to connect with.') });
 
       // The pair index does the deduping, whichever way round it was asked.
