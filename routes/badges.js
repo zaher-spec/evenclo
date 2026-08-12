@@ -242,6 +242,40 @@ export default function badgeRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // The same badge as badge.html, as a PDF. One attendee, inline, no
+  // attachment header and no badge_prints row — this is what the KIOSK fetches
+  // to hand to the local print agent (tools/print-agent.mjs), and the kiosk
+  // records its own print the way it always has. Kept a mirror of badge.html
+  // above rather than folded into badge-pdf below, because that one is the
+  // organizer's batch export: it takes a selection, logs method 'pdf', and
+  // sends an attachment. A desk printing one badge is not an export.
+  router.get('/events/:eventId/registrants/:regId/badge.pdf', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const reg = await previewRegistrant(ev, req.params.regId);
+      if (!reg.id) return res.status(404).json({ error: 'Attendee not found' });
+      const tpl = await resolveTemplate(ev, reg, req.query.template);
+      if (!tpl) return res.status(404).json({ error: 'No badge template yet — create one in the designer first.' });
+      const responses = await loadResponsesByKey(pool, reg.id);
+      const html = await renderBadge(tpl, reg, ev, { responses });
+      // Bleed is included the same way the batch export includes it, or a badge
+      // printed through the agent would come out a different size to the same
+      // badge exported from the dashboard.
+      const W = Number(tpl.width_mm) + 2 * Number(tpl.bleed_mm || 0);
+      const H = Number(tpl.height_mm) + 2 * Number(tpl.bleed_mm || 0);
+      const buf = await htmlToPdf(html, { width_mm: W, height_mm: H });
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'inline; filename="badge.pdf"');
+      res.send(Buffer.from(buf));
+    } catch (e) {
+      // The kiosk reads this and falls back to QZ Tray rather than failing the
+      // scan, so it has to stay a clean status rather than a 500.
+      if (e.code === 'NO_PDF') return res.status(501).json({ error: e.message });
+      next(e);
+    }
+  });
+
   // Single or batch PDF. Body: { template_id?, registrant_ids? , filter? {status, type} }
   router.post('/events/:eventId/badge-pdf', async (req, res, next) => {
     try {

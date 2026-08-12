@@ -105,6 +105,7 @@ label.tog input { width:19px; height:19px; accent-color:var(--purple2); cursor:p
 <div class="controls">
   <label class="tog"><input type="checkbox" id="ci-override" /> Check in on print (this lane)</label>
   <div class="sp" style="flex:1;"></div>
+  <button class="btn" id="agent-btn" title="Print through the local agent instead of QZ Tray">Local printer…</button>
   <button class="btn" id="reprint" style="display:none;">Reprint anyway</button>
   <button class="btn btn-primary" id="focus-btn">Ready for next scan</button>
 </div>
@@ -159,7 +160,7 @@ function setQueue(){ const n=loadQ().length; $('queue').textContent = n ? n+' ba
 // ── QZ Tray ──
 async function initQZ(){
   try{ CERT = await (await fetch('/dashboard/api/badge/qz-cert',{credentials:'include'})).text(); }catch(e){}
-  if(typeof qz==='undefined'){ setChip('off','Printer: install QZ Tray'); return; }
+  if(typeof qz==='undefined'){ if(!agentReady) setChip('off','Printer: install QZ Tray'); return; }
   qz.security.setCertificatePromise(res=>res(CERT));
   qz.security.setSignaturePromise(toSign=>async(resolve,reject)=>{
     try{ const r=await api('/badge/sign',{method:'POST',body:{request:toSign}}); resolve(r.signature); }catch(e){ reject(e); }
@@ -171,9 +172,9 @@ async function initQZ(){
     printer = localStorage.getItem('badge_printer_'+eventId) || (Array.isArray(printers)?printers[0]:printers);
     const sel=$('printer-sel'); sel.style.display=''; sel.innerHTML=(Array.isArray(printers)?printers:[printers]).map(p=>`<option ${p===printer?'selected':''}>${escapeHtml(p)}</option>`).join('');
     sel.onchange=()=>{ printer=sel.value; localStorage.setItem('badge_printer_'+eventId,printer); };
-    setChip('on','Printer: '+printer);
+    if(!agentReady) setChip('on','Printer: '+printer);
     flushQueue();
-  }catch(e){ setChip('off','Printer: not connected'); }
+  }catch(e){ if(!agentReady) setChip('off','Printer: not connected'); }
 }
 function setChip(state,text){ const c=$('qz-chip'); c.className='status-chip '+state; c.innerHTML='<span class="dot"></span>'+escapeHtml(text); }
 
@@ -183,6 +184,69 @@ async function printHtml(html){
   await qz.print(cfg,[{type:'html',format:'plain',data:html}]);
 }
 function badgeHtml(regId, templateId){ return api(`/events/${eventId}/registrants/${regId}/badge.html?template=${templateId}`); }
+
+// ── local print agent (tools/print-agent.mjs) ───────────────────────────────
+// The way off QZ Tray: no Java, no installer, no code-signing certificate. It
+// is OPT-IN and QZ stays the fallback, because a desk that already works must
+// not be broken by a deploy — the agent is only used once someone has actually
+// configured and started it on this machine.
+//
+// The agent takes raw printer bytes, so the badge comes down as a PDF rather
+// than the HTML QZ rasterises. That is why this needs Puppeteer on the server;
+// a 501 from badge.pdf means it is not there, and we fall back rather than
+// failing the scan.
+const AGENT_KEY='badge_agent_'+eventId;
+let agentReady=false, agent=null;
+function agentCfg(){ try{ return JSON.parse(localStorage.getItem(AGENT_KEY)||'null'); }catch(e){ return null; } }
+function saveAgentCfg(c){ try{ localStorage.setItem(AGENT_KEY,JSON.stringify(c)); }catch(e){} }
+async function initAgent(){
+  const c=agentCfg();
+  if(!c||!c.url||!c.token||!c.target){ agentReady=false; return false; }
+  try{
+    const r=await fetch(c.url.replace(/\/+$/,'')+'/health',{headers:{Authorization:'Bearer '+c.token}});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    agent=c; agentReady=true;
+    setChip('on','Printer: local agent → '+c.target);
+    flushQueue();
+    return true;
+  }catch(e){ agentReady=false; return false; }
+}
+// Fetched as an ArrayBuffer and re-encoded, because the agent's contract is
+// base64 — ZPL and PDF both contain bytes that do not survive JSON otherwise.
+async function badgePdfBase64(regId, templateId){
+  const r=await fetch(`/dashboard/api/events/${eventId}/registrants/${regId}/badge.pdf?template=${templateId}`,
+                      {credentials:'include'});
+  if(!r.ok){ const e=new Error('badge.pdf HTTP '+r.status); e.status=r.status; throw e; }
+  const buf=new Uint8Array(await r.arrayBuffer());
+  let s=''; const CH=0x8000;                      // chunked: a 100k badge blows the argument limit in one call
+  for(let i=0;i<buf.length;i+=CH) s+=String.fromCharCode.apply(null,buf.subarray(i,i+CH));
+  return btoa(s);
+}
+// The one entry point every caller uses, so there is a single place that
+// decides which printer path a badge takes.
+async function printBadge(regId, templateId){
+  if(agentReady){
+    try{
+      const data=await badgePdfBase64(regId, templateId);
+      const r=await fetch(agent.url.replace(/\/+$/,'')+'/print',{
+        method:'POST',
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+agent.token},
+        body:JSON.stringify({target:agent.target,data}),
+      });
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok) throw new Error(d.error||('agent HTTP '+r.status));
+      return;
+    }catch(e){
+      // A 501 means the server has no Puppeteer; anything else means the agent
+      // or the printer is unhappy. Either way QZ is still there, and a badge
+      // desk would rather print by the old route than not print.
+      if(!qzReady){ agentReady=false; setChip('off','Printer: agent failed — '+e.message); throw e; }
+      console.warn('print agent failed, falling back to QZ Tray:', e.message);
+    }
+  }
+  await printHtml(await badgeHtml(regId, templateId));
+}
+function printerReady(){ return agentReady||qzReady; }
 
 // ── scan handling ──
 function pruneSeen(now){ const ttl=settings.dedupe_seconds*1000; for(const [k,t] of localSeen){ if(now-t>ttl) localSeen.delete(k); } }
@@ -198,11 +262,11 @@ async function handleScan(code){
     const res=await api(`/events/${eventId}/badge/kiosk-resolve`,{method:'POST',body:{qr_code:code, override}});
     lastResolve=res; $('reprint').style.display='none'; delete $('reprint').dataset.for;
     const checkIn = $('ci-override').checked;
-    // fetch the badge HTML (same renderer as everything else)
-    const html = await badgeHtml(res.registrant.id, res.template_id);
-    // print (or queue if the printer's momentarily gone)
+    // print (or queue if the printer's momentarily gone). printBadge picks the
+    // local agent or QZ Tray; the badge is fetched inside it, in whichever
+    // format that path needs.
     let printed=true;
-    try{ await printHtml(html); }
+    try{ await printBadge(res.registrant.id, res.template_id); }
     catch(e){ const q=loadQ(); q.push({reg:res.registrant.id, tpl:res.template_id, name:res.registrant.full_name}); saveQ(q); printed=false; }
     // record + optional check-in (server is source of truth for check-in)
     let rec=null;
@@ -227,11 +291,11 @@ function resetSoon(ms=2200){ clearTimeout(window._rt); window._rt=setTimeout(()=
 
 async function flushQueue(){
   const q=loadQ();
-  if(!qzReady||!q.length) return;
+  if(!printerReady()||!q.length) return;
   const pending=q.slice(); saveQ([]);
   const failed=[];
   for(const job of pending){
-    try{ await printHtml(await badgeHtml(job.reg, job.tpl)); }
+    try{ await printBadge(job.reg, job.tpl); }
     catch(e){ failed.push(job); }
   }
   saveQ(failed.concat(loadQ()));
@@ -247,7 +311,7 @@ setInterval(flushQueue, 8000);
 // mid-print would interleave two badges. It also stops the drain starting while
 // someone is standing at the desk.
 async function drainRemote(){
-  if(!qzReady||busy) return;
+  if(!printerReady()||busy) return;
   let jobs=[];
   try{ jobs=(await api(`/events/${eventId}/print-jobs/claim`,{method:'POST',body:{limit:5}})).jobs||[]; }
   catch(e){ return; }                                   // offline, or not allowed — try again in 8s
@@ -257,7 +321,7 @@ async function drainRemote(){
     for(const j of jobs){
       let ok=true, err='';
       show('Printing — asked for from the app', `<div class="result-name">${escapeHtml(j.full_name||'')}</div>`, '');
-      try{ await printHtml(await badgeHtml(j.registrant_id, j.template_id)); }
+      try{ await printBadge(j.registrant_id, j.template_id); }
       catch(e){ ok=false; err=e.message||'Print failed'; }
       // Recorded exactly like a scanned badge, so the audit log and the
       // check-in-on-print toggle behave the same whoever asked for it.
@@ -348,7 +412,28 @@ function updateBanner(on){ const b=$('ci-banner'); b.textContent='Check-in on pr
   renderLanes(); $('lane').addEventListener('change', ()=>{ saveLane(); focusScan(); });
   setQueue();
   // load QZ Tray client library if present on the origin; otherwise degrade
-  const s=document.createElement('script'); s.src='/qz-tray.js'; s.onload=initQZ; s.onerror=()=>{ setChip('off','Printer: QZ Tray script missing'); initQZ(); }; document.head.appendChild(s);
+  // The agent is tried FIRST and QZ is loaded regardless. Whichever answers
+  // wins the chip, and QZ staying loaded is what makes the fallback in
+  // printBadge real rather than theoretical.
+  initAgent();
+  const s=document.createElement('script'); s.src='/qz-tray.js'; s.onload=initQZ; s.onerror=()=>{ if(!agentReady) setChip('off','Printer: QZ Tray script missing'); initQZ(); }; document.head.appendChild(s);
+
+  // Configuring the agent is three values typed once per machine, so it is
+  // three prompts rather than a settings screen nobody would open twice.
+  $('agent-btn').addEventListener('click', async ()=>{
+    const cur=agentCfg()||{};
+    const url=prompt('Print agent address (leave blank to go back to QZ Tray)', cur.url||'http://127.0.0.1:17777');
+    if(url===null) return;
+    if(!url.trim()){ try{ localStorage.removeItem(AGENT_KEY); }catch(e){} agentReady=false; agent=null;
+      setChip(qzReady?'on':'off', qzReady?('Printer: '+printer):'Printer: not connected'); return; }
+    const token=prompt('Agent token (the --token you started it with)', cur.token||'');
+    if(token===null) return;
+    const target=prompt('Printer target — tcp://10.0.0.5:9100 for a networked printer, or printer:Name for one attached here',
+                        cur.target||'tcp://');
+    if(target===null) return;
+    saveAgentCfg({url:url.trim(),token:token.trim(),target:target.trim()});
+    if(!await initAgent()) alert('Could not reach the agent. Check it is running on this machine and the token matches. QZ Tray is still being used.');
+  });
   focusScan();
   window.addEventListener('online', flushQueue);
 })();
