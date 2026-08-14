@@ -104,7 +104,11 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
       <div><label>Bleed (mm)</label><input id="p-bleed" type="number" step="0.5" /></div>
       <div><label>Safe margin</label><input id="p-safe" type="number" step="0.5" /></div>
     </div>
-    <label>Background (color or image URL)</label><input id="p-bg" />
+    <label>Background (color or image)</label>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <input id="p-bg" style="flex:1;min-width:0;" />
+      <button type="button" class="btn btn-sm" data-upload="p-bg">Upload</button>
+    </div>
     <label id="p-default-row" style="display:flex;align-items:center;gap:6px;margin-top:10px;"><input type="checkbox" id="p-default" style="width:auto;" /> Default template for this event</label>
 
     <!-- Certificates only: who is allowed to download this. -->
@@ -303,6 +307,51 @@ function renderLayers(){
   $('layers').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{design().elements=design().elements.filter(x=>x.id!==b.dataset.del);if(sel===b.dataset.del)sel=null;draw();});
 }
 function inp(l,id,v,type='text',extra=''){return `<label>${l}</label><input id="${id}" type="${type}" value="${esc(v??'')}" ${extra}/>`;}
+
+// A URL box with an Upload button beside it. Every other page in the dashboard
+// already uploads to /events/:id/images (admin, program, exhibits, seating,
+// sponsors, tickets, the page editor); the badge designer was the one place
+// left where you could only paste a link — which meant the logo on a printed
+// badge had to be hosted somewhere else first.
+function inpUpload(l,id,v){
+  return `<label>${l}</label>
+    <div style="display:flex;gap:6px;align-items:center;">
+      <input id="${id}" value="${esc(v??'')}" style="flex:1;min-width:0;" />
+      <button type="button" class="btn btn-sm" data-upload="${id}">Upload</button>
+    </div>`;
+}
+
+// One delegated listener rather than a handler per rendered field: the props
+// panel is re-rendered on every selection, so anything bound to the button
+// itself would be rebound (or lost) each time.
+document.addEventListener('click', async (ev) => {
+  const btn = ev.target.closest && ev.target.closest('[data-upload]');
+  if (!btn) return;
+  const target = document.getElementById(btn.getAttribute('data-upload'));
+  if (!target) return;
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.accept = 'image/png,image/jpeg,image/webp,image/svg+xml';
+  file.onchange = async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    const was = btn.textContent;
+    btn.textContent = '…'; btn.disabled = true;
+    try{
+      const fd = new FormData(); fd.append('image', f);
+      const r = await fetch(`/dashboard/api/events/${eventId}/images`, { method:'POST', body:fd, credentials:'include' });
+      let d=null; try{ d = await r.json(); }catch{}
+      if(!r.ok) throw new Error((d&&d.error)||'Upload failed');
+      target.value = d.url;
+      // The panel writes through on input, so the change has to be announced
+      // the same way typing would.
+      target.dispatchEvent(new Event('input', { bubbles:true }));
+      target.dispatchEvent(new Event('change', { bubbles:true }));
+    }catch(e){ alert(e.message); }
+    btn.textContent = was; btn.disabled = false;
+  };
+  file.click();
+});
 function renderProps(){
   const el=design().elements.find(x=>x.id===sel);
   if(!el){ $('props').innerHTML='<p class="hint">Select an element on the canvas.</p>'; return; }
@@ -330,7 +379,7 @@ function renderProps(){
   if(el.type==='qr') h+=`<label>Encodes</label><select id="pr-src"><option value="qr_code" ${el.source!=='url'?'selected':''}>Check-in token (scans at the door)</option><option value="url" ${el.source==='url'?'selected':''}>Custom URL template</option></select>
     <div id="pr-urlwrap" style="${el.source==='url'?'':'display:none;'}">${inp('URL template','pr-url',el.url_template||'https://example.com/a/{{qr_code}}')}</div>
     <div class="row2">${inp('Foreground','pr-fg',el.fg||'#000000','color')}${inp('Background','pr-bg2',el.bg||'#ffffff','color')}</div>`;
-  if(el.type==='image') h+=`${inp('Image URL','pr-srcimg',el.src||'')}
+  if(el.type==='image') h+=`${inpUpload('Image','pr-srcimg',el.src||'')}
     <div class="row2"><div><label>Fit</label><select id="pr-fit"><option ${el.fit!=='cover'?'selected':''}>contain</option><option ${el.fit==='cover'?'selected':''}>cover</option></select></div>${inp('Radius mm','pr-rad',el.radius_mm||0,'number')}</div>
     ${inp('Opacity 0–1','pr-op',el.opacity??1,'number','step="0.05" min="0" max="1"')}`;
   if(el.type==='field_image'){ const imgFields=fields.filter(f=>f.field_key); h+=`<label>Registration field</label><select id="pr-fk">${imgFields.map(f=>`<option value="${esc(f.field_key)}" ${el.field_key===f.field_key?'selected':''}>${esc(f.label||f.field_key)}</option>`).join('')}</select>

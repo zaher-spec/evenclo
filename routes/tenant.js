@@ -12,6 +12,8 @@ import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { isValidTimezone, resolveLocalTimes } from '../tz.js';
+import { APP_MODULES, sanitizeModules } from '../app-modules.js';
+import { loadBootstrap } from './attendee.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
 // (file.buffer), which is what uploadEventImage() expects to hand off
@@ -262,6 +264,35 @@ export default function tenantRoutes(pool) {
     }
   });
 
+  // What the attendee app would draw for this event right now, for
+  // app-settings.html — the catalogue, plus whether each module has anything
+  // behind it and what the organizer has already said about it.
+  //
+  // It calls the SAME loadBootstrap the app calls rather than re-deriving:
+  // "does this event have an agenda" is a question with one answer, and a
+  // settings page showing a different one is worse than showing none. That is
+  // also why there is no PATCH here — saving rides the normal event PATCH above
+  // like every other event setting.
+  router.get('/events/:id/app-modules', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+      const boot = await loadBootstrap(pool, rows[0]);
+      res.json({
+        catalogue: APP_MODULES,
+        modules: boot.modules,
+        // The derived half on its own, so the page can say "nothing to show
+        // yet" against a module the organizer has NOT switched off — those are
+        // two different reasons for a dark tab and an organizer chasing the
+        // wrong one is the support call this page exists to prevent.
+        available: boot.features,
+        stored: rows[0].app_modules || {},
+      });
+    } catch (err) { next(err); }
+  });
+
   router.patch('/events/:id', requireTenantUser, async (req, res, next) => {
     try {
       // Build the SET clause only from fields actually present in the
@@ -299,6 +330,10 @@ export default function tenantRoutes(pool) {
         // routes/attendee.js#loadBootstrap derives from whether the data
         // exists, these four are a choice — and they only ever narrow it.
         'app_show_exhibitors', 'app_show_sessions', 'app_show_speakers', 'app_show_sponsors',
+        // Which of the app's modules this event shows, and what it calls them
+        // (migrations/077, edited on app-settings.html). Same "only ever
+        // narrows" rule as the four above, enforced in app-modules.js.
+        'app_modules',
         // Design tokens the six colour/font columns can't hold — display and
         // mono faces, type scale, hairlines, container width
         // (migrations/045, shape documented at section-renderer.js#themeVars).
@@ -310,6 +345,15 @@ export default function tenantRoutes(pool) {
           return res.status(400).json({ error: 'theme must be an object' });
         }
         req.body.theme = JSON.stringify(req.body.theme);
+      }
+      // Cleaned rather than validated: an unknown module key or a 300-character
+      // label is a stale dashboard tab, not an attack, and dropping it is a
+      // better answer than a 400 an organizer cannot act on. sanitizeModules
+      // returns null for "nothing overridden", which is what puts the column
+      // back to NULL when everything is switched on again.
+      if (Object.prototype.hasOwnProperty.call(req.body, 'app_modules')) {
+        const clean = sanitizeModules(req.body.app_modules);
+        req.body.app_modules = clean ? JSON.stringify(clean) : null;
       }
       if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_signin_mode')
           && !['password', 'otp'].includes(req.body.exhibitor_signin_mode)) {

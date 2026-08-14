@@ -141,6 +141,7 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
 <div class="sp-wrap" id="sp-wrap"></div>
 <div class="sp-panel-bg" id="sp-panel-bg"><div class="sp-panel" id="sp-panel"></div></div>
 
+<script src="/plan-pinch.js"></script>
 <script>
 (function(){
   var ROOMS  = ${scriptJson(rooms)};
@@ -209,6 +210,17 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
       var at = e.target.selectionStart; render();
       var g2 = qs('#sp-find'); if (g2) { g2.focus(); try { g2.setSelectionRange(at, at); } catch (_) {} }
     });
+
+    // Re-bound on every render because render() replaces the whole wrap, so the
+    // scroll box and the canvas are new elements each time — the old listeners
+    // go with the old nodes.
+    if (window.EvPlanPinch) {
+      window.EvPlanPinch(qs('.sp-scroll'), qs('#sp-canvas'), {
+        min: 1, max: 4,
+        get: function(){ return zoom; },
+        set: function(z){ zoom = z; render(); },
+      });
+    }
   }
 
   function groupHtml(g){

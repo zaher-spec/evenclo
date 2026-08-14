@@ -30,6 +30,7 @@ import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { safeTz } from '../tz.js';
 import { t } from '../i18n.js';
 import { eventOrigin } from '../lib/deployment.js';
+import { resolveModules } from '../app-modules.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -285,12 +286,42 @@ export async function loadBootstrap(pool, event) {
   const seating = f.seating && !!event.seating_public;
   const floorplan = f.floorplan && !!event.floorplan_public;
 
+  // The e-poster hall, asked separately because `submission_calls` arrives with
+  // migration 066 and is not on every environment yet — a missing table has to
+  // read as "no gallery" rather than as a 500 on the one endpoint that paints
+  // the sign-in screen. `poster_gallery` is per CALL, so this is "does any call
+  // at this event publish its posters".
+  const posters = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM submission_calls
+                     WHERE event_id = $1 AND poster_gallery) AS on`, [event.id])
+    .then(r => r.rows[0].on).catch(() => false);
+
   // The home screen's carousels, unlike the tabs, ARE configurable: an event
   // with 300 exhibitors may still not want an exhibitor rail on the first
   // screen. `!== false` rather than `!!` so an events row that predates
   // migration 043 reads as on, which is what the derived flag promised before
   // the column existed.
   const show = k => event[k] !== false;
+
+  // The DERIVED answer, before the organizer has been asked. `networking` and
+  // `gamification` join it here: the app's launcher has always drawn those two
+  // nodes and this payload never mentioned them, so they showed at every event
+  // whether or not the switch was on.
+  const derived = {
+    agenda: f.agenda, surveys: f.surveys, seating, directory: f.directory,
+    floorplan, certificates: f.certificates, posters,
+    speakers: f.speakers, sponsors: f.sponsors,
+    meetings: !!event.meetings_enabled,
+    networking: !!event.networking_enabled,
+    gamification: !!event.gamification_enabled,
+    announcements: true,
+  };
+
+  // What the organizer actually wants shown, and what they call it
+  // (migration 077). One entry per tappable node, resolved in app-modules.js so
+  // this route and app-settings.html cannot disagree about the rule — which is
+  // that a switch may only ever narrow what the data supports.
+  const modules = resolveModules(derived, event.app_modules);
 
   return {
     event: {
@@ -309,14 +340,20 @@ export async function loadBootstrap(pool, event) {
       },
       locale: event.locale || 'en', rtl: !!event.rtl, arabic_enabled: event.arabic_enabled !== false,
     },
+    // Still the derived flags, unchanged, because plenty of the app asks "does
+    // this event HAVE meetings" rather than "is the tab showing" —
+    // AgendaScreen fetches meetings to interleave them, MeScreen counts unanswered
+    // surveys. `modules` below is the other question, and they are not the same
+    // one: an organizer who hides the Feedback tab has not deleted the surveys.
     features: {
-      agenda: f.agenda, surveys: f.surveys, seating, directory: f.directory,
-      floorplan, certificates: f.certificates,
-      speakers: f.speakers, sponsors: f.sponsors,
-      meetings: !!event.meetings_enabled,
-      announcements: true,
+      ...derived,
       push: !!process.env.FCM_PROJECT_ID,
     },
+    // Which nodes the app draws, and what each is called at THIS event. `label`
+    // is null unless the organizer renamed it, so the app keeps its own
+    // translated name — a custom label is one string and is shown as typed in
+    // both languages, which is what an organizer who typed it expects.
+    modules,
     // What the home screen puts on a rail. Separate from `features`, which
     // answers "does this tab lead anywhere" — a carousel can be switched off
     // while the tab behind it stays open, and the app must be able to tell the

@@ -214,6 +214,7 @@ ${can3d ? `<script type="importmap">
 <div class="fp-wrap" id="fp-wrap"></div>
 <div class="fp-panel-bg" id="fp-panel-bg"><div class="fp-panel" id="fp-panel"></div></div>
 
+<script src="/plan-pinch.js"></script>
 <script>
 (function(){
   var HALLS  = ${scriptJson(halls)};
@@ -309,6 +310,18 @@ ${can3d ? `<script type="importmap">
       '</div></div>' : '');
 
     if (is3d) mount3d('fp-stage', h, placed, null);
+
+    // Re-bound on every render because render() replaces the whole wrap, so the
+    // scroll box and the canvas are new elements each time — the old listeners
+    // go with the old nodes. Not in 3D: the scene has its own orbit controls,
+    // and two things reading the same two fingers is neither.
+    if (!is3d && window.EvPlanPinch) {
+      window.EvPlanPinch(qs('.fp-scroll'), qs('#fp-canvas'), {
+        min: 1, max: 4,
+        get: function(){ return zoom; },
+        set: function(z){ zoom = z; render(); },
+      });
+    }
   }
 
   function boothHtml(b){

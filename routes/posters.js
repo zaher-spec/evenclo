@@ -100,6 +100,10 @@ export default function postersRoutes(pool) {
           call: { id: r.call_id, title: r.call_title },
           authors: r.authors,
           href: `/api/posters/${r.file_id}/file`,
+          // So a client knows whether it can draw this itself. A phone can show
+          // an image inline and has to hand a PDF to the OS; without the type
+          // it would have to guess from a filename it is deliberately not given.
+          mime: r.mime,
         })),
       });
     } catch (e) { next(e); }

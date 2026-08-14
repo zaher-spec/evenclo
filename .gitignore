@@ -14,6 +14,7 @@ cloud-sql-proxy.exe
 *.webp
 Manage
 gcloud
+.agents/
 git
 .claude/settings.local.json
 # A 0-byte junk file from a stray shell redirect. This was `ERROR*`, which on
@@ -23,6 +24,7 @@ git
 ERROR'
 .claude/
 CLAUDE.md
+DEPLOY.md
 SECURITY-NOTES.md
 graphify-out/
 ROADMAP.md
