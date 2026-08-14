@@ -1,4 +1,30 @@
-# Trigger build on push to main branch
+# Trigger build on push to main branch (production) or to dev (staging).
+#
+# ONE file, two triggers, because a forked cloudbuild.dev.yaml drifts within a
+# month and then staging stops resembling production — which is the only reason
+# staging exists. Every default below is the production value, so the prod
+# trigger overrides NOTHING and behaves exactly as it did before these
+# substitutions were added.
+#
+# The staging trigger (branch: dev) sets:
+#   _SERVICE=evenclo-api-dev  _DB_SECRET=database-url-dev  _SFX=-dev
+#   _BASE_DOMAIN=dev.evenclo.com  _ASSET_BUCKET=evenclo-event-assets-dev
+#   _INGRESS=all
+# and nothing else. _SFX is appended to the shared secret names, so staging
+# reads jwt-secret-dev / payment-enc-key-dev / … while prod reads the unsuffixed
+# originals. A different PAYMENT_ENC_KEY is deliberate: it makes a copied
+# production database's gateway credentials undecryptable on staging, so
+# staging cannot charge a real card even with production data in it.
+substitutions:
+  _SERVICE: evenclo-api
+  _DB_SECRET: database-url-central
+  _SFX: ''
+  _BASE_DOMAIN: evenclo.com
+  _ASSET_BUCKET: evenclo-event-assets
+  _INGRESS: internal-and-cloud-load-balancing
+  _EVENT_ID: 36f3c384-904e-4976-b40b-8228406460d6
+  _APP_LINK_HOST: app.evenclo.com
+
 steps:
   # Parse every module before building anything. A syntax error only surfaces at
   # `import` time, so without this the first thing that notices is Cloud Run —
@@ -83,7 +109,7 @@ steps:
     args:
       - 'run'
       - 'deploy'
-      - 'evenclo-api'
+      - '${_SERVICE}'
       - '--image=me-central1-docker.pkg.dev/evenclo-app/evenclo/api:$SHORT_SHA'
       - '--region=me-central1'
       # evenclo-db-central, NOT evenclo-db. Cloud SQL instance ids are unique per
@@ -95,7 +121,7 @@ steps:
       # `database-url:latest` and must keep working as the rollback target until
       # it is torn down. Switch this back to `database-url` (adding the
       # me-central1 string as a new version there) once me-west1 is gone.
-      - '--set-secrets=DATABASE_URL=database-url-central:latest,ADMIN_PASSWORD=admin-password:latest,JWT_SECRET=jwt-secret:latest,MANDRILL_API_KEY=mandrill-api-key:latest,PAYMENT_ENC_KEY=payment-enc-key:latest,CRON_KEY=cron-key:latest,WHATSAPP_TOKEN=whatsapp-token:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token:latest,ANTHROPIC_API_KEY=anthropic-api-key:latest'
+      - '--set-secrets=DATABASE_URL=${_DB_SECRET}:latest,ADMIN_PASSWORD=admin-password${_SFX}:latest,JWT_SECRET=jwt-secret${_SFX}:latest,MANDRILL_API_KEY=mandrill-api-key${_SFX}:latest,PAYMENT_ENC_KEY=payment-enc-key${_SFX}:latest,CRON_KEY=cron-key${_SFX}:latest,WHATSAPP_TOKEN=whatsapp-token${_SFX}:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token${_SFX}:latest,ANTHROPIC_API_KEY=anthropic-api-key${_SFX}:latest'
       # --set-env-vars REPLACES the whole set on every deploy. A variable added
       # by hand with `gcloud run services update` is therefore wiped by the next
       # push to main — new ones belong on this line and nowhere else.
@@ -116,9 +142,20 @@ steps:
       # added — which is what Play App Signing does, and both have to be listed
       # through that transition. Set together on purpose: APP_LINK_HOST alone
       # would route every email link through /o with nothing able to verify it.
-      - '--set-env-vars=EVENT_ID=36f3c384-904e-4976-b40b-8228406460d6,MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=app.evenclo.com,ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs,WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
+      #
+      # BASE_DOMAIN and ASSET_BUCKET are what make one image serve two
+      # deployments (lib/deployment.js). Both default to the production values
+      # in code, so they are set explicitly here only so that reading this file
+      # tells you which deployment it is.
+      #
+      # APP_LINK_HOST is deliberately NOT suffixed for staging: Android App
+      # Links verify per concrete host against a signing certificate, and there
+      # is one attendee APK. Staging leaves it unset (the trigger passes an
+      # empty _APP_LINK_HOST), which makes app-links.js return direct URLs —
+      # exactly its pre-App-Links behaviour.
+      - '--set-env-vars=EVENT_ID=${_EVENT_ID},BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
       - '--allow-unauthenticated'
-      - '--ingress=internal-and-cloud-load-balancing'
+      - '--ingress=${_INGRESS}'
       # Chromium does not fit in Cloud Run's 512Mi default: htmlToPdf launches a
       # real browser, and an OOM there kills the whole instance, not just the
       # PDF — so a badge export would take the site down with it. 2Gi is the
@@ -140,5 +177,5 @@ options:
 # app is not looking.
 availableSecrets:
   secretManager:
-    - versionName: projects/evenclo-app/secrets/database-url-central/versions/latest
+    - versionName: projects/evenclo-app/secrets/${_DB_SECRET}/versions/latest
       env: 'DATABASE_URL'

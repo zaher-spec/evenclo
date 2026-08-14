@@ -6,6 +6,7 @@
 import express from 'express';
 import { requireTenantUser , roleGate, adminOrReadOnly } from '../auth.js';
 import { renderFormHtml } from '../form-renderer.js';
+import { eventOrigin } from '../lib/deployment.js';
 
 export default function formsRoutes(pool) {
   const router = express.Router();
@@ -632,7 +633,7 @@ export default function formsRoutes(pool) {
 
       // Preview runs the real flow now, so its fetches must resolve against the
       // event's public origin rather than this /dashboard/api path.
-      const previewApiBase = ev.slug ? `https://${ev.slug}.evenclo.com` : '';
+      const previewApiBase = ev.slug ? eventOrigin(ev) : '';
       // The form editor previews Arabic the same way the page editor does.
       const html = renderFormHtml({ event: ev, types, steps, fields, preview: true, previewApiBase,
         lang: req.query.lang === 'ar' ? 'ar' : 'en' });

@@ -1,4 +1,5 @@
 import { Storage } from '@google-cloud/storage';
+import { assetBucketName, assetUrl } from './lib/deployment.js';
 
 // A .glb is 5-50 MB after optimization, which is one to two orders of
 // magnitude past what image-upload.js/file-upload.js handle. Those buffer the
@@ -40,9 +41,10 @@ import { Storage } from '@google-cloud/storage';
 //    the signature on the URL rather than by CORS. Private files live in
 //    evenclo-private-docs, which has neither of those properties.
 
-const BUCKET_NAME = 'evenclo-event-assets';
 const storage = new Storage();          // ADC, same as image-upload.js
-const bucket = storage.bucket(BUCKET_NAME);
+// Resolved per call, not bound at module load: process.env is not
+// populated from .env until server.js's body runs (see lib/deployment.js).
+const bucket = () => storage.bucket(assetBucketName());
 
 export const GLB_CONTENT_TYPE = 'model/gltf-binary';
 
@@ -74,7 +76,7 @@ export async function signGlbUpload(projectId, sha256, bytes) {
   }
 
   const objectName = objectNameFor(projectId, sha256);
-  const file = bucket.file(objectName);
+  const file = bucket().file(objectName);
   const [exists] = await file.exists();
   if (exists) return { url: null, object_name: objectName, exists: true };
 
@@ -92,7 +94,7 @@ export async function signGlbUpload(projectId, sha256, bytes) {
 }
 
 export function publicUrlFor(objectName) {
-  return `https://storage.googleapis.com/${BUCKET_NAME}/${objectName}`;
+  return assetUrl(objectName);
 }
 
 /**
@@ -101,7 +103,7 @@ export function publicUrlFor(objectName) {
  * the console has no way to tell that from a slow CDN.
  */
 export async function confirmGlbUpload(objectName) {
-  const file = bucket.file(objectName);
+  const file = bucket().file(objectName);
   const [exists] = await file.exists();
   if (!exists) return null;
   const [meta] = await file.getMetadata();

@@ -18,6 +18,7 @@ import { roleGate, can } from '../auth.js';
 import { QA_STATUSES, loadQuestions } from './live.js';
 import { aggregateQuestion } from '../survey-model.js';
 import { generateQrCodePng } from '../email.js';
+import { eventOrigin } from '../lib/deployment.js';
 
 export default function liveAdminRoutes(pool) {
   const router = express.Router();
@@ -61,7 +62,7 @@ export default function liveAdminRoutes(pool) {
         },
         // The URL that goes on the screen as a QR code. Built here so the page
         // never has to guess the event's public host.
-        audience_url: `https://${ev.rows[0].slug}.evenclo.com/live/${s.id}`,
+        audience_url: eventOrigin(ev.rows[0], `/live/${s.id}`),
         polls: polls.rows,
         questions,
       });
@@ -76,7 +77,7 @@ export default function liveAdminRoutes(pool) {
       const s = await ownSession(req.params.id, req.user.tenant_id);
       if (!s) return res.status(404).end();
       const { rows } = await pool.query(`SELECT slug FROM events WHERE id = $1`, [s.event_id]);
-      const png = await generateQrCodePng(`https://${rows[0].slug}.evenclo.com/live/${s.id}`);
+      const png = await generateQrCodePng(eventOrigin(rows[0], `/live/${s.id}`));
       res.setHeader('Content-Type', 'image/png');
       res.setHeader('Cache-Control', 'private, max-age=3600');
       res.send(png);

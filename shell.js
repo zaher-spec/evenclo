@@ -8,13 +8,20 @@
   // reports.html; badge-kiosk.html is still reachable by URL (it drains the
   // print queue) but is off the nav.
   const DASH = '/dashboard/api';
+  // The browser's half of lib/deployment.js. This file is served from
+  // dashboard.<base>, so the base domain is this host minus its first label —
+  // which is what makes staging link to staging instead of sending an
+  // organizer back to production mid-session. Falls back to the current host
+  // on localhost, where there is no label to strip.
+  const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
+  const eventOrigin = (ev) => `${location.protocol}//${ev.slug}.${BASE_DOMAIN}`;
   const params = new URLSearchParams(location.search);
   let eventId = params.get('event');
   let eventObj = null;
   let me = null;
 
   const SURFACES = [
-    { key: 'overview',  label: 'Overview',     href: ev => `https://${ev.slug}.evenclo.com/admin.html#overview`,  roles: ['owner','admin'] },
+    { key: 'overview',  label: 'Overview',     href: ev => eventOrigin(ev) + '/admin.html#overview',  roles: ['owner','admin'] },
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Registration' },
     { key: 'tickets',   label: 'Tickets',      href: ev => `/tickets.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Registration' },
@@ -34,7 +41,7 @@
     { key: 'surveys',     label: 'Surveys',     href: ev => `/surveys.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer.html?event=${ev.id}`,                roles: ['owner','admin'] },
-    { key: 'email',     label: 'Email editor', href: ev => `https://${ev.slug}.evenclo.com/admin.html#email`,     roles: ['owner','admin'] },
+    { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin.html#email',     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
@@ -148,7 +155,7 @@
     document.body.prepend(bar);
     document.getElementById('es-home').addEventListener('click', (e) => {
       e.preventDefault();
-      if (eventObj) location.href = `https://${eventObj.slug}.evenclo.com/admin.html`;
+      if (eventObj) location.href = eventOrigin(eventObj) + '/admin.html';
       else location.href = '/dashboard.html';
     });
     document.getElementById('es-logout').addEventListener('click', async () => {

@@ -1,15 +1,17 @@
 import { Storage } from '@google-cloud/storage';
 import { randomUUID } from 'crypto';
 import path from 'path';
+import { assetBucketName, assetUrl } from './lib/deployment.js';
 
-const BUCKET_NAME = 'evenclo-event-assets';
 
 // No explicit credentials passed - relies on Application Default
 // Credentials, which Cloud Run provides automatically via the service
 // account. Locally, this means `gcloud auth application-default login`
 // must have been run (same credential the Cloud SQL proxy uses).
 const storage = new Storage();
-const bucket = storage.bucket(BUCKET_NAME);
+// Resolved per call, not bound at module load: process.env is not
+// populated from .env until server.js's body runs (see lib/deployment.js).
+const bucket = () => storage.bucket(assetBucketName());
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/jpeg',
@@ -43,14 +45,14 @@ export function validateImageFile(file) {
 export async function uploadEventImage(eventId, file) {
   const ext = path.extname(file.originalname) || guessExtension(file.mimetype);
   const objectName = `events/${eventId}/${randomUUID()}${ext}`;
-  const blob = bucket.file(objectName);
+  const blob = bucket().file(objectName);
 
   await blob.save(file.buffer, {
     contentType: file.mimetype,
     resumable: false, // small files (<=5MB), simple upload is fine and faster
   });
 
-  return `https://storage.googleapis.com/${BUCKET_NAME}/${objectName}`;
+  return assetUrl(objectName);
 }
 
 function guessExtension(mimetype) {

@@ -8,6 +8,7 @@
 
 import { sendRawEmail, getEventTemplate } from './email-templates.js';
 import { mergeInvite as merge } from './invitations.js';
+import { eventOrigin } from './lib/deployment.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -125,7 +126,6 @@ function shell({ event, heading, body, cta, ctaUrl, footNote }) {
 </body></html>`;
 }
 
-const origin = (event) => `https://${event.slug}.evenclo.com`;
 
 // The app credentials block, appended to every email that hands someone their
 // app login: booth confirmation and staff badge.
@@ -538,17 +538,17 @@ export async function sendExhibitorPasswordLink({ pool, event, to, token, expire
 }
 
 export function portalUrlFor(event, token) {
-  return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
+  return `${eventOrigin(event)}/exhibitor?t=${encodeURIComponent(token)}`;
 }
 // The public apply page. No token: a rebook invitation goes to a company, not
 // to an account — they may well send a different person this year.
 export function applyUrlFor(event) {
-  return `${origin(event)}/exhibit`;
+  return `${eventOrigin(event)}/exhibit`;
 }
 // Same magic link, but tells the portal to bounce the signed-in exhibitor
 // straight to the capture screen instead of the portal home.
 export function captureLinkFor(event, token) {
-  return `${origin(event)}/exhibitor?t=${encodeURIComponent(token)}&to=leads`;
+  return `${eventOrigin(event)}/exhibitor?t=${encodeURIComponent(token)}&to=leads`;
 }
 // Native-app deep link. The scheme must match `scheme` in the mobile app.json,
 // and the event slug rides along so the app knows which host to authenticate
@@ -560,4 +560,6 @@ function appLinkFor(event, token, mode) {
 
 // The event's own origin, alongside emailShell above — speaker-emails.js builds
 // a portal URL the same way rather than hardcoding the domain a second time.
-export { origin as eventOrigin };
+// Re-exported so the email modules keep one import for the shell and the
+// origin; the definition itself lives in lib/deployment.js.
+export { eventOrigin };

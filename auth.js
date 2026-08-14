@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import { baseDomain, isOurHost } from './lib/deployment.js';
 
 const COOKIE_NAME = 'evenclo_session';
 const TOKEN_TTL = '30d';
@@ -58,10 +59,10 @@ export function issueToken(res, payload, req) {
     // Avoid setting domain for localhost or IPs
     if (
       !['localhost', '127.0.0.1'].includes(lowerHost) &&
-      (lowerHost === 'evenclo.com' || lowerHost.endsWith('.evenclo.com'))
+      isOurHost(lowerHost)
     ) {
-      // Set domain to .evenclo.com so subdomains share the cookie
-      cookieOpts.domain = '.evenclo.com';
+      // Set domain to .<base domain> so subdomains share the cookie
+      cookieOpts.domain = `.${baseDomain()}`;
     }
   }
   res.cookie(COOKIE_NAME, token, cookieOpts);
@@ -80,10 +81,10 @@ export function clearToken(res, req) {
     // Avoid setting domain for localhost or IPs
     if (
       !['localhost', '127.0.0.1'].includes(lowerHost) &&
-      (lowerHost === 'evenclo.com' || lowerHost.endsWith('.evenclo.com'))
+      isOurHost(lowerHost)
     ) {
-      // Set domain to .evenclo.com so subdomains share the cookie
-      cookieOpts.domain = '.evenclo.com';
+      // Set domain to .<base domain> so subdomains share the cookie
+      cookieOpts.domain = `.${baseDomain()}`;
     }
   }
   res.clearCookie(COOKIE_NAME, cookieOpts);
@@ -251,7 +252,10 @@ function attachEvent(req, row, isEventSubdomain) {
 }
 
 export function resolveEvent(pool, fallbackEventId) {
-  const BASE_DOMAIN = 'evenclo.com';
+  // dev.evenclo.com in staging, evenclo.com in production. Read once here
+  // rather than per request: resolveEvent() is called from server.js's body,
+  // which is after dotenv's config().
+  const BASE_DOMAIN = baseDomain();
 
   // Subdomains that are part of the platform itself, never event slugs.
   // Without this, a request to e.g. dashboard.evenclo.com would be treated
@@ -270,6 +274,10 @@ export function resolveEvent(pool, fallbackEventId) {
     'status',
     'mail',
     'blog',
+    // Staging lives at *.dev.evenclo.com. Production's own wildcard DNS still
+    // matches the bare `dev.evenclo.com`, so without this an event could claim
+    // the slug "dev" and answer on staging's parent host.
+    'dev',
   ]);
 
   return async (req, res, next) => {

@@ -21,6 +21,8 @@
 // in ANDROID_CERT_SHA256, and every email and WhatsApp link starts opening the
 // app — with no change to the link builders again.
 
+import { eventOrigin } from './lib/deployment.js';
+
 const DEFAULT_ANDROID_PACKAGE = 'com.evenclo.attendee';
 
 export function appLinkHost() {
@@ -35,7 +37,7 @@ export const APP_SCHEME = 'evencloattendee';
 // The one link builder. `path` is the destination ON THE EVENT SUBDOMAIN, query
 // string included (`/agenda`, `/meetings?m=<id>`).
 export function appLink(event, path, qrCode) {
-  const direct = `https://${event.slug}.evenclo.com${path}`;
+  const direct = eventOrigin(event, path);
   const withT = qrCode
     ? direct + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(qrCode)
     : direct;

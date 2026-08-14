@@ -6,6 +6,7 @@ import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } 
 import { sendRawEmail } from '../email-templates.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { defaultLandingPage } from '../landing-template.js';
+import { assetBucketName, assetUrl, assetUrlBase } from '../lib/deployment.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
@@ -464,9 +465,9 @@ export default function tenantRoutes(pool) {
       const objectName = `tenants/${req.user.tenant_id}/${randomUUID()}${ext}`;
       const { Storage } = await import('@google-cloud/storage');
       const storage = new Storage();
-      const blob = storage.bucket('evenclo-event-assets').file(objectName);
+      const blob = storage.bucket(assetBucketName()).file(objectName);
       await blob.save(req.file.buffer, { contentType: req.file.mimetype, resumable: false });
-      const url = `https://storage.googleapis.com/evenclo-event-assets/${objectName}`;
+      const url = assetUrl(objectName);
 
       const { rows } = await pool.query(
         `INSERT INTO tenant_media (tenant_id, event_id, url, filename, mimetype, size_bytes, label)
@@ -500,9 +501,9 @@ export default function tenantRoutes(pool) {
       if (!rows.length) return res.status(404).json({ error: 'Not found' });
       // Best-effort GCS delete — don't fail the request if GCS errors
       try {
-        const objectName = rows[0].url.replace('https://storage.googleapis.com/evenclo-event-assets/', '');
+        const objectName = rows[0].url.replace(assetUrlBase(), '');
         const { Storage } = await import('@google-cloud/storage');
-        await new Storage().bucket('evenclo-event-assets').file(objectName).delete();
+        await new Storage().bucket(assetBucketName()).file(objectName).delete();
       } catch (_) {}
       res.json({ deleted: true });
     } catch (err) { next(err); }

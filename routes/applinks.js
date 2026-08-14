@@ -11,6 +11,7 @@
 
 import express from 'express';
 import { assetLinks, appleAppSiteAssociation, APP_SCHEME } from '../app-links.js';
+import { eventOrigin } from '../lib/deployment.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -24,7 +25,7 @@ function destination({ e, d, t }) {
   if (!/^[a-z0-9-]{1,63}$/.test(slug)) return null;
   let path = String(d || '/');
   if (!path.startsWith('/') || path.startsWith('//')) path = '/';
-  const url = `https://${slug}.evenclo.com${path}`;
+  const url = eventOrigin({ slug }, path);
   return t ? url + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(t) : url;
 }
 

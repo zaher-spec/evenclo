@@ -29,6 +29,7 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { safeTz } from '../tz.js';
 import { t } from '../i18n.js';
+import { eventOrigin } from '../lib/deployment.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -129,7 +130,7 @@ export async function loadMe(pool, event, viewer) {
     // cannot show with no signal.
     ticket: {
       qr_code: r.qr_code,
-      qr_image_url: `https://${event.slug}.evenclo.com/qr/${encodeURIComponent(r.qr_code)}.png`,
+      qr_image_url: eventOrigin(event, `/qr/${encodeURIComponent(r.qr_code)}.png`),
       checked_in: !!r.checked_in_at,
     },
     seat: seat.rows[0] || null,

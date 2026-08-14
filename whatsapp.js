@@ -13,6 +13,7 @@ import { validateTemplate, buildMetaPayload } from './whatsapp-template.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
 import { agendaLinkFor } from './routes/agenda.js';
+import { eventOrigin, baseDomain } from './lib/deployment.js';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
 
@@ -62,8 +63,10 @@ export function buildVariables(variableMap, reg, ev) {
 // once. We generate QRs ourselves already (email.js/generateQrCodePng); this
 // serves the identical image from the event's own domain.
 export function qrImageUrl(reg, event) {
-  const host = event && event.slug ? `${event.slug}.evenclo.com` : 'evenclo.com';
-  return `https://${host}/qr/${encodeURIComponent(reg.qr_code || '')}.png`;
+  const path = `/qr/${encodeURIComponent(reg.qr_code || '')}.png`;
+  return event && event.slug
+    ? eventOrigin(event, path)
+    : `https://${baseDomain()}${path}`;
 }
 
 // Send an approved template message through a resolved sending identity.

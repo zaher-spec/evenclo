@@ -1,13 +1,15 @@
 import { Storage } from '@google-cloud/storage';
 import { randomUUID } from 'crypto';
 import path from 'path';
+import { assetBucketName, assetUrl } from './lib/deployment.js';
 
 // Session handout uploader. Same bucket + ADC credential model as
 // image-upload.js, but a wider (document) mime allowlist and a larger cap.
-const BUCKET_NAME = 'evenclo-event-assets';
 
 const storage = new Storage();
-const bucket = storage.bucket(BUCKET_NAME);
+// Resolved per call, not bound at module load: process.env is not
+// populated from .env until server.js's body runs (see lib/deployment.js).
+const bucket = () => storage.bucket(assetBucketName());
 
 const ALLOWED_MIME_TYPES = new Set([
   'application/pdf',
@@ -41,7 +43,7 @@ export function validateHandoutFile(file) {
 export async function uploadHandoutFile(eventId, file) {
   const ext = EXT_BY_MIME[file.mimetype] || path.extname(file.originalname) || '';
   const objectName = `events/${eventId}/handouts/${randomUUID()}${ext}`;
-  const blob = bucket.file(objectName);
+  const blob = bucket().file(objectName);
 
   await blob.save(file.buffer, {
     contentType: file.mimetype,
@@ -51,7 +53,7 @@ export async function uploadHandoutFile(eventId, file) {
   });
 
   return {
-    file_url: `https://storage.googleapis.com/${BUCKET_NAME}/${objectName}`,
+    file_url: assetUrl(objectName),
     file_name: file.originalname || `handout${ext}`,
     mime_type: file.mimetype,
     size_bytes: file.size,

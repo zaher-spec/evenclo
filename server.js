@@ -13,6 +13,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import { resolveEvent, requireTenantUser, roleGate, readToken } from './auth.js';
+import { baseDomain } from './lib/deployment.js';
 import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
 import pagesRoutes from './routes/pages.js';
@@ -166,8 +167,8 @@ app.use(cookieParser());
 // ---------- www -> bare domain redirect ----------
 app.use((req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
-  if (host === 'www.evenclo.com') {
-    return res.redirect(301, `https://evenclo.com${req.originalUrl}`);
+  if (host === `www.${baseDomain()}`) {
+    return res.redirect(301, `https://${baseDomain()}${req.originalUrl}`);
   }
   next();
 });
@@ -175,7 +176,7 @@ app.use((req, res, next) => {
 // ---------- dashboard subdomain root redirect ----------
 app.get('/', (req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
-  if (host === 'dashboard.evenclo.com') {
+  if (host === `dashboard.${baseDomain()}`) {
     return res.redirect('/dashboard.html');
   }
   next();
@@ -246,7 +247,15 @@ try {
 // green while Postgres is unreachable reports that the process is running,
 // which is not the question anyone is asking. Cheap enough to poll every
 // minute, and it is the one probe that would have told you before the room did.
-app.get('/healthz', async (req, res) => {
+// NOT `/healthz`: Google's edge intercepts that exact path and answers its own
+// branded HTML 404 before the request reaches the container — no `server`
+// header, no request-log entry, on production and staging alike. The uptime
+// check aimed at it was therefore measuring Google's error page. Every other
+// candidate probed (`/health`, `/_health`, `/livez`, `/readyz`, `/status`,
+// `/ping`) passes through; the underscore is what keeps this one from ever
+// colliding with a tenant's page slug, since `/:pageSlug` is a catch-all and
+// slugs are [a-z0-9-].
+app.get('/_healthz', async (req, res) => {
   try {
     await pool.query('SELECT 1');
     res.json({ ok: true });
@@ -430,7 +439,7 @@ function trackView(req, pageSlug) {
     let ref = String(req.get('referer') || '').slice(0, 300);
     try { if (ref) ref = new URL(ref).hostname; } catch (e) {}
     // don't count the event's own internal navigation as a referrer
-    if (ref && ref.endsWith('evenclo.com')) ref = '';
+    if (ref && ref.endsWith(baseDomain())) ref = '';
     pool.query(
       `INSERT INTO page_views (event_id, page_slug, referrer, utm_source, utm_medium, utm_campaign)
        VALUES ($1,$2,$3,$4,$5,$6)`,

@@ -6,6 +6,7 @@
 
 import { sendRawEmail } from './email-templates.js';
 import { emailShell, eventOrigin } from './exhibitor-emails.js';
+import { baseDomain } from './lib/deployment.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -41,7 +42,7 @@ export async function sendSpeakerPortalLink({ event, to, token, expiresAt, sessi
 // It carries the note in full: the whole point is that the organizer can decide
 // from their phone whether it needs them now, without signing in.
 export async function sendChangeRequestFiled({ event, to, speakerName, sessionTitle, note }) {
-  const url = `https://dashboard.evenclo.com/program.html?event=${encodeURIComponent(event.id)}&tab=agenda`;
+  const url = `https://dashboard.${baseDomain()}/program.html?event=${encodeURIComponent(event.id)}&tab=agenda`;
   return sendRawEmail({
     toEmail: to.email, toName: to.name || to.email,
     subject: `${speakerName} asked for a change — ${sessionTitle}`,

@@ -1,0 +1,89 @@
+// scripts/test-deployment.mjs — the production/staging split.
+//
+// No database, no network. Two properties are load-bearing:
+//
+//   1. UNSET means production. Every value here defaults to what was hardcoded
+//      before lib/deployment.js existed, so shipping it to prod ahead of
+//      staging changes nothing. This is the ratchet — if it breaks, a deploy
+//      that sets no new env vars has quietly moved production's links.
+//   2. The host test is a real domain test, not a substring one. It backs
+//      lib/cors-origin.js (who may read an authenticated response) and the
+//      session cookie's Domain attribute, so "evil-evenclo.com" matching would
+//      be a genuine cross-origin hole, not a cosmetic bug.
+//
+// Env is read at CALL time, which is what lets one file flip between the two
+// deployments — and is itself the property that keeps a local .env working
+// (see the note at the top of lib/deployment.js).
+
+import assert from 'assert';
+import {
+  baseDomain, assetBucketName, eventOrigin, isOurHost, assetUrl, assetUrlBase,
+} from '../lib/deployment.js';
+import { allowedOrigin } from '../lib/cors-origin.js';
+
+const EV = { slug: 'cairo-ict' };
+
+function withEnv(vars, fn) {
+  const saved = {};
+  for (const [k, v] of Object.entries(vars)) {
+    saved[k] = process.env[k];
+    if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  try { fn(); } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+  }
+}
+
+// ── 1. unset == production ──────────────────────────────────────────────────
+withEnv({ BASE_DOMAIN: undefined, ASSET_BUCKET: undefined }, () => {
+  assert.equal(baseDomain(), 'evenclo.com');
+  assert.equal(assetBucketName(), 'evenclo-event-assets');
+  assert.equal(eventOrigin(EV), 'https://cairo-ict.evenclo.com');
+  assert.equal(eventOrigin(EV, '/agenda'), 'https://cairo-ict.evenclo.com/agenda');
+  assert.equal(assetUrl('tenants/x/y.png'),
+    'https://storage.googleapis.com/evenclo-event-assets/tenants/x/y.png');
+  assert.ok(isOurHost('evenclo.com'));
+  assert.ok(isOurHost('cairo-ict.evenclo.com'));
+  assert.ok(allowedOrigin('https://dashboard.evenclo.com'));
+});
+
+// ── 2. a host test, not a substring test ────────────────────────────────────
+// Each of these CONTAINS "evenclo.com" and none of them is us.
+withEnv({ BASE_DOMAIN: undefined }, () => {
+  for (const bad of ['evil-evenclo.com', 'evenclo.com.evil.io', 'evencloXcom',
+                     'notevenclo.com', '']) {
+    assert.ok(!isOurHost(bad), `isOurHost must reject ${bad}`);
+    assert.ok(!allowedOrigin(`https://${bad}`), `CORS must reject ${bad}`);
+  }
+  assert.ok(!isOurHost(null) && !isOurHost(undefined));
+});
+
+// ── 3. staging is a different deployment, all the way through ───────────────
+withEnv({ BASE_DOMAIN: 'dev.evenclo.com', ASSET_BUCKET: 'evenclo-event-assets-dev' }, () => {
+  assert.equal(eventOrigin(EV), 'https://cairo-ict.dev.evenclo.com');
+  assert.equal(assetUrl('a.png'),
+    'https://storage.googleapis.com/evenclo-event-assets-dev/a.png');
+  assert.ok(isOurHost('cairo-ict.dev.evenclo.com'));
+  assert.ok(isOurHost('dev.evenclo.com'));
+  // The one that is easy to get backwards: on staging, PRODUCTION is a
+  // third-party origin. Nothing on evenclo.com should be able to read a
+  // staging session, and staging's own subdomains must still work.
+  assert.ok(!isOurHost('evenclo.com'), 'prod is not staging');
+  assert.ok(!allowedOrigin('https://dashboard.evenclo.com'), 'prod origin blocked on staging');
+  assert.ok(allowedOrigin('https://cairo-ict.dev.evenclo.com'));
+});
+
+// ── 4. case, and the strip that routes/tenant.js depends on ─────────────────
+// The media DELETE path recovers an object name by stripping assetUrlBase()
+// from a stored URL. If those two ever disagree the strip is a no-op and the
+// delete silently misses.
+withEnv({ BASE_DOMAIN: 'DEV.Evenclo.COM', ASSET_BUCKET: undefined }, () => {
+  assert.equal(baseDomain(), 'dev.evenclo.com');
+  assert.ok(isOurHost('Cairo-ICT.DEV.Evenclo.com'));
+  const name = 'tenants/abc/def.png';
+  assert.equal(assetUrl(name).replace(assetUrlBase(), ''), name);
+});
+
+console.log('test-deployment: all assertions passed');

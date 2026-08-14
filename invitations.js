@@ -15,6 +15,7 @@ import { isEmail } from './auth.js';
 import { sendRawEmail } from './email-templates.js';
 import { normalizePhone, sendTemplate } from './whatsapp.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
+import { eventOrigin } from './lib/deployment.js';
 
 // ── default templates ───────────────────────────────────────
 // Editable per event via email_templates (keys below); these are the fallback
@@ -43,7 +44,7 @@ export function mergeInvite(text, vars = {}) {
 }
 
 export function inviteUrls(event, token) {
-  const base = `https://${event.slug}.evenclo.com`;
+  const base = eventOrigin(event);
   return {
     accept:   `${base}/invite/${encodeURIComponent(token)}/accept`,
     decline:  `${base}/invite/${encodeURIComponent(token)}/decline`,

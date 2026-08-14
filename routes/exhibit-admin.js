@@ -10,6 +10,7 @@ import { streamPrivateFile } from '../private-upload.js';
 import { computeOrder } from '../payments/pricing.js';
 import { listExhibitPackages } from './exhibit.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
+import { eventOrigin } from '../lib/deployment.js';
 import { snapshotEntitlements, findOrCreateExhibitor, ensureExhibitorUser, issueMagicLink, ensureExhibitorPassword, normalizeProfile } from '../packages/sales.js';
 // The dossier is the vendor's own portal view plus what only the organizer
 // sees. Same function the portal calls, so the two can't disagree.
@@ -219,7 +220,7 @@ export default function exhibitAdminRoutes(pool) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(renderExhibitHtml({
         event: ev, packages, embed: true,
-        preview: true, previewApiBase: ev.slug ? `https://${ev.slug}.evenclo.com` : '',
+        preview: true, previewApiBase: ev.slug ? eventOrigin(ev) : '',
         lang: req.query.lang === 'ar' ? 'ar' : 'en',
       }));
     } catch (e) { next(e); }
