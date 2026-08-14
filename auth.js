@@ -359,6 +359,13 @@ export function resolveEvent(pool, fallbackEventId) {
         }
       }
 
+      // A platform host (dashboard.evenclo.com, the run.app URL) resolves no
+      // event and does not need one — the dashboard's static pages are served
+      // below this middleware, and every page route here already guards on
+      // req.isEventSubdomain. 404ing was making express.static unreachable on
+      // any deploy without EVENT_ID set, which is every staging deploy.
+      // Only the event-facing API is an error without an event.
+      if (!req.path.startsWith('/api')) return next();
       return res.status(404).json({ error: 'Event not found' });
     } catch (err) {
       next(err);

@@ -86,4 +86,22 @@ withEnv({ BASE_DOMAIN: 'DEV.Evenclo.COM', ASSET_BUCKET: undefined }, () => {
   assert.equal(assetUrl(name).replace(assetUrlBase(), ''), name);
 });
 
+// ── 5. a platform host with no EVENT_ID must not 404 the static pages ──────
+// Staging sets no EVENT_ID, so dashboard.dev.evenclo.com resolves no event.
+// express.static is mounted BELOW resolveEvent, so a 404 there takes every
+// dashboard HTML page down. Pages fall through; the event API still 404s.
+{
+  const { resolveEvent } = await import('../auth.js');
+  const pool = { query: async () => ({ rows: [] }) };
+  const mw = resolveEvent(pool, undefined);
+  const run = async (path) => {
+    const req = { headers: {}, hostname: 'dashboard.dev.evenclo.com', path, query: {} };
+    let status = null, nexted = false;
+    await mw(req, { status(c) { status = c; return { json: () => {} }; } }, () => { nexted = true; });
+    return { status, nexted };
+  };
+  assert.deepEqual(await run('/admin-dashboard.html'), { status: null, nexted: true });
+  assert.equal((await run('/api/registrants')).status, 404);
+}
+
 console.log('test-deployment: all assertions passed');
