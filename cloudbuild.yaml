@@ -153,7 +153,14 @@ steps:
       # is one attendee APK. Staging leaves it unset (the trigger passes an
       # empty _APP_LINK_HOST), which makes app-links.js return direct URLs —
       # exactly its pre-App-Links behaviour.
-      - '--set-env-vars=EVENT_ID=${_EVENT_ID},BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
+      # NODE_ENV is read in exactly one place in this codebase: the `secure`
+      # flag on every session cookie. Without it both deployments have been
+      # handing out session cookies with no Secure attribute — over HTTPS, so
+      # not exploitable today, but it is one plain-http redirect away from
+      # being. It stays an env var rather than a hardcoded `secure: true`
+      # because local development is served over http://localhost, where a
+      # Secure cookie is silently dropped and nobody can log in.
+      - '--set-env-vars=NODE_ENV=production,EVENT_ID=${_EVENT_ID},BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
       - '--allow-unauthenticated'
       - '--ingress=${_INGRESS}'
       # Chromium does not fit in Cloud Run's 512Mi default: htmlToPdf launches a
