@@ -14,7 +14,7 @@
 import express from 'express';
 import multer from 'multer';
 import { resolveEvent } from '../auth.js';
-import { requireSpeaker, issueSpeakerLink } from '../speaker-auth.js';
+import { requireSpeakerOrAttendee, issueSpeakerLink } from '../speaker-auth.js';
 import { sendSpeakerPortalLink, sendChangeRequestFiled } from '../speaker-emails.js';
 import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
@@ -25,7 +25,11 @@ import { aggregateQuestion } from '../survey-model.js';
 export default function speakerPortalRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
-  const gate = requireSpeaker(pool);
+  // Two doors, one gate: the emailed portal link, or an attendee signed into
+  // the app whose address is on this programme. Every route below inherits both
+  // — which is the point, because a speaker screen that only half works from
+  // the app is worse than one that is not there.
+  const gate = requireSpeakerOrAttendee(pool);
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: HANDOUT_MAX_BYTES } });
   // The only unauthenticated route here, and it sends mail — so it is the only
   // one that needs a fuse. Same limiter the live Q&A uses.

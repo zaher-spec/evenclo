@@ -15,6 +15,7 @@ import { cookieName } from './lib/deployment.js';
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { hashToken } from './packages/sales.js';
+import { readAttendeeToken, attendeeViewer } from './attendee-auth.js';
 
 const COOKIE_NAME = () => cookieName('evenclo_speaker');
 const AUDIENCE = 'speaker';
@@ -111,6 +112,67 @@ export function requireSpeaker(pool) {
       // stops a speaker at event A touching event B by changing an id.
       if (req.event && String(req.event.id) !== String(rows[0].event_id)) {
         return res.status(403).json({ error: 'Wrong event for this sign-in' });
+      }
+      req.speaker = rows[0];
+      next();
+    } catch (err) { next(err); }
+  };
+}
+
+// The SAME gate, plus one more way through it: an attendee signed into the app
+// whose address is on this event's programme.
+//
+// This is what lets the speaker screens live in the attendee app instead of
+// becoming a fourth principal there. It is not a new credential — it is the
+// existing attendee session, re-asked as "is this person also a speaker here".
+// `publish-program` already invites every accepted author to register as a
+// Presenter and already matches speakers on the event's lower(email) index, so
+// the join this makes is one the codebase was making anyway.
+//
+// TWO deliberate narrowings:
+//
+//   The app session ONLY, never the ?t= personal link. attendeeViewer accepts
+//   both, and for an agenda that is right — but ?t= is the attendee's qr_code,
+//   which is printed on a badge that anybody at a congress can photograph. That
+//   is a fine credential for reading your own schedule and a bad one for
+//   editing a professor's bio and replacing their slides. The app session is
+//   email plus a 6-digit code, so it proves the address, which is the whole
+//   basis of the match below.
+//
+//   The speaker row must belong to req.event, exactly as the speaker-token path
+//   pins the event from the session. An attendee's token is already event-
+//   scoped, so both doors end up in the same place: you reach the programme of
+//   the event you are actually at.
+export function requireSpeakerOrAttendee(pool) {
+  const speakerGate = requireSpeaker(pool);
+  return async (req, res, next) => {
+    // A real speaker token wins, so the emailed-link portal is untouched by this.
+    if (readSpeakerToken(req)) return speakerGate(req, res, next);
+
+    const payload = readAttendeeToken(req);
+    if (!payload || payload.type !== 'attendee' || !req.event
+        || String(payload.event_id) !== String(req.event.id)) {
+      return res.status(401).json({ error: 'Not signed in' });
+    }
+    try {
+      // Through attendeeViewer rather than a query of our own, so cancellation,
+      // rejection and "sign out everywhere" are enforced by the one function
+      // that owns those rules instead of a second copy that drifts from it.
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: 'Not signed in' });
+
+      // attendeeViewer never returns an email — it is an agenda resolver, not a
+      // contact record — so the address is asked for here, by id.
+      const { rows: reg } = await pool.query(
+        `SELECT email FROM registrants WHERE id = $1`, [viewer.id]);
+      const email = reg[0] && reg[0].email;
+      if (!email) return res.status(403).json({ error: 'You are not on this event\'s programme' });
+
+      const { rows } = await pool.query(
+        `SELECT * FROM speakers WHERE event_id = $1 AND lower(email) = lower($2) LIMIT 1`,
+        [req.event.id, email]);
+      if (!rows.length) {
+        return res.status(403).json({ error: 'You are not on this event\'s programme' });
       }
       req.speaker = rows[0];
       next();

@@ -24,7 +24,7 @@
 import express from 'express';
 import multer from 'multer';
 import { resolveEvent } from '../auth.js';
-import { attendeeViewer } from '../attendee-auth.js';
+import { attendeeViewer, readAttendeeToken } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { safeTz } from '../tz.js';
@@ -461,6 +461,15 @@ export default function attendeeRoutes(pool) {
       if (!viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
       const data = await loadMe(pool, req.event, viewer);
       if (!data) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
+      // Is this person also on the programme? The app draws its speaker screens
+      // off this and nothing else, so it is computed against exactly what
+      // requireSpeakerOrAttendee will accept — the app session, never the ?t=
+      // link — or the app would show a door that answers 401 when pushed.
+      const tok = readAttendeeToken(req);
+      const mine = data.registrant && data.registrant.email;
+      data.is_speaker = !!(tok && tok.type === 'attendee' && mine && (await pool.query(
+        `SELECT 1 FROM speakers WHERE event_id = $1 AND lower(email) = lower($2) LIMIT 1`,
+        [req.event.id, mine])).rows.length);
       res.json(data);
     } catch (e) { next(e); }
   });
