@@ -7,7 +7,7 @@ import { sendRawEmail } from '../email-templates.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { defaultLandingPage } from '../landing-template.js';
 import { assetBucketName, assetUrl, assetUrlBase } from '../lib/deployment.js';
-import { uploadEventImage, validateImageFile } from '../image-upload.js';
+import { uploadEventImage, validateImageFile, validateSplashPng } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
@@ -334,6 +334,12 @@ export default function tenantRoutes(pool) {
         // (migrations/077, edited on app-settings.html). Same "only ever
         // narrows" rule as the four above, enforced in app-modules.js.
         'app_modules',
+        // The tenant's own splash, shown once after the attendee picks which
+        // event they are here for (migrations/078). The logo and the two
+        // colours the app wears are the event's own `logo_url` /
+        // `primary_color` / `accent_color` above — this is the one piece of app
+        // branding with no equivalent on the website.
+        'app_splash_url',
         // Design tokens the six colour/font columns can't hold — display and
         // mono faces, type scale, hairlines, container width
         // (migrations/045, shape documented at section-renderer.js#themeVars).
@@ -457,7 +463,13 @@ export default function tenantRoutes(pool) {
       );
       if (!rows.length) return res.status(404).json({ error: 'Event not found' });
 
-      const validation = validateImageFile(req.file);
+      // `?kind=splash` is the one image on an event with a single right size —
+      // it is drawn edge to edge on a phone. Checked here as well as in the
+      // browser because the browser check is a courtesy to whoever is picking
+      // the file, not a rule.
+      const validation = req.query.kind === 'splash'
+        ? validateSplashPng(req.file)
+        : validateImageFile(req.file);
       if (!validation.ok) {
         return res.status(400).json({ error: validation.error });
       }

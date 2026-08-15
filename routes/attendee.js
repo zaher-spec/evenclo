@@ -333,6 +333,10 @@ export async function loadBootstrap(pool, event) {
       timezone: safeTz(event.timezone),
       venue_name: event.venue_name, venue_city: event.venue_city, venue_address: event.venue_address,
       logo_url: event.logo_url,
+      // Shown once, after the attendee has picked which event they are here
+      // for — the app cannot know whose brand to wear before that (migration
+      // 078). Null is the normal case and means our own splash plays alone.
+      splash_url: event.app_splash_url || null,
       theme: {
         primary_color: event.primary_color, accent_color: event.accent_color,
         bg_color: event.bg_color, surface_color: event.surface_color,

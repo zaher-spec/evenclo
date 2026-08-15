@@ -38,6 +38,21 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .tag { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); margin-left:7px; vertical-align:1px; }
 .tag.none { background:#fdecef; color:var(--danger); }
 
+/* Brand: two uploads side by side, two colours under them. */
+.brand { display:flex; gap:22px; flex-wrap:wrap; }
+.brand .up { flex:1; min-width:220px; }
+.prev { height:74px; border:1px dashed var(--border); border-radius:9px; background:var(--surface2);
+  display:flex; align-items:center; justify-content:center; overflow:hidden; margin-bottom:9px; }
+.prev.tall { height:150px; }
+.prev img { max-width:100%; max-height:100%; object-fit:contain; }
+.prev .none { font-size:11px; color:var(--dim); }
+.upbtns { display:flex; gap:8px; }
+.colors { display:flex; gap:22px; flex-wrap:wrap; margin-top:18px; padding-top:16px; border-top:1px solid var(--border); }
+.colors > div { flex:1; min-width:220px; }
+.pick { display:flex; gap:8px; align-items:center; }
+.pick input[type=color] { width:44px; height:34px; padding:2px; cursor:pointer; flex:none; }
+.pick input[type=text] { font-family:ui-monospace,Menlo,monospace; text-transform:uppercase; }
+
 .bar { position:fixed; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--border);
   padding:11px 16px; display:flex; justify-content:flex-end; gap:10px; align-items:center; z-index:50; }
 .bar .hint { margin-right:auto; }
@@ -56,6 +71,62 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
     <p class="hint">This is the app only. Hiding <b>Feedback</b> does not close your surveys, and hiding
       <b>Alerts</b> does not stop a notification you send — it hides where they are read.</p>
     <div id="mods" style="margin-top:14px;"><p class="sub">Loading…</p></div>
+  </div>
+
+  <div class="card">
+    <h3>Your brand in the app</h3>
+    <p class="sub">Nothing here changes the sign-in screen — until someone signs in, the app has no idea
+      which event they are coming to. From the moment they pick it, the app is yours: your logo on the
+      event picker, the home screen, the menu and the badge, your splash while it opens, and your two
+      colours everywhere ours used to be.</p>
+    <p class="warn">The logo and the two colours are your <b>event</b> brand — the same ones your website
+      uses. Change them here and the site changes too, which is usually what you want.</p>
+
+    <div class="brand">
+      <div class="up">
+        <label>Logo</label>
+        <div class="prev" id="logo-prev"></div>
+        <div class="upbtns">
+          <button class="btn" id="logo-pick">Upload</button>
+          <button class="btn" id="logo-clear">Remove</button>
+        </div>
+        <p class="hint">PNG or SVG, wider than it is tall. It is drawn on dark backgrounds as well as
+          light ones, so a version that survives both reads best.</p>
+        <input type="file" id="logo-file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden />
+      </div>
+
+      <div class="up">
+        <label>Splash screen</label>
+        <div class="prev tall" id="splash-prev"></div>
+        <div class="upbtns">
+          <button class="btn" id="splash-pick">Upload</button>
+          <button class="btn" id="splash-clear">Remove</button>
+        </div>
+        <p class="hint">PNG, exactly <b>1242 × 2688px</b>. Shown full screen for a moment after the
+          attendee picks your event. Keep anything important away from the edges.</p>
+        <input type="file" id="splash-file" accept="image/png" hidden />
+      </div>
+    </div>
+
+    <div class="colors">
+      <div>
+        <label>Main colour</label>
+        <div class="pick">
+          <input type="color" id="primary-c" />
+          <input type="text" id="primary-t" maxlength="7" placeholder="#624185" spellcheck="false" />
+        </div>
+        <p class="hint">Buttons, headings, the menu, the band across the badge.</p>
+      </div>
+      <div>
+        <label>Accent colour</label>
+        <div class="pick">
+          <input type="color" id="accent-c" />
+          <input type="text" id="accent-t" maxlength="7" placeholder="#FFA345" spellcheck="false" />
+        </div>
+        <p class="hint">The one thing happening now — a live session, an unread alert.</p>
+      </div>
+    </div>
+    <p class="hint" id="contrast-note" style="margin-top:10px;"></p>
   </div>
 
   <div class="card">
@@ -99,13 +170,21 @@ const RAILS = [
   ['app_show_sponsors',   'Sponsors',   'Your sponsor tiers.'],
 ];
 
+// The one image on an event with a single right size — it is drawn edge to
+// edge on a phone. Same numbers as image-upload.js#SPLASH_SIZE; checked here
+// so whoever is picking the file hears about it before the upload, and there
+// so the rule holds without a browser.
+const SPLASH_W = 1242, SPLASH_H = 2688;
+const DEFAULT_PRIMARY = '#624185', DEFAULT_ACCENT = '#FFA345';
+
 let CATALOGUE = [];
 let AVAILABLE = {};   // the derived answer: does this event have anything behind it
 let stored = {};      // events.app_modules, as edited on this page
 let rails = {};       // the four app_show_* columns
-let clean = '';       // a snapshot of both, to tell dirty from untouched
+let brand = {};       // logo_url, app_splash_url, primary_color, accent_color
+let clean = '';       // a snapshot of all three, to tell dirty from untouched
 
-function snapshot(){ return JSON.stringify([stored, rails]); }
+function snapshot(){ return JSON.stringify([stored, rails, brand]); }
 function markDirty(){ $('save').disabled = snapshot() === clean; }
 
 // A module is OFF only if the organizer said so. Everything else — including a
@@ -142,6 +221,105 @@ function renderRails(){
     + '</div>').join('');
 }
 
+// ---------- brand ----------
+
+function renderBrand(){
+  $('logo-prev').innerHTML = brand.logo_url
+    ? '<img src="'+esc(brand.logo_url)+'" alt="" />' : '<span class="none">No logo</span>';
+  $('splash-prev').innerHTML = brand.app_splash_url
+    ? '<img src="'+esc(brand.app_splash_url)+'" alt="" />' : '<span class="none">No splash screen</span>';
+  const p = brand.primary_color || DEFAULT_PRIMARY, a = brand.accent_color || DEFAULT_ACCENT;
+  $('primary-c').value = p; $('primary-t').value = p;
+  $('accent-c').value = a; $('accent-t').value = a;
+  // A colour too pale to see on the app's light background is deepened until
+  // it can be — same rule and same 3:1 threshold as brand.js#readableAgainst
+  // in the app. Said here so an organizer who notices the difference knows why,
+  // rather than filing it as a bug.
+  const weak = [['Main', p], ['Accent', a]].filter(([, c]) => ratio(c, '#F6F2EB') < 3).map(([n]) => n);
+  $('contrast-note').textContent = weak.length
+    ? weak.join(' and ') + (weak.length > 1 ? ' colours are' : ' colour is')
+      + ' too pale to see on the app’s light background, so the app will show a deeper shade of it. '
+      + 'A darker colour here keeps it exactly as you picked it.'
+    : '';
+}
+
+// WCAG relative luminance, the same maths theme.js does on the phone.
+function ratio(x, y){
+  const lum = h => {
+    const m = /^#?([0-9a-f]{6})$/i.exec(String(h||'')); if (!m) return null;
+    const n = parseInt(m[1],16);
+    const ch = [(n>>16)&255,(n>>8)&255,n&255].map(v => { const s=v/255;
+      return s <= 0.03928 ? s/12.92 : Math.pow((s+0.055)/1.055, 2.4); });
+    return 0.2126*ch[0] + 0.7152*ch[1] + 0.0722*ch[2];
+  };
+  const a = lum(x), b = lum(y);
+  if (a === null || b === null) return 21;
+  return (Math.max(a,b)+0.05) / (Math.min(a,b)+0.05);
+}
+
+// The upload happens now and the URL is held in `brand` until Save — so an
+// upload that is never saved costs a file in the bucket and nothing else, and
+// Remove is undoable right up until the moment Save is pressed.
+async function upload(file, kind){
+  const fd = new FormData();
+  fd.append('image', file);
+  const res = await fetch('/dashboard/api/events/'+eventId+'/images'+(kind ? '?kind='+kind : ''),
+    { method:'POST', credentials:'include', body: fd });
+  const data = await res.json().catch(()=>({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP '+res.status));
+  return data.url;
+}
+
+// Reading the pixels before sending them: a rejection that arrives instantly
+// and names the size found beats one that arrives after a 2MB upload.
+function pngSize(file){
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); resolve({ w: img.naturalWidth, h: img.naturalHeight }); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file is not a readable image.')); };
+    img.src = url;
+  });
+}
+
+$('logo-pick').onclick = () => $('logo-file').click();
+$('splash-pick').onclick = () => $('splash-file').click();
+$('logo-clear').onclick = () => { brand.logo_url = null; renderBrand(); markDirty(); };
+$('splash-clear').onclick = () => { brand.app_splash_url = null; renderBrand(); markDirty(); };
+
+$('logo-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try { brand.logo_url = await upload(f); renderBrand(); markDirty(); toast('Logo uploaded — press Save'); }
+  catch(err){ toast(err.message, true); }
+};
+
+$('splash-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    if (f.type !== 'image/png') throw new Error('The splash screen must be a PNG.');
+    const { w, h } = await pngSize(f);
+    if (w !== SPLASH_W || h !== SPLASH_H) {
+      throw new Error('The splash screen must be exactly '+SPLASH_W+'×'+SPLASH_H+'px. That one is '+w+'×'+h+'px.');
+    }
+    brand.app_splash_url = await upload(f, 'splash');
+    renderBrand(); markDirty(); toast('Splash screen uploaded — press Save');
+  } catch(err){ toast(err.message, true); }
+};
+
+// Two controls on one value: the swatch and the hex box. A half-typed hex is
+// not pushed anywhere — `#62` is not a colour and would blank the swatch under
+// the cursor.
+for (const [key, c, t] of [['primary_color','primary-c','primary-t'], ['accent_color','accent-c','accent-t']]){
+  $(c).oninput = e => { brand[key] = e.target.value.toUpperCase(); $(t).value = brand[key]; markDirty(); renderBrand(); };
+  $(t).oninput = e => {
+    const v = e.target.value.trim();
+    if (!/^#[0-9a-f]{6}$/i.test(v)) return;
+    brand[key] = v.toUpperCase(); $(c).value = brand[key]; markDirty();
+  };
+}
+
 // One listener for the whole page rather than one per control — the rows are
 // re-rendered on every toggle, and a per-node handler would be re-bound each
 // time or leak.
@@ -172,7 +350,7 @@ document.addEventListener('input', e => {
 $('save').onclick = async () => {
   $('save').disabled = true;
   try {
-    await api('/events/'+eventId, { method:'PATCH', body: Object.assign({ app_modules: stored }, rails) });
+    await api('/events/'+eventId, { method:'PATCH', body: Object.assign({ app_modules: stored }, rails, brand) });
     await load();
     toast('Saved');
   } catch(e){ toast(e.message, true); $('save').disabled = false; }
@@ -196,8 +374,14 @@ async function load(){
     const ev = (await api('/events') || []).find(e => e.id === eventId) || {};
     rails = {};
     for (const [k] of RAILS) rails[k] = ev[k] !== false;
-  } catch(e){ rails = {}; }
-  renderMods(); renderRails();
+    brand = {
+      logo_url: ev.logo_url || null,
+      app_splash_url: ev.app_splash_url || null,
+      primary_color: ev.primary_color || DEFAULT_PRIMARY,
+      accent_color: ev.accent_color || DEFAULT_ACCENT,
+    };
+  } catch(e){ rails = {}; brand = {}; }
+  renderMods(); renderRails(); renderBrand();
   clean = snapshot();
   $('save').disabled = true;
 }

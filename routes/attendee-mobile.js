@@ -44,7 +44,7 @@ async function registrationsByEmail(pool, email) {
   const { rows } = await pool.query(
     `SELECT DISTINCT ON (r.event_id)
             r.id AS registrant_id, r.full_name, r.email, r.event_id,
-            e.slug AS event_slug, e.title AS event_title, e.starts_at,
+            e.slug AS event_slug, e.title AS event_title, e.logo_url AS event_logo, e.starts_at,
             to_jsonb(e.*) AS event
        FROM registrants r
        JOIN events e ON e.id = r.event_id
@@ -65,6 +65,9 @@ function sessionsFor(req, rows) {
     event_id: r.event_id,
     event_slug: r.event_slug,
     event_title: r.event_title,
+    // The picker is the first screen that knows which event this is, so it is
+    // the first that can wear its logo. Null falls back to the initials mark.
+    event_logo: r.event_logo || null,
   }));
 }
 
@@ -178,7 +181,7 @@ export default function attendeeMobileAuthRoutes(pool) {
       if (!qr) return res.status(400).json({ error: 'Missing code' });
       const { rows } = await pool.query(
         `SELECT r.id AS registrant_id, r.full_name, r.event_id,
-                e.slug AS event_slug, e.title AS event_title
+                e.slug AS event_slug, e.title AS event_title, e.logo_url AS event_logo
            FROM registrants r JOIN events e ON e.id = r.event_id
           WHERE r.qr_code = $1 AND r.status = ANY($2::text[]) LIMIT 1`,
         [qr, SIGNIN_STATUSES]);
