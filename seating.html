@@ -147,6 +147,10 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 
 <script src="/shell.js"></script>
 <script type="module">
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 // seatPositions is THE seat geometry, shared with seating-renderer.js on the
 // server. Importing it is the whole reason this script is a module: the editor
 // and the public plan must place seat 7 in the same spot.
@@ -697,7 +701,7 @@ function renderPublish() {
     : 'The public plan shows no names. Give each attendee <code>/seating?t=THEIR_QR_CODE</code> — their own seat is highlighted, nobody else is named.';
   const link = document.getElementById('public-link');
   if (ev.seating_public && ev.slug) {
-    link.style.display = ''; link.href = `https://${ev.slug}.evenclo.com/seating`;
+    link.style.display = ''; link.href = `https://${ev.slug}.${BASE_DOMAIN}/seating`;
   } else link.style.display = 'none';
 }
 document.getElementById('sp-public').addEventListener('change', async e => {

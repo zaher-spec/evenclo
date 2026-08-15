@@ -381,6 +381,10 @@
 <div id="toast" class="toast hidden"></div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 const API = '/dashboard/api';
 let session = null; // { id, tenant_id, email, first_name, last_name, role }
 let events = [];
@@ -645,14 +649,14 @@ function renderEvents() {
           <span class="pill ${e.status === 'published' ? 'pill-published' : 'pill-draft'}">${escapeHtml(e.status)}</span>
         </div>
         <div class="meta">
-          <a href="https://${escapeHtml(e.slug)}.evenclo.com" target="_blank" rel="noopener">${escapeHtml(e.slug)}.evenclo.com ↗</a>
+          <a href="https://${escapeHtml(e.slug)}.${BASE_DOMAIN}" target="_blank" rel="noopener">${escapeHtml(e.slug)}.${BASE_DOMAIN} ↗</a>
           ${e.venue_name || e.venue_city ? ' · ' + [e.venue_name, e.venue_city].filter(Boolean).map(escapeHtml).join(', ') : ''}
         </div>
       </div>
       <div class="actions">
         ${session && session.role === 'checkin'
           ? `<a class="btn-primary" href="/checkin.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Check-in</a>`
-          : `<a class="btn-secondary" href="https://${escapeHtml(e.slug)}.evenclo.com/admin.html" target="_blank" rel="noopener" style="text-decoration:none;">Manage</a>
+          : `<a class="btn-secondary" href="https://${escapeHtml(e.slug)}.${BASE_DOMAIN}/admin.html" target="_blank" rel="noopener" style="text-decoration:none;">Manage</a>
              <button class="btn-secondary edit-btn">Edit</button>
              <button class="btn-danger del-btn">Delete</button>`}
       </div>
@@ -681,7 +685,7 @@ document.getElementById('open-create-event').addEventListener('click', () => {
 function openEditEventModal(ev) {
   const modal = openModal(`
     <h3>Edit event</h3>
-    <p class="sub">${escapeHtml(ev.slug)}.evenclo.com — the address can't be changed here.</p>
+    <p class="sub">${escapeHtml(ev.slug)}.${BASE_DOMAIN} — the address can't be changed here.</p>
     <form id="edit-event-form">
       <label for="ee-title">Event title</label>
       <input id="ee-title" required value="${escapeHtml(ev.title)}" />
@@ -707,7 +711,7 @@ function openEditEventModal(ev) {
   modal.querySelector('#cancel-edit-event').addEventListener('click', closeModal);
 
   modal.querySelector('#delete-event-btn').addEventListener('click', async () => {
-    if (!confirm(`Delete "${ev.title}"? This can't be undone, and ${ev.slug}.evenclo.com will stop working.`)) return;
+    if (!confirm(`Delete "${ev.title}"? This can't be undone, and ${ev.slug}.${BASE_DOMAIN} will stop working.`)) return;
     try {
       await api(`/events/${ev.id}`, { method: 'DELETE' });
       closeModal();

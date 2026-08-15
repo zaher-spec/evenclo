@@ -1033,8 +1033,12 @@
 </div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
   const host = window.location.hostname.toLowerCase();
-  const isEventSubdomain = host.endsWith('.evenclo.com') &&
+  const isEventSubdomain = host.endsWith('.' + BASE_DOMAIN) &&
     !['dashboard','www','app','admin','api','docs','status','mail','blog'].includes(host.split('.')[0]);
 
   const API = '';            // base for public event API: /api/fields, /api/registrants etc.
@@ -1367,8 +1371,8 @@
       { done: !!(ev.title && ev.starts_at && ev.venue_name), label: 'Complete event details (name, date, venue)', action: null },
       { done: published, label: 'Publish your landing page', action: () => openPageEditorRouter(ev) },
       { done: types.length > 0, label: 'Configure your registration form & ticket types', action: () => fbOpen(ev.id) },
-      { done: (stats && stats.total > 0), label: 'Receive your first registration (try a test one)', action: () => window.open(`https://${ev.slug}.evenclo.com/`, '_blank') },
-      { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => window.location.href = 'https://evenclo.com/dashboard.html' },
+      { done: (stats && stats.total > 0), label: 'Receive your first registration (try a test one)', action: () => window.open(`https://${ev.slug}.${BASE_DOMAIN}/`, '_blank') },
+      { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => window.location.href = `https://${BASE_DOMAIN}/dashboard.html` },
     ];
     document.getElementById('ov-checklist').innerHTML = items.map((it, i) => `
       <div class="ov-check ${it.done ? 'done' : ''}">
@@ -1881,7 +1885,7 @@ async function openLandingPageEditor(ev) {
       <h3>Edit page — ${escapeHtml(ev.title)}</h3>
       <button type="button" class="btn-text" id="close-page-editor">Close</button>
     </div>
-    <p class="sub" style="margin-bottom:14px;">Changes here affect ${escapeHtml(ev.slug)}.evenclo.com directly. Preview updates as you type; nothing goes live until you save.</p>
+    <p class="sub" style="margin-bottom:14px;">Changes here affect ${escapeHtml(ev.slug)}.${BASE_DOMAIN} directly. Preview updates as you type; nothing goes live until you save.</p>
     <div class="editor-tabs">
       <button type="button" class="editor-tab active" data-tab="html">HTML</button>
       <button type="button" class="editor-tab" data-tab="css">CSS</button>

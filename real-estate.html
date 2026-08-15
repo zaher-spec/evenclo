@@ -253,6 +253,10 @@ tbody tr:hover td { background:var(--surface2); }
 
 <script src="/shell.js"></script>
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 'use strict';
 const DASH = '/dashboard/api';
 const state = { projects: [], project: null, scene: null, events: [] };
@@ -902,7 +906,7 @@ function renderBinds(){
   $('bind-list').innerHTML = bound.length ? bound.map(b => `
     <div class="item" style="cursor:default;">
       <div class="it-main"><div class="it-name">${esc(b.title)}</div>
-        <div class="it-meta">${esc(b.slug)}.evenclo.com/explore</div></div>
+        <div class="it-meta">${esc(b.slug)}.${BASE_DOMAIN}/explore</div></div>
       <button class="btn btn-sm btn-danger" data-unbind="${esc(b.id)}">Remove</button>
     </div>`).join('') : '<div class="empty">Not shown at any event yet.</div>';
   $('bind-list').querySelectorAll('[data-unbind]').forEach(b =>

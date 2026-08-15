@@ -98,7 +98,7 @@
     <input id="f-title" placeholder="e.g. Nova Summit 2026" />
     <label for="f-slug">Slug (subdomain) *</label>
     <input id="f-slug" pattern="[a-z0-9-]+" placeholder="nova-summit-2026" />
-    <div class="slug-preview">Your page: <b id="slug-prev">your-slug</b>.evenclo.com</div>
+    <div class="slug-preview">Your page: <b id="slug-prev">your-slug</b>.<span id="slug-base"></span></div>
     <label for="f-status">Status</label>
     <select id="f-status"><option value="draft">Draft</option><option value="published">Published</option></select>
     <div class="row">
@@ -190,6 +190,11 @@
 </div>
 <script src="/tz-browser.js"></script>
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
+document.getElementById('slug-base').textContent = BASE_DOMAIN;
 const API = '/dashboard/api';
 const $ = id => document.getElementById(id);
 const val = id => ($(id).value || '').trim();
@@ -413,8 +418,8 @@ async function createEvent(withInvites) {
   // success
   $('succ-name').textContent = event.title;
   $('succ-sub').innerHTML = `Nice — <b>${esc(event.title)}</b> is ready${logoWarn}.`;
-  $('succ-view').href = `https://${event.slug}.evenclo.com/`;
-  $('succ-admin').href = `https://${event.slug}.evenclo.com/admin.html`;
+  $('succ-view').href = `https://${event.slug}.${BASE_DOMAIN}/`;
+  $('succ-admin').href = `https://${event.slug}.${BASE_DOMAIN}/admin.html`;
   let sum = '';
   if (invites.length) {
     sum = `Invited ${sent} teammate${sent === 1 ? '' : 's'}${sent ? ' — they\'ll get an email to set a password.' : '.'}`;

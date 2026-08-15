@@ -82,6 +82,10 @@ tr:last-child td { border-bottom:none; }
 </div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
@@ -212,7 +216,7 @@ async function load(){
     const d=await api(`/events/${eventId}/reports`);
     CATALOG=d.reports; current=CATALOG[0].key;
     $('ev').textContent=d.event.title||'';
-    $('back').href=`https://${d.event.slug}.evenclo.com/admin.html`;
+    $('back').href=`https://${d.event.slug}.${BASE_DOMAIN}/admin.html`;
     renderPicker();
     load();
   }catch(e){ $('picker').innerHTML=`<p class="err">${esc(e.message)}</p>`; }

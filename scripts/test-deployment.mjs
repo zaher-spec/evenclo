@@ -120,4 +120,27 @@ withEnv({ BASE_DOMAIN: 'DEV.Evenclo.COM', ASSET_BUCKET: undefined }, () => {
   });
 }
 
+// ── 7. no dashboard page may build a link from a literal evenclo.com ────────
+// lib/deployment.js fixed the server's link builders; the browser's half was
+// still 20 hardcoded copies, which is how a staging screen handed out
+// https://<slug>.evenclo.com and sent someone into production. Pages derive
+// the base from location.hostname minus its first label, same as shell.js.
+{
+  const fs = await import('node:fs');
+  // Deliberate: marketing chrome and the KB live on production for everyone.
+  const ALLOWED = /knowledge\.evenclo\.com|Powered by evenclo|https:\/\/evenclo\.com"[^>]*>\s*(Powered|evenclo)/;
+  const offenders = [];
+  for (const f of fs.readdirSync('.').filter(f => f.endsWith('.html'))) {
+    fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {
+      if (!/evenclo\.com/.test(line)) return;
+      if (/^\s*(\/\/|\*|<!--)/.test(line)) return;   // a comment is not a link
+      if (!/https?:|href/i.test(line)) return;       // prose, not a URL
+      if (ALLOWED.test(line)) return;
+      offenders.push(`${f}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(offenders, [],
+    `hardcoded evenclo.com in a link builder — use BASE_DOMAIN:\n  ${offenders.join('\n  ')}`);
+}
+
 console.log('test-deployment: all assertions passed');

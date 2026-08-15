@@ -259,6 +259,10 @@ textarea.code { font-family: 'SF Mono', Consolas, Monaco, monospace; font-size: 
 <div id="toast"></div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 'use strict';
 // ═══════════════════════════════════════════════════════════════
 //  evenclo Page Editor v2 — full-screen WYSIWYG landing builder
@@ -420,7 +424,7 @@ async function saveSection(sectionId, body, opts = {}) {
     FONTS = fonts.FONTS; FONT_WEIGHTS = fonts.FONT_WEIGHTS;
     $('event-name').textContent = event_.title;
     document.title = `${event_.title} — Page Editor`;
-    if (event_.slug) $('view-live').href = `https://${event_.slug}.evenclo.com/`; else $('view-live').style.display = 'none';
+    if (event_.slug) $('view-live').href = `https://${event_.slug}.${BASE_DOMAIN}/`; else $('view-live').style.display = 'none';
 
     pages = await api(`/events/${eventId}/pages`);
     if (!pages || !pages.length) {
@@ -1567,7 +1571,7 @@ function openNewPageDrawer() {
     <input type="text" id="np-title" placeholder="e.g. Speakers" />
     <label>Slug (URL path)</label>
     <input type="text" id="np-slug" placeholder="e.g. speakers" />
-    <p class="field-note">The page will live at ${escapeHtml(event_.slug || 'your-event')}.evenclo.com/&lt;slug&gt;. It stays unlisted until you link to it and publish.</p>
+    <p class="field-note">The page will live at ${escapeHtml(event_.slug || 'your-event')}.${BASE_DOMAIN}/&lt;slug&gt;. It stays unlisted until you link to it and publish.</p>
     <button class="btn btn-primary" id="np-create" style="margin-top:14px;width:100%;justify-content:center;">Create page</button>`;
   $('np-preset').addEventListener('change', () => {
     const p = PAGE_PRESETS[$('np-preset').value];

@@ -76,6 +76,10 @@ a.export { color:var(--purple); font-weight:700; text-decoration:none; font-size
 <div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
@@ -92,7 +96,7 @@ let SETTINGS=null, share=new Set(), curExhibitor='', EVENT=null;
   if(!eventId){ $('wrap').innerHTML='<div class="muted">Missing ?event= parameter.</div>'; return; }
   try{
     const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
-    if(ev){ EVENT=ev; TZ=ev.timezone||'UTC'; $('ev').textContent=ev.title; document.title=ev.title+' — Leads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
+    if(ev){ EVENT=ev; TZ=ev.timezone||'UTC'; $('ev').textContent=ev.title; document.title=ev.title+' — Leads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.'+BASE_DOMAIN+'/admin.html'; }
     render();
     await Promise.all([loadSettings(), loadShare(), loadDashboard(), loadLeads()]);
   }catch(err){ $('wrap').innerHTML='<div class="muted">'+esc(err.message)+'</div>'; }
@@ -156,7 +160,7 @@ function ago(ts){
 
 async function loadShare(){
   const body=$('share-body'); body.classList.remove('muted');
-  const captureUrl = EVENT ? ('https://'+EVENT.slug+'.evenclo.com/lead-capture.html') : '';
+  const captureUrl = EVENT ? ('https://'+EVENT.slug+'.'+BASE_DOMAIN+'/lead-capture.html') : '';
   let data={exhibitors:[]};
   try{ data=await api('/events/'+eventId+'/lead-exhibitors'); }catch(e){}
   const rows=data.exhibitors||[];

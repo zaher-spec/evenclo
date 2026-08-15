@@ -306,6 +306,10 @@
 <div id="toast" class="toast hidden"></div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 const API = '/admin/api';
 let session = null; // { id, email, first_name, last_name, role }
 let tenants = [];
@@ -602,7 +606,7 @@ function renderEventsTable() {
         ${activeTenant.events.map(e => `
           <tr>
             <td>${escapeHtml(e.title)}</td>
-            <td><a class="subdomain-link" href="https://${escapeHtml(e.slug)}.evenclo.com" target="_blank" rel="noopener">${escapeHtml(e.slug)}.evenclo.com ↗</a></td>
+            <td><a class="subdomain-link" href="https://${escapeHtml(e.slug)}.${BASE_DOMAIN}" target="_blank" rel="noopener">${escapeHtml(e.slug)}.${BASE_DOMAIN} ↗</a></td>
             <td><span class="pill ${e.status === 'published' ? 'pill-published' : 'pill-draft'}">${escapeHtml(e.status)}</span></td>
             <td>${[e.venue_name, e.venue_city].filter(Boolean).map(escapeHtml).join(', ') || '—'}</td>
           </tr>

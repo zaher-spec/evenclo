@@ -95,6 +95,10 @@ tr:last-child td { border-bottom:none; }
 </div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
@@ -155,7 +159,7 @@ async function loadDetail(){
   try{ results=await api(`/events/${eventId}/surveys/${s.id}/results`); }
   catch(e){ err=e.message; }
 
-  const url=`https://${EVENT.slug}.evenclo.com/survey/${s.id}`;
+  const url=`https://${EVENT.slug}.${BASE_DOMAIN}/survey/${s.id}`;
   const csv=`${DASH}/events/${eventId}/surveys/${s.id}/export.csv`;
 
   $('detail').innerHTML=`
@@ -428,7 +432,7 @@ $('new-poll').onclick=()=>{
     try{ TEMPLATES=(await api(`/events/${eventId}/email-templates`)).templates||[]; CAN_SEND=true; }
     catch{ TEMPLATES=[]; CAN_SEND=false; }
     $('ev').textContent=EVENT.title||'';
-    $('back').href=`https://${EVENT.slug}.evenclo.com/admin.html`;
+    $('back').href=`https://${EVENT.slug}.${BASE_DOMAIN}/admin.html`;
     $('new-session').innerHTML=SESSIONS.length
       ? SESSIONS.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')
       : '<option value="">No sessions yet</option>';

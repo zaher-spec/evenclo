@@ -44,6 +44,10 @@ tr:last-child td { border-bottom:none; }
 <div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
 
 <script>
+// Staging runs the same image on dev.evenclo.com, so every link to an event
+// must be built from the host we are actually on — a literal evenclo.com here
+// is a staging screen sending someone into production.
+const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 'use strict';
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
@@ -57,7 +61,7 @@ async function api(p,o={}){ const m=(o.method||'GET').toUpperCase();
   if(eventId){
     try{
       const all=await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
-      if(ev){ $('ev').textContent=ev.title; document.title=ev.title+' — Meta Ads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.evenclo.com/admin.html'; }
+      if(ev){ $('ev').textContent=ev.title; document.title=ev.title+' — Meta Ads'; if(window.EvenShell) EvenShell.setEvent(ev); $('back').href='https://'+ev.slug+'.'+BASE_DOMAIN+'/admin.html'; }
     }catch(e){}
   } else { $('back').href='/'; }
   render();
