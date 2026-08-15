@@ -1,6 +1,7 @@
 // Delivery 3: DB-backed email templates shared by public registration,
 // resends, approvals, waitlist promotions, and campaigns.
 import { generateQrCodePng } from './email.js';
+import { reportError } from './error-reporting.js';
 import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
 import { agendaLinkFor } from './routes/agenda.js';
 
@@ -90,9 +91,28 @@ export async function getEventTemplate(pool, eventId, key, fallback, lang = 'en'
   return rows[0] || fallback;
 }
 
+// Returns { ok: true } or { ok: false, error }. It has NEVER thrown, and that
+// is deliberate — a failed send must not fail a registration. But every caller
+// that wrapped it in try/catch was therefore catching nothing, and several then
+// answered { ok: true } to a human waiting for a code that was never sent.
+//
+// The contract stays (invitations.js and others already read `.ok` correctly);
+// what is new is that a failure can no longer be invisible. Reporting it HERE
+// rather than at each call site is the point: there are five senders today and
+// the next one will not have to remember.
 export async function sendRawEmail({ toEmail, toName, fromName, subject, html, qrCodeValue }) {
+  const fail = (error) => {
+    // Never let diagnostics break a send path. reportError does not throw by
+    // contract, but this is called from inside catch blocks that must not gain
+    // a second failure mode.
+    try {
+      reportError(Object.assign(new Error(`email send failed: ${error}`), { toEmail, subject }),
+        { kind: 'email' });
+    } catch (e) {}
+    return { ok: false, error };
+  };
   const apiKey = process.env.MANDRILL_API_KEY;
-  if (!apiKey) return { ok: false, error: 'Email not configured' };
+  if (!apiKey) return fail('Email not configured');
   try {
     const images = await qrImagesFor(html, qrCodeValue);
     const message = {
@@ -108,8 +128,10 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
     });
     const data = await resp.json();
     const status = Array.isArray(data) && data[0] ? data[0].status : 'unknown';
-    return ['sent', 'queued', 'scheduled'].includes(status) ? { ok: true } : { ok: false, error: JSON.stringify(data).slice(0, 300) };
-  } catch (e) { return { ok: false, error: e.message }; }
+    return ['sent', 'queued', 'scheduled'].includes(status)
+      ? { ok: true }
+      : fail(JSON.stringify(data).slice(0, 300));
+  } catch (e) { return fail(e.message); }
 }
 
 // Send the confirmation using the event's override when one exists;

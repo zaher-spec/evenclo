@@ -182,6 +182,11 @@ export default function exhibitorMobileAuthRoutes(pool) {
         const client = await pool.connect();
         try {
           const { code } = await issueOtp(client, u.user_id);
+          // The response below stays { ok: true } whatever happens here — an
+          // unknown address must answer exactly like a real one, or this
+          // becomes a probe for who has a booth. A send that fails is now
+          // reported from inside sendRawEmail, so the operator sees it even
+          // though the caller cannot be told.
           await sendExhibitorOtp({
             pool, event: u.event, to: { email: u.email, name: u.name }, code, minutes: OTP_MINUTES,
           });

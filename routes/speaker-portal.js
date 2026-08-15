@@ -309,12 +309,14 @@ export default function speakerPortalRoutes(pool) {
         const { token, expires_at } = await issueSpeakerLink(pool, sp.id);
         const n = (await pool.query(
           `SELECT count(*)::int AS n FROM session_speakers WHERE speaker_id = $1`, [sp.id])).rows[0].n;
-        try {
-          await sendSpeakerPortalLink({
-            event: req.event, to: { email: sp.email, name: sp.full_name },
-            token, expiresAt: expires_at, sessionCount: n,
-          });
-        } catch (e) { console.error('speaker self-serve link', sp.id, e.message); }
+        // Deliberately still 200 whatever happens below — this route must not
+        // become a probe for who is speaking. But the failure is now REPORTED
+        // (sendRawEmail does that itself), so "nobody got their link" shows up
+        // in Error Reporting instead of only in the speaker's empty inbox.
+        await sendSpeakerPortalLink({
+          event: req.event, to: { email: sp.email, name: sp.full_name },
+          token, expiresAt: expires_at, sessionCount: n,
+        });
       }
       res.json({ ok: true });
     } catch (e) { next(e); }

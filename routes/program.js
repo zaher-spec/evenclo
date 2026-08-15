@@ -677,20 +677,35 @@ export default function programRoutes(pool) {
       if (!sp) return res.status(404).json({ error: 'Speaker not found' });
       if (!sp.email) return res.status(400).json({ error: 'Add an email address for this speaker first.' });
       const ev = await ownEvent(sp.event_id, req.user.tenant_id);
+      // The speaker resolved but their event did not. Without this the mail
+      // builder is handed `undefined` and fails while composing — before
+      // sendRawEmail is ever reached, which is why the old catch appeared to be
+      // doing nothing while the token was quietly issued anyway.
+      if (!ev) return res.status(404).json({ error: 'Event not found for this speaker' });
 
       const { token, expires_at } = await issueSpeakerLink(pool, sp.id);
       const n = (await pool.query(
         `SELECT count(*)::int AS n FROM session_speakers WHERE speaker_id = $1`, [sp.id])).rows[0].n;
+
+      // TWO failure modes, and only one of them used to be handled. Composing
+      // the mail can throw; SENDING it cannot — sendRawEmail returns
+      // { ok:false } instead. The old code caught the throw and never looked at
+      // the return, so every failed send answered "sent" to the organizer.
+      // The organizer is authenticated, so this is the one of the four senders
+      // that can say so out loud rather than only reporting it.
+      let sent;
       try {
-        await sendSpeakerPortalLink({
+        sent = await sendSpeakerPortalLink({
           event: ev, to: { email: sp.email, name: sp.full_name },
           token, expiresAt: expires_at, sessionCount: n,
         });
       } catch (e) {
+        return res.status(502).json({ error: `Could not build that email: ${e.message}` });
+      }
+      if (sent && sent.ok === false) {
         // The token is already live. Say the send failed rather than pretending
         // it went — the organizer's next move is to read the address again.
-        console.error('speaker portal link email', sp.id, e.message);
-        return res.status(502).json({ error: 'Could not send that email. Check the address.' });
+        return res.status(502).json({ error: `Could not send that email: ${sent.error}` });
       }
       res.json({ ok: true, sent_to: sp.email, expires_at });
     } catch (e) { next(e); }
