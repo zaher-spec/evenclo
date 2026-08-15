@@ -1,8 +1,8 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
-import { baseDomain, isOurHost } from './lib/deployment.js';
+import { baseDomain, isOurHost, cookieName } from './lib/deployment.js';
 
-const COOKIE_NAME = 'evenclo_session';
+const COOKIE_NAME = () => cookieName('evenclo_session');
 const TOKEN_TTL = '30d';
 
 // NOTE: this is intentionally a function, not a top-level const.
@@ -65,7 +65,7 @@ export function issueToken(res, payload, req) {
       cookieOpts.domain = `.${baseDomain()}`;
     }
   }
-  res.cookie(COOKIE_NAME, token, cookieOpts);
+  res.cookie(COOKIE_NAME(), token, cookieOpts);
   return token;
 }
 
@@ -87,12 +87,12 @@ export function clearToken(res, req) {
       cookieOpts.domain = `.${baseDomain()}`;
     }
   }
-  res.clearCookie(COOKIE_NAME, cookieOpts);
+  res.clearCookie(COOKIE_NAME(), cookieOpts);
 }
 
 export function readToken(req) {
   // Mobile clients send the JWT as a Bearer header; web uses the cookie.
-  let token = req.cookies?.[COOKIE_NAME];
+  let token = req.cookies?.[COOKIE_NAME()];
   const auth = req.headers?.authorization;
   if (!token && auth && auth.startsWith('Bearer ')) token = auth.slice(7);
   if (!token) return null;

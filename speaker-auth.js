@@ -1,3 +1,4 @@
+import { cookieName } from './lib/deployment.js';
 // speaker-auth.js
 //
 // A speaker is a FOURTH principal: not a tenant `user`, not an `employee`, not
@@ -15,7 +16,7 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { hashToken } from './packages/sales.js';
 
-const COOKIE_NAME = 'evenclo_speaker';
+const COOKIE_NAME = () => cookieName('evenclo_speaker');
 const AUDIENCE = 'speaker';
 // Same 30 days as the exhibitor session, for the same reason: requireSpeaker
 // re-reads the row on every request, so expiry was never the thing protecting
@@ -64,7 +65,7 @@ export function issueSpeakerSession(res, { speakerId, eventId }) {
   const token = jwt.sign(
     { sub: speakerId, event_id: eventId, type: 'speaker' },
     getJwtSecret(), { audience: AUDIENCE, expiresIn: SESSION_TTL });
-  res.cookie(COOKIE_NAME, token, {
+  res.cookie(COOKIE_NAME(), token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
@@ -75,11 +76,11 @@ export function issueSpeakerSession(res, { speakerId, eventId }) {
 }
 
 export function clearSpeakerSession(res) {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+  res.clearCookie(COOKIE_NAME(), { path: '/' });
 }
 
 export function readSpeakerToken(req) {
-  let raw = req.cookies?.[COOKIE_NAME];
+  let raw = req.cookies?.[COOKIE_NAME()];
   if (!raw) {
     const h = req.headers?.authorization || '';
     if (h.startsWith('Bearer ')) raw = h.slice(7).trim();

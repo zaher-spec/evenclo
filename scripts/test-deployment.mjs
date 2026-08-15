@@ -104,4 +104,20 @@ withEnv({ BASE_DOMAIN: 'DEV.Evenclo.COM', ASSET_BUCKET: undefined }, () => {
   assert.equal((await run('/api/registrants')).status, 404);
 }
 
+// ── 6. staging's session cookie must not collide with production's ──────────
+// *.dev.evenclo.com is under evenclo.com, so production's Domain=.evenclo.com
+// cookie is sent there too. Same name = two cookies = cookie-parser keeps the
+// wrong one, and staging cannot verify a token signed with prod's JWT_SECRET.
+{
+  const { cookieName } = await import('../lib/deployment.js');
+  withEnv({ BASE_DOMAIN: undefined }, () => {
+    // Production's name is unchanged, or deploying this logs everyone out.
+    assert.equal(cookieName('evenclo_session'), 'evenclo_session');
+  });
+  withEnv({ BASE_DOMAIN: 'dev.evenclo.com' }, () => {
+    assert.equal(cookieName('evenclo_session'), 'evenclo_session_dev');
+    assert.notEqual(cookieName('evenclo_exhibitor'), 'evenclo_exhibitor');
+  });
+}
+
 console.log('test-deployment: all assertions passed');

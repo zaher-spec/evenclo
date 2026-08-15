@@ -1,3 +1,4 @@
+import { cookieName } from './lib/deployment.js';
 // submission-auth.js
 //
 // The fifth and sixth principals: the AUTHOR (`submitters`) and the REVIEWER
@@ -174,7 +175,7 @@ export function signSubmissionToken(kind, { id, eventId, tenantId }) {
 export function issueSubmissionSession(res, kind, { id, eventId, tenantId }) {
   const p = principal(kind);
   const token = signSubmissionToken(kind, { id, eventId, tenantId });
-  res.cookie(p.cookie, token, {
+  res.cookie(cookieName(p.cookie), token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
@@ -185,12 +186,12 @@ export function issueSubmissionSession(res, kind, { id, eventId, tenantId }) {
 }
 
 export function clearSubmissionSession(res, kind) {
-  res.clearCookie(principal(kind).cookie, { path: '/' });
+  res.clearCookie(cookieName(principal(kind).cookie), { path: '/' });
 }
 
 export function readSubmissionToken(req, kind) {
   const p = principal(kind);
-  let raw = req.cookies?.[p.cookie];
+  let raw = req.cookies?.[cookieName(p.cookie)];
   // A native app has no cookie jar and sends the same JWT as a Bearer header,
   // exactly as the exhibitor app does.
   if (!raw) {

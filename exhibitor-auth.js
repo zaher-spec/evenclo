@@ -1,3 +1,4 @@
+import { cookieName } from './lib/deployment.js';
 // exhibitor-auth.js
 //
 // Exhibitors are an UNTRUSTED, SEPARATE PRINCIPAL from tenant `users`.
@@ -15,7 +16,7 @@ import { hashToken } from './packages/sales.js';
 
 const OTP_TTL_MIN = 10;
 
-const COOKIE_NAME = 'evenclo_exhibitor';
+const COOKIE_NAME = () => cookieName('evenclo_exhibitor');
 const AUDIENCE = 'exhibitor';
 // Was 12h, which is a defensible browser session and a broken app one: a show
 // runs three days, the session died overnight, and the person it locked out was
@@ -116,12 +117,12 @@ export function issueExhibitorSession(res, req, { userId, exhibitorId, eventId }
     // business travelling to the dashboard or to another event's site.
     path: '/',
   };
-  res.cookie(COOKIE_NAME, token, opts);
+  res.cookie(COOKIE_NAME(), token, opts);
   return token;
 }
 
 export function clearExhibitorSession(res) {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+  res.clearCookie(COOKIE_NAME(), { path: '/' });
 }
 
 export function readExhibitorToken(req) {
@@ -129,7 +130,7 @@ export function readExhibitorToken(req) {
   // A native app has no cookie jar, so it stores the same JWT and sends it as a
   // Bearer header. Both are the SAME token, with the same audience — accepting
   // the header widens how it arrives, not who it lets in.
-  let raw = req.cookies?.[COOKIE_NAME];
+  let raw = req.cookies?.[COOKIE_NAME()];
   if (!raw) {
     const h = req.headers?.authorization || '';
     if (h.startsWith('Bearer ')) raw = h.slice(7).trim();

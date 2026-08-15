@@ -1,3 +1,4 @@
+import { cookieName } from './lib/deployment.js';
 // attendee-auth.js
 //
 // Who the person reading /agenda, /seating, /survey, /live, /certificate and
@@ -32,7 +33,7 @@
 
 import jwt from 'jsonwebtoken';
 
-const COOKIE_NAME = 'evenclo_attendee';
+const COOKIE_NAME = () => cookieName('evenclo_attendee');
 const AUDIENCE = 'attendee';
 // Long by design. An attendee signs in once, from an email, possibly weeks
 // before the event, and must not be asked again while standing at the door with
@@ -56,7 +57,7 @@ export function issueAttendeeSession(res, req, { registrantId, eventId }) {
   // as a Bearer header. Scoped to the event subdomain, never to .evenclo.com —
   // one event's attendee has no business carrying a cookie to another's site.
   if (res && res.cookie) {
-    res.cookie(COOKIE_NAME, token, {
+    res.cookie(COOKIE_NAME(), token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
@@ -68,11 +69,11 @@ export function issueAttendeeSession(res, req, { registrantId, eventId }) {
 }
 
 export function clearAttendeeSession(res) {
-  res.clearCookie(COOKIE_NAME, { path: '/' });
+  res.clearCookie(COOKIE_NAME(), { path: '/' });
 }
 
 export function readAttendeeToken(req) {
-  let raw = req.cookies?.[COOKIE_NAME];
+  let raw = req.cookies?.[COOKIE_NAME()];
   if (!raw) {
     const h = req.headers?.authorization || '';
     if (h.startsWith('Bearer ')) raw = h.slice(7).trim();
@@ -98,7 +99,7 @@ export function hasCredential(req) {
   if (!req) return false;
   return !!personalLinkToken(req)
     || !!(req.headers && req.headers.authorization)
-    || !!(req.cookies && req.cookies[COOKIE_NAME]);
+    || !!(req.cookies && req.cookies[COOKIE_NAME()]);
 }
 
 // { id, full_name, qr_code } or null. Never selects email or phone: an agenda
