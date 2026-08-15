@@ -24,6 +24,8 @@
 import express from 'express';
 import crypto from 'crypto';
 import { issueAttendeeSession, clearAttendeeSession } from '../attendee-auth.js';
+import { issueSpeakerLink } from '../speaker-auth.js';
+import { sendSpeakerPortalLink } from '../speaker-emails.js';
 import { hashToken } from '../packages/sales.js';
 import { sendRawEmail, getEventTemplate } from '../email-templates.js';
 import { emailShell } from '../exhibitor-emails.js';
@@ -130,6 +132,37 @@ export default function attendeeMobileAuthRoutes(pool) {
         // One email, whichever event they are nearest to — the code covers all
         // of them, so naming more than one event would only confuse.
         await sendCode({ pool, event: regs[0].event, to: { email, name: regs[0].full_name }, code });
+      } else {
+        // NOBODY BY THAT ADDRESS IS REGISTERED — but they may still be someone
+        // this event invited. A speaker is a `speakers` row, not a registrant:
+        // an invited keynote who never registered as an attendee has no
+        // attendee account, so there is no code that could ever be issued and
+        // nothing arrived. The app said "we sent you a code" and meant it.
+        //
+        // They get their speaker page instead. Same 200 either way — this route
+        // must never reveal who is registered — but the person who typed their
+        // address gets the right thing for who they actually are, and the email
+        // explains which they got.
+        //
+        // One per event, each naming its own, the same shape the exhibitor OTP
+        // uses: somebody speaking at two congresses must not have one of them
+        // silently chosen for them. Capped, because this is unauthenticated.
+        const speaking = (await pool.query(
+          `SELECT sp.id, sp.full_name, sp.email, to_jsonb(e.*) AS event
+             FROM speakers sp JOIN events e ON e.id = sp.event_id
+            WHERE lower(sp.email) = $1
+            ORDER BY e.starts_at DESC NULLS LAST LIMIT 3`, [email])).rows;
+        for (const sp of speaking) {
+          const { token, expires_at } = await issueSpeakerLink(pool, sp.id);
+          const n = (await pool.query(
+            `SELECT count(*)::int AS n FROM session_speakers WHERE speaker_id = $1`, [sp.id])).rows[0].n;
+          // Never awaited into a failure: a mail problem here must not change
+          // what this endpoint answers, and sendRawEmail reports its own.
+          await sendSpeakerPortalLink({
+            event: sp.event, to: { email: sp.email, name: sp.full_name },
+            token, expiresAt: expires_at, sessionCount: n,
+          }).catch(() => {});
+        }
       }
       // No job runner in this repo, so expired rows are swept from the request
       // path. Fire and forget: a failed cleanup must not fail a sign-in.
