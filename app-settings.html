@@ -130,6 +130,25 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
   </div>
 
   <div class="card">
+    <h3>Getting help on the day</h3>
+    <p class="sub">A badge that will not scan, a room nobody can find. The app shows these on the attendee's
+      own screen and hands them straight to their phone — we do not run an inbox, so whatever you put here
+      is where the problem actually lands. Leave them empty and the app shows nothing.</p>
+    <div class="colors">
+      <div>
+        <label>Desk phone</label>
+        <input type="tel" id="support-phone" placeholder="+20 100 000 0000" spellcheck="false" />
+        <p class="hint">One tap dials it. Use a number somebody is holding during the event.</p>
+      </div>
+      <div>
+        <label>Help email</label>
+        <input type="email" id="support-email" placeholder="desk@yourcongress.com" spellcheck="false" />
+        <p class="hint">Opens their mail app with the event already in the subject.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
     <h3>The home screen</h3>
     <p class="sub">Which carousels the first screen carries. A rail can be off while the tab behind it stays open —
       an event with 300 exhibitors may still not want them on the opening screen.</p>
@@ -182,9 +201,18 @@ let AVAILABLE = {};   // the derived answer: does this event have anything behin
 let stored = {};      // events.app_modules, as edited on this page
 let rails = {};       // the four app_show_* columns
 let brand = {};       // logo_url, app_splash_url, primary_color, accent_color
+let support = {};     // support_phone, support_email (migration 079)
 let clean = '';       // a snapshot of all three, to tell dirty from untouched
 
-function snapshot(){ return JSON.stringify([stored, rails, brand]); }
+function renderSupport(){
+  $('support-phone').value = support.support_phone || '';
+  $('support-email').value = support.support_email || '';
+}
+for (const [id, key] of [['support-phone','support_phone'], ['support-email','support_email']]) {
+  $(id).oninput = e => { support[key] = e.target.value.trim() || null; markDirty(); };
+}
+
+function snapshot(){ return JSON.stringify([stored, rails, brand, support]); }
 function markDirty(){ $('save').disabled = snapshot() === clean; }
 
 // A module is OFF only if the organizer said so. Everything else — including a
@@ -350,7 +378,7 @@ document.addEventListener('input', e => {
 $('save').onclick = async () => {
   $('save').disabled = true;
   try {
-    await api('/events/'+eventId, { method:'PATCH', body: Object.assign({ app_modules: stored }, rails, brand) });
+    await api('/events/'+eventId, { method:'PATCH', body: Object.assign({ app_modules: stored }, rails, brand, support) });
     await load();
     toast('Saved');
   } catch(e){ toast(e.message, true); $('save').disabled = false; }
@@ -380,8 +408,9 @@ async function load(){
       primary_color: ev.primary_color || DEFAULT_PRIMARY,
       accent_color: ev.accent_color || DEFAULT_ACCENT,
     };
-  } catch(e){ rails = {}; brand = {}; }
-  renderMods(); renderRails(); renderBrand();
+    support = { support_phone: ev.support_phone || '', support_email: ev.support_email || '' };
+  } catch(e){ rails = {}; brand = {}; support = {}; }
+  renderMods(); renderRails(); renderBrand(); renderSupport();
   clean = snapshot();
   $('save').disabled = true;
 }

@@ -390,6 +390,84 @@ export function ticketsAdminRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // ---------- a sale at the door ----------
+  //
+  // A walk-in could always be REGISTERED from the app and never CHARGED, so a
+  // paid event either turned people away or took cash entirely off-system,
+  // where it never reconciled against anything.
+  //
+  // This reuses `orders` and settles through settlePaidOrderManually, which is
+  // the whole point: a door sale IS the organizer's money, so every behaviour
+  // that made reusing `orders` wrong for an exhibitor's product sale is right
+  // here. The registrant is confirmed, the invoice number comes from the
+  // EVENT's sequence, a promo redemption counts. One definition of a ticket
+  // sale, whether it happened on the website at midnight or at a desk.
+  //
+  // There is no gateway call. The money is already in the drawer or on a
+  // terminal that is not ours — `method` records which, and nothing here
+  // pretends to have moved it. That is the same honesty exhibitor-orders.js
+  // applies to its own mark-paid.
+  //
+  // The registrant must already exist: the app creates the walk-in first
+  // (registrants2), then sells to them. Two steps rather than one because
+  // somebody who is already registered and simply unpaid is the same sale.
+  const DOOR_METHODS = ['cash', 'card', 'transfer'];
+
+  router.post('/events/:eventId/door-sale', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const b = req.body || {};
+      const method = DOOR_METHODS.includes(b.method) ? b.method : 'cash';
+      const quantity = Math.max(1, Math.min(20, Number(b.quantity) || 1));
+
+      const reg = (await pool.query(
+        `SELECT * FROM registrants WHERE id = $1 AND event_id = $2`, [b.registrant_id, ev.id])).rows[0];
+      if (!reg) return res.status(404).json({ error: 'That attendee is not on this event' });
+      // An order already settled for them is not a second sale — it is the
+      // desk pressing the button twice, which is exactly what happens when a
+      // queue is moving.
+      if (reg.order_id) {
+        const prior = (await pool.query(`SELECT id, status FROM orders WHERE id = $1`, [reg.order_id])).rows[0];
+        if (prior && prior.status === 'paid') {
+          return res.status(409).json({ error: 'This attendee has already paid', order_id: prior.id });
+        }
+      }
+
+      const ticket = (await pool.query(
+        `SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [b.ticket_id, ev.id])).rows[0];
+      if (!ticket) return res.status(404).json({ error: 'Ticket not found for this event' });
+
+      const unit = Number(ticket.price) || 0;
+      const total = +(unit * quantity).toFixed(2);
+
+      await client.query('BEGIN');
+      const order = (await client.query(
+        `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency,
+           subtotal, tax_amount, total, provider, idempotency_key)
+         VALUES ($1,$2,$3,$4,'pending',$5,$6,0,$7,'manual_transfer',$8) RETURNING *`,
+        [ev.id, reg.id, reg.full_name, reg.email, ticket.currency || 'EGP',
+         total, total, crypto.randomUUID()])).rows[0];
+      await client.query(
+        `INSERT INTO order_items (order_id, ticket_id, ticket_name, unit_price, quantity, line_total)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [order.id, ticket.id, ticket.name, unit, quantity, total]);
+      await client.query(`UPDATE registrants SET order_id = $1 WHERE id = $2`, [order.id, reg.id]);
+      await client.query('COMMIT');
+
+      // Outside the transaction, exactly as the gateway path settles after its
+      // own commit: settlement confirms the registrant and draws the invoice
+      // number, and a failure there must leave a findable unpaid order rather
+      // than rolling the sale away from under the person holding the cash.
+      const settled = await settlePaidOrderManually(pool, order.id,
+        { by: `door:${method}:${req.user.id}` });
+
+      res.status(201).json({ order_id: order.id, method, total, currency: order.currency, ...settled });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
+  });
+
   router.post('/orders/:id/refund', requireTenantUser, async (req, res, next) => {
     try {
       const { rows } = await pool.query(

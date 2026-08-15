@@ -340,6 +340,9 @@ export default function tenantRoutes(pool) {
         // `primary_color` / `accent_color` above — this is the one piece of app
         // branding with no equivalent on the website.
         'app_splash_url',
+        // The desk, for the attendee app's "get help" (migration 079). Not an
+        // inbox — the phone's own dialer and mail client do the work.
+        'support_phone', 'support_email',
         // Design tokens the six colour/font columns can't hold — display and
         // mono faces, type scale, hairlines, container width
         // (migrations/045, shape documented at section-renderer.js#themeVars).

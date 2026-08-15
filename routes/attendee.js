@@ -337,6 +337,10 @@ export async function loadBootstrap(pool, event) {
       // for — the app cannot know whose brand to wear before that (migration
       // 078). Null is the normal case and means our own splash plays alone.
       splash_url: event.app_splash_url || null,
+      // The desk (migration 079). Null is the normal case and the app draws
+      // nothing — an event that never filled these in looks as it did.
+      support_phone: event.support_phone || null,
+      support_email: event.support_email || null,
       theme: {
         primary_color: event.primary_color, accent_color: event.accent_color,
         bg_color: event.bg_color, surface_color: event.surface_color,

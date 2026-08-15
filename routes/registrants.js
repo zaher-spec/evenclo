@@ -805,6 +805,40 @@ export default function registrantsRoutes(pool) {
     finally { client.release(); }
   });
 
+  // ---------- a lost badge ----------
+  //
+  // The badge IS the credential. qr_code opens `?t=` links — the agenda, the
+  // meeting diary, surveys, certificates, lead sharing — and scans at the door,
+  // and until now the only thing that ever rewrote it was anonymize() above. So
+  // a lanyard dropped in a hall stayed live for the rest of the congress, and
+  // reprinting handed the attendee a second badge carrying the same code as the
+  // one somebody else was holding.
+  //
+  // Reissuing mints a new code and the old one stops matching anything: every
+  // lookup in this codebase resolves `qr_code = $1` against the row, so there is
+  // nothing else to invalidate and no denylist to keep.
+  //
+  // It also revokes app sessions, because redeeming the QR is one of the two
+  // ways into the attendee app (routes/attendee-mobile.js) — leaving those alive
+  // would mean the finder keeps the app even after the badge stops scanning.
+  // The emailed ?t= links in the attendee's OWN old mail break too. That is the
+  // point rather than a side effect: those links carry the code that was lost.
+  //
+  // Check-in history is untouched. The person did attend; only their credential
+  // changed.
+  router.post('/registrants2/:id/reissue-qr', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const next_qr = crypto.randomUUID();
+      const { rows } = await pool.query(
+        `UPDATE registrants SET qr_code = $2, sessions_revoked_at = now()
+          WHERE id = $1 RETURNING id, full_name, qr_code`, [reg.id, next_qr]);
+      await audit(req, reg.event_id, 'registrant.reissue_qr', 'registrant', reg.id, {});
+      res.json({ registrant: rows[0], reissued: true });
+    } catch (err) { next(err); }
+  });
+
   // ---------- approval toggle per attendee type ----------
   router.patch('/events/:eventId/attendee-types2/:typeId', requireTenantUser, async (req, res, next) => {
     try {
