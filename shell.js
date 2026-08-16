@@ -37,7 +37,13 @@
     // can hand the abstract call to a professor without handing them refunds.
     { key: 'submissions', label: 'Submissions', href: ev => `/submissions.html?event=${ev.id}`,                   roles: ['owner','admin','scientific'] },
     { key: 'presenter', label: 'Live session', href: ev => `/presenter.html?event=${ev.id}`,                      roles: ['owner','admin','viewer'] },
-    { key: 'seating',     label: 'Seating',     href: ev => `/seating.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Attendee Management' },
+    // Where things ARE. The venue map is the building; the floor plan is the
+    // booths inside a hall; seating is the chairs inside a room. They were three
+    // unrelated places to click before this group existed, and the floor plan
+    // was only reachable by knowing it was a tab on Exhibits.
+    { key: 'venue',       label: 'Venue map',   href: ev => `/venue.html?event=${ev.id}`,                          roles: ['owner','admin'], group: 'Venue' },
+    { key: 'floor',       label: 'Floor plan',  href: ev => `/exhibits.html?event=${ev.id}&tab=floor`,             roles: ['owner','admin'], group: 'Venue' },
+    { key: 'seating',     label: 'Seating',     href: ev => `/seating.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Venue' },
     { key: 'surveys',     label: 'Surveys',     href: ev => `/surveys.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer.html?event=${ev.id}`,                roles: ['owner','admin'] },
@@ -56,7 +62,14 @@
     if (/page-editor\.html/.test(p)) return 'page';
     if (/form-editor\.html/.test(p)) return 'form';
     if (/tickets\.html/.test(p)) return 'tickets';
-    if (/exhibits\.html/.test(p)) return 'exhibits';
+    // The floor plan is a tab on Exhibits, and the Venue group links straight to
+    // it. Without this the child would never highlight and the group would never
+    // spring open on arrival.
+    if (/exhibits\.html/.test(p)) {
+      try { if (new URLSearchParams(location.search).get('tab') === 'floor') return 'floor'; } catch (e) {}
+      return 'exhibits';
+    }
+    if (/venue\.html/.test(p)) return 'venue';
     if (/sponsors\.html/.test(p)) return 'sponsors';
     if (/leads\.html/.test(p)) return 'leads';
     if (/matchmaking\.html/.test(p)) return 'matchmaking';

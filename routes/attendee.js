@@ -271,6 +271,7 @@ export async function loadBootstrap(pool, event) {
             EXISTS (SELECT 1 FROM seating_rooms WHERE event_id = $1)                     AS seating,
             EXISTS (SELECT 1 FROM exhibitors WHERE event_id = $1 AND status = 'active')  AS directory,
             EXISTS (SELECT 1 FROM event_booth_units WHERE event_id = $1)                 AS floorplan,
+            EXISTS (SELECT 1 FROM venue_maps WHERE event_id = $1)                        AS venue,
             EXISTS (SELECT 1 FROM speakers WHERE event_id = $1 AND hidden = false)        AS speakers,
             EXISTS (SELECT 1 FROM sponsors WHERE event_id = $1)                           AS sponsors,
             EXISTS (SELECT 1 FROM badge_templates
@@ -285,6 +286,10 @@ export async function loadBootstrap(pool, event) {
   // part of the derivation.
   const seating = f.seating && !!event.seating_public;
   const floorplan = f.floorplan && !!event.floorplan_public;
+  // The venue map (migration 081) has the same shape and the same trap: rows
+  // exist as soon as somebody starts drawing, and GET /api/venue 404s until
+  // `venue_map_public` is on.
+  const venue = f.venue && !!event.venue_map_public;
 
   // The e-poster hall, asked separately because `submission_calls` arrives with
   // migration 066 and is not on every environment yet — a missing table has to
@@ -309,7 +314,7 @@ export async function loadBootstrap(pool, event) {
   // whether or not the switch was on.
   const derived = {
     agenda: f.agenda, surveys: f.surveys, seating, directory: f.directory,
-    floorplan, certificates: f.certificates, posters,
+    floorplan, venue, certificates: f.certificates, posters,
     speakers: f.speakers, sponsors: f.sponsors,
     meetings: !!event.meetings_enabled,
     networking: !!event.networking_enabled,

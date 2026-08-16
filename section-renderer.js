@@ -990,6 +990,25 @@ function renderSeatingPlan(content, event) {
 </section>`;
 }
 
+function renderVenueMap(content, event) {
+  // Same reasoning as renderSeatingPlan: this section IS the live venue map,
+  // embedded from /venue, so the page and the attendee app read one map.
+  //
+  // Not to be confused with renderVenueLocation, which is the address on a
+  // street map. This one is the building's own floor drawing.
+  const id = `evc-vm-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/venue?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Venue map"))}"
+            loading="lazy"
+            style="width:100%;border:0;display:block;height:720px;"></iframe>
+  </div>
+</section>`;
+}
+
 function renderMeetings(content, event) {
   // Same reasoning as renderSeatingPlan: this section IS the live meetings
   // widget, embedded from /meetings, so the page and both mobile apps read one
@@ -2157,6 +2176,7 @@ export const SECTION_RENDERERS = {
   real_estate_explorer: renderRealEstateExplorer,
   floor_plan:         renderFloorPlan,
   seating_plan:       renderSeatingPlan,
+  venue_map:          renderVenueMap,
   my_agenda:          renderMyAgenda,
   meetings:           renderMeetings,
   survey:             renderSurvey,

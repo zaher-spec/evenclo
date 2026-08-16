@@ -32,6 +32,9 @@ import realEstateAdminRoutes from './routes/real-estate-admin.js';
 import seatingAdminRoutes from './routes/seating-admin.js';
 import seatingRoutes, { loadSeatingPlan } from './routes/seating.js';
 import { renderSeatingPlanHtml } from './seating-renderer.js';
+import venueAdminRoutes from './routes/venue-admin.js';
+import venueRoutes, { loadVenueMap } from './routes/venue.js';
+import { renderVenueMapHtml } from './venue-map-renderer.js';
 import surveysAdminRoutes from './routes/surveys-admin.js';
 import surveysRoutes, { loadSurvey } from './routes/surveys.js';
 import { renderSurveyHtml } from './survey-renderer.js';
@@ -204,6 +207,7 @@ app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', realEstateAdminRoutes(pool));
 app.use('/dashboard/api', seatingAdminRoutes(pool));
+app.use('/dashboard/api', venueAdminRoutes(pool));
 app.use('/dashboard/api', surveysAdminRoutes(pool));
 app.use('/dashboard/api', liveAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
@@ -410,6 +414,7 @@ app.use('/api', exhibitRoutes(pool));
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
 app.use('/api', seatingRoutes(pool));
+app.use('/api', venueRoutes(pool));
 app.use('/api', surveysRoutes(pool));
 app.use('/api', certificatesRoutes(pool));
 app.use('/api', agendaRoutes(pool));
@@ -676,6 +681,40 @@ app.get('/seating', async (req, res, next) => {
     if (req.query.embed !== '1') trackView(req, 'seating');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderSeatingPlanHtml({ event: req.event, ...plan, embed: req.query.embed === '1', lang: req.lang }));
+  } catch (err) { next(err); }
+});
+
+// The venue's own plan, with the doors, the stairs and the way to them. Same
+// subdomain rule and CMS-page-first pattern as /seating.
+//
+// ?from=<pin id> is the "you are here" link: a QR taped by a door, or the URL a
+// kiosk is frozen on. It is not a credential and reveals nothing — it only
+// pre-fills the starting point, which is the difference between a visitor
+// answering one question and two.
+app.get('/venue', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    if (!req.event.venue_map_public) {
+      return res.status(404).send('No venue map is published for this event.');
+    }
+    if (req.query.embed !== '1') {
+      const result = await loadPage(pool, req.event.id, 'venue');
+      if (result) {
+        trackView(req, 'venue');
+        [req.event.program, req.event.exhibit] = await Promise.all([
+          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+      }
+      // No CMS 'venue' page — fall through to the bare map below.
+    }
+    const data = await loadVenueMap(pool, req.event);
+    if (req.query.embed !== '1') trackView(req, 'venue');
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderVenueMapHtml({
+      event: req.event, ...data,
+      embed: req.query.embed === '1', lang: req.lang,
+      from: req.query.from || null, mapId: req.query.map || null,
+    }));
   } catch (err) { next(err); }
 });
 

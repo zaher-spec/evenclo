@@ -310,6 +310,10 @@ export default function tenantRoutes(pool) {
         // Publishing the seating plan and publishing the NAMES on it are two
         // different decisions -- see migrations/032_seating.sql.
         'seating_public', 'seating_public_mode',
+        // The venue map (migration 081). Its own switch for the same reason the
+        // two above have theirs: publishing the building's layout and walking
+        // routes is a separate decision from publishing a seating chart.
+        'venue_map_public',
         // 1:1 meetings (migrations/038_meetings.sql). The three allow_* flags
         // only ever narrow the default of everyone-books-everyone.
         'meetings_enabled', 'meetings_allow_a2a', 'meetings_allow_a2x', 'meetings_allow_x2x',

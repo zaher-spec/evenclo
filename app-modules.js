@@ -49,6 +49,8 @@ export const APP_MODULES = [
     blurb: 'The broadcast feed. Switching this off does not stop a notification you send — it hides the feed.' },
   { key: 'seating',     flag: 'seating',      label: 'Seating',
     blurb: 'The seating plan. Appears once the plan is published.' },
+  { key: 'venue',       flag: 'venue',        label: 'Venue map',
+    blurb: 'The venue plan and walking directions to a hall, a room or a stand. Appears once the map is published.' },
   { key: 'posters',     flag: 'posters',      label: 'Posters',
     blurb: 'The e-poster hall. Appears once a call for abstracts publishes its gallery.' },
 ];

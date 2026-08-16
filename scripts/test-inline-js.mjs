@@ -21,6 +21,7 @@ import { renderPublicSubmitHtml } from '../submit-public-renderer.js';
 import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-renderer.js';
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 import { renderSeatingPlanHtml } from '../seating-renderer.js';
+import { renderVenueMapHtml } from '../venue-map-renderer.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -73,15 +74,37 @@ const PAGES = {
                geometry: { x: 20, y: 5, w: 40, h: 9, rot: 0 } }],
     mode: 'names',
   }),
+  // The venue map is the third plan built the same way, and the only one whose
+  // client script is a MODULE — it imports the pathfinder rather than carrying
+  // a copy of it, so a bad escape here breaks the page with the outer file
+  // still importing cleanly. Rendered with a pin, a link, a corridor and a
+  // bound hall, because an empty map never reaches most of that code.
+  'venue map': renderVenueMapHtml({
+    event,
+    maps: [{ id: 'm1', name: 'Ground floor', plan_aspect: 1.5, plan_width_m: 80, hide_layout: false, hall_id: 'h1', seating_room_id: null },
+           { id: 'm2', name: 'Level 2', plan_aspect: 1.5, plan_width_m: 80, hide_layout: true, hall_id: null, seating_room_id: null }],
+    pins: [{ id: 'p1', map_id: 'm1', kind: 'gate', text: 'North entrance', color: '#1f9d68', geometry: { x: 2, y: 46, w: 5, h: 5, rot: 0 }, link: null },
+           { id: 'p2', map_id: 'm1', kind: 'stairs_up', text: 'To Level 2', color: null, geometry: { x: 80, y: 40, w: 6, h: 10, rot: 90 }, link: { to: 'map', id: 'm2', label: 'Level 2' } },
+           { id: 'p3', map_id: 'm1', kind: 'box', text: 'Hall 1', color: null, geometry: { x: 30, y: 20, w: 24, h: 20, rot: 0 }, link: { to: 'hall', id: 'h1', label: 'Hall 1' } },
+           { id: 'a1', map_id: 'm1', kind: 'aisle', text: null, color: null, geometry: { points: [{ x: 4, y: 48 }, { x: 90, y: 48 }] }, link: null }],
+    booths: [{ id: 'b1', hall_id: 'h1', code: 'C14', company_name: 'Cedar Instruments', geometry: { x: 40, y: 55, w: 6, h: 6, rot: 0 } }],
+    groups: [],
+    from: 'p1',
+  }),
 };
 
 console.log('\nwhat reaches the browser');
 
 for (const [name, html] of Object.entries(PAGES)) {
   t(name + ': the inline script parses', () => {
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
-    // new Function parses without running: no fetch, no document, no timers.
-    for (const s of scripts) new Function(s);
+    for (const [, attrs, body] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+      if (/\bsrc=/.test(attrs) || !body.trim()) continue;
+      // A module cannot go through new Function — it has imports. `node --check`
+      // parses it without resolving one, which is the same guarantee.
+      if (/type\s*=\s*["']?module/.test(attrs)) checkModule(name, body);
+      // new Function parses without running: no fetch, no document, no timers.
+      else if (!/\btype\s*=/.test(attrs)) new Function(body);
+    }
   });
 }
 

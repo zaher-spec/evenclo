@@ -23,6 +23,12 @@ export const DECOR_KINDS = [
   { kind: 'box',    label: 'Block',   icon: '▭',                geo: { w: 16, h: 10 }, color: '#c9bede' },
   { kind: 'stage',  label: 'Stage',   icon: '▬', text: 'STAGE', geo: { w: 40, h: 9 },  color: '#3a2451' },
   { kind: 'stairs', label: 'Stairs',  icon: '☰',                geo: { w: 9,  h: 14 }, color: '#8b80ab' },
+  // Which way the flight goes is the whole question an attendee asks of a
+  // staircase, so up and down are two items in the palette rather than one item
+  // with a property nobody finds. Same treads, one chevron.
+  { kind: 'stairs_up',   label: 'Stairs up',   icon: '⇧', geo: { w: 9, h: 14 }, color: '#8b80ab' },
+  { kind: 'stairs_down', label: 'Stairs down', icon: '⇩', geo: { w: 9, h: 14 }, color: '#8b80ab' },
+  { kind: 'lift',        label: 'Lift',        icon: '⇕', geo: { w: 8, h: 8 },  color: '#8b80ab' },
   { kind: 'fence',  label: 'Fence',   icon: '┈',                geo: { w: 30, h: 3 },  color: '#6f6591' },
   { kind: 'gate',   label: 'Gate',    icon: '⊔',                geo: { w: 12, h: 3 },  color: '#1f9d68' },
   { kind: 'door',   label: 'Door',    icon: '◜',                geo: { w: 8,  h: 8 },  color: '#6f6591' },
@@ -43,6 +49,10 @@ const svg = (body) =>
 const line = (x1, y1, x2, y2, extra) =>
   `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"${extra || ''} />`;
 
+const treads = () => Array.from({ length: 6 }, (_, i) => line(4, 8 + i * 17, 96, 8 + i * 17)).join('')
+  + line(4, 0, 4, 100) + line(96, 0, 96, 100);
+const chevron = (up) => `<path d="${up ? 'M28 34 L50 12 L72 34' : 'M28 66 L50 88 L72 66'}" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke" />`;
+
 // The inner markup of one decor item. The wrapper (.sp-decor) carries the
 // geometry, the rotation and the colour; this is only what goes inside it.
 export function decorHtml(d) {
@@ -62,8 +72,22 @@ export function decorHtml(d) {
 
     case 'stairs':
       // Treads across the short way, so a flight dragged tall reads as a flight.
-      return svg(Array.from({ length: 6 }, (_, i) => line(4, 8 + i * 17, 96, 8 + i * 17)).join('')
-        + line(4, 0, 4, 100) + line(96, 0, 96, 100));
+      return svg(treads());
+
+    case 'stairs_up':
+      // The chevron points at the top of the box, and the box is rotatable, so
+      // "up" means whichever way the organizer turned the flight.
+      return svg(treads() + chevron(true));
+
+    case 'stairs_down':
+      return svg(treads() + chevron(false));
+
+    case 'lift':
+      // A car with both arrows in it: the one thing that is neither stairs nor a
+      // door, and the thing a wheelchair user is looking for.
+      return svg(`<rect x="6" y="6" width="88" height="88" rx="6" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" />`
+        + `<path d="M30 62 L30 34 M22 42 L30 32 L38 42" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />`
+        + `<path d="M70 38 L70 66 M62 58 L70 68 L78 58" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />`);
 
     case 'fence':
       return svg(line(0, 50, 100, 50, ' stroke-dasharray="7 5"')

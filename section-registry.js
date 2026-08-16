@@ -314,6 +314,11 @@ export const SECTIONS = {
     note:'This shows the real seating plan exactly as attendees see it at /seating. Rooms, tables and rows are laid out in the Seating page — and the plan only goes live once you switch "Publish the seating plan" on there. Whether names are shown publicly is a separate switch on that same page.',
     fields:[
       { key:'heading', label:'Heading above the plan (optional)', type:'text' } ] },
+  venue_map: { label:'Venue Map', icon:'🧭', desc:'Embeds your live venue map — the building\'s own plan with the halls, rooms, gates and stairs marked, and walking directions between them.',
+    defaults:{ heading:'' },
+    note:'This shows the real venue map exactly as attendees see it at /venue. Maps, pins and walking routes are drawn in the Venue map page — and it only goes live once you switch "Publish the venue map" on there. This is not the same as the Venue & Location section, which shows your address on a street map.',
+    fields:[
+      { key:'heading', label:'Heading above the map (optional)', type:'text' } ] },
   my_agenda: { label:'My Agenda', icon:'⭐', desc:'Embeds the live programme with a save button on every session, so attendees build their own day and add it to their phone calendar.',
     defaults:{ heading:'' },
     note:'Sessions and tracks come from the Program page — this only wraps them. Saving needs each attendee\'s own link (the one in their confirmation email), so embedded here it shows the programme read-only and tells visitors where their link is. The full page lives at /agenda.',
@@ -407,7 +412,7 @@ export const SECTIONS = {
 // the knobs that reshape cards, grids and type have nothing to act on inside
 // them — showing the controls would just be a lie.
 for (const k of ['registration_form', 'exhibit_apply', 'floor_plan', 'seating_plan',
-                 'my_agenda', 'meetings', 'survey', 'real_estate_explorer',
+                 'venue_map', 'my_agenda', 'meetings', 'survey', 'real_estate_explorer',
                  'abstract_submission']) {
   SECTIONS[k].knobs = ['decor'];
 }
@@ -545,7 +550,7 @@ export const SECTION_ORDER = [
   'navbar','hero','cover','webgl_hero','countdown','about_event','stats_social_proof','speakers',
   'schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials',
   'gallery','venue_location','registration_cta','faq_accordion','registration_form','abstract_submission','exhibit_apply',
-  'floor_plan','seating_plan','my_agenda','meetings','survey','real_estate_explorer','custom','footer',
+  'floor_plan','seating_plan','venue_map','my_agenda','meetings','survey','real_estate_explorer','custom','footer',
 ];
 
 export const SECTION_TYPES = Object.keys(SECTIONS);
