@@ -10,6 +10,9 @@
 //   node scripts/test-inline-js.mjs
 import assert from 'assert';
 import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { execFileSync } from 'child_process';
 import { renderMeetingsHtml } from '../meetings-renderer.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from '../exhibitor-portal-renderer.js';
 import { renderSpeakerPortalHtml, renderSpeakerGateHtml } from '../speaker-portal-renderer.js';
@@ -17,6 +20,7 @@ import { renderSubmitPortalHtml, renderSubmitGateHtml } from '../submit-portal-r
 import { renderPublicSubmitHtml } from '../submit-public-renderer.js';
 import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-renderer.js';
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
+import { renderSeatingPlanHtml } from '../seating-renderer.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -52,6 +56,23 @@ const PAGES = {
   // strings inside a client script, so a stray backtick there is invisible to
   // `node --check` on the outer module.
   'floor plan':           renderFloorPlanHtml({ event, halls: [], booths: [] }),
+  // The seating plan builds a chair, a face and every decor glyph by
+  // concatenating strings inside its client script, so the same backtick hazard
+  // applies. Rendered WITH a taken seat and a decor item, because an empty plan
+  // never reaches most of that code.
+  'seating plan':         renderSeatingPlanHtml({
+    event,
+    rooms:  [{ id: 'r1', name: 'Ballroom', plan_aspect: 1.5, hide_layout: false }],
+    groups: [{ id: 'g1', room_id: 'r1', kind: 'table', label: 'T1', seat_count: 8,
+               seat_start: 1, style: { seatSize: 20 }, geometry: { x: 40, y: 40, w: 14, h: 14, rot: 15 } },
+             { id: 'g2', room_id: 'r1', kind: 'row', label: 'S', seat_count: 10,
+               seat_start: 21, style: { curve: 40, gap: 90 }, geometry: { x: 5, y: 70, w: 60, h: 8, rot: 0 } }],
+    seats:  [{ group_id: 'g1', seat_no: 3, taken: true, name: 'Nadia Farouk', photo: null, you: true },
+             { group_id: 'g2', seat_no: 22, taken: true, name: 'Omar Halabi', photo: 'https://x/p.jpg', you: false }],
+    decor:  [{ id: 'd1', room_id: 'r1', kind: 'stage', text: 'STAGE', color: '#3a2451',
+               geometry: { x: 20, y: 5, w: 40, h: 9, rot: 0 } }],
+    mode: 'names',
+  }),
 };
 
 console.log('\nwhat reaches the browser');
@@ -98,15 +119,30 @@ console.log('\nthe dashboard pages');
 const INLINE = /<script([^>]*)>([\s\S]*?)<\/script>/g;
 const htmlPages = fs.readdirSync('.').filter(f => f.endsWith('.html'));
 
+// `node --check` on a .mjs parses ESM without running a line of it -- no fetch,
+// no document, no imports resolved. Same guarantee new Function gives the
+// classic scripts, which is why both branches can live in one test.
+function checkModule(file, body) {
+  const tmp = path.join(os.tmpdir(), `evc-inline-${process.pid}-${Math.random().toString(36).slice(2)}.mjs`);
+  fs.writeFileSync(tmp, body);
+  try { execFileSync(process.execPath, ['--check', tmp], { stdio: 'pipe' }); }
+  catch (e) { throw new Error(`${file} (module): ${String(e.stderr || e.message).split('\n').slice(0, 4).join(' ')}`); }
+  finally { try { fs.unlinkSync(tmp); } catch {} }
+}
+
 t('every inline <script> parses', () => {
   for (const f of htmlPages) {
     const src = fs.readFileSync(f, 'utf8');
     for (const [, attrs, body] of src.matchAll(INLINE)) {
       // External, or a data blob (importmap, application/json config). A type=
-      // that is not classic script is not script. Modules are skipped too:
-      // new Function cannot parse import/export, and none of these pages put
-      // their behaviour in one.
-      if (/\bsrc=/.test(attrs) || /\btype\s*=/.test(attrs) || !body.trim()) continue;
+      // that is not classic script is not script.
+      if (/\bsrc=/.test(attrs) || !body.trim()) continue;
+      // A module IS one of these pages' behaviour (seating.html is entirely one,
+      // because it imports the shared seat geometry), and new Function cannot
+      // parse import/export. node --check can, given a file that says .mjs -- so
+      // that is the only difference between the two branches.
+      if (/\btype\s*=\s*["']?module/.test(attrs)) { checkModule(f, body); continue; }
+      if (/\btype\s*=/.test(attrs)) continue;
       try { new Function(body); }
       catch (e) { throw new Error(`${f}: ${e.message}`); }
     }

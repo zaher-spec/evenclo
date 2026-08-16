@@ -19,7 +19,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<'
 const escAttr = esc;
 import { scriptJson } from './script-json.js';
 import { t, dirFor, fontFor } from './i18n.js';
-import { seatPositions } from './seat-layout.js';
+import { seatPositions, firstSeat, initialsOf, SEAT_CSS } from './seat-layout.js';
+import { decorHtml, DECOR_CSS } from './seat-decor.js';
 
 const PLAN_CSS = `
 :root {
@@ -30,6 +31,16 @@ const PLAN_CSS = `
   --sp-text:    TEXT;
   --sp-muted:   color-mix(in srgb, TEXT 55%, transparent);
   --sp-line:    color-mix(in srgb, TEXT 16%, transparent);
+  /* what SEAT_CSS and DECOR_CSS paint with — the event's own branding, so the
+     furniture is the client's colours rather than ours. */
+  --sp-chair-line:  color-mix(in srgb, TEXT 32%, transparent);
+  --sp-chair-bg:    SURFACE;
+  --sp-chair-taken: color-mix(in srgb, PRIMARY 70%, transparent);
+  --sp-chair-hi:    ACCENT;
+  --sp-av-bg:       PRIMARY;
+  --sp-av-ring:     SURFACE;
+  --sp-top-bg:      color-mix(in srgb, TEXT 6%, transparent);
+  --sp-top-line:    color-mix(in srgb, TEXT 15%, transparent);
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; background: var(--sp-bg); color: var(--sp-text); font-family: FONT; }
@@ -48,15 +59,14 @@ html, body { margin: 0; padding: 0; background: var(--sp-bg); color: var(--sp-te
 /* A group is the table or the row; the dots inside it are its seats. Rotating
    the group rotates its seats with it, which is the whole reason seats have no
    position of their own. */
-.sp-g { position: absolute; border: 1.5px solid var(--sp-line); border-radius: 7px; background: color-mix(in srgb, var(--sp-text) 6%, transparent); cursor: pointer; }
+/* The group box is now only the furniture's footprint: the table top is drawn
+   inside it (.sp-top) and the chairs sit around that, so a table reads as a
+   table instead of as one big circle. A row draws no box at all. */
+.sp-g { position: absolute; border: 1.5px solid transparent; border-radius: 7px; cursor: pointer; }
 .sp-g.round { border-radius: 50%; }
-.sp-g-label { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%); font-size: 11px; font-weight: 800; white-space: nowrap; pointer-events: none; color: var(--sp-muted); }
-.sp-g.row .sp-g-label { inset-block-start: -14px; inset-inline-start: 0; transform: none; }
-.sp-seat { position: absolute; width: 13px; height: 13px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; border: 1px solid var(--sp-line); background: var(--sp-surface); }
-.sp-seat.taken { background: color-mix(in srgb, var(--sp-primary) 55%, transparent); border-color: var(--sp-primary); }
-.sp-seat.you   { background: var(--sp-accent); border-color: var(--sp-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--sp-accent) 35%, transparent); }
-.sp-seat.hit   { background: var(--sp-accent); border-color: var(--sp-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--sp-accent) 35%, transparent); }
-.sp-g.has-you, .sp-g.has-hit { border-color: var(--sp-accent); border-width: 2.5px; }
+.sp-g-label { position: absolute; inset-block-start: 50%; inset-inline-start: 50%; transform: translate(-50%, -50%) rotate(calc(-1 * var(--rot, 0deg))); font-size: 11px; font-weight: 800; white-space: nowrap; pointer-events: none; color: var(--sp-muted); }
+.sp-g.row .sp-g-label { inset-block-start: -16px; inset-inline-start: 0; transform: none; }
+.sp-g.has-you, .sp-g.has-hit { border-color: var(--sp-accent); }
 
 .sp-legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 12px; font-size: 12px; color: var(--sp-muted); }
 .sp-legend span::before { content: ''; display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-inline-end: 6px; vertical-align: -1px; border: 1px solid var(--sp-line); }
@@ -87,7 +97,7 @@ html, body { margin: 0; padding: 0; background: var(--sp-bg); color: var(--sp-te
 .sp-scroll { direction: ltr; }
 `;
 
-export function renderSeatingPlanHtml({ event, rooms = [], groups = [], seats = [], mode = 'lookup', viewer = null, embed = false, lang = 'en' }) {
+export function renderSeatingPlanHtml({ event, rooms = [], groups = [], seats = [], decor = [], mode = 'lookup', viewer = null, embed = false, lang = 'en' }) {
   // dir does not inherit across an iframe boundary, so an embedded plan has to be
   // told the language explicitly — the host page appends &lang= to its src.
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
@@ -118,12 +128,34 @@ export function renderSeatingPlanHtml({ event, rooms = [], groups = [], seats = 
   const css = PLAN_CSS
     .replace(/PRIMARY/g, primary).replace(/ACCENT/g, accent)
     .replace(/BG/g, bg).replace(/SURFACE/g, surface)
-    .replace(/TEXT/g, text).replace('FONT', `'${font}', sans-serif`);
+    .replace(/TEXT/g, text).replace('FONT', `'${font}', sans-serif`)
+    // Appended after the token substitution so the shared sheets can never be
+    // rewritten by it — they speak in var() and know nothing about branding.
+    + SEAT_CSS + DECOR_CSS;
 
-  // Seat coordinates are computed once, here, rather than shipping the layout
-  // function to the browser twice over.
+  // Seat coordinates and decor markup are computed once, here, rather than
+  // shipping seat-layout.js and seat-decor.js to the browser as well.
+  //
+  // The aspect is the group box's real width/height in pixels: x% and y% are
+  // measured against different edges, so a bend expressed only in x% would look
+  // flat in a wide box. Only a curved row uses it.
+  const aspectOf = (rooms.filter(r => r).reduce((m, r) => (m[r.id] = Number(r.plan_aspect) || 1.5, m), {}));
   const layouts = {};
-  for (const g of groups) layouts[g.id] = seatPositions(g.kind, g.seat_count);
+  for (const g of groups) {
+    const geo = g.geometry || {};
+    const boxAspect = geo.w && geo.h ? (geo.w * (aspectOf[g.room_id] || 1.5)) / geo.h : 1;
+    layouts[g.id] = seatPositions(g.kind, g.seat_count, g.style, boxAspect);
+  }
+  const decorMarkup = {};
+  for (const d of decor) decorMarkup[d.id] = decorHtml(d);
+
+  // The face above the chair is built here too, so initialsOf() has one caller
+  // per renderer rather than a hand-copied version living in the client string.
+  const seatRows = seats.map(s => ({
+    ...s,
+    av: s.photo ? `<u class="sp-av"><img src="${escAttr(s.photo)}" alt="" /></u>`
+      : s.name ? `<u class="sp-av">${esc(initialsOf(s.name))}</u>` : '',
+  }));
 
   return `<!DOCTYPE html>
 <html lang="${escAttr(L)}" dir="${dirFor(L)}">
@@ -146,8 +178,10 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
 (function(){
   var ROOMS  = ${scriptJson(rooms)};
   var GROUPS = ${scriptJson(groups)};
-  var SEATS  = ${scriptJson(seats)};
-  var POS    = ${scriptJson(layouts)};   // group id -> [{x,y}] in % of the group box
+  var SEATS  = ${scriptJson(seatRows)};
+  var DECOR  = ${scriptJson(decor)};
+  var DHTML  = ${scriptJson(decorMarkup)};  // decor id -> its glyph, built by seat-decor.js
+  var POS    = ${scriptJson(layouts)};   // group id -> [{x,y,a}] in % of the group box
   var MODE   = ${scriptJson(mode)};      // 'lookup' | 'names'
   var VIEWER = ${scriptJson(viewer)};    // { name } when a personal link was used
   var S      = ${scriptJson(STR)};
@@ -158,6 +192,9 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function seatsOf(gid){ return SEATS.filter(function(s){ return s.group_id === gid; }); }
   function seatAt(gid, n){ return SEATS.filter(function(s){ return s.group_id === gid && s.seat_no === n; })[0] || null; }
+  // Seat numbers are absolute since 080: row S used twice runs S1..S20 then
+  // S21..S40, so the number on the chair is seat_start + index, never index + 1.
+  function firstOf(g){ var n = parseInt(g.seat_start || 1, 10); return n >= 1 ? n : 1; }
   function isHit(s){ return !!(find && s && s.name && s.name.toLowerCase().indexOf(find) >= 0); }
 
   // The room that holds the viewer's own seat is the one worth opening on, not
@@ -191,11 +228,16 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
           '<button data-zoom="-1">\\u2212</button><button data-zoom="1">+</button>' +
         '</div>' +
       '</div>' +
-      '<div class="sp-scroll"><div class="sp-canvas" id="sp-canvas" style="' +
+      // sp-bare is the room's "our own drawing already shows the rows" switch:
+      // the boxes, labels, decor and empty chairs go, the people stay.
+      '<div class="sp-scroll"><div class="sp-canvas' + (r.hide_layout ? ' sp-bare' : '') + '" id="sp-canvas" style="' +
         'aspect-ratio:' + (Number(r.plan_aspect) || 1.5) + ';' +
         'width:' + (zoom * 100) + '%;' +
         (r.plan_image_url ? 'background-image:url(' + esc(r.plan_image_url).replace(/[()]/g,'') + ');' : '') +
-      '">' + placed.map(groupHtml).join('') + '</div></div>' +
+      '">' +
+        DECOR.filter(function(d){ return d.room_id === r.id; }).map(decorBox).join('') +
+        placed.map(groupHtml).join('') +
+      '</div></div>' +
       '<div class="sp-legend"><span class="l-free">' + esc(S.free) + '</span><span class="l-taken">' + esc(S.taken) + '</span>' +
         (you || find ? '<span class="l-you">' + esc(you ? S.you : S.find) + '</span>' : '') + '</div>' +
       (loose.length ? '<div class="sp-loose"><h4>' + esc(S.loose) + '</h4><div class="sp-loose-grid">' +
@@ -223,23 +265,39 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
     }
   }
 
+  function decorBox(d){
+    var geo = d.geometry || {};
+    return '<div class="sp-decor" style="left:' + geo.x + '%;top:' + geo.y + '%;' +
+      'width:' + geo.w + '%;height:' + geo.h + '%;' +
+      (d.color ? 'color:' + esc(String(d.color).replace(/[^#\\w(),.% -]/g, '')) + ';' : '') +
+      (geo.rot ? 'transform:rotate(' + geo.rot + 'deg);' : '') + '">' +
+      (DHTML[d.id] || '') + '</div>';
+  }
+
   function groupHtml(g){
-    var geo = g.geometry, pos = POS[g.id] || [];
+    var geo = g.geometry, pos = POS[g.id] || [], first = firstOf(g);
     var taken = seatsOf(g.id);
     var hasYou = taken.some(function(s){ return s.you; });
     var hasHit = taken.some(isHit);
+    var size = g.style && g.style.seatSize ? g.style.seatSize : 0;
     return '<div class="sp-g ' + esc(g.kind === 'row' ? 'row' : 'round') +
         (hasYou ? ' has-you' : '') + (hasHit ? ' has-hit' : '') + '" data-g="' + esc(g.id) + '"' +
       ' title="' + esc(g.label + (g.category ? ' — ' + g.category : '')) + '"' +
       ' style="left:' + geo.x + '%;top:' + geo.y + '%;width:' + geo.w + '%;height:' + geo.h + '%;' +
+        // --rot is what keeps a face upright while its chair turns with the table.
+        '--rot:' + (geo.rot || 0) + 'deg;' + (size ? '--seat:' + size + 'px;' : '') +
         (geo.rot ? 'transform:rotate(' + geo.rot + 'deg);' : '') + '">' +
+      '<span class="sp-top"></span>' +
       '<span class="sp-g-label">' + esc(g.label) + '</span>' +
       pos.map(function(p, i){
-        var s = seatAt(g.id, i + 1);
+        var n = first + i;
+        var s = seatAt(g.id, n);
         var cls = s ? (s.you ? 'taken you' : isHit(s) ? 'taken hit' : 'taken') : '';
-        // A name in the tooltip only if we were allowed to know it at all.
-        var tip = g.label + (i + 1) + (s && s.name ? ' — ' + s.name : '');
-        return '<i class="sp-seat ' + cls + '" style="left:' + p.x + '%;top:' + p.y + '%;" title="' + esc(tip) + '"></i>';
+        // A name in the tooltip only if we were allowed to know it at all -- and
+        // a face on the chair on exactly the same terms (routes/seating.js).
+        var tip = g.label + n + (s && s.name ? ' — ' + s.name : '');
+        return '<i class="sp-seat ' + cls + '" style="left:' + p.x + '%;top:' + p.y + '%;--a:' + (p.a || 0) + 'deg;"' +
+          ' title="' + esc(tip) + '"><b class="sp-chair"></b>' + ((s && s.av) || '') + '</i>';
       }).join('') +
     '</div>';
   }
@@ -247,8 +305,8 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
   function openGroup(id){
     var g = GROUPS.filter(function(x){ return x.id === id; })[0];
     if (!g) return;
-    var rows = '';
-    for (var n = 1; n <= g.seat_count; n++) {
+    var rows = '', first = firstOf(g);
+    for (var n = first; n < first + g.seat_count; n++) {
       var s = seatAt(g.id, n);
       rows += '<div class="sp-li' + (s && s.you ? ' mine' : '') + '"><b>' + esc(g.label + n) + '</b>' +
         (s ? (s.name ? esc(s.name) + (s.you ? ' — ' + esc(S.you) : '') : '<span>' + esc(S.taken) + '</span>')

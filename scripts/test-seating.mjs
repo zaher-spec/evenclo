@@ -116,6 +116,61 @@ console.log('\npublic renderer');
   await t('an empty plan still renders', () => {
     scriptOf(renderSeatingPlanHtml({ event, rooms: [], groups: [], seats: [] }));
   });
+
+  // ── 2D furniture, faces, decor, and the hide switch (080) ──
+  // The face is built server-side and shipped inside SEATS, so read it back the
+  // way the browser does rather than grepping the whole document -- SEAT_CSS
+  // mentions .sp-av too, and a CSS rule is not a face on a chair.
+  const seatsIn = (html) => JSON.parse(html.match(/var SEATS\s*=\s*(.+);$/m)[1]);
+
+  await t('a face is gated on exactly the decision a name is', () => {
+    // loadSeatingPlan already blanks both together; this is the renderer's half
+    // of that promise -- it may not put a face on the board it was not given.
+    const seats = [{ group_id: 'g1', seat_no: 1, taken: true, name: null, photo: null, you: false }];
+    const html = renderSeatingPlanHtml({ event, rooms, groups, seats, mode: 'lookup' });
+    eq(seatsIn(html)[0].av, '', 'an unnamed seat gets no face and no initials');
+  });
+  await t('a named seat gets its photo, or its initials', () => {
+    const withPhoto = renderSeatingPlanHtml({ event, rooms, groups, mode: 'names',
+      seats: [{ group_id: 'g1', seat_no: 1, taken: true, name: 'Mona Hassan', photo: 'https://cdn/x.jpg' }] });
+    assert.match(seatsIn(withPhoto)[0].av, /<img src="https:\/\/cdn\/x\.jpg"/, 'the photo goes above the chair');
+    const noPhoto = renderSeatingPlanHtml({ event, rooms, groups, mode: 'names',
+      seats: [{ group_id: 'g1', seat_no: 1, taken: true, name: 'Mona Hassan', photo: null }] });
+    assert.match(seatsIn(noPhoto)[0].av, />MH</, 'initials stand in for a missing photo');
+    const nasty = renderSeatingPlanHtml({ event, rooms, groups, mode: 'names',
+      seats: [{ group_id: 'g1', seat_no: 1, taken: true, name: '"><img onerror=x>', photo: null }] });
+    assert.ok(!/<img onerror/.test(seatsIn(nasty)[0].av), 'a name off a registration form is not markup');
+  });
+  await t('the shared chair and decor sheets are injected, and carry no placeholders', () => {
+    const html = renderSeatingPlanHtml({ event, rooms, groups, seats: [] });
+    const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+    assert.match(css, /\.sp-chair/, 'SEAT_CSS did not reach the page');
+    assert.match(css, /\.sp-decor/, 'DECOR_CSS did not reach the page');
+    // The branding substitution runs over PLAN_CSS only, so a shared sheet that
+    // grew the word TEXT or BG would ship it to the browser verbatim.
+    assert.ok(!/PRIMARY|ACCENT|SURFACE|TEXT|FONT|BG/.test(css), 'a placeholder word leaked into a rule');
+  });
+  await t('decor is drawn from the shared catalogue, never from the template', () => {
+    const decor = [{ id: 'd1', room_id: 'r1', kind: 'stage', text: 'MAIN <b>', color: '#333',
+                     geometry: { x: 10, y: 5, w: 40, h: 9, rot: 0 } }];
+    const js = scriptOf(renderSeatingPlanHtml({ event, rooms, groups, seats: [], decor }));
+    assert.match(js, /var DHTML\s*=\s*\{/, 'decor markup is precomputed for the browser');
+    assert.ok(!js.includes('MAIN <b>'), 'organizer text must be escaped');
+    assert.match(js, /MAIN &lt;b&gt;/, 'and still readable');
+  });
+  await t('seat numbers on the board are the ones printed on the chair', () => {
+    const second = [{ id: 'g2', room_id: 'r1', kind: 'row', label: 'S', seat_count: 20,
+                      seat_start: 21, geometry: { x: 5, y: 70, w: 60, h: 6, rot: 0 } }];
+    const js = scriptOf(renderSeatingPlanHtml({ event, rooms, groups: second, seats: [] }));
+    assert.match(js, /var POS\s*=/, 'positions are precomputed');
+    assert.match(js, /function firstOf/, 'the browser knows where a group starts numbering');
+    assert.ok(!/first = 1;/.test(js), 'nothing hardcodes 1 as the first seat');
+  });
+  await t('hiding the layout is the room\u2019s decision, and it reaches the canvas', () => {
+    const bare = [{ ...rooms[0], hide_layout: true }];
+    const js = scriptOf(renderSeatingPlanHtml({ event, rooms: bare, groups, seats: [] }));
+    assert.match(js, /sp-bare/, 'the canvas never gets the class that hides the drawing');
+  });
 }
 
 // ── the rules, against the real DB ─────────────────────────
