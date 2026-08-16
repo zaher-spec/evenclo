@@ -781,6 +781,7 @@ document.getElementById('vm-test').addEventListener('click', () => {
 // ── publishing ───────────────────────────────────────────
 function renderPublish() {
   const ev = state.ev;
+  if (!ev) return;
   document.getElementById('vm-public').checked = !!ev.venue_map_public;
   const link = document.getElementById('public-link');
   if (ev.venue_map_public && ev.slug) {
@@ -795,11 +796,14 @@ document.getElementById('vm-public').addEventListener('change', async e => {
 
 // ── load ─────────────────────────────────────────────────
 async function load() {
-  const [ev, data] = await Promise.all([
-    api(`/events/${EVENT_ID}`),
+  // The event row comes from the LIST and is picked out here. There is no
+  // GET /dashboard/api/events/:id -- only the list and a PATCH -- and every
+  // other dashboard page does exactly this.
+  const [data, events] = await Promise.all([
     api(`/events/${EVENT_ID}/venue`),
+    api('/events'),
   ]);
-  state.ev = ev;
+  state.ev = events.find(e => e.id === EVENT_ID) || state.ev;
   state.maps = data.maps;
   state.pins = data.pins;
   state.catalog = data.catalog;
