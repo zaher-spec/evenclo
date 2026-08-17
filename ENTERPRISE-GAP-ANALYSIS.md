@@ -227,11 +227,11 @@ not by effort.
 Everything here is hours of work and removes exposure that exists right now.
 None of it needs a decision.
 
-**Status as of 18 Aug 2026: Phase 0 is complete except 0.6's three owner-only
-placeholders.** me-west1 is empty and verified so; the subprocessors page and
-privacy fixes are live; the dependency gate is proven in CI. What remains open
-anywhere in this phase is the legal entity name, registered address and DPO
-contact on the privacy page — which Phase 4.1/4.2 produce.
+**Status as of 18 Aug 2026: Phase 0 is COMPLETE.** me-west1 is empty and
+verified so; the subprocessors page and the fully-filled privacy policy are
+live; the dependency gate is proven in CI. One forward reference: the privacy
+page names "evenclo, Cairo, Egypt" as operator — a trading name to be replaced
+with the registered entity when Phase 4.1 produces one.
 
 | # | Action | Status |
 |---|---|---|
@@ -240,7 +240,7 @@ contact on the privacy page — which Phase 4.1/4.2 produce.
 | 0.3 | **Rename `/healthz`.** | ✅ **Was already done** — `server.js:262` serves `/_healthz`; verified live returning `{"ok":true}` on `dashboard.evenclo.com` and staging. `CLAUDE.md`'s "currently unreachable" section was stale and has been rewritten. Still open: point an actual uptime monitor at it (needs gcloud → Phase 2.1) |
 | 0.4 | **Write the subprocessor list.** | ✅ **Live (18 Aug)** — `evenclo.com/subprocessors.html` returns 200: GCP (Doha, named), Firebase, Paymob (with the "card numbers never touch evenclo" statement), Mandrill, Meta, **Anthropic** (the chatbot and both AI features, honestly described), CDNs. Linked from privacy §7; the privacy page's `[PRIMARY REGION]` placeholder and missing-Anthropic row are fixed and deployed with it |
 | 0.5 | **Enable dependency scanning.** | ✅ **Done** — `npm audit fix` cleared the 1 high (`fast-xml-parser`) and 1 low; a new Cloud Build step runs `npm ci && npm audit --omit=dev --audit-level=high` and fails the build on high/critical (verified passing on the current lockfile, and it *would* have failed an hour earlier on the fast-xml-parser advisory); `.github/dependabot.yml` added, weekly, grouped minor/patch. Accepted risk, documented in the build step itself: 5 moderates, all the `uuid <11.1.1` buffer-bounds advisory inside `@google-cloud/storage`'s chain, not exploitable here and "fixable" only by a two-major downgrade |
-| 0.6 | **(Found during execution) Fix the live privacy policy.** The published page showed literal `[PRIMARY REGION]`, `[LEGAL ENTITY NAME]`, `[REGISTERED ADDRESS]`, `[DPO OR RESPONSIBLE PERSON]` placeholders, and its provider table omitted Anthropic — a real accuracy gap, since the chatbot and AI features do send data there. | ✅ Region filled (`me-central1`, Doha), Anthropic row added, subprocessors page linked. ⏳ **Three placeholders remain that only the owner can fill: legal entity name, registered address, DPO contact.** They are exactly what Phase 4.1/4.2 produce — until then the page is honest but visibly unfinished, and counsel will notice |
+| 0.6 | **(Found during execution) Fix the live privacy policy.** The published page showed literal `[PRIMARY REGION]`, `[LEGAL ENTITY NAME]`, `[REGISTERED ADDRESS]`, `[DPO OR RESPONSIBLE PERSON]` placeholders, and its provider table omitted Anthropic — a real accuracy gap, since the chatbot and AI features do send data there. | ✅ **All placeholders gone from the live page (18 Aug):** region `me-central1` (Doha), Anthropic row, entity "evenclo, Cairo, Egypt", DPO Zaher Asaker / privacy@evenclo.com. **Note for Phase 4.1:** "evenclo" is a trading name pending the legal entity — when the company registers, the operator line and postal address on this page must be updated to the registered name and address, and the DPO formally appointed per PDPC rules (4.2) |
 
 **Unblocks:** every residency question in a questionnaire; the status page (I1);
 the "do you scan dependencies" question that appears in every SIG.
