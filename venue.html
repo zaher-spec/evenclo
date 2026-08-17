@@ -651,16 +651,14 @@ document.getElementById('vm-peek').addEventListener('change', e => { state.peek 
 // Docker change and no queue — the same call estate-optimize.js makes about
 // where minutes of CPU belong.
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/';
-async function pdfFirstPage(file) {
-  const pdfjs = await import(PDFJS + 'pdf.min.mjs');
-  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
-  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
-  const page = await doc.getPage(1);
-  // A hall plan is mostly hairlines and small room numbers, and at 1x they are
-  // unreadable the moment anyone zooms. Rendered at 2x, then scaled down again
-  // if that would blow past 4000px — the upload endpoint caps at 5 MB.
-  const base = page.getViewport({ scale: 1 });
-  const scale = Math.min(2, 4000 / Math.max(base.width, base.height));
+// The endpoint refuses anything over 5 MB. Aim under it with room to spare
+// rather than at it, because the answer to overshooting is another full render.
+const MAX_UPLOAD = 4.6 * 1024 * 1024;
+
+const toBlob = (cv, type, q) => new Promise((res, rej) =>
+  cv.toBlob(b => b ? res(b) : rej(new Error('Could not read that PDF')), type, q));
+
+async function renderPdfPage(page, scale) {
   const viewport = page.getViewport({ scale });
   const cv = document.createElement('canvas');
   cv.width = Math.round(viewport.width);
@@ -670,8 +668,38 @@ async function pdfFirstPage(file) {
   // grey editor canvas is a plan nobody can read.
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
   await page.render({ canvasContext: ctx, viewport }).promise;
-  return new Promise((resolve, reject) =>
-    cv.toBlob(b => b ? resolve(new File([b], 'plan.png', { type:'image/png' })) : reject(new Error('Could not read that PDF')), 'image/png'));
+  return cv;
+}
+
+async function pdfFirstPage(file, onStep) {
+  const pdfjs = await import(PDFJS + 'pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const page = await doc.getPage(1);
+
+  // A hall plan is mostly hairlines and small room numbers, and at 1x they are
+  // unreadable the moment anyone zooms — so start at 2x, capped at 4000px.
+  const base = page.getViewport({ scale: 1 });
+  let scale = Math.min(2, 4000 / Math.max(base.width, base.height));
+
+  // An A0 site plan at 2x is routinely bigger than the 5 MB the endpoint takes,
+  // and the failure it produces is a "File too large" on something the organizer
+  // never chose the size of. So: try PNG, and if it is too big fall back to JPEG
+  // (a scanned plan is a photograph and compresses like one), then step the
+  // resolution down. Give up rather than upload something certain to be refused.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (onStep) onStep(attempt);
+    const cv = await renderPdfPage(page, scale);
+    let blob = await toBlob(cv, 'image/png');
+    let ext = 'png', type = 'image/png';
+    if (blob.size > MAX_UPLOAD) {
+      const jpeg = await toBlob(cv, 'image/jpeg', 0.88);
+      if (jpeg.size < blob.size) { blob = jpeg; ext = 'jpg'; type = 'image/jpeg'; }
+    }
+    if (blob.size <= MAX_UPLOAD) return new File([blob], `plan.${ext}`, { type });
+    scale *= 0.7;
+  }
+  throw new Error('That PDF is too detailed to fit in 5 MB. Export the page as an image first.');
 }
 
 document.getElementById('vm-bg').addEventListener('click', () => {
@@ -696,7 +724,10 @@ document.getElementById('vm-bg').addEventListener('click', () => {
     if (!f) return toast('Choose a file first', true);
     const btn = document.getElementById('m-save'); btn.disabled = true;
     try {
-      if (f.type === 'application/pdf') { btn.textContent = 'Reading the PDF…'; f = await pdfFirstPage(f); }
+      if (f.type === 'application/pdf') {
+        btn.textContent = 'Reading the PDF…';
+        f = await pdfFirstPage(f, n => { if (n) btn.textContent = 'Shrinking it to fit…'; });
+      }
       btn.textContent = 'Uploading…';
       const fd = new FormData(); fd.append('image', f);
       const res = await fetch(`/dashboard/api/events/${EVENT_ID}/images`, { method:'POST', credentials:'include', body:fd });

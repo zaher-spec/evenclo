@@ -13,9 +13,13 @@
 //   node scripts/test-wayfind.mjs
 
 import assert from 'assert';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import {
   buildGraph, route, audit, nearest, metres, eta, routeSvg, EPS, WALK_MPS,
 } from '../wayfind.js';
+import { DECOR_KINDS } from '../seat-decor.js';
 
 let pass = 0;
 function t(name, fn) {
@@ -229,5 +233,61 @@ t('the drawn line is the points it was given, in percent', () => {
   assert.ok(svg.includes('10.00,20.00 30.00,40.00'));
   assert.ok(svg.includes('wf-casing') && svg.includes('wf-line'), 'a casing under the line, for a busy plan');
 });
+
+// ── the copies in the two apps ──────────────────────────────────────────────
+//
+// ../evenclo-attendee and ../evenclo-mobile each carry a copy of wayfind.js,
+// because a route has to be computable on a phone with no signal and there is
+// no shared package between three repos. Three copies of a pathfinder is three
+// behaviours the moment one is edited, so the check runs from HERE, which is
+// the source of truth, and it is the only thing standing between them.
+//
+// Skipped silently when a sibling repo is not checked out, so a fresh clone and
+// CI are unaffected.
+console.log('\nthe copies the apps carry');
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const APPS = ['evenclo-attendee', 'evenclo-mobile']
+  .map(name => ({ name, dir: path.resolve(HERE, '..', '..', name) }))
+  .filter(a => fs.existsSync(a.dir));
+
+// The repo is written on Windows and the apps are edited in the same tree, so a
+// line-ending-sensitive comparison would fail on every file for no reason.
+const norm = (s) => s.replace(/\r\n/g, '\n');
+
+if (!APPS.length) {
+  console.log('  --  neither app repo is checked out, nothing to compare');
+} else {
+  for (const app of APPS) {
+    t(`${app.name} carries this exact wayfind.js`, () => {
+      const theirs = path.join(app.dir, 'src', 'wayfind.js');
+      assert.ok(fs.existsSync(theirs), `${theirs} is missing — the app cannot route offline without it`);
+      assert.strictEqual(
+        norm(fs.readFileSync(theirs, 'utf8')),
+        norm(fs.readFileSync(path.resolve(HERE, '..', 'wayfind.js'), 'utf8')),
+        `${app.name}'s copy has drifted. Copy wayfind.js over it — never edit the copy.`);
+    });
+
+    // venue-pins.js cannot be byte-identical to anything here: the server's
+    // venue-map.js emits HTML that React Native cannot render, so the apps
+    // re-express the glyphs as SVG path strings. What must NOT drift is the
+    // CATALOGUE — a kind the server can store and an app has never heard of
+    // draws as a blank square on somebody's phone in a hall.
+    t(`${app.name} can draw every kind this repo can store`, () => {
+      const src = fs.readFileSync(path.join(app.dir, 'src', 'venue-pins.js'), 'utf8');
+      for (const k of DECOR_KINDS) {
+        assert.ok(new RegExp(`kind:\\s*'${k.kind}'`).test(src),
+          `${app.name} has no pin for '${k.kind}' — add it to PIN_KINDS with a path or a fill`);
+      }
+    });
+  }
+
+  if (APPS.length === 2) {
+    t('both apps carry the same venue-pins.js', () => {
+      const [a, b] = APPS.map(x => norm(fs.readFileSync(path.join(x.dir, 'src', 'venue-pins.js'), 'utf8')));
+      assert.strictEqual(a, b, 'the two apps have drifted from each other — the file is meant to be identical');
+    });
+  }
+}
 
 console.log(`\n${pass} passed`);
