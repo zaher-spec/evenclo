@@ -1,0 +1,19 @@
+# Dependabot: the second half of dependency scanning. The npm-audit step in
+# cloudbuild.yaml is the gate (a HIGH/CRITICAL advisory fails the build); this
+# is the remediation arm — it opens the PR that makes that gate pass again.
+#
+# Weekly, not daily: a solo maintainer drowning in version-bump PRs stops
+# reading them, and an unread security PR is worse than a slightly later one.
+# Security advisories are raised regardless of this schedule.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # Version bumps with no advisory behind them are noise at this team size;
+    # the audit gate defines what "must update" means.
+    groups:
+      minor-and-patch:
+        update-types: [minor, patch]

@@ -39,6 +39,19 @@ steps:
       - '-c'
       - 'find . -path ./node_modules -prune -o -name "*.js" -print -o -name "*.mjs" -print | xargs -n1 node --check'
 
+  # A HIGH or CRITICAL advisory in a production dependency fails the build.
+  # --omit=dev because devDependencies never reach the image, and --audit-level
+  # =high deliberately lets moderates through: the standing moderates are the
+  # uuid buffer-bounds advisory inside @google-cloud/storage's own chain, whose
+  # "fix" is downgrading storage two majors, and nothing here hands uuid an
+  # attacker-controlled buffer. `npm ci` first so the audit sees the lockfile's
+  # actual tree, not a fresh resolution of it.
+  - name: 'node:20'
+    entrypoint: bash
+    args:
+      - '-c'
+      - 'npm ci --omit=dev --ignore-scripts && npm audit --omit=dev --audit-level=high'
+
   # Build the container image, tagged with the short SHA of the commit
   - name: 'gcr.io/cloud-builders/docker'
     args:
