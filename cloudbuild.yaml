@@ -130,10 +130,12 @@ steps:
       # old name. This must match the instance in database-url-central or the
       # socket at /cloudsql/<name> is never mounted and every query is ENOENT.
       - '--add-cloudsql-instances=evenclo-app:me-central1:evenclo-db-central'
-      # database-url-central, not database-url: the me-west1 stack still reads
-      # `database-url:latest` and must keep working as the rollback target until
-      # it is torn down. Switch this back to `database-url` (adding the
-      # me-central1 string as a new version there) once me-west1 is gone.
+      # database-url-central is THE production secret; plain `database-url` is
+      # dead. It belonged to the me-west1 (Tel Aviv) stack, whose Cloud SQL
+      # instance is deleted — the secret's last version still names
+      # `me-west1:evenclo-db`, an instance that no longer exists. Keeping the
+      # -central name forever beats a rename dance across trigger substitutions
+      # for the sake of a prettier string.
       - '--set-secrets=DATABASE_URL=${_DB_SECRET}:latest,ADMIN_PASSWORD=admin-password${_SFX}:latest,JWT_SECRET=jwt-secret${_SFX}:latest,MANDRILL_API_KEY=mandrill-api-key${_SFX}:latest,PAYMENT_ENC_KEY=payment-enc-key${_SFX}:latest,CRON_KEY=cron-key${_SFX}:latest,WHATSAPP_TOKEN=whatsapp-token${_SFX}:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token${_SFX}:latest,ANTHROPIC_API_KEY=anthropic-api-key${_SFX}:latest'
       # --set-env-vars REPLACES the whole set on every deploy. A variable added
       # by hand with `gcloud run services update` is therefore wiped by the next

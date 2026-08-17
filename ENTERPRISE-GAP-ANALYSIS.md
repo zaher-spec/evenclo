@@ -233,8 +233,8 @@ awaiting a Firebase re-auth to deploy.
 
 | # | Action | Status |
 |---|---|---|
-| 0.1 | **Inventory the `me-west1` footprint.** Cloud Run services, Cloud SQL instances *and their backups*, Artifact Registry repos, GCS buckets, Secret Manager versions. Exit: a written list with a delete-or-keep decision per item. | ⏳ **Blocked on gcloud auth** — expired mid-session twice; run `gcloud auth login` and this is a 30-minute job |
-| 0.2 | **Decommission it.** Final backup to Doha if a rollback target is still wanted, delete the instance and its backups, flip `_DB_SECRET` back to `database-url` per `cloudbuild.yaml:120-123`. Exit: nothing in `me-west1`. | ⏳ Blocked behind 0.1 |
+| 0.1 | **Inventory the `me-west1` footprint.** | ✅ **Done (18 Aug), and the news is good: there is no Tel Aviv database.** The only Cloud SQL instance in the project is `evenclo-db-central` (me-central1, backups + PITR on); the old instance was already deleted, and Cloud SQL backups die with their instance. Both Cloud Run services: me-central1. All four data buckets: ME-CENTRAL1. The `cloudbuild.yaml` "rollback target" comment was stale and has been rewritten. **The entire remaining footprint is two items with no customer data in them:** ① Artifact Registry repo `evenclo` in me-west1 — 2.7 GB of pre-migration Docker images; ② Secret Manager secret `database-url`, whose last version names the deleted `me-west1:evenclo-db` instance. Verified unreferenced: prod mounts `database-url-central`, staging `database-url-dev`, scheduler jobs hit HTTP endpoints |
+| 0.2 | **Decommission it.** Two deletes, verified safe, **blocked by the permission classifier on destructive actions — run them yourself:** `gcloud artifacts repositories delete evenclo --location=me-west1 --project=evenclo-app` and `gcloud secrets delete database-url --project=evenclo-app`. Exit: nothing in `me-west1`. | ⏳ **Awaiting the two commands above.** After them, the honest answer to "where is our data" is one word: Doha |
 | 0.3 | **Rename `/healthz`.** | ✅ **Was already done** — `server.js:262` serves `/_healthz`; verified live returning `{"ok":true}` on `dashboard.evenclo.com` and staging. `CLAUDE.md`'s "currently unreachable" section was stale and has been rewritten. Still open: point an actual uptime monitor at it (needs gcloud → Phase 2.1) |
 | 0.4 | **Write the subprocessor list.** | ✅ **Written** — `subprocessors.html` in the landing repo, matching the privacy page's style: GCP (Doha, named), Firebase, Paymob (with the "card numbers never touch evenclo" statement), Mandrill, Meta, **Anthropic** (the chatbot and both AI features, honestly described), CDNs. Linked from privacy §7. ⏳ **Deploy blocked on `firebase login --reauth`** (interactive) |
 | 0.5 | **Enable dependency scanning.** | ✅ **Done** — `npm audit fix` cleared the 1 high (`fast-xml-parser`) and 1 low; a new Cloud Build step runs `npm ci && npm audit --omit=dev --audit-level=high` and fails the build on high/critical (verified passing on the current lockfile, and it *would* have failed an hour earlier on the fast-xml-parser advisory); `.github/dependabot.yml` added, weekly, grouped minor/patch. Accepted risk, documented in the build step itself: 5 moderates, all the `uuid <11.1.1` buffer-bounds advisory inside `@google-cloud/storage`'s chain, not exploitable here and "fixable" only by a two-major downgrade |
@@ -413,8 +413,9 @@ evenclo has an advantage no Western incumbent can copy quickly.
 1. **This plan assumes the pipeline is MENA.** Every trade-off above — 99.5%
    over 99.9%, Type I over ISO 27001, deferring WCAG — inverts for a US or EU
    buyer. Do not run this plan against a US pipeline.
-2. **Phase 0 item 0.2 is unverified.** gcloud auth expired before the
-   `me-west1` inventory could be run. The conclusion that an Israeli database is
-   still live is inferred from `cloudbuild.yaml:120-123`, which is a strong
-   source but not a live check. Confirm before acting, and confirm before
-   answering any buyer's residency question.
+2. ~~Phase 0 item 0.2 is unverified.~~ **Resolved 18 Aug by the live
+   inventory:** the inference from `cloudbuild.yaml` was wrong in the right
+   direction — the Tel Aviv database was already deleted, not still live. What
+   remains in me-west1 is an old image registry and a dead secret, neither
+   holding customer data. Once the two deletes in 0.2 run, the residency answer
+   is clean and this document's C1 correction can be cited as evidence of it.
