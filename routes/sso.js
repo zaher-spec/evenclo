@@ -85,15 +85,18 @@ export default function ssoRoutes(pool) {
       const state = stateRead(req.query.state);
       if (!state || !req.query.code) return res.redirect('/dashboard.html?sso=failed');
 
+      // Form-encoded, not JSON: /sso/token is modeled on the OAuth 2.0 token
+      // endpoint and that is the contract it documents. The code is valid for
+      // ten minutes and single-use.
       const tr = await fetch(WORKOS + '/sso/token', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
           client_id: process.env.WORKOS_CLIENT_ID,
           client_secret: process.env.WORKOS_API_KEY,
           grant_type: 'authorization_code',
           code: String(req.query.code),
-        }),
+        }).toString(),
       });
       if (!tr.ok) return res.redirect('/dashboard.html?sso=failed');
       const { profile } = await tr.json();
