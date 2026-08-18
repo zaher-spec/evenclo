@@ -7,6 +7,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, TENANT_ROLES, hashPassword, isEmail } from '../auth.js';
 import { createResetToken, resetEmailHtml } from '../password-reset.js';
+import { auditLog } from '../audit.js';
 import { sendRawEmail } from '../email-templates.js';
 
 const esc = (s) => String(s ?? '').replace(/[<>&]/g, '');
@@ -70,6 +71,11 @@ export default function teamRoutes(pool) {
       const r = await sendRawEmail({ toEmail: email, toName: first_name || '', fromName: 'evenclo.',
         subject: "You've been invited to an evenclo team",
         html: inviteEmailHtml(link, first_name, [inviter?.first_name, inviter?.last_name].filter(Boolean).join(' '), role) });
+      // The privilege-granting act. The middleware writes its floor row too;
+      // this one carries WHO was given WHAT, which is the question an access
+      // review actually asks.
+      auditLog(pool, req.user, { action: 'team.invite', targetType: 'user', targetId: user.id,
+        meta: { email, role } });
       if (r && r.ok === false) return res.status(502).json({ error: `Invite created but the email failed: ${r.error}` });
       res.status(201).json({ id: user.id, email: user.email, role: user.role, invite_pending: true });
     } catch (e) { next(e); }
@@ -108,7 +114,31 @@ export default function teamRoutes(pool) {
       if (!updates.length) return res.status(400).json({ error: 'Nothing to change.' });
       const { rows: [u] } = await pool.query(
         `UPDATE users SET ${updates.join(', ')} WHERE id = $1 RETURNING id, email, role, COALESCE(is_active,true) AS is_active`, vals);
+      // Before/after, because "who was admin in March" is a question the row
+      // itself can no longer answer once it changes.
+      auditLog(pool, req.user, { action: 'team.update', targetType: 'user', targetId: u.id,
+        meta: { email: u.email, role_before: target.role, role_after: u.role,
+                ...(req.body.is_active !== undefined ? { is_active: u.is_active } : {}) } });
       res.json(u);
+    } catch (e) { next(e); }
+  });
+
+  // Break-glass for a lost phone: the owner clears a member's second factor
+  // and the next login walks them through enrolment again. Deliberately not
+  // self-serve on the target's own account -- a session that can remove its
+  // own second factor is a session whose theft removes it too. The OWNER's
+  // reset lives with the platform employee (routes/admin.js), same reasoning
+  // one level up.
+  router.post('/team/:id/reset-mfa', async (req, res, next) => {
+    try {
+      const { rows: [u] } = await pool.query(
+        `UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL
+         WHERE id = $1 AND tenant_id = $2 RETURNING id, email`,
+        [req.params.id, req.user.tenant_id]);
+      if (!u) return res.status(404).json({ error: 'Member not found.' });
+      auditLog(pool, req.user, { action: 'team.reset_mfa', targetType: 'user', targetId: u.id,
+        meta: { email: u.email } });
+      res.json({ ok: true });
     } catch (e) { next(e); }
   });
 

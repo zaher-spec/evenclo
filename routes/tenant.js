@@ -1,7 +1,12 @@
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
-import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate } from '../auth.js';
+import jwt from 'jsonwebtoken';
+import QRCode from 'qrcode';
+import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, getJwtSecret } from '../auth.js';
+import { generateSecret, verify as verifyTotp, otpauthUri } from '../totp.js';
+import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
+import { auditLog } from '../audit.js';
 import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } from '../password-reset.js';
 import { sendRawEmail } from '../email-templates.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
@@ -53,37 +58,178 @@ export default function tenantRoutes(pool) {
     keyFn: (req) => String(req.body?.email || '').trim().toLowerCase() || 'anonymous',
   });
 
+  // The TOTP seed at rest: an AES envelope when PAYMENT_ENC_KEY is configured,
+  // base32 plaintext otherwise -- the same graceful degradation payments have.
+  const sealSecret = (s) => isEncryptionConfigured() ? JSON.stringify(encryptJson({ s })) : s;
+  const openSecret = (v) => {
+    if (!v) return null;
+    try { return decryptJson(JSON.parse(v)).s; } catch { return v; }
+  };
+
+  // The finished session, shared by every door into it: password-only login,
+  // the MFA step, and MFA enrolment. One shape, or the three drift.
+  function finishLogin(res, req, user) {
+    const token = issueToken(res, {
+      type: 'tenant_user',
+      id: user.id,
+      tenant_id: user.tenant_id,
+      role: user.role,
+    }, req);
+    auditLog(pool, { id: user.id, tenant_id: user.tenant_id }, {
+      action: 'auth.login', targetType: 'user', targetId: user.id, meta: { email: user.email },
+    });
+    return res.json({
+      token,   // for mobile clients (Authorization: Bearer); web keeps using the cookie
+      id: user.id,
+      tenant_id: user.tenant_id,
+      email: user.email,
+      first_name: user.first_name,
+      last_name: user.last_name,
+      role: user.role,
+    });
+  }
+
+  // A 5-minute half-ticket: the password was right, the second factor was not
+  // yet shown. It opens exactly the two MFA endpoints below and nothing else --
+  // requireTenantUser rejects it because its type is not 'tenant_user'.
+  const mfaTicket = (user) => jwt.sign({ type: 'mfa_pending', id: user.id }, getJwtSecret(), { expiresIn: '5m' });
+  function readMfaTicket(t) {
+    try {
+      const p = jwt.verify(String(t || ''), getJwtSecret());
+      return p.type === 'mfa_pending' ? p : null;
+    } catch { return null; }
+  }
+  const MFA_ROLES = new Set(['owner', 'admin']);
+
   router.post('/login', loginIpLimiter, loginAccountLimiter, async (req, res, next) => {
     try {
       const { email, password } = req.body;
       if (!email || !password) {
         return res.status(400).json({ error: 'email and password are required' });
       }
+      // lower() on both sides: the invite flow dedupes on lower(email), so a
+      // user created as Mixed@Case must be able to sign in however they type
+      // it. This was a real lockout, not a nicety.
       const { rows } = await pool.query(
-        `SELECT * FROM users WHERE email = $1`,
+        `SELECT * FROM users WHERE lower(email) = lower($1) LIMIT 1`,
         [email]
       );
       const user = rows[0];
       const ok = user && await verifyPassword(password, user.password_hash);
-      if (!ok) return res.status(401).json({ error: 'Invalid credentials' });
+      if (!ok) {
+        // Failures are audit-worthy precisely because the middleware never
+        // sees them -- it only records what SUCCEEDED. Email only, never the
+        // password, and no user id when the address is unknown.
+        auditLog(pool, user ? { id: user.id, tenant_id: user.tenant_id } : null, {
+          action: 'auth.login_failed', meta: { email: String(email).slice(0, 200) },
+        });
+        return res.status(401).json({ error: 'Invalid credentials' });
+      }
       if (user.is_active === false) return res.status(401).json({ error: 'This account has been deactivated' });
       if (user.invite_token) return res.status(401).json({ error: 'Please set your password via the invite link first' });
 
-      const token = issueToken(res, {
-        type: 'tenant_user',
-        id: user.id,
-        tenant_id: user.tenant_id,
-        role: user.role,
-      }, req);
-      res.json({
-        token,   // for mobile clients (Authorization: Bearer); web keeps using the cookie
-        id: user.id,
-        tenant_id: user.tenant_id,
-        email: user.email,
-        first_name: user.first_name,
-        last_name: user.last_name,
-        role: user.role,
-      });
+      // SSO-enforced domain: password login is refused for everyone except
+      // owners, who keep password+TOTP as break-glass -- an IdP outage must
+      // not lock a tenant out of its own account. Table arrives with 082.
+      const domain = String(user.email).split('@')[1] ? String(user.email).split('@')[1].toLowerCase() : '';
+      if (domain && user.role !== 'owner') {
+        const sso = await pool.query(
+          `SELECT 1 FROM tenant_sso_connections WHERE tenant_id = $1 AND lower(email_domain) = $2 AND enforce`,
+          [user.tenant_id, domain]).catch(() => ({ rows: [] }));
+        if (sso.rows[0]) return res.status(401).json({ error: 'Your organization uses single sign-on. Use the SSO option below.' });
+      }
+
+      // The second factor, for the roles that can spend money and read
+      // everything. Enrolment happens AT login (enrol-on-next-login): an
+      // owner/admin without a confirmed secret cannot reach the dashboard
+      // until they finish the QR step, and nobody is thrown out of an
+      // existing session by a deploy.
+      if (MFA_ROLES.has(user.role)) {
+        if (user.totp_enabled_at) {
+          return res.json({ mfa: true, mfa_token: mfaTicket(user) });
+        }
+        return res.json({ enroll: true, mfa_token: mfaTicket(user) });
+      }
+
+      return finishLogin(res, req, user);
+    } catch (err) { next(err); }
+  });
+
+  // Step 2a: enrolment. The half-ticket proves the password; this mints the
+  // secret and hands back the QR. Confirming a code at /login/mfa is what
+  // flips totp_enabled_at -- an abandoned enrolment leaves an unconfirmed
+  // secret that the next login simply replaces.
+  router.post('/login/mfa/enroll', loginIpLimiter, async (req, res, next) => {
+    try {
+      const ticket = readMfaTicket(req.body && req.body.mfa_token);
+      if (!ticket) return res.status(401).json({ error: 'Sign in again to continue' });
+      const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1`, [ticket.id]);
+      const user = rows[0];
+      if (!user || user.is_active === false) return res.status(401).json({ error: 'Sign in again to continue' });
+      if (user.totp_enabled_at) return res.status(409).json({ error: 'Two-factor is already set up on this account' });
+      const secret = generateSecret();
+      await pool.query(`UPDATE users SET totp_secret = $1, totp_enabled_at = NULL WHERE id = $2`,
+        [sealSecret(secret), user.id]);
+      const uri = otpauthUri(user.email, secret);
+      res.json({ otpauth: uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 240 }) });
+    } catch (err) { next(err); }
+  });
+
+  // Step 2b: the code. Six digits is ~20 bits, so the wall here is the rate
+  // limiter, keyed on the ticket's subject rather than the IP -- a botnet
+  // rotating addresses still burns the same six tries.
+  const mfaLimiter = rateLimitMiddleware(pool, {
+    name: 'tenant-mfa', limit: 6, windowSec: 900,
+    keyFn: (req) => { const t = readMfaTicket(req.body && req.body.mfa_token); return t ? t.id : 'anonymous'; },
+  });
+  router.post('/login/mfa', mfaLimiter, async (req, res, next) => {
+    try {
+      const ticket = readMfaTicket(req.body && req.body.mfa_token);
+      if (!ticket) return res.status(401).json({ error: 'Sign in again to continue' });
+      const { rows } = await pool.query(`SELECT * FROM users WHERE id = $1`, [ticket.id]);
+      const user = rows[0];
+      if (!user || user.is_active === false) return res.status(401).json({ error: 'Sign in again to continue' });
+      const secret = openSecret(user.totp_secret);
+      if (!secret) return res.status(401).json({ error: 'Sign in again to continue' });
+      if (!verifyTotp(secret, req.body && req.body.code)) {
+        auditLog(pool, { id: user.id, tenant_id: user.tenant_id }, { action: 'auth.mfa_failed', targetType: 'user', targetId: user.id });
+        return res.status(401).json({ error: 'That code is not right. Codes change every 30 seconds; try the current one.' });
+      }
+      if (!user.totp_enabled_at) {
+        await pool.query(`UPDATE users SET totp_enabled_at = now() WHERE id = $1`, [user.id]);
+        auditLog(pool, { id: user.id, tenant_id: user.tenant_id }, { action: 'auth.mfa_enrolled', targetType: 'user', targetId: user.id });
+      }
+      return finishLogin(res, req, user);
+    } catch (err) { next(err); }
+  });
+
+  // Self-serve enrolment for the roles MFA is not forced on -- a finance or
+  // check-in user who wants a second factor should not need an owner to ask.
+  // Same machinery as the login-time flow; the gate is the session itself.
+  router.post('/me/mfa/enroll', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows: [user] } = await pool.query(`SELECT * FROM users WHERE id = $1`, [req.user.id]);
+      if (!user) return res.status(404).json({ error: 'Account not found' });
+      if (user.totp_enabled_at) return res.status(409).json({ error: 'Two-factor is already set up on this account' });
+      const secret = generateSecret();
+      await pool.query(`UPDATE users SET totp_secret = $1, totp_enabled_at = NULL WHERE id = $2`,
+        [sealSecret(secret), user.id]);
+      const uri = otpauthUri(user.email, secret);
+      res.json({ otpauth: uri, qr: await QRCode.toDataURL(uri, { margin: 1, width: 240 }) });
+    } catch (err) { next(err); }
+  });
+
+  router.post('/me/mfa/verify', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows: [user] } = await pool.query(`SELECT * FROM users WHERE id = $1`, [req.user.id]);
+      const secret = openSecret(user && user.totp_secret);
+      if (!secret) return res.status(400).json({ error: 'Start enrolment first' });
+      if (!verifyTotp(secret, req.body && req.body.code)) {
+        return res.status(401).json({ error: 'That code is not right. Codes change every 30 seconds; try the current one.' });
+      }
+      await pool.query(`UPDATE users SET totp_enabled_at = now() WHERE id = $1`, [user.id]);
+      auditLog(pool, req.user, { action: 'auth.mfa_enrolled', targetType: 'user', targetId: user.id });
+      res.json({ ok: true });
     } catch (err) { next(err); }
   });
 

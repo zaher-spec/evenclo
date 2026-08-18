@@ -30,6 +30,8 @@ import floorPlanRoutes, { loadFloorPlan } from './routes/floorplan.js';
 import { renderFloorPlanHtml } from './floorplan-renderer.js';
 import realEstateAdminRoutes from './routes/real-estate-admin.js';
 import seatingAdminRoutes from './routes/seating-admin.js';
+import { auditTrail } from './audit.js';
+import ssoRoutes, { ssoConfigured } from './routes/sso.js';
 import seatingRoutes, { loadSeatingPlan } from './routes/seating.js';
 import { renderSeatingPlanHtml } from './seating-renderer.js';
 import venueAdminRoutes from './routes/venue-admin.js';
@@ -193,9 +195,20 @@ app.get('/', (req, res, next) => {
 app.use(knowledgeRoutes());
 
 // ---------- internal admin (employee-only) ----------
+// auditTrail BEFORE the routers, on both admin surfaces: coverage of the audit
+// trail is a property of this mounting order, not of ~370 route handlers each
+// remembering to call a helper. scripts/test-audit-coverage.mjs holds the
+// order. The middleware writes one row per successful mutating request; the
+// explicit auditLog() calls inside routers are the richer entries on top.
+app.use('/admin/api', auditTrail(pool));
 app.use('/admin/api', adminRoutes(pool));
 
 // ---------- tenant dashboard (tenant-user-only) ----------
+app.use('/dashboard/api', auditTrail(pool));
+// SSO mounts only when the WorkOS keys exist -- the assertMetaConfig pattern.
+// Without them the login page simply never shows the SSO path, and this deploy
+// is inert.
+if (ssoConfigured()) app.use('/dashboard/api', ssoRoutes(pool));
 app.use('/dashboard/api', tenantRoutes(pool));
 app.use('/dashboard/api', pagesRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));

@@ -1,4 +1,6 @@
 import express from 'express';
+import { auditLog } from '../audit.js';
+import { toCsv } from '../csv-util.js';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, isEmail } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
@@ -47,15 +49,11 @@ export default function registrantsRoutes(pool) {
        WHERE r.id = $1 AND e.tenant_id = $2`, [regId, tenantId]);
     return rows[0] || null;
   }
-  async function audit(req, eventId, action, targetType, targetId, meta) {
-    try {
-      await pool.query(
-        `INSERT INTO audit_log (tenant_id, event_id, user_id, action, target_type, target_id, meta)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [req.user.tenant_id, eventId || null, req.user.id || null, action,
-         targetType || null, targetId || null, JSON.stringify(meta || {})]);
-    } catch (e) { console.error('audit_log write failed:', e.message); }
-  }
+  // A thin shim over audit.js#auditLog -- the call sites keep their local
+  // signature, the INSERT lives in exactly one file. The middleware in
+  // server.js is the coverage floor; these calls are the rich entries.
+  const audit = (req, eventId, action, targetType, targetId, meta) =>
+    auditLog(pool, req.user, { eventId, action, targetType, targetId, meta });
 
   const VALID_STATUSES = ['confirmed', 'waitlisted', 'rejected', 'cancelled', 'pending'];
 
@@ -888,18 +886,65 @@ export default function registrantsRoutes(pool) {
   });
 
   // ---------- audit log ----------
-  router.get('/events/:eventId/audit', requireTenantUser, async (req, res, next) => {
+  // Admin-gated, where it used to be requireTenantUser only: the trail names
+  // who did what, including login failures and role changes, and a viewer or
+  // a check-in operator reading that is itself the kind of access the trail
+  // exists to record. LIMIT/OFFSET are parameters now, not string splices.
+  const auditRead = roleGate(pool, (req, role) => can.admin(role));
+  const AUDIT_SELECT = `SELECT a.action, a.target_type, a.target_id, a.meta, a.created_at,
+                u.email AS user_email
+         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id`;
+  const auditCsv = (res, rows) => {
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="audit-log.csv"');
+    res.send(toCsv(['created_at', 'user_email', 'action', 'target_type', 'target_id', 'meta'],
+      rows.map(r => [r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at,
+        r.user_email || '', r.action, r.target_type || '', r.target_id || '',
+        typeof r.meta === 'string' ? r.meta : JSON.stringify(r.meta || {})])));
+  };
+
+  router.get('/events/:eventId/audit', auditRead, async (req, res, next) => {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-      const per = 50;
       const { rows } = await pool.query(
-        `SELECT a.action, a.target_type, a.target_id, a.meta, a.created_at,
-                u.email AS user_email
-         FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
-         WHERE a.event_id = $1 ORDER BY a.created_at DESC LIMIT ${per} OFFSET ${(page - 1) * per}`, [ev.id]);
+        `${AUDIT_SELECT} WHERE a.event_id = $1 ORDER BY a.created_at DESC LIMIT $2 OFFSET $3`,
+        [ev.id, 50, (page - 1) * 50]);
       res.json({ rows, page });
+    } catch (err) { next(err); }
+  });
+
+  // The tenant-wide view: middleware rows (team changes, logins, tenant-level
+  // settings) carry no event_id, so an event-scoped reader alone would hide
+  // exactly the entries an auditor asks about first. CSV caps at 10k rows --
+  // an export, not a replication protocol.
+  router.get('/audit', auditRead, async (req, res, next) => {
+    try {
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const { rows } = await pool.query(
+        `${AUDIT_SELECT} WHERE a.tenant_id = $1 ORDER BY a.created_at DESC LIMIT $2 OFFSET $3`,
+        [req.user.tenant_id, 50, (page - 1) * 50]);
+      res.json({ rows, page });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/audit.csv', auditRead, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `${AUDIT_SELECT} WHERE a.tenant_id = $1 ORDER BY a.created_at DESC LIMIT 10000`,
+        [req.user.tenant_id]);
+      auditCsv(res, rows);
+    } catch (err) { next(err); }
+  });
+
+  router.get('/events/:eventId/audit.csv', auditRead, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `${AUDIT_SELECT} WHERE a.event_id = $1 ORDER BY a.created_at DESC LIMIT 10000`, [ev.id]);
+      auditCsv(res, rows);
     } catch (err) { next(err); }
   });
 

@@ -284,6 +284,19 @@
 
       <div class="section-title">WhatsApp</div>
       <div id="wa-shared-wrap"></div>
+
+      <div class="section-title">Single sign-on</div>
+      <!-- The IdP config itself lives in the WorkOS dashboard; a row here maps
+           a WorkOS connection id to this tenant and an email domain. Created
+           by us during onboarding, never tenant-self-serve: a mapping typo
+           hands one company's staff another company's dashboard. -->
+      <div id="sso-wrap"></div>
+      <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center;">
+        <input id="sso-conn-id" placeholder="WorkOS connection id (conn_…)" style="flex:1; min-width:220px;" />
+        <input id="sso-domain" placeholder="email domain (clientco.com)" style="flex:1; min-width:180px;" />
+        <label style="display:flex; align-items:center; gap:5px; font-size:12px;"><input type="checkbox" id="sso-enforce" /> enforce</label>
+        <button class="btn-secondary" id="sso-add">Add</button>
+      </div>
     </div>
 
     <!-- ---- demo requests view ---- -->
@@ -538,6 +551,7 @@ async function openTenantDetail(tenantId) {
     activeTenant.users = users;
     activeTenant.events = events;
     renderUsersTable();
+    loadSsoConnections();
     renderEventsTable();
     renderWhatsAppShared();
   } catch (err) {
@@ -579,7 +593,7 @@ function renderUsersTable() {
   }
   wrap.innerHTML = `
     <table>
-      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added</th></tr></thead>
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Added</th><th></th></tr></thead>
       <tbody>
         ${activeTenant.users.map(u => `
           <tr>
@@ -587,11 +601,59 @@ function renderUsersTable() {
             <td>${escapeHtml(u.email)}</td>
             <td>${escapeHtml(u.role)}</td>
             <td>${new Date(u.created_at).toLocaleDateString()}</td>
+            <td><button class="btn-text" data-reset-mfa="${u.id}" title="Clear their second factor; the next sign-in walks them through enrolment again">Reset MFA</button></td>
           </tr>
         `).join('')}
       </tbody>
     </table>`;
+  // Break-glass for a lost phone. Owners reset their own staff from their
+  // dashboard; a tenant's OWNER is reset from here, after whatever identity
+  // check support does out of band.
+  wrap.querySelectorAll('[data-reset-mfa]').forEach(b => b.addEventListener('click', async () => {
+    if (!confirm('Clear this user\'s two-factor setup? Their next sign-in re-enrols from scratch.')) return;
+    try {
+      await api(`/tenant-users/${b.dataset.resetMfa}/reset-mfa`, { method: 'POST' });
+      showToast('Two-factor cleared — they re-enrol at next sign-in.');
+    } catch (e) { showToast(e.message); }
+  }));
 }
+
+async function loadSsoConnections() {
+  const wrap = document.getElementById('sso-wrap');
+  try {
+    const all = await api('/sso-connections');
+    const mine = (Array.isArray(all) ? all : []).filter(c => c.tenant_id === activeTenant.id);
+    wrap.innerHTML = !mine.length
+      ? `<div class="empty-state"><p>No SSO connection. Password + two-factor sign-in applies.</p></div>`
+      : `<table><thead><tr><th>Domain</th><th>Connection</th><th>Enforced</th><th></th></tr></thead><tbody>
+          ${mine.map(c => `<tr>
+            <td>${escapeHtml(c.email_domain)}</td>
+            <td style="font-family:monospace; font-size:12px;">${escapeHtml(c.workos_connection_id)}</td>
+            <td>${c.enforce ? 'yes — passwords refused (owners exempt)' : 'no — SSO optional'}</td>
+            <td><button class="btn-text" data-del-sso="${c.id}">Remove</button></td>
+          </tr>`).join('')}
+        </tbody></table>`;
+    wrap.querySelectorAll('[data-del-sso]').forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this SSO mapping? Their staff go back to password sign-in.')) return;
+      try { await api(`/sso-connections/${b.dataset.delSso}`, { method: 'DELETE' }); loadSsoConnections(); }
+      catch (e) { showToast(e.message); }
+    }));
+  } catch (e) { wrap.innerHTML = `<div class="empty-state"><p>${escapeHtml(e.message)}</p></div>`; }
+}
+document.getElementById('sso-add').addEventListener('click', async () => {
+  try {
+    await api('/sso-connections', { method: 'POST', body: {
+      tenant_id: activeTenant.id,
+      workos_connection_id: document.getElementById('sso-conn-id').value.trim(),
+      email_domain: document.getElementById('sso-domain').value.trim(),
+      enforce: document.getElementById('sso-enforce').checked,
+    } });
+    document.getElementById('sso-conn-id').value = '';
+    document.getElementById('sso-domain').value = '';
+    document.getElementById('sso-enforce').checked = false;
+    loadSsoConnections();
+  } catch (e) { showToast(e.message); }
+});
 
 function renderEventsTable() {
   const wrap = document.getElementById('events-table-wrap');

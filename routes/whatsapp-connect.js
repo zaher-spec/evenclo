@@ -29,14 +29,11 @@ export default function whatsappConnectRoutes(pool) {
 
   const adminOnly = roleGate(pool, (req, role) => can.admin(role));
 
-  async function audit(req, action, meta) {
-    try {
-      await pool.query(
-        `INSERT INTO audit_log (tenant_id, user_id, action, target_type, target_id, meta)
-         VALUES ($1,$2,$3,'whatsapp_connection',$4,$5)`,
-        [req.user.tenant_id, req.user.id, action, req.user.tenant_id, JSON.stringify(meta || {})]);
-    } catch (e) { /* auditing must never block the connect flow */ }
-  }
+  // A thin shim over audit.js#auditLog -- the call sites keep their local
+  // signature, the INSERT lives in exactly one file. The middleware in
+  // server.js is the coverage floor; these calls are the rich entries.
+  const audit = (req, action, meta) =>
+    auditLog(pool, req.user, { action, targetType: 'whatsapp_connection', targetId: req.user.tenant_id, meta });
 
   // Replace the tenant's number list with what Meta currently reports.
   // The unique index on phone_number_id is what stops one tenant adopting a

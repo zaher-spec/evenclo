@@ -33,14 +33,11 @@ export default function exhibitAdminRoutes(pool) {
   }
   // Comping floor space is a financial act. Q6 put it in `admin`'s hands, so the
   // trail is the only thing standing between that and an unexplained EGP 80k.
-  async function audit(req, ev, action, targetType, targetId, meta) {
-    try {
-      await pool.query(
-        `INSERT INTO audit_log (tenant_id, event_id, user_id, action, target_type, target_id, meta)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [req.user.tenant_id, ev.id, req.user.id, action, targetType, targetId, JSON.stringify(meta || {})]);
-    } catch (e) { console.error('audit_log', action, e.message); }
-  }
+  // A thin shim over audit.js#auditLog -- the call sites keep their local
+  // signature, the INSERT lives in exactly one file. The middleware in
+  // server.js is the coverage floor; these calls are the rich entries.
+  const audit = (req, ev, action, targetType, targetId, meta) =>
+    auditLog(pool, req.user, { eventId: ev && ev.id, action, targetType, targetId, meta });
 
   // ── applications ───────────────────────────────────────
   router.get('/events/:eventId/exhibit-applications', requireTenantUser, async (req, res, next) => {

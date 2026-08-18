@@ -18,14 +18,11 @@ export default function invitationsRoutes(pool) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`, [eventId, tenantId]);
     return rows[0] || null;
   };
-  const audit = async (req, eventId, action, targetId, meta) => {
-    try {
-      await pool.query(
-        `INSERT INTO audit_log (tenant_id, event_id, user_id, action, target_type, target_id, meta)
-         VALUES ($1,$2,$3,$4,'invitation',$5,$6)`,
-        [req.user.tenant_id, eventId || null, req.user.id || null, action, targetId || null, JSON.stringify(meta || {})]);
-    } catch (e) { console.error('audit_log write failed:', e.message); }
-  };
+  // A thin shim over audit.js#auditLog -- the call sites keep their local
+  // signature, the INSERT lives in exactly one file. The middleware in
+  // server.js is the coverage floor; these calls are the rich entries.
+  const audit = (req, eventId, action, targetId, meta) =>
+    auditLog(pool, req.user, { eventId, action, targetType: 'invitation', targetId, meta });
 
   // Parse a bulk paste/CSV: "Name, email, [phone]" per line, or just an email.
   function parseBulk(text) {

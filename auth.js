@@ -12,8 +12,10 @@ const TOKEN_TTL = '30d';
 // undefined here, even though it's correctly set in .env / Secret Manager.
 // Reading it lazily, at the moment a token is actually signed/verified,
 // guarantees config() has already run by then.
-// Exported for use in routes/public.js
-function getJwtSecret() {
+// Exported for the MFA half-ticket and the SSO state token (routes/tenant.js,
+// routes/sso.js) -- both sign short-lived, single-purpose JWTs with the same
+// secret so one rotation rotates everything.
+export function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
     throw new Error('JWT_SECRET env var is required');
@@ -45,7 +47,12 @@ export function issueToken(res, payload, req) {
   // payload examples:
   //   { type: 'employee', id, role }
   //   { type: 'tenant_user', id, tenant_id, role }
-  const token = jwt.sign(payload, getJwtSecret(), { expiresIn: TOKEN_TTL });
+  // aud names the principal class. Nothing verifies it yet (verification
+  // arrives after every live 30-day token has rotated through), but issuing it
+  // now is what makes that tightening possible without a flag day -- and
+  // external tooling reading our JWTs gets a standard claim instead of a
+  // custom field.
+  const token = jwt.sign({ ...payload, aud: 'evenclo:' + (payload.type || 'session') }, getJwtSecret(), { expiresIn: TOKEN_TTL });
   const cookieOpts = {
     path: '/',
     httpOnly: true,

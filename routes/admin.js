@@ -2,6 +2,7 @@ import express from 'express';
 import { hashPassword, verifyPassword, issueToken, clearToken, requireEmployee } from '../auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
+import { auditLog } from '../audit.js';
 
 export default function adminRoutes(pool) {
   const router = express.Router();
@@ -269,6 +270,71 @@ export default function adminRoutes(pool) {
         `SELECT role, content, created_at FROM site_chat_messages WHERE chat_id = $1 ORDER BY id`,
         [chat.id]);
       res.json({ ...chat, messages });
+    } catch (err) { next(err); }
+  });
+
+  // ── break-glass MFA reset ────────────────────────────────────────────
+  // The one reset the tenant cannot do for itself: its own OWNER's second
+  // factor. Everyone else is reset by the owner (routes/team.js); the owner is
+  // reset by us, after whatever identity check support does out of band.
+  router.post('/tenant-users/:id/reset-mfa', employeeGate, async (req, res, next) => {
+    try {
+      const { rows: [u] } = await pool.query(
+        `UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL
+         WHERE id = $1 RETURNING id, email, tenant_id`, [req.params.id]);
+      if (!u) return res.status(404).json({ error: 'User not found' });
+      auditLog(pool, req.employee, { tenantId: u.tenant_id, action: 'admin.reset_mfa',
+        targetType: 'user', targetId: u.id, meta: { email: u.email } });
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
+  // ── SSO connections ──────────────────────────────────────────────────
+  // The IdP configuration itself lives in WorkOS's dashboard; a row here just
+  // maps a WorkOS connection to a tenant and an email domain. Created by us
+  // during onboarding, not tenant-self-serve -- a mapping typo hands one
+  // company's staff another company's dashboard, so this stays behind the
+  // employee gate in v1.
+  router.get('/sso-connections', employeeGate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT c.*, t.name AS tenant_name FROM tenant_sso_connections c
+         JOIN tenants t ON t.id = c.tenant_id ORDER BY c.created_at DESC`);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  router.post('/sso-connections', employeeGate, async (req, res, next) => {
+    try {
+      const { tenant_id, workos_connection_id, email_domain, enforce } = req.body || {};
+      const domain = String(email_domain || '').trim().toLowerCase().replace(/^@/, '');
+      if (!tenant_id || !workos_connection_id || !domain) {
+        return res.status(400).json({ error: 'tenant_id, workos_connection_id and email_domain are required' });
+      }
+      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) {
+        return res.status(400).json({ error: 'That does not look like a domain' });
+      }
+      const { rows: [row] } = await pool.query(
+        `INSERT INTO tenant_sso_connections (tenant_id, workos_connection_id, email_domain, enforce)
+         VALUES ($1,$2,$3,$4) RETURNING *`,
+        [tenant_id, String(workos_connection_id).trim(), domain, !!enforce]);
+      auditLog(pool, req.employee, { tenantId: tenant_id, action: 'admin.sso_connection_created',
+        targetType: 'sso_connection', targetId: row.id, meta: { email_domain: domain, enforce: !!enforce } });
+      res.status(201).json(row);
+    } catch (err) {
+      if (err.code === '23505') return res.status(409).json({ error: 'That connection or domain is already mapped' });
+      next(err);
+    }
+  });
+
+  router.delete('/sso-connections/:id', employeeGate, async (req, res, next) => {
+    try {
+      const { rows: [row] } = await pool.query(
+        `DELETE FROM tenant_sso_connections WHERE id = $1 RETURNING *`, [req.params.id]);
+      if (!row) return res.status(404).json({ error: 'Not found' });
+      auditLog(pool, req.employee, { tenantId: row.tenant_id, action: 'admin.sso_connection_deleted',
+        targetType: 'sso_connection', targetId: row.id, meta: { email_domain: row.email_domain } });
+      res.json({ ok: true });
     } catch (err) { next(err); }
   });
 

@@ -37,14 +37,11 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
         WHERE c.id=$1 AND e.tenant_id=$2`, [id, tenantId]);
     return rows[0] || null;
   };
-  const audit = async (req, eventId, action, targetId, meta) => {
-    try {
-      await pool.query(
-        `INSERT INTO audit_log (tenant_id, event_id, user_id, action, target_type, target_id, meta)
-         VALUES ($1,$2,$3,$4,'whatsapp_campaign',$5,$6)`,
-        [req.user.tenant_id, eventId || null, req.user.id || null, action, targetId || null, JSON.stringify(meta || {})]);
-    } catch (e) { console.error('audit_log write failed:', e.message); }
-  };
+  // A thin shim over audit.js#auditLog -- the call sites keep their local
+  // signature, the INSERT lives in exactly one file. The middleware in
+  // server.js is the coverage floor; these calls are the rich entries.
+  const audit = (req, eventId, action, targetId, meta) =>
+    auditLog(pool, req.user, { eventId, action, targetType: 'whatsapp_campaign', targetId, meta });
 
   // Approved templates are the only ones a campaign can send. Fetched for the
   // picker so an organizer never builds a campaign around a draft that can't go.

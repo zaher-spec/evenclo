@@ -342,8 +342,34 @@
         <input type="password" id="login-password" required autocomplete="current-password" />
         <button type="submit" class="btn-primary">Sign in</button>
         <div id="login-error" class="error-msg hidden"></div>
-        <p class="login-alt"><a href="#" id="forgot-link">Forgot your password?</a></p>
+        <p class="login-alt"><a href="#" id="forgot-link">Forgot your password?</a> &middot; <a href="#" id="sso-link">Use single sign-on</a></p>
       </form>
+
+      <!-- The second factor. Two states between a right password and a
+           session: enter the code (enrolled), or scan the QR then enter the
+           code (first time). The half-ticket from /login opens only these. -->
+      <div id="mfa-box" class="hidden">
+        <p class="sub" style="margin-top:4px;">Enter the 6-digit code from your authenticator app.</p>
+        <div id="mfa-qr-wrap" class="hidden">
+          <p class="sub">Your role requires two-step sign-in. Scan this with Google Authenticator (or any authenticator app), then enter the code it shows.</p>
+          <img id="mfa-qr" alt="Scan with your authenticator app" style="display:block;margin:0 auto 10px;width:200px;height:200px;border-radius:10px;background:#fff;padding:8px;" />
+        </div>
+        <label for="mfa-code">Code</label>
+        <input type="text" id="mfa-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="123456" />
+        <button type="button" class="btn-primary" id="mfa-submit">Verify</button>
+        <div id="mfa-error" class="error-msg hidden"></div>
+        <p class="login-alt"><a href="#" id="mfa-cancel">Back to sign in</a></p>
+      </div>
+
+      <!-- SSO: just an email; the domain picks the IdP server-side. -->
+      <div id="sso-box" class="hidden">
+        <p class="sub" style="margin-top:4px;">Sign in with your organization's identity provider.</p>
+        <label for="sso-email">Work email</label>
+        <input type="email" id="sso-email" autocomplete="username" />
+        <button type="button" class="btn-primary" id="sso-go">Continue</button>
+        <div id="sso-error" class="error-msg hidden"></div>
+        <p class="login-alt"><a href="#" id="sso-cancel">Back to sign in</a></p>
+      </div>
       <div id="forgot-box" class="hidden">
         <p class="sub" style="margin-top:4px;">Enter your email — if an account exists, we'll send a reset link. It expires in 1 hour.</p>
         <label for="forgot-email">Email</label>
@@ -566,6 +592,29 @@ async function renderTeam() {
   } catch (err) { wrap.textContent = err.message; }
 }
 
+// The login is two-phase for owners and admins: a right password answers with
+// a short-lived mfa_token instead of a session, and the code (or, first time,
+// the QR + code) is what finishes it. The half-ticket opens only the two MFA
+// endpoints, so parking on this screen holds nothing worth stealing.
+let mfaToken = null;
+const show = (id, on) => document.getElementById(id).classList.toggle('hidden', !on);
+
+function showMfa(enroll) {
+  show('login-form', false); show('forgot-box', false); show('sso-box', false);
+  show('mfa-box', true); show('mfa-qr-wrap', false);
+  document.getElementById('mfa-error').classList.add('hidden');
+  document.getElementById('mfa-code').value = '';
+  if (enroll) {
+    api('/login/mfa/enroll', { method: 'POST', body: { mfa_token: mfaToken } })
+      .then(d => { document.getElementById('mfa-qr').src = d.qr; show('mfa-qr-wrap', true); })
+      .catch(err => {
+        const el = document.getElementById('mfa-error');
+        el.textContent = err.message; el.classList.remove('hidden');
+      });
+  }
+  document.getElementById('mfa-code').focus();
+}
+
 document.getElementById('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const email = document.getElementById('login-email').value.trim();
@@ -573,7 +622,9 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
   const errEl = document.getElementById('login-error');
   errEl.classList.add('hidden');
   try {
-    session = await api('/login', { method: 'POST', body: { email, password } });
+    const r = await api('/login', { method: 'POST', body: { email, password } });
+    if (r.mfa || r.enroll) { mfaToken = r.mfa_token; return showMfa(!!r.enroll); }
+    session = r;
     enterApp();
   } catch (err) {
     errEl.textContent = err.message === 'Invalid credentials'
@@ -582,6 +633,58 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     errEl.classList.remove('hidden');
   }
 });
+
+async function submitMfa() {
+  const errEl = document.getElementById('mfa-error');
+  errEl.classList.add('hidden');
+  try {
+    session = await api('/login/mfa', { method: 'POST', body: {
+      mfa_token: mfaToken, code: document.getElementById('mfa-code').value.trim() } });
+    mfaToken = null;
+    show('mfa-box', false); show('login-form', true);
+    enterApp();
+  } catch (err) {
+    errEl.textContent = err.message;
+    errEl.classList.remove('hidden');
+  }
+}
+document.getElementById('mfa-submit').addEventListener('click', submitMfa);
+document.getElementById('mfa-code').addEventListener('keydown', e => { if (e.key === 'Enter') submitMfa(); });
+document.getElementById('mfa-cancel').addEventListener('click', e => {
+  e.preventDefault(); mfaToken = null;
+  show('mfa-box', false); show('login-form', true);
+});
+
+// SSO. A plain navigation, not a fetch: the server answers with a redirect
+// chain out to the IdP and back, which only a top-level navigation survives.
+document.getElementById('sso-link').addEventListener('click', e => {
+  e.preventDefault();
+  show('login-form', false); show('mfa-box', false); show('forgot-box', false);
+  show('sso-box', true);
+  document.getElementById('sso-email').value = document.getElementById('login-email').value;
+  document.getElementById('sso-email').focus();
+});
+document.getElementById('sso-cancel').addEventListener('click', e => {
+  e.preventDefault(); show('sso-box', false); show('login-form', true);
+});
+document.getElementById('sso-go').addEventListener('click', () => {
+  const email = document.getElementById('sso-email').value.trim();
+  if (!email) return;
+  location.href = '/dashboard/api/sso/start?email=' + encodeURIComponent(email);
+});
+// Coming back from a failed SSO round trip: the query string is the message.
+(function () {
+  const sso = new URLSearchParams(location.search).get('sso');
+  if (!sso) return;
+  const el = document.getElementById('login-error');
+  el.textContent = sso === 'noaccount'
+    ? 'Your identity provider signed you in, but there is no evenclo account for that address yet. Ask your admin for an invite.'
+    : sso === 'unknown'
+      ? "We couldn't match that email to a single sign-on setup. Check the address, or sign in with a password."
+      : 'Single sign-on failed. Try again, or sign in with a password.';
+  el.classList.remove('hidden');
+  history.replaceState(null, '', location.pathname);
+})();
 
 document.getElementById('logout-btn').addEventListener('click', async () => {
   try { await api('/logout', { method: 'POST' }); } catch {}

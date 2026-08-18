@@ -253,6 +253,34 @@ the "do you scan dependencies" question that appears in every SIG.
 
 ## Phase 1 — Identity and the trail (weeks 1–6, ~4 weeks effort)
 
+**Status as of 18 Aug 2026: built, tested dry, on staging pending device-free
+verification.** What shipped, against the plan:
+
+- **1.1 SSO** — WorkOS SAML/OIDC via native fetch (no SDK), mounted only when
+  `WORKOS_API_KEY`/`WORKOS_CLIENT_ID` exist, so the deploy is inert until the
+  account is created and the keys land in Secret Manager. No JIT provisioning;
+  `enforce` exempts owners as break-glass; connection-mapping UI in the
+  employee console. `scripts/test-sso.mjs`: 9 assertions, no network.
+  **Open: create the WorkOS account, paste keys, add to cloudbuild secrets.**
+- **1.2 MFA** — stdlib RFC 6238 TOTP (`totp.js`, pinned to the RFC's own test
+  vectors), enrol-on-next-login for owner/admin via a 5-minute half-ticket,
+  QR from the existing qrcode dep, seed AES-enveloped under PAYMENT_ENC_KEY.
+  Break-glass: owner resets staff, employee resets owners. Self-serve optional
+  enrolment for other roles. Zero new dependencies.
+- **1.3 Audit** — re-scoped per C4 and then re-scoped again during build:
+  coverage became a **middleware** (`audit.js#auditTrail` on both admin
+  prefixes, one row per successful mutating request, bodies never captured)
+  rather than ~330 hand edits, so a route added next year is covered the day
+  it lands. The five private helpers collapsed onto one writer; team.js and
+  admin.js (the two privilege-granting routers that wrote nothing) now write
+  rich entries; the table is append-only via trigger; the reader is admin-only
+  with CSV export. `scripts/test-audit-coverage.mjs`: 12 assertions holding
+  the mounting order, the skip list and the one-writer rule.
+- **Riding along:** the case-sensitive-login lockout bug fixed; dead
+  `accept-invite.html` deleted; tenant JWTs now carry an `aud` claim (issued,
+  not yet verified — tightening waits for the 30-day token rotation).
+
+
 The two engineering deal-blockers, plus the audit work that C4 made cheap.
 
 **1.1 SSO — SAML 2.0 + OIDC for organizer/team accounts.** Buy, do not build:
