@@ -95,6 +95,34 @@ await t('an unknown domain answers exactly like a wrong password -- no probe for
   assert.strictEqual(res2.redirects[0], '/dashboard.html?sso=unknown', 'garbage in, same answer out');
 });
 
+await t('an org_ id routes by organization and validates organization_id on return', async () => {
+  const pool = { query: async (sql) => /tenant_sso_connections/.test(sql)
+    ? { rows: [{ workos_connection_id: 'org_test_idp', tenant_id: 't1' }] } : { rows: [] } };
+  const start = findRoute(ssoRoutes(pool), 'get', '/sso/start');
+  const res = fakeRes();
+  await start({ query: { email: 'amira@clientco.com' }, get: () => 'dashboard.evenclo.com', headers: {}, ip: '1.2.3.4' }, res);
+  const u = new URL(res.redirects[0]);
+  assert.strictEqual(u.searchParams.get('organization'), 'org_test_idp');
+  assert.strictEqual(u.searchParams.get('connection'), null, 'org grain must not also send connection');
+
+  // the callback must check organization_id, not connection_id, for this grain
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ profile: { email: 'amira@clientco.com', organization_id: 'org_test_idp', connection_id: 'conn_whatever' } }) });
+  try {
+    const pool2 = { query: async (sql) => {
+      if (/INSERT INTO audit_log/.test(sql)) return { rows: [] };
+      if (/tenant_sso_connections/.test(sql)) return { rows: [{ tenant_id: 't1', workos_connection_id: 'org_test_idp' }] };
+      if (/FROM users/.test(sql)) return { rows: [{ id: 'u7', tenant_id: 't1', role: 'admin', email: 'amira@clientco.com' }] };
+      return { rows: [] };
+    } };
+    const cb = findRoute(ssoRoutes(pool2), 'get', '/sso/callback');
+    const res2 = fakeRes();
+    const state = jwt.sign({ type: 'sso_state', c: 'org_test_idp' }, 'test-secret');
+    await cb({ query: { code: 'c', state }, get: () => 'h', hostname: 'dashboard.evenclo.com' }, res2);
+    assert.strictEqual(res2.redirects[0], '/dashboard.html');
+  } finally { globalThis.fetch = origFetch; }
+});
+
 console.log('\nthe callback step');
 
 await t('a forged or missing state is refused before any network call', async () => {

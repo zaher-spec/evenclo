@@ -68,11 +68,16 @@ export default function ssoRoutes(pool) {
         return res.redirect('/dashboard.html?sso=unknown');
       }
       const u = new URL(WORKOS + '/sso/authorize');
-      u.searchParams.set('connection', rows[0].workos_connection_id);
+      // The mapping column accepts either grain WorkOS routes by: a connection
+      // (conn_..., one IdP) or an organization (org_..., which WorkOS resolves
+      // to its connection -- and which is what their staging Test Organization
+      // hands you). The id's own prefix says which parameter it is.
+      const woId = rows[0].workos_connection_id;
+      u.searchParams.set(woId.startsWith('org_') ? 'organization' : 'connection', woId);
       u.searchParams.set('client_id', process.env.WORKOS_CLIENT_ID);
       u.searchParams.set('redirect_uri', callbackUrl(req));
       u.searchParams.set('response_type', 'code');
-      u.searchParams.set('state', stateSign(rows[0].workos_connection_id));
+      u.searchParams.set('state', stateSign(woId));
       res.redirect(u.toString());
     } catch (err) { next(err); }
   });
@@ -102,10 +107,14 @@ export default function ssoRoutes(pool) {
       const { profile } = await tr.json();
       const email = String(profile?.email || '').trim().toLowerCase();
 
-      // The connection in the state is the one the login STARTED with; the
-      // profile must come back from that same connection, or a second tenant's
-      // IdP response could be replayed into the first's mapping.
-      if (!email || profile?.connection_id !== state.c) {
+      // The id in the state is the one the login STARTED with; the profile
+      // must come back from that same connection or organization, or a second
+      // tenant's IdP response could be replayed into the first's mapping. This
+      // is the check the WorkOS docs call mandatory ("always validate the
+      // returned profile's organization ID... unsafe to validate using email
+      // domains") -- the domain only ROUTES a login, it never authorizes one.
+      const cameBack = state.c.startsWith('org_') ? profile?.organization_id : profile?.connection_id;
+      if (!email || cameBack !== state.c) {
         return res.redirect('/dashboard.html?sso=failed');
       }
       const { rows: [conn] } = await pool.query(
