@@ -126,6 +126,30 @@ export default function formsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // Registered BEFORE the :typeId route — Express matches in order, so a
+  // literal segment declared after a param route is never reached.
+  // PATCH /events/:eventId/attendee-types/reorder
+  router.patch('/events/:eventId/attendee-types/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body; // [{id, sort_order}]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order } of order) {
+          await client.query(
+            `UPDATE event_attendee_types SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
+            [sort_order, id, ev.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
   // PATCH /events/:eventId/attendee-types/:typeId
   router.patch('/events/:eventId/attendee-types/:typeId', requireTenantUser, async (req, res, next) => {
     try {
@@ -178,27 +202,6 @@ export default function formsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
-  // PATCH /events/:eventId/attendee-types/reorder
-  router.patch('/events/:eventId/attendee-types/reorder', requireTenantUser, async (req, res, next) => {
-    try {
-      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
-      if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { order } = req.body; // [{id, sort_order}]
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        for (const { id, sort_order } of order) {
-          await client.query(
-            `UPDATE event_attendee_types SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
-            [sort_order, id, ev.id]
-          );
-        }
-        await client.query('COMMIT');
-      } catch (e) { await client.query('ROLLBACK'); throw e; }
-      finally { client.release(); }
-      res.json({ ok: true });
-    } catch (err) { next(err); }
-  });
 
   // ==================== FORM STEPS ====================
 
@@ -231,6 +234,30 @@ export default function formsRoutes(pool) {
         [ev.id, title, maxRow[0].n]
       );
       res.status(201).json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
+  // Registered BEFORE the :stepId route — Express matches in order, so a
+  // literal segment declared after a param route is never reached.
+  // PATCH /events/:eventId/form-steps/reorder
+  router.patch('/events/:eventId/form-steps/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order } of order) {
+          await client.query(
+            `UPDATE event_form_steps SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
+            [sort_order, id, ev.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
     } catch (err) { next(err); }
   });
 
@@ -270,27 +297,6 @@ export default function formsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
-  // PATCH /events/:eventId/form-steps/reorder
-  router.patch('/events/:eventId/form-steps/reorder', requireTenantUser, async (req, res, next) => {
-    try {
-      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
-      if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { order } = req.body;
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        for (const { id, sort_order } of order) {
-          await client.query(
-            `UPDATE event_form_steps SET sort_order=$1 WHERE id=$2 AND event_id=$3`,
-            [sort_order, id, ev.id]
-          );
-        }
-        await client.query('COMMIT');
-      } catch (e) { await client.query('ROLLBACK'); throw e; }
-      finally { client.release(); }
-      res.json({ ok: true });
-    } catch (err) { next(err); }
-  });
 
   // ==================== FIELDS ====================
 
@@ -502,6 +508,38 @@ export default function formsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // Registered BEFORE /fields/:fieldId — Express matches in order, so a
+  // literal segment declared after a param route never runs: 'reorder'
+  // arrived as a fieldId and Postgres rejected it as a uuid.
+  // PATCH /events/:eventId/fields/reorder
+  router.patch('/events/:eventId/fields/reorder', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { order } = req.body; // [{id, sort_order, step_id?}]
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const { id, sort_order, step_id } of order) {
+          // A key that was not sent is not a request to clear the column. Both
+          // editors reorder with {id, sort_order} only — steps are assigned in
+          // the field settings panel — so writing `step_id ?? null` would empty
+          // every step assignment in a multi-step form on the first drag.
+          // Present-but-null still clears, which is what a caller means by it.
+          await client.query(
+            step_id === undefined
+              ? `UPDATE event_registration_fields SET sort_order=$1 WHERE id=$2 AND event_id=$3`
+              : `UPDATE event_registration_fields SET sort_order=$1, step_id=$2 WHERE id=$3 AND event_id=$4`,
+            step_id === undefined ? [sort_order, id, ev.id] : [sort_order, step_id, id, ev.id]
+          );
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK'); throw e; }
+      finally { client.release(); }
+      res.json({ ok: true });
+    } catch (err) { next(err); }
+  });
+
   // PATCH /events/:eventId/fields/:fieldId
   router.patch('/events/:eventId/fields/:fieldId', requireTenantUser, async (req, res, next) => {
     try {
@@ -591,27 +629,6 @@ export default function formsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
-  // PATCH /events/:eventId/fields/reorder
-  router.patch('/events/:eventId/fields/reorder', requireTenantUser, async (req, res, next) => {
-    try {
-      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
-      if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { order } = req.body; // [{id, sort_order, step_id?}]
-      const client = await pool.connect();
-      try {
-        await client.query('BEGIN');
-        for (const { id, sort_order, step_id } of order) {
-          await client.query(
-            `UPDATE event_registration_fields SET sort_order=$1, step_id=$2 WHERE id=$3 AND event_id=$4`,
-            [sort_order, step_id ?? null, id, ev.id]
-          );
-        }
-        await client.query('COMMIT');
-      } catch (e) { await client.query('ROLLBACK'); throw e; }
-      finally { client.release(); }
-      res.json({ ok: true });
-    } catch (err) { next(err); }
-  });
 
   // ==================== FORM PREVIEW ====================
 
