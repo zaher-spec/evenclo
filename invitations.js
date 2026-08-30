@@ -54,20 +54,26 @@ export function inviteUrls(event, token) {
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
 
-// Branded HTML shell around the (merged) template body, with the two buttons the
-// organizer can never break — they're rendered by us, not from the body.
+// Branded HTML shell around the (merged) template body, with a default pair of
+// buttons — but the organizer can design their own instead: a Button block in
+// the email builder linking to {{accept_url}} / {{decline_url}} merges into a
+// real link, and we then stand down rather than printing a second pair. An
+// untouched template carries neither URL and gets the default pair, so nothing
+// that already works changes.
 export function renderInvitationEmailHtml(event, bodyHtml, urls) {
   const primary = event.primary_color || '#6c47ff';
   const text = '#1a1526', muted = '#6b6478', bg = '#f4f2f8';
+  const body = String(bodyHtml ?? '');
+  const ownButtons = body.includes(urls.accept) || body.includes(urls.decline);
   return `<!DOCTYPE html><html><body style="margin:0;background:${bg};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${text};">
   <div style="max-width:560px;margin:0 auto;padding:32px 20px;">
     <div style="background:#fff;border-radius:16px;padding:32px;">
       <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:${muted};margin-bottom:6px;">${esc(event.title)}</div>
-      <div style="font-size:15px;line-height:1.6;color:${text};">${bodyHtml}</div>
-      <div style="margin:28px 0 8px;">
+      <div style="font-size:15px;line-height:1.6;color:${text};">${body}</div>
+      ${ownButtons ? '' : `<div style="margin:28px 0 8px;">
         <a href="${esc(urls.accept)}" style="display:inline-block;background:${esc(primary)};color:#fff;text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;margin-right:10px;">Accept</a>
         <a href="${esc(urls.decline)}" style="display:inline-block;background:${bg};color:${muted};text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;">Decline</a>
-      </div>
+      </div>`}
     </div>
     <div style="text-align:center;color:${muted};font-size:12px;margin-top:16px;">Sent via evenclo</div>
   </div></body></html>`;

@@ -106,8 +106,12 @@
   }
   `;
 
-  function EvEmailBuilder(container, initialHtml) {
+  function EvEmailBuilder(container, initialHtml, tags) {
     this.container = container;
+    // Which merge tags this template actually fills. An invitation offers
+    // accept_url/decline_url and no ticket_type; a campaign offers the
+    // registrant set. Falls back to the registrant tags when not given.
+    this.tags = (tags && tags.length) ? tags : MERGE_TAGS;
     this.blocks = deserialize(initialHtml);
     this.selected = null;
     this.drag = null; // {kind:'new'|'move', type, blockId, from}
@@ -378,7 +382,7 @@
     if (b.type === 'raw') f += `<label>Raw HTML</label><textarea data-k="html" rows="8">${esc(p.html)}</textarea>`;
     // merge tags helper for text/heading/button/raw
     if (['heading', 'text', 'button', 'raw'].includes(b.type)) {
-      f += `<label>Insert merge tag</label><div class="evb-tags">${MERGE_TAGS.map(t => `<button data-tag="{{${t}}}">${t}</button>`).join('')}</div>`;
+      f += `<label>Insert merge tag</label><div class="evb-tags">${this.tags.map(t => `<button data-tag="{{${t}}}">${t}</button>`).join('')}</div>`;
     }
     this.insp.innerHTML = f;
     // wire inputs — live-update the canvas/preview on input (without rebuilding
@@ -398,7 +402,10 @@
     });
     this.insp.querySelectorAll('[data-tag]').forEach(btn => btn.addEventListener('click', () => {
       const tag = btn.dataset.tag;
-      if (b.type === 'text') b.props.html = (b.props.html || '') + ' ' + tag;
+      // A *_url tag on a button is the destination, not the label — that is how
+      // an Accept / Decline button gets wired to its invitation URL.
+      if (b.type === 'button' && /_url\}\}$/.test(tag)) b.props.url = tag;
+      else if (b.type === 'text') b.props.html = (b.props.html || '') + ' ' + tag;
       else if (b.type === 'raw') b.props.html = (b.props.html || '') + tag;
       else b.props.text = (b.props.text || '') + ' ' + tag;
       this.commit();
@@ -490,6 +497,7 @@ ${inner}
     event_date: 'Saturday, September 1, 2026', event_venue: 'The Grand Hall, Cairo',
     qr_code: 'EVC-2F9A-77C3',
     agenda_link: 'https://your-event.evenclo.com/agenda?t=EVC-2F9A-77C3',
+    accept_url: '#accept', decline_url: '#decline',
   };
   function qrPlaceholder() {
     let cells = '';
@@ -519,7 +527,7 @@ ${inner}
   function b64decode(str) { return decodeURIComponent(escape(atob(str))); }
 
   global.EvEmailBuilder = {
-    mount(container, initialHtml) { return new EvEmailBuilder(container, initialHtml); },
+    mount(container, initialHtml, tags) { return new EvEmailBuilder(container, initialHtml, tags); },
     serialize, deserialize, sampleHtml,
   };
 })(typeof window !== 'undefined' ? window : this);

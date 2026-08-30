@@ -1439,7 +1439,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       subject: "Your ticket for {{event_title}}",
       body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>" },
     { key: 'invitation', name: 'Invitation', group: 'Registrant emails',
-      hint: 'Sent from the Invitations page. The Accept and Decline buttons are added automatically.',
+      hint: 'Sent from the Invitations page. Add Button blocks and use the accept_url / decline_url tags to design your own Accept and Decline buttons — if you don’t, a standard pair is added automatically.',
       tags: ['full_name', 'event_title', 'accept_url', 'decline_url'],
       subject: "You're invited to {{event_title}}",
       body_html: "<p>Hi {{full_name}},</p><p>You're invited to <strong>{{event_title}}</strong>. We'd love for you to join us.</p><p>Let us know if you can make it:</p>" },
@@ -1691,7 +1691,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     }
     function emInitBuilder(html) {
       emMount.innerHTML = '';
-      emBuilder = EvEmailBuilder.mount(emMount, html);
+      emBuilder = EvEmailBuilder.mount(emMount, html, emTags);
       emBuilder.setUploadHandler(emUpload);
     }
     function emGetBody() { return emMode === 'design' && emBuilder ? emBuilder.getHtml() : emBodyTa.value; }
