@@ -17,6 +17,7 @@ import {
 } from '../whatsapp.js';
 import { whatsappAvailability } from '../lib/whatsapp/credentials.js';
 import { applyLocalFields } from '../tz.js';
+import { auditLog } from '../audit.js';
 
 const EDITABLE = ['draft', 'scheduled', 'paused'];      // states an organizer may still change
 const DELETABLE = ['draft', 'cancelled', 'failed'];     // nothing that is or was live

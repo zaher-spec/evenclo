@@ -7,6 +7,7 @@ import {
   DEFAULT_INVITATION_TEMPLATE, DEFAULT_INVITED_CONFIRMATION_TEMPLATE,
 } from '../invitations.js';
 import { whatsappAvailability } from '../lib/whatsapp/credentials.js';
+import { auditLog } from '../audit.js';
 
 const MODES = ['auto_confirm', 'redirect_form'];
 

@@ -23,6 +23,7 @@ import {
   registerPhoneNumber, buildSignupUrl, exchangeSignupCode, inspectToken, getWaba,
   newState, embeddedSignupConfigured, missingEmbeddedSignupConfig,
 } from '../lib/whatsapp/onboarding.js';
+import { auditLog } from '../audit.js';
 
 export default function whatsappConnectRoutes(pool) {
   const router = express.Router();

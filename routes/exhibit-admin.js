@@ -23,6 +23,7 @@ import {
   sendApplicationApproved, sendApplicationRejected, sendBoothConfirmed, portalUrlFor,
   sendExhibitorLoginLink, sendStaffBadgeReady, sendSubmissionReviewed, sendRebookInvite,
 } from '../exhibitor-emails.js';
+import { auditLog } from '../audit.js';
 
 export default function exhibitAdminRoutes(pool) {
   const router = express.Router();

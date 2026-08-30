@@ -162,4 +162,26 @@ await t('INSERT INTO audit_log exists in exactly one file', () => {
   assert.deepStrictEqual(offenders, [], 'a second writer appeared: ' + offenders.join(', '));
 });
 
+await t('every file that calls auditLog() imports it', () => {
+  // The shim refactor moved the INSERT into audit.js and left four routers
+  // calling auditLog() with no import: a ReferenceError thrown inside the try,
+  // so the mutation had already happened and the caller got a 500 for work that
+  // succeeded. Nothing else catches that shape -- the line is only reached on
+  // the mutating half of a route, in production.
+  const offenders = [];
+  const walk = (dir) => {
+    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (f.isDirectory()) { if (!/node_modules|graphify-out|\.git/.test(f.name)) walk(`${dir}/${f.name}`); continue; }
+      if (!/\.m?js$/.test(f.name)) continue;
+      const p = `${dir}/${f.name}`;
+      if (p.endsWith('audit.js')) continue;
+      const src = fs.readFileSync(p, 'utf8').replace(/^\s*\/\/.*$/gm, '');
+      if (!/(?<![.\w])auditLog\s*\(/.test(src)) continue;          // a call, not a mention
+      if (!/import\s*\{[^}]*\bauditLog\b[^}]*\}\s*from/.test(src)) offenders.push(p);
+    }
+  };
+  walk('.');
+  assert.deepStrictEqual(offenders, [], 'auditLog() called but never imported: ' + offenders.join(', '));
+});
+
 setTimeout(() => console.log(`\n${pass} passed`), 50);
