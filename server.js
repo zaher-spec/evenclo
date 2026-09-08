@@ -43,6 +43,10 @@ import { renderSurveyHtml } from './survey-renderer.js';
 import certificatesRoutes, { loadCertificates, certificateFor, attendanceFor, certificateValues } from './routes/certificates.js';
 import { renderCertificatesHtml } from './certificate-renderer.js';
 import agendaRoutes, { loadAgenda } from './routes/agenda.js';
+import groupRoutes from './routes/group.js';
+import { attendeeViewer } from './attendee-auth.js';
+import { renderGroupHtml } from './group-renderer.js';
+import { loadParty } from './group-registration.js';
 import attendeeRoutes from './routes/attendee.js';
 import { renderAgendaHtml } from './agenda-renderer.js';
 import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
@@ -431,6 +435,7 @@ app.use('/api', venueRoutes(pool));
 app.use('/api', surveysRoutes(pool));
 app.use('/api', certificatesRoutes(pool));
 app.use('/api', agendaRoutes(pool));
+app.use('/api', groupRoutes(pool));
 app.use('/api', attendeeRoutes(pool));
 app.use('/api', meetingsRoutes(pool));
 app.use('/api', announcementsRoutes(pool));
@@ -764,6 +769,25 @@ app.get('/meetings', async (req, res, next) => {
       event: req.event, token, pick,
       embed: req.query.embed === '1' || pick, lang: req.lang,
       focusId: req.query.m || null,
+    }));
+  } catch (err) { next(err); }
+});
+
+// The coordinator's group. Addressed by the personal link like /certificate and
+// unlike /agenda, so there is no CMS page to look up first: a delegation's
+// booking is not a page an event publishes.
+app.get('/group', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const viewer = await attendeeViewer(pool, req.event, req);
+    // An unknown code renders the "open this from your email" panel rather than
+    // an error, the same call /agenda makes: a different message would confirm
+    // which codes are real.
+    const members = viewer ? await loadParty(pool, req.event, viewer.id) : [];
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderGroupHtml({
+      event: req.event, members, is_leader: members.length > 1,
+      token: viewer ? (req.query.t || null) : null, lang: req.lang,
     }));
   } catch (err) { next(err); }
 });
@@ -1104,7 +1128,26 @@ app.get('/:pageSlug', async (req, res, next) => {
 // general static handler, which must keep its no-cache default for the HTML.
 app.use('/booths', express.static('booths', { maxAge: '365d', immutable: true }));
 
-app.use(express.static('.'));
+// Every dashboard page is a plain .html file at the root, and this mount
+// serves them on any host that reaches us — so Google was free to index
+// dashboard.evenclo.com/attendees.html, /badge-designer.html and /admin.html
+// as empty shells titled "Attendees — evenclo.", competing with the marketing
+// site on our own brand query. Auth lives on the API, not on the markup, so
+// the page really does return 200 to a crawler.
+//
+// noindex rather than a robots.txt Disallow: a disallowed URL is one Google
+// cannot fetch, so it never reads the instruction and keeps whatever it has
+// already indexed. This drops them.
+//
+// The header is safe to apply to every .html here because no tenant-facing
+// public page is one — the event site, the form, the agenda, the portals and
+// the help centre are all rendered by a route. The static .html files are the
+// app's own UI and the kiosks, and none of those belong in an index.
+app.use(express.static('.', {
+  setHeaders: (res, path) => {
+    if (path.endsWith('.html')) res.set('X-Robots-Tag', 'noindex');
+  },
+}));
 
 app.use((err, req, res, next) => {
   reportError(err, { req, kind: 'request' });

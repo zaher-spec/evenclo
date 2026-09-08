@@ -717,6 +717,23 @@ function shell(lang, { title, description, body, canonical, jsonLd }) {
 <meta name="description" content="${esc(description || '')}">
 ${canonical ? `<link rel="canonical" href="${esc(canonical)}${lang === 'ar' ? '?lang=ar' : ''}">` : ''}
 ${alt}
+<!-- The mark, and the card. 144 URLs here were showing Google's generic globe
+     and unfurling as a bare link, because the head had neither. Both point at
+     evenclo.com rather than being copied in: the icon has one source, and a
+     help centre that drew a different mark from the product's own site would
+     be the drift this avoids. -->
+<link rel="icon" href="https://evenclo.com/icon.svg" type="image/svg+xml">
+<link rel="icon" href="https://evenclo.com/icon-512.png" type="image/png" sizes="512x512">
+<link rel="apple-touch-icon" href="https://evenclo.com/apple-touch-icon.png">
+<meta name="theme-color" content="#14101B">
+<meta property="og:site_name" content="${esc(t(lang, 'evenclo help center'))}">
+<meta property="og:locale" content="${lang === 'ar' ? 'ar_EG' : 'en_US'}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description || '')}">
+${canonical ? `<meta property="og:url" content="${esc(canonical)}${lang === 'ar' ? '?lang=ar' : ''}">\n` : ''}<meta property="og:image" content="https://evenclo.com/img/og-home.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 ${jsonLd ? `<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, '\\u003c')}</script>` : ''}
 <link rel="stylesheet" href="/kb-tokens.css">
 <style>${CSS}</style>
