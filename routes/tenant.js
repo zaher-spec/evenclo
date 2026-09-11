@@ -470,6 +470,10 @@ export default function tenantRoutes(pool) {
         // match_weights is the organizer's thumb on the ranking — NULL means
         // the defaults in matchmaking.js, so a fresh event needs no setup.
         'networking_enabled', 'match_weights',
+        // AI re-ranking of those suggestions (migration 084). Its own switch,
+        // separate from the weights, because it is the one thing on this screen
+        // that spends money per attendee rather than per organizer click.
+        'match_ai_rerank',
         // Points and the leaderboard (migration 065). Its own switch: a
         // directory is not a competition, and an organizer may want either.
         'gamification_enabled', 'point_values',

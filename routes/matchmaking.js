@@ -18,6 +18,7 @@ import { requireTenantUser, roleGate } from '../auth.js';
 import { weightsFor, rankCandidates, loadSignals, DEFAULT_WEIGHTS } from '../matchmaking.js';
 import { loadDirectory, meetingSettings } from '../meetings.js';
 import { aiReady, tagEvent, clearInferred, suggestInterests, loadCatalogue } from '../match-tagger.js';
+import { rerank, rerankEnabled, withProfiles, viewerProfileText, MAX_RERANK } from '../match-ranker.js';
 
 export default function matchmakingAdminRoutes(pool) {
   const router = express.Router();
@@ -70,6 +71,9 @@ export default function matchmakingAdminRoutes(pool) {
         networking_enabled: !!ev.networking_enabled,
         meetings_enabled: !!meetingSettings(ev).enabled,
         ai_ready: aiReady(),
+        // The switch the page draws (migration 084). Off by default, because it
+        // spends money every time an attendee opens the suggestions tab.
+        ai_rerank: !!ev.match_ai_rerank,
         interests: cats.length,
         weights: weightsFor(ev),
         defaults: DEFAULT_WEIGHTS,
@@ -178,13 +182,28 @@ export default function matchmakingAdminRoutes(pool) {
           .map(c => ({ ...c, ...signals.forParty(c.kind, c.id) })),
         { weights: weightsFor(ev), limit: 20 });
 
+      // The preview has to show what the attendee will see, or it stops being
+      // a preview. Same rerank, same fence — the ONE difference from the live
+      // tab is stated above: slots are not loaded, so the `bookable` weight
+      // contributes nothing here.
+      const suggestions = rerankEnabled(ev)
+        ? [...await rerank(
+              viewerProfileText({
+                name: me.full_name, headline: me.headline,
+                interests: viewer.interests.map(i => signals.labels[i]).filter(Boolean),
+              }),
+              await withProfiles(pool, ev, ranked.slice(0, MAX_RERANK))),
+           ...ranked.slice(MAX_RERANK)]
+        : ranked;
+
       res.json({
+        ai: rerankEnabled(ev),
         attendee: { id: me.id, name: me.full_name, headline: me.headline },
         interests: viewer.interests.map(i => ({
           label: signals.labels[i],
           inferred: viewer.inferred.some(x => String(x) === String(i)),
         })).filter(x => x.label),
-        suggestions: ranked.map(s => ({ kind: s.kind, id: s.id, name: s.name, score: s.score, reasons: s.reasons })),
+        suggestions: suggestions.map(s => ({ kind: s.kind, id: s.id, name: s.name, score: s.score, reasons: s.reasons, ai_note: s.ai_note || null })),
       });
     } catch (e) { next(e); }
   });

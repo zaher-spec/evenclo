@@ -22,6 +22,7 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
 import { loadDirectory, meetingSettings } from '../meetings.js';
 import { weightsFor, rankCandidates, loadSignals } from '../matchmaking.js';
+import { rerank, rerankEnabled, withProfiles, viewerProfileText, MAX_RERANK } from '../match-ranker.js';
 import { loadBoard, ACTIONS } from '../leaderboard.js';
 import { pushToParty } from '../push.js';
 import { sendConnectionRequest } from '../networking-emails.js';
@@ -160,7 +161,13 @@ export default function networkingRoutes(pool) {
   // The payload is a meetings directory with `score` and `reasons` added and
   // the order changed. That is the whole design: the client renders it with
   // the card it already has, and the button on a suggestion is Book.
-  router.get('/networking/suggestions', withEvent, async (req, res, next) => {
+  // Only the ?ai=1 pass costs money, so only it is limited. Everything here is
+  // already behind a real registrant of this event; this stops one of them
+  // holding the button down.
+  const aiLimiter = rateLimitMiddleware(pool, { name: 'match_rerank', limit: 40, windowSec: 3600 });
+  const limitAiOnly = (req, res, next) => (req.query.ai === '1' ? aiLimiter(req, res, next) : next());
+
+  router.get('/networking/suggestions', withEvent, limitAiOnly, async (req, res, next) => {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const s = meetingSettings(req.event);
@@ -169,7 +176,11 @@ export default function networkingRoutes(pool) {
       const [directory, signals, meMore] = await Promise.all([
         loadDirectory(pool, req.event, party, { withSlots: true }),
         loadSignals(pool, req.event),
-        pool.query(`SELECT attendee_type_id FROM registrants WHERE id = $1`, [viewer.id]),
+        pool.query(
+          `SELECT r.attendee_type_id, r.full_name, r.headline, t.name AS attendee_type
+             FROM registrants r
+             LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
+            WHERE r.id = $1`, [viewer.id]),
       ]);
 
       // Already in the diary, already connected, or already asked: none of
@@ -213,7 +224,30 @@ export default function networkingRoutes(pool) {
         weights: weightsFor(req.event), exclude,
         limit: Math.min(50, Math.max(1, Number(req.query.limit) || 20)),
       });
-      res.json({ suggestions: ranked, slot_minutes: s.slot_minutes });
+
+      // ?ai=1 is the SECOND call the page makes: it has already painted the
+      // rule order and is asking whether the model would put them in a better
+      // one. Never the first — a suggestions tab that waits on a model is a
+      // suggestions tab nobody sees.
+      //
+      // The model only ever permutes `ranked`, so everything above this line —
+      // the opt-outs, the exclude set, "no reason is not a recommendation" —
+      // still decides who is in the list. See match-ranker.js.
+      if (req.query.ai === '1' && rerankEnabled(req.event)) {
+        const meRow = meMore.rows[0] || {};
+        const top = await withProfiles(pool, req.event, ranked.slice(0, MAX_RERANK));
+        const ordered = await rerank(
+          viewerProfileText({
+            name: meRow.full_name, headline: meRow.headline, attendee_type: meRow.attendee_type,
+            interests: (me.interests || []).map(i => signals.labels[i]).filter(Boolean),
+          }),
+          top);
+        return res.json({ suggestions: [...ordered, ...ranked.slice(MAX_RERANK)], slot_minutes: s.slot_minutes, ai: true });
+      }
+
+      // `ai` tells the page whether asking again is worth a round trip, so a
+      // switched-off event makes exactly one call instead of two.
+      res.json({ suggestions: ranked, slot_minutes: s.slot_minutes, ai: rerankEnabled(req.event) ? false : null });
     } catch (e) { next(e); }
   });
 

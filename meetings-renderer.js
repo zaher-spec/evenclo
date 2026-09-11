@@ -102,6 +102,12 @@ label { display:block; font-size:11.5px; font-weight:700; color:var(--mt-muted);
   border-radius:9px; min-height:40px; padding:0 12px; font-size:16px; cursor:pointer; font-family:inherit; }
 
 .mt-why { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+/* The model's sentence, kept visually apart from the rule chips above it:
+   'Both interested in Cold chain' is a fact about two saved answers, and
+   this is a judgement. Reading as the same thing would be a lie of
+   typography. */
+.mt-ai { margin-top:7px; font-size:12px; line-height:1.5; color:var(--mt-muted);
+  border-inline-start:2px solid var(--mt-primary); padding-inline-start:9px; }
 .mt-why span { font-size:11px; padding:2px 8px; border-radius:999px;
   background:color-mix(in srgb,var(--mt-primary) 10%,transparent); color:var(--mt-primary); }
 .mt-person { display:flex; gap:10px; align-items:center; }
@@ -217,6 +223,9 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
   var picks = [];              // pick mode only: [{exhibitor_id, starts_at, name, label}]
   var accOpen = {};            // which slot accordions are expanded, by party key
   var q     = '';              // the booking search — no query, no directory call
+  // Asked once per page load. The re-rank is over the whole approved shortlist,
+  // so a second identical call would spend money to redraw the same order.
+  var aiAsked = false;
   var pq    = '';              // the people search, kept apart so the two tabs don't fight
   var root  = document.getElementById('mt-root');
   var errEl = document.getElementById('mt-err');
@@ -258,8 +267,31 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
       .then(function(d){ state.parties = d.parties; });
   }
   function loadSuggestions(){
-    return api('/networking/suggestions').then(function(d){ state.suggestions = d.suggestions || []; })
-      .catch(function(){ state.suggestions = []; });   // networking off is not an error to shout about
+    return api('/networking/suggestions').then(function(d){
+      state.suggestions = d.suggestions || [];
+      // The rule order is on screen at this point. ai=false means the event has
+      // AI re-ranking on and this response was the fast pass, so ask again for
+      // the better order and redraw when it lands. ai=null means the switch is
+      // off and there is no second call to make.
+      if (d.ai === false && state.suggestions.length > 1) reorderWithAi();
+    }).catch(function(){ state.suggestions = []; });   // networking off is not an error to shout about
+  }
+
+  // The second pass. Deliberately fire-and-forget: it repaints if it works and
+  // is silent if it does not, because the list already on screen is a correct
+  // answer and telling somebody their suggestions failed to improve is worse
+  // than not improving them.
+  function reorderWithAi(){
+    if (aiAsked) return; aiAsked = true;
+    api('/networking/suggestions?ai=1').then(function(d){
+      if (!d || !d.suggestions || !d.suggestions.length) return;
+      // Only if the reader is still looking at the tab this was for. Reordering
+      // a list under a thumb that is already reaching for a card is how someone
+      // books the wrong meeting.
+      if (tab !== 'book' || q) return;
+      state.suggestions = d.suggestions;
+      render();
+    }).catch(function(){});
   }
   function loadPeople(q){
     return Promise.all([
@@ -344,6 +376,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
       ((p.reasons || []).length
         ? '<div class="mt-why">' + p.reasons.map(function(r){ return '<span>' + esc(r) + '</span>'; }).join('') + '</div>'
         : '') +
+      (p.ai_note ? '<div class="mt-ai">' + esc(p.ai_note) + '</div>' : '') +
       (!slots.length ? '<div class="mt-meta" style="margin-top:8px">' + esc(S.noSlots) + '</div>' :
         // Closed by default: the search returns a list of companies, and a list
         // you have to scroll past a hundred quarter-hours to read is not a list.

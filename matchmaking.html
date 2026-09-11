@@ -113,6 +113,24 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
     <p class="hint" id="t-out" style="margin-top:10px"></p>
   </div>
 
+  <!-- The re-ranker. Framed against the tagger above it, because the two are
+       easy to confuse and only one of them writes to the database. -->
+  <div class="card">
+    <h3>Let AI order the suggestions</h3>
+    <p class="sub">The rules above still decide <em>who</em> may be suggested — every opt-out, every
+      already-booked meeting, every "no shared category, no suggestion". With this on, an assistant reads
+      the shortlist those rules produced and puts the strongest match first, adding a sentence saying why.
+      It cannot add anybody to the list or take anybody off it.</p>
+    <p class="sub">It runs when an attendee opens their suggestions tab, after the list has already
+      appeared — so a slow answer costs them nothing. That also means it costs you something per attendee
+      who looks, which is why it is off until you switch it on.</p>
+    <div id="rr-warn"></div>
+    <label class="switch-row" style="display:flex;align-items:center;gap:10px;margin-top:6px;">
+      <input type="checkbox" id="rr-on" />
+      <span>Order suggestions with AI</span>
+    </label>
+  </div>
+
   <div class="card">
     <h3>Preview</h3>
     <p class="sub">Exactly what one attendee would be shown, with the reason under each name. Availability
@@ -187,6 +205,10 @@ function renderInfo(d){
     : '<div class="warn">AI is not configured on this server, so the tagger is unavailable. Everything else on this page still works.</div>';
   $('t-run').disabled = !d.ai_ready;
   $('c-suggest').disabled = !d.ai_ready;
+  $('rr-warn').innerHTML = d.ai_ready ? ''
+    : '<div class="warn">AI is not configured on this server, so this switch does nothing yet.</div>';
+  $('rr-on').disabled = !d.ai_ready;
+  $('rr-on').checked = !!d.ai_rerank;
   renderWeights(d.weights, d.defaults);
 }
 
@@ -303,10 +325,18 @@ async function runPreview(){
       ? r.suggestions.map(function(s){
           return '<div class="item"><div class="body"><div class="t">' + esc(s.name)
             + ' <span class="pill">' + esc(s.kind) + '</span></div><div class="r">'
-            + esc(s.reasons.join(' · ')) + '</div></div><div class="sc">' + s.score + '</div></div>';
+            + esc(s.reasons.join(' · '))
+            // Kept on its own line and marked as the assistant's, because a
+            // shared category is a fact about two saved answers and this is a
+            // judgement. Printing them as one sentence would be a lie.
+            + (s.ai_note ? '</div><div class="r" style="margin-top:4px;font-style:italic;">' + esc(s.ai_note) : '')
+            + '</div></div><div class="sc">' + s.score + '</div></div>';
         }).join('')
       : '<p class="empty">Nobody would be suggested to them. Usually that means no categories on either side.</p>';
-    $('p-out').innerHTML = own + list;
+    const how = r.ai
+      ? '<p class="hint" style="margin:10px 0">Ordered by AI, over the shortlist the rules approved.</p>'
+      : '';
+    $('p-out').innerHTML = own + how + list;
   } catch(err){ toast(err.message, true); }
   finally { busy(b, false, 'Show'); }
 }
@@ -357,6 +387,16 @@ async function refresh(){
   $('t-run').addEventListener('click', runTag);
   $('t-clear').addEventListener('click', clearTags);
   $('p-run').addEventListener('click', runPreview);
+// Rides the ordinary event PATCH like networking_enabled and
+// gamification_enabled do — this page has no second door onto the events table.
+$('rr-on').addEventListener('change', async (e) => {
+  const on = e.target.checked;
+  try {
+    await api('/events/' + eventId, { method: 'PATCH', body: { match_ai_rerank: on } });
+    if (state.info) state.info.ai_rerank = on;
+    toast(on ? 'AI will order suggestions.' : 'Back to the rule order.');
+  } catch (err) { e.target.checked = !on; toast(err.message, true); }
+});
   $('w-save').addEventListener('click', saveWeights);
   $('w-reset').addEventListener('click', resetWeights);
   await Promise.all([refresh(), loadCats(), loadPeople()]);
