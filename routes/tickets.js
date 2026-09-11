@@ -13,6 +13,8 @@ import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitor
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
+import { normalizeParty, partySizeError, createParty } from '../group-registration.js';
+import { groupLinkFor } from './group.js';
 import {
   findExhibitorOrderForWebhook, verifyExhibitorCallback, settleExhibitorOrder, expireExhibitorHolds,
 } from '../exhibitor-orders.js';
@@ -646,10 +648,16 @@ export function paymentsPublicRoutes(pool) {
     const client = await pool.connect();
     try {
       const ev = req.event;
-      const { attendee_type_id, provider_id, buyer = {}, items = [], responses = [] } = req.body;
+      const { attendee_type_id, provider_id, buyer = {}, items = [], responses = [], party } = req.body;
       if (!buyer.email || !buyer.full_name) return res.status(400).json({ error: 'buyer email and full_name are required' });
       if (!isEmail(buyer.email)) return res.status(400).json({ error: 'Enter a valid email address.' });
       if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'no tickets selected' });
+
+      // A delegation: the buyer plus everyone they are paying for. Validated
+      // before the gateway is touched, because the cheapest place to reject a
+      // duplicate address is before anybody has been sent to Paymob.
+      const group = normalizeParty(party, { leaderEmail: buyer.email });
+      if (group.error) return res.status(422).json({ error: group.error });
 
       const settings = (await client.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };
       // provider must be enabled for this event
@@ -682,6 +690,16 @@ export function paymentsPublicRoutes(pool) {
         const phases = (await client.query(`SELECT * FROM ticket_price_phases WHERE ticket_id = $1`, [t.id])).rows;
         const unit = t.kind === 'free' ? 0 : activePrice(t, phases, now);
         lineItems.push({ ticket_id: t.id, ticket_name: t.name, unit_price: unit, quantity: qty });
+      }
+
+      // One seat per person. The quantity picker and the names the coordinator
+      // typed are two statements of the same number, and a mismatch means one
+      // of them is wrong — better a 422 now than nineteen people discovering it
+      // at the door.
+      if (group.members.length) {
+        const qtyTotal = lineItems.reduce((n, li) => n + li.quantity, 0);
+        const bad = partySizeError(qtyTotal, group.members.length);
+        if (bad) return res.status(422).json({ error: bad });
       }
 
       const totals = computeOrder(lineItems, settings);
@@ -721,6 +739,14 @@ export function paymentsPublicRoutes(pool) {
         `INSERT INTO order_items (order_id, ticket_id, ticket_name, unit_price, quantity, line_total) VALUES ($1,$2,$3,$4,$5,$6)`,
         [order.id, li.ticket_id, li.ticket_name, li.unit_price, li.quantity, +(li.unit_price * li.quantity).toFixed(2)]);
       await client.query(`UPDATE registrants SET order_id = $1 WHERE id = $2`, [order.id, reg.id]);
+      // The rest of the delegation, on the same order and inside the same
+      // hold. They are 'pending' exactly as the buyer is: settlement confirms
+      // the party, the expire-holds sweep cancels it, and both already act on
+      // order_id — which is why neither needed teaching about groups.
+      if (group.members.length) {
+        await createParty(client, ev, { ...reg, ticket_id: lineItems[0].ticket_id }, group.members,
+          { status: 'pending', paymentStatus: 'pending', orderId: order.id });
+      }
       await client.query('COMMIT');
 
       // Fully discounted → nothing to charge. Settle now and skip the gateway.
@@ -880,7 +906,12 @@ export async function settlePaidOrder(pool, order, verified) {
       ON CONFLICT (event_id) DO UPDATE SET invoice_next_seq = $2`, [order.event_id, (st.invoice_next_seq || 1) + 1]);
     await client.query(`UPDATE orders SET status = 'paid', provider_payment_id = $2, invoice_number = $3, updated_at = now() WHERE id = $1`,
       [order.id, verified.provider_payment_id || null, invoiceNo]);
-    await client.query(`UPDATE registrants SET status = 'confirmed', payment_status = 'paid' WHERE id = $1`, [order.registrant_id]);
+    // The buyer AND anyone registered under them (migration 083). With a NULL
+    // registrant_id — a submission fee, a booth — neither side matches and
+    // this no-ops exactly as it did before groups existed.
+    await client.query(
+      `UPDATE registrants SET status = 'confirmed', payment_status = 'paid'
+        WHERE id = $1 OR group_leader_id = $1`, [order.registrant_id]);
     // Count the promo redemption exactly once, now that the order is really paid.
     await recordRedemption(client, order);
     // Booth/sponsorship orders confirm their packages and allocate the floor.
@@ -920,8 +951,13 @@ export async function settlePaidOrder(pool, order, verified) {
   // email the ticket (QR). Invoice-PDF email is Phase 3; this at least delivers the ticket.
   try {
     const ev = (await pool.query(`SELECT * FROM events WHERE id = $1`, [order.event_id])).rows[0];
-    const reg = (await pool.query(`SELECT * FROM registrants WHERE id = $1`, [order.registrant_id])).rows[0];
-    if (ev && reg) {
+    // The buyer first, then their party. A group order pays for twenty tickets
+    // and twenty people each need their own QR at their own address — the
+    // coordinator's inbox is not a distribution list.
+    const { rows: party } = await pool.query(
+      `SELECT * FROM registrants WHERE id = $1 OR group_leader_id = $1
+        ORDER BY (id = $1) DESC, registered_at`, [order.registrant_id]);
+    for (const reg of (ev ? party : [])) {
       // A paid attendee is a registration; the pending row created at checkout
       // was not one yet, which is why this fires here and not at the INSERT.
       fireWebhooks(pool, ev.id, 'registration.created', { registrant: registrantPayload(reg), order_id: order.id });
@@ -931,6 +967,11 @@ export async function settlePaidOrder(pool, order, verified) {
         eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
         eventDate: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' }) : null,
         lang: reg.lang,
+        // The buyer, and only the buyer, is pointed at the group screen — the
+        // query above puts them first. A colleague's mail is about their own
+        // ticket.
+        groupLink: party.length > 1 && reg.id === party[0].id && reg.qr_code ? groupLinkFor(ev, reg.qr_code) : null,
+        groupSize: reg.id === party[0].id ? party.length : 0,
       });
     }
   } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }
@@ -981,7 +1022,12 @@ export async function refundOrder(pool, order, { amount, reason, by } = {}) {
       `UPDATE orders SET refunded_amount = $2, status = CASE WHEN $3 THEN 'refunded' ELSE status END, updated_at = now() WHERE id = $1`,
       [order.id, newRefunded, full]);
     if (full) {
-      if (order.registrant_id) await client.query(`UPDATE registrants SET status='cancelled', payment_status='refunded' WHERE id = $1`, [order.registrant_id]);
+      // The party goes with the payment. Refunding a delegation and leaving
+      // nineteen confirmed attendees is nineteen badges printed for people
+      // who are not coming.
+      if (order.registrant_id) await client.query(
+        `UPDATE registrants SET status='cancelled', payment_status='refunded'
+          WHERE id = $1 OR group_leader_id = $1`, [order.registrant_id]);
       // A fully refunded order returns its promo redemption to the pool.
       if (order.discount_code_id) {
         const del = await client.query(`DELETE FROM discount_redemptions WHERE order_id = $1 RETURNING id`, [order.id]);

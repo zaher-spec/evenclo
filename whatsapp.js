@@ -13,6 +13,7 @@ import { validateTemplate, buildMetaPayload } from './whatsapp-template.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
 import { agendaLinkFor } from './routes/agenda.js';
+import { groupLinkFor } from './routes/group.js';
 import { eventOrigin, baseDomain } from './lib/deployment.js';
 
 const GRAPH = 'https://graph.facebook.com/v21.0';
@@ -47,6 +48,7 @@ export function buildVariables(variableMap, reg, ev) {
     survey_link: reg.survey_link || '',
     // Needs nothing from the caller, so it resolves on every campaign.
     agenda_link: reg.qr_code ? agendaLinkFor(ev, reg.qr_code) : '',
+    group_link: reg.qr_code ? groupLinkFor(ev, reg.qr_code) : '',
   };
   const map = typeof variableMap === 'string' ? JSON.parse(variableMap) : (variableMap || []);
   return map

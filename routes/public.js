@@ -10,6 +10,8 @@ import { bookFromRegistration, meetingSettings } from '../meetings.js';
 import { t, localeFor } from '../i18n.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
+import { normalizeParty, createParty } from '../group-registration.js';
+import { groupLinkFor } from './group.js';
 
 // Access to an event's attendee data on the public router.
 //
@@ -36,6 +38,33 @@ function requireEventAccess() {
 export default function publicRoutes(pool) {
   const router = express.Router();
   const eventAccessGuard = requireEventAccess();
+
+  // The confirmation mail for one registrant. Lifted out of the handler when
+  // groups arrived: it is now called once per person in a delegation, and a
+  // copy per caller is how the coordinator ends up on a different template from
+  // their colleagues. Never awaited — a mail outage must not fail a
+  // registration — and sendRawEmail reports its own failures (error-reporting).
+  function sendTicket(event, reg, groupSize = 0) {
+    sendConfirmationViaOverride(pool, event, reg).then(r => {
+      if (r) { if (!r.ok) console.error('Email failed for', reg.id, r.error); return; }
+      // no override for this event — use the built-in template
+      sendConfirmationEmail({
+        toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
+        eventTitle: event.title,
+        eventVenue: [event.venue_name, event.venue_city].filter(Boolean).join(', '),
+        eventDate: event.starts_at
+          ? new Date(event.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' })
+          : null,
+        lang: reg.lang,
+        // Only the coordinator is told about the group screen. A member's mail
+        // is about their own ticket, and pointing them at a page listing their
+        // colleagues would be the wrong thing to publish and the wrong thing to
+        // ask them to manage.
+        groupLink: groupSize > 1 && reg.qr_code ? groupLinkFor(event, reg.qr_code) : null,
+        groupSize,
+      }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
+    });
+  }
 
   router.get('/event', eventAccessGuard, async (req, res, next) => {
     try {
@@ -102,7 +131,7 @@ export default function publicRoutes(pool) {
   router.post('/registrants', registerLimiter, async (req, res, next) => {
     // Honeypot + timing. Return a benign 200 so bots don't learn they were caught.
     if (looksAutomated(req.body)) return res.status(200).json({ ok: true });
-    let { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses, invite_token } = req.body;
+    let { email, full_name, phone, whatsapp_opt_in, attendee_type_id, responses, invite_token, party } = req.body;
 
     const client = await pool.connect();
     try {
@@ -146,6 +175,16 @@ export default function publicRoutes(pool) {
         return res.status(400).json({ error: t(req.lang, 'Please enter a valid email address') });
       }
 
+      // A coordinator registering a delegation. Checked before anything is
+      // written so a duplicate address on person 14 costs nothing, and checked
+      // here rather than after the insert so the whole party is one decision.
+      const group = normalizeParty(party, { leaderEmail: email });
+      if (group.error) {
+        await client.query('ROLLBACK');
+        return res.status(422).json({ error: group.error });
+      }
+      const partySize = 1 + group.members.length;
+
       // Build values map for logic evaluation
       const vals = {};
       if (attendee_type_id) vals['__attendee_type'] = attendee_type_id;
@@ -187,9 +226,12 @@ export default function publicRoutes(pool) {
             [req.event.id, attendee_type_id]
           );
           const count = parseInt(countRows[0].count, 10);
-          if (count >= type.capacity) {
+          // The whole party takes seats, so the whole party is what has to fit.
+          // Admitting a coordinator and turning away nineteen colleagues is a
+          // worse answer than turning away the booking.
+          if (count + partySize > type.capacity) {
             await client.query('ROLLBACK');
-            return res.status(409).json({ error: 'capacity_full', attendee_type_id });
+            return res.status(409).json({ error: 'capacity_full', attendee_type_id, seats_left: Math.max(0, type.capacity - count) });
           }
         }
       }
@@ -231,12 +273,26 @@ export default function publicRoutes(pool) {
         );
       }
 
+      // The rest of the delegation. Same transaction as the coordinator: a
+      // duplicate address on person 17 takes the whole booking back rather than
+      // leaving sixteen registered and a coordinator who thinks they failed.
+      // They inherit the coordinator's attendee type and status — an event that
+      // approves registrations approves the party, not just whoever typed it.
+      const members = group.members.length
+        ? await createParty(client, req.event, reg, group.members, { status: initialStatus })
+        : [];
+
       // Mark the invitation accepted and linked to this registrant.
       if (invite) await linkInvitationOnRegister(client, req.event.id, invite_token, reg);
 
       await client.query('COMMIT');
 
-      fireWebhooks(pool, req.event.id, 'registration.created', { registrant: registrantPayload(reg) });
+      // One event per person, not one per booking: an integrator's CRM has to
+      // see twenty attendees, and registrantPayload is the shape it already
+      // parses. The coordinator is first.
+      for (const r of [reg, ...members]) {
+        fireWebhooks(pool, req.event.id, 'registration.created', { registrant: registrantPayload(r) });
+      }
 
       // Meetings card: the slots this attendee picked while registering. Booked
       // AFTER the commit and outside it on purpose — a slot that someone else
@@ -250,23 +306,19 @@ export default function publicRoutes(pool) {
             .catch(e => console.error('registration meetings', reg.id, e.message));
         }
       }
-      res.status(201).json({ id: reg.id, status: reg.status, qr_code: reg.qr_code });
+      res.status(201).json({
+        id: reg.id, status: reg.status, qr_code: reg.qr_code,
+        // Only sent when there is one, so a solo registration's response is
+        // byte-identical to what it has always been.
+        ...(members.length ? { group: { size: 1 + members.length, members: members.map(m => ({ id: m.id, full_name: m.full_name, email: m.email })) } } : {}),
+      });
 
-      // Fire email after response
+      // Fire email after response. Every member gets their OWN ticket at their
+      // OWN address — a QR is a credential for one person at one turnstile, and
+      // twenty of them in the coordinator's inbox is twenty forwards they have
+      // to do by hand.
       if (initialStatus === 'confirmed') {
-        sendConfirmationViaOverride(pool, req.event, reg).then(r => {
-          if (r) { if (!r.ok) console.error('Email failed for', reg.id, r.error); return; }
-          // no override for this event — use the built-in template
-          sendConfirmationEmail({
-          toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
-          eventTitle: req.event.title,
-          eventVenue: [req.event.venue_name, req.event.venue_city].filter(Boolean).join(', '),
-          eventDate: req.event.starts_at
-            ? new Date(req.event.starts_at).toLocaleDateString(localeFor(reg.lang),{month:'long',day:'numeric',year:'numeric'})
-            : null,
-          lang: reg.lang,
-          }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
-        });
+        for (const r of [reg, ...members]) sendTicket(req.event, r, r.id === reg.id ? 1 + members.length : 0);
       }
     } catch (err) {
       await client.query('ROLLBACK');

@@ -22,6 +22,8 @@ import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-r
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 import { renderSeatingPlanHtml } from '../seating-renderer.js';
 import { renderVenueMapHtml } from '../venue-map-renderer.js';
+import { renderFormHtml } from '../form-renderer.js';
+import { renderGroupHtml } from '../group-renderer.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -30,6 +32,29 @@ const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
 const event = { id: 1, title: 'Cedar Trade Week', slug: 'cedar', timezone: 'Asia/Beirut', meetings_enabled: true };
 
 const PAGES = {
+  // The registration form is the biggest client script in the product and the
+  // one every event runs. It inlines form-logic.js's own source and builds the
+  // ticket, group and payment steps as strings, so a stray backtick here is a
+  // dead form on every site at once.
+  'registration form':    renderFormHtml({
+    event,
+    types: [{ id: 't1', name: 'Delegate', sort_order: 0, is_default: true }],
+    steps: [],
+    fields: [
+      { id: 'f1', field_key: 'full_name', label: 'Full name', field_type: 'text', required: true, sort_order: 0 },
+      { id: 'f2', field_key: 'email', label: 'Email', field_type: 'email', required: true, sort_order: 1 },
+    ],
+  }),
+  // The coordinator's group screen: edits post straight at /api/group/:id.
+  'group (coordinator)':  renderGroupHtml({
+    event, token: 'qr-code', is_leader: true,
+    members: [
+      { id: 'r1', full_name: 'A', email: 'a@example.com', status: 'confirmed', qr_code: 'qr-code', is_leader: true },
+      { id: 'r2', full_name: 'B', email: 'b@example.com', status: 'confirmed', qr_code: 'qr-2', is_leader: false },
+    ],
+  }),
+  // No credential: the panel that must NOT say whether the code was real.
+  'group (no link)':      renderGroupHtml({ event, members: [] }),
   'meetings (exhibitor)': renderMeetingsHtml({ event }),
   'meetings (attendee)':  renderMeetingsHtml({ event, token: 'qr-code' }),
   'meetings (pick mode)': renderMeetingsHtml({ event, pick: true, embed: true }),
@@ -112,7 +137,8 @@ t('the pages that have behaviour still carry it', () => {
   // Checked by name rather than "every page" so a page that is deliberately
   // static does not have to grow a script to satisfy a test.
   for (const name of ['meetings (exhibitor)', 'exhibitor portal', 'exhibitor gate',
-                      'speaker portal', 'speaker gate']) {
+                      'speaker portal', 'speaker gate',
+                      'registration form', 'group (coordinator)']) {
     assert.match(PAGES[name], /<script>[\s\S]*?<\/script>/, `${name}: lost its inline script`);
   }
 });

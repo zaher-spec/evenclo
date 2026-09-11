@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { t, dirFor } from './i18n.js';
+import { t, tf, dirFor } from './i18n.js';
 
 const MANDRILL_API_URL = 'https://mandrillapp.com/api/1.0/messages/send.json';
 
@@ -21,7 +21,7 @@ export async function generateQrCodePng(qrCodeValue) {
   });
 }
 
-function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en' }) {
+function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en', groupLink = null, groupSize = 0 }) {
   // T() returns our own dictionary copy (or the English source), never user
   // input, so it is not escaped — escaping it would only turn apostrophes into
   // entities. Everything from the event or registrant still goes through
@@ -64,7 +64,11 @@ function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, la
               </table>
               <p dir="${dir}" style="margin:24px 0 0; color:#6b6577; font-size:13px; line-height:1.7; text-align:${align};">
                 ${T('Show this code at check-in. You can also keep this email on your phone — no need to print it.')}
-              </p>
+              </p>${groupLink ? `
+              <p dir="${dir}" style="margin:18px 0 0; color:#6b6577; font-size:13px; line-height:1.7; text-align:${align};">
+                ${tf(lang, 'You registered {n} people.', { n: groupSize })}
+                <a href="${escapeHtml(groupLink)}" style="color:#624185; font-weight:600;">${T('Manage your group')}</a>
+              </p>` : ''}
             </td>
           </tr>
           <tr>
@@ -102,6 +106,11 @@ export async function sendConfirmationEmail({
   eventVenue,
   eventDate,
   lang = 'en',
+  // Set only for a coordinator who registered other people (migration 083).
+  // Without it a delegation's organizer has paid for twenty seats and has no
+  // way back to the list, which is where the feature would quietly stop.
+  groupLink = null,
+  groupSize = 0,
 }) {
   const apiKey = process.env.MANDRILL_API_KEY;
   const fromEmail = process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com';
@@ -116,7 +125,7 @@ export async function sendConfirmationEmail({
     const qrPng = await generateQrCodePng(qrCodeValue);
     const qrBase64 = qrPng.toString('base64');
 
-    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang });
+    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang, groupLink, groupSize });
 
     const body = {
       key: apiKey,

@@ -108,10 +108,16 @@ export default function registrantsRoutes(pool) {
         `SELECT r.id, r.email, r.full_name, r.status, r.qr_code, r.tags, r.notes,
                 r.checked_in_at, r.checked_out_at, r.badge_printed_at, r.registered_at AS created_at, r.attendee_type_id,
                 r.exhibitor_id, x.company_name,
+                -- Who booked them (migration 083). NULL for everyone who
+                -- registered themselves, which is almost everyone — a
+                -- delegation is visible in the list rather than looking like
+                -- twenty unrelated people who happened to arrive together.
+                r.group_leader_id, gl.full_name AS group_leader_name,
                 t.name AS attendee_type_name, reu.unit_code AS interested_unit_code,${SEAT_LABEL_SQL}
                 ${req.query.include === 'responses' ? `, COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
                   FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS responses` : ''}
          FROM registrants r
+         LEFT JOIN registrants gl ON gl.id = r.group_leader_id
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
          LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          LEFT JOIN event_registration_fields erf ON erf.event_id = r.event_id AND erf.field_key = 'interested_unit'
@@ -310,15 +316,21 @@ export default function registrantsRoutes(pool) {
       }
       const { rows } = await pool.query(
         `SELECT r.*, t.name AS attendee_type_name, x.company_name,
+                gl.full_name AS group_leader_name, gl.email AS group_leader_email,
                 COALESCE((SELECT jsonb_object_agg(rr.field_id, rr.value)
                           FROM registration_responses rr WHERE rr.registrant_id = r.id), '{}'::jsonb) AS resp
          FROM registrants r
+         LEFT JOIN registrants gl ON gl.id = r.group_leader_id
          LEFT JOIN event_attendee_types t ON t.id = r.attendee_type_id
          LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE ${where.join(' AND ')} ORDER BY r.registered_at DESC`, vals);
 
       const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+      // registered_by is empty for everyone who registered themselves. It is
+      // here because a ministry that booked twenty delegates asks for exactly
+      // this column when reconciling one invoice against twenty badges.
       const head = ['email','full_name','company','attendee_type','status','tags','notes','checked_in_at','registered_at',
+                    'registered_by',
                     ...fields.map(f => f.label)];
       const lines = [head.map(esc).join(',')];
       for (const r of rows) {
@@ -327,6 +339,7 @@ export default function registrantsRoutes(pool) {
           (r.tags || []).join('|'), r.notes || '',
           r.checked_in_at ? new Date(r.checked_in_at).toISOString() : '',
           new Date(r.registered_at).toISOString(),
+          r.group_leader_name ? `${r.group_leader_name} <${r.group_leader_email || ''}>` : '',
           ...fields.map(f => {
             const v = r.resp[f.id];
             if (unitField && f.id === unitField.id) return (v && unitCodes[v]) || v || '';

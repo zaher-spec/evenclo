@@ -308,6 +308,11 @@ input[type=file] { padding: 8px; cursor: pointer; }
 .erf-qty { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .erf-qty button { width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--erf-border); background: var(--erf-surface); color: var(--erf-text); font-size: 16px; cursor: pointer; }
 .erf-qty input { width: 54px; text-align: center; }
+.erf-party-phase { margin-top: 4px; }
+.erf-party-row { border: 1px solid var(--erf-border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
+.erf-party-row .erf-party-n { font-size: 11.5px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; color: var(--erf-muted); margin-bottom: 8px; }
+.erf-party-grid { display: grid; gap: 8px; }
+@media (min-width: 520px) { .erf-party-grid { grid-template-columns: 1fr 1fr; } }
 .erf-pay-method { border: 2px solid var(--erf-border); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px; cursor: pointer; display: flex; align-items: center; gap: 10px; font-weight: 600; }
 .erf-pay-method.selected { border-color: var(--erf-primary); }
 .erf-pay-summary { background: var(--erf-surface); border: 1px solid var(--erf-border); border-radius: 12px; padding: 14px 16px; margin-bottom: 16px; }
@@ -747,7 +752,11 @@ ${FORM_LOGIC_SRC}
   var CFG = null, TICKETS = [], payActive = false;
   var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
   var appliedCode = '', discountAmt = 0;
-  var ticketPhaseEl = null, payPhaseEl = null, loadingEl = null;
+  var ticketPhaseEl = null, payPhaseEl = null, loadingEl = null, partyPhaseEl = null;
+  // The people the buyer is registering besides themselves. null until the
+  // party step has been filled in, which is what stops it re-opening after
+  // a failed payment sends the buyer back.
+  var partyCache = null;
   function escHtml(s){ return String(s==null?'':s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function currC(){ return (CFG && CFG.currency) || 'EGP'; }
   function moneyC(n){ return Number(n||0).toLocaleString(undefined, {maximumFractionDigits:2}); }
@@ -769,18 +778,20 @@ ${FORM_LOGIC_SRC}
     loadingEl = document.createElement('div'); loadingEl.className = 'erf-loading'; loadingEl.textContent = ${J('Loading tickets…')}; loadingEl.style.display = 'none';
     ticketPhaseEl = document.createElement('div'); ticketPhaseEl.className = 'erf-ticket-phase'; ticketPhaseEl.style.display = 'none';
     payPhaseEl = document.createElement('div'); payPhaseEl.className = 'erf-pay-phase'; payPhaseEl.style.display = 'none';
+    partyPhaseEl = document.createElement('div'); partyPhaseEl.className = 'erf-party-phase'; partyPhaseEl.style.display = 'none';
     var pos = (CFG && CFG.ticket_step_position) || 'before';
     if (formEl) {
       formEl.parentNode.insertBefore(loadingEl, formEl);
       if (pos === 'before') formEl.parentNode.insertBefore(ticketPhaseEl, formEl);
       else formEl.parentNode.insertBefore(ticketPhaseEl, formEl.nextSibling);
-      formEl.parentNode.insertBefore(payPhaseEl, ticketPhaseEl.nextSibling);
-    } else if (wrap) { wrap.appendChild(loadingEl); wrap.appendChild(ticketPhaseEl); wrap.appendChild(payPhaseEl); }
+      formEl.parentNode.insertBefore(partyPhaseEl, ticketPhaseEl.nextSibling);
+      formEl.parentNode.insertBefore(payPhaseEl, partyPhaseEl.nextSibling);
+    } else if (wrap) { wrap.appendChild(loadingEl); wrap.appendChild(ticketPhaseEl); wrap.appendChild(partyPhaseEl); wrap.appendChild(payPhaseEl); }
   }
   function beginFlow(){
     ensurePhaseEls();
     if (formEl) formEl.style.display = 'none';
-    ticketPhaseEl.style.display = 'none'; payPhaseEl.style.display = 'none';
+    ticketPhaseEl.style.display = 'none'; payPhaseEl.style.display = 'none'; partyPhaseEl.style.display = 'none';
     loadingEl.style.display = '';
     fetchConfig().then(fetchTickets).then(function(){
       loadingEl.style.display = 'none';
@@ -822,12 +833,64 @@ ${FORM_LOGIC_SRC}
   }
   function proceedToPayOrRegister(){
     if (payActive && !selTicket) { showGlobalError(${J('Please select a ticket.')}); return; }
+    // More tickets than people so far means the buyer is registering a group,
+    // and the other seats need names before anything is charged. Asked once —
+    // partyCache is what stops a failed payment reopening the step.
+    if (selQty > 1 && !partyCache) { showPartyPhase(); return; }
     if (selTicket && selTicket.kind !== 'free' && Number(selTicket.price) > 0) showPayPhase();
     else doRegister();
+  }
+
+  // One row per extra seat. The buyer is person 1 and is not asked again: they
+  // filled the form. Names and addresses only — a colleague answers the rest
+  // themselves, and asking a coordinator twenty times for a dietary preference
+  // is how a twenty-person booking becomes a phone call.
+  function showPartyPhase(){
+    if (formEl) formEl.style.display = 'none';
+    if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
+    if (payPhaseEl) payPhaseEl.style.display = 'none';
+    var rows = '';
+    for (var i = 2; i <= selQty; i++) {
+      rows += '<div class="erf-party-row" data-party-row>'
+        + '<div class="erf-party-n">' + ${J('Person')} + ' ' + i + '</div>'
+        + '<div class="erf-party-grid">'
+        + '<input type="text" data-p="full_name" placeholder="' + ${J('Full name')} + '" autocomplete="off" />'
+        + '<input type="email" data-p="email" placeholder="' + ${J('Email')} + '" autocomplete="off" />'
+        + '</div></div>';
+    }
+    partyPhaseEl.innerHTML = '<div class="erf-step-title">' + ${J('Who else are you registering?')} + '</div>'
+      + '<p class="erf-helper" style="margin:-6px 0 14px">' + ${J('Each person needs their own email address — it is where their ticket and QR code go.')} + '</p>'
+      + rows
+      + '<p class="erf-global-error" id="' + formId + '_party_err"></p>'
+      + '<div class="erf-nav"><button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_party_cont">' + ${J('Continue →')} + '</button></div>';
+    partyPhaseEl.style.display = '';
+    qs('#' + formId + '_party_cont').addEventListener('click', onPartyContinue);
+  }
+
+  function onPartyContinue(){
+    var err = qs('#' + formId + '_party_err');
+    if (err) err.style.display = 'none';
+    var people = [];
+    var rows = qsa('[data-party-row]', partyPhaseEl);
+    for (var i = 0; i < rows.length; i++) {
+      var name = (qs('[data-p=full_name]', rows[i]) || {}).value || '';
+      var mail = (qs('[data-p=email]', rows[i]) || {}).value || '';
+      // The server checks all of this again and is the authority — this is only
+      // here so the buyer is not sent to a gateway to be told about row 14.
+      if (!name.trim() || !mail.trim()) {
+        if (err) { err.textContent = ${J('Person')} + ' ' + (i + 2) + ': ' + ${J('enter a name and an email address.')}; err.style.display = 'block'; }
+        return;
+      }
+      people.push({ full_name: name.trim(), email: mail.trim() });
+    }
+    partyCache = people;
+    partyPhaseEl.style.display = 'none';
+    proceedToPayOrRegister();
   }
   function showPayPhase(){
     if (formEl) formEl.style.display = 'none';
     if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
+    if (partyPhaseEl) partyPhaseEl.style.display = 'none';
     var methods = (CFG && CFG.payment_methods) || [];
     if (!methods.length) { showGlobalError(${J('No payment method is available. Please contact the organizer.')}); if (formEl) formEl.style.display = ''; return; }
     selProvider = methods[0].provider_id;
@@ -880,6 +943,7 @@ ${FORM_LOGIC_SRC}
         buyer: { full_name: buyerCache.full_name, email: buyerCache.email, phone: buyerCache.phone,
           whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked },
         items: [{ ticket_id: selTicket.id, quantity: selQty }], responses: buyerCache.responses,
+        party: partyCache || undefined,
         discount_code: appliedCode || null })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(res){ if (!res.ok) throw new Error(res.data.error || ${J('Could not start payment')}); window.location.href = res.data.redirect_url; })
@@ -912,6 +976,7 @@ ${FORM_LOGIC_SRC}
     if (formEl) formEl.style.display = 'none';
     if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
     if (payPhaseEl) payPhaseEl.style.display = 'none';
+    if (partyPhaseEl) partyPhaseEl.style.display = 'none';
     if (typeSection) typeSection.style.display = 'none';
     var successEl = qs('#' + formId + '_success'); if (successEl) successEl.style.display = 'block';
   }
@@ -928,6 +993,7 @@ ${FORM_LOGIC_SRC}
         phone: buyerCache.phone || null,
         whatsapp_opt_in: !!(qs('[name=whatsapp_opt_in]', formEl) || {}).checked,
         attendee_type_id: selectedTypeId, responses: buyerCache.responses,
+        party: partyCache || undefined,
         invite_token: (window.__INVITE_TOKEN || null),
         company_website: ((qs('[name=company_website]', formEl) || {}).value || ''),
         form_elapsed_ms: (Date.now() - (window.__ERF_T0 || Date.now())) })
