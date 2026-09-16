@@ -107,6 +107,7 @@ import badgeRoutes from './routes/badges.js';
 import reportsRoutes from './routes/reports.js';
 import whatsappConnectRoutes from './routes/whatsapp-connect.js';
 import knowledgeRoutes from './routes/knowledge.js';
+import { siteCopyPublicRoutes, siteCopyAdminRoutes } from './routes/site-copy.js';
 import { createMetaRouter } from './routes/meta.js';
 import { createMetaReadRouter } from './routes/meta-read.js';
 import { createMetaWriteRouter } from './routes/meta-write.js';
@@ -198,6 +199,13 @@ app.get('/', (req, res, next) => {
 // host-gates itself and next()s on every other host.
 app.use(knowledgeRoutes());
 
+// ---------- evenclo.com's own copy ----------
+// The public half of the copy desk. Above resolveEvent for the same reason the
+// help centre is: evenclo.com is not an event subdomain, and the marketing site
+// must not depend on one resolving. Read cross-origin by the landing page,
+// which lib/cors-origin.js already allows and which sends no credentials.
+app.use(siteCopyPublicRoutes(pool));
+
 // ---------- internal admin (employee-only) ----------
 // auditTrail BEFORE the routers, on both admin surfaces: coverage of the audit
 // trail is a property of this mounting order, not of ~370 route handlers each
@@ -206,6 +214,7 @@ app.use(knowledgeRoutes());
 // explicit auditLog() calls inside routers are the richer entries on top.
 app.use('/admin/api', auditTrail(pool));
 app.use('/admin/api', adminRoutes(pool));
+app.use('/admin/api', siteCopyAdminRoutes(pool));
 
 // ---------- tenant dashboard (tenant-user-only) ----------
 app.use('/dashboard/api', auditTrail(pool));

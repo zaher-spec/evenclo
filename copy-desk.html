@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Copy desk — evenclo.com</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap">
+<style>
+/* The skin below redefines all of these against the real palette; this block is
+   what the page looks like on its own, and what it falls back to. */
+:root{
+  --purple:#624185; --accent:#E8862A; --bg:#F3F0F6; --surface:#fff; --surface2:#FAF8FC;
+  --border:#E3E0EA; --text:#1A1523; --muted:#5C5470;
+  --sans:'IBM Plex Sans Arabic',system-ui,'Segoe UI',Tahoma,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,monospace; --r:8px; --r2:12px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 var(--sans);padding:0 16px 56px}
+.wrap{max-width:860px;margin:0 auto}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0 10px;border-bottom:1px solid var(--border);display:grid;gap:10px}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:1.1rem;font-weight:600;letter-spacing:-.01em}
+h1 b{color:var(--purple);font-weight:600}
+.status{font:500 .78rem/1 var(--mono);color:var(--muted);font-variant-numeric:tabular-nums}
+.status .n{color:var(--accent)}
+.controls{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center}
+select,input[type=search]{font:inherit;font-size:.9rem;color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;min-width:0;width:100%}
+.toggle{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--muted);white-space:nowrap}
+.toggle input{accent-color:var(--purple);width:17px;height:17px;margin:0}
+.bar{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+button{font:inherit;cursor:pointer}
+.btn{font-size:.82rem;color:#fff;background:var(--purple);border:0;border-radius:var(--r);padding:8px 13px}
+.btn[disabled]{opacity:.4;cursor:default}
+.btn.ghost{color:var(--purple);background:transparent;border:1px solid var(--border)}
+.note{font-size:.85rem;color:var(--muted);margin:14px 0 0;max-width:68ch}
+.note code{font:.8rem var(--mono);background:var(--surface2);color:var(--purple);padding:1px 5px;border-radius:4px}
+.grp{font:500 .72rem/1 var(--mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:22px 0 2px}
+.list{display:grid;gap:10px;margin-top:6px}
+.entry{background:var(--surface);border:1px solid var(--border);border-radius:var(--r2);padding:10px 12px 12px;display:grid;gap:8px}
+.entry.draft{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+.entry.live{box-shadow:inset 3px 0 0 var(--purple)}
+.meta{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-height:24px}
+.id{font:400 .72rem/1.3 var(--mono);color:var(--muted);overflow-wrap:anywhere}
+.id em{font-style:normal;color:var(--accent)}
+.right{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.go{font:500 .72rem/1 var(--mono);color:var(--purple);text-decoration:none;border-bottom:1px solid var(--border)}
+.chip{font:500 .66rem/1 var(--mono);text-transform:uppercase;letter-spacing:.07em;padding:4px 7px;border-radius:99px;white-space:nowrap}
+.chip.draft{color:var(--accent);background:rgba(232,134,42,.12)}
+.chip.live{color:var(--purple);background:rgba(98,65,133,.11)}
+.link{font:inherit;font-size:.78rem;color:var(--muted);background:none;border:0;padding:2px 0;text-decoration:underline;text-underline-offset:2px}
+label.f{display:grid;gap:3px}
+label.f span{font:500 .66rem/1 var(--mono);letter-spacing:.09em;color:var(--muted)}
+textarea{font:inherit;font-size:1rem;color:var(--text);background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:8px 10px;width:100%;resize:none;overflow:hidden;field-sizing:content;min-height:2.6em;line-height:1.5}
+textarea[dir=rtl]{font-size:1.06rem;line-height:1.7}
+textarea:focus,select:focus,input:focus,button:focus-visible{outline:2px solid var(--purple);outline-offset:1px}
+.warn{margin:0;font-size:.78rem;color:var(--accent)}
+.empty{color:var(--muted);text-align:center;padding:40px 0}
+.more{display:block;margin:16px auto 0;font-size:.9rem;color:var(--purple);background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 16px}
+#gate{max-width:340px;margin:12vh auto;display:grid;gap:10px}
+#gate input{font:inherit;padding:10px 12px;border:1px solid var(--border);border-radius:var(--r);background:var(--surface);color:var(--text)}
+#gate .err{color:#EF4444;font-size:.85rem;min-height:1.2em}
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css">
+</head>
+<body>
+
+<form id="gate" hidden>
+  <h1><b>evenclo.com</b> copy desk</h1>
+  <p class="note" style="margin:0">Sign in with your evenclo staff account.</p>
+  <input type="email" id="gEmail" placeholder="you@evenclo.com" autocomplete="username" required>
+  <input type="password" id="gPass" placeholder="Password" autocomplete="current-password" required>
+  <button class="btn" type="submit">Sign in</button>
+  <p class="err" id="gErr"></p>
+</form>
+
+<div class="wrap" id="app" hidden>
+  <header>
+    <div class="top">
+      <h1><b>evenclo.com</b> copy desk</h1>
+      <span class="status" id="status" aria-live="polite">loading…</span>
+    </div>
+    <div class="controls">
+      <select id="group" aria-label="Part of the page"></select>
+      <input type="search" id="q" placeholder="Search English or Arabic" aria-label="Search">
+      <label class="toggle"><input type="checkbox" id="onlyOpen"> Unpublished only</label>
+    </div>
+    <div class="bar">
+      <button class="btn ghost" id="pubAll" type="button" disabled>Publish all</button>
+    </div>
+  </header>
+
+  <p class="note">Every string on evenclo.com, in the order it appears on the page. Typing saves a
+  draft straight away; <b>the website does not change until you press Publish on that segment</b>.
+  <code>EN&nbsp;&#8599;</code> opens the live page scrolled to that exact string. Keep tags like
+  <code>&lt;em&gt;</code> and <code>&lt;code&gt;</code> where they are.</p>
+
+  <div class="list" id="list"></div>
+  <button class="more" id="more" type="button" hidden>Show more</button>
+</div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const PAGE = 60;
+const SITE = (new URLSearchParams(location.search).get('site') || 'https://evenclo.com').replace(/\/$/, '');
+
+let CAT = [];                  // the catalogue, as the site was built
+const store = new Map();       // key -> the override row, when one exists
+const pending = new Map();     // key -> debounce timer
+let shown = PAGE, saveErr = '';
+
+const api = (path, opts = {}) => fetch('/admin/api' + path, {
+  credentials: 'include',
+  headers: { 'Content-Type': 'application/json' },
+  ...opts,
+});
+
+/* ── the three states a segment can be in ──────────────────────────────────
+   baseline  what the deployed files say
+   draft     what is saved here (baseline until somebody edits)
+   live      what evenclo.com is serving (baseline until somebody publishes) */
+const base  = c => ({ en: c.en, ar: c.ar });
+const draft = c => { const r = store.get(c.key); return r ? { en: r.draft_en, ar: r.draft_ar } : base(c); };
+const live  = c => { const r = store.get(c.key); return r?.published_at ? { en: r.live_en, ar: r.live_ar } : base(c); };
+const same  = (a, b) => a.en === b.en && a.ar === b.ar;
+const state = c => !same(draft(c), live(c)) ? 'draft' : (!same(live(c), base(c)) ? 'live' : '');
+
+function status() {
+  const open = CAT.filter(c => state(c) === 'draft').length;
+  const on   = CAT.filter(c => state(c) === 'live').length;
+  $('pubAll').disabled = !open;
+  $('pubAll').textContent = open ? `Publish all ${open}` : 'Publish all';
+  $('status').innerHTML = `<span class="n">${open}</span> unpublished · ${on} live`
+    + (pending.size ? ' · saving…' : saveErr ? ' · ' + saveErr : '');
+}
+
+/* ── one segment ───────────────────────────────────────────────────────── */
+
+function field(c, lang, entry) {
+  const l = document.createElement('label');
+  l.className = 'f';
+  const cap = document.createElement('span');
+  cap.textContent = lang === 'en' ? 'EN' : 'AR';
+  const t = document.createElement('textarea');
+  t.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  t.lang = lang;
+  t.rows = 1;
+  t.value = draft(c)[lang];
+  t.addEventListener('input', () => onEdit(c, entry));
+  l.append(cap, t);
+  return l;
+}
+
+function entryEl(c) {
+  const e = document.createElement('article');
+  e.className = 'entry';
+  e.dataset.key = c.key;
+
+  const meta = document.createElement('div');
+  meta.className = 'meta';
+  const id = document.createElement('span');
+  id.className = 'id';
+  id.textContent = c.key;
+  if (c.uses > 1) {
+    const u = document.createElement('em');
+    u.textContent = ` · ${c.uses} places`;
+    id.append(u);
+  }
+  const right = document.createElement('span');
+  right.className = 'right';
+  for (const [label, href] of [['EN ↗', c.url], ['AR ↗', c.urlAr]]) {
+    const a = document.createElement('a');
+    a.className = 'go'; a.textContent = label; a.target = '_blank'; a.rel = 'noopener';
+    a.href = href;
+    right.append(a);
+  }
+  meta.append(id, right);
+
+  const warn = document.createElement('p');
+  warn.className = 'warn'; warn.hidden = true;
+
+  e.append(meta, field(c, 'en', e), field(c, 'ar', e), warn);
+  paintMeta(c, e);
+  return e;
+}
+
+function paintMeta(c, e) {
+  const right = e.querySelector('.right');
+  [...right.querySelectorAll('.chip,.pub,.link')].forEach(n => n.remove());
+  const st = state(c);
+  e.classList.toggle('draft', st === 'draft');
+  e.classList.toggle('live', st === 'live');
+
+  if (st) {
+    const chip = document.createElement('span');
+    chip.className = 'chip ' + st;
+    chip.textContent = st === 'draft' ? 'not published' : 'live';
+    right.append(chip);
+  }
+  if (st === 'draft') {
+    const pub = document.createElement('button');
+    pub.type = 'button'; pub.className = 'btn pub'; pub.textContent = 'Publish';
+    pub.addEventListener('click', () => publish(c, e));
+    right.append(pub);
+  }
+  if (store.has(c.key)) {
+    const rev = document.createElement('button');
+    rev.type = 'button'; rev.className = 'link'; rev.textContent = 'Revert to site text';
+    rev.addEventListener('click', () => revert(c, e));
+    right.append(rev);
+  }
+}
+
+function onEdit(c, e) {
+  clearTimeout(pending.get(c.key));
+  pending.set(c.key, setTimeout(() => save(c, e), 700));
+  status();
+}
+
+async function save(c, e) {
+  pending.delete(c.key);
+  const en = e.querySelector('textarea[lang=en]').value;
+  const ar = e.querySelector('textarea[lang=ar]').value;
+  try {
+    const res = await api('/site-copy/' + encodeURIComponent(c.key), {
+      method: 'PUT', body: JSON.stringify({ en, ar }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'not saved');
+    const row = await res.json();
+    store.set(c.key, row);
+    saveErr = '';
+    // The server strips markup it will not put on a public page. Saying so is
+    // the difference between "my tags vanished" and a rule somebody can work
+    // with — what gets published is the server's copy, not the box's.
+    const w = e.querySelector('.warn');
+    const cleaned = row.draft_en !== en || row.draft_ar !== ar;
+    w.hidden = !cleaned;
+    if (cleaned) w.textContent = 'Some markup was not allowed — only <em> <i> <b> <strong> <code> <span> <small> <sup> <sub> <br> <a> survive. Reload to see exactly what was saved.';
+  } catch (err) {
+    saveErr = err.message === 'Unauthorized' ? 'signed out' : 'not saved, keep typing to retry';
+  }
+  paintMeta(c, e);
+  status();
+}
+
+async function publish(c, e) {
+  // Never publish a box whose last keystroke has not reached the server: the
+  // endpoint copies the saved draft across, so an unsaved edit would silently
+  // not be the thing that went live.
+  if (pending.has(c.key)) { clearTimeout(pending.get(c.key)); await save(c, e); }
+  try {
+    const res = await api(`/site-copy/${encodeURIComponent(c.key)}/publish`, { method: 'POST' });
+    if (!res.ok) throw new Error();
+    store.set(c.key, await res.json());
+    saveErr = '';
+  } catch { saveErr = 'publish failed'; }
+  paintMeta(c, e);
+  status();
+}
+
+async function revert(c, e) {
+  if (!confirm(`Put "${c.key}" back to the text the site was built with? This takes effect on evenclo.com immediately.`)) return;
+  clearTimeout(pending.get(c.key));
+  pending.delete(c.key);
+  try {
+    const res = await api('/site-copy/' + encodeURIComponent(c.key), { method: 'DELETE' });
+    if (!res.ok) throw new Error();
+    store.delete(c.key);
+    e.querySelector('textarea[lang=en]').value = c.en;
+    e.querySelector('textarea[lang=ar]').value = c.ar;
+    e.querySelector('.warn').hidden = true;
+    saveErr = '';
+  } catch { saveErr = 'revert failed'; }
+  paintMeta(c, e);
+  status();
+}
+
+/* ── the list ──────────────────────────────────────────────────────────── */
+
+function filtered() {
+  const q = $('q').value.trim().toLowerCase();
+  const g = $('group').value;
+  return CAT.filter(c => (!g || c.group === g)
+    && (!$('onlyOpen').checked || state(c) === 'draft')
+    && (!q || [c.key, c.en, c.ar, draft(c).en, draft(c).ar].some(s => String(s).toLowerCase().includes(q))));
+}
+
+function render() {
+  const rows = filtered();
+  const list = $('list');
+  list.replaceChildren();
+  let group = null;
+  for (const c of rows.slice(0, shown)) {
+    if (c.group !== group) {
+      group = c.group;
+      const h = document.createElement('h2');
+      h.className = 'grp'; h.textContent = group;
+      list.append(h);
+    }
+    list.append(entryEl(c));
+  }
+  if (!rows.length) {
+    const p = document.createElement('p');
+    p.className = 'empty'; p.textContent = 'Nothing matches.';
+    list.append(p);
+  }
+  $('more').hidden = rows.length <= shown;
+  $('more').textContent = `Show ${Math.min(PAGE, rows.length - shown)} more of ${rows.length - shown}`;
+}
+
+const reset = () => { shown = PAGE; render(); };
+$('group').addEventListener('change', reset);
+$('onlyOpen').addEventListener('change', reset);
+let qt; $('q').addEventListener('input', () => { clearTimeout(qt); qt = setTimeout(reset, 200); });
+$('more').addEventListener('click', () => { shown += PAGE; render(); });
+$('pubAll').addEventListener('click', async () => {
+  const open = CAT.filter(c => state(c) === 'draft').length;
+  if (!confirm(`Publish ${open} segment${open === 1 ? '' : 's'} to evenclo.com now?`)) return;
+  try {
+    const res = await api('/site-copy/publish-all', { method: 'POST' });
+    if (!res.ok) throw new Error();
+    await loadOverrides();
+    render(); status();
+  } catch { saveErr = 'publish failed'; status(); }
+});
+
+/* ── boot ──────────────────────────────────────────────────────────────── */
+
+async function loadOverrides() {
+  const res = await api('/site-copy');
+  if (res.status === 401) throw new Error('Unauthorized');
+  const { rows } = await res.json();
+  store.clear();
+  for (const r of rows) store.set(r.key, r);
+}
+
+async function start() {
+  await loadOverrides();
+  // The catalogue comes from the deployed site, not from a copy kept here, so a
+  // string added to the landing page is in this list as soon as it is built.
+  CAT = await fetch(SITE + '/copy-catalogue.json', { cache: 'no-store' }).then(r => r.json());
+  const groups = [...new Set(CAT.map(c => c.group))];
+  $('group').replaceChildren(new Option(`The whole page (${CAT.length})`, ''));
+  for (const g of groups) $('group').append(new Option(`${g} (${CAT.filter(c => c.group === g).length})`, g));
+  $('app').hidden = false;
+  $('gate').hidden = true;
+  render(); status();
+}
+
+$('gate').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  $('gErr').textContent = '';
+  try {
+    const res = await api('/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: $('gEmail').value, password: $('gPass').value }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Sign in failed');
+    await start();
+  } catch (err) { $('gErr').textContent = err.message; }
+});
+
+start().catch(() => { $('gate').hidden = false; });
+</script>
+</body>
+</html>
