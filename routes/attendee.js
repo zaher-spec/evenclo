@@ -319,6 +319,7 @@ export async function loadBootstrap(pool, event) {
     meetings: !!event.meetings_enabled,
     networking: !!event.networking_enabled,
     gamification: !!event.gamification_enabled,
+    photo_hub: !!event.photo_hub_enabled,
     announcements: true,
   };
 

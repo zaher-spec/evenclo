@@ -53,6 +53,8 @@ export const APP_MODULES = [
     blurb: 'The venue plan and walking directions to a hall, a room or a stand. Appears once the map is published.' },
   { key: 'posters',     flag: 'posters',      label: 'Posters',
     blurb: 'The e-poster hall. Appears once a call for abstracts publishes its gallery.' },
+  { key: 'photo_hub',   flag: 'photo_hub',    label: 'Photo hub',
+    blurb: 'The attendee photo wall. Needs the photo hub switched on for the event. Hiding the tab does not delete anything that was already posted.' },
 ];
 
 // Longest a renamed module may be. A tab label is drawn at 10px in a strip five

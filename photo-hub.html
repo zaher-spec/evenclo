@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Photo hub — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input:focus,select:focus { outline:none; border-color:var(--purple2); }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:980px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.warn { background:#fff6e8; border:1px solid #f0dcc0; color:#8a5200; border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
+.link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); text-transform:capitalize; }
+.pill-danger { background:#fdeaee; color:var(--danger); }
+.pill-ok { background:#e8f7f0; color:var(--ok); }
+
+/* The switches. A checkbox outside a table is drawn as a switch by
+   dashboard-skin.css alone — no markup and no JS, so this file must not try. */
+.sw { display:flex; gap:10px; align-items:flex-start; padding:10px 0; border-bottom:1px solid var(--border); }
+.sw:last-child { border-bottom:none; }
+.sw input { width:auto; flex:none; margin-top:1px; }
+.sw .t { font-weight:600; font-size:12.5px; }
+.sw .d { color:var(--muted); font-size:11.5px; line-height:1.5; margin-top:2px; }
+
+/* The wall. A grid because the question asked of this screen is "which of these
+   should not be here", and that is answered by looking at them all at once. */
+.tabs { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:14px; }
+.tab { border:1px solid var(--border); background:var(--surface); color:var(--muted); padding:6px 12px; border-radius:20px; font-size:11.5px; font-weight:600; cursor:pointer; }
+.tab.on { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:14px; }
+.post { border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--surface); display:flex; flex-direction:column; }
+.post.hidden-post { opacity:.55; }
+.post .shot { position:relative; aspect-ratio:1; background:var(--surface2); }
+.post .shot img, .post .shot video { width:100%; height:100%; object-fit:cover; display:block; }
+.post .flags { position:absolute; top:6px; left:6px; display:flex; gap:4px; flex-wrap:wrap; }
+.post .meta { padding:9px 10px; flex:1; display:flex; flex-direction:column; gap:4px; }
+.post .who { font-weight:700; font-size:12px; overflow-wrap:anywhere; }
+.post .cap { font-size:11.5px; color:var(--text); line-height:1.45; overflow-wrap:anywhere; }
+.post .when { font-size:10.5px; color:var(--dim); margin-top:auto; }
+.post .acts { display:flex; gap:2px; border-top:1px solid var(--border); padding:4px 6px; flex-wrap:wrap; }
+.people { display:flex; flex-direction:column; }
+.person { display:flex; gap:10px; align-items:center; padding:9px 0; border-bottom:1px solid var(--border); }
+.person:last-child { border-bottom:none; }
+.person .n { flex:1; min-width:0; }
+.person .n b { font-size:12.5px; } .person .n span { display:block; color:var(--dim); font-size:11px; overflow-wrap:anywhere; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <h3>Photo hub</h3>
+    <p class="sub">Attendees post photos and short clips from inside the evenclo app, and everyone
+      at the event sees them. Nothing is published anywhere else.</p>
+    <div id="settings" class="people"></div>
+  </div>
+
+  <div class="card">
+    <h3>The wall</h3>
+    <p class="sub" id="wall-sub">Loading…</p>
+    <div class="tabs" id="tabs"></div>
+    <div class="grid" id="wall"></div>
+  </div>
+
+  <div class="card">
+    <h3>Who can post</h3>
+    <p class="sub" id="people-sub">Blocking someone takes their existing posts off the wall straight
+      away, and puts them back if you change your mind. It does not delete anything.</p>
+    <div><label for="q">Find an attendee</label><input id="q" placeholder="Name or email" /></div>
+    <div class="people" id="found"></div>
+    <div id="flagged-wrap" style="margin-top:14px;">
+      <label>Already set</label>
+      <div class="people" id="flagged"></div>
+    </div>
+  </div>
+
+</div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC';   // a post's time is the venue's clock, like every other time here
+let tab = '';     // '' = everything
+let sort = 'new';
+let toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3200); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+// ── the switches ────────────────────────────────────────────────────────
+// They ride PATCH /events/:id like every other event setting, so there is no
+// endpoint of their own to keep in step.
+const SWITCHES = [
+  ['photo_hub_enabled', 'Photo hub is on',
+   'Off by default. Turning it on publishes attendees’ names and faces to each other inside the app.'],
+  ['photo_hub_review', 'Approve every post first',
+   'Nothing reaches the wall until you approve it here. Somebody has to watch this during the event, or the wall stays empty.'],
+  ['photo_hub_allowlist', 'Only selected people can post',
+   'Everyone else can still see the wall. Choose who may post under “Who can post” below.'],
+];
+
+function renderSettings(s){
+  $('settings').innerHTML = SWITCHES.map(([key,title,desc]) =>
+    '<label class="sw"><input type="checkbox" data-sw="'+key+'"'+(s[key]?' checked':'')+' />'
+    + '<span><span class="t">'+esc(title)+'</span><span class="d">'+esc(desc)+'</span></span></label>').join('');
+  $('settings').querySelectorAll('[data-sw]').forEach(b =>
+    b.addEventListener('change', () => saveSwitch(b.dataset.sw, b.checked, b)));
+}
+
+async function saveSwitch(key, value, el){
+  el.disabled = true;
+  try { await api('/events/'+eventId, { method:'PATCH', body:{ [key]: value } }); toast('Saved'); load(); }
+  catch(e){ el.checked = !value; toast(e.message, true); }
+  finally { el.disabled = false; }
+}
+
+// ── the wall ────────────────────────────────────────────────────────────
+function renderTabs(counts){
+  const total = Object.values(counts).reduce((a,b)=>a+b,0);
+  const defs = [['','Everything',total],['pending','Waiting',counts.pending||0],
+                ['visible','On the wall',counts.visible||0],['hidden','Hidden',counts.hidden||0]];
+  $('tabs').innerHTML = defs.map(([k,label,n]) =>
+      '<button class="tab'+(tab===k?' on':'')+'" data-tab="'+k+'">'+esc(label)+' '+n+'</button>').join('')
+    // Sorting by reports is the only other question anyone asks of this table,
+    // and it is the one that matters on a bad day.
+    + '<button class="tab'+(sort==='reports'?' on':'')+'" data-sort="1">Most reported</button>';
+  $('tabs').querySelectorAll('[data-tab]').forEach(b =>
+    b.addEventListener('click', () => { tab=b.dataset.tab; load(); }));
+  $('tabs').querySelector('[data-sort]').addEventListener('click',
+    () => { sort = sort==='reports' ? 'new' : 'reports'; load(); });
+}
+
+function shot(p){
+  // A poster frame is never uploaded, so a video tile is the <video> itself with
+  // preload="metadata" — the browser paints its first frame and fetches nothing
+  // else until somebody presses play.
+  return p.kind === 'video'
+    ? '<video src="'+esc(p.media_url)+'" preload="metadata" controls playsinline></video>'
+    : '<img loading="lazy" src="'+esc(p.media_url)+'" alt="" />';
+}
+
+function renderWall(posts){
+  if(!posts.length){ $('wall').innerHTML = '<p class="hint">Nothing here.</p>'; return; }
+  $('wall').innerHTML = posts.map(p => {
+    const flags = [];
+    if(p.status==='pending') flags.push('<span class="pill">Waiting</span>');
+    if(p.status==='hidden')  flags.push('<span class="pill pill-danger">Hidden</span>');
+    if(p.pinned_at)          flags.push('<span class="pill pill-ok">Pinned</span>');
+    if(p.report_count)       flags.push('<span class="pill pill-danger">'+p.report_count+' reported</span>');
+    if(p.author_access==='blocked') flags.push('<span class="pill pill-danger">Author blocked</span>');
+    return '<div class="post'+(p.status==='hidden'?' hidden-post':'')+'">'
+      + '<div class="shot">'+shot(p)+'<div class="flags">'+flags.join('')+'</div></div>'
+      + '<div class="meta">'
+        + '<span class="who">'+esc(p.author_name||'—')+'</span>'
+        + (p.caption ? '<span class="cap">'+esc(p.caption)+'</span>' : '')
+        + '<span class="when">'+esc(EvenTz.fmt(p.created_at, TZ, {dateStyle:'medium', timeStyle:'short'}))
+          + ' · '+p.like_count+' likes · '+p.comment_count+' comments</span>'
+      + '</div>'
+      + '<div class="acts">'
+        + (p.status==='visible'
+            ? '<button class="link" data-hide="'+esc(p.id)+'">Hide</button>'
+            : '<button class="link" data-show="'+esc(p.id)+'">'+(p.status==='pending'?'Approve':'Restore')+'</button>')
+        + '<button class="link" data-pin="'+esc(p.id)+'" data-on="'+(p.pinned_at?'1':'')+'">'
+          + (p.pinned_at?'Unpin':'Pin to top')+'</button>'
+        + (p.author_access==='blocked'
+            ? '<button class="link" data-unblock="'+esc(p.registrant_id)+'">Unblock author</button>'
+            : '<button class="link" data-block="'+esc(p.registrant_id)+'">Block author</button>')
+        + '<button class="link link-danger" data-del="'+esc(p.id)+'">Delete</button>'
+      + '</div></div>';
+  }).join('');
+
+  const on = (attr, fn) => $('wall').querySelectorAll('['+attr+']').forEach(b =>
+    b.addEventListener('click', () => fn(b)));
+  on('data-hide',    b => patch(b.dataset.hide, { status:'hidden' }));
+  on('data-show',    b => patch(b.dataset.show, { status:'visible' }));
+  on('data-pin',     b => patch(b.dataset.pin,  { pinned: !b.dataset.on }));
+  on('data-block',   b => setAccess(b.dataset.block, 'blocked'));
+  on('data-unblock', b => setAccess(b.dataset.unblock, null));
+  on('data-del',     b => remove(b.dataset.del));
+}
+
+async function patch(id, body){
+  try { await api('/photo-hub/posts/'+id, { method:'PATCH', body }); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+// Delete is the loud one, and the copy says what makes it different from hiding:
+// it takes the file away, not just the tile.
+async function remove(id){
+  if(!confirm('Delete this post and its file for good? Hide it instead if you might want it back.')) return;
+  try { await api('/photo-hub/posts/'+id, { method:'DELETE' }); toast('Deleted'); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+// ── who can post ────────────────────────────────────────────────────────
+function personRow(p, allowlist){
+  const state = p.photo_hub_access === 'blocked' ? '<span class="pill pill-danger">Blocked</span>'
+              : p.photo_hub_access === 'allowed' ? '<span class="pill pill-ok">Can post</span>' : '';
+  const acts = [];
+  if(p.photo_hub_access !== 'blocked') acts.push('<button class="link link-danger" data-set="blocked" data-id="'+esc(p.id)+'">Block</button>');
+  // "Allow" only means something on an allow-list event; everywhere else it is
+  // the same as saying nothing, and offering it would imply otherwise.
+  if(allowlist && p.photo_hub_access !== 'allowed') acts.push('<button class="link" data-set="allowed" data-id="'+esc(p.id)+'">Allow</button>');
+  if(p.photo_hub_access) acts.push('<button class="link" data-set="" data-id="'+esc(p.id)+'">Clear</button>');
+  return '<div class="person"><div class="n"><b>'+esc(p.full_name||'—')+'</b><span>'+esc(p.email||'')+'</span></div>'
+    + state + acts.join('') + '</div>';
+}
+
+function bindPeople(el, allowlist){
+  el.querySelectorAll('[data-set]').forEach(b => b.addEventListener('click',
+    () => setAccess(b.dataset.id, b.dataset.set || null)));
+}
+
+async function setAccess(registrantId, access){
+  try {
+    await api('/events/'+eventId+'/photo-hub/people/'+registrantId, { method:'PATCH', body:{ access } });
+    toast(access === 'blocked' ? 'Blocked — their posts are off the wall' : 'Saved');
+    load(); loadPeople();
+  } catch(e){ toast(e.message, true); }
+}
+
+let qT;
+async function loadPeople(){
+  const q = $('q').value.trim();
+  let d;
+  try { d = await api('/events/'+eventId+'/photo-hub/people'+(q?'?q='+encodeURIComponent(q):'')); }
+  catch(e){ $('flagged').innerHTML = '<p class="hint">'+esc(e.message)+'</p>'; return; }
+
+  $('found').innerHTML = q
+    ? (d.found.length ? d.found.map(p => personRow(p, d.allowlist)).join('')
+                      : '<p class="hint">Nobody by that name.</p>')
+    : '';
+  bindPeople($('found'), d.allowlist);
+
+  $('flagged-wrap').style.display = d.flagged.length ? '' : 'none';
+  $('flagged').innerHTML = d.flagged.map(p => personRow(p, d.allowlist)).join('');
+  bindPeople($('flagged'), d.allowlist);
+}
+
+async function load(){
+  let d;
+  try { d = await api('/events/'+eventId+'/photo-hub/posts?status='+tab+'&sort='+(sort==='reports'?'reports':'new')); }
+  catch(e){ $('wall-sub').textContent = e.message; return; }
+  renderSettings(d.settings);
+  renderTabs(d.counts);
+  renderWall(d.posts);
+  $('wall-sub').textContent = d.settings.photo_hub_enabled
+    ? 'Newest first. Pinned posts sit at the top of the wall in the app.'
+    : 'The photo hub is switched off, so nobody can see or post to the wall.';
+}
+
+(async function init(){
+  if(!eventId){ $('wall').innerHTML='<p class="hint">Open Photo hub from an event.</p>'; return; }
+  try {
+    const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+    if(ev){ TZ = ev.timezone||'UTC'; document.title = ev.title+' — Photo hub'; }
+  } catch(e){}
+  $('q').addEventListener('input', () => { clearTimeout(qT); qT=setTimeout(loadPeople, 250); });
+  load(); loadPeople();
+})();
+</script>
+</body>
+</html>

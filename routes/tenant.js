@@ -477,6 +477,13 @@ export default function tenantRoutes(pool) {
         // Points and the leaderboard (migration 065). Its own switch: a
         // directory is not a competition, and an organizer may want either.
         'gamification_enabled', 'point_values',
+        // The attendee photo wall (migration 087). Three switches, because they
+        // answer three different questions: whether the wall exists at all (OFF
+        // by default — turning it on publishes attendees' faces and names to
+        // each other), whether a post waits for a moderator, and whether only
+        // named people may post. Who those people are is per-registrant and
+        // lives on routes/photo-hub-admin.js, not here.
+        'photo_hub_enabled', 'photo_hub_review', 'photo_hub_allowlist',
         // How exhibitors sign in to the mobile app (migrations/039).
         'exhibitor_signin_mode',
         // Which carousels the attendee app's home screen shows

@@ -50,6 +50,7 @@
     { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin.html#email',     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
+    { key: 'photo_hub', label: 'Photo hub',   href: ev => `/photo-hub.html?event=${ev.id}`,                     roles: ['owner','admin'] },
     { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
@@ -76,6 +77,7 @@
     if (/leaderboard\.html/.test(p)) return 'leaderboard';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
+    if (/photo-hub\.html/.test(p)) return 'photo_hub';
     if (/app-settings\.html/.test(p)) return 'app';
     if (/attendees\.html/.test(p)) return 'attendees';
     if (/invitations\.html/.test(p)) return 'invitations';
