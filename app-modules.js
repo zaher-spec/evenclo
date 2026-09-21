@@ -53,6 +53,8 @@ export const APP_MODULES = [
     blurb: 'The venue plan and walking directions to a hall, a room or a stand. Appears once the map is published.' },
   { key: 'posters',     flag: 'posters',      label: 'Posters',
     blurb: 'The e-poster hall. Appears once a call for abstracts publishes its gallery.' },
+  { key: 'activities',  flag: 'activities',   label: 'Queues',
+    blurb: 'Queues for games and demos at stands. Appears once an exhibitor is running one. Attendees take a place by scanning the activity’s own QR; the stand scans their badge to start their turn.' },
   { key: 'store',       flag: 'store',        label: 'Rewards',
     blurb: 'The points store. Appears once the leaderboard is on and at least one perk is live — adding a perk is what opens it.' },
   { key: 'photo_hub',   flag: 'photo_hub',    label: 'Photo hub',

@@ -26,6 +26,11 @@ export const DEFAULT_POINTS = {
   poll: 5,             // a live poll in the room — one tap, so worth one tap
   question: 8,         // asked in live Q&A and not moderated away
   bookmark: 2,         // saved a session to their agenda
+  // A game or demo at a stand, asserted by that stand's own staff scanning
+  // the badge (089). Worth more than a booth scan because it cost real
+  // minutes and somebody queued for it — and it is only safe to score at all
+  // BECAUSE the exhibitor asserts it rather than the attendee.
+  activity: 18,
 };
 
 // The organizer's screen needs a name and a sentence for each of these, and the
@@ -42,6 +47,7 @@ export const ACTIONS = [
   { key: 'poll',            label: 'Answered a live poll',    earned: 'Voted in a poll run live in a session.' },
   { key: 'question',        label: 'Asked in live Q&A',       earned: 'Asked a question that the room saw. Questions moderated away or still pending score nothing.' },
   { key: 'bookmark',        label: 'Saved a session',         earned: 'Added a session to their personal agenda. One tap, so keep it cheap or it is the easiest thing to farm.' },
+  { key: 'activity',        label: 'Played at a stand',       earned: 'Took part in an exhibitor\u2019s game or demo, started by that stand scanning their badge. Counts distinct activities, so playing the same game twice is still one.' },
 ];
 
 export function pointsFor(event) {
@@ -94,7 +100,7 @@ export function rank(rows) {
 export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const points = pointsFor(event);
 
-  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks] = await Promise.all([
+  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays] = await Promise.all([
     // Anyone hidden from the directory is hidden here too. A leaderboard is a
     // published list of names, and someone who opted out of being listed did
     // not opt into being listed in rank order.
@@ -142,11 +148,21 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
     pool.query(
       `SELECT registrant_id AS id, count(*)::int AS n FROM session_bookmarks
         WHERE event_id = $1 GROUP BY 1`, [event.id]),
+    // Distinct ACTIVITIES, not turns — the same call booth_visit makes about
+    // stands. Playing one game four times is one thing you did; counting each
+    // turn would pay people for re-joining a queue.
+    //
+    // `started_at IS NOT NULL` rather than status = 'done', so a stand that
+    // never closes its last round still gets its people their points.
+    pool.query(
+      `SELECT registrant_id AS id, count(DISTINCT activity_id)::int AS n FROM activity_queue
+        WHERE event_id = $1 AND started_at IS NOT NULL GROUP BY 1`, [event.id]),
   ]);
 
   const map = (rs, f = 'n') => { const m = {}; for (const r of rs.rows) m[r.id] = r[f]; return m; };
   const c = map(checkins), cp = map(checkins, 'pts'), v = map(visits);
   const n = map(connections), mt = map(meetings), q = map(questions), bm = map(bookmarks);
+  const ac = map(plays);
   const sv = {}, pl = {};
   for (const r of answers.rows) (r.kind === 'poll' ? pl : sv)[r.id] = r.n;
 
@@ -156,6 +172,7 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
       session_checkin: c[p.id] || 0, booth_visit: v[p.id] || 0,
       connection: n[p.id] || 0, meeting: mt[p.id] || 0, survey: sv[p.id] || 0,
       poll: pl[p.id] || 0, question: q[p.id] || 0, bookmark: bm[p.id] || 0,
+      activity: ac[p.id] || 0,
     };
     const { total, breakdown } = scoreOf(counts, points, { session_checkin: cp[p.id] || 0 });
     return { id: p.id, name: p.full_name, photo_url: p.photo_url, score: total, counts, breakdown };
@@ -193,7 +210,7 @@ export async function earnedFor(pool, event, registrantId) {
   const points = pointsFor(event);
   const one = (sql, params) => pool.query(sql, params).then(r => r.rows[0] || {});
 
-  const [me, sess, visits, conns, mtgs, answers, qs, bms] = await Promise.all([
+  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays] = await Promise.all([
     one(`SELECT (checked_in_at IS NOT NULL) AS arrived FROM registrants
           WHERE id = $2 AND event_id = $1`, [event.id, registrantId]),
     // Same per-row weighting as the board: a session may carry its own points,
@@ -223,6 +240,10 @@ export async function earnedFor(pool, event, registrantId) {
       [event.id, registrantId, ['approved', 'answered']]),
     one(`SELECT count(*)::int AS n FROM session_bookmarks
           WHERE event_id = $1 AND registrant_id = $2`, [event.id, registrantId]),
+    // Distinct activities, exactly as the board counts them above.
+    one(`SELECT count(DISTINCT activity_id)::int AS n FROM activity_queue
+          WHERE event_id = $1 AND registrant_id = $2 AND started_at IS NOT NULL`,
+      [event.id, registrantId]),
   ]);
 
   let survey = 0, poll = 0;
@@ -237,6 +258,7 @@ export async function earnedFor(pool, event, registrantId) {
     survey, poll,
     question: qs.n || 0,
     bookmark: bms.n || 0,
+    activity: plays.n || 0,
   };
   const { total, breakdown } = scoreOf(counts, points, { session_checkin: sess.pts || 0 });
   return { earned: total, counts, breakdown, points };

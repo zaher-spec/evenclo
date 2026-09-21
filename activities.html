@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Activity queues — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+textarea { min-height:56px; resize:vertical; line-height:1.5; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:980px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:140px; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); text-transform:capitalize; }
+.pill-danger { background:#fdeaee; color:var(--danger); }
+.pill-ok { background:#e8f7f0; color:var(--ok); }
+
+.act { display:flex; gap:12px; align-items:flex-start; padding:13px 0; border-bottom:1px solid var(--border); }
+.act:last-child { border-bottom:none; }
+.act.off { opacity:.55; }
+.act .body { flex:1; min-width:0; }
+.act .t { font-weight:700; font-size:13px; overflow-wrap:anywhere; }
+.act .d { color:var(--muted); font-size:12px; margin-top:2px; line-height:1.5; overflow-wrap:anywhere; }
+.act .meta { color:var(--dim); font-size:11px; margin-top:5px; }
+.act .acts { display:flex; gap:2px; flex-wrap:wrap; justify-content:flex-end; max-width:220px; }
+.num { font-variant-numeric:tabular-nums; font-weight:700; color:var(--purple2); }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.4px; color:var(--dim); padding:6px 8px; border-bottom:1px solid var(--border); }
+td { padding:8px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+
+/* The poster. Sized for A5 so a stand can print it and stick it on the rig. */
+#poster-wrap { position:fixed; inset:0; background:rgba(20,14,30,.55); display:none; align-items:center; justify-content:center; z-index:200; padding:20px; }
+#poster-wrap.on { display:flex; }
+.poster { background:#fff; border-radius:14px; padding:30px; max-width:420px; width:100%; text-align:center; }
+.poster img { width:260px; height:260px; display:block; margin:14px auto; }
+.poster h2 { font-size:22px; margin-bottom:4px; }
+.poster .who { color:var(--muted); font-size:13px; }
+.poster .how { font-size:13px; margin-top:12px; line-height:1.6; }
+@media print {
+  body > *:not(#poster-wrap) { display:none !important; }
+  #poster-wrap { position:static; display:block !important; background:none; padding:0; }
+  .poster { border:none; max-width:none; }
+  .poster .noprint { display:none; }
+}
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:300; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <h3>Activity queues</h3>
+    <p class="sub">Games and demos at stands. An attendee scans the activity's printed code to take
+      a place in the line; a member of the stand's staff scans their badge to start their turn, and
+      that is what lands in the exhibitor's report and scores points. Exhibitors can add and run
+      their own from the exhibitor app.</p>
+  </div>
+
+  <div class="card">
+    <h3 id="form-title">Add an activity</h3>
+    <p class="sub">Capacity is how many take part at once. A round length is optional — leave it
+      empty and the round ends when staff say so.</p>
+    <div class="row">
+      <div><label for="a-name">Name</label><input id="a-name" maxlength="80" placeholder="VR flight simulator" /></div>
+      <div><label for="a-exhibitor">Which stand</label><select id="a-exhibitor"></select></div>
+    </div>
+    <div><label for="a-desc">Description</label><textarea id="a-desc" maxlength="400" placeholder="A four-minute flight. Not suitable if you get motion sickness."></textarea></div>
+    <div class="row">
+      <div><label for="a-cap">How many at once</label><input id="a-cap" type="number" min="1" step="1" value="1" /></div>
+      <div><label for="a-round">Round length (seconds)</label><input id="a-round" type="number" min="10" step="10" placeholder="Staff end the round" /></div>
+    </div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
+      <button class="btn" id="cancel-edit" style="display:none;">Cancel</button>
+      <button class="btn btn-primary" id="save">Add it</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Running now</h3>
+    <p class="sub" id="list-sub">Loading…</p>
+    <div id="list"></div>
+  </div>
+
+  <div class="card">
+    <h3>Who played</h3>
+    <p class="sub">Turns a stand actually started. This is the number in their report.</p>
+    <div id="log"></div>
+  </div>
+
+</div>
+
+<div id="poster-wrap"><div class="poster" id="poster"></div></div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC';
+let ACTS = [], SLUG = null, editing = null, toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3200); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+function mins(s){ return s == null ? 'staff end it' : (s % 60 === 0 ? (s/60)+' min' : s+'s'); }
+
+function row(a){
+  const flags = [];
+  if(a.status === 'paused') flags.push('<span class="pill">Paused</span>');
+  if(a.waiting) flags.push('<span class="pill pill-danger">'+a.waiting+' waiting</span>');
+  if(a.holding) flags.push('<span class="pill pill-ok">'+a.holding+' playing</span>');
+  return '<div class="act'+(a.status!=='active'?' off':'')+'">'
+    + '<div class="body"><div class="t">'+esc(a.name)+' '+flags.join(' ')+'</div>'
+      + (a.description?'<div class="d">'+esc(a.description)+'</div>':'')
+      + '<div class="meta">'+esc(a.exhibitor_name||'')
+        + ' &middot; <span class="num">'+a.capacity+'</span> at once'
+        + ' &middot; round ' + esc(mins(a.round_seconds))
+        + ' &middot; <span class="num">'+a.played+'</span> turns by '+a.players+' people</div></div>'
+    + '<div class="acts">'
+      + '<button class="link" data-poster="'+esc(a.id)+'">Print code</button>'
+      + (a.status==='active'
+          ? '<button class="link" data-pause="'+esc(a.id)+'">Pause</button>'
+          : '<button class="link" data-resume="'+esc(a.id)+'">Resume</button>')
+      + '<button class="link" data-edit="'+esc(a.id)+'">Edit</button>'
+      + '<button class="link link-danger" data-del="'+esc(a.id)+'">Remove</button>'
+    + '</div></div>';
+}
+
+// The printable poster. The QR is served by the API on the EVENT's own
+// subdomain, because that is the origin the encoded URL points at — building it
+// here from the dashboard's origin would print a code nobody can scan.
+function showPoster(id){
+  const a = ACTS.find(x => x.id === id); if(!a) return;
+  if(!SLUG){ toast('Could not work out this event’s address', true); return; }
+  const src = 'https://'+SLUG+'/api/activities/'+id+'/poster.png';
+  $('poster').innerHTML = '<h2>'+esc(a.name)+'</h2>'
+    + '<div class="who">'+esc(a.exhibitor_name||'')+'</div>'
+    + '<img src="'+esc(src)+'" alt="" />'
+    + '<div class="how"><b>Scan to join the queue</b><br>Open the evenclo app and scan this code. '
+    + 'We will notify you when it is your turn.</div>'
+    + '<div class="noprint" style="margin-top:18px;display:flex;gap:8px;justify-content:center">'
+    + '<button class="btn" id="poster-close">Close</button>'
+    + '<button class="btn btn-primary" id="poster-print">Print</button></div>';
+  $('poster-wrap').classList.add('on');
+  $('poster-close').addEventListener('click', ()=>$('poster-wrap').classList.remove('on'));
+  $('poster-print').addEventListener('click', ()=>window.print());
+}
+
+function bind(){
+  const on = (attr, fn) => $('list').querySelectorAll('['+attr+']').forEach(b =>
+    b.addEventListener('click', () => fn(b.getAttribute(attr))));
+  on('data-poster', showPoster);
+  on('data-pause',  id => patch(id, { status:'paused' }, 'Paused'));
+  on('data-resume', id => patch(id, { status:'active' }, 'Running'));
+  on('data-edit',   startEdit);
+  on('data-del',    remove);
+}
+
+async function patch(id, body, said){
+  try { await api('/activities/'+id, { method:'PATCH', body }); toast(said); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function remove(id){
+  const a = ACTS.find(x => x.id === id) || {};
+  const msg = a.played
+    ? a.played+' turns have already been played here. It will be taken off the floor, and the '
+      + 'record of who played stays. Continue?'
+    : 'Remove this activity?';
+  if(!confirm(msg)) return;
+  try { const r = await api('/activities/'+id, { method:'DELETE' });
+    toast(r.archived ? 'Taken off the floor' : 'Removed'); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+function startEdit(id){
+  const a = ACTS.find(x => x.id === id); if(!a) return;
+  editing = id;
+  $('form-title').textContent = 'Edit activity';
+  $('save').textContent = 'Save changes';
+  $('cancel-edit').style.display = '';
+  $('a-name').value = a.name || ''; $('a-desc').value = a.description || '';
+  $('a-cap').value = a.capacity; $('a-round').value = a.round_seconds == null ? '' : a.round_seconds;
+  $('a-exhibitor').value = a.exhibitor_id || '';
+  $('a-exhibitor').disabled = true;   // an activity does not move between stands
+  window.scrollTo({ top:0, behavior:'smooth' });
+}
+
+function resetForm(){
+  editing = null;
+  $('form-title').textContent = 'Add an activity';
+  $('save').textContent = 'Add it';
+  $('cancel-edit').style.display = 'none';
+  ['a-name','a-desc','a-round'].forEach(i => { $(i).value = ''; });
+  $('a-cap').value = '1'; $('a-exhibitor').disabled = false;
+}
+
+async function save(){
+  const name = $('a-name').value.trim();
+  if(!name){ toast('An activity needs a name', true); return; }
+  $('save').disabled = true;
+  try {
+    const body = {
+      name,
+      description: $('a-desc').value.trim() || null,
+      capacity: $('a-cap').value === '' ? 1 : Number($('a-cap').value),
+      round_seconds: $('a-round').value === '' ? null : Number($('a-round').value),
+    };
+    if(editing){ await api('/activities/'+editing, { method:'PATCH', body }); toast('Saved'); }
+    else {
+      body.exhibitor_id = $('a-exhibitor').value || null;
+      if(!body.exhibitor_id){ toast('Pick which stand runs it', true); $('save').disabled=false; return; }
+      await api('/events/'+eventId+'/activities', { method:'POST', body });
+      toast('Added');
+    }
+    resetForm(); load();
+  } catch(e){ toast(e.message, true); }
+  finally { $('save').disabled = false; }
+}
+
+async function load(){
+  let d, l;
+  try {
+    d = await api('/events/'+eventId+'/activities');
+    l = await api('/events/'+eventId+'/activity-log');
+  } catch(e){ $('list-sub').textContent = e.message; return; }
+
+  ACTS = d.activities;
+  $('list-sub').textContent = ACTS.length
+    ? ACTS.filter(a=>a.status==='active').length + ' running.'
+    : 'No activities yet. Add one above, or an exhibitor can add their own.';
+  $('list').innerHTML = ACTS.length ? ACTS.map(row).join('')
+    : '<p class="hint">Nothing yet.</p>';
+  bind();
+
+  const log = l.log || [];
+  $('log').innerHTML = log.length
+    ? '<table><thead><tr><th>Activity</th><th>Stand</th><th>Who</th><th>Started</th></tr></thead><tbody>'
+      + log.slice(0,200).map(r => '<tr><td>'+esc(r.activity_name)+'</td>'
+        + '<td>'+esc(r.exhibitor_name||'')+'</td>'
+        + '<td>'+esc(r.full_name||'—')+'<br><span class="hint">'+esc(r.email||'')+'</span></td>'
+        + '<td>'+esc(EvenTz.fmt(r.started_at, TZ, {dateStyle:'short', timeStyle:'short'}))+'</td></tr>').join('')
+      + '</tbody></table>'
+      + (log.length>200 ? '<p class="hint" style="margin-top:8px;">Showing the most recent 200 of '+log.length+'.</p>' : '')
+    : '<p class="hint">Nobody has played anything yet.</p>';
+}
+
+(async function init(){
+  if(!eventId){ $('list').innerHTML='<p class="hint">Open Activity queues from an event.</p>'; return; }
+  try {
+    const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+    if(ev){
+      TZ = ev.timezone||'UTC';
+      document.title = ev.title+' — Activity queues';
+      // The event's own host, which is where the poster QR points.
+      SLUG = ev.slug ? ev.slug+'.'+location.hostname.split('.').slice(1).join('.') : null;
+    }
+  } catch(e){}
+  try {
+    const ex = await api('/events/'+eventId+'/exhibitors');
+    for(const x of (ex.exhibitors || ex || [])){
+      if(!x || !x.id) continue;
+      const o = document.createElement('option');
+      o.value = x.id; o.textContent = x.company_name || '—';
+      $('a-exhibitor').appendChild(o);
+    }
+  } catch(e){}
+  $('save').addEventListener('click', save);
+  $('cancel-edit').addEventListener('click', resetForm);
+  $('poster-wrap').addEventListener('click', e => {
+    if(e.target === $('poster-wrap')) $('poster-wrap').classList.remove('on');
+  });
+  load();
+})();
+</script>
+</body>
+</html>

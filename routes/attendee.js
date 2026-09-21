@@ -316,6 +316,15 @@ export async function loadBootstrap(pool, event) {
     `SELECT EXISTS (SELECT 1 FROM perks WHERE event_id = $1 AND status = 'active') AS on`,
     [event.id]).then(r => r.rows[0].on).catch(() => false);
 
+  // Activity queues at stands (089). Derived like everything else: the node
+  // exists where a stand is actually running one, never because a box was
+  // ticked. The .catch mirrors `posters` and `storePerks` — a server running
+  // ahead of its migration must not 500 the sign-in screen.
+  const activities = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM exhibitor_activities
+                     WHERE event_id = $1 AND status = 'active') AS on`,
+    [event.id]).then(r => r.rows[0].on).catch(() => false);
+
   const show = k => event[k] !== false;
 
   // The DERIVED answer, before the organizer has been asked. `networking` and
@@ -331,6 +340,7 @@ export async function loadBootstrap(pool, event) {
     gamification: !!event.gamification_enabled,
     photo_hub: !!event.photo_hub_enabled,
     store: !!event.gamification_enabled && storePerks,
+    activities,
     announcements: true,
   };
 

@@ -36,6 +36,7 @@
     // than in its own group: an organizer who is setting point values is the one
     // deciding what those points buy.
     { key: 'store',       label: 'Rewards',     href: ev => `/store.html?event=${ev.id}`,                          roles: ['owner','admin','viewer'] },
+    { key: 'activities',  label: 'Activity queues', href: ev => `/activities.html?event=${ev.id}`,              roles: ['owner','admin','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     // The only surface `scientific` can reach. That role exists so a congress
     // can hand the abstract call to a professor without handing them refunds.
@@ -80,6 +81,7 @@
     if (/matchmaking\.html/.test(p)) return 'matchmaking';
     if (/leaderboard\.html/.test(p)) return 'leaderboard';
     if (/store\.html/.test(p)) return 'store';
+    if (/activities\.html/.test(p)) return 'activities';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
     if (/photo-hub\.html/.test(p)) return 'photo_hub';
