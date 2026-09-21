@@ -32,6 +32,12 @@ const PORTAL_STRINGS = [
   'Your products', 'Add a product', 'Name', 'SKU', 'Price', 'Photo', 'Description',
   'Listed on your stand for attendees to browse. Someone who enquires becomes a lead — in your lead list, your export and your CRM, exactly like a badge scan.',
   'No products yet.', 'Remove this product?', 'enquiries',
+  // Rewards the stand offers into the organizer's points store (088).
+  'Rewards you offer', 'Offer a reward', 'Cost in points', 'Limit', 'Expires', 'Terms of use',
+  'Attendees spend the points they earn at this event. Offer a discount or a session and the organizer approves it before it appears.',
+  'Nothing offered yet.', 'Waiting for the organizer', 'Live in the store', 'Paused',
+  'Withdraw this offer?', 'Leave empty for no limit', 'taken', 'honoured',
+  'Once the organizer approves it you can no longer edit it - ask them.',
   'Pick what you sell and attendees looking for it are shown your stand. This is the only thing matchmaking has to go on.',
   'The organizer has not set up any categories yet.', 'Saved',
   'meeting requests', 'leads captured', 'requirements done',
@@ -515,6 +521,14 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
          '<div id="prod-list"><div class="empty">' + esc(S['Loading…']) + '</div></div>' +
          '<button class="ghost" id="prod-add" style="margin-top:10px">' + esc(S['Add a product']) + '</button></div>';
 
+    // Rewards, straight after the catalogue: both are "what I put in front of
+    // attendees", and a vendor who has just added a product is the one who
+    // thinks of offering a discount for points.
+    h += '<div class="card"><h2>' + esc(S['Rewards you offer']) + '</h2>' +
+         '<p class="sub">' + esc(S['Attendees spend the points they earn at this event. Offer a discount or a session and the organizer approves it before it appears.']) + '</p>' +
+         '<div id="perk-list"><div class="empty">' + esc(S['Loading…']) + '</div></div>' +
+         '<button class="ghost" id="perk-add" style="margin-top:10px">' + esc(S['Offer a reward']) + '</button></div>';
+
     // Their own numbers, above the catalogue on purpose: an exhibitor opens
     // this page during the show to find out whether it is working, not to add
     // another product.
@@ -622,7 +636,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   function load(){
     return fetch('/api/exhibitor/me',{credentials:'include'})
       .then(function(r){ if (r.status === 401) { location.href = '/exhibitor'; throw new Error('signed out'); } return r.json(); })
-      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport(), loadOrders()]); });
+      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport(), loadOrders(), loadPerks()]); });
   }
 
   // ── the catalogue ────────────────────────────────────────
@@ -842,6 +856,109 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       '</div>';
     }).join('');
   }
+  // -- rewards ------------------------------------------------------------
+  //
+  // The stand's door onto the organizer's points store. Two doors, one table:
+  // an exhibitor knows what discount they are willing to give, the organizer
+  // decides it belongs in the store, so an offer arrives as 'proposed' and
+  // waits.
+  //
+  // ONCE IT IS LIVE THIS STAND CANNOT EDIT IT. People may already have spent
+  // points on those terms, and small print that can be rewritten afterwards is
+  // not small print. The server refuses it; this only hides the buttons, so the
+  // rule is never left to the UI alone.
+  var PERKS = [];
+  function loadPerks(){
+    return jreq('/api/exhibitor/perks').then(function(d){ PERKS = d.perks || []; renderPerks(); })
+      .catch(function(){ var el = qs('#perk-list'); if (el) el.innerHTML = ''; });
+  }
+
+  function perkState(p){
+    if (p.status === 'proposed') return S['Waiting for the organizer'];
+    if (p.status === 'paused') return S['Paused'];
+    return S['Live in the store'];
+  }
+
+  function renderPerks(){
+    var el = qs('#perk-list');
+    if (!el) return;
+    if (!PERKS.length) { el.innerHTML = '<div class="empty">' + esc(S['Nothing offered yet.']) + '</div>'; return; }
+    el.innerHTML = PERKS.map(function(p){
+      // "no limit" and "none left" must not read the same way, so an absent
+      // limit prints nothing rather than a zero.
+      var bits = [p.cost + ' pts'];
+      if (p.redeem_limit != null) bits.push(p.taken + '/' + p.redeem_limit + ' ' + S['taken']);
+      else if (p.taken) bits.push(p.taken + ' ' + S['taken']);
+      if (p.used) bits.push(p.used + ' ' + S['honoured']);
+      return '<div class="task">' +
+        (p.logo_url ? '<img src="' + esc(p.logo_url) + '" style="width:44px;height:44px;border-radius:8px;object-fit:contain" />' : '') +
+        '<div class="task-main"><div class="task-name">' + esc(p.name) +
+          ' <span class="chip chip-dim">' + esc(perkState(p)) + '</span></div>' +
+          '<div class="task-spec">' + esc(bits.join(' \u00b7 ')) + '</div></div>' +
+        (p.status === 'proposed'
+          ? '<button class="ghost" data-perk-edit="' + esc(p.id) + '">' + esc(S['Edit']) + '</button>' +
+            '<button class="ghost" data-perk-del="' + esc(p.id) + '">' + esc(S['Remove']) + '</button>'
+          : '') +
+      '</div>';
+    }).join('');
+  }
+
+  function perkModal(id){
+    var p = PERKS.filter(function(x){ return x.id === id; })[0] || {};
+    open('<h3>' + esc(p.id ? S['Edit'] : S['Offer a reward']) + '</h3>' +
+      '<label>' + esc(S['Name']) + '</label><input type="text" id="pk-name" value="' + esc(p.name || '') + '" />' +
+      '<label>' + esc(S['Description']) + '</label><textarea id="pk-desc" rows="3">' + esc(p.description || '') + '</textarea>' +
+      '<div class="row">' +
+        '<div><label>' + esc(S['Cost in points']) + '</label><input type="number" min="0" step="1" id="pk-cost" value="' + (p.cost == null ? '0' : esc(p.cost)) + '" /></div>' +
+        '<div><label>' + esc(S['Limit']) + '</label><input type="number" min="1" step="1" id="pk-limit" placeholder="' + esc(S['Leave empty for no limit']) + '" value="' + (p.redeem_limit == null ? '' : esc(p.redeem_limit)) + '" /></div>' +
+      '</div>' +
+      // datetime-local, and the server resolves it on the VENUE's clock through
+      // tz.js. The browser's own offset is never used for an event time.
+      '<label>' + esc(S['Expires']) + '</label><input type="datetime-local" id="pk-expires" value="' + esc(p.expires_at ? String(p.expires_at).slice(0, 16) : '') + '" />' +
+      '<label>' + esc(S['Terms of use']) + '</label><textarea id="pk-terms" rows="3">' + esc(p.terms || '') + '</textarea>' +
+      '<label>' + esc(S['Photo']) + '</label>' +
+      '<div style="display:flex;gap:10px;align-items:center">' +
+        '<img id="pk-img" src="' + esc(p.logo_url || '') + '" style="width:52px;height:52px;border-radius:9px;object-fit:contain;background:var(--card2)" />' +
+        '<input type="file" id="pk-file" accept="image/*" />' +
+      '</div>' +
+      '<p class="note">' + esc(S['Once the organizer approves it you can no longer edit it - ask them.']) + '</p>' +
+      '<div class="err" id="pk-err"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px">' +
+        '<button class="ghost" id="pk-cancel">' + esc(S['Cancel']) + '</button>' +
+        '<button class="btn" id="pk-save">' + esc(S['Save']) + '</button></div>');
+    var url = p.logo_url || null;
+    qs('#pk-cancel').addEventListener('click', close);
+    // The image uploader the catalogue already uses. Not a second upload path.
+    qs('#pk-file').addEventListener('change', function(){
+      var f = qs('#pk-file').files[0];
+      if (!f) return;
+      var fd = new FormData(); fd.append('file', f);
+      fetch('/api/exhibitor/products/image', { method:'POST', credentials:'include', body: fd })
+        .then(function(r){ return r.json(); })
+        .then(function(d){ if (d.url) { url = d.url; qs('#pk-img').src = d.url; } });
+    });
+    qs('#pk-save').addEventListener('click', function(){
+      var lim = qs('#pk-limit').value;
+      var body = {
+        name: qs('#pk-name').value,
+        description: qs('#pk-desc').value,
+        terms: qs('#pk-terms').value,
+        cost: qs('#pk-cost').value === '' ? 0 : Number(qs('#pk-cost').value),
+        redeem_limit: lim === '' ? null : Number(lim),
+        expires_at_local: qs('#pk-expires').value || null,
+        logo_url: url || '',
+      };
+      var btn = qs('#pk-save'); btn.disabled = true;
+      jreq(p.id ? '/api/exhibitor/perks/' + p.id : '/api/exhibitor/perks',
+           { method: p.id ? 'PATCH' : 'POST', body: body })
+        .then(function(){ close(); return loadPerks(); })
+        .catch(function(e){
+          btn.disabled = false;
+          var box = qs('#pk-err'); box.textContent = e.message; box.style.display = 'block';
+        });
+    });
+  }
+
   function productModal(id){
     var p = PRODUCTS.filter(function(x){ return x.id === id; })[0] || {};
     open('<h3>' + esc(p.id ? S['Edit'] : S['Add a product']) + '</h3>' +
@@ -888,6 +1005,13 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
 
   document.addEventListener('click', function(e){
     var t = e.target;
+    if (t.id === 'perk-add') return perkModal(null);
+    if (t.dataset && t.dataset.perkEdit) return perkModal(t.dataset.perkEdit);
+    if (t.dataset && t.dataset.perkDel) {
+      if (!confirm(S['Withdraw this offer?'])) return;
+      return jreq('/api/exhibitor/perks/' + t.dataset.perkDel, { method:'DELETE' })
+        .then(loadPerks).catch(function(e){ alert(e.message); });
+    }
     if (t.dataset && t.dataset.payAdd) return paymentModal(t.dataset.payAdd);
     if (t.dataset && t.dataset.payDel) {
       if (!confirm(S['Disconnect'] + '?')) return;

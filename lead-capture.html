@@ -77,6 +77,16 @@ textarea { min-height:64px; resize:vertical; }
 .flash.on { opacity:1; }
 .hidden { display:none; }
 .consent { font-size:12px; color:var(--text-muted); background:var(--surface2); border-radius:10px; padding:10px; margin-bottom:12px; }
+.perkbox { border:1px solid var(--line); border-radius:12px; padding:11px 12px; margin:12px 0; background:var(--sunken); }
+.perkbox .ph { font-size:11px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; color:var(--muted); margin-bottom:7px; }
+.perkrow { display:flex; gap:9px; align-items:center; padding:7px 0; border-top:1px solid var(--line); }
+.perkrow:first-of-type { border-top:none; }
+.perkrow .pn { flex:1; min-width:0; font-size:13px; font-weight:600; overflow-wrap:anywhere; }
+.perkrow .pc { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11px; letter-spacing:.6px; color:var(--muted); }
+.perkrow .pt { font-size:11px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
+.perkrow button { border:none; background:var(--brand); color:#fff; font-weight:700; font-size:12px; padding:8px 13px; border-radius:9px; cursor:pointer; white-space:nowrap; }
+.perkrow button:disabled { opacity:.45; }
+.perkrow .used { font-size:11px; font-weight:700; color:var(--ok, #1f9d68); white-space:nowrap; }
 </style>
 <link rel="stylesheet" href="/portal-skin.css" />
 </head>
@@ -98,6 +108,10 @@ textarea { min-height:64px; resize:vertical; }
     <div class="card hidden" id="form">
       <div class="attn-name" id="a-name"></div>
       <div id="a-fields"></div>
+      <!-- Rewards this attendee swapped points for AT THIS STAND. Filled after
+           the scan by a second, independent call: it must never be able to stop
+           a lead being captured. -->
+      <div id="perks" class="hidden"></div>
       <div class="lbl">Rating</div>
       <div class="stars" id="stars"></div>
       <div class="lbl">Temperature</div>
@@ -348,6 +362,7 @@ async function resolve(code){
   try{
     const d=await api('/exhibitor/leads/scan',{method:'POST',body:{qr_code:code}});
     openForm(d.lead); flash(d.new?'Captured ✓':'Already captured — open to edit');
+    loadPerks(code);   // not awaited: see loadPerks
   }catch(err){
     if(err.status===403 && err.data && err.data.opted_out){ flash('Attendee opted out of lead sharing'); return; }
     if(err.status===404){ flash('No matching badge'); return; }
@@ -361,8 +376,53 @@ function offlineCapture(code){
   $('a-name').textContent='Queued (offline)';
   $('a-fields').innerHTML='<div class="attn-row">Code '+esc(code)+' — details fill in on sync</div>';
   $('consent').classList.toggle('hidden', !CFG.consent_note);
+  // Offline there is no way to know what they hold, and a stale panel from the
+  // previous attendee would be worse than none.
+  $('perks').classList.add('hidden'); $('perks').innerHTML='';
   renderQualifiers(); paintStars(); paintTemp(); $('notes').value=''; $('form').classList.remove('hidden'); $('save').textContent='Save (offline)';
   flash('Saved offline — will sync');
+}
+
+// ── rewards ───────────────────────────────────────────────────────────────
+//
+// A perk somebody swapped points for is burned by the stand it belongs to. NO
+// SECOND QR CODE: this reuses the badge just scanned for the lead, so there is
+// nothing extra for an attendee to find on their phone while a queue waits. The
+// 8-character code is the fallback when a phone is flat.
+//
+// Deliberately fire-and-forget and never awaited by `resolve`: lead capture is
+// what a stand paid for, and a rewards outage must not cost them a lead.
+async function loadPerks(code){
+  const box=$('perks');
+  box.innerHTML=''; box.classList.add('hidden');
+  try{
+    const d=await api('/exhibitor/perks/scan',{method:'POST',body:{qr_code:code}});
+    const swaps=(d.swaps||[]);
+    if(!swaps.length) return;                     // nothing of ours — say nothing
+    box.innerHTML='<div class="perkbox"><div class="ph">Rewards to honour</div>'
+      + swaps.map(sw=>'<div class="perkrow"><div class="pn">'+esc(sw.name)
+        + '<div class="pt">'+esc(sw.code)+(sw.terms?' &middot; '+esc(sw.terms):'')+'</div></div>'
+        + (sw.status==='used'
+            ? '<span class="used">Used ✓</span>'
+            : '<button data-use="'+esc(sw.id)+'">Mark used</button>')
+        + '</div>').join('') + '</div>';
+    box.classList.remove('hidden');
+    box.querySelectorAll('[data-use]').forEach(b=>b.addEventListener('click',()=>burn(b, code)));
+  }catch(err){ /* a stand with no perks, or an outage: the lead still matters */ }
+}
+
+async function burn(btn, code){
+  btn.disabled=true;
+  try{
+    await api('/exhibitor/perks/'+btn.dataset.use+'/use',{method:'POST'});
+    flash('Reward marked used ✓');
+    loadPerks(code);          // re-read, so the row reflects the server
+  }catch(err){
+    // A 409 is the honest answer: somebody already burned it, possibly on
+    // another phone at the same stand.
+    flash(err.message||'Could not mark that used');
+    btn.disabled=false;
+  }
 }
 
 function openForm(lead){

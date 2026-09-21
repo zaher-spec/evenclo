@@ -32,6 +32,10 @@
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
     { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'] },
     { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'] },
+    // The store the leaderboard's points are spent in (088). Next to it rather
+    // than in its own group: an organizer who is setting point values is the one
+    // deciding what those points buy.
+    { key: 'store',       label: 'Rewards',     href: ev => `/store.html?event=${ev.id}`,                          roles: ['owner','admin','viewer'] },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     // The only surface `scientific` can reach. That role exists so a congress
     // can hand the abstract call to a professor without handing them refunds.
@@ -75,6 +79,7 @@
     if (/leads\.html/.test(p)) return 'leads';
     if (/matchmaking\.html/.test(p)) return 'matchmaking';
     if (/leaderboard\.html/.test(p)) return 'leaderboard';
+    if (/store\.html/.test(p)) return 'store';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
     if (/photo-hub\.html/.test(p)) return 'photo_hub';

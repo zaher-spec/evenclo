@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Rewards — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+textarea { min-height:62px; resize:vertical; line-height:1.5; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:980px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:140px; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.warn { background:#fff6e8; border:1px solid #f0dcc0; color:#8a5200; border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
+.link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); text-transform:capitalize; }
+.pill-danger { background:#fdeaee; color:var(--danger); }
+.pill-ok { background:#e8f7f0; color:var(--ok); }
+.pill-warn { background:#fff6e8; color:#8a5200; }
+
+.perk { display:flex; gap:12px; align-items:flex-start; padding:13px 0; border-bottom:1px solid var(--border); }
+.perk:last-child { border-bottom:none; }
+.perk.off { opacity:.55; }
+.perk img { width:44px; height:44px; border-radius:9px; object-fit:contain; background:var(--surface2); flex:none; }
+.perk .no-logo { width:44px; height:44px; border-radius:9px; background:var(--surface2); flex:none; }
+.perk .body { flex:1; min-width:0; }
+.perk .t { font-weight:700; font-size:13px; overflow-wrap:anywhere; }
+.perk .d { color:var(--muted); font-size:12px; margin-top:2px; line-height:1.5; overflow-wrap:anywhere; }
+.perk .meta { color:var(--dim); font-size:11px; margin-top:5px; }
+.perk .acts { display:flex; gap:2px; flex-wrap:wrap; justify-content:flex-end; max-width:230px; }
+.cost { font-variant-numeric:tabular-nums; font-weight:700; color:var(--purple2); }
+table { width:100%; border-collapse:collapse; font-size:12px; }
+th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.4px; color:var(--dim); padding:6px 8px; border-bottom:1px solid var(--border); }
+td { padding:8px; border-bottom:1px solid var(--border); overflow-wrap:anywhere; }
+code { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:11.5px; background:var(--surface2); padding:1px 5px; border-radius:4px; letter-spacing:.5px; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card">
+    <h3>Rewards</h3>
+    <p class="sub">Attendees spend the points they earn on the leaderboard. Adding a live perk is
+      what opens the store in the app — there is no separate switch.</p>
+    <div id="gate"></div>
+  </div>
+
+  <div class="card" id="proposals-card" style="display:none;">
+    <h3>Waiting for you</h3>
+    <p class="sub">Perks exhibitors have offered. Nothing is in the store until you approve it.</p>
+    <div id="proposals"></div>
+  </div>
+
+  <div class="card">
+    <h3 id="form-title">Add a perk</h3>
+    <p class="sub">The limit is binding and first come, first served. Once it is reached the perk
+      greys out in the app for everyone else.</p>
+    <div><label for="p-name">Name</label>
+      <input id="p-name" maxlength="80" placeholder="15 minutes with the keynote speaker" /></div>
+    <div><label for="p-desc">Description</label>
+      <textarea id="p-desc" maxlength="600" placeholder="A private Q&amp;A slot after the closing session."></textarea></div>
+    <div class="row">
+      <div><label for="p-cost">Cost in points</label><input id="p-cost" type="number" min="0" step="1" value="0" /></div>
+      <div><label for="p-limit">Limit</label><input id="p-limit" type="number" min="1" step="1" placeholder="No limit" /></div>
+      <div><label for="p-expires">Expires</label><input id="p-expires" type="datetime-local" /></div>
+    </div>
+    <div class="row">
+      <div><label for="p-exhibitor">From which exhibitor</label>
+        <select id="p-exhibitor"><option value="">The organizer (us)</option></select></div>
+      <div><label for="p-logo">Logo</label><input id="p-logo" type="file" accept="image/*" /></div>
+    </div>
+    <div><label for="p-terms">Terms of use</label>
+      <textarea id="p-terms" maxlength="1200" placeholder="Valid until the end of the event. Not transferable. One per person."></textarea></div>
+    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:14px;">
+      <button class="btn" id="cancel-edit" style="display:none;">Cancel</button>
+      <button class="btn btn-primary" id="save">Add it</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>The shelf</h3>
+    <p class="sub" id="shelf-sub">Everything attendees can see.</p>
+    <div id="shelf"></div>
+  </div>
+
+  <div class="card">
+    <h3>Who has swapped</h3>
+    <p class="sub">A perk from a stand is burned by the stand when they scan the badge. One of
+      yours — a meeting, a seat — is marked here.</p>
+    <div id="swaps"></div>
+  </div>
+
+</div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC';         // a perk expires on the venue's clock, like every other time here
+let editing = null;     // the perk being edited, or null when adding
+let toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3200); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+
+// The logo rides the image endpoint every other image on an event uses. One
+// upload mechanism, not one per use case.
+async function uploadLogo(){
+  const f = $('p-logo').files[0];
+  if(!f) return null;
+  const form = new FormData(); form.append('image', f);
+  const res = await fetch('/dashboard/api/events/'+eventId+'/images', {
+    method:'POST', credentials:'include', body: form });
+  const d = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(d.error||'That logo would not upload');
+  return d.url || d.image_url || null;
+}
+
+function costLine(p){
+  const bits = ['<span class="cost">'+p.cost+'</span> pts'];
+  // "no limit" and "none left" must never read the same way.
+  if(p.redeem_limit == null) bits.push('no limit');
+  else bits.push(p.taken+' of '+p.redeem_limit+' taken'+(p.taken>=p.redeem_limit?' — full':''));
+  if(p.used) bits.push(p.used+' honoured');
+  if(p.expires_at) bits.push('expires '+esc(EvenTz.fmt(p.expires_at, TZ, {dateStyle:'medium', timeStyle:'short'})));
+  if(p.exhibitor_name) bits.push('from '+esc(p.exhibitor_name));
+  return bits.join(' &middot; ');
+}
+
+function perkRow(p, proposal){
+  const flags = [];
+  if(p.status==='proposed') flags.push('<span class="pill pill-warn">Proposed</span>');
+  if(p.status==='paused') flags.push('<span class="pill">Paused</span>');
+  if(p.redeem_limit != null && p.taken >= p.redeem_limit) flags.push('<span class="pill pill-danger">Full</span>');
+  const acts = proposal
+    ? '<button class="link" data-approve="'+esc(p.id)+'">Approve</button>'
+      + '<button class="link link-danger" data-del="'+esc(p.id)+'">Decline</button>'
+    : (p.status==='active'
+        ? '<button class="link" data-pause="'+esc(p.id)+'">Pause</button>'
+        : '<button class="link" data-resume="'+esc(p.id)+'">Put back</button>')
+      + '<button class="link" data-edit="'+esc(p.id)+'">Edit</button>'
+      + '<button class="link link-danger" data-del="'+esc(p.id)+'">Remove</button>';
+  return '<div class="perk'+(p.status!=='active'&&!proposal?' off':'')+'">'
+    + (p.logo_url ? '<img src="'+esc(p.logo_url)+'" alt="" />' : '<div class="no-logo"></div>')
+    + '<div class="body"><div class="t">'+esc(p.name)+' '+flags.join(' ')+'</div>'
+      + (p.description?'<div class="d">'+esc(p.description)+'</div>':'')
+      + '<div class="meta">'+costLine(p)+'</div></div>'
+    + '<div class="acts">'+acts+'</div></div>';
+}
+
+let PERKS = [];
+function bind(el){
+  const on = (attr, fn) => el.querySelectorAll('['+attr+']').forEach(b =>
+    b.addEventListener('click', () => fn(b.getAttribute(attr))));
+  on('data-approve', id => patch(id, { status:'active' }, 'Approved — it is in the store'));
+  on('data-pause',   id => patch(id, { status:'paused' }, 'Paused'));
+  on('data-resume',  id => patch(id, { status:'active' }, 'Back in the store'));
+  on('data-edit',    id => startEdit(id));
+  on('data-del',     id => remove(id));
+}
+
+async function patch(id, body, said){
+  try { await api('/perks/'+id, { method:'PATCH', body }); toast(said); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+// The copy has to name what actually happens, and it differs: an untouched perk
+// is deleted, one somebody holds is archived so their swap survives.
+async function remove(id){
+  const p = PERKS.find(x => x.id === id) || {};
+  const held = p.taken || 0;
+  const msg = held
+    ? held+' '+(held===1?'person has':'people have')+' already swapped for this. It will be taken out of the '
+      + 'store, and what they hold stays valid. Continue?'
+    : 'Remove this perk?';
+  if(!confirm(msg)) return;
+  try { const r = await api('/perks/'+id, { method:'DELETE' });
+    toast(r.archived ? 'Taken out of the store' : 'Removed'); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+function startEdit(id){
+  const p = PERKS.find(x => x.id === id); if(!p) return;
+  editing = id;
+  $('form-title').textContent = 'Edit perk';
+  $('save').textContent = 'Save changes';
+  $('cancel-edit').style.display = '';
+  $('p-name').value = p.name || ''; $('p-desc').value = p.description || '';
+  $('p-terms').value = p.terms || ''; $('p-cost').value = p.cost;
+  $('p-limit').value = p.redeem_limit == null ? '' : p.redeem_limit;
+  $('p-expires').value = p.expires_at ? EvenTz.toInput(p.expires_at, TZ) : '';
+  $('p-exhibitor').value = p.exhibitor_id || '';
+  window.scrollTo({ top: 0, behavior:'smooth' });
+}
+
+function resetForm(){
+  editing = null;
+  $('form-title').textContent = 'Add a perk';
+  $('save').textContent = 'Add it';
+  $('cancel-edit').style.display = 'none';
+  ['p-name','p-desc','p-terms','p-limit','p-expires','p-logo'].forEach(i => { $(i).value = ''; });
+  $('p-cost').value = '0'; $('p-exhibitor').value = '';
+}
+
+async function save(){
+  const name = $('p-name').value.trim();
+  if(!name){ toast('A perk needs a name', true); return; }
+  $('save').disabled = true;
+  try {
+    let logo = null;
+    try { logo = await uploadLogo(); } catch(e){ toast(e.message, true); $('save').disabled=false; return; }
+    const body = {
+      name,
+      description: $('p-desc').value.trim() || null,
+      terms: $('p-terms').value.trim() || null,
+      cost: $('p-cost').value === '' ? 0 : Number($('p-cost').value),
+      redeem_limit: $('p-limit').value === '' ? null : Number($('p-limit').value),
+      // The server resolves this on the VENUE's clock — tz.js, never the
+      // browser's offset.
+      expires_at_local: $('p-expires').value || null,
+    };
+    if(logo) body.logo_url = logo;
+    if(editing){
+      await api('/perks/'+editing, { method:'PATCH', body });
+      toast('Saved');
+    } else {
+      body.exhibitor_id = $('p-exhibitor').value || null;
+      await api('/events/'+eventId+'/perks', { method:'POST', body });
+      toast('Added to the store');
+    }
+    resetForm(); load();
+  } catch(e){ toast(e.message, true); }
+  finally { $('save').disabled = false; }
+}
+
+function renderSwaps(rows){
+  if(!rows.length){ $('swaps').innerHTML = '<p class="hint">Nobody has swapped anything yet.</p>'; return; }
+  $('swaps').innerHTML = '<table><thead><tr><th>Perk</th><th>Who</th><th>Code</th><th>Points</th>'
+    + '<th>When</th><th></th></tr></thead><tbody>'
+    + rows.map(r => '<tr><td>'+esc(r.perk_name)+(r.exhibitor_name?'<br><span class="hint">'+esc(r.exhibitor_name)+'</span>':'')+'</td>'
+      + '<td>'+esc(r.full_name||'—')+'<br><span class="hint">'+esc(r.email||'')+'</span></td>'
+      + '<td><code>'+esc(r.code)+'</code></td>'
+      + '<td>'+r.cost_points+'</td>'
+      + '<td>'+esc(EvenTz.fmt(r.created_at, TZ, {dateStyle:'short', timeStyle:'short'}))
+        + (r.status==='used' ? '<br><span class="pill pill-ok">Used</span>'
+          : r.status==='cancelled' ? '<br><span class="pill pill-danger">Cancelled</span>' : '')+'</td>'
+      + '<td>'+(r.status==='claimed'
+          ? '<button class="link" data-use="'+esc(r.id)+'">Mark used</button>'
+            + '<button class="link link-danger" data-cancel="'+esc(r.id)+'">Cancel</button>'
+          : r.status==='used' ? '<button class="link" data-unuse="'+esc(r.id)+'">Undo</button>' : '')
+      + '</td></tr>').join('') + '</tbody></table>';
+
+  const on = (attr, fn) => $('swaps').querySelectorAll('['+attr+']').forEach(b =>
+    b.addEventListener('click', () => fn(b.getAttribute(attr))));
+  on('data-use',   id => swapPatch(id, 'used', 'Marked used'));
+  on('data-unuse', id => swapPatch(id, 'claimed', 'Back to unused'));
+  on('data-cancel', id => {
+    // Worth spelling out: this is the only thing that gives points back.
+    if(!confirm('Cancel this swap? The slot goes back on the shelf and the points return to the attendee.')) return;
+    swapPatch(id, 'cancelled', 'Cancelled — points returned');
+  });
+}
+
+async function swapPatch(id, status, said){
+  try { await api('/perk-redemptions/'+id, { method:'PATCH', body:{ status } }); toast(said); load(); }
+  catch(e){ toast(e.message, true); }
+}
+
+async function load(){
+  let d, s;
+  try {
+    d = await api('/events/'+eventId+'/perks');
+    s = await api('/events/'+eventId+'/perk-redemptions');
+  } catch(e){ $('shelf').innerHTML = '<p class="hint">'+esc(e.message)+'</p>'; return; }
+
+  PERKS = d.perks;
+  TZ = d.timezone || TZ;
+
+  // The thing an organizer would otherwise never work out: perks exist and the
+  // store is invisible because the leaderboard they are spent from is off.
+  $('gate').innerHTML = d.gamification_enabled ? '' :
+    '<div class="warn">The leaderboard is switched off for this event, so nobody can earn points and '
+    + 'the store is hidden in the app. Turn it on under <b>Leaderboard</b> and this appears.</div>';
+
+  const proposals = PERKS.filter(p => p.status === 'proposed');
+  $('proposals-card').style.display = proposals.length ? '' : 'none';
+  $('proposals').innerHTML = proposals.map(p => perkRow(p, true)).join('');
+  bind($('proposals'));
+
+  const shelf = PERKS.filter(p => p.status !== 'proposed');
+  $('shelf-sub').textContent = shelf.length
+    ? shelf.filter(p=>p.status==='active').length + ' in the store.'
+    : 'Nothing on the shelf yet.';
+  $('shelf').innerHTML = shelf.length ? shelf.map(p => perkRow(p, false)).join('')
+    : '<p class="hint">Add a perk above and it appears in the app.</p>';
+  bind($('shelf'));
+
+  renderSwaps(s.redemptions || []);
+}
+
+(async function init(){
+  if(!eventId){ $('shelf').innerHTML='<p class="hint">Open Rewards from an event.</p>'; return; }
+  try {
+    const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId);
+    if(ev){ TZ = ev.timezone||'UTC'; document.title = ev.title+' — Rewards'; }
+  } catch(e){}
+  // The credit list, so a discount can carry the stand's name and logo.
+  try {
+    const ex = await api('/events/'+eventId+'/exhibitors');
+    for(const x of (ex.exhibitors || ex || [])){
+      if(!x || !x.id) continue;
+      const o = document.createElement('option');
+      o.value = x.id; o.textContent = x.company_name || x.name || '—';
+      $('p-exhibitor').appendChild(o);
+    }
+  } catch(e){}
+  $('save').addEventListener('click', save);
+  $('cancel-edit').addEventListener('click', resetForm);
+  load();
+})();
+</script>
+</body>
+</html>

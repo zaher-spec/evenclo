@@ -306,6 +306,16 @@ export async function loadBootstrap(pool, event) {
   // screen. `!== false` rather than `!!` so an events row that predates
   // migration 043 reads as on, which is what the derived flag promised before
   // the column existed.
+  // The points store (088). Derived, not configured: it exists where the
+  // leaderboard it spends from is on AND somebody has put a perk on the shelf.
+  // Adding a perk IS the decision to open the store, which is the house rule —
+  // a flag comes from whether the data exists. The .catch mirrors `posters`
+  // above: a server running ahead of its migration must not 500 the endpoint
+  // that paints the sign-in screen.
+  const storePerks = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM perks WHERE event_id = $1 AND status = 'active') AS on`,
+    [event.id]).then(r => r.rows[0].on).catch(() => false);
+
   const show = k => event[k] !== false;
 
   // The DERIVED answer, before the organizer has been asked. `networking` and
@@ -320,6 +330,7 @@ export async function loadBootstrap(pool, event) {
     networking: !!event.networking_enabled,
     gamification: !!event.gamification_enabled,
     photo_hub: !!event.photo_hub_enabled,
+    store: !!event.gamification_enabled && storePerks,
     announcements: true,
   };
 

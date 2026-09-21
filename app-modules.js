@@ -53,6 +53,8 @@ export const APP_MODULES = [
     blurb: 'The venue plan and walking directions to a hall, a room or a stand. Appears once the map is published.' },
   { key: 'posters',     flag: 'posters',      label: 'Posters',
     blurb: 'The e-poster hall. Appears once a call for abstracts publishes its gallery.' },
+  { key: 'store',       flag: 'store',        label: 'Rewards',
+    blurb: 'The points store. Appears once the leaderboard is on and at least one perk is live — adding a perk is what opens it.' },
   { key: 'photo_hub',   flag: 'photo_hub',    label: 'Photo hub',
     blurb: 'The attendee photo wall. Needs the photo hub switched on for the event. Hiding the tab does not delete anything that was already posted.' },
 ];

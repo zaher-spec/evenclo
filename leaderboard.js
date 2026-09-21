@@ -166,3 +166,78 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const ranked = rank(rows);
   return { points, board: ranked.slice(0, limit), total_players: ranked.filter(r => r.score > 0).length, ranked };
 }
+
+// ── one person's earned total ───────────────────────────────
+//
+// THE STORE NEEDS A BALANCE, AND A BALANCE NEEDS A TOTAL FOR ONE PERSON.
+// loadBoard() above answers it for everybody, and the obvious move is to find
+// yourself in `ranked`. Two reasons that is wrong here:
+//
+//   It runs eight reads across the WHOLE event to answer a question about one
+//   row. The board pays that because it is showing the whole field; the store is
+//   opened to check a balance, and scoped to one registrant these are eight
+//   index lookups instead.
+//
+//   It leaves out anyone with networking_opt_out, deliberately — a published
+//   list of names in rank order is not something a hidden person opted into.
+//   But a BALANCE is private, it is shown only to the person who earned it, and
+//   refusing to let them spend points they earned because they are not on a
+//   scoreboard they never asked to be on would be a bug with a support ticket
+//   attached. So this one does not filter on it.
+//
+// It is here, next to loadBoard, because these two must count the same nine
+// signals the same way, and scripts/test-earn-swap.mjs fails if this function
+// stops mentioning any ACTIONS key. A balance that disagrees with the board an
+// attendee is looking at is the one arithmetic error nobody forgives.
+export async function earnedFor(pool, event, registrantId) {
+  const points = pointsFor(event);
+  const one = (sql, params) => pool.query(sql, params).then(r => r.rows[0] || {});
+
+  const [me, sess, visits, conns, mtgs, answers, qs, bms] = await Promise.all([
+    one(`SELECT (checked_in_at IS NOT NULL) AS arrived FROM registrants
+          WHERE id = $2 AND event_id = $1`, [event.id, registrantId]),
+    // Same per-row weighting as the board: a session may carry its own points,
+    // so the sum happens in SQL next to the rows and is passed to scoreOf as
+    // `fixed` rather than recomputed as count × weight.
+    one(`SELECT count(*)::int AS n, coalesce(sum(coalesce(s.points, $3)), 0)::int AS pts
+           FROM session_check_ins c JOIN sessions s ON s.id = c.session_id
+          WHERE s.event_id = $1 AND c.registrant_id = $2 AND c.checked_in_at IS NOT NULL`,
+      [event.id, registrantId, points.session_checkin]),
+    // Distinct stands, not scans — being scanned twice at one booth is one
+    // visit, exactly as the board counts it.
+    one(`SELECT count(DISTINCT exhibitor_id)::int AS n FROM leads
+          WHERE event_id = $1 AND registrant_id = $2 AND deleted_at IS NULL`, [event.id, registrantId]),
+    one(`SELECT count(*)::int AS n FROM connections
+          WHERE event_id = $1 AND status = 'accepted'
+            AND $2 IN (from_registrant_id, to_registrant_id)`, [event.id, registrantId]),
+    one(`SELECT count(*)::int AS n FROM meetings
+          WHERE event_id = $1 AND status = 'confirmed'
+            AND $2 IN (from_registrant_id, to_registrant_id)`, [event.id, registrantId]),
+    // A poll is a survey with kind='poll' (037), so one read split in the GROUP
+    // BY rather than two queries.
+    pool.query(`SELECT s.kind, count(*)::int AS n
+                  FROM survey_responses sr JOIN surveys s ON s.id = sr.survey_id
+                 WHERE sr.event_id = $1 AND sr.registrant_id = $2 GROUP BY 1`, [event.id, registrantId]),
+    one(`SELECT count(*)::int AS n FROM session_questions
+          WHERE event_id = $1 AND registrant_id = $2 AND status = ANY($3)`,
+      [event.id, registrantId, ['approved', 'answered']]),
+    one(`SELECT count(*)::int AS n FROM session_bookmarks
+          WHERE event_id = $1 AND registrant_id = $2`, [event.id, registrantId]),
+  ]);
+
+  let survey = 0, poll = 0;
+  for (const r of answers.rows) { if (r.kind === 'poll') poll = r.n; else survey = r.n; }
+
+  const counts = {
+    event_checkin: me.arrived ? 1 : 0,
+    session_checkin: sess.n || 0,
+    booth_visit: visits.n || 0,
+    connection: conns.n || 0,
+    meeting: mtgs.n || 0,
+    survey, poll,
+    question: qs.n || 0,
+    bookmark: bms.n || 0,
+  };
+  const { total, breakdown } = scoreOf(counts, points, { session_checkin: sess.pts || 0 });
+  return { earned: total, counts, breakdown, points };
+}
