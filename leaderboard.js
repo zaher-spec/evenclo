@@ -31,6 +31,10 @@ export const DEFAULT_POINTS = {
   // minutes and somebody queued for it — and it is only safe to score at all
   // BECAUSE the exhibitor asserts it rather than the attendee.
   activity: 18,
+  // A pushed trivia question answered CORRECTLY, inside its countdown (090).
+  // A question may carry its own number — this is the fallback, the same way
+  // session_checkin is the fallback for a session with no `points`.
+  trivia: 10,
 };
 
 // The organizer's screen needs a name and a sentence for each of these, and the
@@ -48,6 +52,7 @@ export const ACTIONS = [
   { key: 'question',        label: 'Asked in live Q&A',       earned: 'Asked a question that the room saw. Questions moderated away or still pending score nothing.' },
   { key: 'bookmark',        label: 'Saved a session',         earned: 'Added a session to their personal agenda. One tap, so keep it cheap or it is the easiest thing to farm.' },
   { key: 'activity',        label: 'Played at a stand',       earned: 'Took part in an exhibitor\u2019s game or demo, started by that stand scanning their badge. Counts distinct activities, so playing the same game twice is still one.' },
+  { key: 'trivia',          label: 'Answered trivia',         earned: 'Got a pushed trivia question right before its countdown ran out. A wrong answer scores nothing, and individual questions can be worth more or less than this — set that on the Trivia page.' },
 ];
 
 export function pointsFor(event) {
@@ -100,7 +105,7 @@ export function rank(rows) {
 export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const points = pointsFor(event);
 
-  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays] = await Promise.all([
+  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia] = await Promise.all([
     // Anyone hidden from the directory is hidden here too. A leaderboard is a
     // published list of names, and someone who opted out of being listed did
     // not opt into being listed in rank order.
@@ -157,12 +162,22 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
     pool.query(
       `SELECT registrant_id AS id, count(DISTINCT activity_id)::int AS n FROM activity_queue
         WHERE event_id = $1 AND started_at IS NOT NULL GROUP BY 1`, [event.id]),
+    // The second signal whose weight is per-row (090): a trivia question may
+    // carry its own `points`, so the sum happens here rather than as count ×
+    // weight, exactly as a session check-in does above. Only correct answers
+    // are counted at all — a wrong one is a tap, not an achievement.
+    pool.query(
+      `SELECT a.registrant_id AS id, count(*)::int AS n,
+              sum(coalesce(q.points, $2))::int AS pts
+         FROM trivia_answers a JOIN trivia_questions q ON q.id = a.question_id
+        WHERE a.event_id = $1 AND a.correct GROUP BY 1`,
+      [event.id, points.trivia]),
   ]);
 
   const map = (rs, f = 'n') => { const m = {}; for (const r of rs.rows) m[r.id] = r[f]; return m; };
   const c = map(checkins), cp = map(checkins, 'pts'), v = map(visits);
   const n = map(connections), mt = map(meetings), q = map(questions), bm = map(bookmarks);
-  const ac = map(plays);
+  const ac = map(plays), tv = map(trivia), tvp = map(trivia, 'pts');
   const sv = {}, pl = {};
   for (const r of answers.rows) (r.kind === 'poll' ? pl : sv)[r.id] = r.n;
 
@@ -172,9 +187,10 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
       session_checkin: c[p.id] || 0, booth_visit: v[p.id] || 0,
       connection: n[p.id] || 0, meeting: mt[p.id] || 0, survey: sv[p.id] || 0,
       poll: pl[p.id] || 0, question: q[p.id] || 0, bookmark: bm[p.id] || 0,
-      activity: ac[p.id] || 0,
+      activity: ac[p.id] || 0, trivia: tv[p.id] || 0,
     };
-    const { total, breakdown } = scoreOf(counts, points, { session_checkin: cp[p.id] || 0 });
+    const { total, breakdown } = scoreOf(counts, points,
+      { session_checkin: cp[p.id] || 0, trivia: tvp[p.id] || 0 });
     return { id: p.id, name: p.full_name, photo_url: p.photo_url, score: total, counts, breakdown };
   });
 
@@ -210,7 +226,7 @@ export async function earnedFor(pool, event, registrantId) {
   const points = pointsFor(event);
   const one = (sql, params) => pool.query(sql, params).then(r => r.rows[0] || {});
 
-  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays] = await Promise.all([
+  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays, tv] = await Promise.all([
     one(`SELECT (checked_in_at IS NOT NULL) AS arrived FROM registrants
           WHERE id = $2 AND event_id = $1`, [event.id, registrantId]),
     // Same per-row weighting as the board: a session may carry its own points,
@@ -244,6 +260,12 @@ export async function earnedFor(pool, event, registrantId) {
     one(`SELECT count(DISTINCT activity_id)::int AS n FROM activity_queue
           WHERE event_id = $1 AND registrant_id = $2 AND started_at IS NOT NULL`,
       [event.id, registrantId]),
+    // Correct trivia answers, summed with each question's own weight — the same
+    // per-row `fixed` path the board uses above, and only correct ones.
+    one(`SELECT count(*)::int AS n, coalesce(sum(coalesce(q.points, $3)), 0)::int AS pts
+           FROM trivia_answers a JOIN trivia_questions q ON q.id = a.question_id
+          WHERE a.event_id = $1 AND a.registrant_id = $2 AND a.correct`,
+      [event.id, registrantId, points.trivia]),
   ]);
 
   let survey = 0, poll = 0;
@@ -259,7 +281,9 @@ export async function earnedFor(pool, event, registrantId) {
     question: qs.n || 0,
     bookmark: bms.n || 0,
     activity: plays.n || 0,
+    trivia: tv.n || 0,
   };
-  const { total, breakdown } = scoreOf(counts, points, { session_checkin: sess.pts || 0 });
+  const { total, breakdown } = scoreOf(counts, points,
+    { session_checkin: sess.pts || 0, trivia: tv.pts || 0 });
   return { earned: total, counts, breakdown, points };
 }

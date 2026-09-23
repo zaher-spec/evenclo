@@ -53,6 +53,7 @@ import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
 import matchmakingAdminRoutes from './routes/matchmaking.js';
 import leaderboardAdminRoutes from './routes/leaderboard.js';
 import announcementsRoutes, { announcementsAdminRoutes } from './routes/announcements.js';
+import triviaRoutes, { triviaAdminRoutes, dispatchDueTrivia } from './routes/trivia.js';
 import photoHubRoutes from './routes/photo-hub.js';
 import activityRoutes from './routes/activities.js';
 import activitiesAdminRoutes from './routes/activities-admin.js';
@@ -252,6 +253,7 @@ app.use('/dashboard/api', meetingsAdminRoutes(pool));
 app.use('/dashboard/api', matchmakingAdminRoutes(pool));
 app.use('/dashboard/api', leaderboardAdminRoutes(pool));
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
+app.use('/dashboard/api', triviaAdminRoutes(pool));
 app.use('/dashboard/api', photoHubAdminRoutes(pool));
 app.use('/dashboard/api', storeAdminRoutes(pool));
 app.use('/dashboard/api', activitiesAdminRoutes(pool));
@@ -362,6 +364,21 @@ app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
 // Same shape again. Safe to call from either trigger: the sender claims a task
 // by the same 7-day window it then stamps, so two overlapping runs can't chase
 // the same vendor twice.
+// ── Scheduled trivia ──
+// Same shape again (090). The claim is the conditional UPDATE inside
+// sendQuestion, so a Scheduler run overlapping the fallback — or an organizer
+// pressing Send at the same moment — still sends the question exactly once.
+// Worth its own Scheduler job on a tighter cadence than the others: a question
+// timed for a keynote is the one piece of scheduled work here that is late if
+// it is five minutes late.
+app.post('/internal/cron/dispatch-trivia', async (req, res) => {
+  const secret = process.env.CRON_KEY;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
+  try { res.json({ sent: await dispatchDueTrivia(pool) }); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
   const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
@@ -383,6 +400,7 @@ app.use((req, res, next) => {
     processScheduledEmails(pool).catch(err => console.error('scheduled-emails:', err.message));
     dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
     sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
+    dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
   }
   next();
 });
@@ -457,6 +475,7 @@ app.use('/api', groupRoutes(pool));
 app.use('/api', attendeeRoutes(pool));
 app.use('/api', meetingsRoutes(pool));
 app.use('/api', announcementsRoutes(pool));
+app.use('/api', triviaRoutes(pool));
 app.use('/api', photoHubRoutes(pool));
 app.use('/api', storeRoutes(pool));
 app.use('/api', activityRoutes(pool));

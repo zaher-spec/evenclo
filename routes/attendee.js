@@ -325,6 +325,15 @@ export async function loadBootstrap(pool, event) {
                      WHERE event_id = $1 AND status = 'active') AS on`,
     [event.id]).then(r => r.rows[0].on).catch(() => false);
 
+  // Trivia (090). Derived like the rest: the tab exists once a question has
+  // actually been asked, never because a box was ticked — a Trivia tab on an
+  // event that has never sent one opens onto an empty screen. The .catch is the
+  // same rule as `posters`, `storePerks` and `activities` above.
+  const trivia = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM trivia_questions
+                     WHERE event_id = $1 AND sent_at IS NOT NULL) AS on`,
+    [event.id]).then(r => r.rows[0].on).catch(() => false);
+
   const show = k => event[k] !== false;
 
   // The DERIVED answer, before the organizer has been asked. `networking` and
@@ -341,6 +350,7 @@ export async function loadBootstrap(pool, event) {
     photo_hub: !!event.photo_hub_enabled,
     store: !!event.gamification_enabled && storePerks,
     activities,
+    trivia,
     announcements: true,
   };
 

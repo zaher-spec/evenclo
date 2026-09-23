@@ -57,6 +57,8 @@ export const APP_MODULES = [
     blurb: 'Queues for games and demos at stands. Appears once an exhibitor is running one. Attendees take a place by scanning the activity’s own QR; the stand scans their badge to start their turn.' },
   { key: 'store',       flag: 'store',        label: 'Rewards',
     blurb: 'The points store. Appears once the leaderboard is on and at least one perk is live — adding a perk is what opens it.' },
+  { key: 'trivia',      flag: 'trivia',       label: 'Trivia',
+    blurb: 'Pop-up questions you push during the event, and the points for getting one right. Appears once you have sent one. Hiding the tab does not stop a notification you send.' },
   { key: 'photo_hub',   flag: 'photo_hub',    label: 'Photo hub',
     blurb: 'The attendee photo wall. Needs the photo hub switched on for the event. Hiding the tab does not delete anything that was already posted.' },
 ];
