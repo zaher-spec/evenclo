@@ -185,7 +185,7 @@ async function loadAttendees(pool, event) {
       WHERE r.event_id = $1 AND r.exhibitor_id IS NULL AND r.status = 'confirmed'
         AND NOT EXISTS (SELECT 1 FROM registrant_interests ri
                          WHERE ri.registrant_id = r.id AND ri.source = 'picked')
-      ORDER BY r.created_at`, [event.id]);
+      ORDER BY r.registered_at`, [event.id]);
   return rows.map(r => ({ ...r, kind: 'attendee', answers: r.answers || [] }));
 }
 

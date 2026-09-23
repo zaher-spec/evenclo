@@ -20,7 +20,7 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { pushToEvent } from '../push.js';
 import { pointsFor } from '../leaderboard.js';
 import { applyLocalFields } from '../tz.js';
-import { localize, t } from '../i18n.js';
+import { localize, normalizeLang, t } from '../i18n.js';
 
 export const AUDIENCES = ['all', 'attendees', 'exhibitors'];
 export const OPTION_COUNT = 3;
@@ -136,12 +136,20 @@ async function sendQuestion(pool, id) {
   if (!rows.length) return null;
   const q = rows[0];
 
+  // A push has no request and therefore no ?lang= to read, so the notification
+  // is sent in the EVENT's own language — the one word of chrome in it through
+  // the same table every other string uses, and the question through the same
+  // localize() shapeQuestion reads it with. An Arabic congress whose phones buzz
+  // with the English word for it is the seam this feature would otherwise have.
+  const { rows: evs } = await pool.query(`SELECT locale FROM events WHERE id = $1`, [q.event_id]);
+  const lang = normalizeLang(evs[0] && evs[0].locale);
+
   // Best-effort, and awaited only so the count can be reported back. A failed
   // push must not fail the question — the row is what the app reads.
   let sent = 0;
   try {
     const r = await pushToEvent(pool, q.event_id, q.audience, {
-      title: 'Trivia', body: q.question,
+      title: t(lang, 'Trivia'), body: localize(q, lang, ['question']).question,
       data: { type: 'trivia', id: q.id, path: '/trivia' },
     });
     sent = r.sent || 0;

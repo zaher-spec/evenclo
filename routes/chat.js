@@ -47,6 +47,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { rateLimit, rateLimitMiddleware, looksAutomated, clientIp } from '../bot-protection.js';
 import { allowedOrigin, parseExtraOrigins } from '../lib/cors-origin.js';
 import { normalizeLead, createDemoRequest, clamp } from '../demo-requests.js';
+import { reportError } from '../error-reporting.js';
 
 const MODEL = 'claude-opus-5';
 const MAX_TURNS = 25;          // user messages per conversation
@@ -310,7 +311,16 @@ export default function chatRoutes(pool) {
       send({ done: true, lead: leadFiled });
       res.end();
     } catch (err) {
-      console.error('site chat error:', err.message);
+      // THROUGH THE ONE SINK, not console.error. This handler is the only place
+      // in the product that calls an LLM, so it is also the only place an expired
+      // or revoked ANTHROPIC_API_KEY shows up — and it showed up as a bare
+      // single-line console.error, which Cloud Run splits and Error Reporting
+      // groups into nothing (see error-reporting.js's header for why that reads
+      // as quiet rather than healthy). The visitor is told the same thing either
+      // way; the difference is whether anybody finds out. `.message` alone also
+      // dropped the stack, so an Anthropic 401 was indistinguishable in the logs
+      // from a database timeout.
+      reportError(err, { req, kind: 'site_chat' });
       fail('Something went wrong on our side. Please try again, or use the demo form.', 'server');
     }
   });

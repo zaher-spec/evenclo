@@ -544,7 +544,12 @@ async function openTeamModal() {
     inviteBtn.disabled = true;
     try {
       const r = await api('/team/invite', { method: 'POST', body: { email, first_name: first, role } });
-      msg.textContent = r.email_sent ? `Invite emailed to ${email}.` : `Email couldn't be sent — share this link manually: ${r.invite_link}`;
+      // Anything other than 201 throws out of api() into the catch below,
+      // including the 502 the endpoint answers when the account was created but
+      // the email bounced — so reaching this line means it was sent. There is no
+      // `email_sent`/`invite_link` in the response and never was; reading them
+      // made every successful invite report failure with `undefined` in it.
+      msg.textContent = `Invite emailed to ${email}.`;
       document.getElementById('tm-email').value = ''; document.getElementById('tm-first').value = '';
       await renderTeam();
     } catch (err) { msg.textContent = err.message; }
@@ -577,7 +582,8 @@ async function renderTeam() {
     }));
     wrap.querySelectorAll('[data-resend]').forEach(b => b.addEventListener('click', async () => {
       try { const r = await api('/team/' + b.dataset.resend + '/resend-invite', { method:'POST', body:{} });
-        document.getElementById('tm-msg') && (document.getElementById('tm-msg').textContent = r.email_sent ? 'Invite resent.' : 'Email failed — share manually: ' + r.invite_link);
+        document.getElementById('tm-msg') && (document.getElementById('tm-msg').textContent =
+          r && r.ok === false ? 'Email failed: ' + (r.error || 'unknown reason') : 'Invite re-sent.');
       } catch (err) { alert(err.message); }
     }));
     wrap.querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', async () => {

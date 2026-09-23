@@ -46,6 +46,7 @@ const AR = {
   'Sponsors': 'الرعاة',
   'Exhibitors': 'العارضون',
   'Gallery': 'معرض الصور',
+  'Trivia': 'المسابقة',
   'Venue': 'المكان',
   'Contact': 'تواصل معنا',
   'Home': 'الرئيسية',

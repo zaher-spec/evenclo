@@ -633,10 +633,30 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     qs('#app').innerHTML = h;
   }
 
+  // 401 is the only status this used to look at. Anything else -- a 500, a 404 --
+  // was parsed as JSON and handed to render(), which reads d.exhibitor.company_name
+  // and threw on undefined: a blank portal, the real reason only in the console,
+  // and an exhibitor who has just followed a sign-in link from their email with
+  // nothing to tell the organizer. Every other fetch in this file already checks
+  // r.ok; this was the one that did not, and it is the one that paints the page.
   function load(){
     return fetch('/api/exhibitor/me',{credentials:'include'})
-      .then(function(r){ if (r.status === 401) { location.href = '/exhibitor'; throw new Error('signed out'); } return r.json(); })
+      .then(function(r){
+        if (r.status === 401) { location.href = '/exhibitor'; throw new Error('signed out'); }
+        return r.json().catch(function(){ return {}; }).then(function(d){
+          if (!r.ok) throw new Error(d.error || S['Something went wrong. Try again.']);
+          return d;
+        });
+      })
       .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport(), loadOrders(), loadPerks()]); });
+  }
+
+  // The portal cannot render without /me, so a failure is the whole screen. Say
+  // so where the vendor is looking rather than in a console they will never open.
+  function loadFailed(err){
+    if (err && err.message === 'signed out') return;
+    qs('#app').innerHTML = '<div class="empty">' + esc(err && err.message
+      ? err.message : S['Something went wrong. Try again.']) + '</div>';
   }
 
   // ── the catalogue ────────────────────────────────────────
@@ -1241,7 +1261,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   }
 
   function fail(msg){ var e = qs('#e'); if (e) { e.textContent = msg; e.style.display = 'block'; } }
-  load();
+  load().catch(loadFailed);
 })();
 </script></body></html>`;
 }

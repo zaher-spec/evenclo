@@ -683,7 +683,11 @@ export default function registrantsRoutes(pool) {
         const at = s.scanned_at && !isNaN(Date.parse(s.scanned_at)) ? new Date(s.scanned_at) : new Date();
         try {
           const out = s.mode === 'out';
-          const cols = 'id, email, full_name, phone, status, attendee_type_id, qr_code, checked_in_at, created_at';
+          // registered_at AS created_at, never created_at: that column does not
+          // exist on registrants (docs/baseline_schema.sql) and this RETURNING
+          // therefore threw 42703 on every batch. The alias keeps the shape the
+          // single-scan path already sends, which is why line 109 does the same.
+          const cols = 'id, email, full_name, phone, status, attendee_type_id, qr_code, checked_in_at, registered_at AS created_at';
           const { rows: upd } = await pool.query(out
             ? `UPDATE registrants SET checked_out_at = COALESCE(checked_out_at, $3)
                WHERE event_id = $1 AND ${s.qr_code ? 'qr_code' : 'id'} = $2 AND checked_in_at IS NOT NULL RETURNING ${cols}`

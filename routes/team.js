@@ -50,7 +50,17 @@ export default function teamRoutes(pool) {
     try {
       const email = String(req.body.email || '').trim().toLowerCase();
       const role = req.body.role;
-      const first_name = (req.body.first_name || '').trim() || null;
+      // EMPTY STRING, NEVER NULL, AND BOTH HALVES OF THE NAME.
+      // users.first_name and users.last_name are NOT NULL with no default
+      // (docs/baseline_schema.sql -- they predate migrations/, so nothing in this
+      // repo would tell you), and routes/admin.js is the only other INSERT into
+      // this table: it demands both names up front, which is why that path works
+      // and this one never did. Coercing a blank name to null made every single
+      // invite a 23502 and a generic 500 at the caller. An invited person has no
+      // surname until they set their own password, and '' is what this table
+      // already does for an unset password_hash.
+      const first_name = String(req.body.first_name || '').trim();
+      const last_name = String(req.body.last_name || '').trim();
       if (!isEmail(email)) return res.status(400).json({ error: 'Enter a valid email.' });
       if (!TENANT_ROLES.includes(role)) return res.status(400).json({ error: 'Unknown role.' });
       if (role === 'owner') return res.status(400).json({ error: 'Transfer ownership from settings instead of inviting a second owner.' });
@@ -61,9 +71,10 @@ export default function teamRoutes(pool) {
       // until then (the login handler already enforces that).
       const placeholder = await hashPassword(crypto.randomBytes(24).toString('hex'));
       const { rows: [user] } = await pool.query(
-        `INSERT INTO users (tenant_id, email, first_name, role, password_hash, invite_token, is_active)
-         VALUES ($1,$2,$3,$4,$5,$6,true) RETURNING id, email, role`,
-        [req.user.tenant_id, email, first_name, role, placeholder, crypto.randomBytes(16).toString('hex')]);
+        `INSERT INTO users (tenant_id, email, first_name, last_name, role, password_hash, invite_token, is_active)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,true) RETURNING id, email, role`,
+        [req.user.tenant_id, email, first_name, last_name, role, placeholder,
+         crypto.randomBytes(16).toString('hex')]);
 
       const token = await createResetToken(pool, user.id, 7 * 24 * 60); // 7 days
       const { rows: [inviter] } = await pool.query(`SELECT first_name, last_name FROM users WHERE id = $1`, [req.user.id]);

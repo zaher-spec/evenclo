@@ -445,8 +445,15 @@ export default function exhibitAdminRoutes(pool) {
       let emailSent = true;
       try {
         await sendBoothConfirmed({
-          event: ev, to: { email: contact_email, name: contact_name }, companyName: company_name.trim(),
-          packageName: ep.name, boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
+          // `pool` is not optional: the sender's first act is to look up this
+          // event's override template, so without it this threw on pool.query
+          // and the catch below turned granting a booth into a silent
+          // `email_sent: false` — no portal link, and the only copy of a
+          // password we cannot read back, gone. Every other sender here was
+          // already given one; this call was the exception.
+          pool, event: ev, to: { email: contact_email, name: contact_name },
+          companyName: company_name.trim(), packageName: ep.name,
+          boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
         });
       } catch (e) { emailSent = false; console.error('comp email failed', xp.id, e.message); }
 

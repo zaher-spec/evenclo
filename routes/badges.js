@@ -91,7 +91,7 @@ export default function badgeRoutes(pool) {
       `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
        LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
        LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
-       WHERE r.event_id = $1 ORDER BY r.created_at DESC LIMIT 1`, [ev.id]);
+       WHERE r.event_id = $1 ORDER BY r.registered_at DESC LIMIT 1`, [ev.id]);
     return rows[0] || {
       id: null, full_name: 'Sample Attendee', email: 'sample@example.com',
       attendee_type_name: 'General', qr_code: 'SAMPLE-QR-TOKEN', phone: '+20100000000',
