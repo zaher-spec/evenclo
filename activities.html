@@ -155,7 +155,7 @@ function row(a){
 function showPoster(id){
   const a = ACTS.find(x => x.id === id); if(!a) return;
   if(!SLUG){ toast('Could not work out this event’s address', true); return; }
-  const src = 'https://'+SLUG+'/api/activities/'+id+'/poster.png';
+  const src = SLUG+'/api/activities/'+id+'/poster.png';
   $('poster').innerHTML = '<h2>'+esc(a.name)+'</h2>'
     + '<div class="who">'+esc(a.exhibitor_name||'')+'</div>'
     + '<img src="'+esc(src)+'" alt="" />'
@@ -275,8 +275,13 @@ async function load(){
     if(ev){
       TZ = ev.timezone||'UTC';
       document.title = ev.title+' — Activity queues';
-      // The event's own host, which is where the poster QR points.
-      SLUG = ev.slug ? ev.slug+'.'+location.hostname.split('.').slice(1).join('.') : null;
+      // The event's own ORIGIN, which is where the poster QR points. On a host
+      // with no base domain to hang a slug off (localhost, or the bare apex)
+      // there is no event subdomain to reach, so stay on this origin and let
+      // the server's EVENT_ID fallback resolve it — building "myevent." there
+      // printed a code nobody could load.
+      const base = location.hostname.split('.').slice(1).join('.');
+      SLUG = ev.slug && base ? 'https://'+ev.slug+'.'+base : location.origin;
     }
   } catch(e){}
   try {

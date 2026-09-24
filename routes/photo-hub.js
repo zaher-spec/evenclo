@@ -90,7 +90,15 @@ export default function photoHubRoutes(pool) {
   const writeLimiter = rateLimitMiddleware(pool, { name: 'photohub_write', limit: 200, windowSec: 600 });
 
   // ── the gate ─────────────────────────────────────────────────────────────
-  router.use(withEvent, async (req, res, next) => {
+  //
+  // MOUNTED ON '/photo-hub', NOT ON '/'. This router is one of twenty on the
+  // shared `/api` prefix, so a path-less router.use() runs on every /api
+  // request that reaches this line and answers 401 for anyone without an
+  // attendee app session — taking every router mounted after it in server.js
+  // down with it (activities, sponsors, live, both portals, networking,
+  // exhibitor products), on any event with the hub switched on. The path is
+  // what keeps this gate about this feature.
+  router.use('/photo-hub', withEvent, async (req, res, next) => {
     try {
       if (!req.event) return res.status(404).json({ error: 'Not found' });
       // Off by default, and a 404 rather than a 403 for the same reason
