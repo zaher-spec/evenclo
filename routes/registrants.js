@@ -1001,6 +1001,8 @@ export default function registrantsRoutes(pool) {
         'exhibitor_application_pending', 'exhibitor_application_approved', 'exhibitor_application_rejected',
         'exhibitor_staff_badge_ready', 'exhibitor_booth_confirmed', 'exhibitor_transfer_received',
         'exhibitor_lead_capture', 'exhibitor_password_link', 'exhibitor_signin_code',
+        'exhibitor_rebook_invite', 'exhibitor_requirement_due',
+        'exhibitor_submission_approved', 'exhibitor_submission_rejected',
         'meeting_requested', 'meeting_booked', 'meeting_scheduled', 'meeting_confirmed',
         'meeting_declined', 'meeting_reproposed', 'meeting_cancelled', 'meeting_summary',
       ];

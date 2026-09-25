@@ -127,8 +127,10 @@ withEnv({ BASE_DOMAIN: 'DEV.Evenclo.COM', ASSET_BUCKET: undefined }, () => {
 // the base from location.hostname minus its first label, same as shell.js.
 {
   const fs = await import('node:fs');
-  // Deliberate: marketing chrome and the KB live on production for everyone.
-  const ALLOWED = /knowledge\.evenclo\.com|Powered by evenclo|https:\/\/evenclo\.com"[^>]*>\s*(Powered|evenclo)/;
+  // Deliberate: marketing chrome and the KB live on production for everyone,
+  // and the landing site has ONE deployment (Firebase) - the copy desk reads
+  // its catalogue from there in both environments, overridable with ?site=.
+  const ALLOWED = /knowledge\.evenclo\.com|Powered by evenclo|https:\/\/evenclo\.com"[^>]*>\s*(Powered|evenclo)|get\('site'\)/;
   const offenders = [];
   for (const f of fs.readdirSync('.').filter(f => f.endsWith('.html'))) {
     fs.readFileSync(f, 'utf8').split('\n').forEach((line, i) => {

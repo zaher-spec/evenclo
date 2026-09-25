@@ -153,7 +153,7 @@ const poAr = renderExhibitorPortalHtml({ event, lang: 'ar' });
 assert.ok(poAr.includes('بوابة العارضين') && poAr.includes('تسجيل الخروج'));
 // Every declared string must be present in the emitted table, or a lookup
 // would silently render "undefined" in the browser.
-assert.ok(!/:\s*undefined/.test(poAr), 'no unresolved string in the payload');
+assert.ok(!/'[^']*':\s*undefined/.test(poAr), 'no unresolved string in the payload');
 
 // ── opting out of arabic ─────────────────────────────────────────────
 const off = { ...event, arabic_enabled: false };

@@ -5,7 +5,16 @@ import assert from 'assert';
 import fs from 'fs';
 import { measure, sniffFormat, checkAgainstSpec, validateArtwork } from '../packages/artwork-validate.js';
 
-const D = '/tmp/fixtures';
+// The fixtures are generated out-of-band (reportlab/PIL) and are not in the
+// repo; point ARTWORK_FIXTURES at them, or this skips rather than reporting a
+// red that only means "not on this machine".
+const D = process.env.ARTWORK_FIXTURES || '/tmp/fixtures';
+if (!fs.existsSync(`${D}/backwall-correct.pdf`)) {
+  console.log(`
+skipped — no artwork fixtures at ${D} (set ARTWORK_FIXTURES)
+`);
+  process.exit(0);
+}
 const f = (n) => fs.readFileSync(`${D}/${n}`);
 let pass=0;
 const t = async (n, fn) => { try { await fn(); console.log('  ok  '+n); pass++; } catch(e){ console.error('  FAIL '+n+'\n       '+e.message); process.exitCode=1; } };

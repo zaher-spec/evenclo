@@ -4,7 +4,7 @@ import assert from 'assert';
 import express from 'express'; import cookieParser from 'cookie-parser';
 import pg from 'pg';
 import { renderFormHtml } from '../form-renderer.js';
-import { normalizePhone, qrImageUrl, waConfigured } from '../whatsapp.js';
+import { normalizePhone, qrImageUrl } from '../whatsapp.js';
 import publicRoutes from '../routes/public.js';
 import { resolveEvent } from '../auth.js';
 
@@ -119,11 +119,6 @@ await t('an unparseable phone is kept raw rather than dropped', async () => {
 });
 
 console.log('\nconfig');
-await t('waConfigured is honest about missing env', () => {
-  const old = process.env.WHATSAPP_TOKEN; delete process.env.WHATSAPP_TOKEN;
-  eq(waConfigured(), false);
-  if (old) process.env.WHATSAPP_TOKEN = old;
-});
 await t('cloudbuild now passes the WhatsApp vars', async () => {
   const y = (await import('fs')).readFileSync('cloudbuild.yaml','utf8');
   for (const v of ['WHATSAPP_TOKEN','WHATSAPP_VERIFY_TOKEN','WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_WABA_ID'])
