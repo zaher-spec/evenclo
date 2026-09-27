@@ -210,6 +210,36 @@ export default function adminRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // What the lead read on evenclo.com, oldest first (migration 092). Empty for
+  // requests filed before tracking, or by a browser that blocked storage.
+  router.get('/demo-requests/:id/journey', employeeGate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT v.session_id, v.path, v.query, v.title, v.referrer, v.lang, v.screen, v.viewport,
+                v.tz, v.languages, v.user_agent, v.ip, v.active_ms, v.max_scroll, v.events,
+                v.created_at, v.updated_at
+           FROM demo_requests d
+           JOIN site_visits v ON v.visitor_id = d.visitor_id
+          WHERE d.id = $1
+          ORDER BY v.created_at
+          LIMIT 500`, [req.params.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // Recent traffic, newest first — every visitor, lead or not.
+  router.get('/site-visits', employeeGate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT v.*, d.id AS demo_request_id, d.name AS lead_name
+           FROM site_visits v
+           LEFT JOIN demo_requests d ON d.visitor_id = v.visitor_id
+          ORDER BY v.created_at DESC
+          LIMIT 1000`);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
   const DEMO_STATUSES = ['new', 'contacted', 'closed'];
 
   router.post('/demo-requests/:id/status', employeeGate, async (req, res, next) => {

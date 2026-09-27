@@ -19,6 +19,8 @@ export const clamp = (v, max) => {
   return s ? s.slice(0, max) : null;
 };
 
+export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 function notifyHtml({ name, email, company, phone, message, lang, source }) {
@@ -52,6 +54,8 @@ export function normalizeLead(body) {
       message: clamp(body?.message, 2000),
       lang: body?.lang === 'ar' ? 'ar' : 'en',
       source: clamp(body?.source, 40),
+      // The id landing/track.js keeps in localStorage — the lead's page trail.
+      visitor_id: UUID_RE.test(body?.visitor_id || '') ? body.visitor_id : null,
     },
   };
 }
@@ -59,10 +63,10 @@ export function normalizeLead(body) {
 // Insert + notify. Returns the new row's id.
 export async function createDemoRequest(pool, lead, ip) {
   const { rows } = await pool.query(
-    `INSERT INTO demo_requests (name, email, company, phone, message, lang, source, ip)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    `INSERT INTO demo_requests (name, email, company, phone, message, lang, source, ip, visitor_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      RETURNING id`,
-    [lead.name, lead.email, lead.company, lead.phone, lead.message, lead.lang, lead.source, ip]);
+    [lead.name, lead.email, lead.company, lead.phone, lead.message, lead.lang, lead.source, ip, lead.visitor_id]);
 
   sendRawEmail({
     toEmail: process.env.DEMO_NOTIFY_EMAIL || 'sales@evenclo.com',

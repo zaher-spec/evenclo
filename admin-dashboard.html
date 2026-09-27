@@ -1024,6 +1024,8 @@ function openDemoDetail(id) {
       ${handler ? ` Last touched by ${escapeHtml(handler)}.` : ''}
     </p>
     ${d.message ? `<p class="lead-msg">${escapeHtml(d.message)}</p>` : ''}
+    <label>Journey on evenclo.com</label>
+    <div id="d-journey" class="lead-msg" style="max-height:260px; overflow:auto;">Loading…</div>
     <label for="d-note">Note</label>
     <textarea id="d-note" rows="3" placeholder="What happened on this lead?">${escapeHtml(d.note || '')}</textarea>
     <div class="error-msg hidden" id="d-error"></div>
@@ -1035,6 +1037,23 @@ function openDemoDetail(id) {
     </div>
   `);
   modal.querySelector('[data-close]').addEventListener('click', closeModal);
+  api(`/demo-requests/${d.id}/journey`).then(visits => {
+    const el = modal.querySelector('#d-journey');
+    if (!visits.length) { el.textContent = 'No page views recorded for this lead.'; return; }
+    const secs = ms => ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${Math.round(ms % 60000 / 1000)}s`;
+    const first = visits[0];
+    el.innerHTML = `<div style="margin-bottom:8px;color:#666">
+        ${escapeHtml(first.referrer ? 'Came from ' + first.referrer : 'Direct visit')}${first.query ? ' · ' + escapeHtml(first.query) : ''}<br>
+        ${escapeHtml([first.tz, first.languages, first.screen, first.ip].filter(Boolean).join(' · '))}<br>
+        ${escapeHtml(first.user_agent || '')}
+      </div>` + visits.map((v, i) => `
+      <div style="padding:6px 0; border-top:1px solid var(--border, #e5e7eb)">
+        ${i && v.session_id !== visits[i - 1].session_id ? '<em>— new session —</em><br>' : ''}
+        <strong>${escapeHtml(v.path)}</strong> · ${new Date(v.created_at).toLocaleString()}
+        · ${secs(v.active_ms)} · scrolled ${v.max_scroll}%
+        ${v.events.length ? '<br>Clicked: ' + v.events.map(e => escapeHtml(e.text || e.href || e.el)).join(' → ') : ''}
+      </div>`).join('');
+  }).catch(err => { modal.querySelector('#d-journey').textContent = err.message; });
   modal.querySelectorAll('[data-set]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const label = btn.textContent;

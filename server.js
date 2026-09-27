@@ -204,13 +204,18 @@ app.get('/', (req, res, next) => {
   if (host === `dashboard.${baseDomain()}`) {
     return res.redirect('/dashboard.html');
   }
+  // app.* exists only for App Links (/.well-known/*, /o). Its root used to serve
+  // the initial commit's demo page; a person who lands there wants the site.
+  if (host === `app.${baseDomain()}`) {
+    return res.redirect(301, `https://${baseDomain()}/`);
+  }
   next();
 });
 
 // ---------- public knowledge base (knowledge.evenclo.com) ----------
 // Mounted here on purpose: above resolveEvent, so the help center never depends
 // on event resolution or EVENT_ID, and above /:pageSlug and express.static('.'),
-// so '/' on that host serves the help center rather than index.html. The router
+// so '/' on that host serves the help center rather than a static file. The router
 // host-gates itself and next()s on every other host.
 app.use(knowledgeRoutes());
 
