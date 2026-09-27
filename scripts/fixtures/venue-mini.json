@@ -1,0 +1,403 @@
+{
+  "format": "evenclo.venue-event/1",
+  "built_at": "2026-09-27T00:00:00.000Z",
+  "venue_version": 1,
+  "venue": {
+    "id": "venue-1",
+    "name": "evenclo Test Convention Center",
+    "name_ar": "مركز إيفينكلو للمؤتمرات",
+    "origin": null
+  },
+  "levels": [
+    {
+      "id": "lvl-ground",
+      "building_id": "bld-1",
+      "building": "Hall Building",
+      "name": "Ground Floor",
+      "name_ar": "الطابق الأرضي",
+      "ordinal": 0,
+      "elevation_m": 0,
+      "outdoor": false,
+      "plan_image_url": null,
+      "plan_aspect": 1.6666666666666667,
+      "width_m": 40,
+      "height_m": 24,
+      "anchored": false,
+      "affine": [
+        0,
+        1,
+        0,
+        0,
+        0,
+        -1
+      ]
+    },
+    {
+      "id": "lvl-upper",
+      "building_id": "bld-1",
+      "building": "Hall Building",
+      "name": "Upper Floor",
+      "name_ar": "الطابق العلوي",
+      "ordinal": 1,
+      "elevation_m": 4,
+      "outdoor": false,
+      "plan_image_url": null,
+      "plan_aspect": 1.6666666666666667,
+      "width_m": 20,
+      "height_m": 12,
+      "anchored": false,
+      "affine": [
+        0,
+        1,
+        0,
+        0,
+        0,
+        -1
+      ]
+    }
+  ],
+  "features": {
+    "type": "FeatureCollection",
+    "features": [
+      {
+        "type": "Feature",
+        "geometry": {
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [
+                20,
+                0
+              ],
+              [
+                30,
+                0
+              ],
+              [
+                30,
+                6
+              ],
+              [
+                20,
+                6
+              ],
+              [
+                20,
+                0
+              ]
+            ]
+          ]
+        },
+        "properties": {
+          "id": "feat-notch",
+          "level_id": "lvl-ground",
+          "feature_type": "obstacle",
+          "category": "booth_row",
+          "name": "Booth row",
+          "name_ar": "صف الأجنحة"
+        }
+      }
+    ]
+  },
+  "navmesh": {
+    "lvl-ground": {
+      "v": [
+        [
+          0,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          20,
+          6
+        ],
+        [
+          30,
+          6
+        ],
+        [
+          30,
+          0
+        ],
+        [
+          40,
+          0
+        ],
+        [
+          40,
+          24
+        ],
+        [
+          0,
+          24
+        ]
+      ],
+      "t": [
+        [
+          7,
+          0,
+          1
+        ],
+        [
+          7,
+          1,
+          2
+        ],
+        [
+          7,
+          2,
+          3
+        ],
+        [
+          3,
+          4,
+          5
+        ],
+        [
+          3,
+          5,
+          6
+        ],
+        [
+          3,
+          6,
+          7
+        ]
+      ],
+      "n": [
+        [
+          -1,
+          -1,
+          1
+        ],
+        [
+          0,
+          -1,
+          2
+        ],
+        [
+          1,
+          -1,
+          5
+        ],
+        [
+          -1,
+          -1,
+          4
+        ],
+        [
+          3,
+          -1,
+          5
+        ],
+        [
+          4,
+          -1,
+          2
+        ]
+      ]
+    },
+    "lvl-upper": {
+      "v": [
+        [
+          0,
+          0
+        ],
+        [
+          20,
+          0
+        ],
+        [
+          20,
+          12
+        ],
+        [
+          0,
+          12
+        ]
+      ],
+      "t": [
+        [
+          3,
+          0,
+          1
+        ],
+        [
+          3,
+          1,
+          2
+        ]
+      ],
+      "n": [
+        [
+          -1,
+          -1,
+          1
+        ],
+        [
+          0,
+          -1,
+          -1
+        ]
+      ]
+    }
+  },
+  "connectors": [
+    {
+      "id": "conn-stairs-g",
+      "group": "core-1",
+      "level_id": "lvl-ground",
+      "x": 8,
+      "y": 3,
+      "kind": "stairs",
+      "direction": null,
+      "accessible": false,
+      "cost_s": 15
+    },
+    {
+      "id": "conn-stairs-u",
+      "group": "core-1",
+      "level_id": "lvl-upper",
+      "x": 8,
+      "y": 3,
+      "kind": "stairs",
+      "direction": null,
+      "accessible": false,
+      "cost_s": 15
+    },
+    {
+      "id": "conn-lift-g",
+      "group": "core-1",
+      "level_id": "lvl-ground",
+      "x": 11,
+      "y": 3,
+      "kind": "elevator",
+      "direction": null,
+      "accessible": true,
+      "cost_s": 60
+    },
+    {
+      "id": "conn-lift-u",
+      "group": "core-1",
+      "level_id": "lvl-upper",
+      "x": 11,
+      "y": 3,
+      "kind": "elevator",
+      "direction": null,
+      "accessible": true,
+      "cost_s": 60
+    }
+  ],
+  "places": [
+    {
+      "id": "place-booth-c14",
+      "kind": "booth",
+      "label": "C14 · Acme Robotics",
+      "label_ar": "C14 · أكمي للروبوتات",
+      "sub": "Robotics",
+      "category": "exhibitor",
+      "level_id": "lvl-ground",
+      "x": 25,
+      "y": 9,
+      "booth_id": "booth-c14",
+      "exhibitor_id": "exh-1"
+    },
+    {
+      "id": "place-hall-a",
+      "kind": "room",
+      "label": "Hall A",
+      "label_ar": "القاعة أ",
+      "sub": null,
+      "category": "session_room",
+      "level_id": "lvl-ground",
+      "x": 35,
+      "y": 6,
+      "feature_id": null
+    }
+  ],
+  "anchors": [
+    {
+      "id": "anchor-sign-1",
+      "code": "A1",
+      "kind": "sign",
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 2,
+      "heading_deg": 90,
+      "name": "Entrance",
+      "name_ar": "المدخل"
+    },
+    {
+      "id": "anchor-desk-1",
+      "code": "GATE1",
+      "kind": "desk",
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 10,
+      "heading_deg": 90,
+      "name": "Main Gate",
+      "name_ar": "البوابة الرئيسية"
+    },
+    {
+      "id": "anchor-kiosk-1",
+      "code": "K1",
+      "kind": "kiosk",
+      "level_id": "lvl-upper",
+      "x": 2,
+      "y": 2,
+      "heading_deg": 90,
+      "name": "Upper Kiosk",
+      "name_ar": "كشك الطابق العلوي"
+    }
+  ],
+  "beacons": [
+    {
+      "id": "bcn-1",
+      "ibeacon_uuid": "E2C56DB5-DFFB-48D2-B060-D0F5A71096E0",
+      "major": 1,
+      "minor": 1,
+      "level_id": "lvl-ground",
+      "x": 5,
+      "y": 5,
+      "tx_power": -59,
+      "mount_height_m": 2.5
+    },
+    {
+      "id": "bcn-2",
+      "ibeacon_uuid": "E2C56DB5-DFFB-48D2-B060-D0F5A71096E0",
+      "major": 1,
+      "minor": 2,
+      "level_id": "lvl-ground",
+      "x": 35,
+      "y": 9,
+      "tx_power": -59,
+      "mount_height_m": 2.5
+    },
+    {
+      "id": "bcn-3",
+      "ibeacon_uuid": "E2C56DB5-DFFB-48D2-B060-D0F5A71096E0",
+      "major": 1,
+      "minor": 3,
+      "level_id": "lvl-ground",
+      "x": 8,
+      "y": 20,
+      "tx_power": -59,
+      "mount_height_m": 2.5
+    },
+    {
+      "id": "bcn-4",
+      "ibeacon_uuid": "E2C56DB5-DFFB-48D2-B060-D0F5A71096E0",
+      "major": 1,
+      "minor": 4,
+      "level_id": "lvl-upper",
+      "x": 10,
+      "y": 6,
+      "tx_power": -59,
+      "mount_height_m": 2.5
+    }
+  ],
+  "radio_rev": 1
+}

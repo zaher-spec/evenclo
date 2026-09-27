@@ -76,7 +76,7 @@
       try { if (new URLSearchParams(location.search).get('tab') === 'floor') return 'floor'; } catch (e) {}
       return 'exhibits';
     }
-    if (/venue\.html/.test(p)) return 'venue';
+    if (/venue(-legacy)?\.html/.test(p)) return 'venue';
     if (/sponsors\.html/.test(p)) return 'sponsors';
     if (/leads\.html/.test(p)) return 'leads';
     if (/matchmaking\.html/.test(p)) return 'matchmaking';

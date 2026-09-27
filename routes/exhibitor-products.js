@@ -33,6 +33,7 @@ import {
   DEFAULT_SHARE_FIELDS, buildContactSnapshot, snapshotToPairs, postLeadWebhook,
 } from '../lead-retrieval.js';
 import { fireWebhooks } from '../webhooks.js';
+import { pushToParty } from '../push.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
 import { encryptJson, decryptJson, isEncryptionConfigured, maskSecret } from '../crypto-util.js';
 import {
@@ -331,6 +332,10 @@ export default function exhibitorProductsRoutes(pool) {
         exhibitor: { id: product.exhibitor_id, company_name: product.company_name },
         lead: shaped,
       });
+      // Same location fact a scanned lead fires (routes/exhibitor-leads.js):
+      // the attendee was just at this booth.
+      pushToParty(pool, { registrantIds: [me.id] },
+        { data: { type: 'venue_fix' }, collapse: 'venue_fix' }).catch(() => {});
 
       res.status(201).json({ ok: true, exhibitor: product.company_name });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
@@ -553,11 +558,17 @@ export default function exhibitorProductsRoutes(pool) {
   return router;
 }
 
+// The k-anonymity floor for any dwell/footfall number derived from
+// venue_position_samples (docs/VENUE_MAPS_2.md s3.5, migration 091's own
+// comment on that table): fewer than this many distinct pseudo_ids and the
+// number is withheld, never printed as a small-but-real count.
+const DWELL_K_ANON = 10;
+
 // Shared by the booth's own report and the organizer's aggregate. Exported so
 // there is one place that decides what "leads", "enquiries" and "conversion"
 // mean for a stand.
 export async function boothReport(pool, exhibitorId) {
-  const [totals, byProduct, byDay, spend] = await Promise.all([
+  const [totals, byProduct, byDay, spend, dwell] = await Promise.all([
     pool.query(
       `SELECT
          (SELECT count(*)::int FROM exhibitor_products WHERE exhibitor_id = $1) AS products,
@@ -593,6 +604,22 @@ export async function boothReport(pool, exhibitorId) {
     pool.query(
       `SELECT COALESCE(sum(charged_price), 0)::numeric AS spend, max(currency) AS currency
          FROM exhibitor_packages WHERE exhibitor_id = $1 AND status <> 'cancelled'`, [exhibitorId]),
+    // Distinct visitors seen dwelling at this booth's own zone(s)
+    // ('booth:<event_booth_unit_id>', the same id venue-package.js's booth
+    // places use). HAVING inside a scalar subquery is what turns "below the
+    // k-anon floor" into a plain SQL NULL rather than a small, identifying
+    // number — no JS branch to forget. A booth with no placed unit yet (no
+    // event_booth_unit_id) matches nothing and reports null, same as a booth
+    // with a unit nobody has walked near.
+    pool.query(
+      `SELECT count(DISTINCT s.pseudo_id)::int AS n
+         FROM venue_position_samples s
+         JOIN exhibitor_packages xp ON xp.exhibitor_id = $1 AND xp.status <> 'cancelled'
+        WHERE xp.event_booth_unit_id IS NOT NULL
+          AND s.event_id = (SELECT event_id FROM exhibitors WHERE id = $1)
+          AND s.zone = 'booth:' || xp.event_booth_unit_id::text
+       HAVING count(DISTINCT s.pseudo_id) >= $2`,
+      [exhibitorId, DWELL_K_ANON]),
   ]);
   const t = totals.rows[0];
   const paid = Number(spend.rows[0].spend) || 0;
@@ -605,6 +632,9 @@ export async function boothReport(pool, exhibitorId) {
     // cost per lead, and a stand with no leads yet has not got one *yet*.
     // Printing 0 would read as "free leads", which is the opposite.
     cost_per_lead: paid > 0 && t.leads > 0 ? Math.round((paid / t.leads) * 100) / 100 : null,
+    // null below the k-anon floor (see the query above), never 0 — a quiet
+    // booth and a booth nobody could measure yet must not look the same.
+    dwell_visitors: dwell.rows[0] ? dwell.rows[0].n : null,
     products: byProduct.rows,
     by_day: byDay.rows,
   };

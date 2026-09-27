@@ -36,6 +36,7 @@ import { requireExhibitor } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
 import { earnedFor } from '../leaderboard.js';
+import { pushToParty } from '../push.js';
 import { makeReference } from '../exhibitor-orders.js';
 import { applyLocalFields, safeTz } from '../tz.js';
 import {
@@ -276,12 +277,16 @@ export default function storeRoutes(pool) {
           WHERE r.id = $1 AND p.id = r.perk_id
             AND p.exhibitor_id = $2 AND r.event_id = p.event_id
             AND r.status = 'claimed'
-        RETURNING r.id, r.code, r.status, r.used_at`,
+        RETURNING r.id, r.code, r.status, r.used_at, r.registrant_id`,
         [req.params.id, req.exhibitor.id, req.exhibitorUser ? req.exhibitorUser.id : null]);
       if (!rows.length) {
         return res.status(409).json({ error: t(req.lang, 'That one has already been used, or it is not yours to use.') });
       }
-      res.json(rows[0]);
+      // A perk burned at the stand is a location fact (venue-fixes.js).
+      pushToParty(pool, { registrantIds: [rows[0].registrant_id] },
+        { data: { type: 'venue_fix' }, collapse: 'venue_fix' }).catch(() => {});
+      const { registrant_id, ...shaped } = rows[0];
+      res.json(shaped);
     } catch (e) { next(e); }
   });
 

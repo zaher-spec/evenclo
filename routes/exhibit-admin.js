@@ -534,7 +534,18 @@ export default function exhibitAdminRoutes(pool) {
                 -- Not "how much did they take": the money never touches us and
                 -- we do not pretend to know.
                 EXISTS (SELECT 1 FROM tenant_payment_providers tp
-                         WHERE tp.exhibitor_id = x.id AND tp.is_active) AS gateway_connected
+                         WHERE tp.exhibitor_id = x.id AND tp.is_active) AS gateway_connected,
+                -- Distinct visitors seen at this booth's zone(s), same
+                -- definition and same k-anon floor as boothReport()'s
+                -- dwell_visitors (routes/exhibitor-products.js) — a scalar
+                -- subquery with no GROUP BY: the HAVING clause makes a count
+                -- below the floor a plain SQL NULL rather than a small,
+                -- identifying number.
+                (SELECT count(DISTINCT s.pseudo_id)::int FROM venue_position_samples s
+                   JOIN exhibitor_packages xp ON xp.exhibitor_id = x.id AND xp.status <> 'cancelled'
+                  WHERE s.event_id = x.event_id AND xp.event_booth_unit_id IS NOT NULL
+                    AND s.zone = 'booth:' || xp.event_booth_unit_id::text
+                 HAVING count(DISTINCT s.pseudo_id) >= 10) AS dwell_visitors
            FROM exhibitors x
           WHERE x.event_id = $1 AND x.status = 'active'
           ORDER BY x.company_name`, [ev.id]);

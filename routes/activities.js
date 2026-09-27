@@ -291,6 +291,11 @@ export default function activityRoutes(pool) {
         await client.query('ROLLBACK'); throw e;
       } finally { client.release(); }
 
+      // started_at is a location fact (venue-fixes.js): staff just scanned this
+      // person in at THIS stand. Data-only, never awaited.
+      pushToParty(pool, { registrantIds: [who.id] },
+        { data: { type: 'venue_fix' }, collapse: 'venue_fix' }).catch(() => {});
+
       const out = await board(a);
       res.json({ ...out, started: { id: who.id, full_name: who.full_name } });
     } catch (e) { next(e); }

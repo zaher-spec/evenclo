@@ -14,6 +14,7 @@ import {
   validateWebhookUrl, postLeadWebhook,
 } from '../lead-retrieval.js';
 import { fireWebhooks } from '../webhooks.js';
+import { pushToParty } from '../push.js';
 
 export default function exhibitorLeadsRoutes(pool) {
   const router = express.Router();
@@ -267,6 +268,11 @@ export default function exhibitorLeadsRoutes(pool) {
         exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
         lead: shaped,
       });
+      // A lead is a location fact (venue-fixes.js): the attendee was just at
+      // this booth. Data-only, so a phone that never opens the venue map is
+      // unaffected — pushToParty is already a no-op when FCM is unconfigured.
+      pushToParty(pool, { registrantIds: [attendee.id] },
+        { data: { type: 'venue_fix' }, collapse: 'venue_fix' }).catch(() => {});
       res.status(201).json({ lead: shaped });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
     finally { client.release(); }

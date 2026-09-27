@@ -18,8 +18,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import {
   buildGraph, route, audit, nearest, metres, eta, routeSvg, EPS, WALK_MPS,
+  meshLocate, meshNearest, meshRoute, venueRoute, directions, stepText,
 } from '../wayfind.js';
 import { DECOR_KINDS } from '../seat-decor.js';
+import { walkableArea, buildNavmesh } from '../navmesh.js';
 
 let pass = 0;
 function t(name, fn) {
@@ -234,6 +236,234 @@ t('the drawn line is the points it was given, in percent', () => {
   assert.ok(svg.includes('wf-casing') && svg.includes('wf-line'), 'a casing under the line, for a busy plan');
 });
 
+// ── Venue Maps 2.0: routing over a triangulated navmesh ─────────────────────
+
+console.log('\nlocating and snapping onto a mesh');
+
+function rectMesh(x0, y0, x1, y1) {
+  return buildNavmesh([[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]]);
+}
+function holeMesh() {
+  // A 20x20 room with an 8..12 pillar in the middle -- the same shape
+  // scripts/test-navmesh.mjs uses, built here through the real pipeline
+  // (walkableArea + buildNavmesh) so the mesh this file routes over is
+  // exactly what a publish would produce.
+  const obstacle = { feature_type: 'obstacle', category: null, geometry: { type: 'Polygon', coordinates: [[[8, 8], [12, 8], [12, 12], [8, 12], [8, 8]]] }, props: {} };
+  return buildNavmesh(walkableArea({ width_m: 20, height_m: 20 }, [obstacle]));
+}
+
+t('meshLocate finds the triangle a point sits in, and misses one clearly outside', () => {
+  const mesh = rectMesh(0, 0, 10, 10);
+  assert.ok(meshLocate(mesh, { x: 5, y: 5 }) !== -1);
+  assert.strictEqual(meshLocate(mesh, { x: 50, y: 50 }), -1);
+  assert.strictEqual(meshLocate(null, { x: 1, y: 1 }), -1);
+});
+
+t('meshNearest snaps an off-mesh point onto the boundary, and leaves an on-mesh point alone', () => {
+  const mesh = rectMesh(0, 0, 10, 10);
+  const on = meshNearest(mesh, { x: 5, y: 5 });
+  eq(on.x, 5); eq(on.y, 5); assert.notStrictEqual(on.t, -1);
+
+  const off = meshNearest(mesh, { x: 15, y: 5 });
+  near(off.x, 10, 0.01); near(off.y, 5, 0.01);
+  assert.notStrictEqual(off.t, -1, 'the snapped point must itself land back on the mesh');
+});
+
+console.log('\nrouting around an obstacle');
+
+// Every point along every segment of a path must stay outside a rectangle --
+// the decisive check that the funnel-pulled string never cuts a corner
+// through the very obstacle it was routed around.
+function segmentMissesRect(a, b, rect, samples = 40) {
+  for (let i = 0; i <= samples; i++) {
+    const t = i / samples;
+    const x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+    if (x > rect.x0 + 1e-6 && x < rect.x1 - 1e-6 && y > rect.y0 + 1e-6 && y < rect.y1 - 1e-6) return false;
+  }
+  return true;
+}
+
+t('a route straight through a pillar goes around it, never through it', () => {
+  const mesh = holeMesh();
+  const r = meshRoute(mesh, { x: 2, y: 10 }, { x: 18, y: 10 });
+  assert.ok(r, 'a route must exist around the pillar');
+  assert.ok(r.len > 16, 'going around must be longer than the blocked straight line of 16');
+  const hole = { x0: 8, y0: 8, x1: 12, y1: 12 };
+  for (let i = 1; i < r.points.length; i++) {
+    assert.ok(segmentMissesRect(r.points[i - 1], r.points[i], hole), `segment ${i} cuts through the pillar`);
+  }
+});
+
+t('two points in the same triangle get a direct line', () => {
+  const mesh = rectMesh(0, 0, 100, 100);
+  const r = meshRoute(mesh, { x: 1, y: 1 }, { x: 2, y: 1 });
+  assert.ok(r);
+  near(r.len, 1, 0.001);
+});
+
+t('a point far from the mesh is still snapped onto it, same as the legacy attach()', () => {
+  // Consistent with meshNearest and with the legacy corridor router's own
+  // attach(): there is no "too far" refusal here, only audit()/validateVenue's
+  // separate REACH-style reporting. A far-off point still gets a real route,
+  // ending at wherever the mesh actually is.
+  const mesh = rectMesh(0, 0, 10, 10);
+  const r = meshRoute(mesh, { x: 1000, y: 1000 }, { x: 5, y: 5 });
+  assert.ok(r);
+  near(r.points[0].x, 1000); near(r.points[0].y, 1000, 0.01, 'the line starts at the point asked for, not at the mesh');
+});
+
+t('meshRoute refuses bad input rather than crashing', () => {
+  eq(meshRoute(null, { x: 1, y: 1 }, { x: 2, y: 2 }), null);
+  eq(meshRoute({ t: [] }, { x: 1, y: 1 }, { x: 2, y: 2 }), null, 'an empty mesh has nothing to route on');
+  eq(meshRoute(rectMesh(0, 0, 10, 10), null, { x: 1, y: 1 }), null);
+  eq(meshRoute(rectMesh(0, 0, 10, 10), { x: 1, y: 1 }, { x: 'no', y: 1 }), null);
+});
+
+console.log('\nmulti-level: connectors, accessible mode, escalator direction');
+
+function twoLevelPkg(extraConnectors) {
+  const meshLo = rectMesh(0, 0, 20, 20);
+  const meshHi = rectMesh(0, 0, 20, 20);
+  return {
+    levels: [{ id: 'lo', ordinal: 0 }, { id: 'hi', ordinal: 1 }],
+    navmesh: { lo: meshLo, hi: meshHi },
+    places: [],
+    connectors: extraConnectors,
+  };
+}
+
+t('the faster connector (stairs) is chosen over a slower one (a lift) when both are open', () => {
+  const pkg = twoLevelPkg([
+    { id: 's1', group: 'stairs1', level_id: 'lo', x: 1, y: 1, kind: 'stairs' },
+    { id: 's2', group: 'stairs1', level_id: 'hi', x: 1, y: 1, kind: 'stairs' },
+    { id: 'e1', group: 'lift1', level_id: 'lo', x: 19, y: 19, kind: 'elevator' },
+    { id: 'e2', group: 'lift1', level_id: 'hi', x: 19, y: 19, kind: 'elevator' },
+  ]);
+  const r = venueRoute(pkg, { level_id: 'lo', x: 1, y: 1 }, { level_id: 'hi', x: 1, y: 1 }, {});
+  assert.ok(r);
+  // Stairs (15s) plus near-zero walking beats the lift's 65s (60 wait + 5).
+  assert.ok(r.seconds < 30, `expected the stairs' ~15s, got ${r.seconds}s`);
+  assert.strictEqual(r.legs.length, 2);
+  assert.strictEqual(r.legs[1].entry.kind, 'stairs');
+});
+
+t('accessible mode refuses the stairs and takes the lift instead', () => {
+  const pkg = twoLevelPkg([
+    { id: 's1', group: 'stairs1', level_id: 'lo', x: 1, y: 1, kind: 'stairs' },
+    { id: 's2', group: 'stairs1', level_id: 'hi', x: 1, y: 1, kind: 'stairs' },
+    { id: 'e1', group: 'lift1', level_id: 'lo', x: 19, y: 19, kind: 'elevator' },
+    { id: 'e2', group: 'lift1', level_id: 'hi', x: 19, y: 19, kind: 'elevator' },
+  ]);
+  const r = venueRoute(pkg, { level_id: 'lo', x: 1, y: 1 }, { level_id: 'hi', x: 1, y: 1 }, { accessible: true });
+  assert.ok(r);
+  assert.strictEqual(r.legs[1].entry.kind, 'elevator');
+  assert.ok(r.seconds >= 60, `expected the lift's wait, got ${r.seconds}s`);
+});
+
+t('accessible mode with no lift at all finds no route', () => {
+  const pkg = twoLevelPkg([
+    { id: 's1', group: 'stairs1', level_id: 'lo', x: 1, y: 1, kind: 'stairs' },
+    { id: 's2', group: 'stairs1', level_id: 'hi', x: 1, y: 1, kind: 'stairs' },
+  ]);
+  eq(venueRoute(pkg, { level_id: 'lo', x: 1, y: 1 }, { level_id: 'hi', x: 1, y: 1 }, { accessible: true }), null);
+});
+
+t('an escalator honours its own direction: it carries you up, never down', () => {
+  const pkg = twoLevelPkg([
+    { id: 'x1', group: 'esc1', level_id: 'lo', x: 1, y: 1, kind: 'escalator', direction: 'up' },
+    { id: 'x2', group: 'esc1', level_id: 'hi', x: 1, y: 1, kind: 'escalator' },
+  ]);
+  const up = venueRoute(pkg, { level_id: 'lo', x: 1, y: 1 }, { level_id: 'hi', x: 1, y: 1 }, {});
+  assert.ok(up, 'going up the up escalator must work');
+  eq(up.legs[1].entry.kind, 'escalator');
+
+  const down = venueRoute(pkg, { level_id: 'hi', x: 1, y: 1 }, { level_id: 'lo', x: 1, y: 1 }, {});
+  eq(down, null, 'the only connector is an up escalator, so going down must find nothing');
+});
+
+console.log('\nturn-by-turn directions, in a y-down frame');
+
+t('a heading change from +x to +y (clockwise, screen-down) reads as a RIGHT turn', () => {
+  const route = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }] };
+  const steps = directions({ places: [] }, route, 'en');
+  const turn = steps.filter((s) => s.kind === 'right' || s.kind === 'left')[0];
+  assert.ok(turn, 'a 90 degree corner must produce a turn step');
+  eq(turn.kind, 'right');
+});
+
+t('the mirror-image corner (+y then +x) reads as a LEFT turn', () => {
+  const route = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 10 }] }] };
+  const steps = directions({ places: [] }, route, 'en');
+  const turn = steps.filter((s) => s.kind === 'right' || s.kind === 'left')[0];
+  assert.ok(turn);
+  eq(turn.kind, 'left');
+});
+
+t('a gentle bend under 30 degrees is not announced as a turn at all', () => {
+  // A shallow zig-zag: about 20 degrees at the corner.
+  const route = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 20, y: 3.6 }] }] };
+  const steps = directions({ places: [] }, route, 'en');
+  assert.deepStrictEqual(steps.filter((s) => /left|right/.test(s.kind)), []);
+});
+
+t('a named place within 8m is credited as the landmark', () => {
+  const pkg = { places: [{ id: 'p1', level_id: 'L', label: 'Registration', label_ar: 'التسجيل', x: 10.1, y: 0 }] };
+  const route = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }] };
+  const steps = directions(pkg, route, 'en');
+  const turn = steps.filter((s) => s.kind === 'right')[0];
+  eq(turn.landmark, 'Registration');
+});
+
+t('start and arrive bookend every route', () => {
+  const route = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 5, y: 0 }] }] };
+  const steps = directions({ places: [] }, route, 'en');
+  eq(steps[0].kind, 'start');
+  eq(steps[steps.length - 1].kind, 'arrive');
+});
+
+t('an empty route produces no steps rather than a lone start/arrive pair', () => {
+  eq(directions({ places: [] }, { legs: [] }, 'en').length, 0);
+});
+
+console.log('\nArabic text: real script, dual and plural agreement, physical left/right');
+
+t('turn text is in Arabic script and names the correct physical side', () => {
+  const rightRoute = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }] }] };
+  const rightStep = directions({ places: [] }, rightRoute, 'ar').filter((s) => s.kind === 'right')[0];
+  assert.ok(/[؀-ۿ]/.test(rightStep.text), 'Arabic script must be present');
+  assert.ok(rightStep.text.includes('يمينًا'), 'a right turn must say "يمينًا"');
+  assert.ok(!rightStep.text.includes('يسارًا'), 'a right turn must not also say "left"');
+
+  const leftRoute = { legs: [{ level_id: 'L', points: [{ x: 0, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 10 }] }] };
+  const leftStep = directions({ places: [] }, leftRoute, 'ar').filter((s) => s.kind === 'left')[0];
+  assert.ok(leftStep.text.includes('يسارًا'), 'a left turn must say "يسارًا"');
+});
+
+t('arMetres-style agreement: one, two, few and many all read differently', () => {
+  const of = (m) => stepText({ kind: 'straight', distance_m: m, landmark: null }, 'ar');
+  const one = of(1), two = of(2), few = of(5), many = of(15);
+  assert.ok(one.includes('متر واحد'));
+  assert.ok(two.includes('متران'));
+  assert.ok(few.includes('٥ أمتار') || few.includes('5 أمتار'), few);
+  assert.ok(many.includes('مترًا'));
+  assert.notStrictEqual(one, two); assert.notStrictEqual(two, few); assert.notStrictEqual(few, many);
+});
+
+t('an elevator crossing states its minute-scale wait with correct Arabic agreement', () => {
+  const text = stepText({ kind: 'level_up', distance_m: 0, landmark: null, via: 'elevator' }, 'ar');
+  assert.ok(text.includes('دقيقة واحدة'), text);
+  assert.ok(/[؀-ۿ]/.test(text));
+});
+
+t('stairs and escalators say which they are, in both languages', () => {
+  const enStairs = stepText({ kind: 'level_down', distance_m: 0, landmark: null, via: 'stairs' }, 'en');
+  const arStairs = stepText({ kind: 'level_down', distance_m: 0, landmark: null, via: 'stairs' }, 'ar');
+  assert.ok(enStairs.toLowerCase().includes('stairs'));
+  assert.ok(arStairs.includes('الدرج'));
+  const enEsc = stepText({ kind: 'level_up', distance_m: 0, landmark: null, via: 'escalator' }, 'en');
+  assert.ok(enEsc.toLowerCase().includes('escalator'));
+});
+
 // ── the copies in the two apps ──────────────────────────────────────────────
 //
 // ../evenclo-attendee and ../evenclo-mobile each carry a copy of wayfind.js,
@@ -258,15 +488,26 @@ const norm = (s) => s.replace(/\r\n/g, '\n');
 if (!APPS.length) {
   console.log('  --  neither app repo is checked out, nothing to compare');
 } else {
+  // wayfind.js, georef.js and locate.js are ALL vendored byte-identical
+  // (docs/VENUE_MAPS_2_SPEC.md section 0): a route or a position fix has to
+  // be computable standing in a hall with no signal, on whichever of the
+  // three files it needs. locate.js does not exist in this repo yet (another
+  // agent's job), so it is skipped here rather than failing a build that
+  // simply hasn't reached it -- the day it lands, this loop picks it up with
+  // no test file changes.
+  const VENDORED = ['wayfind.js', 'georef.js', 'locate.js'].filter((name) => fs.existsSync(path.resolve(HERE, '..', name)));
+
   for (const app of APPS) {
-    t(`${app.name} carries this exact wayfind.js`, () => {
-      const theirs = path.join(app.dir, 'src', 'wayfind.js');
-      assert.ok(fs.existsSync(theirs), `${theirs} is missing — the app cannot route offline without it`);
-      assert.strictEqual(
-        norm(fs.readFileSync(theirs, 'utf8')),
-        norm(fs.readFileSync(path.resolve(HERE, '..', 'wayfind.js'), 'utf8')),
-        `${app.name}'s copy has drifted. Copy wayfind.js over it — never edit the copy.`);
-    });
+    for (const name of VENDORED) {
+      t(`${app.name} carries this exact ${name}`, () => {
+        const theirs = path.join(app.dir, 'src', name);
+        assert.ok(fs.existsSync(theirs), `${theirs} is missing — the app cannot route offline without it`);
+        assert.strictEqual(
+          norm(fs.readFileSync(theirs, 'utf8')),
+          norm(fs.readFileSync(path.resolve(HERE, '..', name), 'utf8')),
+          `${app.name}'s copy of ${name} has drifted. Copy ${name} over it — never edit the copy.`);
+      });
+    }
 
     // venue-pins.js cannot be byte-identical to anything here: the server's
     // venue-map.js emits HTML that React Native cannot render, so the apps
@@ -287,6 +528,50 @@ if (!APPS.length) {
       const [a, b] = APPS.map(x => norm(fs.readFileSync(path.join(x.dir, 'src', 'venue-pins.js'), 'utf8')));
       assert.strictEqual(a, b, 'the two apps have drifted from each other — the file is meant to be identical');
     });
+
+    // evenclo-sensors (Venue Maps 2.0 positioning, docs/VENUE_MAPS_2_SPEC.md
+    // ss3.4) is a LOCAL Expo module: it lives only inside the two app repos,
+    // never in this one, so there is no canonical copy here to compare
+    // against — the two apps are each other's source of truth, synced by
+    // evenclo-attendee/scripts/sync-sensors.mjs. Skips silently, same as the
+    // rest of this section, until that module exists in both apps.
+    function walkFiles(dir, base = dir) {
+      let out = [];
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) out = out.concat(walkFiles(full, base));
+        else out.push(path.relative(base, full).split(path.sep).join('/'));
+      }
+      return out;
+    }
+
+    const sensorDirs = APPS.map(a => path.join(a.dir, 'modules', 'evenclo-sensors'));
+    if (!sensorDirs.every(fs.existsSync)) {
+      console.log('  --  evenclo-sensors is not built in both apps yet, nothing to compare');
+    } else {
+      t('every file under modules/evenclo-sensors is byte-identical in both apps', () => {
+        const [aDir, bDir] = sensorDirs;
+        const filesA = walkFiles(aDir).sort();
+        const filesB = walkFiles(bDir).sort();
+        assert.deepStrictEqual(filesA, filesB, 'the two apps have a different set of files under modules/evenclo-sensors');
+        for (const rel of filesA) {
+          assert.strictEqual(
+            norm(fs.readFileSync(path.join(aDir, rel), 'utf8')),
+            norm(fs.readFileSync(path.join(bDir, rel), 'utf8')),
+            `modules/evenclo-sensors/${rel} has drifted between the two apps — run evenclo-attendee/scripts/sync-sensors.mjs`);
+        }
+      });
+    }
+
+    const sensorsJs = APPS.map(a => path.join(a.dir, 'src', 'sensors.js'));
+    if (!sensorsJs.every(fs.existsSync)) {
+      console.log('  --  src/sensors.js is not built in both apps yet, nothing to compare');
+    } else {
+      t('both apps carry the same src/sensors.js', () => {
+        const [a, b] = sensorsJs.map(p => norm(fs.readFileSync(p, 'utf8')));
+        assert.strictEqual(a, b, 'src/sensors.js has drifted between the two apps — run evenclo-attendee/scripts/sync-sensors.mjs');
+      });
+    }
   }
 }
 

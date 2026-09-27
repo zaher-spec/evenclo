@@ -68,6 +68,58 @@ steps:
       - '--all-tags'
       - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/api'
 
+  # ── Venue Maps 2.0: the plan-import Cloud Run JOB (docs/VENUE_MAPS_2_SPEC.md
+  # §4, jobs/venue-import/README.md) ──────────────────────────────────────────
+  # A separate image (Python + LibreDWG + poppler, not the api's node:20 image)
+  # because the api image never needs those tools, built from this SAME file so
+  # staging gets its own job (${_SFX}) -- the api/staging split's own rule.
+  #
+  # `waitFor: ['-']` starts these the instant the build begins, in parallel
+  # with the api steps above, and `allowFailure: true` on every one of them
+  # means a broken importer (say, libredwg-tools missing from whichever Debian
+  # release python:3.12-slim pins -- unverified, see the Dockerfile) never
+  # stops the api from shipping. Venue import is a feature of the venue
+  # studio, not a dependency of the platform staying up, and nothing later in
+  # this file (the api deploy included) waits on these three steps.
+  - id: venue-import-build
+    name: 'gcr.io/cloud-builders/docker'
+    waitFor: ['-']
+    allowFailure: true
+    args:
+      - 'build'
+      - '-t'
+      - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/venue-import:$SHORT_SHA'
+      - './jobs/venue-import'
+
+  - id: venue-import-push
+    name: 'gcr.io/cloud-builders/docker'
+    waitFor: ['venue-import-build']
+    allowFailure: true
+    args:
+      - 'push'
+      - 'me-central1-docker.pkg.dev/evenclo-app/evenclo/venue-import:$SHORT_SHA'
+
+  # A JOB, not a service -- it runs once per import and exits, so
+  # `gcloud run jobs deploy` (not `run deploy`). --max-retries=0: a job that
+  # threw already wrote nothing to RESULT_PATH (main.py fails closed), and
+  # retrying a CAD import automatically just repeats whatever made it fail.
+  - id: venue-import-deploy
+    name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    waitFor: ['venue-import-push']
+    allowFailure: true
+    entrypoint: gcloud
+    args:
+      - 'run'
+      - 'jobs'
+      - 'deploy'
+      - 'venue-import${_SFX}'
+      - '--image=me-central1-docker.pkg.dev/evenclo-app/evenclo/venue-import:$SHORT_SHA'
+      - '--region=me-central1'
+      - '--tasks=1'
+      - '--max-retries=0'
+      - '--task-timeout=900s'
+      - '--memory=2Gi'
+
   # Apply any pending migrations, AFTER the image is built and pushed but BEFORE
   # the deploy. That order is deliberate: a failed build must not leave the
   # schema ahead of the code, and a schema behind the code is the failure mode
@@ -184,7 +236,21 @@ steps:
       # being. It stays an env var rather than a hardcoded `secure: true`
       # because local development is served over http://localhost, where a
       # Secure cookie is silently dropped and nobody can log in.
-      - '--set-env-vars=NODE_ENV=production,BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME'
+      # VENUE_IMPORT_JOB names the Cloud Run JOB venue-import.js starts
+      # (startImportJob()) for the DXF/DWG/vector-PDF import pipeline. It is
+      # deploy-time wiring, not a secret, so it lives on this line like every
+      # other env var here -- and it is set unconditionally, even though the
+      # venue-import-deploy step above is allowFailure and may not have
+      # actually created a job by this name yet on a given environment. That
+      # is deliberate: importConfigured() only checks that the env var is
+      # present, and POST /venue-sources/:id/import calling `jobs:run` against
+      # a job that does not exist yet fails exactly like any other transient
+      # Cloud Run error, while an api build that skipped setting this because
+      # the job build failed would leave every future deploy 501-ing the
+      # import endpoint until someone noticed and re-set it by hand outside
+      # this file -- the --set-env-vars footgun the comment above already
+      # warns about.
+      - '--set-env-vars=NODE_ENV=production,BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME,VENUE_IMPORT_JOB=venue-import${_SFX}'
       - '--allow-unauthenticated'
       - '--ingress=${_INGRESS}'
       # Chromium does not fit in Cloud Run's 512Mi default: htmlToPdf launches a

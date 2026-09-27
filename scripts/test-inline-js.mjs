@@ -22,6 +22,7 @@ import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-r
 import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 import { renderSeatingPlanHtml } from '../seating-renderer.js';
 import { renderVenueMapHtml } from '../venue-map-renderer.js';
+import { renderVenueViewerHtml } from '../venue-viewer-renderer.js';
 import { renderFormHtml } from '../form-renderer.js';
 import { renderGroupHtml } from '../group-renderer.js';
 
@@ -116,6 +117,10 @@ const PAGES = {
     groups: [],
     from: 'p1',
   }),
+  // Venue Maps 2.0: the viewer's behaviour is venue-viewer.js (a real file,
+  // checked by test-venue-viewer.mjs); what is inline is the boot call and its
+  // config, which carries every string in both languages.
+  'venue viewer (kiosk, ar)': renderVenueViewerHtml({ event, lang: 'ar', kiosk: true, from: 'K1', to: 'C4' }),
 };
 
 console.log('\nwhat reaches the browser');

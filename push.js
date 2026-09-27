@@ -52,7 +52,12 @@ export function pushConfigured() {
 
 // Send one notification to many device tokens. `data` values must be strings —
 // FCM rejects anything else, and a rejected message is silent.
-export async function sendPush(tokens, { title, body, data = {} }) {
+//
+// No title and no body = a DATA-ONLY message: nothing is shown, the app wakes
+// and acts on `data` (a venue re-fix, a rebuilt map package). `collapse` makes
+// FCM keep only the newest of a kind queued for an offline phone, so ten scans
+// in a dead zone arrive as one.
+export async function sendPush(tokens, { title, body, data = {}, collapse }) {
   const list = [...new Set((tokens || []).filter(Boolean))];
   if (!list.length || !pushConfigured()) return { sent: 0, skipped: list.length };
 
@@ -69,7 +74,11 @@ export async function sendPush(tokens, { title, body, data = {} }) {
       const r = await fetch(`https://fcm.googleapis.com/v1/projects/${project}/messages:send`, {
         method: 'POST',
         headers: { authorization: `Bearer ${auth}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ message: { token, notification: { title, body }, data: strData } }),
+        body: JSON.stringify({ message: {
+          token, data: strData,
+          ...(title || body ? { notification: { title, body } } : {}),
+          ...(collapse ? { android: { collapse_key: String(collapse) } } : {}),
+        } }),
       });
       if (r.ok) { sent++; return; }
       // 404/UNREGISTERED is the app being uninstalled — the token is rubbish

@@ -37,6 +37,14 @@ import { renderSeatingPlanHtml } from './seating-renderer.js';
 import venueAdminRoutes from './routes/venue-admin.js';
 import venueRoutes, { loadVenueMap } from './routes/venue.js';
 import { renderVenueMapHtml } from './venue-map-renderer.js';
+import { renderVenueViewerHtml } from './venue-viewer-renderer.js';
+import { appLink } from './app-links.js';
+// Venue Maps 2.0. venue-studio.js is the authoring surface (docs/VENUE_MAPS_2_SPEC.md
+// s4) — mounted here even before it lands, matching the venueAdminRoutes mount below.
+import venueStudioRoutes from './routes/venue-studio.js';
+import venueStaffRoutes from './routes/venue-staff.js';
+import beaconFleetAdminRoutes from './routes/beacon-fleet-admin.js';
+import venueRuntimeRoutes, { runVenueRetention } from './routes/venue-runtime.js';
 import surveysAdminRoutes from './routes/surveys-admin.js';
 import surveysRoutes, { loadSurvey } from './routes/surveys.js';
 import { renderSurveyHtml } from './survey-renderer.js';
@@ -222,6 +230,7 @@ app.use(siteCopyPublicRoutes(pool));
 app.use('/admin/api', auditTrail(pool));
 app.use('/admin/api', adminRoutes(pool));
 app.use('/admin/api', siteCopyAdminRoutes(pool));
+app.use('/admin/api', beaconFleetAdminRoutes(pool));
 
 // ---------- tenant dashboard (tenant-user-only) ----------
 app.use('/dashboard/api', auditTrail(pool));
@@ -241,6 +250,8 @@ app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', realEstateAdminRoutes(pool));
 app.use('/dashboard/api', seatingAdminRoutes(pool));
 app.use('/dashboard/api', venueAdminRoutes(pool));
+app.use('/dashboard/api', venueStudioRoutes(pool));
+app.use('/dashboard/api', venueStaffRoutes(pool));
 app.use('/dashboard/api', surveysAdminRoutes(pool));
 app.use('/dashboard/api', liveAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
@@ -387,6 +398,19 @@ app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ── Venue Maps 2.0 retention ──
+// Same shape again. Raw position samples and radio observations outlive their
+// event by 30 days, never the platform's clock alone, so a running campus
+// deployment is never purged mid-show; an expired location share is dropped a
+// day after it lapses.
+app.post('/internal/cron/venue-retention', async (req, res) => {
+  const secret = process.env.CRON_KEY;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
+  try { res.json(await runVenueRetention(pool)); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // Fallback: any traffic opportunistically triggers a check at most every 5 min,
 // so due emails and campaigns still go out even before Cloud Scheduler is
 // configured. It goes quiet on its own once Scheduler is posting, because the
@@ -401,6 +425,7 @@ app.use((req, res, next) => {
     dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
     sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
     dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
+    runVenueRetention(pool).catch(err => console.error('venue-retention:', err.message));
   }
   next();
 });
@@ -468,6 +493,7 @@ app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
 app.use('/api', seatingRoutes(pool));
 app.use('/api', venueRoutes(pool));
+app.use('/api', venueRuntimeRoutes(pool));
 app.use('/api', surveysRoutes(pool));
 app.use('/api', certificatesRoutes(pool));
 app.use('/api', agendaRoutes(pool));
@@ -755,7 +781,15 @@ app.get('/venue', async (req, res, next) => {
     if (!req.event.venue_map_public) {
       return res.status(404).send('No venue map is published for this event.');
     }
-    if (req.query.embed !== '1') {
+    // Venue Maps 2.0 (091): a built package gets the new viewer; anything else
+    // keeps the 081 renderer below. Two systems coexist, as hasSectionPages does.
+    const { rows: [v2] } = await pool.query(
+      'SELECT 1 FROM event_venues WHERE event_id = $1 AND package IS NOT NULL', [req.event.id]);
+    // A sign, a kiosk or a shared route must land on the viewer itself: the CMS
+    // wrapper iframes ?embed=1 and would drop ?from/?to/?kiosk. Same reason a
+    // personal /meetings link skips it. v2 only, so 081 behaviour is unchanged.
+    const direct = !!v2 && !!(req.query.from || req.query.to || req.query.kiosk === '1');
+    if (req.query.embed !== '1' && !direct) {
       const result = await loadPage(pool, req.event.id, 'venue');
       if (result) {
         trackView(req, 'venue');
@@ -765,9 +799,16 @@ app.get('/venue', async (req, res, next) => {
       }
       // No CMS 'venue' page — fall through to the bare map below.
     }
-    const data = await loadVenueMap(pool, req.event);
     if (req.query.embed !== '1') trackView(req, 'venue');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    if (v2) {
+      return res.send(renderVenueViewerHtml({
+        event: req.event, page: null, lang: req.lang,
+        from: req.query.from || null, to: req.query.to || null,
+        kiosk: req.query.kiosk === '1', embed: req.query.embed === '1', appLink,
+      }));
+    }
+    const data = await loadVenueMap(pool, req.event);
     res.send(renderVenueMapHtml({
       event: req.event, ...data,
       embed: req.query.embed === '1', lang: req.lang,

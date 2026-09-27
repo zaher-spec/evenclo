@@ -19,6 +19,7 @@ import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { isValidTimezone, resolveLocalTimes } from '../tz.js';
 import { APP_MODULES, sanitizeModules } from '../app-modules.js';
 import { loadBootstrap } from './attendee.js';
+import { rebuildEventPackage } from '../venue-build.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
 // (file.buffer), which is what uploadEventImage() expects to hand off
@@ -584,6 +585,16 @@ export default function tenantRoutes(pool) {
       );
       if (!rows.length) return res.status(404).json({ error: 'Event not found' });
       res.json(rows[0]);
+      // Venue Maps 2.0: any of the three publish switches changes what the
+      // FENCED package may show (booths behind floorplan_public, seat groups
+      // behind seating_public, the whole package behind venue_map_public) --
+      // see venue-package.js#buildEventPackage. Fire-and-forget, same rule
+      // every push in this codebase follows: a slow or failing rebuild must
+      // never hold up the organizer's save.
+      if (['floorplan_public', 'seating_public', 'venue_map_public']
+          .some((f) => Object.prototype.hasOwnProperty.call(req.body, f))) {
+        rebuildEventPackage(pool, req.params.id).catch((e) => console.error('venue rebuild on publish switch:', e.message));
+      }
     } catch (err) { next(err); }
   });
 

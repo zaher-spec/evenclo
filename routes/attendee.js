@@ -272,6 +272,7 @@ export async function loadBootstrap(pool, event) {
             EXISTS (SELECT 1 FROM exhibitors WHERE event_id = $1 AND status = 'active')  AS directory,
             EXISTS (SELECT 1 FROM event_booth_units WHERE event_id = $1)                 AS floorplan,
             EXISTS (SELECT 1 FROM venue_maps WHERE event_id = $1)                        AS venue,
+            EXISTS (SELECT 1 FROM event_venues WHERE event_id = $1 AND package IS NOT NULL) AS venue_v2,
             EXISTS (SELECT 1 FROM speakers WHERE event_id = $1 AND hidden = false)        AS speakers,
             EXISTS (SELECT 1 FROM sponsors WHERE event_id = $1)                           AS sponsors,
             EXISTS (SELECT 1 FROM badge_templates
@@ -289,7 +290,8 @@ export async function loadBootstrap(pool, event) {
   // The venue map (migration 081) has the same shape and the same trap: rows
   // exist as soon as somebody starts drawing, and GET /api/venue 404s until
   // `venue_map_public` is on.
-  const venue = f.venue && !!event.venue_map_public;
+  // A Venue Maps 2.0 package (091) is the same tab, reached with no 081 rows.
+  const venue = (f.venue || f.venue_v2) && !!event.venue_map_public;
 
   // The e-poster hall, asked separately because `submission_calls` arrives with
   // migration 066 and is not on every environment yet — a missing table has to
@@ -393,6 +395,16 @@ export async function loadBootstrap(pool, event) {
     features: {
       ...derived,
       push: !!process.env.FCM_PROJECT_ID,
+    },
+    // Venue Maps 2.0 (091). v2 = a built package exists, so the app draws the
+    // new map instead of the 081 one. The other three are the organizer's
+    // switches for things that collect or share something; each still needs
+    // the attendee's own consent, which the app asks for separately.
+    venue: {
+      v2: venue && !!f.venue_v2,
+      analytics: !!event.venue_analytics_enabled,
+      proximity: !!event.venue_proximity_enabled,
+      sharing: !!event.venue_sharing_enabled,
     },
     // Which nodes the app draws, and what each is called at THIS event. `label`
     // is null unless the organizer renamed it, so the app keeps its own

@@ -247,6 +247,7 @@
     <nav class="nav">
       <button id="nav-tenants" aria-current="true">Tenants</button>
       <button id="nav-demo">Demo requests<span id="demo-open-count" class="count hidden"></span></button>
+      <button id="nav-beacons">Beacon fleet</button>
     </nav>
     <span class="who">
       <span id="who-name"></span>
@@ -312,6 +313,22 @@
         </div>
       </div>
       <div id="demo-table-wrap"></div>
+    </div>
+
+    <!-- ---- beacon fleet view ---- -->
+    <div id="view-beacons" class="hidden">
+      <div class="panel-header">
+        <h2>Beacon fleet</h2>
+        <button class="btn-primary" id="open-add-beacon">+ Add beacon</button>
+      </div>
+      <p class="sub" style="margin:-8px 0 16px;">evenclo's own rented BLE hardware — platform-wide, redeployed event to event. An event's own installer app deploys and removes these; this list is the inventory.</p>
+      <div id="beacons-table-wrap"></div>
+
+      <div class="section-title">Bulk add</div>
+      <p class="sub" style="margin:0 0 8px;">One label per line, optionally <code>label,uuid,major,minor</code>.</p>
+      <textarea id="beacon-bulk-text" rows="5" placeholder="BCN-001&#10;BCN-002,E2C56DB5-DFFB-48D2-B060-D0F5A71096E0,1,2"></textarea>
+      <button class="btn-secondary" id="beacon-bulk-add" style="margin-top:8px;">Add lines</button>
+      <p class="sub" id="beacon-bulk-msg" style="margin-top:8px;"></p>
     </div>
   </main>
 </div>
@@ -783,12 +800,141 @@ function showView(name) {
   document.getElementById('view-tenants').classList.toggle('hidden', name !== 'tenants');
   document.getElementById('view-tenant-detail').classList.toggle('hidden', name !== 'detail');
   document.getElementById('view-demo-requests').classList.toggle('hidden', name !== 'demo');
-  document.getElementById('nav-tenants').setAttribute('aria-current', String(name !== 'demo'));
+  document.getElementById('view-beacons').classList.toggle('hidden', name !== 'beacons');
+  document.getElementById('nav-tenants').setAttribute('aria-current', String(name === 'tenants' || name === 'detail'));
   document.getElementById('nav-demo').setAttribute('aria-current', String(name === 'demo'));
+  document.getElementById('nav-beacons').setAttribute('aria-current', String(name === 'beacons'));
 }
 
 document.getElementById('nav-tenants').addEventListener('click', () => loadTenants());
 document.getElementById('nav-demo').addEventListener('click', () => loadDemoRequests());
+document.getElementById('nav-beacons').addEventListener('click', () => loadBeacons());
+
+// ---------- beacon fleet ----------
+
+let beacons = [];
+
+async function loadBeacons() {
+  showView('beacons');
+  const wrap = document.getElementById('beacons-table-wrap');
+  wrap.innerHTML = '<div class="empty-state"><p>Loading beacons…</p></div>';
+  try {
+    beacons = await api('/beacon-fleet');
+    renderBeaconsTable();
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty-state"><p>Couldn't load the fleet: ${escapeHtml(err.message)}</p></div>`;
+  }
+}
+
+function renderBeaconsTable() {
+  const wrap = document.getElementById('beacons-table-wrap');
+  if (!beacons.length) {
+    wrap.innerHTML = `<div class="empty-state"><p>No beacons yet. Add the first one, or paste a batch below.</p></div>`;
+    return;
+  }
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>Label</th><th>UUID / major / minor</th><th>Status</th><th>Battery</th><th>Last seen</th><th>Live deployments</th><th>Notes</th><th></th></tr></thead>
+      <tbody>
+        ${beacons.map(b => `
+          <tr data-id="${escapeHtml(b.id)}">
+            <td>${escapeHtml(b.label)}</td>
+            <td style="font-family:monospace; font-size:11.5px;">${escapeHtml(b.ibeacon_uuid || '—')} / ${b.major ?? '—'} / ${b.minor ?? '—'}</td>
+            <td>
+              <select data-field="status" style="padding:4px 6px; font-size:12px;">
+                ${['active', 'lost', 'retired'].map(s => `<option value="${s}" ${b.status === s ? 'selected' : ''}>${s}</option>`).join('')}
+              </select>
+            </td>
+            <td><input data-field="battery_pct" type="number" min="0" max="100" value="${b.battery_pct ?? ''}" style="width:64px; padding:4px 6px; font-size:12px;" /></td>
+            <td>${b.last_seen_at ? new Date(b.last_seen_at).toLocaleString() : '—'}</td>
+            <td>${b.live_deployments}${b.live_deployments ? ' — in use' : ''}</td>
+            <td><input data-field="notes" type="text" value="${escapeHtml(b.notes || '')}" style="width:140px; padding:4px 6px; font-size:12px;" /></td>
+            <td>
+              <button class="btn-text" data-save>Save</button>
+              <button class="btn-text" data-del ${b.live_deployments ? 'disabled title="Remove it from the event first"' : ''}>Delete</button>
+            </td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+  wrap.querySelectorAll('[data-save]').forEach(btn => btn.addEventListener('click', async () => {
+    const row = btn.closest('tr');
+    const id = row.dataset.id;
+    const body = {};
+    row.querySelectorAll('[data-field]').forEach(el => { body[el.dataset.field] = el.value; });
+    if (body.battery_pct === '') body.battery_pct = null;
+    try {
+      await api(`/beacon-fleet/${id}`, { method: 'PATCH', body });
+      showToast('Saved');
+      await loadBeacons();
+    } catch (e) { showToast(e.message); }
+  }));
+  wrap.querySelectorAll('[data-del]').forEach(btn => btn.addEventListener('click', async () => {
+    if (!confirm('Remove this beacon from the fleet? This cannot be undone.')) return;
+    const id = btn.closest('tr').dataset.id;
+    try { await api(`/beacon-fleet/${id}`, { method: 'DELETE' }); await loadBeacons(); }
+    catch (e) { showToast(e.message); }
+  }));
+}
+
+document.getElementById('open-add-beacon').addEventListener('click', () => {
+  const modal = openModal(`
+    <h3>Add beacon</h3>
+    <p class="sub">The label is what the sticker QR says — the installer scans it to look this row up.</p>
+    <form id="create-beacon-form">
+      <label for="bc-label">Label</label>
+      <input id="bc-label" required placeholder="e.g. BCN-014" />
+      <div class="field-row">
+        <div><label for="bc-uuid">iBeacon UUID</label><input id="bc-uuid" placeholder="optional" /></div>
+      </div>
+      <div class="field-row">
+        <div><label for="bc-major">Major</label><input id="bc-major" type="number" placeholder="optional" /></div>
+        <div><label for="bc-minor">Minor</label><input id="bc-minor" type="number" placeholder="optional" /></div>
+      </div>
+      <label for="bc-tx">Tx power (RSSI at 1m)</label>
+      <input id="bc-tx" type="number" value="-59" />
+      <div id="create-beacon-error" class="error-msg hidden"></div>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" id="cancel-create-beacon">Cancel</button>
+        <button type="submit" class="btn-primary">Add beacon</button>
+      </div>
+    </form>
+  `);
+  modal.querySelector('#cancel-create-beacon').addEventListener('click', closeModal);
+  modal.querySelector('#create-beacon-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = modal.querySelector('#create-beacon-error');
+    errEl.classList.add('hidden');
+    const body = {
+      label: modal.querySelector('#bc-label').value.trim(),
+      ibeacon_uuid: modal.querySelector('#bc-uuid').value.trim() || null,
+      major: modal.querySelector('#bc-major').value || null,
+      minor: modal.querySelector('#bc-minor').value || null,
+      tx_power: modal.querySelector('#bc-tx').value || -59,
+    };
+    try {
+      await api('/beacon-fleet', { method: 'POST', body });
+      closeModal();
+      showToast('Beacon added');
+      await loadBeacons();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove('hidden');
+    }
+  });
+});
+
+document.getElementById('beacon-bulk-add').addEventListener('click', async () => {
+  const text = document.getElementById('beacon-bulk-text').value;
+  const msg = document.getElementById('beacon-bulk-msg');
+  if (!text.trim()) return;
+  try {
+    const r = await api('/beacon-fleet/bulk', { method: 'POST', body: { text } });
+    msg.textContent = `${r.created.length} added${r.errors.length ? `, ${r.errors.length} skipped (duplicate or invalid)` : ''}.`;
+    document.getElementById('beacon-bulk-text').value = '';
+    await loadBeacons();
+  } catch (e) { msg.textContent = e.message; }
+});
 
 // ---------- demo requests ----------
 // One fetch, filtered client-side — the list is small and switching filters

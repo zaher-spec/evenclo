@@ -2,853 +2,2142 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Venue map — evenclo.</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Venue Studio — evenclo.</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.css" />
 <style>
 :root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
-  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --amber:#F59E0B;
+  --top:52px; --peek:118px; --half:52vh; }
 * { box-sizing:border-box; margin:0; padding:0; }
-body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
-input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
-input[type=checkbox]{ width:auto; }
-input[type=color]{ padding:2px; height:34px; }
-input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
-label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
-.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
-.btn:hover { border-color:var(--border-lt); }
+html, body { height:100%; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; overflow:hidden; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; width:100%; min-height:34px; }
+input[type=checkbox], input[type=radio] { width:auto; min-height:0; }
+input[type=range] { padding:0; border:0; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:10px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:7px 12px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; text-decoration:none; display:inline-flex; align-items:center; gap:6px; min-height:34px; }
 .btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
-.btn-primary:disabled { opacity:.5; cursor:default; }
-.btn-sm { padding:5px 10px; font-size:11.5px; border-radius:6px; }
+.btn-sm { padding:4px 9px; font-size:11.5px; min-height:30px; }
 .btn-danger { color:var(--danger); }
-.btn.on { background:var(--accent); border-color:var(--accent); color:var(--purple); }
-.topbar { height:50px; display:flex; align-items:center; gap:12px; padding:0 16px; background:var(--surface); border-bottom:1px solid var(--border); }
-.brand { font-weight:800; font-size:14px; color:var(--text); text-decoration:none; }
-.brand span { color:var(--purple2); }
-.event-name { font-weight:600; color:var(--muted); }
-.spacer { flex:1; }
-.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
-.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
-.card h3 { font-size:14px; margin-bottom:3px; }
-.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
-.row { display:flex; gap:12px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
-.inline { display:flex; align-items:center; gap:8px; }
-.hint { font-size:11px; color:var(--dim); margin-top:4px; }
-.item { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
-.item.on { border-color:var(--purple2); background:var(--surface2); }
-.item .it-main { flex:1; min-width:0; cursor:pointer; }
-.item .it-name { font-weight:700; }
-.item .it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
-.empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
-.warn { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
-.good { background:#e6f6ee; border:1px solid #b7e2cd; color:#14684a; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
-.pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; background:var(--surface2); color:var(--purple2); }
+.btn:disabled { opacity:.45; cursor:not-allowed; }
+.row { display:flex; gap:8px; } .row > * { flex:1; min-width:0; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; line-height:1.45; }
+.empty { text-align:center; color:var(--dim); padding:22px 10px; font-size:12.5px; line-height:1.5; }
+.note { border-radius:10px; padding:9px 11px; font-size:12px; line-height:1.5; margin:10px 0; border:1px solid; }
+.note.warn { background:#fdf0e2; border-color:#f0d5ae; color:#8a5a12; }
+.note.good { background:#e6f6ee; border-color:#b7e2cd; color:#14684a; }
+.note.bad  { background:#fdeaea; border-color:#f3c2c2; color:#9b1c1c; }
+.note.info { background:var(--surface2); border-color:var(--border); color:var(--text); }
+.pill { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:600; padding:1px 8px; border-radius:99px; background:var(--surface2); color:var(--muted); white-space:nowrap; }
+.pill.ok { background:rgba(34,197,94,.12); color:#1E7E3A; }
+.pill.warn { background:rgba(245,158,11,.14); color:#B3691B; }
+.pill.bad { background:rgba(239,68,68,.12); color:#B3261E; }
+.mono { font-family:ui-monospace,Menlo,monospace; }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 
-/* ── the plan stage. Geometry is percentages of the canvas, exactly as the
-   public renderer reads it, so what is dragged here is what an attendee sees. */
-.vm-switches { display:flex; flex-wrap:wrap; gap:10px 24px; margin-bottom:14px; }
-.vm-switches label { display:flex; align-items:baseline; gap:7px; font-size:12.5px; flex-wrap:wrap; margin:0; color:var(--text); font-weight:500; }
-.vm-switches .hint { flex-basis:100%; margin:0 0 0 22px; }
-.vm-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
-.vm-stage { border:1px solid var(--border); border-radius:12px; background:var(--surface2); overflow:auto; }
-.vm-canvas { position:relative; aspect-ratio:1.5; background-size:contain; background-position:center; background-repeat:no-repeat; min-width:560px; }
-.vm-canvas.drawing { cursor:crosshair; }
-.vm-pin { position:absolute; cursor:grab; user-select:none; touch-action:none; outline:1px dashed transparent; display:flex; align-items:center; justify-content:center; color:var(--muted); box-sizing:border-box; }
-.vm-pin:hover { outline-color:color-mix(in srgb, var(--purple2) 45%, transparent); }
-.vm-pin.on { outline:1px solid var(--accent); }
-/* A pin with somewhere to go earns a corner mark, so "which of these is
-   clickable" is answerable without opening each one. */
-.vm-pin.linked::after { content:''; position:absolute; inset-block-start:-3px; inset-inline-end:-3px; width:7px; height:7px; border-radius:50%; background:var(--purple2); }
-.vm-h { position:absolute; inset-inline-end:-5px; inset-block-end:-5px; width:12px; height:12px; border-radius:3px; background:var(--accent); cursor:nwse-resize; }
-.vm-r { position:absolute; inset-inline-end:-5px; inset-block-start:-5px; width:12px; height:12px; border-radius:50%; background:var(--purple2); cursor:grab; }
-/* The corridor layer. Editor only — an attendee is shown the route, never the
-   network it was computed from. */
-.vm-net { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-.vm-net polyline { fill:none; stroke:var(--purple2); stroke-width:2.5; stroke-dasharray:5 4; vector-effect:non-scaling-stroke; stroke-linejoin:round; stroke-linecap:round; cursor:pointer; }
-.vm-net polyline.on { stroke:var(--accent); stroke-width:4; stroke-dasharray:none; }
-.vm-net polyline.hitline { stroke:transparent; stroke-width:14; stroke-dasharray:none; }
-.vm-net circle { fill:#fff; stroke:var(--purple2); stroke-width:2; vector-effect:non-scaling-stroke; cursor:grab; }
-.vm-pal { display:flex; gap:4px; flex-wrap:wrap; }
-.vm-pal button { width:30px; height:30px; padding:0; font-size:14px; }
-.vm-legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:10px; font-size:11.5px; color:var(--muted); }
-.vm-audit { margin-top:12px; }
+/* ── the frame: fixed to the viewport, beside (or under) the shell ─────── */
+#vs-app { position:fixed; inset:0; display:flex; flex-direction:column; background:var(--bg); }
+body.evenshell-on #vs-app { inset-inline-start:214px; }
+.vs-top { height:var(--top); flex:none; display:flex; align-items:center; gap:8px; padding:0 12px; background:var(--surface); border-bottom:1px solid var(--border); overflow-x:auto; overflow-y:hidden; }
+.vs-top .title { font-weight:600; font-size:13.5px; white-space:nowrap; }
+.vs-top select { width:auto; max-width:220px; }
+.vs-top .spacer { flex:1; }
+.seg { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; flex:none; }
+.seg button { border:0; background:var(--bg2); padding:6px 12px; font:inherit; font-weight:600; color:var(--muted); cursor:pointer; min-height:32px; }
+.seg button.on { background:var(--purple2); color:#fff; }
+.seg button:disabled { opacity:.4; cursor:not-allowed; }
+.status { font-size:11.5px; color:var(--muted); white-space:nowrap; }
+.status.dirty { color:#B3691B; font-weight:600; }
+.only-tablet { display:none !important; }
 
-.modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
+.vs-body { flex:1; min-height:0; display:grid; grid-template-columns:260px minmax(0,1fr) 320px; }
+.vs-left { overflow-y:auto; background:var(--surface); border-inline-end:1px solid var(--border); padding:12px; }
+.vs-mapwrap { position:relative; min-width:0; overflow:hidden; }
+/* The map never mirrors in Arabic; the chrome around it does. */
+#map, #sat-map { position:absolute; inset:0; direction:ltr; }
+.vs-split #map { inset-inline-end:50%; }
+#sat-map { display:none; inset-inline-start:50%; border-inline-start:2px solid var(--purple2); }
+.vs-split #sat-map { display:block; }
+.vs-insp { background:var(--surface); border-inline-start:1px solid var(--border); display:flex; flex-direction:column; min-height:0; }
+.insp-head { flex:none; padding:10px 12px 8px; border-bottom:1px solid var(--border); }
+.insp-head h2 { font-size:13.5px; font-weight:600; margin-bottom:8px; display:flex; align-items:center; gap:8px; }
+.chips { display:flex; gap:4px; overflow-x:auto; padding-bottom:2px; }
+.chips button { flex:none; border:1px solid var(--border); background:var(--bg2); color:var(--muted); border-radius:99px; padding:4px 10px; font:inherit; font-size:11.5px; font-weight:600; cursor:pointer; min-height:28px; }
+.chips button.on { border-color:var(--purple2); background:var(--surface2); color:var(--purple2); }
+.insp-body { flex:1; min-height:0; overflow-y:auto; padding:4px 12px 20px; }
+.sheet-handle { display:none; }
+section.blk { padding:10px 0; border-bottom:1px solid var(--border); }
+section.blk:last-child { border-bottom:0; }
+section.blk h3 { font-size:12.5px; font-weight:600; margin-bottom:4px; }
+
+/* the toolbar floats over the map, top-left (top-right in Arabic) */
+.vs-tools { position:absolute; top:12px; inset-inline-start:12px; z-index:3; display:flex; gap:3px; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:4px; box-shadow:0 4px 14px rgba(20,16,27,.12); max-width:calc(100% - 24px); overflow-x:auto; }
+.vs-tools .sep { width:1px; align-self:stretch; background:var(--border); margin:2px 3px; flex:none; }
+.tool { flex:none; width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:8px; background:none; color:var(--text); cursor:pointer; font:inherit; }
+.tool svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.tool.on { background:var(--surface2); border-color:var(--purple2); color:var(--purple2); }
+.tool:disabled { opacity:.35; cursor:not-allowed; }
+.vs-hint { position:absolute; top:62px; inset-inline-start:12px; z-index:3; max-width:min(560px, calc(100% - 24px)); background:rgba(20,16,27,.86); color:#F1EDF3; border-radius:9px; padding:7px 10px; font-size:12px; line-height:1.45; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.vs-hint:empty { display:none; }
+.vs-hint select, .vs-hint input { width:auto; min-height:28px; padding:3px 6px; font-size:12px; }
+.vs-hint .btn { min-height:28px; }
+.vs-banner { display:none; position:absolute; top:10px; inset-inline:10px; z-index:3; }
+.vs-ctx { position:absolute; z-index:6; background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:0 10px 30px rgba(20,16,27,.2); padding:4px; min-width:190px; }
+.vs-ctx button { display:flex; width:100%; min-height:44px; align-items:center; padding:0 12px; border:0; background:none; font:inherit; text-align:start; border-radius:7px; cursor:pointer; color:var(--text); }
+.vs-ctx button:hover, .vs-ctx button:focus-visible { background:var(--surface2); }
+.vs-ctx button.danger { color:var(--danger); }
+
+/* left pane: buildings → levels, then layers */
+.lvl-b { margin-bottom:12px; }
+.lvl-b-head { display:flex; align-items:center; gap:6px; font-weight:600; font-size:12px; color:var(--muted); margin-bottom:4px; }
+.lvl-b-head span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.lvl { display:flex; align-items:center; gap:8px; width:100%; padding:8px 10px; border:1px solid var(--border); border-radius:9px; margin-bottom:4px; background:var(--bg2); cursor:pointer; font:inherit; text-align:start; color:var(--text); min-height:40px; }
+.lvl.on { border-color:var(--purple2); background:var(--surface2); }
+.lvl .ord { font-family:ui-monospace,Menlo,monospace; font-size:11px; color:var(--dim); width:22px; flex:none; }
+.lvl .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.layers label { display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:500; color:var(--text); margin:6px 0; text-transform:none; letter-spacing:0; font-family:inherit; }
+.list-item { display:flex; align-items:center; gap:8px; padding:8px 9px; border:1px solid var(--border); border-radius:9px; margin-bottom:5px; cursor:pointer; background:var(--bg2); }
+.list-item.on { border-color:var(--purple2); background:var(--surface2); }
+.list-item .main { flex:1; min-width:0; }
+.list-item .t { font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.list-item .m { font-size:11px; color:var(--muted); margin-top:1px; }
+.list-item img { width:40px; height:40px; object-fit:cover; border-radius:6px; flex:none; }
+.cp-num { width:22px; height:22px; border-radius:50%; background:var(--purple2); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex:none; }
+.rmse { font-size:18px; font-weight:600; }
+.steps { list-style:none; counter-reset:s; }
+.steps li { counter-increment:s; display:flex; gap:8px; padding:6px 0; border-bottom:1px solid var(--border); font-size:12.5px; }
+.steps li::before { content:counter(s); flex:none; width:20px; height:20px; border-radius:50%; background:var(--surface2); color:var(--purple2); font-size:10.5px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; }
+table.tbl { width:100%; border-collapse:collapse; font-size:12px; }
+table.tbl td, table.tbl th { padding:5px 4px; text-align:start; }
+
+.modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:700; }
 .modal-bg.on { display:flex; }
-.modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:560px; }
+.modal { background:var(--surface); border-radius:14px; padding:20px; width:100%; max-width:480px; }
 .modal h3 { font-size:15px; margin-bottom:4px; }
-.modal .sub { color:var(--muted); font-size:12px; margin-bottom:12px; }
+.modal .sub { color:var(--muted); font-size:12px; margin-bottom:6px; line-height:1.5; }
 .modal-foot { display:flex; gap:8px; justify-content:flex-end; margin-top:18px; }
-.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; max-width:90vw; text-align:center; }
+.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:800; max-width:90vw; text-align:center; }
+[dir=rtl] .toast { transform:translateX(50%); }
 .toast.on { opacity:1; }
 .toast.err { background:var(--danger); }
+.maplibregl-ctrl-group button { width:36px; height:36px; }
+
+/* ── tablet, on site: the map fills the screen, levels are a drawer, the
+      inspector is a bottom sheet a thumb can reach, targets are 44 px ────── */
+@media (min-width:761px) and (max-width:1199px) {
+  body.evenshell-on #vs-app { inset-inline-start:0; }
+  #evenshell { display:none !important; }
+  body.vs-nav #evenshell { display:flex !important; box-shadow:0 0 40px rgba(0,0,0,.4); }
+}
+@media (max-width:1199px) {
+  .only-tablet { display:inline-flex !important; }
+  .vs-body { display:block; position:relative; }
+  .vs-mapwrap { position:absolute; inset:0; }
+  .vs-left { position:absolute; top:0; bottom:0; inset-inline-start:0; width:300px; max-width:86vw; z-index:5; transform:translateX(-105%); transition:transform .2s ease-out; box-shadow:0 0 30px rgba(20,16,27,.2); }
+  [dir=rtl] .vs-left { transform:translateX(105%); }
+  body.vs-drawer .vs-left { transform:none; }
+  .vs-insp { position:absolute; inset-inline:0; bottom:0; height:var(--half); z-index:4; border-inline-start:0; border-top:1px solid var(--border); border-radius:16px 16px 0 0; box-shadow:0 -8px 30px rgba(20,16,27,.16); transform:translateY(calc(100% - var(--peek))); transition:transform .2s ease-out; padding-bottom:env(safe-area-inset-bottom); }
+  body.vs-sheet-half .vs-insp { transform:none; }
+  .sheet-handle { display:flex; justify-content:center; align-items:center; width:100%; height:22px; border:0; background:none; cursor:grab; touch-action:none; }
+  .sheet-handle::before { content:''; width:44px; height:5px; border-radius:99px; background:var(--border-lt); }
+  .insp-head { padding-top:0; }
+  .vs-tools { top:auto; bottom:calc(var(--peek) + 12px); inset-inline-start:12px; transition:bottom .2s ease-out; }
+  body.vs-sheet-half .vs-tools { bottom:calc(var(--half) + 12px); }
+  .vs-hint { top:12px; }
+  .tool { width:44px; height:44px; }
+  .btn, .seg button, .chips button, .lvl, .vs-top select { min-height:44px; }
+  input, select { min-height:44px; }
+  .vs-split #map { inset-inline-end:0; bottom:50%; }
+  .vs-split #sat-map { inset-inline-start:0; top:50%; border-inline-start:0; border-top:2px solid var(--purple2); }
+}
+/* ── phone: read-only. A map preview, the checks, the sign sheet and the
+      issues inbox; drawing needs a tablet or larger. ───────────────────── */
+@media (max-width:760px) {
+  body.evenshell-on #vs-app { top:46px; }
+}
+@media (max-width:767px) {
+  .vs-tools, .vs-hint, .hide-ro { display:none !important; }
+  .vs-banner { display:block; }
+  .vs-top .title, #nav-toggle { display:none !important; }
+  .vs-top select { max-width:150px; }
+  .vs-banner { top:auto; bottom:calc(var(--peek) + 10px); }
+}
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
 <body>
-<div class="topbar">
-  <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
-  <span class="event-name" id="event-name">Venue map</span>
-  <span class="spacer"></span>
-  <a class="btn btn-sm" id="public-link" href="#" target="_blank" style="display:none;">View public map ↗</a>
-  <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
-</div>
-
-<div class="wrap">
-  <div class="card">
-    <h3>Publishing</h3>
-    <p class="sub">The venue map is your building's own plan, with the halls, rooms, gates and stairs marked on it — and walking directions between them.</p>
-    <div class="vm-switches">
-      <label><input type="checkbox" id="vm-public" /> <span>Publish the venue map</span>
-        <span class="hint">Puts it on <code>/venue</code> and lets you add a Venue Map section to any page.</span></label>
+<div id="vs-app">
+  <header class="vs-top">
+    <button class="btn btn-sm only-tablet" id="nav-toggle" aria-label="Menu">☰</button>
+    <button class="btn btn-sm only-tablet" id="drawer-toggle">Levels</button>
+    <span class="title">Venue Studio</span>
+    <select id="venue-pick" aria-label="Venue"></select>
+    <div class="seg" role="tablist" aria-label="What you are editing">
+      <button id="mode-venue" class="on" role="tab">Venue</button>
+      <button id="mode-event" role="tab">This event</button>
     </div>
-  </div>
-
-  <div class="card">
-    <h3>Maps</h3>
-    <p class="sub">One map is one plan canvas: a floor, a building, or the whole site. A map can also be laid <b>over</b> a hall's floor plan or a seating room, which is what lets a walking route end at a stand or a chair rather than at the door.</p>
-    <div id="maps-list"></div>
-    <button class="btn btn-primary btn-sm" id="map-add" style="margin-top:10px;">Add a map</button>
-  </div>
-
-  <div class="card" id="plan-card">
-    <h3 id="plan-title">Plan</h3>
-    <p class="sub">Click a palette item to drop it, then drag to move, the corner square to resize, the top dot to rotate. Click a pin to give it a name, a colour and somewhere to go.</p>
-    <div id="plan-warn"></div>
-    <div class="vm-bar">
-      <button class="btn btn-sm" id="vm-bg">Background plan</button>
-      <button class="btn btn-sm" id="vm-draw">Draw a corridor</button>
-      <button class="btn btn-sm" id="vm-check">Check the network</button>
-      <button class="btn btn-sm" id="vm-test">Test a route</button>
-      <span class="spacer"></span>
-      <button class="btn btn-sm" id="zoom-out">−</button>
-      <button class="btn btn-sm" id="zoom-in">+</button>
-    </div>
-    <div class="vm-bar">
-      <span style="font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;">Add</span>
-      <span class="vm-pal" id="vm-pal"></span>
-      <span class="spacer"></span>
-      <label class="inline" style="margin:0;font-size:12px;font-weight:500;color:var(--text);text-transform:none;letter-spacing:0;">
-        <input type="checkbox" id="vm-hide" /> Hide what I drew, keep it clickable</label>
-      <label class="inline" id="vm-peek-wrap" style="margin:0;display:none;font-size:12px;font-weight:500;color:var(--text);text-transform:none;letter-spacing:0;">
-        <input type="checkbox" id="vm-peek" checked /> …but show it while I edit</label>
-    </div>
-    <div id="vm-sel"></div>
-    <div id="vm-draw-note"></div>
-    <div class="vm-stage" id="vm-stage"><div class="vm-canvas" id="vm-canvas"></div></div>
-    <div class="vm-legend">
-      <span>Click a pin to edit it · shift-click to add to the selection · a dot in the corner means it links somewhere</span>
-    </div>
-    <div id="vm-audit" class="vm-audit"></div>
+    <span class="spacer"></span>
+    <span class="status" id="save-status"></span>
+    <a class="btn btn-sm hide-ro" id="legacy-link" href="/venue-legacy.html">Old editor</a>
+    <button class="btn btn-sm hide-ro" id="btn-save">Save</button>
+    <button class="btn btn-sm" id="btn-validate">Validate</button>
+    <button class="btn btn-sm btn-primary hide-ro" id="btn-publish">Publish version</button>
+  </header>
+  <div class="vs-body" id="vs-body">
+    <aside class="vs-left" id="vs-left" aria-label="Buildings, levels and layers"></aside>
+    <main class="vs-mapwrap" id="mapwrap">
+      <div id="map" aria-label="Venue map"></div>
+      <div id="sat-map" aria-label="Satellite imagery"></div>
+      <div class="vs-tools" id="vs-tools" role="toolbar" aria-label="Drawing tools"></div>
+      <div class="vs-hint" id="vs-hint" role="status"></div>
+      <div class="vs-banner"><div class="note warn" style="margin:0;">Drawing needs a tablet or larger. Here you can preview the map, read the checks, print signs and work the issues inbox.</div></div>
+    </main>
+    <aside class="vs-insp" id="vs-insp" aria-label="Inspector">
+      <button class="sheet-handle" id="sheet-handle" aria-label="Expand or collapse the panel"></button>
+      <div class="insp-head"><h2 id="insp-title">Inspector</h2><div class="chips" id="insp-chips" role="tablist"></div></div>
+      <div class="insp-body" id="insp-body"></div>
+    </aside>
   </div>
 </div>
-
-<div class="modal-bg" id="modal-bg"><div class="modal" id="modal"></div></div>
-<div class="toast" id="toast"></div>
+<div class="modal-bg" id="modal-bg"><div class="modal" id="modal" role="dialog" aria-modal="true"></div></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5/dist/maplibre-gl.js"></script>
 <script type="module">
-// venue-map.js is THE pin vocabulary and wayfind.js is THE pathfinder, both
-// shared with venue-map-renderer.js on the server. Importing them is the whole
-// reason this script is a module: a route the organizer tested here has to be
-// the route the attendee walks, and a gate has to be drawn the same way twice.
-import { PIN_KINDS, AISLE, pinKind, pinHtml, centreOf, aislesFrom, destinationsOf, LINK_TARGETS, PIN_CSS } from '/venue-map.js';
-import { DECOR_CSS } from '/seat-decor.js';
-import { buildGraph, route, audit, metres, eta, routeSvg, ROUTE_CSS } from '/wayfind.js';
+// Venue Studio: the organizer's editor for Venue Maps 2.0 (docs/VENUE_MAPS_2.md
+// section 5.1 is the UX, docs/VENUE_MAPS_2_SPEC.md sections 1, 3 and 4 the
+// frames, the package and the endpoints this page speaks to).
+//
+// Every coordinate this page STORES is level metres (x right, y down). Lng/lat
+// exists only on the way to MapLibre and back, and both directions go through
+// georef.js -- the same file the server builds the package with and the phones
+// carry -- so what is drawn here lands where the attendee's map puts it. The
+// route tester is wayfind.js's venueRoute for the same reason.
+import { levelAffine, applyAffine, toLevel, fitGeoref, knownDimensionWidth, metresToPct,
+         pctToMetres, applyPlacement, invertPlacement, distanceM, enuFromLngLat } from '/georef.js';
+import { venueRoute, stepText, meshNearest } from '/wayfind.js';
 
-document.head.insertAdjacentHTML('beforeend', `<style>${DECOR_CSS}${PIN_CSS}${ROUTE_CSS}</style>`);
+// ── constants ─────────────────────────────────────────────────────────
+// Satellite imagery is for georeferencing only, and which provider is an open
+// business and licence decision (VENUE_MAPS_2.md section 8): tracing over
+// imagery derives geometry from it, which some providers' terms forbid. Until
+// one is chosen this stays null and the georeference pane asks for typed
+// "lat, lng" pairs from any map app instead. Set it to an XYZ template such as
+// 'https://tiles.example/{z}/{x}/{y}.jpg' once a provider is signed.
+const SATELLITE_TILES = null;
+const SATELLITE_ATTRIBUTION = '';
+// ponytail: MapLibre's public demo glyph host (Noto Sans covers Arabic). Move
+// the PBFs to the asset bucket in phase 0 and point this at them.
+const GLYPHS_URL = 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf';
+const FONT = ['Noto Sans Regular'];
+const RTL_PLUGIN = 'https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js';
+// The adapter's own +esm bundle imports terra-draw@1.30.0/+esm; importing the
+// SAME url here means one module instance, not two copies of the store.
+const TD_URL = 'https://cdn.jsdelivr.net/npm/terra-draw@1.30.0/+esm';
+const TD_ADAPTER_URL = 'https://cdn.jsdelivr.net/npm/terra-draw-maplibre-gl-adapter@1.4.1/+esm';
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/';
+// An unscaled level (width_m NULL) is drawn at this provisional width so there
+// is something to trace on. Publishing refuses it until it has a real scale,
+// and scaling rescales whatever was traced in the meantime.
+const PROVISIONAL_W = 100;
+const C = { pu:'#6B3FA0', puL:'#9A6BD0', em:'#E8722C', tx:'#1A1523', tx2:'#5C5470', tx3:'#9B93A8', bd:'#D6D1E0', er:'#EF4444', wn:'#F59E0B', ok:'#22C55E', paper:'#FFFFFF', bg:'#F3F0F6' };
+const AMENITIES = [
+  ['wc','Toilets','WC'], ['prayer','Prayer room','PR'], ['food','Food','F'], ['info','Information','i'],
+  ['first_aid','First aid','+'], ['atm','ATM','$'], ['entrance','Entrance','IN'], ['exit','Exit','EX'],
+  ['stairs','Stairs','ST'], ['elevator','Lift','L'], ['escalator','Escalator','ES'], ['ramp','Ramp','R'],
+  ['registration','Registration','REG'], ['parking','Parking','P'],
+];
+const CONNECTOR_KINDS = [['stairs','Stairs'], ['elevator','Lift'], ['escalator','Escalator'], ['ramp','Ramp']];
+const POLY_KINDS = { venue: [['unit','Unit (hall, room, corridor)'], ['obstacle','Obstacle (not walkable)']],
+                     event: [['closure','Closure'], ['obstacle','Temporary obstacle'], ['unit','Lounge / area']] };
+const TOOLS = {
+  select:    ['Select and edit', '<path d="M5 3l12 7-5 1.5L9.5 17z"/>'],
+  polygon:   ['Polygon', '<path d="M4 8l6-5 8 4-2 10H6z"/>'],
+  rectangle: ['Rectangle', '<rect x="3.5" y="5.5" width="13" height="9" rx="1"/>'],
+  line:      ['Wall', '<path d="M3 15L17 5"/><path d="M5 17L19 7" opacity=".45"/>'],
+  point:     ['Amenity point', '<circle cx="10" cy="8" r="3"/><path d="M10 11v6"/>'],
+  connector: ['Connector (stairs, lift…)', '<path d="M3 16h4v-4h4V8h4V4h2"/>'],
+  label:     ['Label', '<path d="M4 5h12M10 5v11"/>'],
+  hall:      ['Place a hall', '<rect x="4" y="4" width="12" height="12" rx="1"/><path d="M4 9h12M9 4v12"/>'],
+  scale:     ['Scale: known dimension', '<path d="M3 13l10-10 4 4-10 10z"/><path d="M7 9l1.5 1.5M9.5 6.5L11 8"/>'],
+  georef:    ['Georeference', '<circle cx="10" cy="10" r="7"/><path d="M3 10h14M10 3c3 3 3 11 0 14M10 3c-3 3-3 11 0 14"/>'],
+  anchor:    ['Place a sign', '<path d="M10 2v16"/><rect x="4" y="3" width="11" height="6" rx="1"/>'],
+  room:      ['Place a seating room', '<rect x="3" y="3" width="14" height="14" rx="1"/><circle cx="7.5" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/><circle cx="7.5" cy="12.5" r="1"/><circle cx="12.5" cy="12.5" r="1"/>'],
+  routepin:  ['Drop a route start', '<path d="M10 18s5-5 5-9a5 5 0 00-10 0c0 4 5 9 5 9z"/><circle cx="10" cy="9" r="1.6"/>'],
+};
+const TOOLBAR = { venue: ['select','polygon','rectangle','line','point','connector','label','|','hall','scale','georef'],
+                  event: ['select','polygon','rectangle','line','point','label','|','anchor','room','routepin'] };
+const PANELS = {
+  venue: [['inspect','Selection'], ['level','Level'], ['place','Halls'], ['scale','Scale'], ['georef','Georeference'], ['import','Import'], ['checks','Checks']],
+  event: [['package','Package'], ['inspect','Selection'], ['closures','Event features'], ['rooms','Seating'], ['signs','Signs'], ['route','Route tester'], ['issues','Issues'], ['footfall','Footfall']],
+};
+const READONLY_PANELS = { venue: ['checks'], event: ['signs', 'issues'] };
+const PANEL_TOOL = { place:'hall', scale:'scale', georef:'georef', rooms:'room' };
 
-// Staging runs the same image on dev.evenclo.com, so every link to an event
-// must be built from the host we are actually on — a literal evenclo.com here
-// is a staging screen sending someone into production.
-const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
-const EVENT_ID = new URLSearchParams(location.search).get('event');
+const Q = new URLSearchParams(location.search);
+const EVENT_ID = Q.get('event');
+const DEMO = Q.get('demo') === '1';
 
-const state = {
-  ev:null, maps:[], pins:[], catalog:{ seating_rooms:[], halls:[], session_rooms:[] },
-  map:null, zoom:1, sel:new Set(), peek:true,
-  drawing:null,      // a corridor being drawn: [{x,y}, …]
-  answer:null,       // the tested route, drawn over the plan
-  auditNote:null,
+// ── state ─────────────────────────────────────────────────────────────
+const S = {
+  ev:null, tz:'UTC', venues:[], venueId:null, studio:null, levelId:null,
+  features:[],            // draft rows, level metres; scope 'venue' | 'event'
+  dirty:new Set(), dirtyEvent:new Set(), eventRev:0,
+  eventData:null, booths:[],
+  mode:'venue', panel:'level', tool:'select', sel:new Set(), editing:null,
+  opt:{ poly:'unit', polyEvent:'closure', amenity:'wc', thickness:0.2, conn:{ group:'', kind:'stairs', direction:'', accessible:false } },
+  place:null,             // {kind:'hall'|'room', id, t:{x,y,rot,scale}, W, A}
+  measure:[], geo:null, route:null, routeFrom:null, routeTo:null, accessible:false,
+  proposal:null, issues:null, heat:null, anchorSel:null, signSel:new Set(),
+  layers:{ plan:true, planOpacity:.85, units:true, walls:true, points:true, booths:true, onion:false, extrude:false, anchors:true, reports:true, heat:true },
+  readonly:false, mapReady:false,
 };
 
+const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const round1 = n => Math.round(n * 10) / 10;
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'f-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+const r2 = n => Math.round(n * 100) / 100;
+const fmtM = n => (n >= 100 ? Math.round(n) : Math.round(n * 10) / 10) + ' m';
+const fmtT = iso => iso ? EvenTz.fmt(iso, S.tz, { dateStyle:'medium', timeStyle:'short' }) : '';
 
 let toastT;
 function toast(msg, err) {
-  const el = document.getElementById('toast');
+  const el = $('toast');
   el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on');
-  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3400);
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), err ? 6000 : 3400);
 }
 async function api(path, opts = {}) {
+  if (DEMO) return demoApi(path, opts);
+  const isForm = opts.body instanceof FormData;
   const res = await fetch('/dashboard/api' + path, {
     ...opts, credentials:'include',
-    headers:{ 'Content-Type':'application/json', ...(opts.headers||{}) },
-    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
+    headers: isForm ? (opts.headers || {}) : { 'Content-Type':'application/json', ...(opts.headers || {}) },
+    body: opts.body && !isForm && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) { const e = new Error(data.error || `HTTP ${res.status}`); e.status = res.status; e.data = data; throw e; }
   return data;
 }
-const closeModal = () => document.getElementById('modal-bg').classList.remove('on');
-function openModal(html) {
-  document.getElementById('modal').innerHTML = html;
-  document.getElementById('modal-bg').classList.add('on');
-  document.querySelectorAll('#modal [data-close]').forEach(b => b.addEventListener('click', closeModal));
-}
-document.getElementById('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') closeModal(); });
+const upload = (path, file, extra = {}) => { const fd = new FormData(); for (const [k, v] of Object.entries(extra)) fd.append(k, v); fd.append('file', file); return api(path, { method:'POST', body:fd }); };
+const imageAspect = file => new Promise(res => { const u = URL.createObjectURL(file), i = new Image(); i.onload = () => { res(i.naturalWidth / i.naturalHeight || 1.5); URL.revokeObjectURL(u); }; i.onerror = () => res(1.5); i.src = u; });
 
-// ── derived views ────────────────────────────────────────
-const currentMap = () => state.maps.find(m => m.id === state.map) || null;
-const mapPins  = () => state.pins.filter(p => p.map_id === state.map);
-const boxPins  = () => mapPins().filter(p => p.kind !== AISLE);
-const linePins = () => mapPins().filter(p => p.kind === AISLE);
-const aspectOf = m => Number(m && m.plan_aspect) || 1.5;
-
-// The map a route is computed on, rebuilt whenever the corridors change. Held
-// rather than recomputed per test: splitting every corridor on every keystroke
-// is work nobody asked for.
-let graph = null;
-const netDirty = () => { graph = null; };
-function graphOf() {
-  const m = currentMap();
-  if (!m) return null;
-  if (!graph) graph = buildGraph(aislesFrom(linePins()), aspectOf(m));
-  return graph;
-}
-function destsOf() {
-  const m = currentMap();
-  if (!m) return [];
-  return destinationsOf(m, mapPins(), { booths: m.booths || [], groups: m.groups || [] });
-}
-
-// ── maps ─────────────────────────────────────────────────
-function renderMaps() {
-  const list = document.getElementById('maps-list');
-  if (!state.maps.length) {
-    list.innerHTML = `<div class="empty">No maps yet. Add one and upload your venue's plan to start.</div>`;
-    return;
-  }
-  list.innerHTML = state.maps.map(m => {
-    const mine = state.pins.filter(p => p.map_id === m.id);
-    const pins = mine.filter(p => p.kind !== AISLE).length;
-    const lines = mine.length - pins;
-    const bound = m.hall_id ? (state.catalog.halls.find(h => h.id === m.hall_id) || {}).name
-                : m.seating_room_id ? (state.catalog.seating_rooms.find(r => r.id === m.seating_room_id) || {}).name
-                : null;
-    return `<div class="item${m.id === state.map ? ' on' : ''}">
-      <div class="it-main" data-map="${m.id}">
-        <div class="it-name">${esc(m.name)}${bound ? ` <span class="pill">over ${esc(bound)}</span>` : ''}${m.hide_layout ? ' <span class="pill">layout hidden</span>' : ''}</div>
-        <div class="it-meta">${pins} pin${pins === 1 ? '' : 's'} · ${lines} corridor${lines === 1 ? '' : 's'} · ${m.plan_width_m} m wide${m.plan_image_url ? '' : ' · no background yet'}</div>
-      </div>
-      <button class="btn btn-sm" data-edit-map="${m.id}">Edit</button>
-      <button class="btn btn-sm btn-danger" data-del-map="${m.id}">Delete</button>
-    </div>`;
-  }).join('');
-}
-
-function mapModal(map) {
-  const m = map || { name:'', plan_width_m:60, hall_id:null, seating_room_id:null };
-  const bind = m.hall_id ? 'hall:' + m.hall_id : m.seating_room_id ? 'room:' + m.seating_room_id : '';
-  openModal(`<h3>${map ? 'Edit map' : 'Add a map'}</h3>
-    <p class="sub">The map carries the background drawing and how wide it is in the real world. Everything on it is stored as a percentage of that drawing.</p>
-    <label>Name</label><input id="m-name" value="${esc(m.name)}" placeholder="Ground floor" />
-    <div class="row">
-      <div><label>How wide is this drawing, in metres?</label>
-        <input id="m-width" type="number" min="1" max="5000" value="${m.plan_width_m ?? 60}" />
-        <div class="hint">Left to right, across the whole plan. Walking distances and times are worked out from it — get it roughly right and the routes are roughly right.</div></div>
-      <div><label>Lay this map over…</label>
-        <select id="m-bind">
-          <option value="">Nothing — it is its own drawing</option>
-          ${state.catalog.halls.map(h => `<option value="hall:${h.id}"${bind === 'hall:' + h.id ? ' selected' : ''}>Floor plan — ${esc(h.name)}</option>`).join('')}
-          ${state.catalog.seating_rooms.map(r => `<option value="room:${r.id}"${bind === 'room:' + r.id ? ' selected' : ''}>Seating — ${esc(r.name)}</option>`).join('')}
-        </select>
-        <div class="hint">An overlay borrows that plan's drawing, so corridors you draw on it can lead to a stand or a chair, not just to the room.</div></div>
-    </div>
-    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
-      <button class="btn btn-primary" id="m-save">${map ? 'Save' : 'Add map'}</button></div>`);
-  document.getElementById('m-save').addEventListener('click', async () => {
-    const b = document.getElementById('m-bind').value;
-    const body = {
-      name: document.getElementById('m-name').value.trim(),
-      plan_width_m: Number(document.getElementById('m-width').value) || 60,
-      hall_id: b.startsWith('hall:') ? b.slice(5) : null,
-      seating_room_id: b.startsWith('room:') ? b.slice(5) : null,
-    };
-    if (!body.name) return toast('Name is required', true);
-    try {
-      if (map) await api(`/venue/maps/${map.id}`, { method:'PATCH', body });
-      else { const created = await api(`/events/${EVENT_ID}/venue/maps`, { method:'POST', body }); state.map = created.id; }
-      closeModal(); await load(); toast('Saved');
-    } catch (e) { toast(e.message, true); }
+// A small form modal: good for a tablet, where prompt() is a system dialog in
+// the middle of the map. Resolves with the values, or null on cancel.
+function ask(title, sub, fields, okLabel = 'Save') {
+  return new Promise(resolve => {
+    $('modal').innerHTML = `<h3>${esc(title)}</h3>${sub ? `<p class="sub">${sub}</p>` : ''}
+      ${fields.map(f => `<label for="ask-${f.k}">${esc(f.label)}</label>${f.options
+        ? `<select id="ask-${f.k}">${f.options.map(o => `<option value="${esc(o[0])}"${String(o[0]) === String(f.v ?? '') ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`
+        : `<input id="ask-${f.k}" type="${f.type || 'text'}" value="${esc(f.v ?? '')}" ${f.dir ? `dir="${f.dir}"` : ''} placeholder="${esc(f.ph || '')}" />`}`).join('')}
+      <div class="modal-foot"><button class="btn" id="ask-no">Cancel</button><button class="btn btn-primary" id="ask-ok">${esc(okLabel)}</button></div>`;
+    $('modal-bg').classList.add('on');
+    const done = v => { $('modal-bg').classList.remove('on'); resolve(v); };
+    $('ask-no').onclick = () => done(null);
+    $('ask-ok').onclick = () => done(Object.fromEntries(fields.map(f => [f.k, $('ask-' + f.k).value.trim()])));
+    const first = fields[0] && $('ask-' + fields[0].k); if (first) first.focus();
   });
 }
+$('modal-bg').addEventListener('click', e => { if (e.target.id === 'modal-bg') $('modal-bg').classList.remove('on'); });
 
-document.getElementById('map-add').addEventListener('click', () => mapModal(null));
-document.getElementById('maps-list').addEventListener('click', async e => {
-  const pick = e.target.closest('[data-map]');
-  if (pick) { state.map = pick.dataset.map; state.sel.clear(); state.answer = null; state.auditNote = null; netDirty(); renderMaps(); renderPlan(); return; }
-  const ed = e.target.dataset.editMap;
-  if (ed) return mapModal(state.maps.find(m => m.id === ed));
-  const del = e.target.dataset.delMap;
-  if (!del) return;
-  const m = state.maps.find(x => x.id === del);
-  if (!confirm(`Delete ${m.name}? Its pins and corridors go with it, and any pin elsewhere that pointed at it stops linking.`)) return;
-  try { await api(`/venue/maps/${del}`, { method:'DELETE' }); state.map = null; await load(); toast('Map deleted'); }
-  catch (err) { toast(err.message, true); }
+// ── derived views ─────────────────────────────────────────────────────
+const lvl = (id = S.levelId) => (S.studio && S.studio.levels.find(l => l.id === id)) || null;
+const widthOf = l => Number(l && l.width_m) || PROVISIONAL_W;
+const aspectOf = l => Number(l && l.plan_aspect) || 1.5;
+const heightOf = l => widthOf(l) / aspectOf(l);
+const origin = () => (S.studio && S.studio.venue && S.studio.venue.origin) || null;
+const affineOf = l => levelAffine(l, origin());
+const pkg = () => (S.eventData && S.eventData.preview) || null;
+const ll = (c, p) => { const r = applyAffine(c, p); return [r.lng, r.lat]; };
+const levelFeats = (id = S.levelId) => S.features.filter(f => f.level_id === id);
+const scaled = l => !!(l && Number(l.width_m) > 0);
+const anchored = l => !!(l && l.georef && l.georef.params);
+
+// The one conversion each way, for any GeoJSON geometry.
+function toLngLatGeometry(geom, c) {
+  const f = a => typeof a[0] === 'number' ? ll(c, { x:a[0], y:a[1] }) : a.map(f);
+  return { type:geom.type, coordinates:f(geom.coordinates) };
+}
+function toLevelGeometry(geom, c) {
+  const f = a => { if (typeof a[0] !== 'number') return a.map(f); const p = toLevel(c, { lng:a[0], lat:a[1] }); return [r2(p.x), r2(p.y)]; };
+  return { type:geom.type, coordinates:f(geom.coordinates) };
+}
+function coordsOf(geom) {
+  const out = [];
+  const walk = a => { if (typeof a[0] === 'number') out.push(a); else a.forEach(walk); };
+  if (geom && geom.coordinates) walk(geom.coordinates);
+  return out;
+}
+const lngLatToLevel = (lngLat, l = lvl()) => { const p = toLevel(affineOf(l), { lng:lngLat.lng, lat:lngLat.lat }); return { x:r2(p.x), y:r2(p.y) }; };
+
+// ── booths and seats, live from the placements ────────────────────────
+// A hall's booths are PLACED, never copied: their % geometry goes through the
+// hall's transform every render, so dragging the hall drags its booths.
+function hallTransform(hall) {
+  if (S.place && S.place.kind === 'hall' && S.place.id === hall.id) return S.place.t;
+  return hall.placement && hall.placement.level_id === S.levelId ? hall.placement.transform : null;
+}
+function rectCorners(g) {       // % rect with rot about its centre -> hall-local % corners
+  const pts = [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]];
+  return pts;
+}
+function boothRing(hall, t, g) {
+  const A = Number(hall.plan_aspect) || 1.5, W = Number(hall.plan_width_m) || 60;
+  const m = rectCorners(g).map(([x, y]) => pctToMetres({ x, y }, A, W));
+  const cx = (m[0].x + m[2].x) / 2, cy = (m[0].y + m[2].y) / 2;
+  const rot = { x:0, y:0, rot:Number(g.rot) || 0, scale:1 };
+  const ring = m.map(p => { const q = applyPlacement(rot, { x:p.x - cx, y:p.y - cy }); return applyPlacement(t, { x:q.x + cx, y:q.y + cy }); });
+  ring.push(ring[0]);
+  return ring.map(p => [p.x, p.y]);
+}
+function boothFeatures() {
+  const out = [];
+  const halls = (S.studio && S.studio.halls) || [];
+  const liveHalls = new Set();
+  for (const h of halls) {
+    const t = hallTransform(h);
+    if (!t) continue;
+    liveHalls.add(h.id);
+    for (const b of S.booths.filter(b => b.hall_id === h.id && b.geometry && Number(b.geometry.w) > 0)) {
+      out.push({ type:'Feature', geometry:{ type:'Polygon', coordinates:[boothRing(h, t, b.geometry)] },
+        properties:{ kind:'booth', label:b.code || '', status:b.status || '', company:b.company_name || '' } });
+    }
+  }
+  // Seat groups (and booths of halls this page has no rows for) come from the
+  // preview package, which the server built with the saved placements.
+  const p = pkg();
+  if (p && p.features) for (const f of p.features.features || []) {
+    const pr = f.properties || {};
+    if (pr.level_id !== S.levelId) continue;
+    if (pr.feature_type === 'seat_group') out.push({ type:'Feature', geometry:f.geometry, properties:{ kind:'seat', label:pr.label || '' } });
+    else if (pr.feature_type === 'booth' && !S.booths.length) out.push({ type:'Feature', geometry:f.geometry, properties:{ kind:'booth', label:pr.code || '', status:pr.status || '', company:pr.company_name || '' } });
+  }
+  return out;
+}
+
+// ── placement geometry (halls and seating rooms) ───────────────────────
+function placeSize(p) { return { W:p.W, H:p.W / p.A }; }
+function placeRing(p, t = p.t) {
+  const { W, H } = placeSize(p);
+  const ring = [[0, 0], [W, 0], [W, H], [0, H], [0, 0]].map(([x, y]) => applyPlacement(t, { x, y }));
+  return ring.map(q => [q.x, q.y]);
+}
+function placeCentre(p) { const { W, H } = placeSize(p); return applyPlacement(p.t, { x:W / 2, y:H / 2 }); }
+function placeHandles(p) {
+  const { W, H } = placeSize(p);
+  const lift = Math.max(1.5, H * 0.08) / (Number(p.t.scale) || 1);
+  return { rot: applyPlacement(p.t, { x:W / 2, y:-lift }), scale: applyPlacement(p.t, { x:W, y:H }) };
+}
+// Keep the centre where it is while rot or scale changes -- that is what a
+// person turning a hall on a plan expects, and what makes a slider usable.
+function setAboutCentre(p, rot, scale) {
+  const c = placeCentre(p);
+  const { W, H } = placeSize(p);
+  const t = { x:0, y:0, rot, scale };
+  const off = applyPlacement(t, { x:W / 2, y:H / 2 });
+  p.t = { x:r2(c.x - off.x), y:r2(c.y - off.y), rot:Math.round(rot * 10) / 10, scale:Math.round(scale * 1000) / 1000 };
+}
+function allPlacements() {
+  const out = [];
+  for (const h of (S.studio && S.studio.halls) || []) {
+    const t = hallTransform(h);
+    if (t) out.push({ kind:'hall', id:h.id, name:h.name, t, W:Number(h.plan_width_m) || 60, A:Number(h.plan_aspect) || 1.5 });
+  }
+  if (S.mode === 'event' && S.eventData) {
+    for (const r of S.eventData.seating_rooms || []) {
+      const live = S.place && S.place.kind === 'room' && S.place.id === r.id ? S.place.t : null;
+      const sp = (S.eventData.seating_placements || []).find(x => x.seating_room_id === r.id);
+      const t = live || (sp && sp.level_id === S.levelId ? sp.transform : null);
+      if (t) out.push({ kind:'room', id:r.id, name:r.name, t, W:roomWidth(r), A:Number(r.plan_aspect) || 1.5 });
+    }
+  }
+  return out;
+}
+// ponytail: seating_rooms carries no width; 20 m is the starting guess and the
+// placement's scale is what makes it true. Add a column if rooms need one.
+const roomWidth = r => Number(r.plan_width_m) || 20;
+
+// ── the map ────────────────────────────────────────────────────────────
+try { maplibregl.setRTLTextPlugin(RTL_PLUGIN, true); } catch (e) { /* already set */ }
+const map = new maplibregl.Map({
+  container:'map', center:[0, 0], zoom:19, maxZoom:24, minZoom:10,
+  attributionControl:false, dragRotate:false, pitchWithRotate:false, boxZoom:false,
+  style:{ version:8, glyphs:GLYPHS_URL, sources:{}, layers:[{ id:'bg', type:'background', paint:{ 'background-color':C.bg } }] },
 });
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.NavigationControl({ showCompass:false }), 'top-right');
+const coarse = matchMedia('(pointer: coarse)').matches;
 
-// ── the plan ─────────────────────────────────────────────
-function pinBoxHtml(p) {
-  const g = p.geometry || {};
-  const k = pinKind(p.kind) || {};
-  return `<div class="vm-pin${state.sel.has(p.id) ? ' on' : ''}${p.link ? ' linked' : ''}" data-p="${p.id}"
-    title="${esc(p.text || k.label || p.kind)}"
-    style="left:${g.x}%;top:${g.y}%;width:${g.w}%;height:${g.h}%;${p.color ? `color:${esc(p.color)};` : ''}${g.rot ? `transform:rotate(${g.rot}deg);--rot:${g.rot}deg;` : ''}">
-    ${pinHtml(p)}
-    <span class="vm-h" data-rz="1"></span><span class="vm-r" data-rot="1"></span>
-  </div>`;
+const EMPTY = { type:'FeatureCollection', features:[] };
+const SRC = ['frame','onion','feat','booths','place','handles','proposal','route','places','anchors','reports','issues','tool','heat'];
+const byFt = (...ft) => ['in', ['get', 'ft'], ['literal', ft]];
+const isPt = ['==', ['geometry-type'], 'Point'];
+const notPt = ['!=', ['geometry-type'], 'Point'];
+const isPoly = ['==', ['geometry-type'], 'Polygon'];
+const isLine = ['==', ['geometry-type'], 'LineString'];
+const selC = (base) => ['case', ['==', ['get', 'sel'], 1], C.em, base];
+const dimO = (o) => ['case', ['==', ['get', 'dim'], 1], o * 0.4, o];
+// Walls are metres thick, so their pixel width follows the zoom exactly:
+// w0 is the width at zoom 0 and every stop doubles it.
+const wallWidth = ['interpolate', ['exponential', 2], ['zoom'],
+  ...[12, 14, 16, 18, 20, 22, 24].flatMap(z => [z, ['max', 1.2, ['*', ['get', 'w0'], Math.pow(2, z)]]])];
+
+function addLayers() {
+  for (const s of SRC) map.addSource(s, { type:'geojson', data:EMPTY });
+  const L = (def) => map.addLayer(def);
+  L({ id:'frame-fill', type:'fill', source:'frame', paint:{ 'fill-color':C.paper } });
+  L({ id:'frame-line', type:'line', source:'frame', paint:{ 'line-color':C.bd, 'line-width':1 } });
+  L({ id:'onion-line', type:'line', source:'onion', paint:{ 'line-color':C.tx2, 'line-opacity':.25, 'line-width':1.2 } });
+  L({ id:'heat', type:'heatmap', source:'heat', paint:{ 'heatmap-weight':['get', 'w'], 'heatmap-radius':['interpolate', ['linear'], ['zoom'], 16, 12, 22, 60], 'heatmap-opacity':.7 } });
+  L({ id:'f-unit', type:'fill', source:'feat', filter:['all', isPoly, byFt('unit')], paint:{ 'fill-color':selC(C.pu), 'fill-opacity':dimO(.07) } });
+  L({ id:'f-obst', type:'fill', source:'feat', filter:['all', isPoly, byFt('obstacle', 'fixture')], paint:{ 'fill-color':selC(C.tx2), 'fill-opacity':dimO(.28) } });
+  L({ id:'f-closure', type:'fill', source:'feat', filter:['all', isPoly, byFt('closure')], paint:{ 'fill-color':selC(C.er), 'fill-opacity':dimO(.22) } });
+  L({ id:'b-fill', type:'fill', source:'booths', filter:['==', ['get', 'kind'], 'booth'],
+      paint:{ 'fill-color':['match', ['get', 'status'], 'sold', C.pu, 'held', C.wn, 'awaiting_payment', C.wn, 'blocked', C.tx3, C.em], 'fill-opacity':.22 } });
+  L({ id:'b-line', type:'line', source:'booths', paint:{ 'line-color':['case', ['==', ['get', 'kind'], 'seat'], C.tx2, C.em], 'line-width':1.2 } });
+  L({ id:'x-feat', type:'fill-extrusion', source:'feat', minzoom:18, filter:['all', isPoly, byFt('obstacle', 'fixture')], layout:{ visibility:'none' },
+      paint:{ 'fill-extrusion-color':C.tx2, 'fill-extrusion-height':1.2, 'fill-extrusion-opacity':.7 } });
+  L({ id:'x-booth', type:'fill-extrusion', source:'booths', minzoom:18, filter:['==', ['get', 'kind'], 'booth'], layout:{ visibility:'none' },
+      paint:{ 'fill-extrusion-color':C.em, 'fill-extrusion-height':2.5, 'fill-extrusion-opacity':.6 } });
+  L({ id:'p-fill', type:'fill', source:'place', paint:{ 'fill-color':C.pu, 'fill-opacity':['case', ['==', ['get', 'active'], 1], .1, .03] } });
+  L({ id:'p-line', type:'line', source:'place', paint:{ 'line-color':['case', ['==', ['get', 'active'], 1], C.em, C.pu], 'line-width':['case', ['==', ['get', 'active'], 1], 2.5, 1.5], 'line-dasharray':[3, 2] } });
+  L({ id:'f-line', type:'line', source:'feat', filter:['all', isPoly], paint:{ 'line-color':selC(['match', ['get', 'ft'], 'closure', C.er, 'obstacle', C.tx2, C.pu]), 'line-width':['case', ['==', ['get', 'sel'], 1], 2.5, 1.3], 'line-opacity':dimO(1) } });
+  L({ id:'f-wall', type:'line', source:'feat', filter:['all', isLine], layout:{ 'line-cap':'round', 'line-join':'round' },
+      paint:{ 'line-color':selC(['match', ['get', 'ft'], 'opening', C.ok, C.tx]), 'line-width':wallWidth, 'line-opacity':dimO(.9) } });
+  L({ id:'prop-fill', type:'fill', source:'proposal', filter:isPoly, paint:{ 'fill-color':C.em, 'fill-opacity':.08 } });
+  L({ id:'prop-line', type:'line', source:'proposal', filter:notPt, paint:{ 'line-color':C.em, 'line-width':1.6, 'line-dasharray':[2, 2] } });
+  L({ id:'prop-pt', type:'circle', source:'proposal', filter:isPt, paint:{ 'circle-radius':6, 'circle-color':'#fff', 'circle-stroke-color':C.em, 'circle-stroke-width':2 } });
+  L({ id:'route-case', type:'line', source:'route', filter:isLine, layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':'#fff', 'line-width':9 } });
+  L({ id:'route-line', type:'line', source:'route', filter:isLine, layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':C.in || '#3B82F6', 'line-width':5 } });
+  L({ id:'route-pt', type:'circle', source:'route', filter:isPt, paint:{ 'circle-radius':7, 'circle-color':['match', ['get', 'role'], 'from', C.ok, C.er], 'circle-stroke-color':'#fff', 'circle-stroke-width':2 } });
+  L({ id:'places', type:'circle', source:'places', paint:{ 'circle-radius':4, 'circle-color':C.pu, 'circle-stroke-color':'#fff', 'circle-stroke-width':1.5 } });
+  L({ id:'places-l', type:'symbol', source:'places', minzoom:19, layout:{ 'text-field':['get', 'label'], 'text-font':FONT, 'text-size':11, 'text-offset':[0, 1.1], 'text-anchor':'top', 'text-optional':true }, paint:{ 'text-color':C.tx2, 'text-halo-color':'#fff', 'text-halo-width':1.4 } });
+  L({ id:'f-pt', type:'circle', source:'feat', filter:isPt, paint:{
+      'circle-radius':['match', ['get', 'ft'], 'label', 4, 11],
+      'circle-color':['case', ['==', ['get', 'sel'], 1], C.em, ['match', ['get', 'ft'], 'connector', C.pu, 'opening', C.ok, 'label', C.tx3, '#fff']],
+      'circle-stroke-color':['match', ['get', 'ft'], 'connector', '#fff', 'opening', '#fff', C.pu], 'circle-stroke-width':1.8, 'circle-opacity':dimO(1), 'circle-stroke-opacity':dimO(1) } });
+  L({ id:'f-glyph', type:'symbol', source:'feat', filter:['all', isPt, ['!=', ['get', 'ft'], 'label']], layout:{ 'text-field':['get', 'glyph'], 'text-font':FONT, 'text-size':9.5, 'text-allow-overlap':true, 'text-ignore-placement':true },
+      paint:{ 'text-color':['match', ['get', 'ft'], 'connector', '#fff', 'opening', '#fff', C.pu] } });
+  L({ id:'f-name', type:'symbol', source:'feat', layout:{ 'text-field':['get', 'name'], 'text-font':FONT, 'text-size':['match', ['get', 'ft'], 'label', 13, 11.5],
+      'text-offset':['case', ['all', isPt, ['!=', ['get', 'ft'], 'label']], ['literal', [0, 1.4]], ['literal', [0, 0]]], 'text-anchor':['case', ['all', isPt, ['!=', ['get', 'ft'], 'label']], 'top', 'center'], 'text-optional':true, 'text-max-width':9 },
+      paint:{ 'text-color':C.tx, 'text-halo-color':'#fff', 'text-halo-width':1.5 } });
+  L({ id:'b-label', type:'symbol', source:'booths', minzoom:19.5, layout:{ 'text-field':['step', ['zoom'], ['get', 'label'], 21.5, ['case', ['!=', ['get', 'company'], ''], ['get', 'company'], ['get', 'label']]], 'text-font':FONT, 'text-size':10.5, 'text-max-width':6, 'text-optional':true },
+      paint:{ 'text-color':C.tx, 'text-halo-color':'#fff', 'text-halo-width':1.2 } });
+  L({ id:'p-name', type:'symbol', source:'place', layout:{ 'text-field':['get', 'name'], 'text-font':FONT, 'text-size':12, 'text-optional':true }, paint:{ 'text-color':C.pu, 'text-halo-color':'#fff', 'text-halo-width':1.5 } });
+  L({ id:'anchors-tick', type:'line', source:'anchors', filter:isLine, paint:{ 'line-color':['match', ['get', 'status'], 'posted', C.ok, 'printed', C.pu, C.tx3], 'line-width':3 } });
+  L({ id:'anchors', type:'circle', source:'anchors', filter:isPt, paint:{ 'circle-radius':['case', ['==', ['get', 'sel'], 1], 10, 8], 'circle-color':['match', ['get', 'status'], 'posted', C.ok, 'printed', C.pu, C.tx3], 'circle-stroke-color':['case', ['==', ['get', 'sel'], 1], C.em, '#fff'], 'circle-stroke-width':2.5 } });
+  L({ id:'anchors-code', type:'symbol', source:'anchors', filter:isPt, layout:{ 'text-field':['get', 'code'], 'text-font':FONT, 'text-size':10.5, 'text-offset':[0, 1.3], 'text-anchor':'top', 'text-optional':true }, paint:{ 'text-color':C.tx, 'text-halo-color':'#fff', 'text-halo-width':1.4 } });
+  L({ id:'reports', type:'circle', source:'reports', paint:{ 'circle-radius':9, 'circle-color':['case', ['==', ['get', 'resolved'], 1], C.tx3, C.er], 'circle-stroke-color':'#fff', 'circle-stroke-width':2.5 } });
+  L({ id:'reports-n', type:'symbol', source:'reports', layout:{ 'text-field':'!', 'text-font':FONT, 'text-size':12, 'text-allow-overlap':true }, paint:{ 'text-color':'#fff' } });
+  L({ id:'issues', type:'circle', source:'issues', paint:{ 'circle-radius':11, 'circle-color':'rgba(0,0,0,0)', 'circle-stroke-color':['match', ['get', 'level'], 'error', C.er, C.wn], 'circle-stroke-width':3 } });
+  L({ id:'tool-line', type:'line', source:'tool', filter:isLine, paint:{ 'line-color':C.em, 'line-width':2.5, 'line-dasharray':[2, 1] } });
+  L({ id:'tool-pt', type:'circle', source:'tool', filter:isPt, paint:{ 'circle-radius':['case', ['has', 'n'], 11, 7], 'circle-color':['match', ['get', 'role'], 'cp-open', '#fff', C.em], 'circle-stroke-color':['match', ['get', 'role'], 'cp-open', C.em, '#fff'], 'circle-stroke-width':2.5 } });
+  L({ id:'tool-num', type:'symbol', source:'tool', filter:['has', 'n'], layout:{ 'text-field':['to-string', ['get', 'n']], 'text-font':FONT, 'text-size':11, 'text-allow-overlap':true }, paint:{ 'text-color':['match', ['get', 'role'], 'cp-open', C.em, '#fff'] } });
+  L({ id:'handles', type:'circle', source:'handles', paint:{ 'circle-radius':coarse ? 14 : 9, 'circle-color':['match', ['get', 'role'], 'rot', C.pu, 'heading', C.pu, C.em], 'circle-stroke-color':'#fff', 'circle-stroke-width':3 } });
+}
+const PICK = ['f-pt', 'f-wall', 'f-line', 'f-unit', 'f-obst', 'f-closure'];
+
+let planKey = '', onionKey = '';
+function setImage(id, url, l, before, opacity) {
+  if (map.getLayer(id)) map.removeLayer(id);
+  if (map.getSource(id)) map.removeSource(id);
+  if (!url || !l) return;
+  const c = affineOf(l), W = widthOf(l), H = heightOf(l);
+  map.addSource(id, { type:'image', url, coordinates:[ll(c, { x:0, y:0 }), ll(c, { x:W, y:0 }), ll(c, { x:W, y:H }), ll(c, { x:0, y:H })] });
+  map.addLayer({ id, type:'raster', source:id, paint:{ 'raster-opacity':opacity, 'raster-fade-duration':0 } }, before);
+}
+const set = (s, features) => { const src = map.getSource(s); if (src) src.setData({ type:'FeatureCollection', features }); };
+const vis = (id, on) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); };
+function levelBelow(l) {
+  if (!l) return null;
+  return S.studio.levels.filter(x => x.building_id === l.building_id && Number(x.ordinal) < Number(l.ordinal))
+    .sort((a, b) => b.ordinal - a.ordinal)[0] || null;
+}
+function glyphOf(f) {
+  if (f.feature_type === 'connector') return (CONNECTOR_KINDS.find(k => k[0] === (f.props && f.props.kind)) || ['', 'ST'])[1].slice(0, 2).toUpperCase();
+  const a = AMENITIES.find(k => k[0] === f.category);
+  return a ? a[2] : '•';
 }
 
-// The corridor layer: a fat transparent line under each visible one, because a
-// 2.5px dashed stroke is not something anybody can click on a laptop trackpad.
-function netHtml() {
-  const lines = linePins();
-  const draw = state.drawing;
-  if (!lines.length && !draw) return '';
-  const poly = (pts, cls, id) =>
-    `<polyline class="${cls}" ${id ? `data-line="${id}"` : ''} points="${pts.map(p => `${p.x},${p.y}`).join(' ')}" />`;
-  const body = lines.map(l => {
-    const pts = (l.geometry && l.geometry.points) || [];
-    if (pts.length < 2) return '';
-    return poly(pts, 'hitline', l.id) + poly(pts, state.sel.has(l.id) ? 'on' : '', l.id)
-      + pts.map((p, i) => `<circle data-node="${l.id}:${i}" cx="${p.x}" cy="${p.y}" r="0.9" />`).join('');
-  }).join('')
-  + (draw && draw.length >= 2 ? poly(draw, 'on') : '')
-  + (draw || []).map(p => `<circle cx="${p.x}" cy="${p.y}" r="0.9" />`).join('');
-  return `<svg class="vm-net" viewBox="0 0 100 100" preserveAspectRatio="none">${body}</svg>`;
+function renderMap() {
+  if (!S.mapReady) return;
+  const l = lvl();
+  if (!l) { SRC.forEach(s => set(s, [])); setImage('plan', null); setImage('onion-plan', null); return; }
+  const c = affineOf(l), W = widthOf(l), H = heightOf(l);
+  const lat = applyAffine(c, { x:W / 2, y:H / 2 }).lat;
+  const w0k = 1 / (78271.517 * Math.cos(lat * Math.PI / 180));
+  const box = [[0, 0], [W, 0], [W, H], [0, H], [0, 0]].map(([x, y]) => ll(c, { x, y }));
+  set('frame', [{ type:'Feature', geometry:{ type:'Polygon', coordinates:[box] }, properties:{} }]);
+
+  const pk = [l.id, l.plan_image_url, W, JSON.stringify(c), S.layers.plan].join('|');
+  if (pk !== planKey) { planKey = pk; setImage('plan', S.layers.plan ? l.plan_image_url : null, l, 'onion-line', S.layers.planOpacity); }
+  else if (map.getLayer('plan')) map.setPaintProperty('plan', 'raster-opacity', S.layers.planOpacity);
+  const below = S.layers.onion ? levelBelow(l) : null;
+  const ok = below ? below.id + '|' + below.plan_image_url + '|' + JSON.stringify(affineOf(below)) : '';
+  if (ok !== onionKey) { onionKey = ok; setImage('onion-plan', below && below.plan_image_url, below, 'onion-line', .25); }
+  set('onion', below ? levelFeats(below.id).filter(f => f.scope === 'venue' && f.geometry.type !== 'Point')
+    .map(f => ({ type:'Feature', geometry:toLngLatGeometry(f.geometry, affineOf(below)), properties:{} })) : []);
+
+  const show = f => {
+    const ft = f.feature_type;
+    if (f.geometry.type === 'Point') return S.layers.points;
+    if (ft === 'wall' || ft === 'opening') return S.layers.walls;
+    return S.layers.units;
+  };
+  set('feat', levelFeats().filter(f => f.id !== S.editing && f.geometry && show(f)).map(f => ({
+    type:'Feature', geometry:toLngLatGeometry(f.geometry, c),
+    properties:{ id:f.id, ft:f.feature_type, cat:f.category || '', name:f.name || '', scope:f.scope,
+      sel:S.sel.has(f.id) ? 1 : 0, dim:f.scope === S.mode ? 0 : 1, glyph:glyphOf(f),
+      w0:(Number(f.props && f.props.thickness) || (f.feature_type === 'opening' ? 0.3 : 0.2)) * w0k },
+  })));
+  set('booths', S.layers.booths ? boothFeatures().map(f => ({ ...f, geometry:toLngLatGeometry(f.geometry, c) })) : []);
+  const pl = allPlacements();
+  set('place', pl.map(p => ({ type:'Feature', geometry:toLngLatGeometry({ type:'Polygon', coordinates:[placeRing(p)] }, c),
+    properties:{ id:p.id, kind:p.kind, name:p.name, active:S.place && S.place.id === p.id ? 1 : 0 } })));
+  const handles = [];
+  if (S.place && !S.readonly) {
+    const h = placeHandles(S.place);
+    handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, h.rot) }, properties:{ role:'rot' } });
+    handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, h.scale) }, properties:{ role:'scale' } });
+  }
+  const aSel = S.anchorSel && anchorsAll().find(a => a.id === S.anchorSel);
+  if (aSel && aSel.level_id === l.id && S.mode === 'event' && !S.readonly) {
+    handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, headingPoint(aSel, 3)) }, properties:{ role:'heading' } });
+  }
+  set('handles', handles);
+  set('proposal', S.proposal && S.proposal.level_id === l.id ? proposalFeatures().map(f => ({ ...f, geometry:toLngLatGeometry(f.geometry, c) })) : []);
+
+  const rf = [];
+  if (S.route && S.mode === 'event') {
+    for (const leg of S.route.legs) if (leg.level_id === l.id && leg.points.length > 1)
+      rf.push({ type:'Feature', geometry:{ type:'LineString', coordinates:leg.points.map(p => ll(c, p)) }, properties:{} });
+  }
+  for (const [role, p] of [['from', S.routeFrom], ['to', S.routeTo]]) if (S.mode === 'event' && p && p.level_id === l.id)
+    rf.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, p) }, properties:{ role } });
+  set('route', rf);
+
+  const P = pkg();
+  set('places', S.mode === 'event' && P ? (P.places || []).filter(p => p.level_id === l.id && p.kind !== 'anchor')
+    .map(p => ({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, p) }, properties:{ label:p.label || '' } })) : []);
+  const af = [];
+  if (S.mode === 'event' && S.layers.anchors) for (const a of anchorsAll().filter(a => a.level_id === l.id)) {
+    const props = { id:a.id, code:a.code || '', status:a.posted_at ? 'posted' : a.printed_at ? 'printed' : 'none', sel:a.id === S.anchorSel ? 1 : 0 };
+    af.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, a) }, properties:props });
+    if (Number.isFinite(Number(a.heading_deg))) af.push({ type:'Feature', geometry:{ type:'LineString', coordinates:[ll(c, a), ll(c, headingPoint(a, 1.6))] }, properties:props });
+  }
+  set('anchors', af);
+  set('reports', S.mode === 'event' && S.layers.reports ? ((S.eventData && S.eventData.reports) || [])
+    .filter(r => r.level_id === l.id && Number.isFinite(Number(r.x)))
+    .map(r => ({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, { x:Number(r.x), y:Number(r.y) }) }, properties:{ id:r.id, resolved:r.resolved_at ? 1 : 0 } })) : []);
+  set('issues', (S.issues || []).filter(i => i.level_id === l.id && Number.isFinite(Number(i.x)))
+    .map(i => ({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, { x:Number(i.x), y:Number(i.y) }) }, properties:{ level:i.level } })));
+
+  const tf = [];
+  if (S.tool === 'scale' && S.measure.length) {
+    S.measure.forEach(p => tf.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, p) }, properties:{ role:'m' } }));
+    if (S.measure.length === 2) tf.push({ type:'Feature', geometry:{ type:'LineString', coordinates:S.measure.map(p => ll(c, p)) }, properties:{} });
+  }
+  if (S.geo && S.geo.levelId === l.id && S.panel === 'georef') S.geo.cps.forEach((p, i) => tf.push({ type:'Feature',
+    geometry:{ type:'Point', coordinates:ll(c, p) }, properties:{ n:i + 1, role:Number.isFinite(p.lat) ? 'cp' : 'cp-open' } }));
+  set('tool', tf);
+  set('heat', S.heat && S.heat.level_id === l.id && S.layers.heat ? S.heat.cells.map(h => ({ type:'Feature',
+    geometry:{ type:'Point', coordinates:ll(c, h) }, properties:{ w:h.devices / (S.heat.max || 1) } })) : []);
+
+  vis('x-feat', S.layers.extrude); vis('x-booth', S.layers.extrude);
+  refreshSnapCache();
+  if (satMap) renderSat();
 }
 
-function renderPlan() {
-  const m = currentMap();
-  document.getElementById('plan-card').style.display = m ? '' : 'none';
-  if (!m) return;
-  document.getElementById('plan-title').textContent = m.name;
-
-  document.getElementById('plan-warn').innerHTML = m.plan_image_url ? ''
-    : `<div class="warn">This map has no background drawing yet. Upload the venue's plan first — everything you place is stored relative to it, so adding it later moves what you have already drawn.</div>`;
-
-  document.getElementById('vm-hide').checked = !!m.hide_layout;
-  document.getElementById('vm-peek-wrap').style.display = m.hide_layout ? '' : 'none';
-  document.getElementById('vm-peek').checked = state.peek;
-  document.getElementById('vm-draw').classList.toggle('on', !!state.drawing);
-
-  const canvas = document.getElementById('vm-canvas');
-  canvas.style.aspectRatio = String(aspectOf(m));
-  canvas.style.backgroundImage = m.plan_image_url ? `url(${m.plan_image_url})` : '';
-  canvas.style.width = (state.zoom * 100) + '%';
-  canvas.classList.toggle('drawing', !!state.drawing);
-  // vm-bare is exactly what an attendee will see. "Show it while I edit" is a
-  // local override and nothing else — the column is what gets published, so the
-  // switch can never mean one thing here and another on the public map.
-  canvas.classList.toggle('vm-bare', !!m.hide_layout && !state.peek);
-
-  const svg = state.answer ? routeSvg(state.answer.points) : '';
-  canvas.innerHTML = netHtml() + boxPins().map(pinBoxHtml).join('') + svg
-    || `<div class="empty" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">Nothing placed yet — pick something from the palette above.</div>`;
-
-  const n = mapPins().filter(p => state.sel.has(p.id)).length;
-  document.getElementById('vm-sel').innerHTML = !n ? '' :
-    `<div class="warn" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface2);border-color:var(--border-lt);color:var(--text);">
-       <span style="flex:1;min-width:180px;"><b>${n}</b> selected · shift-click to add or remove</span>
-       <button class="btn btn-sm" id="sel-clear">Clear</button>
-       <button class="btn btn-sm btn-danger" id="sel-del">Delete them</button>
-     </div>`;
-
-  document.getElementById('vm-draw-note').innerHTML = !state.drawing ? '' :
-    `<div class="warn" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-       <span style="flex:1;min-width:220px;">Click along a corridor to lay it out — <b>${state.drawing.length}</b> point${state.drawing.length === 1 ? '' : 's'} so far. Corridors that cross or nearly touch join up on their own. Double-click or press Esc to finish.</span>
-       <button class="btn btn-sm" id="draw-undo">Undo point</button>
-       <button class="btn btn-sm" id="draw-cancel">Cancel</button>
-       <button class="btn btn-sm btn-primary" id="draw-done">Finish</button>
-     </div>`;
-
-  document.getElementById('vm-audit').innerHTML = state.auditNote || '';
-  wirePlan();
+// Plan-up for a georeferenced level: its x axis points right on screen.
+function bearingOf(l) {
+  const c = affineOf(l);
+  const lat = c[3] * Math.PI / 180;
+  const e = c[1] * Math.cos(lat), n = c[4];
+  return -Math.atan2(n, e) * 180 / Math.PI;
+}
+function fitLevel(animate) {
+  const l = lvl();
+  if (!S.mapReady || !l) return;
+  const c = affineOf(l), W = widthOf(l), H = heightOf(l);
+  const pts = [[0, 0], [W, 0], [W, H], [0, H]].map(([x, y]) => ll(c, { x, y }));
+  const b = new maplibregl.LngLatBounds(pts[0], pts[0]);
+  pts.forEach(p => b.extend(p));
+  const tablet = innerWidth < 1200;
+  map.fitBounds(b, { padding:{ top:tablet ? 70 : 80, bottom:tablet ? 150 : 30, left:30, right:30 }, duration:animate ? 400 : 0, bearing:bearingOf(l), maxZoom:23 });
+}
+function flyTo(levelId, p) {
+  if (levelId && levelId !== S.levelId) { selectLevel(levelId); }
+  const l = lvl();
+  if (!l) return;
+  map.flyTo({ center:ll(affineOf(l), p), zoom:Math.max(map.getZoom(), 21), duration:500 });
 }
 
-function wirePlan() {
-  const on = (id, fn) => { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); };
-  on('sel-clear', () => { state.sel.clear(); renderPlan(); });
-  on('sel-del', bulkDelete);
-  on('draw-undo', () => { state.drawing.pop(); renderPlan(); });
-  on('draw-cancel', () => { state.drawing = null; renderPlan(); });
-  on('draw-done', finishDrawing);
+// ── snapping: existing vertices first, then 45/90 degrees with Shift ────
+let snapCache = [];
+function refreshSnapCache() {
+  const l = lvl();
+  if (!l) { snapCache = []; return; }
+  const c = affineOf(l);
+  snapCache = [];
+  for (const f of levelFeats()) if (f.id !== S.editing) for (const p of coordsOf(f.geometry)) snapCache.push(ll(c, { x:p[0], y:p[1] }));
+  for (const p of allPlacements()) for (const q of placeRing(p).slice(0, 4)) snapCache.push(ll(c, { x:q[0], y:q[1] }));
+}
+function snapCustom(ev, ctx) {
+  const px = coarse ? 22 : 12;
+  let best = null, bd = px;
+  for (const v of snapCache) {
+    const p = map.project(v);
+    const d = Math.hypot(p.x - ev.containerX, p.y - ev.containerY);
+    if (d < bd) { bd = d; best = v; }
+  }
+  if (best) return best;
+  if (!(ev.heldKeys || []).includes('Shift')) return undefined;
+  const g = ctx && ctx.getCurrentGeometrySnapshot && ctx.getCurrentGeometrySnapshot();
+  if (!g) return undefined;
+  let cs = g.type === 'Polygon' ? g.coordinates[0].slice(0, -1) : g.coordinates;
+  const i = typeof ctx.currentCoordinate === 'number' ? ctx.currentCoordinate : cs.length;
+  const prev = cs[i - 1];
+  if (!prev) return undefined;
+  const l = lvl(), c = affineOf(l);
+  const a = toLevel(c, { lng:prev[0], lat:prev[1] }), b = toLevel(c, { lng:ev.lng, lat:ev.lat });
+  const ang = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) * (Math.PI / 4);
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  return ll(c, { x:a.x + Math.cos(ang) * len, y:a.y + Math.sin(ang) * len });
 }
 
-// ── the palette ──────────────────────────────────────────
-document.getElementById('vm-pal').innerHTML = PIN_KINDS
-  .filter(k => k.kind !== AISLE)   // a corridor is drawn, not dropped
-  .map(k => `<button class="btn" data-kind="${k.kind}" title="${esc(k.label)}">${k.icon}</button>`).join('');
+// ── Terra Draw: drawing new shapes and editing the selected one ────────
+// The features themselves are drawn by this page's own layers (so a label,
+// a wall's thickness and a closure's red are data-driven). Terra Draw holds
+// only what is being drawn right now, or the one shape being edited.
+let draw = null, drawLoading = null;
+function ensureDraw() {
+  if (draw) return Promise.resolve(draw);
+  if (drawLoading) return drawLoading;
+  drawLoading = Promise.all([import(TD_URL), import(TD_ADAPTER_URL)]).then(([td, ad]) => {
+    const snapping = { toCustom:snapCustom };
+    const edit = { feature:{ draggable:true, coordinates:{ draggable:true, midpoints:true, deletable:true, snappable:snapping } } };
+    draw = new td.TerraDraw({
+      adapter:new ad.TerraDrawMapLibreGLAdapter({ map }),
+      idStrategy:{ isValidId:id => typeof id === 'string' && id.length > 0, getId:() => uid() },
+      modes:[
+        new td.TerraDrawSelectMode({ flags:{ polygon:edit, linestring:edit, point:{ feature:{ draggable:true } } },
+          keyEvents:{ deselect:null, delete:null, rotate:null, scale:null },
+          styles:{ selectedPolygonColor:C.em, selectedPolygonOutlineColor:C.em, selectedPolygonFillOpacity:.15, selectedLineStringColor:C.em, selectedLineStringWidth:4,
+                   selectedPointColor:C.em, selectionPointColor:'#ffffff', selectionPointOutlineColor:C.em, selectionPointWidth:coarse ? 9 : 6, midPointColor:C.puL } }),
+        new td.TerraDrawPolygonMode({ snapping, styles:{ fillColor:C.pu, fillOpacity:.12, outlineColor:C.pu, outlineWidth:2, closingPointColor:C.em, snappingPointColor:C.em } }),
+        new td.TerraDrawRectangleMode({ styles:{ fillColor:C.pu, fillOpacity:.12, outlineColor:C.pu, outlineWidth:2 } }),
+        new td.TerraDrawLineStringMode({ snapping, styles:{ lineStringColor:C.tx, lineStringWidth:3, closingPointColor:C.em, snappingPointColor:C.em } }),
+      ],
+    });
+    draw.start();
+    draw.on('finish', onDrawFinish);
+    draw.on('change', onDrawChange);
+    return draw;
+  }).catch(e => { drawLoading = null; toast('The drawing tools could not load: ' + e.message, true); throw e; });
+  return drawLoading;
+}
+function onDrawFinish(id, ctx) {
+  if (!ctx || ctx.action !== 'draw') return;
+  const f = draw.getSnapshotFeature(id);
+  draw.removeFeatures([id]);
+  if (!f) return;
+  const l = lvl();
+  const geometry = toLevelGeometry(f.geometry, affineOf(l));
+  const ev = S.mode === 'event';
+  let row;
+  if (geometry.type === 'LineString') row = { feature_type:'wall', category:null, props:{ thickness:S.opt.thickness } };
+  else row = { feature_type:ev ? S.opt.polyEvent : S.opt.poly, category:null, props:{} };
+  addFeature({ ...row, geometry });
+}
+function onDrawChange(ids, type) {
+  if (type !== 'update' || !S.editing || !ids.includes(S.editing)) return;
+  const f = draw.getSnapshotFeature(S.editing);
+  const row = S.features.find(x => x.id === S.editing);
+  if (!f || !row) return;
+  row.geometry = toLevelGeometry(f.geometry, affineOf(lvl()));
+  markDirty(row);
+}
+async function startEdit(row) {
+  stopEdit();
+  if (S.readonly || row.scope !== S.mode) return;
+  await ensureDraw();
+  const mode = row.geometry.type === 'Polygon' ? 'polygon' : row.geometry.type === 'LineString' ? 'linestring' : 'point';
+  draw.setMode('select');
+  const res = draw.addFeatures([{ id:row.id, type:'Feature', geometry:toLngLatGeometry(row.geometry, affineOf(lvl())), properties:{ mode } }]);
+  if (res && res[0] && res[0].valid === false) { toast('That shape cannot be edited here: ' + (res[0].reason || 'invalid geometry'), true); return; }
+  S.editing = row.id;
+  draw.selectFeature(row.id);
+  renderMap();
+}
+function stopEdit() {
+  if (!draw || !S.editing) { S.editing = null; return; }
+  S.editing = null;
+  try { draw.clear(); } catch (e) {}
+}
 
-document.getElementById('vm-pal').addEventListener('click', async e => {
-  const b = e.target.closest('[data-kind]');
-  const m = currentMap();
-  if (!b || !m) return;
-  const k = pinKind(b.dataset.kind);
-  const geo = k.geo || { w:16, h:8 };
-  try {
-    const created = await api(`/venue/maps/${m.id}/pins`, { method:'POST', body:{
-      kind:k.kind, text:k.text || null, color:k.color || null,
-      geometry:{ x:42, y:44, w:geo.w, h:geo.h, rot:0 } } });
-    state.pins.push(created);
-    // Dropped and selected, so the very next click is Delete if it was wrong.
-    state.sel.clear(); state.sel.add(created.id);
-    renderMaps(); renderPlan();
-  } catch (err) { toast(err.message, true); }
-});
-
-async function bulkDelete() {
-  const m = currentMap();
-  const ids = mapPins().filter(p => state.sel.has(p.id)).map(p => p.id);
+// ── features: add, select, delete ──────────────────────────────────────
+function markDirty(row) {
+  (row.scope === 'event' ? S.dirtyEvent : S.dirty).add(row.level_id);
+  renderStatus();
+}
+function addFeature(partial) {
+  const row = { id:uid(), level_id:S.levelId, scope:S.mode, name:null, name_ar:null, category:null, props:{}, ...partial };
+  if (row.scope === 'event') { row.valid_from = null; row.valid_to = null; }
+  S.features.push(row);
+  markDirty(row);
+  S.sel = new Set([row.id]);
+  if (!S.readonly) setPanel('inspect', true);
+  renderAll();
+  return row;
+}
+function deleteSelected() {
+  const ids = [...S.sel].filter(id => { const f = S.features.find(x => x.id === id); return f && f.scope === S.mode; });
   if (!ids.length) return;
+  stopEdit();
+  for (const id of ids) { const f = S.features.find(x => x.id === id); markDirty(f); }
+  S.features = S.features.filter(f => !ids.includes(f.id));
+  S.sel.clear();
+  renderAll();
+  toast(`${ids.length} deleted — press Save to keep it`);
+}
+function selectFeature(id, add) {
+  const row = S.features.find(f => f.id === id);
+  if (!row) return;
+  if (add) { S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); stopEdit(); }
+  else { S.sel = new Set([id]); if (S.tool === 'select') startEdit(row); }
+  setPanel('inspect', true);
+  renderAll();
+}
+function clearSelection() { stopEdit(); S.sel.clear(); renderAll(); }
+function pickAt(point) {
+  const hits = map.queryRenderedFeatures(point, { layers:PICK.filter(id => map.getLayer(id)) });
+  const own = hits.find(h => h.properties.scope === S.mode) || hits[0];
+  return own ? own.properties.id : null;
+}
+
+// ── tools ──────────────────────────────────────────────────────────────
+async function setTool(t) {
+  if (S.readonly) return;
+  stopEdit();
+  S.tool = t;
+  S.measure = t === 'scale' ? S.measure : [];
+  if (t !== 'hall' && t !== 'room') S.place = null;
+  if (['polygon', 'rectangle', 'line'].includes(t)) {
+    try { const d = await ensureDraw(); d.setMode(t === 'line' ? 'linestring' : t); } catch (e) { S.tool = 'select'; }
+  } else if (draw) draw.setMode('static');
+  // One finger belongs to the active tool on a touch screen; two fingers
+  // (pinch, pan) always stay the map's.
+  if (coarse && t !== 'select') map.dragPan.disable(); else map.dragPan.enable();
+  const panel = Object.keys(PANEL_TOOL).find(k => PANEL_TOOL[k] === t);
+  if (panel) S.panel = panel;
+  if (t === 'georef') openGeoref();
+  $('mapwrap').classList.toggle('vs-split', t === 'georef' && !!SATELLITE_TILES);
+  if (t === 'georef' && SATELLITE_TILES) ensureSat();
+  setTimeout(() => { map.resize(); if (satMap) satMap.resize(); }, 50);
+  renderAll();
+}
+function hintHtml() {
+  if (S.readonly) return '';
+  const sel = (id, opts, v) => `<select id="${id}">${opts.map(o => `<option value="${esc(o[0])}"${o[0] === v ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+  const ev = S.mode === 'event';
+  switch (S.tool) {
+    case 'polygon': return `Draw ${sel('opt-poly', POLY_KINDS[S.mode], ev ? S.opt.polyEvent : S.opt.poly)} <span>Tap each corner; tap the first one to close. Snaps to corners; Shift holds 45°/90°.</span>`;
+    case 'rectangle': return `Draw ${sel('opt-poly', POLY_KINDS[S.mode], ev ? S.opt.polyEvent : S.opt.poly)} <span>Tap one corner, then the opposite one.</span>`;
+    case 'line': return `Wall <input id="opt-thick" type="number" min="0.05" max="3" step="0.05" value="${S.opt.thickness}" style="width:70px"> m thick <span>Tap along the wall; tap the last point again to finish. Shift holds 45°/90°.</span>`;
+    case 'point': return `Place ${sel('opt-amenity', AMENITIES.map(a => [a[0], a[1]]), S.opt.amenity)} <span>Tap where it is.</span>`;
+    case 'connector': return `${sel('opt-ckind', CONNECTOR_KINDS, S.opt.conn.kind)} group <input id="opt-cgroup" list="dl-groups" value="${esc(S.opt.conn.group)}" placeholder="core-1" style="width:110px"> <span>Tap where it lands on this floor. Every floor's end of one stair or lift shares a group.</span>`;
+    case 'label': return 'Tap where the label goes, then type it in the panel.';
+    case 'hall': return S.place ? 'Drag the hall to move it; the purple handle turns it, the orange one scales it. Save it in the panel.' : 'Pick a hall in the panel to place it on this level.';
+    case 'room': return S.place ? 'Drag the room to move it; the purple handle turns it, the orange one scales it. Save it in the panel.' : 'Pick a seating room in the panel to place it on this level.';
+    case 'scale': return S.measure.length < 2 ? `Tap ${S.measure.length ? 'the second' : 'the first'} end of something you know the length of — a wall, a door, a grid bay.` : 'Type its real length in the panel.';
+    case 'georef': return 'Tap a point you can also find on the imagery — a building corner, a gate post. Then give its lat, lng.';
+    case 'anchor': return 'Tap where the sign will be taped. Turn it with the purple handle.';
+    case 'routepin': return 'Tap where the route should start.';
+    default: return '';
+  }
+}
+
+map.on('click', e => {
+  if (S.readonly) {
+    const r = map.queryRenderedFeatures(e.point, { layers:['reports'] })[0];
+    if (r) { S.panel = 'issues'; renderAll(); }
+    return;
+  }
+  const lp = lngLatToLevel(e.lngLat);
+  const l = lvl();
+  if (!l) return;
+  switch (S.tool) {
+    case 'point': {
+      const k = S.opt.amenity;
+      return addFeature({ feature_type:k === 'entrance' && S.mode === 'venue' ? 'opening' : 'amenity', category:k, geometry:{ type:'Point', coordinates:[lp.x, lp.y] } });
+    }
+    case 'connector': {
+      const cn = S.opt.conn;
+      if (!cn.group) return toast('Give the connector a group first — every floor of one stair or lift shares it', true);
+      return addFeature({ feature_type:'connector', category:cn.kind, geometry:{ type:'Point', coordinates:[lp.x, lp.y] },
+        props:{ group:cn.group, kind:cn.kind, direction:cn.direction || null, accessible:cn.kind === 'elevator' || cn.kind === 'ramp' ? true : !!cn.accessible } });
+    }
+    case 'label':
+      addFeature({ feature_type:'label', name:'Label', geometry:{ type:'Point', coordinates:[lp.x, lp.y] } });
+      setTimeout(() => { const n = $('fx-name'); if (n) { n.focus(); n.select(); } }, 30);
+      return;
+    case 'scale':
+      S.measure = S.measure.length >= 2 ? [lp] : [...S.measure, lp];
+      S.panel = 'scale'; return renderAll();
+    case 'georef':
+      if (!S.geo) openGeoref();
+      S.geo.cps.push({ x:lp.x, y:lp.y, lng:NaN, lat:NaN });
+      renderAll();
+      setTimeout(() => { const i = $('cp-in-' + (S.geo.cps.length - 1)); if (i) i.focus(); }, 30);
+      return;
+    case 'anchor': return createAnchor(lp);
+    case 'routepin': {
+      const P = pkg();
+      const mesh = P && P.navmesh && P.navmesh[l.id];
+      const snapped = mesh ? meshNearest(mesh, lp) : null;
+      S.routeFrom = { level_id:l.id, x:snapped ? snapped.x : lp.x, y:snapped ? snapped.y : lp.y, label:'Dropped pin' };
+      S.panel = 'route'; runRoute(); return setTool('select');
+    }
+    case 'hall': case 'room': {
+      const hit = map.queryRenderedFeatures(e.point, { layers:['p-fill'] })[0];
+      if (hit && hit.properties.kind === (S.tool === 'hall' ? 'hall' : 'room') && (!S.place || S.place.id !== hit.properties.id)) beginPlace(S.tool, hit.properties.id);
+      return;
+    }
+    case 'select': {
+      if (draw && S.editing && draw.getFeaturesAtPointerEvent(e.originalEvent).length) return;
+      const a = map.queryRenderedFeatures(e.point, { layers:['anchors'] })[0];
+      if (a && S.mode === 'event') { S.anchorSel = a.properties.id; S.panel = 'signs'; return renderAll(); }
+      const rep = map.queryRenderedFeatures(e.point, { layers:['reports'] })[0];
+      if (rep && S.mode === 'event') { S.panel = 'issues'; return renderAll(); }
+      const id = pickAt(e.point);
+      if (id) return selectFeature(id, e.originalEvent.shiftKey || e.originalEvent.ctrlKey || e.originalEvent.metaKey);
+      if (S.sel.size) clearSelection();
+      return;
+    }
+  }
+});
+
+// Dragging handles and placed plans: our own pointer loop, because Terra
+// Draw's rotate/scale sit behind keyboard chords a tablet does not have.
+function beginDrag(onMove, onEnd) {
+  map.dragPan.disable();
+  const move = e => onMove(e.lngLat);
+  const up = () => {
+    map.off('mousemove', move); map.off('touchmove', move);
+    map.off('mouseup', up); map.off('touchend', up);
+    if (!(coarse && S.tool !== 'select')) map.dragPan.enable();
+    if (onEnd) onEnd();
+  };
+  map.on('mousemove', move); map.on('touchmove', move);
+  map.on('mouseup', up); map.on('touchend', up);
+}
+function onDown(e) {
+  if (S.readonly || (e.points && e.points.length !== 1)) return;
+  const h = map.queryRenderedFeatures(e.point, { layers:['handles'] })[0];
+  if (h) {
+    e.preventDefault();
+    const role = h.properties.role;
+    if (role === 'heading') {
+      const a = anchorsAll().find(x => x.id === S.anchorSel);
+      return beginDrag(ll2 => { const p = lngLatToLevel(ll2); a.heading_deg = Math.round((Math.atan2(p.x - a.x, -(p.y - a.y)) * 180 / Math.PI + 360) % 360); renderMap(); },
+        () => patchAnchor(a, { heading_deg:a.heading_deg }));
+    }
+    const p = S.place, c0 = placeCentre(p), { W, H } = placeSize(p);
+    const half = Math.hypot(W / 2, H / 2);
+    return beginDrag(ll2 => {
+      const q = lngLatToLevel(ll2);
+      if (role === 'rot') setAboutCentre(p, Math.atan2(q.y - c0.y, q.x - c0.x) * 180 / Math.PI + 90, Number(p.t.scale) || 1);
+      else setAboutCentre(p, Number(p.t.rot) || 0, Math.max(0.05, Math.hypot(q.x - c0.x, q.y - c0.y) / half));
+      p.dirty = true; renderMap(); renderInspector();
+    });
+  }
+  if (S.place && (S.tool === 'hall' || S.tool === 'room')) {
+    const hit = map.queryRenderedFeatures(e.point, { layers:['p-fill'] }).find(f => f.properties.id === S.place.id);
+    if (!hit) return;
+    e.preventDefault();
+    const start = lngLatToLevel(e.lngLat), t0 = { ...S.place.t };
+    return beginDrag(ll2 => { const q = lngLatToLevel(ll2); S.place.t = { ...t0, x:r2(t0.x + q.x - start.x), y:r2(t0.y + q.y - start.y) }; S.place.dirty = true; renderMap(); renderInspector(); });
+  }
+  if (S.mode === 'event' && S.tool === 'select' && S.anchorSel) {
+    const a = map.queryRenderedFeatures(e.point, { layers:['anchors'] }).find(f => f.properties.id === S.anchorSel);
+    if (!a) return;
+    e.preventDefault();
+    const an = anchorsAll().find(x => x.id === S.anchorSel);
+    return beginDrag(ll2 => { const q = lngLatToLevel(ll2); an.x = q.x; an.y = q.y; renderMap(); }, () => patchAnchor(an, { x:an.x, y:an.y }));
+  }
+}
+map.on('mousedown', onDown);
+map.on('touchstart', onDown);
+
+// Long-press on a tablet is the right-click on a desktop: one context menu.
+let lpT = null, lpAt = null;
+map.on('touchstart', e => {
+  clearTimeout(lpT);
+  if (!e.points || e.points.length !== 1) return;
+  lpAt = e.point;
+  lpT = setTimeout(() => openContext(e.point, e.lngLat), 550);
+});
+map.on('touchmove', e => { if (lpAt && (!e.points || e.points.length !== 1 || Math.hypot(e.point.x - lpAt.x, e.point.y - lpAt.y) > 10)) clearTimeout(lpT); });
+map.on('touchend', () => clearTimeout(lpT));
+map.on('contextmenu', e => { e.preventDefault(); openContext(e.point, e.lngLat); });
+function closeContext() { const m = document.querySelector('.vs-ctx'); if (m) m.remove(); }
+function openContext(point, lngLat) {
+  closeContext();
+  const id = pickAt(point);
+  const row = id && S.features.find(f => f.id === id);
+  const items = [];
+  if (row && row.scope === S.mode && !S.readonly) {
+    items.push(['edit', 'Edit ' + (row.name || row.feature_type)]);
+    items.push(['delete', 'Delete', 'danger']);
+  }
+  if (S.mode === 'event' && pkg()) items.push(['from', 'Start a test route here'], ['to', 'End a test route here']);
+  if (!S.readonly && !row) items.push(['label', 'Add a label here']);
+  if (!items.length) return;
+  const m = document.createElement('div');
+  m.className = 'vs-ctx'; m.setAttribute('role', 'menu');
+  m.innerHTML = items.map(([k, t, cls]) => `<button role="menuitem" data-k="${k}" class="${cls || ''}">${esc(t)}</button>`).join('');
+  const r = $('mapwrap').getBoundingClientRect();
+  m.style.left = Math.min(point.x, r.width - 210) + 'px';
+  m.style.top = Math.min(point.y, r.height - items.length * 46 - 12) + 'px';
+  $('mapwrap').appendChild(m);
+  m.querySelector('button').focus();
+  m.addEventListener('click', ev => {
+    const k = ev.target.dataset.k; closeContext();
+    const lp = lngLatToLevel(lngLat);
+    if (k === 'edit') selectFeature(id);
+    else if (k === 'delete') { S.sel = new Set([id]); deleteSelected(); }
+    else if (k === 'label') addFeature({ feature_type:'label', name:'Label', geometry:{ type:'Point', coordinates:[lp.x, lp.y] } });
+    else if (k === 'from' || k === 'to') {
+      const P = pkg(), mesh = P.navmesh && P.navmesh[S.levelId], sn = mesh ? meshNearest(mesh, lp) : null;
+      const pin = { level_id:S.levelId, x:sn ? sn.x : lp.x, y:sn ? sn.y : lp.y, label:'Dropped pin' };
+      if (k === 'from') S.routeFrom = pin; else S.routeTo = pin;
+      S.panel = 'route'; runRoute();
+    }
+  });
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('.vs-ctx')) closeContext(); });
+
+document.addEventListener('keydown', e => {
+  const typing = /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveAll(); return; }
+  if (typing) return;
+  if (e.key === 'Escape') { closeContext(); if (S.tool !== 'select') setTool('select'); else clearSelection(); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel.size) { e.preventDefault(); deleteSelected(); }
+});
+
+// ── placing halls and seating rooms ────────────────────────────────────
+function beginPlace(kind, id) {
+  const l = lvl();
+  if (kind === 'hall') {
+    const h = S.studio.halls.find(x => x.id === id);
+    const W = Number(h.plan_width_m) || 60, A = Number(h.plan_aspect) || 1.5;
+    let t = h.placement && h.placement.level_id === l.id ? { ...h.placement.transform } : null;
+    if (!t) t = centreIn(l, W, W / A);
+    S.place = { kind, id, t, W, A, dirty:!h.placement || h.placement.level_id !== l.id };
+  } else {
+    const r = S.eventData.seating_rooms.find(x => x.id === id);
+    const sp = (S.eventData.seating_placements || []).find(x => x.seating_room_id === id);
+    const W = roomWidth(r), A = Number(r.plan_aspect) || 1.5;
+    const t = sp && sp.level_id === l.id ? { ...sp.transform } : centreIn(l, W, W / A);
+    S.place = { kind, id, t, W, A, dirty:!sp || sp.level_id !== l.id };
+  }
+  if (S.tool !== kind) setTool(kind); else renderAll();
+}
+function centreIn(l, w, h) {
+  const b = map.getBounds(), c = affineOf(l);
+  const p = toLevel(c, b.getCenter());
+  return { x:r2(p.x - w / 2), y:r2(p.y - h / 2), rot:0, scale:1 };
+}
+async function savePlace() {
+  const p = S.place;
+  if (!p) return;
   try {
-    await api(`/venue/maps/${m.id}/bulk-delete`, { method:'POST', body:{ ids } });
-    state.sel.clear(); state.answer = null; netDirty();
-    await load(); toast(`${ids.length} deleted`);
+    if (p.kind === 'hall') {
+      await api(`/venue-levels/${S.levelId}/halls/${p.id}`, { method:'PUT', body:{ transform:p.t } });
+      const h = S.studio.halls.find(x => x.id === p.id);
+      h.placement = { hall_id:p.id, level_id:S.levelId, transform:{ ...p.t } };
+    } else {
+      await api(`/events/${EVENT_ID}/seating-placements/${p.id}`, { method:'PUT', body:{ level_id:S.levelId, transform:p.t } });
+      const list = S.eventData.seating_placements || (S.eventData.seating_placements = []);
+      const i = list.findIndex(x => x.seating_room_id === p.id);
+      const row = { seating_room_id:p.id, level_id:S.levelId, transform:{ ...p.t } };
+      if (i >= 0) list[i] = row; else list.push(row);
+    }
+    p.dirty = false; toast('Placement saved'); renderAll();
+  } catch (e) { toast(e.message, true); }
+}
+async function unplace(kind, id) {
+  try {
+    if (kind === 'hall') {
+      await api(`/venue-levels/${S.levelId}/halls/${id}`, { method:'DELETE' });
+      const h = S.studio.halls.find(x => x.id === id); if (h) h.placement = null;
+    } else {
+      await api(`/events/${EVENT_ID}/seating-placements/${id}`, { method:'DELETE' });
+      S.eventData.seating_placements = (S.eventData.seating_placements || []).filter(x => x.seating_room_id !== id);
+    }
+    if (S.place && S.place.id === id) S.place = null;
+    toast('Removed from this level'); renderAll();
   } catch (e) { toast(e.message, true); }
 }
 
-// ── the pin editor ───────────────────────────────────────
-function linkFields(link) {
-  const to = (link && link.to) || '';
-  const opt = (list, sel) => list.map(x =>
-    `<option value="${esc(x.id)}"${sel === x.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('');
-  return `
-    <div id="f-seating_room" style="display:${to === 'seating_room' ? '' : 'none'}">
-      <label>Which room</label><select id="l-seating_room">${opt(state.catalog.seating_rooms, to === 'seating_room' ? link.id : '')}</select></div>
-    <div id="f-hall" style="display:${to === 'hall' ? '' : 'none'}">
-      <label>Which hall</label><select id="l-hall">${opt(state.catalog.halls, to === 'hall' ? link.id : '')}</select></div>
-    <div id="f-map" style="display:${to === 'map' ? '' : 'none'}">
-      <label>Which map</label><select id="l-map">${opt(state.maps.filter(m => m.id !== state.map), to === 'map' ? link.id : '')}</select>
-      <div class="hint">This is how a visitor walks between floors: put a Stairs up or a Lift here and point it at the next level.</div></div>
-    <div id="f-session_room" style="display:${to === 'session_room' ? '' : 'none'}">
-      <label>Room name on the programme</label>
-      <select id="l-session_room">${state.catalog.session_rooms.map(r => `<option value="${esc(r)}"${to === 'session_room' && link.room === r ? ' selected' : ''}>${esc(r)}</option>`).join('')}</select>
-      ${state.catalog.session_rooms.length ? '' : '<div class="hint">No sessions have a room set yet — set them on the Program page and they appear here.</div>'}</div>
-    <div id="f-url" style="display:${to === 'url' ? '' : 'none'}">
-      <label>Web address</label><input id="l-url" value="${esc(to === 'url' ? link.url : '')}" placeholder="https://… or /a-page-on-this-site" /></div>`;
-}
-
-function pinModal(p) {
-  const k = pinKind(p.kind) || {};
-  openModal(`<h3>${esc(k.label || p.kind)}</h3>
-    <p class="sub">A pin is a label on the plan. Give it somewhere to go and it becomes a button an attendee can tap.</p>
-    <label>Text on the plan</label>
-    <input id="m-text" value="${esc(p.text || '')}" placeholder="${esc(k.text || k.label || '')}" maxlength="120" />
-    <div class="hint">Also the name it is offered under in walking directions. A pin with no name and no link is scenery, and is not offered as a destination.</div>
-    <div class="row">
-      <div><label>Colour</label><input id="m-color" type="color" value="${esc(p.color || k.color || '#6f6591')}" /></div>
-      <div><label>Links to</label>
-        <select id="m-to">
-          <option value="">Nothing — it is just a label</option>
-          ${LINK_TARGETS.map(t => `<option value="${t.to}"${p.link && p.link.to === t.to ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}
-        </select></div>
-    </div>
-    ${linkFields(p.link)}
-    <div class="modal-foot">
-      <button class="btn btn-danger" id="m-del">Delete</button>
-      <button class="btn" data-close>Cancel</button>
-      <button class="btn btn-primary" id="m-save">Save</button></div>`);
-
-  const sel = document.getElementById('m-to');
-  const sync = () => LINK_TARGETS.forEach(t => {
-    document.getElementById('f-' + t.to).style.display = sel.value === t.to ? '' : 'none';
-  });
-  sel.addEventListener('change', sync);
-
-  document.getElementById('m-del').addEventListener('click', async () => {
-    try { await api(`/venue/pins/${p.id}`, { method:'DELETE' }); closeModal(); state.answer = null; await load(); toast('Deleted'); }
-    catch (e) { toast(e.message, true); }
-  });
-  document.getElementById('m-save').addEventListener('click', async () => {
-    const to = sel.value;
-    let link = null;
-    if (to === 'url') link = { to, url: document.getElementById('l-url').value.trim() };
-    else if (to === 'session_room') link = { to, room: document.getElementById('l-session_room').value };
-    else if (to) link = { to, id: document.getElementById('l-' + to).value };
-    // An empty dropdown means there is nothing of that kind on this event yet.
-    // Saving it would quietly store no link at all, and the pin would look
-    // linked in this box and be dead on the plan.
-    if (to && to !== 'url' && !(link.id || link.room)) return toast('There is nothing to point at yet — pick another kind of link', true);
-    try {
-      await api(`/venue/pins/${p.id}`, { method:'PATCH', body:{
-        text: document.getElementById('m-text').value.trim() || null,
-        color: document.getElementById('m-color').value,
-        link } });
-      closeModal(); await load(); toast('Saved');
-    } catch (e) { toast(e.message, true); }
-  });
-}
-
-// ── drawing a corridor ───────────────────────────────────
-document.getElementById('vm-draw').addEventListener('click', () => {
-  state.drawing = state.drawing ? null : [];
-  state.sel.clear();
-  renderPlan();
-});
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || !state.drawing) return;
-  if (state.drawing.length >= 2) finishDrawing(); else { state.drawing = null; renderPlan(); }
-});
-
-async function finishDrawing() {
-  const m = currentMap();
-  // A double-click fires two clicks before it fires itself, so the last point
-  // arrives twice. Consecutive duplicates are dropped rather than stored as a
-  // zero-length hop the graph builder would have to ignore anyway.
-  const pts = (state.drawing || []).filter((p, i, a) => i === 0 || p.x !== a[i - 1].x || p.y !== a[i - 1].y);
-  if (pts.length < 2) { state.drawing = null; return renderPlan(); }
+// ── scale ──────────────────────────────────────────────────────────────
+// Rescaling a level multiplies everything traced on it, so tracing done on an
+// unscaled drawing stays where it was drawn once the drawing gets its metres.
+async function rescaleLevel(f, body) {
+  const l = lvl();
+  const mult = g => { const w = a => typeof a[0] === 'number' ? [r2(a[0] * f), r2(a[1] * f)] : a.map(w); return { type:g.type, coordinates:w(g.coordinates) }; };
+  const touched = levelFeats().filter(x => x.scope === 'venue');
+  if (Math.abs(f - 1) > 0.001) {
+    touched.forEach(x => { x.geometry = mult(x.geometry); });
+    if (touched.length) S.dirty.add(l.id);
+    // ponytail: only the event open in this tab moves with it; another
+    // event's closures and signs on this level keep their old metres.
+    levelFeats().filter(x => x.scope === 'event').forEach(x => { x.geometry = mult(x.geometry); S.dirtyEvent.add(l.id); });
+    for (const a of anchorsAll().filter(a => a.level_id === l.id)) { a.x = r2(a.x * f); a.y = r2(a.y * f); patchAnchor(a, { x:a.x, y:a.y }, true); }
+  }
+  if (!(await saveAll(true))) return false;
   try {
-    const created = await api(`/venue/maps/${m.id}/pins`, { method:'POST', body:{
-      kind: AISLE, geometry:{ points: pts } } });
-    state.pins.push(created);
-    state.drawing = null; netDirty();
-    renderMaps(); renderPlan(); toast('Corridor added');
-  } catch (e) { toast(e.message, true); state.drawing = null; renderPlan(); }
+    const next = await api(`/venue-levels/${l.id}`, { method:'PATCH', body });
+    Object.assign(l, next && next.id ? next : body);
+    if (Math.abs(f - 1) > 0.001) for (const h of S.studio.halls.filter(h => h.placement && h.placement.level_id === l.id)) {
+      const t = h.placement.transform;
+      const nt = { x:r2(t.x * f), y:r2(t.y * f), rot:t.rot, scale:Math.round((Number(t.scale) || 1) * f * 1000) / 1000 };
+      await api(`/venue-levels/${l.id}/halls/${h.id}`, { method:'PUT', body:{ transform:nt } });
+      h.placement.transform = nt;
+    }
+    planKey = ''; renderAll(); fitLevel(true);
+    return true;
+  } catch (e) { toast(e.message, true); return false; }
+}
+async function applyKnownDimension() {
+  const l = lvl(), m = Number($('kd-m').value);
+  if (S.measure.length !== 2 || !(m > 0)) return toast('Tap both ends, then type a length in metres', true);
+  const W = widthOf(l), A = aspectOf(l);
+  const pct = S.measure.map(p => metresToPct(p, A, W));
+  const newW = knownDimensionWidth(pct[0], pct[1], m, A);
+  if (!newW) return toast('Those two points are the same point', true);
+  const f = newW / W;
+  const n = levelFeats().length;
+  if (n && Math.abs(f - 1) > 0.02 && !confirm(`This makes the level ${fmtM(newW)} wide (it was ${scaled(l) ? fmtM(W) : 'unscaled'}). The ${n} shape${n === 1 ? '' : 's'} traced on it, its halls and this event's signs are scaled with it so they stay on the drawing. Continue?`)) return;
+  if (await rescaleLevel(f, { width_m:r2(newW), scale_source:'known_dimension' })) { S.measure = []; toast(`Scaled: ${fmtM(newW)} wide`); setTool('select'); }
 }
 
-// ── the canvas: click, drag, resize, rotate ──────────────
-// One pointerdown handler for all of it, because they all start the same way
-// and pointer events cover mouse and touch without a gesture library. Same
-// shape as the seating editor's — only the endpoint and the "a corridor is
-// points" branch differ.
-(function wireCanvas(){
-  const canvas = document.getElementById('vm-canvas');
-  let drag = null;
-
-  const at = (e) => {
-    const r = canvas.getBoundingClientRect();
-    return { r, px:(e.clientX - r.left) / r.width * 100, py:(e.clientY - r.top) / r.height * 100 };
-  };
-
-  canvas.addEventListener('pointerdown', e => {
-    if (state.drawing) return;                       // drawing owns the clicks
-    const node = e.target.closest('[data-node]');
-    const box  = e.target.closest('[data-p]');
-    const a = at(e);
-
-    if (node) {
-      const [id, i] = node.dataset.node.split(':');
-      const line = state.pins.find(p => p.id === id);
-      if (!line) return;
-      drag = { mode:'node', line, i:Number(i), node, ...a, pts: line.geometry.points.map(p => ({ ...p })) };
-    } else if (box) {
-      const p = state.pins.find(x => x.id === box.dataset.p);
-      if (!p) return;
-      if (e.target.dataset.rz) drag = { mode:'size', p, box, ...a, g0:{ ...p.geometry } };
-      else if (e.target.dataset.rot) drag = { mode:'rot', p, box, ...a, g0:{ ...p.geometry } };
-      else drag = { mode:'move', p, box, ...a, g0:{ ...p.geometry } };
-    } else return;
-
-    (node || box).setPointerCapture(e.pointerId);
-    e.preventDefault();
+// ── georeference ───────────────────────────────────────────────────────
+function openGeoref() {
+  const l = lvl();
+  if (!l) return;
+  if (S.geo && S.geo.levelId === l.id) return;
+  const cps = ((l.georef && l.georef.control_points) || []).map(p => ({ x:Number(p.x), y:Number(p.y), lng:Number(p.lng), lat:Number(p.lat) }));
+  S.geo = { levelId:l.id, cps, model:(l.georef && l.georef.model) || 'similarity' };
+}
+function geoFit() {
+  const g = S.geo;
+  const done = g.cps.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lng));
+  const o = origin() || (done[0] ? { lng:done[0].lng, lat:done[0].lat } : null);
+  if (done.length < (g.model === 'affine' ? 3 : 2)) return { done, o, fit:null };
+  return { done, o, fit:fitGeoref(done, o, g.model) };
+}
+function parseLatLng(s) {
+  const m = String(s || '').match(/(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)/);
+  if (!m) return null;
+  const lat = Number(m[1]), lng = Number(m[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+async function saveGeoref() {
+  const l = lvl(), { done, o, fit } = geoFit();
+  if (!fit || fit.error) return toast(fit ? fit.error : 'Add more control points first', true);
+  // A similarity fit carries the drawing's true scale. If the level's metres
+  // disagree with the imagery, fix the metres (and everything traced in them)
+  // rather than hide a scale error inside the georeference.
+  let f = 1;
+  if (S.geo.model === 'similarity') f = Math.hypot(fit.params.a, fit.params.b);
+  let cps = done.map(p => ({ x:p.x, y:p.y, lng:p.lng, lat:p.lat }));
+  if (Math.abs(f - 1) > 0.02) {
+    if (!confirm(`The imagery says this drawing is ${fmtM(widthOf(l) * f)} wide, not ${scaled(l) ? fmtM(widthOf(l)) : 'unscaled'}. Rescale the level and what is traced on it to match?`)) f = 1;
+    else cps = cps.map(p => ({ ...p, x:r2(p.x * f), y:r2(p.y * f) }));
+  }
+  try {
+    if (!origin()) {
+      const v = await api(`/tenant-venues/${S.venueId}/studio`, { method:'PATCH', body:{ origin:o } });
+      S.studio.venue.origin = (v && v.origin) || o;
+    }
+    const body = { georef:{ model:S.geo.model, control_points:cps } };
+    if (Math.abs(f - 1) > 0.02 || !scaled(l)) { body.width_m = r2(widthOf(l) * f); body.scale_source = 'georef'; }
+    if (await rescaleLevel(f, body)) {
+      if (!l.georef || !l.georef.params) l.georef = { ...fitGeoref(cps, origin(), S.geo.model), control_points:cps };
+      S.geo = null; planKey = ''; toast('Georeference saved'); setTool('select'); fitLevel(true);
+    }
+  } catch (e) { toast(e.message, true); }
+}
+let satMap = null;
+function ensureSat() {
+  if (satMap || !SATELLITE_TILES) return;
+  const o = origin();
+  satMap = new maplibregl.Map({ container:'sat-map', center:o ? [o.lng, o.lat] : [31.2357, 30.0444], zoom:o ? 18 : 5, maxZoom:21, attributionControl:false, dragRotate:false,
+    style:{ version:8, glyphs:GLYPHS_URL, sources:{ sat:{ type:'raster', tiles:[SATELLITE_TILES], tileSize:256, attribution:SATELLITE_ATTRIBUTION }, cps:{ type:'geojson', data:EMPTY } },
+      layers:[{ id:'sat', type:'raster', source:'sat' },
+        { id:'cps', type:'circle', source:'cps', paint:{ 'circle-radius':11, 'circle-color':C.em, 'circle-stroke-color':'#fff', 'circle-stroke-width':2.5 } },
+        { id:'cps-n', type:'symbol', source:'cps', layout:{ 'text-field':['to-string', ['get', 'n']], 'text-font':FONT, 'text-size':11, 'text-allow-overlap':true }, paint:{ 'text-color':'#fff' } }] } });
+  satMap.addControl(new maplibregl.AttributionControl({ compact:true }));
+  satMap.on('load', renderSat);
+  satMap.on('click', e => {
+    if (!S.geo) return;
+    const i = S.geo.cps.findIndex(p => !Number.isFinite(p.lat));
+    if (i < 0) return toast('Tap the plan first, then the same spot here', true);
+    S.geo.cps[i].lng = e.lngLat.lng; S.geo.cps[i].lat = e.lngLat.lat;
+    renderAll();
   });
+}
+function renderSat() {
+  if (!satMap || !satMap.getSource('cps') || !S.geo) return;
+  satMap.getSource('cps').setData({ type:'FeatureCollection', features:S.geo.cps.map((p, i) => Number.isFinite(p.lat)
+    ? { type:'Feature', geometry:{ type:'Point', coordinates:[p.lng, p.lat] }, properties:{ n:i + 1 } } : null).filter(Boolean) });
+}
 
-  canvas.addEventListener('pointermove', e => {
-    if (!drag) return;
-    const dx = (e.clientX - drag.r.left) / drag.r.width * 100 - drag.px;
-    const dy = (e.clientY - drag.r.top) / drag.r.height * 100 - drag.py;
-    if (Math.abs(dx) > 0.3 || Math.abs(dy) > 0.3) drag.moved = true;
+// ── signs (anchors) ────────────────────────────────────────────────────
+const anchorsAll = () => (S.eventData && S.eventData.anchors) || [];
+function headingPoint(a, dist) {
+  const h = (Number(a.heading_deg) || 0) * Math.PI / 180;
+  return { x:Number(a.x) + Math.sin(h) * dist, y:Number(a.y) - Math.cos(h) * dist };
+}
+async function createAnchor(p) {
+  try {
+    const a = await api(`/events/${EVENT_ID}/venue-event/anchors`, { method:'POST', body:{ level_id:S.levelId, x:p.x, y:p.y, heading_deg:0, kind:'sign', name:null } });
+    S.eventData.anchors.push(a);
+    S.anchorSel = a.id; S.panel = 'signs';
+    setTool('select');
+  } catch (e) { toast(e.message, true); }
+}
+async function patchAnchor(a, body, quiet) {
+  try { const r = await api(`/venue-anchors/${a.id}`, { method:'PATCH', body }); if (r && r.id) Object.assign(a, r); if (!quiet) renderAll(); }
+  catch (e) { toast(e.message, true); }
+}
 
-    if (drag.mode === 'node') {
-      const p = drag.pts[drag.i];
-      drag.at = { x: Math.max(0, Math.min(100, p.x + dx)), y: Math.max(0, Math.min(100, p.y + dy)) };
-      drag.node.setAttribute('cx', drag.at.x);
-      drag.node.setAttribute('cy', drag.at.y);
-      return;
+// ── route tester (the same venueRoute the phones run) ──────────────────
+function runRoute() {
+  const P = pkg();
+  S.route = null;
+  if (P && S.routeFrom && S.routeTo) {
+    S.route = venueRoute(P, S.routeFrom, S.routeTo, { accessible:S.accessible, lang:'en' }) || { none:true, legs:[] };
+    const leg = S.route.legs && S.route.legs[0];
+    if (leg && leg.level_id !== S.levelId) selectLevel(leg.level_id);
+  }
+  renderAll();
+}
+const placeById = id => { const P = pkg(); const p = P && (P.places || []).find(x => x.id === id); return p ? { level_id:p.level_id, x:p.x, y:p.y, label:p.label, id:p.id } : null; };
+
+// ── proposals: raster detection (CAD layers are applied by the server) ─────────────────────────
+function proposalFeatures() {
+  const p = S.proposal;
+  const out = p.features.map(f => ({ type:'Feature', geometry:f.geometry, properties:{} }));
+  for (const b of p.booths) out.push({ type:'Feature', geometry:{ type:'Polygon', coordinates:[[[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]]] }, properties:{} });
+  return out;
+}
+function detectProposal(pr) {
+  const l = lvl(), A = aspectOf(l), W = widthOf(l);
+  const m = p => { const q = pctToMetres({ x:p[0], y:p[1] }, A, W); return [r2(q.x), r2(q.y)]; };
+  const features = [];
+  for (const u of pr.units || []) features.push({ feature_type:'unit', name:u.name || null, geometry:{ type:'Polygon', coordinates:[[...u.polygon.map(m), m(u.polygon[0])]] }, props:{} });
+  for (const w of pr.walls || []) features.push({ feature_type:'wall', geometry:{ type:'LineString', coordinates:w.points.map(m) }, props:{ thickness:0.2 } });
+  for (const a of pr.amenities || []) features.push({ feature_type:a.kind === 'entrance' ? 'opening' : 'amenity', category:a.kind, geometry:{ type:'Point', coordinates:m([a.x, a.y]) }, props:{} });
+  const booths = (pr.booths || []).map(b => { const p = m([b.x, b.y]), s = m([b.w, b.h]); return { code:b.code, x:p[0], y:p[1], w:s[0], h:s[1] }; });
+  return { level_id:l.id, source:'detect', features, booths };
+}
+async function acceptProposal() {
+  const p = S.proposal;
+  if (!p) return;
+  const made = p.features.map(f => ({ id:uid(), level_id:p.level_id, scope:'venue', name:null, name_ar:null, category:null, props:{}, ...f }));
+  S.features.push(...made);
+  if (made.length) S.dirty.add(p.level_id);
+  let note = `${made.length} shape${made.length === 1 ? '' : 's'} added and left selected — Delete undoes it.`;
+  if (p.booths.length) {
+    const hallId = $('prop-hall') && $('prop-hall').value;
+    if (hallId && EVENT_ID) note += ' ' + await boothsIntoHall(p.booths, hallId);
+    else {
+      const extra = p.booths.map(b => ({ id:uid(), level_id:p.level_id, scope:'venue', feature_type:'obstacle', category:'booth_candidate', name:b.code || null, name_ar:null,
+        geometry:{ type:'Polygon', coordinates:[[[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h], [b.x, b.y]]] }, props:{} }));
+      S.features.push(...extra); made.push(...extra); S.dirty.add(p.level_id);
+      note += ` ${extra.length} booth outline${extra.length === 1 ? '' : 's'} kept as obstacles (place a hall on this level to turn them into booths).`;
     }
-    const g0 = drag.g0, s = drag.box.style;
-    if (drag.mode === 'move') {
-      s.left = Math.max(0, Math.min(100 - g0.w, g0.x + dx)) + '%';
-      s.top  = Math.max(0, Math.min(100 - g0.h, g0.y + dy)) + '%';
-    } else if (drag.mode === 'size') {
-      s.width  = Math.max(1, Math.min(100 - g0.x, g0.w + dx)) + '%';
-      s.height = Math.max(1, Math.min(100 - g0.y, g0.h + dy)) + '%';
-    } else {
-      const b = drag.box.getBoundingClientRect();
-      const ang = Math.atan2(e.clientY - (b.top + b.height / 2), e.clientX - (b.left + b.width / 2));
-      s.transform = `rotate(${Math.round(ang * 180 / Math.PI + 90)}deg)`;
+  }
+  S.sel = new Set(made.map(f => f.id));
+  S.proposal = null;
+  toast(note); renderAll();
+}
+// Booths are event_booth_units and nothing else: the existing bulk endpoint
+// makes the rows, then each is given its code and its % geometry in the hall.
+async function boothsIntoHall(booths, hallId) {
+  const h = S.studio.halls.find(x => x.id === hallId);
+  const t = h && h.placement && h.placement.transform;
+  if (!t) return 'That hall is not placed on a level, so no booths were made.';
+  const W = Number(h.plan_width_m) || 60, A = Number(h.plan_aspect) || 1.5, s = Number(t.scale) || 1;
+  return createBooths(h, booths.map(b => {
+    const c = invertPlacement(t, { x:b.x + b.w / 2, y:b.y + b.h / 2 });
+    const cp = metresToPct(c, A, W), sz = metresToPct({ x:b.w / s, y:b.h / s }, A, W);
+    return { code:b.code, x:r2(cp.x - sz.x / 2), y:r2(cp.y - sz.y / 2), w:r2(sz.x), h:r2(sz.y), rot:Math.round(-(Number(t.rot) || 0)) };
+  }));
+}
+async function createBooths(h, rects) {
+  if (!rects.length) return '';
+  try {
+    const res = await api(`/events/${EVENT_ID}/booth-units/bulk`, { method:'POST', body:{ hall_id:h.id, prefix:'NEW-', start:1, count:rects.length } });
+    let clash = 0;
+    for (let i = 0; i < res.units.length; i++) {
+      const { code, ...g } = rects[i], u = res.units[i];
+      const geometry = { x:r2(g.x), y:r2(g.y), w:r2(g.w), h:r2(g.h), rot:g.rot || 0 };
+      try { S.booths.push(await api(`/booth-units/${u.id}`, { method:'PATCH', body:{ geometry, ...(code ? { code } : {}) } })); }
+      catch (e) { clash++; await api(`/booth-units/${u.id}`, { method:'PATCH', body:{ geometry } }).then(nu => S.booths.push(nu)).catch(() => {}); }
     }
-  });
+    return `${res.units.length} booth${res.units.length === 1 ? '' : 's'} created in ${h.name}${clash ? ` (${clash} kept a NEW- code: that code is already used)` : ''}.`;
+  } catch (e) { return 'Booths were not created: ' + e.message; }
+}
+let pollT = null;
+async function pollSource(id) {
+  clearTimeout(pollT);
+  try {
+    const s = await api(`/venue-sources/${id}`);
+    S.importJob = s;
+    renderInspector();
+    if (s.status === 'running' || s.status === 'uploaded') pollT = setTimeout(() => pollSource(id), 3000);
+  } catch (e) { toast(e.message, true); }
+}
 
-  canvas.addEventListener('pointerup', async e => {
-    if (!drag) return;
-    const d = drag; drag = null;
-
-    if (d.mode === 'node') {
-      if (!d.moved || !d.at) return renderPlan();
-      d.pts[d.i] = { x: round1(d.at.x), y: round1(d.at.y) };
-      const geometry = { points: d.pts, ...(d.line.geometry.oneway ? { oneway:true } : {}) };
-      d.line.geometry = geometry; netDirty(); state.answer = null; renderPlan();
-      try { await api(`/venue/pins/${d.line.id}`, { method:'PATCH', body:{ geometry } }); }
-      catch (err) { toast(err.message, true); await load(); }
-      return;
-    }
-
-    const s = d.box.style;
-    const geometry = d.mode === 'rot'
-      ? { ...d.g0, rot:Number((s.transform.match(/-?\d+(\.\d+)?/) || [0])[0]) }
-      : { ...d.g0, x:round1(parseFloat(s.left)), y:round1(parseFloat(s.top)),
-                   w:round1(parseFloat(s.width)), h:round1(parseFloat(s.height)) };
-
-    // A press that moved nothing is a click. Shift/Ctrl adds to the selection
-    // instead of opening it — and a plain click never CLEARS the selection, so
-    // a mis-drop stays deletable while you look at the rest of the plan.
-    if (!d.moved) {
-      if (e.shiftKey || e.ctrlKey || e.metaKey) {
-        state.sel.has(d.p.id) ? state.sel.delete(d.p.id) : state.sel.add(d.p.id);
-        return renderPlan();
-      }
-      return pinModal(d.p);
-    }
-    d.p.geometry = geometry; state.answer = null; renderPlan();
-    try { await api(`/venue/pins/${d.p.id}`, { method:'PATCH', body:{ geometry } }); }
-    catch (err) { toast(err.message, true); await load(); }
-  });
-
-  // Laying out a corridor, and selecting one that is already there.
-  canvas.addEventListener('click', e => {
-    if (state.drawing) {
-      const a = at(e);
-      state.drawing.push({ x: round1(Math.max(0, Math.min(100, a.px))), y: round1(Math.max(0, Math.min(100, a.py))) });
-      return renderPlan();
-    }
-    const line = e.target.closest('[data-line]');
-    if (!line) return;
-    const id = line.dataset.line;
-    if (e.shiftKey || e.ctrlKey || e.metaKey) state.sel.has(id) ? state.sel.delete(id) : state.sel.add(id);
-    else { state.sel.clear(); state.sel.add(id); }
-    renderPlan();
-  });
-  canvas.addEventListener('dblclick', () => { if (state.drawing) finishDrawing(); });
-})();
-
-document.getElementById('zoom-in').addEventListener('click', () => { state.zoom = Math.min(4, state.zoom + 0.5); renderPlan(); });
-document.getElementById('zoom-out').addEventListener('click', () => { state.zoom = Math.max(1, state.zoom - 0.5); renderPlan(); });
-
-document.getElementById('vm-hide').addEventListener('change', async e => {
-  const m = currentMap();
-  try { await api(`/venue/maps/${m.id}`, { method:'PATCH', body:{ hide_layout:e.target.checked } }); await load(); }
-  catch (err) { toast(err.message, true); await load(); }
-});
-document.getElementById('vm-peek').addEventListener('change', e => { state.peek = e.target.checked; renderPlan(); });
-
-// ── the background drawing ───────────────────────────────
-// PNG, JPEG, WebP and SVG go straight up. A PDF is turned into page 1 as a PNG
-// IN THE BROWSER first: venue plans arrive as PDFs from architects, the asset
-// pipeline only stores images, and converting here costs no dependency, no
-// Docker change and no queue — the same call estate-optimize.js makes about
-// where minutes of CPU belong.
-const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/';
-// The endpoint refuses anything over 5 MB. Aim under it with room to spare
-// rather than at it, because the answer to overshooting is another full render.
+// ── PDF → PNG in the browser (unchanged from the 081 editor) ───────────
 const MAX_UPLOAD = 4.6 * 1024 * 1024;
-
-const toBlob = (cv, type, q) => new Promise((res, rej) =>
-  cv.toBlob(b => b ? res(b) : rej(new Error('Could not read that PDF')), type, q));
-
-async function renderPdfPage(page, scale) {
-  const viewport = page.getViewport({ scale });
-  const cv = document.createElement('canvas');
-  cv.width = Math.round(viewport.width);
-  cv.height = Math.round(viewport.height);
-  const ctx = cv.getContext('2d');
-  // A PDF page is transparent where it is white, and a transparent PNG over a
-  // grey editor canvas is a plan nobody can read.
-  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
-  await page.render({ canvasContext: ctx, viewport }).promise;
-  return cv;
-}
-
-async function pdfFirstPage(file, onStep) {
+const toBlob = (cv, type, q) => new Promise((res, rej) => cv.toBlob(b => b ? res(b) : rej(new Error('Could not read that PDF')), type, q));
+async function pdfFirstPage(file) {
   const pdfjs = await import(PDFJS + 'pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = PDFJS + 'pdf.worker.min.mjs';
-  const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+  const doc = await pdfjs.getDocument({ data:await file.arrayBuffer() }).promise;
   const page = await doc.getPage(1);
-
-  // A hall plan is mostly hairlines and small room numbers, and at 1x they are
-  // unreadable the moment anyone zooms — so start at 2x, capped at 4000px.
-  const base = page.getViewport({ scale: 1 });
+  const base = page.getViewport({ scale:1 });
   let scale = Math.min(2, 4000 / Math.max(base.width, base.height));
-
-  // An A0 site plan at 2x is routinely bigger than the 5 MB the endpoint takes,
-  // and the failure it produces is a "File too large" on something the organizer
-  // never chose the size of. So: try PNG, and if it is too big fall back to JPEG
-  // (a scanned plan is a photograph and compresses like one), then step the
-  // resolution down. Give up rather than upload something certain to be refused.
   for (let attempt = 0; attempt < 4; attempt++) {
-    if (onStep) onStep(attempt);
-    const cv = await renderPdfPage(page, scale);
-    let blob = await toBlob(cv, 'image/png');
-    let ext = 'png', type = 'image/png';
-    if (blob.size > MAX_UPLOAD) {
-      const jpeg = await toBlob(cv, 'image/jpeg', 0.88);
-      if (jpeg.size < blob.size) { blob = jpeg; ext = 'jpg'; type = 'image/jpeg'; }
-    }
-    if (blob.size <= MAX_UPLOAD) return new File([blob], `plan.${ext}`, { type });
+    const viewport = page.getViewport({ scale });
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(viewport.width); cv.height = Math.round(viewport.height);
+    const ctx = cv.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext:ctx, viewport }).promise;
+    let blob = await toBlob(cv, 'image/png'), ext = 'png', type = 'image/png';
+    if (blob.size > MAX_UPLOAD) { const j = await toBlob(cv, 'image/jpeg', 0.88); if (j.size < blob.size) { blob = j; ext = 'jpg'; type = 'image/jpeg'; } }
+    if (blob.size <= MAX_UPLOAD) return new File([blob], 'plan.' + ext, { type });
     scale *= 0.7;
   }
   throw new Error('That PDF is too detailed to fit in 5 MB. Export the page as an image first.');
 }
 
-document.getElementById('vm-bg').addEventListener('click', () => {
-  const m = currentMap();
-  if (!m) return;
-  const bound = m.hall_id || m.seating_room_id;
-  openModal(`<h3>Background plan</h3>
-    <p class="sub">The venue's own drawing of ${esc(m.name)}. Everything you place is stored relative to it, so replacing it with a differently-shaped image will move what is already there.${bound ? ' This map is an overlay, so it already borrows the drawing underneath — upload one only to override it.' : ''}</p>
-    ${m.plan_image_url ? `<img src="${esc(m.plan_image_url)}" style="max-width:100%;border-radius:8px;margin-bottom:10px;" />` : ''}
-    <input type="file" id="m-file" accept="image/png,image/jpeg,image/webp,image/svg+xml,application/pdf" />
-    <div class="hint">PNG, JPEG, WebP, SVG or a PDF. A PDF's first page is used.</div>
-    <div class="modal-foot">
-      ${m.plan_image_url ? `<button class="btn btn-danger" id="m-clear">Remove</button>` : ''}
-      <button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Upload</button></div>`);
-  const clear = document.getElementById('m-clear');
-  if (clear) clear.addEventListener('click', async () => {
-    try { await api(`/venue/maps/${m.id}`, { method:'PATCH', body:{ plan_image_url:null } }); closeModal(); await load(); }
-    catch (e) { toast(e.message, true); }
-  });
-  document.getElementById('m-save').addEventListener('click', async () => {
-    let f = document.getElementById('m-file').files[0];
-    if (!f) return toast('Choose a file first', true);
-    const btn = document.getElementById('m-save'); btn.disabled = true;
-    try {
-      if (f.type === 'application/pdf') {
-        btn.textContent = 'Reading the PDF…';
-        f = await pdfFirstPage(f, n => { if (n) btn.textContent = 'Shrinking it to fit…'; });
+// ── save, validate, publish ────────────────────────────────────────────
+const outVenue = f => ({ id:f.id, feature_type:f.feature_type, category:f.category || null, geometry:f.geometry, name:f.name || null,
+  name_ar:f.name_ar || null, props:f.props || {}, accessibility:f.accessibility || null, parent_feature_id:f.parent_feature_id || null });
+// Event features carry a window, typed on the VENUE's clock and sent as the
+// string the organizer typed (<field>_local) for the server to resolve -- the
+// same rule as every schedule in the product (tz.js).
+// ponytail: routes/venue-studio.js reads valid_from/valid_to as instants
+// today, so the typed venue time is also converted here by an offset probe
+// that is exact except inside a DST changeover hour. Once the server resolves
+// *_local through tz.js#applyLocalFields, drop localToIso.
+function localToIso(s) {
+  if (!s) return null;
+  const want = Date.parse(s + ':00Z');
+  if (!Number.isFinite(want)) return null;
+  let t = want;
+  for (let i = 0; i < 2; i++) { const seen = Date.parse(EvenTz.toInput(new Date(t).toISOString(), S.tz) + ':00Z'); t += want - seen; }
+  return new Date(t).toISOString();
+}
+const outEvent = f => {
+  const vf = f.valid_from_local !== undefined ? f.valid_from_local : (f.valid_from ? EvenTz.toInput(f.valid_from, S.tz) : null);
+  const vt = f.valid_to_local !== undefined ? f.valid_to_local : (f.valid_to ? EvenTz.toInput(f.valid_to, S.tz) : null);
+  return { ...outVenue(f), valid_from_local:vf || null, valid_to_local:vt || null, valid_from:localToIso(vf), valid_to:localToIso(vt) };
+};
+const fromRow = (r, scope) => ({ ...r, scope, props:r.props || {}, level_id:r.level_id });
+
+async function saveAll(quiet) {
+  if (S.readonly) return true;
+  stopEdit();
+  try {
+    for (const levelId of [...S.dirty]) {
+      const l = lvl(levelId);
+      const features = S.features.filter(f => f.scope === 'venue' && f.level_id === levelId).map(outVenue);
+      try {
+        const r = await api(`/venue-levels/${levelId}/features`, { method:'PUT', body:{ rev:l.rev || 0, features } });
+        l.rev = r.rev;
+        if (Array.isArray(r.features)) S.features = S.features.filter(f => !(f.scope === 'venue' && f.level_id === levelId)).concat(r.features.map(x => fromRow({ level_id:levelId, ...x }, 'venue')));
+        S.dirty.delete(levelId);
+        S.sel.clear();
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        S.dirty.delete(levelId);
+        toast(`Another tab saved ${l.name} while you were editing it. Its saved version is loaded — redo your changes on that level.`, true);
+        await loadStudio(); renderAll();
+        return false;
       }
-      btn.textContent = 'Uploading…';
-      const fd = new FormData(); fd.append('image', f);
-      const res = await fetch(`/dashboard/api/events/${EVENT_ID}/images`, { method:'POST', credentials:'include', body:fd });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d.error || 'Upload failed');
-      await api(`/venue/maps/${m.id}`, { method:'PATCH', body:{ plan_image_url:d.url, plan_aspect: await imageAspect(d.url) } });
-      closeModal(); await load(); toast('Background set');
-    } catch (e) { toast(e.message, true); btn.disabled = false; btn.textContent = 'Upload'; }
-  });
-});
-function imageAspect(url) {
-  return new Promise(resolve => {
-    const img = new Image();
-    img.onload = () => resolve(round1(img.naturalWidth / img.naturalHeight) || 1.5);
-    img.onerror = () => resolve(1.5);
-    img.src = url;
-  });
-}
-
-// ── does the network work? ───────────────────────────────
-// A wayfinding network that is wrong is invisible until somebody is lost in it.
-// This is the screen that makes it visible, and it is the same audit() the
-// public page's routing runs on.
-document.getElementById('vm-check').addEventListener('click', () => {
-  const m = currentMap();
-  const g = graphOf();
-  const dests = destsOf();
-  if (!g || !g.edges.length) {
-    state.auditNote = `<div class="warn">No corridors drawn yet, so nothing can be routed. Use <b>Draw a corridor</b> along each aisle — they join up wherever they cross or nearly touch.</div>`;
-    return renderPlan();
-  }
-  const a = audit(g, dests);
-  const orphanNames = a.orphans.map(id => (dests.find(d => d.id === id) || {}).label).filter(Boolean);
-  const ok = a.islands.length <= 1 && !orphanNames.length;
-  state.auditNote = ok
-    ? `<div class="good">One connected network, and all ${dests.length} destination${dests.length === 1 ? '' : 's'} can be reached from it.</div>`
-    : `<div class="warn">
-        ${a.islands.length > 1 ? `<div><b>${a.islands.length} separate networks.</b> Corridors that never meet cannot be routed between — extend one until it crosses or nearly touches another.</div>` : ''}
-        ${orphanNames.length ? `<div style="margin-top:6px;"><b>Not on the network:</b> ${esc(orphanNames.join(', '))}. Run a corridor past them, or move them nearer one.</div>` : ''}
-      </div>`;
-  renderPlan();
-});
-
-// ── test a route ─────────────────────────────────────────
-document.getElementById('vm-test').addEventListener('click', () => {
-  const m = currentMap();
-  const dests = destsOf();
-  if (dests.length < 2) return toast('Name at least two pins first — a pin with no name is not a destination', true);
-  const opts = (sel) => dests.map((d, i) =>
-    `<option value="${esc(d.id)}"${(sel == null ? i === 0 : d.id === sel) ? ' selected' : ''}>${esc(d.label + (d.sub ? ' — ' + d.sub : ''))}</option>`).join('');
-  openModal(`<h3>Test a route</h3>
-    <p class="sub">Exactly what an attendee gets, computed by the same code. Distances come from this map being ${esc(String(m.plan_width_m))} m wide.</p>
-    <div class="row">
-      <div><label>From</label><select id="t-from">${opts(null)}</select></div>
-      <div><label>To</label><select id="t-to">${opts(dests[dests.length - 1].id)}</select></div>
-    </div>
-    <div id="t-out" style="margin-top:12px;"></div>
-    <div class="modal-foot"><button class="btn" data-close>Close</button>
-      <button class="btn btn-primary" id="t-go">Show it</button></div>`);
-  document.getElementById('t-go').addEventListener('click', () => {
-    const dests2 = destsOf();
-    const a = dests2.find(d => d.id === document.getElementById('t-from').value);
-    const b = dests2.find(d => d.id === document.getElementById('t-to').value);
-    const g = graphOf();
-    const r = a && b && g && g.edges.length ? route(g, a, b) : null;
-    const out = document.getElementById('t-out');
-    if (!r) {
-      state.answer = null;
-      out.innerHTML = `<div class="warn">${g && g.edges.length
-        ? 'No walking route between those two. Run <b>Check the network</b> — they are probably on corridors that never meet.'
-        : 'No corridors drawn on this map yet.'}</div>`;
-      return renderPlan();
     }
-    const d = metres(r.len, m.plan_width_m);
-    const mins = Math.round(eta(d) / 60);
-    state.answer = { points: r.points };
-    out.innerHTML = `<div class="good"><b>${Math.round(d)} m</b> · ${mins < 1 ? 'under a minute' : 'about ' + mins + ' min'} on foot. Drawn on the plan behind this box.</div>`;
-    renderPlan();
-  });
+    for (const levelId of [...S.dirtyEvent]) {
+      const features = S.features.filter(f => f.scope === 'event' && f.level_id === levelId).map(outEvent);
+      try {
+        const r = await api(`/events/${EVENT_ID}/venue-event/features`, { method:'PUT', body:{ rev:S.eventRev, level_id:levelId, features } });
+        if (r && r.rev != null) S.eventRev = r.rev;
+        if (r && Array.isArray(r.features)) S.features = S.features.filter(f => !(f.scope === 'event' && f.level_id === levelId)).concat(r.features.map(x => fromRow({ level_id:levelId, ...x }, 'event')));
+        S.dirtyEvent.delete(levelId);
+        S.sel.clear();
+      } catch (e) {
+        if (e.status !== 409) throw e;
+        S.dirtyEvent.delete(levelId);
+        toast("Another tab saved this event's map features while you were editing. The saved version is loaded — redo your changes.", true);
+        await loadEvent(); renderAll();
+        return false;
+      }
+    }
+    if (!quiet) toast('Saved');
+    renderAll();
+    return true;
+  } catch (e) { toast('Save failed: ' + e.message, true); return false; }
+}
+async function validate() {
+  if (!S.venueId) return;
+  if (!(await saveAll(true))) return;
+  try {
+    const r = await api(`/tenant-venues/${S.venueId}/validate`, { method:'POST', body:{} });
+    S.issues = r.issues || [];
+    S.mode = 'venue'; S.panel = 'checks';
+    renderAll();
+  } catch (e) { toast(e.message, true); }
+}
+async function publishVenue() {
+  if (!S.venueId || !(await saveAll(true))) return;
+  try {
+    const r = await api(`/tenant-venues/${S.venueId}/publish`, { method:'POST', body:{} });
+    const v = r.version || {};
+    toast(`Published version ${v.version ?? v}. Pin it to an event on the event tab.`);
+    if (!DEMO) { await loadStudio(); if (EVENT_ID) await loadEvent(); }
+    renderAll();
+  } catch (e) {
+    if (e.data && e.data.issues) { S.issues = e.data.issues; S.panel = 'checks'; renderAll(); }
+    toast(e.message, true);
+  }
+}
+
+// ── loading ────────────────────────────────────────────────────────────
+async function loadStudio() {
+  if (!S.venueId) { S.studio = null; return; }
+  const st = await api(`/tenant-venues/${S.venueId}/studio`);
+  st.halls = st.halls || []; st.levels = st.levels || []; st.buildings = st.buildings || [];
+  S.studio = st;
+  S.features = S.features.filter(f => f.scope === 'event').concat((st.features || []).map(f => fromRow(f, 'venue')));
+  S.dirty.clear();
+  if (!lvl()) S.levelId = defaultLevel();
+}
+async function loadEvent() {
+  if (!EVENT_ID) return;
+  const d = await api(`/events/${EVENT_ID}/venue-event`);
+  d.anchors = d.anchors || []; d.reports = d.reports || []; d.seating_rooms = d.seating_rooms || []; d.seating_placements = d.seating_placements || [];
+  S.eventData = d;
+  S.eventRev = d.rev ?? (d.binding && d.binding.overlay_rev) ?? 0;
+  S.features = S.features.filter(f => f.scope === 'venue').concat((d.features || []).map(f => fromRow(f, 'event')));
+  S.dirtyEvent.clear();
+}
+function defaultLevel() {
+  const ls = (S.studio && S.studio.levels) || [];
+  return (ls.find(l => Number(l.ordinal) === 0) || ls[0] || {}).id || null;
+}
+function selectLevel(id) {
+  if (id === S.levelId) return;
+  stopEdit();
+  S.levelId = id; S.sel.clear(); S.place = null; S.measure = []; S.geo = null;
+  if (S.tool === 'georef' || S.tool === 'scale' || S.tool === 'hall' || S.tool === 'room') S.tool = 'select';
+  document.body.classList.remove('vs-drawer');
+  renderAll(); fitLevel(true);
+}
+async function switchVenue(id) {
+  if ((S.dirty.size) && !confirm('You have unsaved changes on this venue. Switch anyway and lose them?')) { renderTop(); return; }
+  S.venueId = id; S.levelId = null; S.issues = null; S.proposal = null; S.geo = null; planKey = ''; onionKey = '';
+  try { await loadStudio(); } catch (e) { toast(e.message, true); }
+  renderAll(); fitLevel();
+}
+
+// Demo mode: the fixture package in the spec's section 3 shape, so the map,
+// the route tester and the three layouts can be exercised with no backend.
+// Nothing here is saved anywhere, and every write says so.
+async function loadDemo() {
+  const P = await (await fetch('/scripts/fixtures/venue-mini.json')).json();
+  const venue = { id:P.venue.id, name:P.venue.name + ' (demo)', name_ar:P.venue.name_ar, origin:P.venue.origin };
+  const bIds = [...new Set(P.levels.map(l => l.building_id))];
+  S.venues = [{ ...venue, halls:[] }];
+  S.venueId = venue.id;
+  S.studio = {
+    venue,
+    buildings:bIds.map((id, i) => ({ id, name:P.levels.find(l => l.building_id === id).building, sort_order:i })),
+    levels:P.levels.map(l => ({ id:l.id, building_id:l.building_id, name:l.name, name_ar:l.name_ar, ordinal:l.ordinal, elevation_m:l.elevation_m,
+      outdoor:l.outdoor, plan_image_url:l.plan_image_url, plan_aspect:l.plan_aspect, width_m:l.width_m, scale_source:'known_dimension', georef:null, rev:0 })),
+    halls:[], sources:[], versions:[{ id:'demo-v1', version:P.venue_version, published_at:P.built_at }],
+  };
+  S.features = P.features.features.filter(f => !['booth', 'seat_group'].includes(f.properties.feature_type)).map(f => {
+    const { id, level_id, feature_type, category, name, name_ar, ...props } = f.properties;
+    return { id, level_id, feature_type, category, name, name_ar, props, geometry:f.geometry, scope:'venue' };
+  }).concat(P.connectors.map(c => ({ id:c.id, level_id:c.level_id, feature_type:'connector', category:c.kind, name:null, name_ar:null, scope:'venue',
+    geometry:{ type:'Point', coordinates:[c.x, c.y] }, props:{ group:c.group, kind:c.kind, direction:c.direction, accessible:c.accessible } })));
+  S.eventData = {
+    binding:{ tenant_venue_id:venue.id, venue_version_id:'demo-v1', sha256:'0000000000000000demo', built_at:P.built_at, overlay_rev:0 },
+    venues:S.venues, versions:S.studio.versions, features:[], seating_rooms:[], seating_placements:[],
+    anchors:P.anchors.map((a, i) => ({ ...a, printed_at:i < 2 ? P.built_at : null, posted_at:i === 0 ? P.built_at : null, posted_photo_url:null })),
+    reports:[{ id:'demo-r1', level_id:'lvl-ground', x:18, y:8, from_label:'Entrance', to_label:'C14', note:'Demo report: the route cuts through the booth row.', created_at:P.built_at, resolved_at:null }],
+    preview:P, stale:false,
+  };
+  S.ev = { id:'demo', title:'Demo event', venue_map_public:false, timezone:'Africa/Cairo' };
+  S.tz = 'Africa/Cairo';
+  S.levelId = defaultLevel();
+}
+function demoApi(path, opts) {
+  const m = (opts.method || 'GET').toUpperCase();
+  if (m === 'GET') return Promise.reject(new Error('Demo mode has no server to read from'));
+  toast('Demo mode: nothing is saved');
+  const b = opts.body && !(opts.body instanceof FormData) ? opts.body : {};
+  if (/\/features$/.test(path)) return Promise.resolve({ rev:(b.rev || 0) + 1, features:b.features });
+  if (/\/validate$/.test(path)) return Promise.resolve({ issues:[{ level:'warning', code:'demo', message:'Demo check: the upper floor is reached only by the stairs and the lift.', level_id:'lvl-upper', x:10, y:6 }] });
+  if (/venue-event\/publish$/.test(path)) return Promise.resolve({ sha256:'demo' + Date.now().toString(16) });
+  if (/\/anchors$/.test(path)) return Promise.resolve({ id:uid(), code:'D' + Math.floor(Math.random() * 900 + 100), printed_at:null, posted_at:null, ...b });
+  if (/\/publish$/.test(path)) return Promise.resolve({ version:{ version:2 } });
+  return Promise.resolve({});
+}
+
+// ── rendering the chrome ───────────────────────────────────────────────
+function renderStatus() {
+  const n = S.dirty.size + S.dirtyEvent.size;
+  const el = $('save-status');
+  el.textContent = DEMO ? 'Demo — not saved' : n ? 'Unsaved changes' : S.studio ? 'All changes saved' : '';
+  el.classList.toggle('dirty', !!n);
+}
+function renderTop() {
+  $('venue-pick').innerHTML = S.venues.map(v => `<option value="${esc(v.id)}"${v.id === S.venueId ? ' selected' : ''}>${esc(v.name)}</option>`).join('')
+    + (DEMO ? '' : '<option value="__new">+ New venue…</option>') + (S.venues.length ? '' : '<option value="" selected>No venue yet</option>');
+  $('mode-venue').classList.toggle('on', S.mode === 'venue');
+  $('mode-event').classList.toggle('on', S.mode === 'event');
+  $('mode-event').disabled = !EVENT_ID && !DEMO;
+  $('btn-publish').style.display = S.mode === 'venue' ? '' : 'none';
+  $('legacy-link').href = '/venue-legacy.html' + (EVENT_ID ? '?event=' + encodeURIComponent(EVENT_ID) : '');
+  renderStatus();
+}
+function renderLeft() {
+  const el = $('vs-left');
+  if (!S.studio) {
+    el.innerHTML = `<div class="empty">No venue yet. A venue is your building, measured once and reused by every event held in it.</div>
+      ${S.readonly || DEMO ? '' : '<button class="btn btn-primary" data-act="new-venue" style="width:100%">Create a venue</button>'}`;
+    return;
+  }
+  const blds = [...S.studio.buildings].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const loose = S.studio.levels.filter(l => !l.building_id);
+  const lvlBtn = l => `<button class="lvl${l.id === S.levelId ? ' on' : ''}" data-level="${esc(l.id)}">
+      <span class="ord">${esc(l.ordinal)}</span><span class="nm">${esc(l.name)}</span>
+      ${anchored(l) ? '<span class="pill ok">anchored</span>' : scaled(l) ? '<span class="pill">scaled</span>' : '<span class="pill warn">no scale</span>'}</button>`;
+  const group = (b, levels) => `<div class="lvl-b"><div class="lvl-b-head"><span>${esc(b ? b.name : 'Outdoor / site')}</span>
+      ${!S.readonly && b ? `<button class="btn btn-sm hide-ro" data-act="add-level" data-b="${esc(b.id)}">+ Level</button>` : ''}</div>
+      ${levels.sort((a, b2) => b2.ordinal - a.ordinal).map(lvlBtn).join('') || '<div class="hint">No levels yet.</div>'}</div>`;
+  el.innerHTML = `<div style="font-weight:600;font-size:13.5px;margin-bottom:10px;">${esc(S.studio.venue.name)}</div>
+    ${blds.map(b => group(b, S.studio.levels.filter(l => l.building_id === b.id))).join('')}
+    ${loose.length ? group(null, loose) : ''}
+    ${S.readonly ? '' : '<button class="btn btn-sm hide-ro" data-act="add-building" style="width:100%;margin-bottom:14px;">+ Building</button>'}
+    <div class="layers"><div style="font-weight:600;font-size:12px;color:var(--muted);margin:8px 0 2px;">Layers</div>
+      ${[['plan', 'Plan drawing'], ['units', 'Units and areas'], ['walls', 'Walls and openings'], ['points', 'Amenities and connectors'], ['booths', 'Booths and seats'],
+         ['onion', 'Onion skin (level below)'], ['extrude', '3D blocks'], ['anchors', 'Signs'], ['reports', 'Walk-test issues'], ['heat', 'Footfall']]
+        .map(([k, t]) => `<label><input type="checkbox" data-layer="${k}"${S.layers[k] ? ' checked' : ''}> ${t}</label>`).join('')}
+      <label style="display:block">Plan opacity<input type="range" min="0.1" max="1" step="0.05" value="${S.layers.planOpacity}" data-layer="planOpacity"></label>
+    </div>`;
+}
+function renderTools() {
+  const el = $('vs-tools');
+  el.innerHTML = TOOLBAR[S.mode].map(t => t === '|' ? '<span class="sep"></span>'
+    : `<button class="tool${S.tool === t ? ' on' : ''}" data-tool="${t}" title="${esc(TOOLS[t][0])}" aria-label="${esc(TOOLS[t][0])}" aria-pressed="${S.tool === t}"${!lvl() || ((t === 'anchor' || t === 'room' || t === 'routepin') && !EVENT_ID && !DEMO) ? ' disabled' : ''}>
+        <svg viewBox="0 0 20 20" aria-hidden="true">${TOOLS[t][1]}</svg></button>`).join('');
+  $('vs-hint').innerHTML = hintHtml();
+  const groups = [...new Set(S.features.filter(f => f.feature_type === 'connector').map(f => f.props && f.props.group).filter(Boolean))];
+  if (!$('dl-groups')) document.body.insertAdjacentHTML('beforeend', '<datalist id="dl-groups"></datalist>');
+  $('dl-groups').innerHTML = groups.map(g => `<option value="${esc(g)}">`).join('');
+}
+function renderAll() {
+  renderTop(); renderLeft(); renderTools(); renderInspector(); renderMap();
+}
+
+// ── the inspector ──────────────────────────────────────────────────────
+function panelsFor() {
+  const all = PANELS[S.mode];
+  return S.readonly ? all.filter(p => READONLY_PANELS[S.mode].includes(p[0])) : all;
+}
+function setPanel(p, quiet) {
+  S.panel = p;
+  const t = PANEL_TOOL[p];
+  if (t && S.tool !== t && !S.readonly) { setTool(t); return; }
+  if (!t && ['hall', 'room', 'scale', 'georef'].includes(S.tool)) { setTool('select'); return; }
+  if (p === 'georef') openGeoref();
+  if (!quiet) renderAll();
+}
+function renderInspector() {
+  const panels = panelsFor();
+  if (!panels.some(p => p[0] === S.panel)) S.panel = panels[0][0];
+  $('insp-chips').innerHTML = panels.map(([k, t]) => `<button role="tab" data-panel="${k}" class="${k === S.panel ? 'on' : ''}" aria-selected="${k === S.panel}">${t}</button>`).join('');
+  const l = lvl();
+  $('insp-title').innerHTML = esc(l ? `${l.name}` : 'Venue Studio') + (l ? ` <span class="pill">${S.mode === 'event' ? 'this event' : 'venue'}</span>` : '');
+  const body = $('insp-body');
+  const active = document.activeElement;
+  const keep = active && body.contains(active) && active.id ? { id:active.id, s:active.selectionStart, e:active.selectionEnd } : null;
+  body.innerHTML = !S.studio && S.panel !== 'package' ? '<div class="empty">Pick or create a venue to start.</div>'
+    : (P_RENDER[S.panel] || (() => ''))();
+  if (keep && $(keep.id)) { const n = $(keep.id); n.focus(); try { if (keep.s != null) n.setSelectionRange(keep.s, keep.e); } catch (e) {} }
+}
+const P_RENDER = {
+  inspect() {
+    const rows = [...S.sel].map(id => S.features.find(f => f.id === id)).filter(Boolean);
+    if (!rows.length) return `<div class="empty">Nothing selected. Tap a shape on the map, or pick a tool and draw.</div>
+      <div class="hint">Select: tap · add to selection: Shift-tap · menu: right-click or long-press · delete: Delete key.</div>`;
+    if (rows.length > 1) return `<section class="blk"><h3>${rows.length} selected</h3>
+      <div class="hint">${[...new Set(rows.map(r => r.feature_type))].join(', ')}</div>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="clear-sel">Clear</button><button class="btn btn-danger" data-act="delete-sel">Delete them</button></div></section>`;
+    const f = rows[0];
+    const ro = f.scope !== S.mode || S.readonly;
+    const dis = ro ? ' disabled' : '';
+    const fld = (k, label, v, extra = '') => `<label for="fx-${k}">${label}</label><input id="fx-${k}" data-fx="${k}" value="${esc(v ?? '')}"${dis} ${extra}>`;
+    let html = `<section class="blk"><h3>${esc(f.feature_type)}${f.category ? ` · ${esc(f.category)}` : ''}</h3>
+      ${ro ? `<div class="note info">This belongs to the ${f.scope === 'event' ? 'event' : 'venue'}. Switch to the ${f.scope === 'event' ? '“This event”' : '“Venue”'} tab to edit it.</div>` : ''}
+      ${fld('name', 'Name', f.name)}${fld('name_ar', 'Name (Arabic)', f.name_ar, 'dir="rtl"')}`;
+    if (f.geometry.type === 'Polygon' && !ro) html += `<label for="fx-ft">Kind</label><select id="fx-ft" data-fx="feature_type">${POLY_KINDS[f.scope].map(o => `<option value="${o[0]}"${o[0] === f.feature_type ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+    if (f.geometry.type === 'Polygon' || f.geometry.type === 'LineString') html += fld('category', 'Category', f.category, 'placeholder="e.g. hall, corridor, toilets"');
+    if (f.feature_type === 'wall') html += `<label for="fx-th">Thickness (m)</label><input id="fx-th" type="number" step="0.05" min="0.05" data-fxp="thickness" value="${esc(f.props.thickness ?? 0.2)}"${dis}>`;
+    if (f.feature_type === 'amenity' || f.feature_type === 'opening') html += `<label for="fx-cat">What it is</label><select id="fx-cat" data-fx="category"${dis}>${AMENITIES.map(a => `<option value="${a[0]}"${a[0] === f.category ? ' selected' : ''}>${esc(a[1])}</option>`).join('')}</select>`;
+    if (f.feature_type === 'connector') {
+      const p = f.props;
+      html += `<label for="fx-g">Group</label><input id="fx-g" list="dl-groups" data-fxp="group" value="${esc(p.group || '')}"${dis}>
+        <div class="hint">One stair core or lift shaft = one group, with one connector per floor it stops at.</div>
+        <label for="fx-k">Kind</label><select id="fx-k" data-fxp="kind"${dis}>${CONNECTOR_KINDS.map(k => `<option value="${k[0]}"${k[0] === p.kind ? ' selected' : ''}>${k[1]}</option>`).join('')}</select>
+        <label for="fx-d">Direction</label><select id="fx-d" data-fxp="direction"${dis}>${[['', 'Both ways'], ['up', 'Up only'], ['down', 'Down only']].map(o => `<option value="${o[0]}"${o[0] === (p.direction || '') ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>
+        <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" data-fxp="accessible"${p.accessible ? ' checked' : ''}${dis}> Step-free (used by accessible routes)</label>`;
+    }
+    if (f.scope === 'event') html += `<label for="fx-vf">Closed from</label><input id="fx-vf" type="datetime-local" data-fx="valid_from_local" value="${esc(f.valid_from_local ?? EvenTz.toInput(f.valid_from, S.tz))}"${dis}>
+      <label for="fx-vt">Until</label><input id="fx-vt" type="datetime-local" data-fx="valid_to_local" value="${esc(f.valid_to_local ?? EvenTz.toInput(f.valid_to, S.tz))}"${dis}>
+      <div class="hint">${esc(EvenTz.label(S.tz))}. Leave both empty for the whole event.</div>`;
+    if (!ro) html += `<div class="row" style="margin-top:14px"><button class="btn btn-danger" data-act="delete-sel">Delete</button></div>`;
+    return html + '</section>';
+  },
+  level() {
+    const l = lvl();
+    if (!l) return `<div class="empty">No level selected.</div>${S.readonly ? '' : '<button class="btn btn-primary" data-act="add-building" style="width:100%">Add a building</button>'}`;
+    const dis = S.readonly ? ' disabled' : '';
+    return `<section class="blk"><h3>Level</h3>
+      <label for="lv-name">Name</label><input id="lv-name" data-lv="name" value="${esc(l.name)}"${dis}>
+      <label for="lv-name_ar">Name (Arabic)</label><input id="lv-name_ar" data-lv="name_ar" dir="rtl" value="${esc(l.name_ar || '')}"${dis}>
+      <div class="row"><div><label for="lv-ord">Floor number</label><input id="lv-ord" type="number" data-lv="ordinal" value="${esc(l.ordinal)}"${dis}></div>
+        <div><label for="lv-el">Elevation (m)</label><input id="lv-el" type="number" step="0.1" data-lv="elevation_m" value="${esc(l.elevation_m ?? 0)}"${dis}></div></div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" data-lv="outdoor"${l.outdoor ? ' checked' : ''}${dis}> Outdoor (GPS hands over here)</label></section>
+    <section class="blk"><h3>Scale</h3>
+      ${scaled(l) ? `<div class="note good">${fmtM(widthOf(l))} wide × ${fmtM(heightOf(l))} deep · from ${esc((l.scale_source || 'unknown').replace('_', ' '))}${anchored(l) ? ` · anchored, ${fmtM(l.georef.rmse_m ?? 0)} RMSE` : ' · not on the earth (fine unless you need GPS)'}</div>`
+        : `<div class="note warn">This level has no scale, so distances and walking times on it are guesses and it cannot be published. Use <b>Scale</b> (tap two ends of something you know the length of) or <b>Georeference</b>.</div>`}
+    </section>
+    <section class="blk hide-ro"><h3>Plan drawing</h3>
+      ${l.plan_image_url ? `<img src="${esc(l.plan_image_url)}" alt="" style="max-width:100%;border-radius:8px;border:1px solid var(--border)">` : '<div class="hint">No drawing yet. Trace on the blank sheet, or upload the venue\'s plan.</div>'}
+      <input type="file" id="plan-file" accept="image/png,image/jpeg,application/pdf" style="margin-top:8px">
+      <div class="hint">PNG, JPEG or a PDF (its first page is converted here, in your browser). Replacing it with a differently shaped image moves nothing you traced — the level keeps its metres.</div>
+      <button class="btn btn-sm" data-act="upload-plan" style="margin-top:8px">Upload</button></section>
+    ${S.readonly ? '' : `<section class="blk"><button class="btn btn-sm btn-danger" data-act="delete-level">Delete this level</button></section>`}`;
+  },
+  place() {
+    const halls = S.studio.halls;
+    if (!halls.length) return '<div class="empty">This venue has no halls yet. Halls (and their booths) are set up under Exhibitors → Floor plan; they appear here to be placed.</div>';
+    return `<div class="hint" style="margin:8px 0">A hall's floor plan is placed on the level with one move, turn and scale; its booths come along and stay editable in the floor-plan editor.</div>
+      ${halls.map(h => {
+        const onLvl = h.placement && h.placement.level_id === S.levelId, elsewhere = h.placement && !onLvl;
+        const act = S.place && S.place.kind === 'hall' && S.place.id === h.id;
+        return `<div class="list-item${act ? ' on' : ''}" data-act="pick-hall" data-id="${esc(h.id)}"><div class="main"><div class="t">${esc(h.name)}</div>
+          <div class="m">${esc(Number(h.plan_width_m) || 60)} m wide · ${onLvl ? 'placed here' : elsewhere ? 'placed on ' + esc((lvl(h.placement.level_id) || {}).name || 'another level') : 'not placed'}</div></div>
+          ${onLvl ? `<button class="btn btn-sm btn-danger" data-act="unplace" data-kind="hall" data-id="${esc(h.id)}">Remove</button>` : ''}</div>`;
+      }).join('')}${placeControls('hall')}`;
+  },
+  rooms() {
+    const rooms = (S.eventData && S.eventData.seating_rooms) || [];
+    if (!rooms.length) return '<div class="empty">This event has no seating rooms. Create them in Seating, then place them here.</div>';
+    return rooms.map(r => {
+      const sp = (S.eventData.seating_placements || []).find(x => x.seating_room_id === r.id);
+      const onLvl = sp && sp.level_id === S.levelId, act = S.place && S.place.kind === 'room' && S.place.id === r.id;
+      return `<div class="list-item${act ? ' on' : ''}" data-act="pick-room" data-id="${esc(r.id)}"><div class="main"><div class="t">${esc(r.name)}</div>
+        <div class="m">${onLvl ? 'placed here' : sp ? 'placed on ' + esc((lvl(sp.level_id) || {}).name || 'another level') : 'not placed'}</div></div>
+        ${onLvl ? `<button class="btn btn-sm btn-danger" data-act="unplace" data-kind="room" data-id="${esc(r.id)}">Remove</button>` : ''}</div>`;
+    }).join('') + placeControls('room');
+  },
+  scale() {
+    const l = lvl();
+    const d = S.measure.length === 2 ? distanceM(S.measure[0], S.measure[1]) : null;
+    return `<section class="blk"><h3>Known dimension</h3>
+      <div class="hint">Tap both ends of something whose real length you know — a wall, a door, a column grid bay. The longer it is, the better the scale.</div>
+      <div class="note info">${S.measure.length === 0 ? 'Tap the first end on the map.' : S.measure.length === 1 ? 'Now tap the second end.' : `Measured ${fmtM(d)} on the drawing${scaled(l) ? '' : ' (at the provisional scale)'}.`}</div>
+      <label for="kd-m">Real length (m)</label><input id="kd-m" type="number" min="0.1" step="0.01" placeholder="e.g. 18"${S.measure.length === 2 ? '' : ' disabled'}>
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="measure-reset">Start again</button><button class="btn btn-primary" data-act="apply-scale"${S.measure.length === 2 ? '' : ' disabled'}>Set the scale</button></div>
+      <div class="hint">Currently ${scaled(l) ? fmtM(widthOf(l)) + ' wide, from ' + esc((l.scale_source || '').replace('_', ' ')) : 'unscaled'}.</div></section>`;
+  },
+  georef() {
+    openGeoref();
+    const g = S.geo, { fit, done, o } = geoFit();
+    const cls = !fit || fit.error ? '' : fit.rmse_m <= 0.5 ? 'good' : fit.rmse_m <= 1.5 ? 'warn' : 'bad';
+    let sanity = '';
+    if (done.length >= 2 && o) {
+      const a = enuFromLngLat(o, done[0]), b = enuFromLngLat(o, done[1]);
+      sanity = `${fmtM(distanceM(done[0], done[1]))} on drawing vs ${fmtM(Math.hypot(a.e - b.e, a.n - b.n))} on imagery (points 1–2)`;
+    }
+    return `<section class="blk"><h3>Put this level on the earth</h3>
+      <div class="hint">Optional: needed for GPS hand-over and IMDF export, not for publishing. Tap a point on the plan, then ${SATELLITE_TILES ? 'the same point on the imagery' : 'paste its “lat, lng” from any map app'}. Spread the points out; three or more.</div>
+      <label for="geo-model">Fit</label><select id="geo-model" data-act-change="geo-model"><option value="similarity"${g.model === 'similarity' ? ' selected' : ''}>Similarity (move, turn, scale) — 2+ points</option><option value="affine"${g.model === 'affine' ? ' selected' : ''}>Affine (also skew) — 3+ points</option></select>
+      <div style="margin-top:10px">${g.cps.map((p, i) => `<div class="list-item" style="cursor:default"><span class="cp-num">${i + 1}</span>
+        <div class="main"><input id="cp-in-${i}" data-cp="${i}" placeholder="lat, lng" value="${Number.isFinite(p.lat) ? `${p.lat.toFixed(7)}, ${p.lng.toFixed(7)}` : ''}">
+        <div class="m">plan ${r2(p.x)}, ${r2(p.y)} m${fit && !fit.error && Number.isFinite(p.lat) ? ` · off by ${fmtM(fit.residuals[done.indexOf(p)] || 0)}` : ''}</div></div>
+        <button class="btn btn-sm" data-act="cp-del" data-i="${i}" aria-label="Remove point ${i + 1}">×</button></div>`).join('') || '<div class="hint">No control points yet — tap the plan.</div>'}</div>
+      ${fit && !fit.error ? `<div class="note ${cls}"><div class="rmse">${fmtM(fit.rmse_m)} RMSE</div>${cls === 'good' ? 'Good fit.' : cls === 'warn' ? 'Usable; a point may be slightly off.' : 'Poor fit — a point is probably on the wrong corner.'}${sanity ? `<div class="hint" style="color:inherit">${sanity}</div>` : ''}</div>`
+        : `<div class="note info">${fit && fit.error ? esc(fit.error) : `Needs ${g.model === 'affine' ? 3 : 2} complete points.`}</div>`}
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="geo-clear">Clear</button><button class="btn btn-primary" data-act="geo-save"${fit && !fit.error ? '' : ' disabled'}>Save georeference</button></div></section>`;
+  },
+  import() {
+    const j = S.importJob;
+    const p = S.proposal;
+    const hallsHere = S.studio.halls.filter(h => h.placement && h.placement.level_id === S.levelId);
+    return `<section class="blk"><h3>From a CAD file</h3>
+      <div class="hint">DXF, DWG, or a vector PDF from the architect. Its layers are read on the server, then you say which layer is walls, rooms, booths…</div>
+      <input type="file" id="cad-file" accept=".dxf,.dwg,.pdf,.svg" style="margin-top:8px"><button class="btn btn-sm" data-act="cad-upload" style="margin-top:8px">Upload and read</button>
+      ${j ? `<div class="note ${j.status === 'failed' ? 'bad' : j.status === 'done' ? 'good' : 'info'}">${esc(j.original_filename || 'Source')}: ${esc(j.status)}${j.error ? ' — ' + esc(j.error) : ''}</div>` : ''}
+      ${j && j.status === 'done' && importResult(j) ? layerWizard(importResult(j)) : ''}</section>
+    <section class="blk"><h3>Detect from the plan image</h3>
+      <div class="hint">Reads this level's drawing (or another image) and proposes rooms, walls, amenities and booths, drawn in outline. Nothing is added until you accept it.</div>
+      <input type="file" id="detect-file" accept="image/png,image/jpeg,application/pdf" style="margin-top:8px">
+      <button class="btn btn-sm" data-act="detect"${lvl() && (lvl().plan_image_url || true) ? '' : ' disabled'} style="margin-top:8px">Detect</button></section>
+    ${p ? `<section class="blk"><h3>Proposal</h3><div class="note info">${p.features.length} shape${p.features.length === 1 ? '' : 's'} and ${p.booths.length} booth${p.booths.length === 1 ? '' : 's'}, drawn in orange dashes.</div>
+      ${p.booths.length ? `<label for="prop-hall">Booths go into</label><select id="prop-hall"><option value="">Keep as outlines (no booths created)</option>${hallsHere.map(h => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}</select>
+        <div class="hint">Booths are created in the hall through the same endpoint as “Generate booths”, so status, packages and prices stay in one place.</div>` : ''}
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="prop-discard">Discard</button><button class="btn btn-primary" data-act="prop-accept">Accept</button></div></section>` : ''}`;
+  },
+  checks() {
+    const iss = S.issues;
+    if (!iss) return `<div class="empty">Run <b>Validate</b> to check that every booth, seat row, room and sign can be reached from an entrance.</div>${S.readonly ? '' : ''}<button class="btn btn-primary" data-act="validate" style="width:100%">Validate</button>`;
+    const errs = iss.filter(i => i.level === 'error').length;
+    return `<div class="note ${errs ? 'bad' : iss.length ? 'warn' : 'good'}">${errs ? `${errs} error${errs === 1 ? '' : 's'} block publishing.` : iss.length ? 'Publishable, with warnings.' : 'No issues. Ready to publish.'}</div>
+      ${iss.map((i, n) => `<div class="list-item" data-act="issue" data-i="${n}"><span class="pill ${i.level === 'error' ? 'bad' : 'warn'}">${esc(i.level)}</span>
+        <div class="main"><div class="t" style="white-space:normal">${esc(i.message)}</div><div class="m">${esc((lvl(i.level_id) || {}).name || '')}${i.code ? ' · ' + esc(i.code) : ''}</div></div></div>`).join('')}
+      <button class="btn btn-sm" data-act="validate" style="margin-top:8px">Run again</button>`;
+  },
+  package() {
+    const d = S.eventData;
+    if (!d) return '<div class="empty">Open this page from an event to pin a venue to it.</div>';
+    const b = d.binding || {};
+    const versions = (S.studio && S.studio.versions) || d.versions || [];   // the venue picked above IS the studio's venue
+    const ev = S.ev || {};
+    return `<section class="blk"><h3>Venue and version</h3>
+      <div class="hint">An event shows one published version of the venue. Publishing the venue again does not move a running show until you pin the new version here.</div>
+      ${b.tenant_venue_id && b.tenant_venue_id !== S.venueId ? '<div class="note warn">This event is pinned to a different venue than the one open in the studio.</div>' : ''}
+      <label for="pk-venue">Venue</label><select id="pk-venue">${S.venues.map(v => `<option value="${esc(v.id)}"${v.id === S.venueId ? ' selected' : ''}>${esc(v.name)}</option>`).join('')}</select>
+      <label for="pk-ver">Version</label><select id="pk-ver"><option value="">—</option>${versions.map(v => `<option value="${esc(v.id)}"${v.id === b.venue_version_id ? ' selected' : ''}>v${esc(v.version)} · ${esc(fmtT(v.published_at))}</option>`).join('')}</select>
+      <button class="btn btn-sm" data-act="pin" style="margin-top:8px">Pin to this event</button></section>
+    <section class="blk"><h3>Event package</h3>
+      ${d.stale ? '<div class="note warn"><b>Stale.</b> Booths, seats, closures or signs changed since the package was built. Attendees see the old one until you publish.</div>' : ''}
+      ${b.sha256 ? `<div class="hint">Built ${esc(fmtT(b.built_at))} · <span class="mono">${esc(String(b.sha256).slice(0, 12))}</span></div>` : '<div class="hint">Not built yet.</div>'}
+      <button class="btn btn-primary" data-act="publish-event" style="margin-top:8px"${b.venue_version_id ? '' : ' disabled'}>Publish event package</button>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:14px"><input type="checkbox" id="pk-public"${ev.venue_map_public ? ' checked' : ''}> Show the venue map to attendees</label>
+      <div class="hint">Booths and seats inside it still follow the floor plan's and the seating plan's own publish switches.</div></section>`;
+  },
+  closures() {
+    const rows = levelFeats().filter(f => f.scope === 'event');
+    return `<div class="hint" style="margin:8px 0">Closures, temporary walls and lounges for this event only, on top of the venue. Draw them with the toolbar.</div>
+      ${rows.map(f => `<div class="list-item${S.sel.has(f.id) ? ' on' : ''}" data-act="sel-feat" data-id="${esc(f.id)}"><div class="main"><div class="t">${esc(f.name || f.feature_type)}</div>
+        <div class="m">${esc(f.feature_type)}${f.valid_from || f.valid_from_local ? ' · from ' + esc(f.valid_from_local || EvenTz.toInput(f.valid_from, S.tz)).replace('T', ' ') : ''}${f.valid_to || f.valid_to_local ? ' · until ' + esc(f.valid_to_local || EvenTz.toInput(f.valid_to, S.tz)).replace('T', ' ') : ''}</div></div></div>`).join('')
+        || '<div class="empty">Nothing on this level for this event.</div>'}`;
+  },
+  signs() {
+    const all = anchorsAll();
+    const sel = S.anchorSel && all.find(a => a.id === S.anchorSel);
+    const posted = all.filter(a => a.posted_at).length;
+    const st = a => a.posted_at ? '<span class="pill ok">posted ✓</span>' : a.printed_at ? '<span class="pill">printed</span>' : '<span class="pill warn">not printed</span>';
+    return `<section class="blk"><div class="row" style="align-items:center"><div class="hint" style="margin:0">${posted} / ${all.length} posted</div>
+        ${S.readonly ? '' : '<button class="btn btn-sm hide-ro" data-act="tool-anchor" style="flex:none">+ Place a sign</button>'}</div>
+      <div style="margin-top:8px">${all.map(a => `<div class="list-item${a.id === S.anchorSel ? ' on' : ''}" data-act="sel-anchor" data-id="${esc(a.id)}">
+        <input type="checkbox" data-sign="${esc(a.id)}"${S.signSel.has(a.id) ? ' checked' : ''} aria-label="Select ${esc(a.code)} for printing" style="width:auto">
+        <div class="main"><div class="t">${esc(a.name || a.code)} <span class="mono" style="color:var(--dim)">${esc(a.code || '')}</span></div><div class="m">${esc((lvl(a.level_id) || {}).name || '')} · ${esc(a.kind || 'sign')} ${st(a)}</div></div>
+        ${a.posted_photo_url ? `<img src="${esc(a.posted_photo_url)}" alt="Photo of the posted sign">` : ''}</div>`).join('') || '<div class="empty">No signs yet. Place one where people stand and wonder where to go: entrances, lift lobbies, corridor junctions.</div>'}</div>
+      <div class="row" style="margin-top:8px"><button class="btn btn-sm" data-act="sign-all">${S.signSel.size ? 'Clear selection' : 'Select all'}</button>
+        <select id="sign-size" aria-label="Paper size" style="flex:0 0 70px"><option>A4</option><option>A3</option></select>
+        <button class="btn btn-sm btn-primary" data-act="print"${S.signSel.size ? '' : ' disabled'}>Print sheet (${S.signSel.size})</button></div></section>
+    ${sel && !S.readonly ? `<section class="blk"><h3>Sign ${esc(sel.code || '')}</h3>
+      <label for="an-name">Name</label><input id="an-name" data-an="name" value="${esc(sel.name || '')}" placeholder="North entrance">
+      <label for="an-name_ar">Name (Arabic)</label><input id="an-name_ar" data-an="name_ar" dir="rtl" value="${esc(sel.name_ar || '')}">
+      <div class="row"><div><label for="an-kind">Kind</label><select id="an-kind" data-an="kind">${[['sign', 'Sign'], ['kiosk', 'Kiosk'], ['desk', 'Check-in desk']].map(o => `<option value="${o[0]}"${o[0] === (sel.kind || 'sign') ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></div>
+        <div><label for="an-h">Facing (°)</label><input id="an-h" type="number" min="0" max="359" data-an="heading_deg" value="${esc(sel.heading_deg ?? 0)}"></div></div>
+      <div class="hint">Drag the sign to move it, the purple handle to turn it. Its “you are here” is drawn facing this way.</div>
+      <button class="btn btn-sm btn-danger" data-act="del-anchor" style="margin-top:10px">Delete sign</button></section>` : ''}`;
+  },
+  route() {
+    const P = pkg();
+    if (!P) return '<div class="empty">No package to route on yet. Pin a venue version, then publish the event package.</div>';
+    const places = [...(P.places || [])].sort((a, b) => String(a.label).localeCompare(String(b.label)));
+    const opt = cur => places.map(p => `<option value="${esc(p.id)}"${cur && cur.id === p.id ? ' selected' : ''}>${esc(p.label)}${p.sub ? ' — ' + esc(p.sub) : ''}</option>`).join('');
+    const r = S.route;
+    let out = '';
+    if (r && r.none) out = '<div class="note bad">No route between those two. Run <b>Validate</b>: one of them is probably cut off from the walkable area.</div>';
+    else if (r) out = `<div class="note good"><b>${fmtM(r.length_m)}</b> · about ${Math.max(1, Math.round(r.seconds / 60))} min on foot${r.legs.length > 1 ? ` · ${r.legs.length} levels` : ''}</div>
+      ${r.legs.length > 1 ? `<div class="chips" style="margin-bottom:6px">${r.legs.map(g => `<button data-level-jump="${esc(g.level_id)}" class="${g.level_id === S.levelId ? 'on' : ''}">${esc((lvl(g.level_id) || {}).name || g.level_id)}</button>`).join('')}</div>` : ''}
+      <ol class="steps">${(r.steps || []).map(s => `<li>${esc(stepText(s, 'en'))}</li>`).join('')}</ol>`;
+    return `<section class="blk"><div class="hint">The same routing the phones run, over the event's preview package.</div>
+      <label for="rt-from">From</label><select id="rt-from"><option value="">${S.routeFrom && !S.routeFrom.id ? 'Dropped pin' : 'Pick a place'}</option>${opt(S.routeFrom)}</select>
+      ${S.readonly ? '' : '<button class="btn btn-sm hide-ro" data-act="tool-routepin" style="margin-top:6px">Drop a pin as the start</button>'}
+      <label for="rt-to">To</label><select id="rt-to"><option value="">${S.routeTo && !S.routeTo.id ? 'Dropped pin' : 'Pick a place'}</option>${opt(S.routeTo)}</select>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="rt-acc"${S.accessible ? ' checked' : ''}> Step-free route</label></section>${out}`;
+  },
+  issues() {
+    const reps = (S.eventData && S.eventData.reports) || [];
+    const open = reps.filter(r => !r.resolved_at);
+    return `<div class="hint" style="margin:8px 0">Reports filed from the staff app during walk-tests, pinned where they were flagged.</div>
+      ${reps.map(r => `<div class="list-item" data-act="report" data-id="${esc(r.id)}">
+        ${r.photo_url ? `<img src="${esc(r.photo_url)}" alt="">` : ''}
+        <div class="main"><div class="t" style="white-space:normal">${esc(r.note || 'No note')}</div>
+        <div class="m">${esc(r.from_label || '?')} → ${esc(r.to_label || '?')} · ${esc((lvl(r.level_id) || {}).name || '')} · ${esc(fmtT(r.created_at))}</div></div>
+        ${r.resolved_at ? '<span class="pill ok">resolved</span>' : `<button class="btn btn-sm" data-act="resolve" data-id="${esc(r.id)}">Resolve</button>`}</div>`).join('')
+        || '<div class="empty">No reports. Walk-tests in the staff app land here.</div>'}
+      ${open.length ? '' : ''}`;
+  },
+  footfall() {
+    const h = S.heat;
+    return `<section class="blk"><div class="hint">Where attendees who opted in to analytics spent time. Shown only where at least 10 devices were seen, so nobody can be picked out.</div>
+      <label for="ff-range">Window</label><select id="ff-range"><option value="1">Last hour</option><option value="24">Last 24 hours</option><option value="0" selected>The whole event</option></select>
+      <button class="btn btn-sm" data-act="heat" style="margin-top:8px">Show on this level</button>
+      ${h ? `<div class="note info">${h.cells.length ? `${h.cells.length} cells with 10 or more devices (busiest: ${h.max}).` : 'No cell reached 10 devices in that window.'}</div>` : ''}</section>`;
+  },
+};
+function placeControls(kind) {
+  const p = S.place;
+  if (!p || p.kind !== kind) return '';
+  return `<section class="blk"><h3>Placement</h3>
+    <div class="row"><div><label for="pl-x">X (m)</label><input id="pl-x" type="number" step="0.1" data-pl="x" value="${p.t.x}"></div><div><label for="pl-y">Y (m)</label><input id="pl-y" type="number" step="0.1" data-pl="y" value="${p.t.y}"></div></div>
+    <label for="pl-rot">Rotation (°)</label><div class="row" style="align-items:center"><input type="range" min="-180" max="180" step="0.5" data-pl="rot" value="${p.t.rot || 0}"><input id="pl-rot" type="number" step="0.5" data-pl="rot" value="${p.t.rot || 0}" style="flex:0 0 80px"></div>
+    <label for="pl-scale">Scale</label><input id="pl-scale" type="number" step="0.01" min="0.05" data-pl="scale" value="${p.t.scale || 1}">
+    <div class="hint">${esc(p.W)} m wide at scale 1. Scale above 1 means the plan's own width was set too small.</div>
+    <div class="row" style="margin-top:10px"><button class="btn" data-act="place-cancel">Cancel</button><button class="btn btn-primary" data-act="place-save"${p.dirty ? '' : ' disabled'}>Save placement</button></div></section>`;
+}
+function importResult(j) { return j.result || j.result_json || null; }
+function layerWizard(res) {
+  S.layerRoles = S.layerRoles || {};
+  const roles = [['', 'Ignore'], ['wall', 'Walls'], ['unit', 'Rooms / units'], ['obstacle', 'Obstacles'], ['opening', 'Doors / openings'], ['label', 'Labels (text)'], ['booth', 'Booth outlines']];
+  const layers = res.layers || [];
+  const hallsHere = S.studio.halls.filter(h => h.placement && h.placement.level_id === S.levelId);
+  return `<table class="tbl" style="margin-top:8px"><thead><tr><th>CAD layer</th><th>Becomes</th></tr></thead><tbody>
+    ${layers.map(L => `<tr><td><span class="mono">${esc(L.name)}</span> <span class="hint">${L.count}</span></td>
+      <td><select data-role="${esc(L.name)}">${roles.map(r => `<option value="${r[0]}"${(S.layerRoles[L.name] ?? guessRole(L.name)) === r[0] ? ' selected' : ''}>${r[1]}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table>
+    <div class="hint">Drawing is ${fmtM((res.bounds && res.bounds.maxx) || 0)} × ${fmtM((res.bounds && res.bounds.maxy) || 0)}, in metres from the file's own units, laid on this level from its top-left corner.</div>
+    <label for="cad-hall">Booth outlines go into</label><select id="cad-hall"><option value="">No booths</option>${hallsHere.map(h => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}</select>
+    ${hallsHere.length ? '' : '<div class="hint">Place a hall on this level first to turn booth outlines into booths.</div>'}
+    <div class="note warn">Applying <b>replaces</b> everything traced on this level with what the mapped layers contain.</div>
+    <button class="btn btn-sm btn-primary" data-act="cad-apply">Apply to this level</button>`;
+}
+// A first guess from the usual AIA layer names; the organizer confirms each.
+function guessRole(name) {
+  const n = String(name).toUpperCase();
+  if (/WALL/.test(n)) return 'wall';
+  if (/DOOR|OPEN/.test(n)) return 'opening';
+  if (/BOOTH|STAND/.test(n)) return 'booth';
+  if (/TEXT|ANNO|LABEL/.test(n)) return 'label';
+  if (/ROOM|AREA|SPACE|UNIT/.test(n)) return 'unit';
+  return '';
+}
+
+// ── inspector events (delegated) ───────────────────────────────────────
+const ACT = {
+  'clear-sel': clearSelection,
+  'delete-sel': deleteSelected,
+  'validate': validate,
+  'measure-reset': () => { S.measure = []; renderAll(); },
+  'apply-scale': applyKnownDimension,
+  'geo-clear': () => { S.geo.cps = []; renderAll(); },
+  'geo-save': saveGeoref,
+  'cp-del': el => { S.geo.cps.splice(Number(el.dataset.i), 1); renderAll(); },
+  'pick-hall': el => beginPlace('hall', el.dataset.id),
+  'pick-room': el => beginPlace('room', el.dataset.id),
+  'unplace': el => { if (confirm('Remove it from this level? Its booths stop appearing on the venue map until it is placed again.')) unplace(el.dataset.kind, el.dataset.id); },
+  'place-save': savePlace,
+  'place-cancel': () => { S.place = null; renderAll(); },
+  'issue': el => { const i = S.issues[Number(el.dataset.i)]; if (i && i.level_id) flyTo(i.level_id, { x:Number(i.x) || 0, y:Number(i.y) || 0 }); },
+  'report': el => { const r = S.eventData.reports.find(x => x.id === el.dataset.id); if (r && r.level_id) flyTo(r.level_id, { x:Number(r.x) || 0, y:Number(r.y) || 0 }); },
+  'resolve': async el => {
+    try { await api(`/venue-route-reports/${el.dataset.id}`, { method:'PATCH', body:{ resolved:true } });
+      const r = S.eventData.reports.find(x => x.id === el.dataset.id); if (r) r.resolved_at = new Date().toISOString(); renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'sel-feat': el => selectFeature(el.dataset.id),
+  'sel-anchor': el => { const a = anchorsAll().find(x => x.id === el.dataset.id); S.anchorSel = a.id; if (a.level_id !== S.levelId) selectLevel(a.level_id); renderAll(); flyTo(a.level_id, a); },
+  'tool-anchor': () => setTool('anchor'),
+  'tool-routepin': () => setTool('routepin'),
+  'sign-all': () => { S.signSel = S.signSel.size ? new Set() : new Set(anchorsAll().map(a => a.id)); renderInspector(); },
+  'print': () => window.open(`/dashboard/api/events/${EVENT_ID}/venue-event/signs?size=${$('sign-size').value.toLowerCase()}&ids=${[...S.signSel].map(encodeURIComponent).join(',')}`, '_blank', 'noopener'),
+  'del-anchor': async () => {
+    const a = anchorsAll().find(x => x.id === S.anchorSel);
+    if (!a || !confirm(`Delete sign ${a.code}? A printed QR for it stops working.`)) return;
+    try { await api(`/venue-anchors/${a.id}`, { method:'DELETE' }); S.eventData.anchors = anchorsAll().filter(x => x.id !== a.id); S.anchorSel = null; S.signSel.delete(a.id); renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'pin': async () => {
+    const body = { tenant_venue_id:$('pk-venue').value, venue_version_id:$('pk-ver').value || null };
+    try { await api(`/events/${EVENT_ID}/venue-event`, { method:'PUT', body }); if (!DEMO) await loadEvent(); else Object.assign(S.eventData.binding, body); toast('Pinned'); renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'publish-event': async () => {
+    if (!(await saveAll(true))) return;
+    try { const r = await api(`/events/${EVENT_ID}/venue-event/publish`, { method:'POST', body:{} });
+      if (!DEMO) await loadEvent(); else { S.eventData.binding.sha256 = r.sha256; S.eventData.binding.built_at = new Date().toISOString(); S.eventData.stale = false; }
+      toast('Published — phones pick it up on their next open'); renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'heat': async () => {
+    const h = Number($('ff-range').value);
+    const qs = new URLSearchParams({ level_id:S.levelId });
+    if (h) { qs.set('from', new Date(Date.now() - h * 3600e3).toISOString()); qs.set('to', new Date().toISOString()); }
+    try { const r = await api(`/events/${EVENT_ID}/venue-event/heatmap?${qs}`);
+      const cells = (r.cells || []).filter(c => c.devices >= 10);
+      S.heat = { level_id:S.levelId, cells, max:Math.max(10, ...cells.map(c => c.devices)) }; S.layers.heat = true; renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'upload-plan': async el => {
+    let f = $('plan-file').files[0];
+    if (!f) return toast('Choose a file first', true);
+    el.disabled = true;
+    try {
+      if (f.type === 'application/pdf') { el.textContent = 'Reading the PDF…'; f = await pdfFirstPage(f); }
+      el.textContent = 'Uploading…';
+      const r = await upload(`/venue-levels/${S.levelId}/plan`, f, { plan_aspect:String(await imageAspect(f)) });
+      Object.assign(lvl(), r && r.id ? r : { plan_image_url:r.plan_image_url, plan_aspect:r.plan_aspect });
+      planKey = ''; toast('Plan drawing set'); renderAll(); fitLevel(true);
+    } catch (e) { toast(e.message, true); el.disabled = false; el.textContent = 'Upload'; }
+  },
+  'cad-upload': async el => {
+    const f = $('cad-file').files[0];
+    if (!f) return toast('Choose a file first', true);
+    el.disabled = true; el.textContent = 'Uploading…';
+    try {
+      const src = await upload(`/venue-levels/${S.levelId}/sources`, f);
+      S.importJob = { ...src, status:'running' }; renderInspector();
+      try { await api(`/venue-sources/${src.id}/import`, { method:'POST', body:{} }); }
+      catch (e) { S.importJob = { ...src, status:'failed', error:e.status === 501 ? 'the CAD importer is not set up on this deployment' : e.message }; return renderInspector(); }
+      pollSource(src.id);
+    } catch (e) { toast(e.message, true); el.disabled = false; el.textContent = 'Upload and read'; }
+  },
+  'cad-apply': async el => {
+    document.querySelectorAll('[data-role]').forEach(x => { S.layerRoles[x.dataset.role] = x.value; });
+    const layer_map = {}; let booth_layer = null;
+    for (const [k, v] of Object.entries(S.layerRoles)) { if (v === 'booth') booth_layer = booth_layer || k; else if (v) layer_map[k] = v; }
+    const hall_id = $('cad-hall').value || null;
+    if (!Object.keys(layer_map).length && !booth_layer) return toast('Map at least one layer', true);
+    if (levelFeats().some(f => f.scope === 'venue') && !confirm('Replace everything traced on this level with the CAD layers?')) return;
+    if (!(await saveAll(true))) return;
+    el.disabled = true; el.textContent = 'Applying…';
+    try {
+      const r = await api(`/venue-sources/${S.importJob.id}/apply`, { method:'POST', body:{ layer_map, booth_layer:hall_id ? booth_layer : null, hall_id } });
+      const l = lvl(); l.rev = r.rev;
+      const made = (r.features || []).map(x => fromRow({ level_id:l.id, ...x }, 'venue'));
+      S.features = S.features.filter(f => !(f.scope === 'venue' && f.level_id === l.id)).concat(made);
+      S.sel = new Set(made.map(f => f.id));
+      const h = hall_id && S.studio.halls.find(x => x.id === hall_id);
+      const note = h ? await createBooths(h, r.candidates || []) : '';
+      toast(`${made.length} shapes imported. ${note}`); renderAll();
+    } catch (e) { toast(e.message, true); el.disabled = false; el.textContent = 'Apply to this level'; }
+  },
+  'detect': async el => {
+    let f = $('detect-file').files[0];
+    el.disabled = true; el.textContent = 'Reading…';
+    try {
+      if (!f) {
+        const url = lvl().plan_image_url;
+        if (!url) throw new Error('Upload a plan drawing first, or choose an image');
+        const b = await (await fetch(url)).blob();
+        f = new File([b], 'plan.' + (b.type === 'image/jpeg' ? 'jpg' : 'png'), { type:b.type });
+      } else if (f.type === 'application/pdf') f = await pdfFirstPage(f);
+      const r = await upload(`/venue-levels/${S.levelId}/detect`, f);
+      S.proposal = detectProposal(r.proposal || r);
+      renderAll();
+    } catch (e) { toast(e.message, true); }
+    finally { el.disabled = false; el.textContent = 'Detect'; }
+  },
+  'prop-accept': acceptProposal,
+  'prop-discard': () => { S.proposal = null; renderAll(); },
+  'delete-level': async () => {
+    const l = lvl();
+    if (!confirm(`Delete ${l.name} and everything traced on it? Published versions keep their copy.`)) return;
+    try { await api(`/venue-levels/${l.id}`, { method:'DELETE' }); S.levelId = null; await loadStudio(); renderAll(); fitLevel(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'add-building': async () => {
+    const v = await ask('Add a building', 'A building groups the levels stacked on top of each other.', [{ k:'name', label:'Name', ph:'Main hall building' }, { k:'name_ar', label:'Name (Arabic)', dir:'rtl' }], 'Add');
+    if (!v || !v.name) return;
+    try { await api(`/tenant-venues/${S.venueId}/buildings`, { method:'POST', body:v }); await loadStudio(); renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'add-level': async el => {
+    const b = el.dataset.b;
+    const ords = S.studio.levels.filter(l => l.building_id === b).map(l => Number(l.ordinal));
+    const v = await ask('Add a level', 'One floor of this building. Floor number 0 is the ground; basements are negative.',
+      [{ k:'name', label:'Name', ph:'Ground floor' }, { k:'name_ar', label:'Name (Arabic)', dir:'rtl' }, { k:'ordinal', label:'Floor number', type:'number', v:ords.length ? Math.max(...ords) + 1 : 0 }], 'Add');
+    if (!v || !v.name) return;
+    try { const l = await api(`/tenant-venues/${S.venueId}/levels`, { method:'POST', body:{ ...v, building_id:b, ordinal:Number(v.ordinal) || 0 } });
+      await loadStudio(); S.levelId = l.id || S.levelId; S.panel = 'level'; renderAll(); fitLevel(); }
+    catch (e) { toast(e.message, true); }
+  },
+  'new-venue': () => createVenue(),
+};
+async function createVenue() {
+  const v = await ask('Create a venue', "Your building, measured once and reused by every event held in it.", [{ k:'name', label:'Name', ph:'Cairo Exhibition Centre' }, { k:'address', label:'Address' }], 'Create');
+  if (!v || !v.name) { renderTop(); return; }
+  try {
+    const row = await api('/venues', { method:'POST', body:v });
+    S.venues = await api('/tenant-venues');
+    await switchVenue(row.id);
+  } catch (e) { toast(e.message, true); renderTop(); }
+}
+$('insp-body').addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (t && !(e.target.matches('input[data-sign]'))) {
+    if (t.tagName === 'BUTTON' || t.classList.contains('list-item')) {
+      if (e.target.closest('button') && e.target.closest('button') !== t && t.classList.contains('list-item')) return;
+      const fn = ACT[t.dataset.act]; if (fn) fn(t, e);
+    }
+  }
+  const j = e.target.closest('[data-level-jump]');
+  if (j) selectLevel(j.dataset.levelJump);
 });
-
-// ── publishing ───────────────────────────────────────────
-function renderPublish() {
-  const ev = state.ev;
-  if (!ev) return;
-  document.getElementById('vm-public').checked = !!ev.venue_map_public;
-  const link = document.getElementById('public-link');
-  if (ev.venue_map_public && ev.slug) {
-    link.href = `${location.protocol}//${ev.slug}.${BASE_DOMAIN}/venue`;
-    link.style.display = '';
-  } else link.style.display = 'none';
-}
-document.getElementById('vm-public').addEventListener('change', async e => {
-  try { state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ venue_map_public:e.target.checked } }); renderPublish(); toast('Saved'); }
-  catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
+// Buttons inside a list row (Remove, Resolve) run their own action only.
+$('insp-body').addEventListener('click', e => {
+  const b = e.target.closest('.list-item button[data-act]');
+  if (b) { const fn = ACT[b.dataset.act]; if (fn) fn(b, e); }
+}, true);
+$('insp-body').addEventListener('input', e => {
+  const el = e.target;
+  const row = S.features.find(f => f.id === [...S.sel][0]);
+  if (el.dataset.fx && row) { row[el.dataset.fx] = el.value || null; markDirty(row); if (el.dataset.fx === 'name') renderMap(); return; }
+  if (el.dataset.fxp && row) { row.props = { ...row.props, [el.dataset.fxp]:el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : (el.value || null) }; markDirty(row); renderMap(); return; }
+  if (el.dataset.pl && S.place) {
+    const v = Number(el.value); if (!Number.isFinite(v)) return;
+    if (el.dataset.pl === 'rot') setAboutCentre(S.place, v, Number(S.place.t.scale) || 1);
+    else if (el.dataset.pl === 'scale') setAboutCentre(S.place, Number(S.place.t.rot) || 0, Math.max(0.05, v));
+    else S.place.t = { ...S.place.t, [el.dataset.pl]:v };
+    S.place.dirty = true; renderMap();
+    if (el.type === 'range') { const n = $('pl-rot'); if (n) n.value = S.place.t.rot; }
+    const b = document.querySelector('[data-act="place-save"]'); if (b) b.disabled = false;
+    return;
+  }
+  if (el.dataset.cp != null) {
+    const p = parseLatLng(el.value), cp = S.geo.cps[Number(el.dataset.cp)];
+    if (p) { cp.lat = p.lat; cp.lng = p.lng; } else { cp.lat = NaN; cp.lng = NaN; }
+    renderInspector(); renderMap(); return;
+  }
 });
+$('insp-body').addEventListener('change', async e => {
+  const el = e.target;
+  const row = S.features.find(f => f.id === [...S.sel][0]);
+  if ((el.dataset.fx === 'feature_type' || el.dataset.fx === 'category') && row) { renderAll(); return; }
+  if (el.dataset.fxp === 'kind' || el.dataset.fxp === 'accessible') { if (row) { if (el.dataset.fxp === 'kind') row.category = el.value; markDirty(row); } renderMap(); return; }
+  if (el.dataset.lv) {
+    const l = lvl(), k = el.dataset.lv;
+    const v = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value.trim() || null;
+    if (k === 'name' && !v) return toast('A level needs a name', true);
+    try { const r = await api(`/venue-levels/${l.id}`, { method:'PATCH', body:{ [k]:v } }); Object.assign(l, r && r.id ? r : { [k]:v }); renderLeft(); renderInspector(); if (k === 'ordinal') renderMap(); }
+    catch (err) { toast(err.message, true); }
+    return;
+  }
+  if (el.dataset.an) {
+    const a = anchorsAll().find(x => x.id === S.anchorSel), k = el.dataset.an;
+    const v = el.type === 'number' ? ((Number(el.value) % 360) + 360) % 360 : el.value.trim() || null;
+    a[k] = v; patchAnchor(a, { [k]:v }); return;
+  }
+  if (el.dataset.sign) { el.checked ? S.signSel.add(el.dataset.sign) : S.signSel.delete(el.dataset.sign); renderInspector(); return; }
+  if (el.id === 'geo-model') { S.geo.model = el.value; renderAll(); return; }
+  if (el.id === 'rt-from' || el.id === 'rt-to') { const p = el.value ? placeById(el.value) : null; if (el.id === 'rt-from') S.routeFrom = p; else S.routeTo = p; runRoute(); return; }
+  if (el.id === 'pk-venue') { switchVenue(el.value); return; }
+  if (el.id === 'rt-acc') { S.accessible = el.checked; runRoute(); return; }
+  if (el.id === 'pk-public') {
+    try { const ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ venue_map_public:el.checked } }); S.ev = ev && ev.id ? ev : { ...S.ev, venue_map_public:el.checked }; toast('Saved'); }
+    catch (err) { toast(err.message, true); el.checked = !el.checked; }
+  }
+});
+$('insp-chips').addEventListener('click', e => { const b = e.target.closest('[data-panel]'); if (b) { setPanel(b.dataset.panel); sheet(true); } });
 
-// ── load ─────────────────────────────────────────────────
-async function load() {
-  // The event row comes from the LIST and is picked out here. There is no
-  // GET /dashboard/api/events/:id -- only the list and a PATCH -- and every
-  // other dashboard page does exactly this.
-  const [data, events] = await Promise.all([
-    api(`/events/${EVENT_ID}/venue`),
-    api('/events'),
-  ]);
-  state.ev = events.find(e => e.id === EVENT_ID) || state.ev;
-  state.maps = data.maps;
-  state.pins = data.pins;
-  state.catalog = data.catalog;
-  if (!state.maps.some(m => m.id === state.map)) state.map = state.maps.length ? state.maps[0].id : null;
-  netDirty();
-  renderPublish(); renderMaps(); renderPlan();
+// ── the rest of the chrome ─────────────────────────────────────────────
+$('vs-tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b && !b.disabled) setTool(b.dataset.tool === S.tool && b.dataset.tool !== 'select' ? 'select' : b.dataset.tool); });
+$('vs-hint').addEventListener('change', e => {
+  const el = e.target;
+  if (el.id === 'opt-poly') { if (S.mode === 'event') S.opt.polyEvent = el.value; else S.opt.poly = el.value; }
+  if (el.id === 'opt-amenity') S.opt.amenity = el.value;
+  if (el.id === 'opt-thick') S.opt.thickness = Math.max(0.05, Number(el.value) || 0.2);
+  if (el.id === 'opt-ckind') S.opt.conn.kind = el.value;
+  if (el.id === 'opt-cgroup') S.opt.conn.group = el.value.trim();
+});
+$('vs-hint').addEventListener('input', e => { if (e.target.id === 'opt-cgroup') S.opt.conn.group = e.target.value.trim(); });
+$('vs-left').addEventListener('click', e => {
+  const l = e.target.closest('[data-level]'); if (l) return selectLevel(l.dataset.level);
+  const a = e.target.closest('[data-act]'); if (a && ACT[a.dataset.act]) ACT[a.dataset.act](a, e);
+});
+$('vs-left').addEventListener('input', e => {
+  const k = e.target.dataset.layer; if (!k) return;
+  S.layers[k] = e.target.type === 'range' ? Number(e.target.value) : e.target.checked;
+  if (k === 'extrude') map.easeTo({ pitch:S.layers.extrude ? 50 : 0, duration:300 });
+  renderMap();
+});
+$('venue-pick').addEventListener('change', e => { if (e.target.value === '__new') createVenue(); else if (e.target.value) switchVenue(e.target.value); });
+$('mode-venue').addEventListener('click', () => setMode('venue'));
+$('mode-event').addEventListener('click', () => setMode('event'));
+function setMode(m) {
+  if (S.mode === m) return;
+  stopEdit(); S.mode = m; S.sel.clear(); S.place = null; S.tool = 'select';
+  if (draw) draw.setMode('static');
+  $('mapwrap').classList.remove('vs-split');
+  S.panel = m === 'event' ? (S.readonly ? 'signs' : 'package') : (S.readonly ? 'checks' : 'level');
+  map.dragPan.enable(); renderAll(); setTimeout(() => map.resize(), 50);
 }
+$('btn-save').addEventListener('click', () => saveAll());
+$('btn-validate').addEventListener('click', validate);
+$('btn-publish').addEventListener('click', publishVenue);
+$('nav-toggle').addEventListener('click', () => document.body.classList.toggle('vs-nav'));
+$('drawer-toggle').addEventListener('click', () => document.body.classList.toggle('vs-drawer'));
+$('map').addEventListener('pointerdown', () => { document.body.classList.remove('vs-drawer', 'vs-nav'); });
+// The sheet: tap the handle to toggle peek/half, or drag it.
+function sheet(open) { document.body.classList.toggle('vs-sheet-half', open == null ? !document.body.classList.contains('vs-sheet-half') : open); setTimeout(() => map.resize(), 220); }
+let sheetY = null;
+$('sheet-handle').addEventListener('pointerdown', e => { sheetY = e.clientY; e.target.setPointerCapture(e.pointerId); });
+$('sheet-handle').addEventListener('pointerup', e => {
+  const dy = sheetY == null ? 0 : e.clientY - sheetY; sheetY = null;
+  if (Math.abs(dy) < 8) sheet(); else sheet(dy < 0);
+});
+window.addEventListener('beforeunload', e => { if (!DEMO && (S.dirty.size || S.dirtyEvent.size)) { e.preventDefault(); e.returnValue = ''; } });
 
-async function init() {
-  if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
-  try { await load(); document.getElementById('event-name').textContent = 'Venue map'; }
-  catch (e) { toast('Load failed: ' + e.message, true); }
+// Layout: under 768 px the studio is read-only.
+const roQuery = matchMedia('(max-width: 767px)');
+function applyReadonly() {
+  S.readonly = roQuery.matches;
+  if (S.readonly) { stopEdit(); S.tool = 'select'; S.place = null; if (draw) draw.setMode('static'); map.dragPan.enable(); }
+  renderAll();
 }
-init();
+roQuery.addEventListener('change', applyReadonly);
+
+// ── boot ───────────────────────────────────────────────────────────────
+map.on('load', () => { addLayers(); S.mapReady = true; renderMap(); fitLevel(); });
+if (DEMO) window.__vs = { S, map };   // demo only: a handle for poking at the page from devtools
+async function boot() {
+  S.readonly = roQuery.matches;
+  try {
+    if (DEMO) await loadDemo();
+    else {
+      if (EVENT_ID) {
+        const [tz, events] = await Promise.all([EvenTz.load(EVENT_ID), api('/events').catch(() => [])]);
+        S.tz = tz; S.ev = (events || []).find(e => e.id === EVENT_ID) || null;
+        try { await loadEvent(); } catch (e) { if (e.status !== 404) toast('Event map: ' + e.message, true); }
+        S.booths = await api(`/events/${EVENT_ID}/booth-units`).catch(() => []);
+      }
+      S.venues = await api('/tenant-venues');
+      S.venueId = Q.get('venue') || (S.eventData && S.eventData.binding && S.eventData.binding.tenant_venue_id) || (S.venues[0] && S.venues[0].id) || null;
+      if (S.venueId) await loadStudio();
+    }
+  } catch (e) { toast('Load failed: ' + e.message, true); }
+  S.panel = S.readonly ? 'checks' : 'level';
+  renderAll(); fitLevel();
+}
+boot();
 </script>
 </body>
 </html>

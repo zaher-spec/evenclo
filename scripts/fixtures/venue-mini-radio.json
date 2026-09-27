@@ -1,0 +1,347 @@
+{
+  "rev": 1,
+  "points": [
+    {
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -55,
+        "aa:aa:aa:aa:aa:02": -79
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -50,
+        "aa:aa:aa:aa:aa:02": -78
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -55,
+        "aa:aa:aa:aa:aa:02": -78
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 13,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -60,
+        "aa:aa:aa:aa:aa:02": -78
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 17,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -64,
+        "aa:aa:aa:aa:aa:02": -79
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 2,
+      "y": 21,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -67,
+        "aa:aa:aa:aa:aa:02": -79
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 6,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -54,
+        "aa:aa:aa:aa:aa:02": -78
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 6,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -40,
+        "aa:aa:aa:aa:aa:02": -77
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 6,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -54,
+        "aa:aa:aa:aa:aa:02": -77
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 6,
+      "y": 13,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -60,
+        "aa:aa:aa:aa:aa:02": -77
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 6,
+      "y": 17,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -64,
+        "aa:aa:aa:aa:aa:02": -78
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 6,
+      "y": 21,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -67,
+        "aa:aa:aa:aa:aa:02": -78
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 10,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -58,
+        "aa:aa:aa:aa:aa:02": -76
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 10,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -55,
+        "aa:aa:aa:aa:aa:02": -76
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 10,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -58,
+        "aa:aa:aa:aa:aa:02": -76
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 10,
+      "y": 13,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -61,
+        "aa:aa:aa:aa:aa:02": -76
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 10,
+      "y": 17,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -65,
+        "aa:aa:aa:aa:aa:02": -76
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 10,
+      "y": 21,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -67,
+        "aa:aa:aa:aa:aa:02": -77
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 14,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -62,
+        "aa:aa:aa:aa:aa:02": -75
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 14,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -61,
+        "aa:aa:aa:aa:aa:02": -74
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 14,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -62,
+        "aa:aa:aa:aa:aa:02": -74
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 14,
+      "y": 13,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -64,
+        "aa:aa:aa:aa:aa:02": -74
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 14,
+      "y": 17,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -66,
+        "aa:aa:aa:aa:aa:02": -75
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 14,
+      "y": 21,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -68,
+        "aa:aa:aa:aa:aa:02": -75
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 18,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -65,
+        "aa:aa:aa:aa:aa:02": -73
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 18,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -65,
+        "aa:aa:aa:aa:aa:02": -72
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 18,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -65,
+        "aa:aa:aa:aa:aa:02": -72
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 22,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -67,
+        "aa:aa:aa:aa:aa:02": -70
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 26,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -69,
+        "aa:aa:aa:aa:aa:02": -66
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 30,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -71,
+        "aa:aa:aa:aa:aa:02": -66
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 30,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -71,
+        "aa:aa:aa:aa:aa:02": -63
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 30,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -71,
+        "aa:aa:aa:aa:aa:02": -60
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 34,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -72,
+        "aa:aa:aa:aa:aa:02": -65
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 34,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -72,
+        "aa:aa:aa:aa:aa:02": -59
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 34,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -72,
+        "aa:aa:aa:aa:aa:02": -45
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 38,
+      "y": 1,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -73,
+        "aa:aa:aa:aa:aa:02": -65
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 38,
+      "y": 5,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -73,
+        "aa:aa:aa:aa:aa:02": -60
+      }
+    },
+    {
+      "level_id": "lvl-ground",
+      "x": 38,
+      "y": 9,
+      "aps": {
+        "aa:aa:aa:aa:aa:01": -73,
+        "aa:aa:aa:aa:aa:02": -55
+      }
+    }
+  ]
+}
