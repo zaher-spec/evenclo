@@ -155,7 +155,6 @@ tr:last-child td { border-bottom:none; }
   <div class="tab" data-tab="operations">Operations <span class="badge" id="apps-count"></span></div>
   <div class="tab" data-tab="payments">Payments <span class="badge" id="pay-count"></span></div>
   <div class="tab" data-tab="floor">Floor plan</div>
-  <div class="tab" data-tab="meetings">Meetings <span class="badge" id="mtg-count"></span></div>
   <div class="tab" data-tab="catalog">Catalog</div>
 </div>
 
@@ -267,66 +266,6 @@ tr:last-child td { border-bottom:none; }
       <div class="fp-stage" id="fp-2d"><div class="fp-canvas" id="fp-canvas"></div></div>
       <p class="hint" id="fp-viewhint" style="margin:6px 0 0;"></p>
       <div id="fp-tray"></div>
-    </div>
-  </div>
-
-  <!-- ── MEETINGS ──
-       The switches live here rather than on their own page because meetings are
-       sold as an exhibitor benefit, and this is the console where exhibitors are
-       run. The screens people actually book on are /meetings and the two apps. -->
-  <div class="view" id="view-meetings">
-    <div class="card">
-      <h3>1:1 meetings</h3>
-      <p class="sub">Attendees and exhibitors set their own availability and book each other. Everyone can book everyone until you narrow it below.</p>
-      <div class="fp-switches">
-        <label><input type="checkbox" id="mt-on" /> <b>Run 1:1 meetings at this event</b><span class="hint">Publishes /meetings, and lets both apps show the meetings tab.</span></label>
-      </div>
-      <div id="mt-settings" style="display:none;">
-        <div class="fp-switches" style="margin-top:6px;">
-          <label><input type="checkbox" id="mt-a2a" /> <b>Attendees can book other attendees</b><span class="hint">Turn off and attendees can only book exhibitors.</span></label>
-          <label><input type="checkbox" id="mt-a2x" /> <b>Attendees can book exhibitors</b><span class="hint">The usual one. Turn this and the one above off to leave only exhibitor-to-exhibitor meetings.</span></label>
-          <label><input type="checkbox" id="mt-x2x" /> <b>Exhibitors can book other exhibitors</b><span class="hint">Buyer/seller matchmaking between stands.</span></label>
-          <label><input type="checkbox" id="mt-approval" /> <b>Exhibitors can approve, decline or move a request</b><span class="hint">Off = every booking lands confirmed and the exhibitor has to take it.</span></label>
-          <label><input type="checkbox" id="mt-force" /> <b>Force my slot length on everyone</b><span class="hint">Off = each person picks their own meeting length; the number below is only the default.</span></label>
-        </div>
-        <div class="fp-bar">
-          <label class="hint" style="margin:0;">Slot length
-            <input type="number" id="mt-minutes" min="5" max="480" step="5" style="width:80px;margin-inline-start:6px;" /> min</label>
-          <label class="hint" style="margin:0;">Default hours
-            <input type="time" id="mt-start" style="width:auto;margin-inline-start:6px;" /> –
-            <input type="time" id="mt-end" style="width:auto;" /></label>
-          <span class="hint" style="margin:0;">Used for anyone who has not set their own availability.</span>
-        </div>
-      </div>
-    </div>
-    <!-- Networking sits with meetings because they are one screen to an
-         organizer: a suggestion's only useful ending is a booking. -->
-    <div class="card">
-      <h3>Networking &amp; matchmaking</h3>
-      <p class="sub">Attendees see who they should meet, can find each other, and can connect and chat. Suggestions are ranked from the interests below plus what people have already done here — sessions saved, stands scanned.</p>
-      <div class="fp-switches">
-        <label><input type="checkbox" id="nw-on" /> <b>Turn networking on</b><span class="hint" style="color:var(--danger)">This publishes a delegate list to every confirmed attendee. They can hide themselves, but the default is visible.</span></label>
-      </div>
-      <div id="nw-settings" style="display:none;">
-        <p class="sub" style="margin-top:10px;">Both sides pick from this one list — attendees say what they are looking for, exhibitors say what they sell. Matching on free text is matching on spelling, which is why there is a list at all.</p>
-        <div id="nw-list"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
-          <input id="nw-new" placeholder="Cold chain, Halal certification, Packaging…" style="flex:1;min-width:220px;" />
-          <button class="btn btn-sm btn-primary" id="nw-add">Add</button>
-        </div>
-        <p class="hint">Paste a comma-separated list to add several at once. Re-pasting the same list adds nothing.</p>
-      </div>
-      <!-- The leaderboard has its own switch and its own screen: a delegate
-           directory is not a competition, and points grew nine weights and a
-           per-session override that have no business on this tab. -->
-      <p class="hint" style="margin-top:14px;border-top:1px solid var(--border);padding-top:14px;">
-        Scoring attendees and showing a leaderboard is set up on the <b>Leaderboard</b> page.</p>
-    </div>
-    <div class="card">
-      <h3>Booked meetings</h3>
-      <p class="sub">Everything on the schedule, whoever booked it. Cancelling here tells both sides.</p>
-      <button class="btn btn-primary btn-sm" id="mt-bulk" style="margin-bottom:10px;">Schedule meetings…</button>
-      <div id="mt-list"></div>
     </div>
   </div>
 
@@ -2032,7 +1971,7 @@ function dossierHtml(d) {
     </div>
     <button class="btn btn-sm" data-dint-save="1" style="margin-top:10px">Save</button>
     <div class="it-meta">The exhibitor can set this themselves in their portal. Set it for them when they haven't — nobody gets suggested for a category nobody picked.</div>`
-      : '<div class="empty">No categories yet. Add them on the Meetings tab.</div>'}
+      : '<div class="empty">No categories yet. Add them on the Matchmaking page.</div>'}
   </div>` : ''}
 
   <div class="dsec">
@@ -2218,222 +2157,13 @@ async function loadEvent() {
     api(`/events/${EVENT_ID}/exhibit-packages`), api(`/events/${EVENT_ID}/booth-units`), api('/events')]);
   state.eventPkgs = pkgs; state.units = units;
   state.ev = events.find(e => e.id === EVENT_ID) || state.ev;
-  renderEventPkgs(); renderFloor(); renderMeetingSettings();
+  renderEventPkgs(); renderFloor();
 }
-// ── meetings ────────────────────────────────────────────────────────────
-// Settings are plain columns on the event, so they ride the same PATCH
-// /events/:id every other switch on this page uses. The list is read-only
-// apart from cancelling — organizers arbitrate, they don't book for people.
-const MT_FIELDS = {
-  'nw-on': 'networking_enabled',
-  'mt-on':'meetings_enabled', 'mt-a2a':'meetings_allow_a2a', 'mt-a2x':'meetings_allow_a2x',
-  'mt-x2x':'meetings_allow_x2x', 'mt-approval':'meetings_exhibitor_approval',
-  'mt-force':'meetings_force_slot_minutes', 'mt-minutes':'meetings_slot_minutes',
-  'mt-start':'meetings_day_start', 'mt-end':'meetings_day_end',
-};
-function mtTime(v) { return String(v || '').slice(0, 5); }
-function renderMeetingSettings() {
-  if (!state.ev) return;
-  for (const [id, field] of Object.entries(MT_FIELDS)) {
-    const el = document.getElementById(id);
-    if (!el) continue;
-    if (el.type === 'checkbox') el.checked = !!state.ev[field];
-    else if (el.type === 'time') el.value = mtTime(state.ev[field]) || (id === 'mt-start' ? '09:00' : '17:00');
-    else el.value = state.ev[field] ?? 30;
-  }
-  document.getElementById('mt-settings').style.display = state.ev.meetings_enabled ? '' : 'none';
-  const nw = document.getElementById('nw-on');
-  if (nw) {
-    nw.checked = !!state.ev.networking_enabled;
-    document.getElementById('nw-settings').style.display = state.ev.networking_enabled ? '' : 'none';
-  }
-}
-
-/* The shared interest vocabulary. Both sides pick from it — attendees say what
-   they want, exhibitors say what they sell — so the counts next to each label
-   are the honest signal for whether matchmaking has anything to work with. */
-function renderInterests() {
-  const el = document.getElementById('nw-list');
-  if (!el) return;
-  const list = state.interests || [];
-  if (!list.length) {
-    el.innerHTML = '<div class="empty">No interests yet. Suggestions need these — without them there is nothing to match on.</div>';
-    return;
-  }
-  el.innerHTML = list.map(i => `<div class="item">
-    <div class="it-main">
-      <div class="it-name">${esc(i.label)}${i.active ? '' : ' <span class="chip">off</span>'}</div>
-      <div class="it-meta">${i.attendees} attendee${i.attendees === 1 ? '' : 's'} · ${i.exhibitors} exhibitor${i.exhibitors === 1 ? '' : 's'}</div>
-    </div>
-    <button class="btn btn-sm" data-int-toggle="${i.id}" data-active="${i.active ? '1' : ''}">${i.active ? 'Turn off' : 'Turn on'}</button>
-    <button class="btn btn-sm btn-danger" data-int-del="${i.id}">Delete</button>
-  </div>`).join('');
-}
-async function loadInterests() {
-  try { const r = await api(`/events/${EVENT_ID}/interests`); state.interests = r.interests; renderInterests(); }
-  catch (e) { /* networking may simply be off; the card is hidden anyway */ }
-}
-document.getElementById('nw-add')?.addEventListener('click', async () => {
-  const box = document.getElementById('nw-new');
-  // One paste of a comma-separated list is how anyone actually enters twenty.
-  const labels = box.value.split(',').map(x => x.trim()).filter(Boolean);
-  if (!labels.length) return;
-  try {
-    const r = await api(`/events/${EVENT_ID}/interests`, { method:'POST', body:{ labels } });
-    box.value = ''; await loadInterests();
-    toast(r.skipped ? `Added ${r.added}, ${r.skipped} already there` : `Added ${r.added}`);
-  } catch (e) { toast(e.message, true); }
-});
-document.getElementById('nw-list')?.addEventListener('click', async (e) => {
-  const off = e.target.dataset.intToggle, del = e.target.dataset.intDel;
-  try {
-    if (off) {
-      // Turning one off keeps every pick already made against it and just stops
-      // anyone choosing it — usually what "remove this" means mid-show.
-      await api(`/interests/${off}`, { method:'PATCH', body:{ active: !e.target.dataset.active } });
-    } else if (del) {
-      if (!confirm('Delete it? Everyone who picked it loses that pick.')) return;
-      await api(`/interests/${del}`, { method:'DELETE' });
-    } else return;
-    await loadInterests();
-  } catch (err) { toast(err.message, true); }
-});
-function renderMeetingList(data) {
-  const badge = document.getElementById('mtg-count');
-  const live = (data.meetings || []).filter(m => m.status === 'pending' || m.status === 'confirmed');
-  badge.textContent = live.length || '';
-  const fmt = (iso) => new Date(iso).toLocaleString(undefined,
-    { timeZone: (state.ev && state.ev.timezone) || 'UTC', month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
-  const el = document.getElementById('mt-list');
-  if (!data.meetings.length) { el.innerHTML = '<div class="empty">Nothing booked yet.</div>'; return; }
-  el.innerHTML = data.meetings.map(m => `
-    <div class="pk" style="display:flex;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--border);">
-      <div style="flex:1;min-width:0;">
-        <div><b>${esc(m.from.name || '')}</b> → <b>${esc(m.to.name || '')}</b></div>
-        <div class="hint" style="margin:2px 0 0;">${esc(fmt(m.starts_at))}${m.location ? ' · ' + esc(m.location) : ''} · ${esc(m.status)}</div>
-      </div>
-      ${['pending','confirmed','proposed'].includes(m.status)
-        ? `<button class="btn btn-sm" data-mt-cancel="${esc(m.id)}">Cancel</button>` : ''}
-    </div>`).join('');
-}
-async function loadMeetings() {
-  try {
-    const data = await api(`/events/${EVENT_ID}/meetings`);
-    renderMeetingSettings(); renderMeetingList(data);
-  } catch (e) { document.getElementById('mt-list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
-}
-Object.keys(MT_FIELDS).forEach(id => {
-  document.getElementById(id)?.addEventListener('change', async (e) => {
-    const field = MT_FIELDS[id];
-    const value = e.target.type === 'checkbox' ? e.target.checked
-                : e.target.type === 'number' ? Number(e.target.value) : e.target.value;
-    try {
-      state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ [field]: value } });
-      renderMeetingSettings(); toast('Saved');
-    } catch (err) {
-      toast(err.message, true);
-      if (e.target.type === 'checkbox') e.target.checked = !e.target.checked;
-    }
-  });
-});
-// Bulk scheduling: one party on one side, many on the other. The server does
-// the placing — it owns the conflict rules — so this only collects who, and
-// optionally when.
-let mtParties = null, mtChosen = new Set();
-function mtOptions(filter) {
-  const q = (filter || '').trim().toLowerCase();
-  const grp = (label, list) => {
-    const items = list.filter(p => !q || (p.name || '').toLowerCase().includes(q));
-    return items.length ? `<optgroup label="${esc(label)}">` + items.map(p =>
-      `<option value="${esc(p.kind + ':' + p.id)}"${mtChosen.has(p.kind + ':' + p.id) ? ' selected' : ''}>${esc(p.name)}${p.meetings_opt_out ? ' (not taking meetings)' : ''}</option>`
-    ).join('') + '</optgroup>' : '';
-  };
-  return grp('Exhibitors', mtParties.exhibitors.map(x => ({ ...x, kind:'exhibitor' })))
-       + grp('Attendees',  mtParties.attendees.map(x => ({ ...x, kind:'attendee' })));
-}
-function mtRedrawMany() {
-  document.getElementById('bk-many').innerHTML = mtOptions(document.getElementById('bk-filter').value);
-}
-document.getElementById('mt-bulk').addEventListener('click', async () => {
-  try { mtParties = mtParties || await api(`/events/${EVENT_ID}/meetings/parties`); }
-  catch (e) { return toast(e.message, true); }
-  mtChosen = new Set();
-  openModal(`<h3>Schedule meetings</h3>
-    <p class="sub">Meetings you book here land confirmed and both sides are emailed — nobody is asked to approve them.</p>
-    <label>Everyone meets</label>
-    <select id="bk-one">${mtOptions('')}</select>
-    <p class="sub" style="margin:4px 0 0;">If this is an exhibitor, each meeting defaults to their booth.</p>
-    <label style="margin-top:12px;">These people</label>
-    <input type="search" id="bk-filter" placeholder="Filter by name" style="margin-bottom:6px;" />
-    <select id="bk-many" multiple size="10">${mtOptions('')}</select>
-    <p class="sub" style="margin:4px 0 0;"><span id="bk-count">0</span> selected. Ctrl/Cmd-click or shift-click for a range.</p>
-    <label style="margin-top:12px;">When</label>
-    <select id="bk-mode">
-      <option value="auto">Place each one in the first slot both are free</option>
-      <option value="fixed">All at the same time</option>
-    </select>
-    <input type="datetime-local" id="bk-at" style="margin-top:6px;display:none;" />
-    <p class="sub" id="bk-tz" style="margin:4px 0 0;display:none;">Venue local time (${esc((state.ev && state.ev.timezone) || 'UTC')}), not your own.</p>
-    <label style="margin-top:12px;">Where (optional)</label>
-    <input type="text" id="bk-where" placeholder="Leave empty to use the booth" />
-    <div id="bk-result" class="sub" style="margin-top:10px;"></div>
-    <div class="modal-foot"><button class="btn" data-close>Cancel</button>
-      <button class="btn btn-primary" id="bk-go">Schedule</button></div>`);
-  wireModal();
-  const many = document.getElementById('bk-many');
-  document.getElementById('bk-filter').addEventListener('input', mtRedrawMany);
-  // Selections survive filtering because they live in the Set, not in the DOM.
-  many.addEventListener('change', () => {
-    [...many.options].forEach(o => { if (o.selected) mtChosen.add(o.value); else mtChosen.delete(o.value); });
-    document.getElementById('bk-count').textContent = mtChosen.size;
-  });
-  document.getElementById('bk-mode').addEventListener('change', e => {
-    const on = e.target.value === 'fixed' ? '' : 'none';
-    document.getElementById('bk-at').style.display = on;
-    document.getElementById('bk-tz').style.display = on;
-  });
-  document.getElementById('bk-go').addEventListener('click', async () => {
-    const one = document.getElementById('bk-one').value;
-    const others = [...mtChosen].filter(v => v !== one);
-    if (!one || !others.length) return toast('Pick who meets whom', true);
-    const at = document.getElementById('bk-mode').value === 'fixed'
-      ? document.getElementById('bk-at').value : '';
-    if (document.getElementById('bk-mode').value === 'fixed' && !at) return toast('Pick a time', true);
-    const side = (v) => ({ kind: v.split(':')[0], id: v.split(':').slice(1).join(':') });
-    const btn = document.getElementById('bk-go');
-    btn.disabled = true;
-    try {
-      const r = await api(`/events/${EVENT_ID}/meetings/bulk`, { method:'POST', body:{
-        pairs: others.map(v => ({ from: side(v), to: side(one) })),
-        // Sent exactly as typed. `new Date(at)` here would read it in the
-        // organizer's own timezone; the server resolves it against the venue's
-        // with Postgres' AT TIME ZONE instead.
-        starts_at_local: at || null,
-        location: document.getElementById('bk-where').value || null,
-      }});
-      await loadMeetings();
-      if (!r.skipped.length) { closeModal(); return toast(`Booked ${r.booked}`); }
-      document.getElementById('bk-result').innerHTML =
-        `<b>Booked ${r.booked}. ${r.skipped.length} skipped:</b><br/>` +
-        r.skipped.map(s => esc(`${s.name || 'One pair'} — ${s.reason}`)).join('<br/>');
-    } catch (e) { toast(e.message, true); }
-    finally { btn.disabled = false; }
-  });
-});
-
-document.getElementById('mt-list').addEventListener('click', async (e) => {
-  const id = e.target.dataset.mtCancel;
-  if (!id) return;
-  if (!confirm('Cancel this meeting? Both sides are told.')) return;
-  try { await api(`/meetings/${id}`, { method:'DELETE' }); await loadMeetings(); toast('Cancelled'); }
-  catch (err) { toast(err.message, true); }
-});
-
 async function init() {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
   try {
     state.kinds = await api('/exhibit/kinds');
-    await Promise.all([loadCatalog(), loadEvent(), loadSales(), loadMeetings(), loadInterests(), loadFloorReport()]);
+    await Promise.all([loadCatalog(), loadEvent(), loadSales(), loadFloorReport()]);
     // shell.js self-mounts and derives the active link from the pathname.
     const tab = new URLSearchParams(location.search).get('tab');
     if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();

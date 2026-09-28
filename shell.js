@@ -30,14 +30,14 @@
     { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'sponsors',  label: 'Sponsors',     href: ev => `/sponsors.html?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
     { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
-    { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'] },
-    { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'] },
-    // The store the leaderboard's points are spent in (088). Next to it rather
-    // than in its own group: an organizer who is setting point values is the one
-    // deciding what those points buy.
-    { key: 'store',       label: 'Rewards',     href: ev => `/store.html?event=${ev.id}`,                          roles: ['owner','admin','viewer'] },
-    { key: 'activities',  label: 'Activity queues', href: ev => `/activities.html?event=${ev.id}`,              roles: ['owner','admin','viewer'] },
-    { key: 'trivia',      label: 'Trivia',      href: ev => `/trivia.html?event=${ev.id}`,                         roles: ['owner','admin','viewer'] },
+    { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'store',       label: 'Rewards',     href: ev => `/store.html?event=${ev.id}`,                          roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'activities',  label: 'Activity queues', href: ev => `/activities.html?event=${ev.id}`,              roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'trivia',      label: 'Trivia',      href: ev => `/trivia.html?event=${ev.id}`,                         roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'photo_hub', label: 'Photo hub',   href: ev => `/photo-hub.html?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Engagement' },
+    { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Networking' },
+    { key: 'meetings',    label: 'Meetings',    href: ev => `/meetings.html?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Networking' },
+    { key: 'chat',        label: 'Chat',        href: ev => `/chat.html?event=${ev.id}`,                           roles: ['owner','admin'], group: 'Networking' },
     { key: 'program',   label: 'Program',      href: ev => `/program.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     // The only surface `scientific` can reach. That role exists so a congress
     // can hand the abstract call to a professor without handing them refunds.
@@ -56,7 +56,6 @@
     { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin.html#email',     roles: ['owner','admin'] },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp.html?event=${ev.id}`,                        roles: ['owner','admin'] },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
-    { key: 'photo_hub', label: 'Photo hub',   href: ev => `/photo-hub.html?event=${ev.id}`,                     roles: ['owner','admin'] },
     { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
@@ -80,6 +79,8 @@
     if (/sponsors\.html/.test(p)) return 'sponsors';
     if (/leads\.html/.test(p)) return 'leads';
     if (/matchmaking\.html/.test(p)) return 'matchmaking';
+    if (/meetings\.html/.test(p)) return 'meetings';
+    if (/chat\.html/.test(p)) return 'chat';
     if (/leaderboard\.html/.test(p)) return 'leaderboard';
     if (/store\.html/.test(p)) return 'store';
     if (/activities\.html/.test(p)) return 'activities';

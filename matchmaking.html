@@ -196,7 +196,7 @@ function renderInfo(d){
 
   const w = [];
   if(!d.interests) w.push('There are no categories yet. Until there is a list, every suggestion tab on this event is empty — add some below, or have the assistant draft them.');
-  if(!d.networking_enabled) w.push('Networking is switched off for this event, so attendees cannot see suggestions or each other yet. Turn it on from the Meetings tab on Exhibitors.');
+  if(!d.networking_enabled) w.push('Networking is switched off for this event, so attendees cannot see suggestions or each other yet. Turn it on from Networking → Chat.');
   const gap = (a.total - a.picked - a.guessed);
   if(d.interests && gap > 0) w.push(gap + ' confirmed ' + (gap === 1 ? 'attendee has' : 'attendees have') + ' no categories and cannot be suggested to anybody.');
   $('flags').innerHTML = w.map(t => '<div class="warn">' + esc(t) + '</div>').join('');
