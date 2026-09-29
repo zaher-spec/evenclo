@@ -5,6 +5,7 @@ import { reportError } from './error-reporting.js';
 import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
 import { agendaLinkFor } from './routes/agenda.js';
 import { groupLinkFor } from './routes/group.js';
+import { shareLinkFor } from './routes/share.js';
 
 export function renderMergeTags(str, reg, ev) {
   const first = (reg.full_name || '').split(/\s+/)[0] || '';
@@ -40,7 +41,10 @@ export function renderMergeTags(str, reg, ev) {
     // Resolves for everyone, like {{agenda_link}} and for the same reason: it
     // needs nothing but the qr_code. A solo attendee's group page is their own
     // registration, which is a real page and not an empty one.
-    .replace(/\{\{\s*group_link\s*\}\}/gi, reg.qr_code ? groupLinkFor(ev, reg.qr_code) : '');
+    .replace(/\{\{\s*group_link\s*\}\}/gi, reg.qr_code ? groupLinkFor(ev, reg.qr_code) : '')
+    // Empty unless the event offers sharing (routes/share.js#shareOffer), so a
+    // template that uses it reads fine on an event that never switched it on.
+    .replace(/\{\{\s*share_link\s*\}\}/gi, shareLinkFor(ev, reg.qr_code) || '');
 }
 
 // {{seat}} is resolved here rather than by every caller that loads a registrant:

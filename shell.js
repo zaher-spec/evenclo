@@ -25,6 +25,7 @@
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Registration' },
     { key: 'tickets',   label: 'Tickets',      href: ev => `/tickets.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Registration' },
+    { key: 'share',     label: 'Share card',   href: ev => `/share-card.html?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Registration' },
     { key: 'attendees',   label: 'Attendees',   href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'invitations', label: 'Invitations', href: ev => `/invitations.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
     { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
@@ -68,6 +69,7 @@
     if (/page-editor\.html/.test(p)) return 'page';
     if (/form-editor\.html/.test(p)) return 'form';
     if (/tickets\.html/.test(p)) return 'tickets';
+    if (/share-card\.html/.test(p)) return 'share';
     // The floor plan is a tab on Exhibits, and the Venue group links straight to
     // it. Without this the child would never highlight and the group would never
     // spring open on arrival.

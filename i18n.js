@@ -85,6 +85,9 @@ const AR = {
   'Retry payment': 'إعادة محاولة الدفع',
   'Try again': 'حاول مرة أخرى',
   'Back to event': 'العودة إلى الحدث',
+  'Tell your network you are going': 'أخبر شبكتك بأنك ستحضر',
+  'Share on': 'شارك على',
+  'Sharing is not available for this registration.': 'المشاركة غير متاحة لهذا التسجيل.',
 
   // ── countdown ──────────────────────────────────────────────────────
   'Days': 'أيام',

@@ -1,6 +1,7 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
 import { normalizePhone } from '../whatsapp.js';
+import { issueShareGrant, shareLinkFor } from './share.js';
 import { sendConfirmationEmail } from '../email.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
@@ -62,6 +63,7 @@ export default function publicRoutes(pool) {
         // ask them to manage.
         groupLink: groupSize > 1 && reg.qr_code ? groupLinkFor(event, reg.qr_code) : null,
         groupSize,
+        shareLink: reg.status === 'confirmed' ? shareLinkFor(event, reg.qr_code) : null,
       }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
     });
   }
@@ -306,11 +308,15 @@ export default function publicRoutes(pool) {
             .catch(e => console.error('registration meetings', reg.id, e.message));
         }
       }
+      const shareGrant = issueShareGrant(req.event, reg.id, req.lang, reg.status);
       res.status(201).json({
         id: reg.id, status: reg.status, qr_code: reg.qr_code,
         // Only sent when there is one, so a solo registration's response is
         // byte-identical to what it has always been.
         ...(members.length ? { group: { size: 1 + members.length, members: members.map(m => ({ id: m.id, full_name: m.full_name, email: m.email })) } } : {}),
+        // The thank-you page's share buttons (routes/share.js). Absent unless
+        // the event has sharing on, like `group` above.
+        ...(shareGrant ? { share_grant: shareGrant } : {}),
       });
 
       // Fire email after response. Every member gets their OWN ticket at their

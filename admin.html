@@ -1407,6 +1407,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     seat: 'Their assigned seat(s) — blank if unseated',
     survey_link: 'Personal survey link (only filled in on a survey send)',
     agenda_link: 'Personal link to their agenda',
+    share_link: 'Personal link to share that they are attending on LinkedIn or X (blank unless Share card is on)',
     accept_url: 'Invitation accept link (the Accept button uses this too)',
     decline_url: 'Invitation decline link',
     code: 'The 6-digit sign-in code — put it in the subject; it is also printed below your text automatically',
@@ -1432,7 +1433,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     missed_line: 'A note naming the slots that could not be held',
   };
   const REGISTRANT_TAGS = ['first_name', 'full_name', 'email', 'ticket_type', 'event_title', 'event_date',
-    'event_venue', 'qr_image', 'qr_code', 'seat', 'survey_link', 'agenda_link'];
+    'event_venue', 'qr_image', 'qr_code', 'seat', 'survey_link', 'agenda_link', 'share_link'];
   const MEETING_TAGS = ['event_title', 'details', 'other_name', 'when', 'where_line',
     'note_line', 'proposed_line', 'response_note_line'];
 

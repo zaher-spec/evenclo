@@ -132,6 +132,7 @@ import publicRoutes from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPageHtml, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
+import shareRoutes, { shareAdminRoutes, shareOffer } from './routes/share.js';
 import { reportError } from './error-reporting.js';
 import postersRoutes, { posterGalleryPage } from './routes/posters.js';
 
@@ -226,6 +227,11 @@ app.use(knowledgeRoutes());
 // which lib/cors-origin.js already allows and which sends no credentials.
 app.use(siteCopyPublicRoutes(pool));
 
+// ---------- "I'm attending" posts ----------
+// On the dashboard host, above resolveEvent: LinkedIn and X return a sign-in
+// only to a pre-registered URL, so every event's popup comes back here.
+app.use(shareRoutes(pool));
+
 // ---------- internal admin (employee-only) ----------
 // auditTrail BEFORE the routers, on both admin surfaces: coverage of the audit
 // trail is a property of this mounting order, not of ~370 route handlers each
@@ -244,6 +250,7 @@ app.use('/dashboard/api', auditTrail(pool));
 // is inert.
 if (ssoConfigured()) app.use('/dashboard/api', ssoRoutes(pool));
 app.use('/dashboard/api', tenantRoutes(pool));
+app.use('/dashboard/api', shareAdminRoutes(pool));
 app.use('/dashboard/api', pagesRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));
 app.use('/dashboard/api', registrantsRoutes(pool));
@@ -641,7 +648,7 @@ app.get('/register', async (req, res, next) => {
     if (!preview) trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
-      preview, embed: req.query.embed === '1', query: req.query, lang: req.lang,
+      preview, embed: req.query.embed === '1', query: req.query, lang: req.lang, share: shareOffer(req.event),
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null }));
   } catch (err) { next(err); }
 });
@@ -1189,7 +1196,7 @@ app.get('/review', async (req, res, next) => {
 app.get('/register/complete', (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(renderPaymentReturnHtml({ event: req.event, lang: req.lang }));
+  res.send(renderPaymentReturnHtml({ event: req.event, lang: req.lang, share: shareOffer(req.event) }));
 });
 
 app.get('/:pageSlug', async (req, res, next) => {

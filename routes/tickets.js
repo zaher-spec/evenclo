@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, resolveEvent, isEmail } from '../auth.js';
+import { issueShareGrant, shareLinkFor } from './share.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
 import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
@@ -780,9 +781,18 @@ export function paymentsPublicRoutes(pool) {
   // Poll order status (for the return page).
   router.get('/orders/:id/status', async (req, res, next) => {
     try {
-      const { rows } = await pool.query(`SELECT status, invoice_number FROM orders WHERE id = $1`, [req.params.id]);
+      const { rows } = await pool.query(
+        `SELECT o.status, o.invoice_number, o.registrant_id, r.lang, e.id AS event_id, e.share_card
+           FROM orders o LEFT JOIN registrants r ON r.id = o.registrant_id
+           LEFT JOIN events e ON e.id = o.event_id
+          WHERE o.id = $1`, [req.params.id]);
       if (!rows.length) return res.status(404).json({ error: 'not found' });
-      res.json(rows[0]);
+      const o = rows[0];
+      // A paid ticket's return page gets the same share buttons the free
+      // thank-you page does (routes/share.js).
+      const grant = o.status === 'paid'
+        ? issueShareGrant({ id: o.event_id, share_card: o.share_card }, o.registrant_id, o.lang) : null;
+      res.json({ status: o.status, invoice_number: o.invoice_number, ...(grant ? { share_grant: grant } : {}) });
     } catch (e) { next(e); }
   });
 
@@ -972,6 +982,7 @@ export async function settlePaidOrder(pool, order, verified) {
         // ticket.
         groupLink: party.length > 1 && reg.id === party[0].id && reg.qr_code ? groupLinkFor(ev, reg.qr_code) : null,
         groupSize: reg.id === party[0].id ? party.length : 0,
+        shareLink: shareLinkFor(ev, reg.qr_code),
       });
     }
   } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }

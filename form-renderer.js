@@ -11,6 +11,7 @@ import { readFileSync } from 'fs';
 import { t, tf, localize, fontFor } from './i18n.js';
 import { evaluateLogic } from './form-logic.js';
 import { fieldTypeDef, FIELD_READERS } from './form-fields.js';
+import { PROVIDER_ICONS } from './share-card.js';
 
 // The same evaluator, as text, for the browser. Read once at module load and
 // stripped of its `export` keywords — there is no bundler here, and shipping a
@@ -40,6 +41,34 @@ function T(s) { return t(LANG, s); }
 // dictionary stays on the server; only the resolved strings ship. JSON.stringify
 // handles the quoting, so Arabic text containing an apostrophe can't break out.
 function J(s) { return JSON.stringify(T(s)); }
+
+// The "I'm attending" buttons (routes/share.js). One client function for both
+// thank-you screens — the free form's and the paid return page's — so they
+// cannot drift. `share` is shareOffer(event): null draws nothing at all, and
+// the buttons appear only once the server has handed back a share_grant.
+function shareJs(share) {
+  if (!share) return 'function evcShare(){}';
+  return `function evcShare(el, grant){
+  if (!el || !grant) return;
+  var P = ${JSON.stringify(share.providers)}, O = ${JSON.stringify(share.origin)}, I = ${JSON.stringify(PROVIDER_ICONS)};
+  var h = document.createElement('p'); h.className = 'erf-share-h'; h.textContent = ${J('Tell your network you are going')};
+  var row = document.createElement('div'); row.className = 'erf-share';
+  P.forEach(function(p){
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'erf-share-btn erf-share-' + p.id;
+    // The icon is our own constant; the label goes in as text.
+    b.innerHTML = I[p.id] || ''; b.appendChild(document.createTextNode(${J('Share on')} + ' ' + p.label));
+    b.addEventListener('click', function(){
+      window.open(O + '/share/start/' + p.id + '?g=' + encodeURIComponent(grant), 'evenclo_share', 'width=620,height=780');
+    });
+    row.appendChild(b);
+  });
+  el.appendChild(h); el.appendChild(row);
+}`;
+}
+const SHARE_CSS = `.erf-share-h { margin-top: 22px; font-weight: 700; }
+.erf-share { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+.erf-share-btn { display: inline-flex; align-items: center; gap: 8px; border: 0; border-radius: 50px; padding: 10px 20px; font: inherit; font-weight: 700; font-size: 14px; color: #fff; cursor: pointer; }
+.erf-share-linkedin { background: #0a66c2; } .erf-share-x { background: #000; }`;
 
 // A field's translatable text, resolved once so no per-field-type renderer has
 // to know about languages. Order: the tenant's own translation, then the
@@ -289,6 +318,7 @@ input[type=file] { padding: 8px; cursor: pointer; }
 .erf-success-icon { width: 60px; height: 60px; border-radius: 50%; background: color-mix(in srgb, var(--erf-accent) 15%, transparent); color: var(--erf-accent); font-size: 26px; line-height: 60px; margin: 0 auto 16px; }
 .erf-success h2 { font-size: 20px; font-weight: 800; margin-bottom: 8px; }
 .erf-success p { font-size: 14px; color: var(--erf-muted); }
+${SHARE_CSS}
 .erf-type-selector { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 24px; }
 .erf-type-card { background: var(--erf-surface); border: 2px solid var(--erf-border); border-radius: 10px; padding: 14px 16px; cursor: pointer; text-align: center; transition: border-color .15s, transform .15s; }
 .erf-type-card:hover { border-color: var(--erf-accent); transform: translateY(-2px); }
@@ -344,7 +374,7 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en' }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null }) {
   // The Exhibitor category belongs to the exhibitor portal's staff-badge flow,
   // never to the attendee form — otherwise a brand-new event whose only
   // category is Exhibitor silently registers every attendee as one. Filtered
@@ -518,10 +548,12 @@ ${embed ? `<style>
     <div class="erf-success-icon" aria-hidden="true">✓</div>
     <h2>${esc(T("You're registered!"))}</h2>
     <p>${successMsg}</p>
+    <div id="${formId}_share"></div>
   </div>
 </div>
 <script>
 window.__ERF_T0 = window.__ERF_T0 || Date.now();
+${shareJs(share)}
 ${clientJs}
 </script>
 ${invite ? `<script>
@@ -1001,6 +1033,7 @@ ${FORM_LOGIC_SRC}
     .then(function(result){
       if (!result.ok) throw new Error(result.data.error || ${J('Registration failed')});
       showSuccess();
+      evcShare(qs('#' + formId + '_share'), result.data.share_grant);
     }).catch(function(err){
       if (errEl) { errEl.textContent = err.message; errEl.style.display = 'block'; }
       // This used to read fields[0].form_submit_label — a property no field row
@@ -1042,10 +1075,45 @@ ${FORM_LOGIC_SRC}
 `;
 }
 
+// The confirmation email's share link lands here (routes/share.js, GET /share).
+// The same buttons the thank-you page draws, with a grant issued on the spot;
+// without one it says so rather than showing buttons that would fail.
+export function renderShareInviteHtml({ event, lang = 'en', share = null, grant = null }) {
+  LANG = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
+  const bg = event.bg_color || '#0f0a1a', surface = event.surface_color || '#1a1030', text = event.text_color || '#ffffff';
+  const font = fontFor(LANG, event.font_family || 'Inter');
+  const gfUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
+  return `<!DOCTYPE html>
+<html lang="${escAttr(LANG)}" dir="${LANG === 'ar' || event.rtl ? 'rtl' : 'ltr'}">
+<head>
+<meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex" />
+<title>${esc(T('Tell your network you are going'))} — ${esc(event.title)}</title>
+<link href="${escAttr(gfUrl)}" rel="stylesheet" />
+<style>
+  body { margin:0; background:${bg}; color:${text}; font-family:'${font}',sans-serif; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .card { background:${surface}; border-radius:16px; padding:36px 30px; max-width:440px; width:100%; text-align:center; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+  h1 { font-size:21px; margin:0 0 8px; } p { opacity:.75; font-size:14px; line-height:1.6; margin:0; }
+  ${SHARE_CSS}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>${esc(event.title)}</h1>
+  ${grant ? '<div id="share"></div>' : `<p>${esc(T('Sharing is not available for this registration.'))}</p>`}
+</div>
+<script>
+${shareJs(share)}
+evcShare(document.getElementById('share'), ${JSON.stringify(grant)});
+</script>
+</body>
+</html>`;
+}
+
 // Payment return page — where the gateway redirects the buyer back to. Reads the
 // order id from the query (Paymob appends merchant_order_id) and polls order
 // status; the webhook is the real source of truth, this is just UX.
-export function renderPaymentReturnHtml({ event, lang = 'en' }) {
+export function renderPaymentReturnHtml({ event, lang = 'en', share = null }) {
   LANG = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const primary = event.primary_color || '#6c47ff';
   const bg = event.bg_color || '#0f0a1a';
@@ -1070,6 +1138,7 @@ export function renderPaymentReturnHtml({ event, lang = 'en' }) {
   .btn { display:inline-block; margin-top:22px; background:${primary}; color:#fff; text-decoration:none; padding:12px 24px; border-radius:9px; font-weight:700; font-size:14px; border:none; cursor:pointer; }
   .spin { width:40px; height:40px; border:4px solid rgba(255,255,255,.15); border-top-color:${primary}; border-radius:50%; animation:sp 1s linear infinite; margin:0 auto 18px; }
   @keyframes sp { to { transform:rotate(360deg); } }
+  ${SHARE_CSS}
 </style>
 </head>
 <body>
@@ -1079,16 +1148,19 @@ export function renderPaymentReturnHtml({ event, lang = 'en' }) {
   <p>${esc(T('Please wait a moment while we confirm your ticket.'))}</p>
 </div>
 <script>
+${shareJs(share)}
 (function(){
   var q = new URLSearchParams(location.search);
   var orderId = q.get('order') || q.get('merchant_order_id') || q.get('order_id');
   var card = document.getElementById('card');
-  function render(state, invoice){
+  function render(state, invoice, grant){
     if (state === 'paid') {
       card.innerHTML = '<div class="ic ok">✓</div><h1>' + ${J("You're registered!")} + '</h1>'
         + '<p>' + ${J('Payment received. Your QR ticket has been emailed to you.')} + '</p>'
         + (invoice ? '<p class="inv">' + ${J('Invoice')} + ' ' + invoice + '</p>' : '')
+        + '<div id="share"></div>'
         + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
+      evcShare(document.getElementById('share'), grant);
     } else if (state === 'failed' || state === 'expired') {
       card.innerHTML = '<div class="ic bad">✕</div><h1>' + ${J("Payment didn't go through")} + '</h1>'
         + '<p>' + ${J("Your payment wasn't completed and you have not been charged for a confirmed ticket. Please try again.")} + '</p>'
@@ -1102,7 +1174,7 @@ export function renderPaymentReturnHtml({ event, lang = 'en' }) {
     fetch('/api/orders/' + encodeURIComponent(orderId) + '/status')
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if (d.status === 'paid') return render('paid', d.invoice_number);
+        if (d.status === 'paid') return render('paid', d.invoice_number, d.share_grant);
         if (d.status === 'failed' || d.status === 'expired') return render(d.status);
         if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
         card.innerHTML = '<div class="ic wait">⏳</div><h1>' + ${J('Still processing')} + '</h1>'

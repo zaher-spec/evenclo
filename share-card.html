@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Share card — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+  --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--bg2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+input[type=checkbox]{ width:auto; } input[type=range]{ padding:0; border:0; } input[type=color]{ padding:2px; height:34px; }
+input:focus,select:focus,textarea:focus { outline:none; border-color:var(--purple2); }
+textarea { min-height:80px; resize:vertical; line-height:1.5; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--bg2); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:1100px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.hint { font-size:11px; color:var(--dim); margin-top:4px; line-height:1.5; }
+.grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:16px; align-items:start; }
+@media (max-width:860px){ .grid { grid-template-columns:1fr; } }
+.row { display:flex; gap:10px; } .row > div { flex:1; min-width:0; }
+.fp-switches label { display:flex; align-items:baseline; gap:7px; font-size:12.5px; flex-wrap:wrap; margin:0; }
+.fp-switches .hint { flex-basis:100%; margin:0 0 0 22px; }
+/* The stage is the card at full pixel size, scaled to fit. The handles sit on
+   top in the same percentage space the card uses, so dragging one moves the
+   thing it sits on. */
+.stage-wrap { position:relative; width:100%; border-radius:10px; overflow:hidden; background:var(--surface2); }
+.stage { position:absolute; left:0; top:0; transform-origin:0 0; }
+.stage iframe { border:0; display:block; pointer-events:none; }
+.handle { position:absolute; transform:translate(-50%,-50%); border:2px dashed rgba(255,255,255,.9); outline:1px dashed rgba(0,0,0,.5); cursor:move; touch-action:none; }
+.handle.ph { border-radius:50%; }
+.handle span { position:absolute; top:-20px; left:0; font-size:10px; font-weight:700; color:#fff; background:rgba(0,0,0,.55); padding:1px 6px; border-radius:4px; white-space:nowrap; }
+.prov { display:flex; gap:10px; align-items:center; padding:10px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.prov:last-child { border-bottom:0; }
+.prov b { min-width:70px; }
+.pill { font-size:10.5px; font-weight:700; padding:2px 9px; border-radius:10px; background:var(--surface2); color:var(--muted); }
+.pill.on { background:#e6f7ef; color:var(--ok); }
+code { font-size:11px; background:var(--surface2); padding:2px 6px; border-radius:5px; overflow-wrap:anywhere; }
+.chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+.chip { font-size:10.5px; font-family:ui-monospace,monospace; background:var(--surface2); border:1px solid var(--border); border-radius:5px; padding:2px 6px; cursor:pointer; }
+.out { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:9px 11px; margin-top:6px; white-space:pre-wrap; line-height:1.5; overflow-wrap:anywhere; }
+.count { font-size:11px; color:var(--dim); margin-top:4px; } .count.over { color:var(--danger); font-weight:700; }
+.item { display:flex; gap:10px; padding:8px 0; border-bottom:1px solid var(--border); font-size:12px; }
+.item:last-child { border-bottom:0; }
+.empty { color:var(--dim); padding:8px 0; }
+.bar { position:sticky; bottom:0; display:flex; justify-content:flex-end; gap:10px; padding:12px 0; background:linear-gradient(transparent, var(--bg) 40%); }
+.toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
+.toast.on { opacity:1; } .toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h3>Share card</h3>
+    <p class="sub">After registering, attendees can sign in with LinkedIn or X and post this card with their own
+      name and profile photo on it, plus a caption they can edit. The card is drawn by us, so it always matches
+      what you design here.</p>
+    <div class="fp-switches">
+      <label><input type="checkbox" id="on" /> <b>Offer sharing on the thank-you page</b>
+        <span class="hint">The buttons appear only for platforms that are connected below.</span></label>
+    </div>
+    <div id="provs" style="margin-top:12px;"></div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h3>Design</h3>
+      <p class="sub">Drag the photo and the name into place. Try a long name to check it fits.</p>
+      <div class="stage-wrap" id="wrap"><div class="stage" id="stage"><iframe id="frame" title="Card preview"></iframe></div></div>
+      <div class="row">
+        <div><label for="sample">Preview name</label><input id="sample" value="Mariam Abdel-Rahman" /></div>
+        <div><label for="format">Format</label>
+          <select id="format"><option value="square">Square 1200 × 1200</option><option value="landscape">Landscape 1200 × 675</option></select></div>
+      </div>
+      <div class="row">
+        <div><label>Background image</label>
+          <button class="btn" id="bg-btn">Upload…</button> <button class="btn" id="bg-clear">Remove</button>
+          <input type="file" id="bg-file" accept="image/png,image/jpeg,image/webp" hidden />
+          <p class="hint" id="bg-hint">Design it at the format's size. Without one, the colour below is used.</p></div>
+        <div><label for="bg-color">Background colour</label><input type="color" id="bg-color" /></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h3>Photo</h3>
+        <label for="p-size">Size</label><input type="range" id="p-size" min="5" max="90" step="1" />
+        <div class="row">
+          <div><label for="p-ring">Ring colour</label><input type="color" id="p-ring" /></div>
+          <div><label for="p-ringw">Ring width</label><input type="range" id="p-ringw" min="0" max="40" step="1" /></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Name</h3>
+        <label for="n-size">Text size</label><input type="range" id="n-size" min="1" max="20" step="0.5" />
+        <div class="row">
+          <div><label for="n-w">Box width</label><input type="range" id="n-w" min="10" max="100" step="1" /></div>
+          <div><label for="n-h">Box height</label><input type="range" id="n-h" min="3" max="60" step="1" /></div>
+        </div>
+        <div class="row">
+          <div><label for="n-color">Colour</label><input type="color" id="n-color" /></div>
+          <div><label for="n-align">Align</label><select id="n-align"><option value="left">Left</option><option value="center">Centre</option><option value="right">Right</option></select></div>
+          <div><label for="n-weight">Weight</label><select id="n-weight"><option value="400">Regular</option><option value="600">Semibold</option><option value="700">Bold</option><option value="800">Heavy</option></select></div>
+        </div>
+        <p class="hint">A name that does not fit is shrunk until it does.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Caption</h3>
+    <p class="sub">Filled in for the attendee, who can change it before posting. Click a tag to insert it.</p>
+    <div class="chips" id="vars"></div>
+    <label for="cap-en">English</label><textarea id="cap-en"></textarea>
+    <div class="out" id="out-en"></div><div class="count" id="cnt-en"></div>
+    <div id="ar-block">
+      <label for="cap-ar">Arabic</label><textarea id="cap-ar" dir="rtl"></textarea>
+      <div class="out" id="out-ar" dir="rtl"></div><div class="count" id="cnt-ar"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Posts</h3>
+    <p class="sub" id="shares-sub">None yet.</p>
+    <div id="shares"></div>
+  </div>
+
+  <div class="bar"><button class="btn btn-primary" id="save">Save</button></div>
+</div>
+<div class="toast" id="toast"></div>
+<script src="/shell.js"></script>
+<script type="module">
+import { normalizeCard, cardHtml, fillCaption, FORMATS, CAPTION_VARS, xLength, X_MAX, PROVIDER_ICONS } from '/share-card.js';
+
+const $ = id => document.getElementById(id);
+const EVENT_ID = new URLSearchParams(location.search).get('event');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT;
+function toast(msg, err) {
+  const el = $('toast'); el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on');
+  clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 2600);
+}
+async function api(path, opts = {}) {
+  const res = await fetch('/dashboard/api' + path, { ...opts, credentials:'include',
+    headers: opts.body instanceof FormData ? {} : { 'Content-Type':'application/json' },
+    body: opts.body && !(opts.body instanceof FormData) && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+// A neutral head-and-shoulders, so the preview shows where a face will go.
+const SAMPLE_PHOTO = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#c9bede"/>' +
+  '<circle cx="50" cy="40" r="18" fill="#9a90b8"/><path d="M14 100c4-22 18-32 36-32s32 10 36 32z" fill="#9a90b8"/></svg>');
+
+let data, card, dirty = false;
+
+// Controls ↔ card. [element id, path in the card, number?]
+const BIND = [
+  ['format', 'format'], ['bg-color', 'background_color'],
+  ['p-size', 'photo.size', 1], ['p-ring', 'photo.ring_color'], ['p-ringw', 'photo.ring_width', 1],
+  ['n-size', 'name.size', 1], ['n-w', 'name.w', 1], ['n-h', 'name.h', 1], ['n-color', 'name.color'],
+  ['n-align', 'name.align'], ['n-weight', 'name.weight', 1], ['cap-en', 'caption.en'], ['cap-ar', 'caption.ar'],
+];
+const get = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
+const set = (o, p, v) => { const k = p.split('.'); const last = k.pop(); k.reduce((a, x) => a[x], o)[last] = v; };
+
+function fillControls() {
+  $('on').checked = card.enabled;
+  for (const [id, path] of BIND) $(id).value = get(card, path);
+  $('bg-hint').textContent = card.background_url ? 'Uploaded.' : "Design it at the format's size. Without one, the colour below is used.";
+}
+
+function drawPreview() {
+  const { w, h } = FORMATS[card.format];
+  const frame = $('frame');
+  frame.width = w; frame.height = h;
+  frame.srcdoc = cardHtml(card, { name: $('sample').value, photoSrc: SAMPLE_PHOTO, font: data.font });
+  placeHandles();
+}
+function placeHandles() {
+  const { w, h } = FORMATS[card.format];
+  const box = $('wrap');
+  const scale = box.clientWidth / w;
+  box.style.height = (h * scale) + 'px';
+  $('stage').style.transform = `scale(${scale})`;
+  const ph = $('h-photo'), nm = $('h-name');
+  const d = card.photo.size / 100 * box.clientWidth;
+  Object.assign(ph.style, { left: card.photo.x + '%', top: card.photo.y + '%', width: d + 'px', height: d + 'px' });
+  Object.assign(nm.style, { left: card.name.x + '%', top: card.name.y + '%', width: card.name.w + '%', height: card.name.h + '%' });
+}
+
+function drawCaptions() {
+  for (const lang of ['en', 'ar']) {
+    const out = fillCaption(card.caption[lang], data.caption_vars[lang]);
+    $('out-' + lang).textContent = out;
+    const n = xLength(out), c = $('cnt-' + lang);
+    c.textContent = n <= X_MAX ? `${X_MAX - n} characters to spare on X` : `${n - X_MAX} characters too long for X`;
+    c.classList.toggle('over', n > X_MAX);
+  }
+}
+
+function drawProviders() {
+  $('provs').innerHTML = data.providers.map(p => `<div class="prov">
+    <b style="display:inline-flex;align-items:center;gap:6px;">${PROVIDER_ICONS[p.id] || ''}${esc(p.label)}</b>
+    <span class="pill ${p.configured && data.encryption ? 'on' : ''}">${p.configured && data.encryption ? 'Connected' : 'Waiting for API keys'}</span>
+    <span class="hint" style="margin:0;">Redirect URL to register with ${esc(p.label)}: <code>${esc(p.callback_url)}</code></span>
+  </div>`).join('');
+}
+
+function drawShares() {
+  const s = data.shares, total = Object.values(s.by_provider).reduce((a, b) => a + b, 0);
+  $('shares-sub').textContent = total
+    ? `${total} post${total === 1 ? '' : 's'} — ` + Object.entries(s.by_provider).map(([k, n]) => `${k === 'x' ? 'X' : 'LinkedIn'} ${n}`).join(', ')
+    : 'None yet.';
+  $('shares').innerHTML = s.recent.map(r => `<div class="item">
+    <span style="flex:1;">${esc(r.full_name || 'An attendee')}</span>
+    <span class="hint" style="margin:0;">${r.provider === 'x' ? 'X' : 'LinkedIn'} · ${esc(new Date(r.created_at).toLocaleString())}</span>
+    ${r.post_url ? `<a href="${esc(r.post_url)}" target="_blank" rel="noopener">View</a>` : ''}
+  </div>`).join('');
+}
+
+function changed() { dirty = true; drawPreview(); drawCaptions(); }
+
+// Dragging a handle moves the element's centre, in % of the card.
+function draggable(el, key) {
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); el.setPointerCapture(e.pointerId);
+    const r = $('wrap').getBoundingClientRect();
+    const move = ev => {
+      card[key].x = Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100)) * 10) / 10;
+      card[key].y = Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100)) * 10) / 10;
+      placeHandles();
+    };
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); changed(); };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+  });
+}
+
+async function init() {
+  if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<p class="sub">Open this page from an event.</p>'; return; }
+  data = await api(`/events/${EVENT_ID}/share-card`);
+  card = normalizeCard(data.card);
+  $('ar-block').hidden = !data.arabic_enabled;
+  $('vars').innerHTML = CAPTION_VARS.map(v => `<span class="chip" data-v="${v}">{{${v}}}</span>`).join('');
+  $('wrap').insertAdjacentHTML('beforeend',
+    '<div class="handle ph" id="h-photo"><span>Photo</span></div><div class="handle" id="h-name"><span>Name</span></div>');
+  draggable($('h-photo'), 'photo'); draggable($('h-name'), 'name');
+  fillControls(); drawProviders(); drawShares(); drawPreview(); drawCaptions();
+}
+
+for (const [id, path, num] of BIND) {
+  $(id).addEventListener('input', e => { set(card, path, num ? Number(e.target.value) : e.target.value); changed(); });
+}
+$('on').addEventListener('change', e => { card.enabled = e.target.checked; dirty = true; });
+$('sample').addEventListener('input', drawPreview);
+window.addEventListener('resize', placeHandles);
+let lastCap = $('cap-en');
+['cap-en', 'cap-ar'].forEach(id => $(id).addEventListener('focus', () => { lastCap = $(id); }));
+$('vars').addEventListener('click', e => {
+  const v = e.target.dataset.v; if (!v) return;
+  const t = lastCap, pos = t.selectionStart ?? t.value.length;
+  t.value = t.value.slice(0, pos) + `{{${v}}}` + t.value.slice(t.selectionEnd ?? pos);
+  t.dispatchEvent(new Event('input')); t.focus();
+});
+$('bg-btn').addEventListener('click', () => $('bg-file').click());
+$('bg-file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const fd = new FormData(); fd.append('image', f);
+  try {
+    const r = await api(`/events/${EVENT_ID}/images`, { method: 'POST', body: fd });
+    card.background_url = r.url; fillControls(); changed(); toast('Uploaded — press Save to keep it');
+  } catch (err) { toast(err.message, true); }
+  e.target.value = '';
+});
+$('bg-clear').addEventListener('click', () => { card.background_url = null; fillControls(); changed(); });
+$('save').addEventListener('click', async () => {
+  $('save').disabled = true;
+  try {
+    const r = await api(`/events/${EVENT_ID}/share-card`, { method: 'PUT', body: { card } });
+    card = normalizeCard(r.card); dirty = false; fillControls(); toast('Saved');
+  } catch (err) { toast(err.message, true); }
+  finally { $('save').disabled = false; }
+});
+window.addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+init().catch(err => toast('Load failed: ' + err.message, true));
+</script>
+</body>
+</html>

@@ -18,7 +18,7 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const escAttr = esc;
 
-  const MERGE_TAGS = ['first_name', 'full_name', 'email', 'ticket_type', 'event_title', 'event_date', 'event_venue', 'qr_code', 'agenda_link'];
+  const MERGE_TAGS = ['first_name', 'full_name', 'email', 'ticket_type', 'event_title', 'event_date', 'event_venue', 'qr_code', 'agenda_link', 'share_link'];
 
   const DEFAULTS = {
     heading: { text: 'Your heading', level: 'h2', align: 'left', color: '#1d1a24', size: 22 },
@@ -497,6 +497,7 @@ ${inner}
     event_date: 'Saturday, September 1, 2026', event_venue: 'The Grand Hall, Cairo',
     qr_code: 'EVC-2F9A-77C3',
     agenda_link: 'https://your-event.evenclo.com/agenda?t=EVC-2F9A-77C3',
+    share_link: 'https://your-event.evenclo.com/share?t=EVC-2F9A-77C3',
     accept_url: '#accept', decline_url: '#decline',
   };
   function qrPlaceholder() {

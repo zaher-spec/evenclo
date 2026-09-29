@@ -21,7 +21,7 @@ export async function generateQrCodePng(qrCodeValue) {
   });
 }
 
-function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en', groupLink = null, groupSize = 0 }) {
+function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en', groupLink = null, groupSize = 0, shareLink = null }) {
   // T() returns our own dictionary copy (or the English source), never user
   // input, so it is not escaped — escaping it would only turn apostrophes into
   // entities. Everything from the event or registrant still goes through
@@ -68,6 +68,9 @@ function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, la
               <p dir="${dir}" style="margin:18px 0 0; color:#6b6577; font-size:13px; line-height:1.7; text-align:${align};">
                 ${tf(lang, 'You registered {n} people.', { n: groupSize })}
                 <a href="${escapeHtml(groupLink)}" style="color:#624185; font-weight:600;">${T('Manage your group')}</a>
+              </p>` : ''}${shareLink ? `
+              <p dir="${dir}" style="margin:18px 0 0; font-size:13px; line-height:1.7; text-align:${align};">
+                <a href="${escapeHtml(shareLink)}" style="color:#624185; font-weight:600;">${T('Tell your network you are going')}</a>
               </p>` : ''}
             </td>
           </tr>
@@ -111,6 +114,9 @@ export async function sendConfirmationEmail({
   // way back to the list, which is where the feature would quietly stop.
   groupLink = null,
   groupSize = 0,
+  // "I'm attending" on LinkedIn / X (routes/share.js#shareLinkFor); null when
+  // the event has sharing off or no platform is connected.
+  shareLink = null,
 }) {
   const apiKey = process.env.MANDRILL_API_KEY;
   const fromEmail = process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com';
@@ -125,7 +131,7 @@ export async function sendConfirmationEmail({
     const qrPng = await generateQrCodePng(qrCodeValue);
     const qrBase64 = qrPng.toString('base64');
 
-    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang, groupLink, groupSize });
+    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang, groupLink, groupSize, shareLink });
 
     const body = {
       key: apiKey,
