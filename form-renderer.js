@@ -11,6 +11,7 @@ import { readFileSync } from 'fs';
 import { t, tf, localize, fontFor } from './i18n.js';
 import { evaluateLogic } from './form-logic.js';
 import { fieldTypeDef, FIELD_READERS } from './form-fields.js';
+import { parseNationalId } from './national-id.js';
 import { PROVIDER_ICONS } from './share-card.js';
 
 // The same evaluator, as text, for the browser. Read once at module load and
@@ -126,21 +127,24 @@ export function validateSubmission(fields, rawValues, attendeeTypeId, lang = 'en
     if (isEmpty) continue;
 
     const v = field.validation || {};
-    // min/max length for text fields
-    if (v.min && String(val).length < v.min) {
+    const def = fieldTypeDef(field.field_type);
+    // min/max LENGTH, only for the types whose editor offers length limits.
+    // Number and rating keep their RANGE in the same two keys, and this used
+    // to read those as lengths too: a Number field with a minimum of 1970
+    // demanded 1970 characters and refused every answer.
+    if ((def.validation || []).includes('min') && v.min && String(val).length < v.min) {
       errors[field.id] = tf(lang, '{field} must be at least {n} characters', { field: name, n: v.min });
     }
-    if (v.max && String(val).length > v.max) {
+    if ((def.validation || []).includes('max') && v.max && String(val).length > v.max) {
       errors[field.id] = tf(lang, '{field} must be at most {n} characters', { field: name, n: v.max });
     }
     // Everything type-specific — email shape, number range, how many options —
     // is declared on the type itself (form-fields.js), so a new field type
     // brings its own rule instead of another `if` chain here.
-    const def = fieldTypeDef(field.field_type);
     if (def.validate) {
       // The type interpolates and translates its own message through this tf,
       // which already knows the field's label in the attendee's language.
-      const msg = def.validate(val, field, { tf: (str, vars) => tf(lang, str, { field: name, ...vars }), lang });
+      const msg = def.validate(val, field, { tf: (str, vars) => tf(lang, str, { field: name, ...vars }), lang, parseNationalId });
       if (msg) errors[field.id] = msg;
     }
   }
@@ -781,6 +785,33 @@ ${FORM_LOGIC_SRC}
       applyLogic();
     });
   }
+  // ---- file fields ----
+  // Uploaded when picked, not at submit: a CV is the slow part of the request
+  // on a phone, and failing it alone lets the person retry the file without
+  // retyping the form. The hidden input holds the upload id getVal() collects.
+  qsa('[data-upload-field]').forEach(function(inp){
+    inp.addEventListener('change', function(){
+      var field = inp.closest('.erf-field');
+      var hid = qs('[data-upload-id]', field), status = qs('[data-upload-status]', field);
+      hid.value = '';
+      var f = inp.files && inp.files[0];
+      if (!f) { status.textContent = ''; return; }
+      if (PREVIEW) { status.textContent = f.name; return; }
+      status.textContent = ${J('Uploading…')};
+      var fd = new FormData();
+      fd.append('field_id', field.dataset.fieldId);
+      fd.append('file', f);
+      fetch(API_BASE + '/api/registration-files', { method: 'POST', body: fd })
+        .then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
+        .then(function(res){
+          if (!res.ok) throw new Error(res.d.error || ${J('Upload failed')});
+          hid.value = res.d.id;
+          status.textContent = '✓ ' + f.name;
+          applyLogic();
+        })
+        .catch(function(e){ inp.value = ''; status.textContent = e.message; });
+    });
+  });
   var CFG = null, TICKETS = [], payActive = false;
   var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
   var appliedCode = '', discountAmt = 0;

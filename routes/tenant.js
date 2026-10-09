@@ -479,6 +479,11 @@ export default function tenantRoutes(pool) {
         // Points and the leaderboard (migration 065). Its own switch: a
         // directory is not a competition, and an organizer may want either.
         'gamification_enabled', 'point_values',
+        // Career fair (migration 094): booths get hiring stages and, where the
+        // organizer shares the field, the candidate's CV.
+        'career_fair',
+        // Days the job board keeps taking applications after the fair ends.
+        'applications_open_days',
         // The attendee photo wall (migration 087). Three switches, because they
         // answer three different questions: whether the wall exists at all (OFF
         // by default — turning it on publishes attendees' faces and names to

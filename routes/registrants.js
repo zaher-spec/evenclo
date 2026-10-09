@@ -11,6 +11,7 @@ import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from 
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 import { applyLocalFields, safeTz } from '../tz.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
+import { streamPrivateFile, deletePrivateFile } from '../private-upload.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -800,6 +801,37 @@ export default function registrantsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // ---------- files answered on the form (a CV) ----------
+  // Read-only roles may open them like any other answer; check-in staff may
+  // not (not in CHECKIN_ALLOWED). Every open is recorded against the user,
+  // because "who saw my CV" is a question a data-protection request asks.
+  router.get('/registrants2/:id/files', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const { rows } = await pool.query(
+        `SELECT u.id, u.field_id, f.label, u.original_filename AS name, u.mime, u.bytes, u.created_at
+           FROM registration_uploads u JOIN event_registration_fields f ON f.id = u.field_id
+          WHERE u.registrant_id = $1 ORDER BY f.sort_order`, [reg.id]);
+      res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  router.get('/registrants2/:id/files/:uploadId', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg || !/^[0-9a-f-]{36}$/i.test(req.params.uploadId)) return res.status(404).json({ error: 'File not found' });
+      const { rows } = await pool.query(
+        `SELECT id, gcs_path FROM registration_uploads WHERE id = $1 AND registrant_id = $2`,
+        [req.params.uploadId, reg.id]);
+      if (!rows.length) return res.status(404).json({ error: 'File not found' });
+      await pool.query(
+        `INSERT INTO registration_upload_views (event_id, upload_id, user_id) VALUES ($1,$2,$3)`,
+        [reg.event_id, rows[0].id, req.user.id]);
+      if (!(await streamPrivateFile(rows[0].gcs_path, res))) res.status(404).json({ error: 'File not found' });
+    } catch (err) { next(err); }
+  });
+
   // ---------- GDPR: anonymize (erasure) ----------
   router.post('/registrants2/:id/anonymize', requireTenantUser, async (req, res, next) => {
     const client = await pool.connect();
@@ -809,11 +841,16 @@ export default function registrantsRoutes(pool) {
       await client.query('BEGIN');
       await client.query(`DELETE FROM registration_responses WHERE registrant_id = $1`, [reg.id]);
       await client.query(`DELETE FROM communications_log WHERE registrant_id = $1`, [reg.id]);
+      // A CV is the most personal thing on the row; erasing the answer that
+      // names it and keeping the file would erase nothing.
+      const { rows: files } = await client.query(
+        `DELETE FROM registration_uploads WHERE registrant_id = $1 RETURNING gcs_path`, [reg.id]);
       await client.query(
         `UPDATE registrants SET full_name = 'Anonymized', email = $2, qr_code = $3,
            tags = '{}', notes = NULL, ip_address = NULL WHERE id = $1`,
         [reg.id, `anon-${reg.id.slice(0, 8)}@anonymized.invalid`, crypto.randomUUID()]);
       await client.query('COMMIT');
+      for (const f of files) await deletePrivateFile(f.gcs_path);
       await audit(req, reg.event_id, 'registrant.anonymize', 'registrant', reg.id, {});
       res.json({ anonymized: true });
     } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }

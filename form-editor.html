@@ -241,6 +241,9 @@ textarea { resize: vertical; min-height: 60px; }
     <div class="add-type-row">
       <select id="add-field-type"><!-- filled from /form-fields.js --></select>
       <button class="btn btn-primary btn-block btn-sm" id="add-field-btn">+ Add field</button>
+      <!-- Gender, governorate, university, CV and the rest, tagged for the
+           hiring report. Safe to press twice: fields already there are skipped. -->
+      <button class="btn btn-secondary btn-block btn-sm" id="career-preset-btn" style="margin-top:6px;">+ Career fair fields</button>
     </div>
   </div>
 
@@ -799,6 +802,23 @@ document.getElementById('add-field-btn').addEventListener('click', async () => {
     schedulePreviewRefresh();
     initSortable();
   } catch(err) { showToast('Add failed: '+err.message, true); }
+});
+
+document.getElementById('career-preset-btn').addEventListener('click', async () => {
+  if (!confirm('Add the career fair fields (gender, governorate, university, CV and more)?\n\n'
+    + 'This also turns the event into a career fair: booths get hiring stages, and the CV is '
+    + 'shared with employers who scan or receive an application from a candidate who agrees to it.')) return;
+  flushPendingFieldSave();
+  try {
+    const r = await apiFetch(`/events/${EVENT_ID}/fields/preset/career`, { method:'POST', body:{} });
+    // The nav caches the event; drop it so "Career report" appears on the next page.
+    try { sessionStorage.removeItem('es-ev-' + EVENT_ID); } catch (e) {}
+    fields = await apiFetch(`/events/${EVENT_ID}/fields`);
+    renderFieldList();
+    schedulePreviewRefresh();
+    initSortable();
+    showToast(r.added.length ? `Added ${r.added.length} career fair fields` : 'The career fair fields are already on this form');
+  } catch(err) { showToast('Could not add the fields: '+err.message, true); }
 });
 
 // ── field settings drawer ──────────────────────────────────

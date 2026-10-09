@@ -43,7 +43,10 @@ export default function leadsRoutes(pool) {
         [ev.id])).rows[0];
       // The registration fields the organizer can choose to share.
       const regFields = (await pool.query(
-        `SELECT id::text AS key, label FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order NULLS LAST, label`,
+        // A national ID is never a booth's business: it is the credential the
+        // Ministry's own portal signs in with. Not offered, and refused below.
+        `SELECT id::text AS key, label FROM event_registration_fields
+          WHERE event_id = $1 AND field_type <> 'national_id' ORDER BY sort_order NULLS LAST, label`,
         [ev.id])).rows;
       res.json({
         enabled: s ? s.enabled : true,
@@ -65,6 +68,13 @@ export default function leadsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const b = req.body || {};
       const share = b.share_fields !== undefined ? normalizeShareFields(b.share_fields) : undefined;
+      if (share && share.length) {
+        const { rows: nid } = await pool.query(
+          `SELECT 1 FROM event_registration_fields
+            WHERE event_id = $1 AND field_type = 'national_id' AND id::text = ANY($2) LIMIT 1`,
+          [ev.id, share]);
+        if (nid.length) return res.status(400).json({ error: 'A national ID cannot be shared with exhibitors.' });
+      }
       const { rows } = await pool.query(
         `INSERT INTO lead_capture_settings (event_id, enabled, share_fields, consent_note)
          VALUES ($1, COALESCE($2, true), $3, $4)

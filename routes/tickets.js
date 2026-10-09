@@ -16,6 +16,8 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { normalizeParty, partySizeError, createParty } from '../group-registration.js';
 import { groupLinkFor } from './group.js';
+import { validateSubmission } from '../form-renderer.js';
+import { saveRegistrationAnswers } from '../registration-answers.js';
 import {
   findExhibitorOrderForWebhook, verifyExhibitorCallback, settleExhibitorOrder, expireExhibitorHolds,
 } from '../exhibitor-orders.js';
@@ -721,6 +723,21 @@ export function paymentsPublicRoutes(pool) {
       }
       const finalTotal = +Math.max(0, totals.total - discountAmount).toFixed(2);
 
+      // The same form rules the free door enforces. Checkout used to store
+      // whatever answers arrived, so a paid registration skipped every
+      // required field and every disqualifying answer the organizer set.
+      const fields = (await client.query(
+        `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`, [ev.id])).rows;
+      const vals = {};
+      if (attendee_type_id) vals.__attendee_type = attendee_type_id;
+      for (const r of (responses || [])) if (r && r.field_id) vals[r.field_id] = r.value;
+      const validation = validateSubmission(fields, vals, attendee_type_id, req.lang);
+      if (!validation.ok) {
+        return res.status(422).json(validation.disqualified
+          ? { error: validation.message, disqualified: true, errors: {} }
+          : { error: 'Please check the highlighted fields.', errors: validation.errors });
+      }
+
       await client.query('BEGIN');
       // reserved registrant (not confirmed until paid)
       const reg = (await client.query(
@@ -731,9 +748,11 @@ export function paymentsPublicRoutes(pool) {
         [ev.id, buyer.email, buyer.full_name, normalizePhone(buyer.phone) || buyer.phone || null,
          !!(buyer.whatsapp_opt_in && ev.whatsapp_enabled),
          attendee_type_id || null, crypto.randomUUID(), lineItems[0].ticket_id, req.ip || null])).rows[0];
-      for (const { field_id, value } of (responses || [])) {
-        if (!field_id || value == null) continue;
-        await client.query(`INSERT INTO registration_responses (registrant_id, field_id, value) VALUES ($1,$2,$3) ON CONFLICT (registrant_id, field_id) DO UPDATE SET value = EXCLUDED.value`, [reg.id, field_id, String(value)]);
+      const bad = await saveRegistrationAnswers(client, {
+        eventId: ev.id, registrantId: reg.id, fields, responses, lang: req.lang });
+      if (bad) {
+        await client.query('ROLLBACK');
+        return res.status(bad.status).json({ error: bad.error, errors: bad.errors });
       }
       const holdExpires = new Date(now.getTime() + (adapter.holdMinutes || HOLD_MINUTES) * 60000);
       const order = (await client.query(

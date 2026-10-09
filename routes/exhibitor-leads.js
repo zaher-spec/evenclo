@@ -15,6 +15,43 @@ import {
 } from '../lead-retrieval.js';
 import { fireWebhooks } from '../webhooks.js';
 import { pushToParty } from '../push.js';
+import { streamPrivateFile } from '../private-upload.js';
+
+// THE CV fence. A booth sees a candidate's uploaded file only when ALL hold:
+//   - it holds a live lead for that person (it scanned them, or they applied),
+//   - the organizer listed that file's field in the event's share_fields,
+//   - the person has not opted out of lead sharing,
+//   - and, when the form asks the CV-consent question (profile_key
+//     'cv_consent'), they ticked it. A form that never asked falls back on the
+//     three rules above; a candidate who was asked and said no is never shown.
+// It is a query rule, not a view rule (the call routes/review.js makes about
+// blinding), and this is the ONLY statement in an exhibitor-facing file that
+// may name registration_uploads. scripts/test-cv-fence.mjs holds both.
+// $1 = lead id, $2 = this exhibitor's id (from the session, never the URL).
+export const CV_VISIBLE = `
+  SELECT u.id, u.gcs_path, u.original_filename AS name, f.label
+    FROM leads l
+    JOIN registrants r ON r.id = l.registrant_id AND NOT r.lead_opt_out
+    JOIN registration_uploads u ON u.registrant_id = l.registrant_id
+    JOIN event_registration_fields f ON f.id = u.field_id
+    JOIN lead_capture_settings s ON s.event_id = l.event_id
+     AND s.enabled AND s.share_fields ? u.field_id::text
+   WHERE l.id = $1 AND l.exhibitor_id = $2 AND l.deleted_at IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM event_registration_fields cf
+        WHERE cf.event_id = l.event_id AND cf.profile_key = 'cv_consent'
+          AND NOT EXISTS (SELECT 1 FROM registration_responses cr
+                           WHERE cr.field_id = cf.id AND cr.registrant_id = l.registrant_id
+                             AND cr.value = 'true'))`;
+
+export const LEAD_STAGES = ['shortlisted', 'interviewed', 'offer_made', 'offer_accepted', 'rejected'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Anything that is not a known stage clears it, the rule normalizeTemperature
+// uses: a stale app build sending a stage this server dropped must not 500.
+function normalizeStage(v) {
+  return LEAD_STAGES.includes(v) ? v : null;
+}
 
 export default function exhibitorLeadsRoutes(pool) {
   const router = express.Router();
@@ -89,6 +126,8 @@ export default function exhibitorLeadsRoutes(pool) {
       registrant_id: row.registrant_id,
       rating: row.rating,
       temperature: row.temperature,
+      stage: row.stage || null,
+      stage_at: row.stage_at || null,
       notes: row.notes || '',
       contact: row.contact_snapshot || {},
       display: snapshotToPairs(row.contact_snapshot),
@@ -128,17 +167,24 @@ export default function exhibitorLeadsRoutes(pool) {
       if ('rating' in payload)      { sets.push(`rating = $${i++}`);      vals.push(normalizeRating(payload.rating)); }
       if ('temperature' in payload) { sets.push(`temperature = $${i++}`); vals.push(normalizeTemperature(payload.temperature)); }
       if ('notes' in payload)       { sets.push(`notes = $${i++}`);       vals.push(payload.notes == null ? null : String(payload.notes)); }
+      // stage_at moves only when the stage does, so "when did we make the
+      // offer" survives somebody re-saving the notes.
+      if ('stage' in payload) {
+        sets.push(`stage_at = CASE WHEN stage IS DISTINCT FROM $${i}::text THEN now() ELSE stage_at END`, `stage = $${i++}`);
+        vals.push(normalizeStage(payload.stage));
+      }
       lead = (await client.query(
         `UPDATE leads SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, vals)).rows[0];
     } else {
       lead = (await client.query(
         `INSERT INTO leads (event_id, exhibitor_id, registrant_id, captured_by,
-           rating, temperature, notes, contact_snapshot, client_ref, captured_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+           rating, temperature, notes, contact_snapshot, client_ref, captured_at, stage, stage_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text,
+                 CASE WHEN $11::text IS NULL THEN NULL ELSE now() END) RETURNING *`,
         [event.id, exhibitor.id, attendee.id, user.id,
          normalizeRating(payload.rating), normalizeTemperature(payload.temperature),
          payload.notes == null ? null : String(payload.notes), JSON.stringify(snapshot),
-         client_ref || null, at])).rows[0];
+         client_ref || null, at, normalizeStage(payload.stage)])).rows[0];
     }
     lead.__existed = !!existing;
 
@@ -178,6 +224,12 @@ export default function exhibitorLeadsRoutes(pool) {
     return rows;
   }
 
+  // The files this booth may open for one lead, never the bucket path.
+  async function visibleFiles(leadId, exhibitorId) {
+    const { rows } = await pool.query(CV_VISIBLE, [leadId, exhibitorId]);
+    return rows.map(r => ({ id: r.id, label: r.label, name: r.name }));
+  }
+
   // ---- config -------------------------------------------------------------
 
   router.get('/exhibitor/leads/config', withEvent, gate, async (req, res, next) => {
@@ -194,6 +246,8 @@ export default function exhibitorLeadsRoutes(pool) {
         captured_count: captured,
         exhibitor: { id: req.exhibitor.id, company_name: req.exhibitor.company_name },
         event: { title: req.event.title, slug: req.event.slug },
+        career_fair: !!req.event.career_fair,
+        stages: LEAD_STAGES,
       });
     } catch (e) { next(e); }
   });
@@ -222,7 +276,9 @@ export default function exhibitorLeadsRoutes(pool) {
       await client.query('COMMIT');
 
       const answers = await answersFor(lead.id);
-      res.status(201).json({ lead: serializeLead(lead, answers), new: !lead.__existed });
+      res.status(201).json({
+        lead: { ...serializeLead(lead, answers), files: await visibleFiles(lead.id, req.exhibitor.id) },
+        new: !lead.__existed });
     } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
     finally { client.release(); }
   });
@@ -385,6 +441,30 @@ export default function exhibitorLeadsRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // ---- a candidate's CV, through the fence ------------------------------
+  router.get('/exhibitor/leads/:id/files', withEvent, gate, async (req, res, next) => {
+    try {
+      if (!UUID_RE.test(req.params.id)) return res.json({ files: [] });
+      res.json({ files: await visibleFiles(req.params.id, req.exhibitor.id) });
+    } catch (e) { next(e); }
+  });
+
+  router.get('/exhibitor/leads/:id/files/:uploadId', withEvent, gate, async (req, res, next) => {
+    try {
+      if (!UUID_RE.test(req.params.id) || !UUID_RE.test(req.params.uploadId)) {
+        return res.status(404).json({ error: 'File not found' });
+      }
+      const { rows } = await pool.query(CV_VISIBLE, [req.params.id, req.exhibitor.id]);
+      const file = rows.find(r => r.id === req.params.uploadId);
+      if (!file) return res.status(404).json({ error: 'File not found' });
+      await pool.query(
+        `INSERT INTO registration_upload_views (event_id, upload_id, exhibitor_id, exhibitor_user_id)
+         VALUES ($1,$2,$3,$4)`,
+        [req.event.id, file.id, req.exhibitor.id, req.exhibitorUser ? req.exhibitorUser.id : null]);
+      if (!(await streamPrivateFile(file.gcs_path, res))) res.status(404).json({ error: 'File not found' });
+    } catch (e) { next(e); }
+  });
+
   // ---- export -------------------------------------------------------------
 
   // Export was all-or-nothing: every lead, every time. On day three of a show
@@ -416,7 +496,7 @@ export default function exhibitorLeadsRoutes(pool) {
       const extraLabels = [];
       for (const r of rows) for (const f of (r.contact_snapshot?.fields || []))
         if (!extraLabels.includes(f.label)) extraLabels.push(f.label);
-      head.push(...extraLabels, 'rating', 'temperature', 'notes', 'captured_at');
+      head.push(...extraLabels, 'rating', 'temperature', 'stage', 'notes', 'captured_at');
       const qHead = quals.map(q => q.label);
       head.push(...qHead);
 
@@ -427,7 +507,7 @@ export default function exhibitorLeadsRoutes(pool) {
         const answers = await answersFor(r.id);
         const cells = [snap.name || '', snap.email || ''];
         for (const l of extraLabels) cells.push(fmap[l] ?? '');
-        cells.push(r.rating, r.temperature || '', r.notes || '',
+        cells.push(r.rating, r.temperature || '', r.stage || '', r.notes || '',
                    r.captured_at ? new Date(r.captured_at).toISOString() : '');
         for (const q of quals) {
           const v = answers[String(q.id)];
@@ -462,6 +542,11 @@ export default function exhibitorLeadsRoutes(pool) {
                   COUNT(*) FILTER (WHERE temperature = 'warm')::int AS warm,
                   COUNT(*) FILTER (WHERE temperature = 'cold')::int AS cold,
                   COUNT(*) FILTER (WHERE rating > 0)::int           AS rated,
+                  COUNT(*) FILTER (WHERE stage = 'shortlisted')::int    AS shortlisted,
+                  COUNT(*) FILTER (WHERE stage = 'interviewed')::int    AS interviewed,
+                  COUNT(*) FILTER (WHERE stage = 'offer_made')::int     AS offer_made,
+                  COUNT(*) FILTER (WHERE stage = 'offer_accepted')::int AS offer_accepted,
+                  COUNT(*) FILTER (WHERE stage = 'rejected')::int       AS rejected,
                   ROUND(AVG(rating) FILTER (WHERE rating > 0), 2)   AS avg_rating,
                   MAX(captured_at)                                  AS last_capture
              FROM leads WHERE exhibitor_id = $1 AND deleted_at IS NULL`, [req.exhibitor.id]),

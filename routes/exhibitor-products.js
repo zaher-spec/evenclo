@@ -43,6 +43,58 @@ import {
 
 const MAX_PRODUCTS = 200;
 
+// ── an attendee who came to the stand ─────────────────────
+// Shared by the product enquiry below and a job application
+// (routes/vacancies.js): both are "this person reached out to this booth", and
+// both must hand the booth the same contact shape a badge scan does — same
+// share fields, same registration answers, same labels.
+//
+// -> { me, snapshot } | { optedOut: true } | null (not a registrant here)
+export async function loadInboundContact(db, eventId, registrantId) {
+  const me = (await db.query(
+    `SELECT r.id, r.full_name, r.email, r.phone, r.lead_opt_out,
+            ty.name AS attendee_type_name
+       FROM registrants r LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+      WHERE r.id = $1 AND r.event_id = $2`, [registrantId, eventId])).rows[0];
+  if (!me) return null;
+  // The attendee's own choice, honoured here as everywhere else: opting out of
+  // lead sharing means a stand cannot get your details, including when you ask
+  // them a question or apply to them.
+  if (me.lead_opt_out) return { optedOut: true };
+  const [settings, answers, labelRows] = await Promise.all([
+    db.query(`SELECT share_fields FROM lead_capture_settings WHERE event_id = $1`, [eventId]),
+    db.query(`SELECT field_id::text AS field_id, value FROM registration_responses WHERE registrant_id = $1`, [me.id]),
+    db.query(`SELECT id::text AS id, label FROM event_registration_fields WHERE event_id = $1`, [eventId]),
+  ]);
+  const responses = {}; for (const r of answers.rows) responses[r.field_id] = r.value;
+  const fieldLabels = {}; for (const r of labelRows.rows) fieldLabels[r.id] = r.label;
+  const snapshot = buildContactSnapshot(me,
+    (settings.rows[0] && settings.rows[0].share_fields) || DEFAULT_SHARE_FIELDS,
+    { responses, fieldLabels });
+  return { me, snapshot };
+}
+
+// One person reaching out to one booth is ONE lead: a second enquiry or a
+// second application appends to the notes rather than making a duplicate
+// contact the stand has to merge by hand. Runs on the caller's transaction.
+export async function upsertInboundLead(client, { eventId, exhibitorId, registrantId, notes, snapshot, productId = null }) {
+  const existing = (await client.query(
+    `SELECT id, notes FROM leads
+      WHERE exhibitor_id = $1 AND registrant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
+    [exhibitorId, registrantId])).rows[0];
+  if (existing) {
+    return (await client.query(
+      `UPDATE leads SET notes = COALESCE(NULLIF($2,''), notes), contact_snapshot = $3,
+              product_id = COALESCE(product_id, $4), updated_at = now()
+        WHERE id = $1 RETURNING *`,
+      [existing.id, [existing.notes, notes].filter(Boolean).join('\n\n'), JSON.stringify(snapshot), productId])).rows[0];
+  }
+  return (await client.query(
+    `INSERT INTO leads (event_id, exhibitor_id, registrant_id, captured_by, notes, contact_snapshot, product_id, captured_at)
+     VALUES ($1,$2,$3,NULL,$4,$5,$6,now()) RETURNING *`,
+    [eventId, exhibitorId, registrantId, notes, JSON.stringify(snapshot), productId])).rows[0];
+}
+
 export default function exhibitorProductsRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
@@ -262,31 +314,11 @@ export default function exhibitorProductsRoutes(pool) {
         [req.params.id, req.event.id])).rows[0];
       if (!product) return res.status(404).json({ error: t(req.lang, 'That product is no longer listed.') });
 
-      // The attendee's own choice, honoured here as everywhere else: opting out
-      // of lead sharing means a stand cannot get your details, including when
-      // you ask them a question.
-      const me = (await pool.query(
-        `SELECT r.id, r.full_name, r.email, r.phone, r.lead_opt_out,
-                ty.name AS attendee_type_name
-           FROM registrants r LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
-          WHERE r.id = $1`, [viewer.id])).rows[0];
-      if (!me || me.lead_opt_out) {
+      const contact = await loadInboundContact(pool, req.event.id, viewer.id);
+      if (!contact || contact.optedOut) {
         return res.status(403).json({ error: t(req.lang, 'You have turned off sharing your details with exhibitors.') });
       }
-
-      // The snapshot is built exactly the way a scanned lead's is — same share
-      // fields, same registration answers, same labels — or the stand would get
-      // two different contact shapes for the same person.
-      const [settings, answers, labelRows] = await Promise.all([
-        pool.query(`SELECT share_fields FROM lead_capture_settings WHERE event_id = $1`, [req.event.id]),
-        pool.query(`SELECT field_id::text AS field_id, value FROM registration_responses WHERE registrant_id = $1`, [me.id]),
-        pool.query(`SELECT id::text AS id, label FROM event_registration_fields WHERE event_id = $1`, [req.event.id]),
-      ]);
-      const responses = {}; for (const r of answers.rows) responses[r.field_id] = r.value;
-      const fieldLabels = {}; for (const r of labelRows.rows) fieldLabels[r.id] = r.label;
-      const snapshot = buildContactSnapshot(me,
-        (settings.rows[0] && settings.rows[0].share_fields) || DEFAULT_SHARE_FIELDS,
-        { responses, fieldLabels });
+      const { me, snapshot } = contact;
 
       const note = String(req.body?.note || '').trim().slice(0, 1000);
       // The product is named in the note as well as the column, because a CRM
@@ -295,25 +327,8 @@ export default function exhibitorProductsRoutes(pool) {
       const notes = `Asked about ${product.name}${product.sku ? ` (${product.sku})` : ''}` + (note ? `\n${note}` : '');
 
       await client.query('BEGIN');
-      // One enquiry per attendee per booth becomes one lead: asking about a
-      // second product appends rather than making a duplicate contact the stand
-      // has to merge by hand.
-      const existing = (await client.query(
-        `SELECT id, notes FROM leads
-          WHERE exhibitor_id = $1 AND registrant_id = $2 AND deleted_at IS NULL FOR UPDATE`,
-        [product.exhibitor_id, me.id])).rows[0];
-      let lead;
-      if (existing) {
-        lead = (await client.query(
-          `UPDATE leads SET notes = COALESCE(NULLIF($2,''), notes), contact_snapshot = $3, product_id = COALESCE(product_id, $4)
-            WHERE id = $1 RETURNING *`,
-          [existing.id, [existing.notes, notes].filter(Boolean).join('\n\n'), JSON.stringify(snapshot), product.id])).rows[0];
-      } else {
-        lead = (await client.query(
-          `INSERT INTO leads (event_id, exhibitor_id, registrant_id, captured_by, notes, contact_snapshot, product_id, captured_at)
-           VALUES ($1,$2,$3,NULL,$4,$5,$6,now()) RETURNING *`,
-          [req.event.id, product.exhibitor_id, me.id, notes, JSON.stringify(snapshot), product.id])).rows[0];
-      }
+      const lead = await upsertInboundLead(client, { eventId: req.event.id, exhibitorId: product.exhibitor_id,
+        registrantId: me.id, notes, snapshot, productId: product.id });
       await client.query('COMMIT');
 
       const shaped = {

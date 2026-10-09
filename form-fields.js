@@ -165,10 +165,33 @@ export const FIELD_TYPES = {
     render: ({ id, name, attrs }) => `<input type="time" id="${id}" name="${name}"${attrs.value}${attrs.required} />`,
   },
 
+  // The file goes up the moment it is picked (POST /api/registration-files,
+  // into the PRIVATE bucket) and the answer is the upload's id, carried by the
+  // hidden input — which comes FIRST so the default reader finds it. Before
+  // this, the answer was the browser's `C:\fakepath\cv.pdf` and no file was
+  // ever stored. routes/public.js claims the id inside the registration
+  // transaction, checking it belongs to this event and this field.
   file: {
     label: 'File upload', group: 'advanced', hasOptions: false, validation: ['file'], read: 'input',
     render: ({ field, id, name, attrs, escAttr }) =>
-      `<input type="file" id="${id}" name="${name}"${attrs.required} accept="${escAttr(((field.validation || {}).allowed_types || []).join(',') || 'image/*,.pdf')}" />`,
+      `<input type="hidden" name="${name}" data-upload-id="1" />`
+      + `<input type="file" id="${id}" data-upload-field="1"${attrs.required} accept="${escAttr(((field.validation || {}).allowed_types || []).join(',') || 'image/*,.pdf')}" />`
+      + `<p class="erf-helper" data-upload-status="1"></p>`,
+    validate: (v, field, { tf }) =>
+      (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? null
+        : tf('Please upload {field} again')),
+  },
+
+  // The Egyptian national ID. Read by national-id.js, which arrives in ctx so
+  // this file stays import-free for the browser.
+  national_id: {
+    label: 'National ID (Egypt)', group: 'advanced', hasOptions: false, validation: [], read: 'input',
+    render: ({ id, name, attrs }) =>
+      `<input type="text" id="${id}" name="${name}"${attrs.value}${attrs.placeholder}${attrs.required}`
+      + ` inputmode="numeric" maxlength="20" autocomplete="off" dir="ltr" />`,
+    validate: (v, field, { tf, parseNationalId }) =>
+      (!parseNationalId || parseNationalId(v).ok ? null
+        : tf('Please enter a valid 14-digit national ID')),
   },
 
   country: {

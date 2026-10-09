@@ -176,6 +176,8 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
     length: T('My preferred meeting length'), minutes: T('minutes'),
     forced: T('The organizer has fixed the meeting length for this event.'),
     optOut: T('I am not taking meetings'),
+    tables: T('Meetings at the same time'),
+    tablesNote: T('How many tables your stand runs. At a career fair, set it to your interview tables: each slot stays open until every table is booked.'),
     defaultDiary: T('These are the event\u2019s default hours. Edit them and they become yours.'),
     // Named explicitly because the whole page is in the venue's clock, not the
     // reader's \u2014 someone setting their hours from another country has to know.
@@ -557,6 +559,11 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
         esc(state.prefs.slot_minutes || state.settings.slot_minutes || 30) + '"' +
         (state.settings.force_slot_minutes ? ' disabled' : '') + ' />' +
       (state.settings.force_slot_minutes ? '<div class="mt-meta">' + esc(S.forced) + '</div>' : '') +
+      (state.prefs.capacity != null
+        ? '<label style="margin-top:14px">' + esc(S.tables) + '</label>' +
+          '<input type="number" id="mt-cap" min="1" max="50" step="1" value="' + esc(state.prefs.capacity) + '" />' +
+          '<div class="mt-meta">' + esc(S.tablesNote) + '</div>'
+        : '') +
       '<label style="margin-top:14px"><input type="checkbox" id="mt-opt" style="width:auto"' +
         (state.prefs.opt_out ? ' checked' : '') + '/> ' + esc(S.optOut) + '</label>' +
       '<div class="mt-acts"><button class="primary" data-save-prefs="1">' + esc(S.save) + '</button></div></div>';
@@ -771,6 +778,7 @@ export function renderMeetingsHtml({ event, token = null, pick = false, embed = 
       return api('/meetings/prefs', { method:'PATCH', body:{
         slot_minutes: len && len.value ? Number(len.value) : null,
         opt_out: document.getElementById('mt-opt').checked,
+        capacity: document.getElementById('mt-cap') ? Number(document.getElementById('mt-cap').value) : undefined,
       }}).then(function(r){ state.prefs = r; state.parties = null; showErr(''); render(); })
         .catch(function(x){ showErr(x.message); });
     }

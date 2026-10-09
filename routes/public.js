@@ -13,6 +13,9 @@ import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { normalizeParty, createParty } from '../group-registration.js';
 import { groupLinkFor } from './group.js';
+import multer from 'multer';
+import { validatePrivateFile, uploadPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
+import { saveRegistrationAnswers } from '../registration-answers.js';
 
 // Access to an event's attendee data on the public router.
 //
@@ -125,6 +128,47 @@ export default function publicRoutes(pool) {
       );
       res.json(rows);
     } catch (err) { next(err); }
+  });
+
+  // ── a file answered on the registration form (a CV) ──
+  // Uploaded when picked, before the registration exists, so the row is
+  // unclaimed until POST /registrants commits with its id. It can only be
+  // claimed for the field and event it was uploaded against.
+  // ponytail: an upload nobody registers with stays in the bucket; sweep
+  // registrant_id IS NULL older than a day if the bucket bill ever notices.
+  const fileUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: PRIVATE_MAX_BYTES } }).single('file');
+  const uploadLimiter = rateLimitMiddleware(pool, { name: 'reg-upload', limit: 20, windowSec: 600 });
+  router.post('/registration-files', uploadLimiter, (req, res, next) => {
+    fileUpload(req, res, async (err) => {
+      try {
+        if (err) return res.status(413).json({ error: t(req.lang, 'File too large') });
+        if (!req.event) return res.status(404).json({ error: 'No event in scope' });
+        const { rows } = await pool.query(
+          `SELECT id, validation FROM event_registration_fields
+            WHERE id = $1 AND event_id = $2 AND field_type = 'file'`,
+          [String((req.body || {}).field_id || ''), req.event.id]);
+        if (!rows.length) return res.status(400).json({ error: 'Unknown field' });
+        const check = validatePrivateFile(req.file);
+        if (!check.ok) return res.status(400).json({ error: check.error });
+        // The organizer's own limits in the form editor, on top of the bucket's.
+        const v = rows[0].validation || {};
+        if (v.max_size_mb && req.file.size > v.max_size_mb * 1024 * 1024) {
+          return res.status(413).json({ error: t(req.lang, 'File too large') });
+        }
+        const allowed = (v.allowed_types || []).map(s => String(s).trim().toLowerCase()).filter(Boolean);
+        const name = String(req.file.originalname || '').toLowerCase();
+        if (allowed.length && !allowed.some(a => (a.startsWith('.') ? name.endsWith(a)
+          : a.endsWith('/*') ? req.file.mimetype.startsWith(a.slice(0, -1)) : req.file.mimetype === a))) {
+          return res.status(400).json({ error: t(req.lang, 'This file type is not accepted') });
+        }
+        const up = await uploadPrivateFile(`registration/${req.event.id}`, req.file);
+        const { rows: ins } = await pool.query(
+          `INSERT INTO registration_uploads (event_id, field_id, gcs_path, original_filename, mime, bytes)
+           VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+          [req.event.id, rows[0].id, up.file_object, up.file_name, up.mime_type, up.size_bytes]);
+        res.status(201).json({ id: ins[0].id, name: up.file_name });
+      } catch (e) { next(e); }
+    });
   });
 
   // ── register (public) ──
@@ -265,14 +309,13 @@ export default function publicRoutes(pool) {
       );
       const reg = rows[0];
 
-      // Insert field responses
-      for (const { field_id, value } of (responses || [])) {
-        if (!field_id || value == null) continue;
-        await client.query(
-          `INSERT INTO registration_responses (registrant_id, field_id, value)
-           VALUES ($1,$2,$3) ON CONFLICT (registrant_id, field_id) DO UPDATE SET value=EXCLUDED.value`,
-          [reg.id, field_id, String(value)]
-        );
+      // Insert field responses — a CV upload is claimed and a national ID
+      // checked for a duplicate on the way in (registration-answers.js).
+      const bad = await saveRegistrationAnswers(client, {
+        eventId: req.event.id, registrantId: reg.id, fields, responses, lang: req.lang });
+      if (bad) {
+        await client.query('ROLLBACK');
+        return res.status(bad.status).json({ error: bad.error, errors: bad.errors });
       }
 
       // The rest of the delegation. Same transaction as the coordinator: a

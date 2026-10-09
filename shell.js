@@ -28,9 +28,11 @@
     { key: 'share',     label: 'Share card',   href: ev => `/share-card.html?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Registration' },
     { key: 'attendees',   label: 'Attendees',   href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'invitations', label: 'Invitations', href: ev => `/invitations.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
-    { key: 'exhibits',  label: 'Exhibitors',   href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
+    // `career` is the label at a career fair: the same page, the same tables,
+    // the word the organizer and their employers actually use there.
+    { key: 'exhibits',  label: 'Exhibitors',   career: 'Employers', href: ev => `/exhibits.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'sponsors',  label: 'Sponsors',     href: ev => `/sponsors.html?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
-    { key: 'leads',     label: 'Leads',        href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
+    { key: 'leads',     label: 'Leads',        career: 'Candidates', href: ev => `/leads.html?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
     { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'store',       label: 'Rewards',     href: ev => `/store.html?event=${ev.id}`,                          roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'activities',  label: 'Activity queues', href: ev => `/activities.html?event=${ev.id}`,              roles: ['owner','admin','viewer'], group: 'Engagement' },
@@ -59,6 +61,9 @@
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements.html?event=${ev.id}`,                 roles: ['owner','admin'] },
     { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
+    // `when` hides a surface the event does not use. Only career fairs have
+    // hiring outcomes to report (migration 094).
+    { key: 'career',    label: 'Career report', href: ev => `/career-report.html?event=${ev.id}`,                 roles: ['owner','admin','finance','viewer'], when: ev => !!ev.career_fair },
     { key: 'team',      label: 'Team',         href: ev => `/team.html?event=${ev.id}`,                           roles: ['owner','admin'] },
     { key: 'webhooks',  label: 'Webhooks',     href: ev => `/webhooks.html?event=${ev.id}`,                       roles: ['owner','admin'] },
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads.html?event=${ev.id}`,                       roles: ['owner','admin'] },
@@ -101,6 +106,7 @@
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/badge-designer\.html/.test(p)) return 'badges';
     if (/reports\.html/.test(p)) return 'reports';
+    if (/career-report\.html/.test(p)) return 'career';
     if (/team\.html/.test(p)) return 'team';
     if (/webhooks\.html/.test(p)) return 'webhooks';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
@@ -212,7 +218,8 @@
       links.innerHTML = tenantItems.join('');
       return;
     }
-    const list = SURFACES.filter(s => s.roles.includes(role));
+    const list = SURFACES.filter(s => s.roles.includes(role) && (!s.when || s.when(eventObj)))
+      .map(s => (s.career && eventObj.career_fair ? { ...s, label: s.career } : s));
     const nodes = []; const groups = {};
     for (const s of list) {
       if (s.group) {
@@ -252,7 +259,7 @@
           if (r.ok) {
             const all = await r.json();
             eventObj = (all || []).find(e => e.id === eventId) || null;
-            if (eventObj) sessionStorage.setItem('es-ev-' + eventId, JSON.stringify({ id: eventObj.id, title: eventObj.title, slug: eventObj.slug }));
+            if (eventObj) sessionStorage.setItem('es-ev-' + eventId, JSON.stringify({ id: eventObj.id, title: eventObj.title, slug: eventObj.slug, career_fair: !!eventObj.career_fair }));
           }
         }
       } catch (e) {}
@@ -263,7 +270,7 @@
   window.EvenShell = {
     setEvent(ev) {
       if (!ev) return;
-      eventObj = { id: ev.id, title: ev.title, slug: ev.slug };
+      eventObj = { id: ev.id, title: ev.title, slug: ev.slug, career_fair: !!ev.career_fair };
       eventId = ev.id;
       sessionStorage.setItem('es-ev-' + ev.id, JSON.stringify(eventObj));
       // Called right after a successful in-page login (admin.html) — the

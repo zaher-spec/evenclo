@@ -84,6 +84,9 @@ import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
 import speakerPortalRoutes from './routes/speaker-portal.js';
 import networkingRoutes from './routes/networking.js';
 import exhibitorProductsRoutes from './routes/exhibitor-products.js';
+import vacanciesRoutes, { loadJobBoard, loadInterests, appliedKeys } from './routes/vacancies.js';
+import { renderJobsHtml } from './jobs-renderer.js';
+import { LEVELS, JOB_TYPES, applicationsOpen } from './vacancies.js';
 import integrationRoutes from './routes/integrations.js';
 import attendeeMobileAuthRoutes from './routes/attendee-mobile.js';
 import submissionsAdminRoutes from './routes/submissions-admin.js';
@@ -119,6 +122,7 @@ import { allowedOrigin, parseExtraOrigins } from './lib/cors-origin.js';
 import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
 import invitationsRoutes from './routes/invitations.js';
 import leadsRoutes from './routes/leads.js';
+import careerReportRoutes from './routes/career-report.js';
 import badgeRoutes from './routes/badges.js';
 import reportsRoutes from './routes/reports.js';
 import whatsappConnectRoutes from './routes/whatsapp-connect.js';
@@ -270,6 +274,7 @@ app.use('/dashboard/api', liveAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
 app.use('/dashboard/api', leadsRoutes(pool));
+app.use('/dashboard/api', careerReportRoutes(pool));   // career fairs: the outcome report
 app.use('/dashboard/api', badgeRoutes(pool));
 app.use('/dashboard/api', reportsRoutes(pool));
 app.use('/dashboard/api', whatsappConnectRoutes(pool));
@@ -525,6 +530,7 @@ app.use('/api', exhibitorLeadsRoutes(pool));
 app.use('/api', speakerPortalRoutes(pool));
 app.use('/api', networkingRoutes(pool));
 app.use('/api', exhibitorProductsRoutes(pool));
+app.use('/api', vacanciesRoutes(pool));   // career fairs: jobs, the board, applying
 
 // Serve the event's public page(s). Two systems coexist:
 //   - NEW: event_pages/event_sections (structured, multi-page) - used if
@@ -882,6 +888,25 @@ app.get('/group', async (req, res, next) => {
     res.send(renderGroupHtml({
       event: req.event, members, is_leader: members.length > 1,
       token: viewer ? (req.query.t || null) : null, lang: req.lang,
+    }));
+  } catch (err) { next(err); }
+});
+
+// The career fair's job board (routes/vacancies.js has the data and the apply
+// endpoint). Only a career fair has one; anything else falls through to the
+// page router like any unknown path.
+app.get('/jobs', async (req, res, next) => {
+  if (!req.isEventSubdomain || !req.event.career_fair) return next();
+  try {
+    const [employers, interests, viewer] = await Promise.all([
+      loadJobBoard(pool, req.event), loadInterests(pool, req.event.id), attendeeViewer(pool, req.event, req)]);
+    const applied = await appliedKeys(pool, viewer && viewer.id);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderJobsHtml({
+      event: req.event, embed: req.query.embed === '1', lang: req.lang,
+      token: viewer ? (req.query.t || null) : null,
+      board: { employers, interests, levels: LEVELS, job_types: JOB_TYPES, applied,
+               open: applicationsOpen(req.event), signed_in: !!viewer },
     }));
   } catch (err) { next(err); }
 });

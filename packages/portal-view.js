@@ -126,6 +126,8 @@ export async function loadPortal(pool, exhibitor, event) {
   return {
     lead_capture: lc ? lc.enabled : true,
     networking: !!event.networking_enabled,
+    // Career fair (094/095): the portal shows the jobs card and careers page.
+    career_fair: !!event.career_fair,
     interests, interest_catalogue: interestCatalogue,
     counts: {
       leads: Number(counts.leads) || 0,

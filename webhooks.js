@@ -26,6 +26,7 @@ export const TOPICS = [
   { key: 'submission.withdrawn', label: 'An author withdraws a submission' },
   { key: 'submission.decided',   label: 'The committee notifies a decision' },
   { key: 'submission.author_responded', label: 'An author accepts or declines the offered format' },
+  { key: 'application.submitted', label: 'A candidate applies to a job, or leaves their CV at a booth' },
 ];
 export const TOPIC_KEYS = TOPICS.map(t => t.key);
 
@@ -49,6 +50,15 @@ export const TOPIC_SAMPLES = {
     lead: { id: '00000000-0000-4000-8000-000000000003', captured_at: '2026-01-01T11:30:00.000Z',
       notes: 'Asked about Sample Product', product: { id: null, name: 'Sample Product', sku: 'SKU-1' },
       contact: [{ label: 'Name', value: 'Sample Attendee' }, { label: 'Email', value: 'sample@example.com' }] },
+  },
+  // The CV itself is never in a webhook: a URL to it would be a credential
+  // that outlives the fence in routes/exhibitor-leads.js#CV_VISIBLE.
+  'application.submitted': {
+    exhibitor: { id: '00000000-0000-4000-8000-000000000002', company_name: 'Sample Employer' },
+    vacancy: { id: '00000000-0000-4000-8000-000000000009', title: 'Junior Data Analyst', level: 'entry', job_type: 'full_time' },
+    application: { id: '00000000-0000-4000-8000-00000000000a', created_at: '2026-01-01T11:30:00.000Z', note: '' },
+    lead: { id: '00000000-0000-4000-8000-000000000003',
+      contact: [{ label: 'Name', value: 'Sample Candidate' }, { label: 'Email', value: 'sample@example.com' }] },
   },
   'survey.response': {
     survey: { id: '00000000-0000-4000-8000-000000000004', title: 'Sample feedback' },

@@ -19,6 +19,7 @@ import { resolveEvent, requireTenantUser, roleGate, ownRoutes } from '../auth.js
 import { readExhibitorToken } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
+import { capacityOf, MAX_TABLES } from '../meeting-tables.js';
 import {
   meetingSettings, canMeet, intervalFor, loadParty, partyForRequest,
   loadAvailability, saveAvailability, openSlots, loadDirectory, venueLocations,
@@ -84,7 +85,9 @@ export default function meetingsRoutes(pool) {
           can_book_exhibitors: canMeet(s, me.kind, 'exhibitor'),
           timezone: req.event.timezone || 'UTC',
         },
-        prefs: { slot_minutes: me.slot_minutes, opt_out: me.opt_out },
+        prefs: { slot_minutes: me.slot_minutes, opt_out: me.opt_out,
+                 // Exhibitors only: meetings the stand holds at once (096).
+                 ...(me.kind === 'exhibitor' ? { capacity: capacityOf(me) } : {}) },
         availability: { windows, is_default },
         meetings: await listMeetings(pool, req.event, me),
       });
@@ -118,9 +121,21 @@ export default function meetingsRoutes(pool) {
       await pool.query(
         `UPDATE ${table} SET meeting_slot_minutes = $2, meetings_opt_out = $3 WHERE id = $1`,
         [me.id, minutes, optOut]);
+      // How many meetings a stand runs at once — interview tables. A person is
+      // always one meeting at a time, so an attendee sending it is ignored.
+      let capacity = me.kind === 'exhibitor' ? capacityOf(me) : undefined;
+      if (me.kind === 'exhibitor' && Object.prototype.hasOwnProperty.call(b, 'capacity')) {
+        const n = Number(b.capacity);
+        if (!Number.isInteger(n) || n < 1 || n > MAX_TABLES) {
+          return res.status(400).json({ error: t(req.lang, 'Tables must be a whole number between 1 and 50') });
+        }
+        await pool.query(`UPDATE exhibitors SET meeting_capacity = $2 WHERE id = $1`, [me.id, n]);
+        capacity = n;
+      }
       const s = meetingSettings(req.event);
       res.json({
         slot_minutes: minutes, opt_out: optOut,
+        ...(capacity !== undefined ? { capacity } : {}),
         // What it actually resolves to, so the UI can say "the organizer has
         // fixed this at 20 minutes" without knowing the rule.
         effective_minutes: intervalFor(s, { slot_minutes: minutes }),

@@ -7,6 +7,37 @@ import express from 'express';
 import { requireTenantUser , roleGate, adminOrReadOnly, ownRoutes } from '../auth.js';
 import { renderFormHtml } from '../form-renderer.js';
 import { eventOrigin } from '../lib/deployment.js';
+import { GOVERNORATES } from '../national-id.js';
+
+const opts = (list) => list.map(([value, label]) => ({ value, label }));
+
+// The career-fair registration fields, in form order. `key` is the
+// profile_key the hiring report reads; labels are English source text that
+// i18n.js translates for an Arabic form, and stay editable per event.
+export const CAREER_PRESET = [
+  { key: 'gender', label: 'Gender', type: 'radio', required: true, width: 6,
+    options: opts([['male', 'Male'], ['female', 'Female']]) },
+  { key: 'military_status', label: 'Military status', type: 'select', required: true, width: 6,
+    showIf: { key: 'gender', value: 'male' },
+    options: opts([['completed', 'Service completed'], ['exempted', 'Exempted'], ['postponed', 'Postponed'],
+                   ['not_required', 'Not yet required']]) },
+  { key: 'governorate', label: 'Governorate', type: 'select', required: true, width: 6,
+    options: opts(Object.entries(GOVERNORATES).filter(([c]) => c !== '88').map(([c, g]) => [c, g.en])) },
+  { key: 'national_id', label: 'National ID', type: 'national_id', width: 6,
+    helper: 'Optional. Used only by the organizer to verify your registration.' },
+  { key: 'university', label: 'University', type: 'text', required: true, width: 6 },
+  { key: 'faculty', label: 'Faculty', type: 'text', required: true, width: 6 },
+  { key: 'graduation_year', label: 'Graduation year', type: 'number', required: true, width: 6,
+    validation: { min: 1970, max: 2035 } },
+  { key: 'career_level', label: 'Career level', type: 'select', required: true, width: 6,
+    options: opts([['student', 'Student'], ['fresh_graduate', 'Fresh graduate'],
+                   ['entry', 'Entry level (1–3 years)'], ['experienced', 'Experienced (3+ years)'],
+                   ['manager', 'Manager']]) },
+  { key: 'cv', label: 'CV', type: 'file',
+    helper: 'PDF, up to 5 MB.', validation: { allowed_types: ['.pdf'], max_size_mb: 5 } },
+  { key: 'cv_consent', label: 'Share my CV with employers', type: 'checkbox',
+    helper: 'Employers who scan your badge or receive your application at this fair may open your CV. Without this, only the organizer can see it.' },
+];
 
 export default function formsRoutes(pool) {
   const router = express.Router();
@@ -506,6 +537,62 @@ export default function formsRoutes(pool) {
       );
       res.status(201).json(rows[0]);
     } catch (err) { next(err); }
+  });
+
+  // POST /events/:eventId/fields/preset/career — the career-fair fields in one
+  // click, each tagged with the profile_key the hiring report reads, so the
+  // organizer can relabel or reorder them and the report still finds them.
+  // Idempotent: a key the form already has is skipped, so pressing it twice
+  // adds nothing. It also switches the event to a career fair and shares the
+  // CV field with booths — which is what the button is for — and the CV
+  // consent question is what then decides, per candidate, whether a booth may
+  // open it (routes/exhibitor-leads.js#CV_VISIBLE).
+  router.post('/events/:eventId/fields/preset/career', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      await client.query('BEGIN');
+      const { rows: have } = await client.query(
+        `SELECT id, profile_key FROM event_registration_fields WHERE event_id = $1 AND profile_key IS NOT NULL`, [ev.id]);
+      const ids = Object.fromEntries(have.map(r => [r.profile_key, r.id]));
+      let order = (await client.query(
+        `SELECT COALESCE(MAX(sort_order),0) AS n FROM event_registration_fields WHERE event_id = $1`, [ev.id])).rows[0].n;
+      const added = [];
+      for (const f of CAREER_PRESET) {
+        if (ids[f.key]) continue;
+        const rules = f.showIf && ids[f.showIf.key]
+          ? [{ action: 'hide', match: 'all',
+               conditions: [{ field_id: ids[f.showIf.key], op: 'not_equals', value: f.showIf.value }] }]
+          : [];
+        const { rows } = await client.query(
+          `INSERT INTO event_registration_fields
+             (event_id, label, field_type, required, helper_text, options, validation, logic_rules,
+              visible_options, sort_order, profile_key, width)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'[]',$9,$10,$11) RETURNING id`,
+          [ev.id, f.label, f.type, !!f.required, f.helper || null,
+           f.options ? JSON.stringify(f.options) : null,
+           f.validation ? JSON.stringify(f.validation) : null,
+           JSON.stringify(rules), ++order, f.key, f.width || 12]);
+        ids[f.key] = rows[0].id;
+        added.push(f.key);
+      }
+      await client.query(`UPDATE events SET career_fair = true WHERE id = $1`, [ev.id]);
+      // Share the CV with booths, keeping whatever the organizer already shares.
+      await client.query(
+        `INSERT INTO lead_capture_settings (event_id, share_fields)
+         VALUES ($1, jsonb_build_array('phone', 'attendee_type', $2::text))
+         ON CONFLICT (event_id) DO UPDATE SET
+           share_fields = CASE
+             WHEN COALESCE(lead_capture_settings.share_fields, '["phone","attendee_type"]'::jsonb) ? $2::text
+               THEN lead_capture_settings.share_fields
+             ELSE COALESCE(lead_capture_settings.share_fields, '["phone","attendee_type"]'::jsonb) || to_jsonb($2::text) END,
+           updated_at = now()`,
+        [ev.id, String(ids.cv)]);
+      await client.query('COMMIT');
+      res.status(201).json({ added, career_fair: true });
+    } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
+    finally { client.release(); }
   });
 
   // Registered BEFORE /fields/:fieldId — Express matches in order, so a

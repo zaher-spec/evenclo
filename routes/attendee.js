@@ -588,7 +588,10 @@ export default function attendeeRoutes(pool) {
       const { rows: allowed } = await pool.query(
         `SELECT id, label, required FROM event_registration_fields
           WHERE event_id = $1 AND id = ANY($2::uuid[])
-            AND attendee_editable = true AND field_key IS NULL`,
+            AND attendee_editable = true AND field_key IS NULL
+            -- A file answer is an upload claimed at registration and an ID is
+            -- who the person is; neither is a string to retype here.
+            AND field_type NOT IN ('file', 'national_id')`,
         [req.event.id, ids]);
       // One id that isn't open to the attendee fails the whole call. A partial
       // write here would leave the app showing a form it cannot explain.

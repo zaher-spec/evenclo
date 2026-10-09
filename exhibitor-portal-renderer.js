@@ -22,6 +22,9 @@ const PORTAL_STRINGS = [
   'confirmed', 'awaiting payment',
   'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.',
   'Capture leads', 'Open lead capture',
+  // The same cards at a career fair, in the words recruiters use (D.career_fair).
+  'Scan candidates', 'Open the candidate scanner', 'total candidates', 'candidates scanned',
+  'Scan candidate badges at your stand — see their profile and CV, rate them, set where they are in your hiring and add notes. Works on your phone, even offline.',
   'What you sell', 'Save',
   'Get paid', 'Connect', 'Connected', 'Disconnect', 'Test', 'Working', 'Test mode', 'Live',
   'Connect your own payment account and money from your products goes straight to you, it never passes through the organizer.',
@@ -30,6 +33,15 @@ const PORTAL_STRINGS = [
   'Most asked about', 'Nothing yet, numbers appear as people find your stand.',
   'cost per lead', 'you paid',
   'Your products', 'Add a product', 'Name', 'SKU', 'Price', 'Photo', 'Description',
+  // Career fair (095): the booth's jobs and its careers page.
+  'Jobs you are hiring for', 'Add a job', 'Job title', 'Category', 'Level', 'Job type', 'City',
+  'Country code', 'Salary', 'Openings', 'No jobs yet.', 'Remove this job?', 'applicants',
+  'CVs left without a job in mind', 'Hidden from the board',
+  'Candidates see these on the job board and apply with their profile and CV. Every applicant becomes a lead — in your lead list, your export and your CRM.',
+  'Your careers page', 'Why join us', 'Benefits', 'one per line', 'Levels you hire',
+  'Shown to candidates next to your jobs.', 'Show on the board', 'Any',
+  'Full time', 'Part time', 'Internship', 'Contract',
+  'Student', 'Fresh graduate', 'Entry level (1–3 years)', 'Experienced (3+ years)', 'Manager',
   'Listed on your stand for attendees to browse. Someone who enquires becomes a lead — in your lead list, your export and your CRM, exactly like a badge scan.',
   'No products yet.', 'Remove this product?', 'enquiries',
   // Rewards the stand offers into the organizer's points store (088).
@@ -469,7 +481,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     var c = d.counts || {};
     var tiles = [];
     if (c.meeting_requests) tiles.push(['<a href="/meetings" style="text-decoration:none;color:inherit">' + c.meeting_requests + '</a>', S['meeting requests'], true]);
-    if (d.lead_capture) tiles.push(['<a href="/lead-capture.html" style="text-decoration:none;color:inherit">' + (c.leads || 0) + '</a>', S['leads captured'], false]);
+    if (d.lead_capture) tiles.push(['<a href="/lead-capture.html" style="text-decoration:none;color:inherit">' + (c.leads || 0) + '</a>', W('leads captured', 'candidates scanned'), false]);
     if (c.tasks_total) tiles.push([c.tasks_done + '/' + c.tasks_total, S['requirements done'], c.tasks_done < c.tasks_total]);
     if (tiles.length) {
       h += '<div class="tiles">' + tiles.map(function(t){
@@ -509,9 +521,10 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     // way MEETINGS_ON gates meetings: when the organizer has capture switched off
     // the link only leads to "Lead capture is turned off for this event."
     if (d.lead_capture) {
-      h += '<div class="card"><h2>' + esc(S['Capture leads']) + '</h2>' +
-           '<p class="sub">' + esc(S['Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.']) + '</p>' +
-           '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(S['Open lead capture']) + ' →</a></div>';
+      h += '<div class="card"><h2>' + esc(W('Capture leads', 'Scan candidates')) + '</h2>' +
+           '<p class="sub">' + esc(W('Scan attendee badges at your booth — rate each lead, add notes and answer the qualifying questions. Works on your phone, even offline.',
+                                    'Scan candidate badges at your stand — see their profile and CV, rate them, set where they are in your hiring and add notes. Works on your phone, even offline.')) + '</p>' +
+           '<a class="btn" href="/lead-capture.html" style="display:inline-block;text-decoration:none">' + esc(W('Open lead capture', 'Open the candidate scanner')) + ' →</a></div>';
     }
 
     // The catalogue. Deliberately below the listing and above requirements:
@@ -520,6 +533,17 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
          '<p class="sub">' + esc(S['Listed on your stand for attendees to browse. Someone who enquires becomes a lead — in your lead list, your export and your CRM, exactly like a badge scan.']) + '</p>' +
          '<div id="prod-list"><div class="empty">' + esc(S['Loading…']) + '</div></div>' +
          '<button class="ghost" id="prod-add" style="margin-top:10px">' + esc(S['Add a product']) + '</button></div>';
+
+    // Jobs, at a career fair only. Above the rewards for the same reason the
+    // catalogue is: it is what a recruiter comes back to during the fair.
+    if (d.career_fair) {
+      h += '<div class="card"><h2>' + esc(S['Jobs you are hiring for']) + '</h2>' +
+           '<p class="sub">' + esc(S['Candidates see these on the job board and apply with their profile and CV. Every applicant becomes a lead — in your lead list, your export and your CRM.']) + '</p>' +
+           '<div id="job-list"><div class="empty">' + esc(S['Loading…']) + '</div></div>' +
+           '<div style="display:flex;gap:8px;margin-top:10px">' +
+             '<button class="ghost" id="job-add">' + esc(S['Add a job']) + '</button>' +
+             '<button class="ghost" id="careers-edit">' + esc(S['Your careers page']) + '</button></div></div>';
+    }
 
     // Rewards, straight after the catalogue: both are "what I put in front of
     // attendees", and a vendor who has just added a product is the one who
@@ -648,7 +672,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
           return d;
         });
       })
-      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport(), loadOrders(), loadPerks()]); });
+      .then(function(d){ D = d; render(); return Promise.all([loadProducts(), loadPayments(), loadReport(), loadOrders(), loadPerks(), loadJobs()]); });
   }
 
   // The portal cannot render without /me, so a failure is the whole screen. Say
@@ -664,6 +688,8 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   // rest of the portal, and a vendor adding six products should not re-run the
   // requirement materialisation six times.
   var PRODUCTS = [];
+  // A lead at a trade show is a candidate at a career fair: same rows, other word.
+  function W(lead, candidate){ return S[D && D.career_fair ? candidate : lead]; }
   function jreq(url, opts){
     opts = opts || {};
     return fetch(url, {
@@ -694,7 +720,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     el.innerHTML =
       tile(t.enquiries, S['enquiries'], t.enquiries > 0) +
       tile(t.scans, S['badge scans']) +
-      tile(t.leads, S['total leads']) +
+      tile(t.leads, W('total leads', 'total candidates')) +
       tile(t.meetings_confirmed, S['confirmed meetings']) +
       // Only shown once there is something to divide. A stand that paid nothing
       // has no cost per lead, and one with no leads yet has not got one *yet* —
@@ -876,6 +902,109 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       '</div>';
     }).join('');
   }
+  // -- jobs (career fair) -------------------------------------------------
+  var JOBS = null;
+  function loadJobs(){
+    if (!qs('#job-list')) return Promise.resolve();
+    return jreq('/api/exhibitor/vacancies').then(function(d){ JOBS = d; renderJobs(); })
+      .catch(function(){ var el = qs('#job-list'); if (el) el.innerHTML = ''; });
+  }
+  function label(map, k){ return k && map[k] ? (S[map[k]] || map[k]) : ''; }
+  function renderJobs(){
+    var el = qs('#job-list');
+    if (!el || !JOBS) return;
+    var list = JOBS.vacancies || [];
+    var cats = {}; (JOBS.interests || []).forEach(function(i){ cats[i.id] = i.label; });
+    el.innerHTML = (list.length ? list.map(function(v){
+      var bits = [cats[v.interest_id], label(JOBS.levels, v.level), label(JOBS.job_types, v.job_type),
+                  [v.location, v.country].filter(Boolean).join(', ')].filter(Boolean);
+      return '<div class="task"><div class="task-main"><div class="task-name">' + esc(v.title) +
+          (v.active ? '' : ' <span class="chip chip-dim">' + esc(S['Hidden from the board']) + '</span>') +
+          ' <span class="chip chip-ok">' + v.applications + ' ' + esc(S['applicants']) + '</span></div>' +
+          '<div class="task-spec">' + esc(bits.join(' · ')) + '</div></div>' +
+        '<button class="ghost" data-job-edit="' + esc(v.id) + '">' + esc(S['Edit']) + '</button>' +
+        '<button class="ghost" data-job-del="' + esc(v.id) + '">' + esc(S['Remove']) + '</button></div>';
+    }).join('') : '<div class="empty">' + esc(S['No jobs yet.']) + '</div>') +
+    (JOBS.cv_drops ? '<p class="note">' + JOBS.cv_drops + ' ' + esc(S['CVs left without a job in mind']) + '</p>' : '');
+  }
+  function opts(map, cur, any){
+    return (any ? '<option value="">' + esc(S['Any']) + '</option>' : '') +
+      Object.keys(map).map(function(k){
+        return '<option value="' + esc(k) + '"' + (k === cur ? ' selected' : '') + '>' + esc(S[map[k]] || map[k]) + '</option>';
+      }).join('');
+  }
+  function jobModal(id){
+    var v = (JOBS.vacancies || []).filter(function(x){ return x.id === id; })[0] || { active: true };
+    var cats = {}; (JOBS.interests || []).forEach(function(i){ cats[i.id] = i.label; });
+    open('<h3>' + esc(v.id ? S['Edit'] : S['Add a job']) + '</h3>' +
+      '<label>' + esc(S['Job title']) + '</label><input type="text" id="jb-title" value="' + esc(v.title || '') + '" />' +
+      '<div class="row">' +
+        '<div><label>' + esc(S['Category']) + '</label><select id="jb-cat">' + opts(cats, v.interest_id, true) + '</select></div>' +
+        '<div><label>' + esc(S['Level']) + '</label><select id="jb-level">' + opts(JOBS.levels, v.level, true) + '</select></div>' +
+      '</div><div class="row">' +
+        '<div><label>' + esc(S['Job type']) + '</label><select id="jb-type">' + opts(JOBS.job_types, v.job_type, true) + '</select></div>' +
+        '<div><label>' + esc(S['Openings']) + '</label><input type="number" min="1" step="1" id="jb-open" value="' + (v.openings == null ? '' : esc(v.openings)) + '" /></div>' +
+      '</div><div class="row">' +
+        '<div><label>' + esc(S['City']) + '</label><input type="text" id="jb-loc" value="' + esc(v.location || '') + '" /></div>' +
+        '<div><label>' + esc(S['Country code']) + '</label><input type="text" id="jb-country" maxlength="2" placeholder="EG" value="' + esc(v.country || '') + '" /></div>' +
+      '</div>' +
+      '<label>' + esc(S['Salary']) + ' ' + esc(S['(optional)']) + '</label><input type="text" id="jb-salary" value="' + esc(v.salary || '') + '" />' +
+      '<label>' + esc(S['Description']) + '</label><textarea id="jb-desc" rows="5">' + esc(v.description || '') + '</textarea>' +
+      '<label><input type="checkbox" id="jb-active"' + (v.active ? ' checked' : '') + ' /> ' + esc(S['Show on the board']) + '</label>' +
+      '<div class="err" id="jb-err"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px">' +
+        '<button class="ghost" id="jb-cancel">' + esc(S['Cancel']) + '</button>' +
+        '<button class="btn" id="jb-save">' + esc(S['Save']) + '</button></div>');
+    qs('#jb-cancel').addEventListener('click', close);
+    qs('#jb-save').addEventListener('click', function(){
+      var body = {
+        title: qs('#jb-title').value, interest_id: qs('#jb-cat').value, level: qs('#jb-level').value,
+        job_type: qs('#jb-type').value, openings: qs('#jb-open').value, location: qs('#jb-loc').value,
+        country: qs('#jb-country').value, salary: qs('#jb-salary').value, description: qs('#jb-desc').value,
+      };
+      var btn = qs('#jb-save'); btn.disabled = true;
+      var create = !v.id;
+      jreq(create ? '/api/exhibitor/vacancies' : '/api/exhibitor/vacancies/' + v.id,
+           { method: create ? 'POST' : 'PATCH', body: create ? body : Object.assign(body, { active: qs('#jb-active').checked }) })
+        .then(function(saved){
+          // A new job is created live; hiding it is the second step, so the
+          // common case is one request.
+          if (create && !qs('#jb-active').checked) {
+            return jreq('/api/exhibitor/vacancies/' + saved.id, { method: 'PATCH', body: { active: false } });
+          }
+        })
+        .then(function(){ close(); return loadJobs(); })
+        .catch(function(e){
+          btn.disabled = false;
+          var box = qs('#jb-err'); box.textContent = e.message; box.style.display = 'block';
+        });
+    });
+  }
+  function careersModal(){
+    var c = JOBS.careers || {};
+    var lv = {}; (c.levels || []).forEach(function(l){ lv[l] = true; });
+    open('<h3>' + esc(S['Your careers page']) + '</h3>' +
+      '<p class="note">' + esc(S['Shown to candidates next to your jobs.']) + '</p>' +
+      '<label>' + esc(S['Why join us']) + '</label><textarea id="cr-why" rows="4">' + esc(c.why_join || '') + '</textarea>' +
+      '<label>' + esc(S['Benefits']) + ' (' + esc(S['one per line']) + ')</label><textarea id="cr-ben" rows="4">' + esc((c.benefits || []).join('\\n')) + '</textarea>' +
+      '<label>' + esc(S['Levels you hire']) + '</label>' +
+      Object.keys(JOBS.levels).map(function(k){
+        return '<label style="font-weight:400"><input type="checkbox" data-cr-level="' + esc(k) + '"' + (lv[k] ? ' checked' : '') + ' /> ' + esc(S[JOBS.levels[k]] || JOBS.levels[k]) + '</label>';
+      }).join('') +
+      '<div class="err" id="cr-err"></div>' +
+      '<div style="display:flex;gap:8px;margin-top:16px">' +
+        '<button class="ghost" id="cr-cancel">' + esc(S['Cancel']) + '</button>' +
+        '<button class="btn" id="cr-save">' + esc(S['Save']) + '</button></div>');
+    qs('#cr-cancel').addEventListener('click', close);
+    qs('#cr-save').addEventListener('click', function(){
+      var levels = []; document.querySelectorAll('[data-cr-level]').forEach(function(b){ if (b.checked) levels.push(b.dataset.crLevel); });
+      jreq('/api/exhibitor/careers', { method: 'PUT', body: {
+        why_join: qs('#cr-why').value, benefits: qs('#cr-ben').value.split('\\n'), levels: levels } })
+        .then(function(){ close(); return loadJobs(); })
+        .catch(function(e){ var box = qs('#cr-err'); box.textContent = e.message; box.style.display = 'block'; });
+    });
+  }
+
   // -- rewards ------------------------------------------------------------
   //
   // The stand's door onto the organizer's points store. Two doors, one table:
@@ -1025,6 +1154,14 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
 
   document.addEventListener('click', function(e){
     var t = e.target;
+    if (t.id === 'job-add' && JOBS) return jobModal(null);
+    if (t.id === 'careers-edit' && JOBS) return careersModal();
+    if (t.dataset && t.dataset.jobEdit) return jobModal(t.dataset.jobEdit);
+    if (t.dataset && t.dataset.jobDel) {
+      if (!confirm(S['Remove this job?'])) return;
+      return jreq('/api/exhibitor/vacancies/' + t.dataset.jobDel, { method:'DELETE' })
+        .then(loadJobs).catch(function(e){ alert(e.message); });
+    }
     if (t.id === 'perk-add') return perkModal(null);
     if (t.dataset && t.dataset.perkEdit) return perkModal(t.dataset.perkEdit);
     if (t.dataset && t.dataset.perkDel) {

@@ -92,7 +92,7 @@ textarea { min-height:64px; resize:vertical; }
 </head>
 <body>
 <div class="top"><span class="brand">evenclo<span>.</span></span><span class="co" id="co">…</span></div>
-<div class="tabs"><button id="tab-cap" class="on">Capture</button><button id="tab-list">My leads <span id="cnt"></span></button></div>
+<div class="tabs"><button id="tab-cap" class="on">Capture</button><button id="tab-list"><span id="tab-list-l">My leads</span> <span id="cnt"></span></button></div>
 
 <div class="wrap">
   <div class="pending" id="pending"><span id="pending-txt"></span><button id="sync-btn">Sync now</button></div>
@@ -108,6 +108,9 @@ textarea { min-height:64px; resize:vertical; }
     <div class="card hidden" id="form">
       <div class="attn-name" id="a-name"></div>
       <div id="a-fields"></div>
+      <!-- The candidate's CV, at a career fair. Only what routes/exhibitor-
+           leads.js#CV_VISIBLE lets through ever reaches this list. -->
+      <div id="a-files"></div>
       <!-- Rewards this attendee swapped points for AT THIS STAND. Filled after
            the scan by a second, independent call: it must never be able to stop
            a lead being captured. -->
@@ -117,6 +120,10 @@ textarea { min-height:64px; resize:vertical; }
       <div class="lbl">Temperature</div>
       <div class="temps">
         <button class="hot" data-t="hot">Hot</button><button class="warm" data-t="warm">Warm</button><button class="cold" data-t="cold">Cold</button>
+      </div>
+      <div id="stage-wrap" class="hidden">
+        <div class="lbl">Stage</div>
+        <div class="chips" id="stages"></div>
       </div>
       <div id="qualifiers"></div>
       <div class="lbl">Notes</div>
@@ -145,7 +152,7 @@ textarea { min-height:64px; resize:vertical; }
          generic webhook is what HubSpot, Salesforce, Zapier and Make all
          accept, so there is no per-CRM integration to configure. -->
     <details class="card" id="hook-card">
-      <summary style="cursor:pointer">Send leads to your CRM</summary>
+      <summary style="cursor:pointer" id="hook-sum">Send leads to your CRM</summary>
       <div class="muted" style="margin:8px 0 12px">We POST each saved lead as JSON to a URL you choose — a HubSpot, Zapier or Make webhook works as-is. Must be https. CSV export keeps working either way.</div>
       <input id="hook-url" placeholder="https://hooks.zapier.com/…" autocomplete="off" />
       <div style="display:flex;gap:8px">
@@ -195,7 +202,18 @@ function queue(){ try{ return JSON.parse(localStorage.getItem(QKEY())||'[]'); }c
 function setQueue(q){ localStorage.setItem(QKEY(), JSON.stringify(q)); renderPending(); }
 function enqueue(item){ const q=queue(); q.push(item); setQueue(q); }
 
-let cur=null; // current lead being edited: { id?, client_ref, qr_code, rating, temperature, notes, answers }
+let cur=null; // current lead being edited: { id?, client_ref, qr_code, rating, temperature, stage, notes, answers }
+const STAGE_LABELS={ shortlisted:'Shortlisted', interviewed:'Interviewed', offer_made:'Offer made', offer_accepted:'Offer accepted', rejected:'Rejected' };
+const isCareer=()=>!!(CFG&&CFG.career_fair);
+// At a career fair a lead is a candidate and the stand is an employer. Same
+// rows, same endpoints; only the words change, and only here in the copy.
+const W=(lead, candidate)=>isCareer()?candidate:lead;
+function applyWords(){
+  if(!isCareer()) return;
+  document.title='Candidates — evenclo.';
+  $('tab-list-l').textContent='My candidates';
+  $('hook-sum').textContent='Send candidates to your ATS or CRM';
+}
 let scanner=null, scanBusy=false;
 
 function flash(msg){ const f=$('flash'); f.textContent=msg; f.classList.add('on'); setTimeout(()=>f.classList.remove('on'),1600); if(navigator.vibrate)navigator.vibrate(50); }
@@ -229,6 +247,7 @@ const PREVIEW_EVENT = new URLSearchParams(location.search).get('preview');
     localStorage.setItem('evenclo_lead_cfg_'+EVENT_KEY, JSON.stringify(CFG));
     $('co').textContent = (CFG.exhibitor&&CFG.exhibitor.company_name||'')+' · '+(CFG.event&&CFG.event.title||'');
     if(CFG.consent_note){ $('consent').textContent=CFG.consent_note; }
+    applyWords();
     if(!CFG.enabled){ $('view-cap').innerHTML='<div class="muted">Lead capture is turned off for this event. Ask the organizer to enable it.</div>'; }
   } catch(err){
     // A dead end here lands mid-show, on the floor, with a queue at the stand —
@@ -241,7 +260,7 @@ const PREVIEW_EVENT = new URLSearchParams(location.search).get('preview');
     }
     // Offline: fall back to cached config so the booth keeps working.
     const cached=localStorage.getItem('evenclo_lead_cfg_'+EVENT_KEY);
-    if(cached){ CFG=JSON.parse(cached); $('co').textContent=(CFG.exhibitor&&CFG.exhibitor.company_name||'')+' · offline'; }
+    if(cached){ CFG=JSON.parse(cached); $('co').textContent=(CFG.exhibitor&&CFG.exhibitor.company_name||'')+' · offline'; applyWords(); }
   }
   buildStars();
   $('scan').addEventListener('click', toggleScan);
@@ -300,7 +319,7 @@ async function saveWebhook(){
   const b=$('hook-save'); b.disabled=true; $('hook-msg').textContent='';
   try{
     const r=await api('/exhibitor/leads/webhook',{method:'PUT',body:{url:$('hook-url').value}});
-    $('hook-msg').textContent = r.url ? 'Saved. New leads will be sent there.' : 'Cleared — leads stay in evenclo only.';
+    $('hook-msg').textContent = r.url ? W('Saved. New leads will be sent there.','Saved. New candidates will be sent there.') : W('Cleared — leads stay in evenclo only.','Cleared — candidates stay in evenclo only.');
   }catch(e){ $('hook-msg').textContent=e.message; }
   b.disabled=false;
 }
@@ -364,14 +383,15 @@ async function resolve(code){
     openForm(d.lead); flash(d.new?'Captured ✓':'Already captured — open to edit');
     loadPerks(code);   // not awaited: see loadPerks
   }catch(err){
-    if(err.status===403 && err.data && err.data.opted_out){ flash('Attendee opted out of lead sharing'); return; }
+    if(err.status===403 && err.data && err.data.opted_out){ flash(W('Attendee opted out of lead sharing','This candidate chose not to share their details')); return; }
     if(err.status===404){ flash('No matching badge'); return; }
     if(err.status===403){ flash(err.message); return; }
     offlineCapture(code); // network error → queue
   }
 }
 function offlineCapture(code){
-  cur={ client_ref:uuid(), qr_code:code, rating:0, temperature:null, notes:'', answers:{} };
+  cur={ client_ref:uuid(), qr_code:code, rating:0, temperature:null, stage:null, notes:'', answers:{} };
+  $('a-files').innerHTML='';
   enqueue({ client_ref:cur.client_ref, qr_code:code, captured_at:new Date().toISOString() });
   $('a-name').textContent='Queued (offline)';
   $('a-fields').innerHTML='<div class="attn-row">Code '+esc(code)+' — details fill in on sync</div>';
@@ -379,7 +399,7 @@ function offlineCapture(code){
   // Offline there is no way to know what they hold, and a stale panel from the
   // previous attendee would be worse than none.
   $('perks').classList.add('hidden'); $('perks').innerHTML='';
-  renderQualifiers(); paintStars(); paintTemp(); $('notes').value=''; $('form').classList.remove('hidden'); $('save').textContent='Save (offline)';
+  renderQualifiers(); renderStages(); paintStars(); paintTemp(); $('notes').value=''; $('form').classList.remove('hidden'); $('save').textContent='Save (offline)';
   flash('Saved offline — will sync');
 }
 
@@ -425,12 +445,33 @@ async function burn(btn, code){
   }
 }
 
+function renderStages(){
+  $('stage-wrap').classList.toggle('hidden', !isCareer());
+  if(!isCareer()) return;
+  $('stages').innerHTML=(CFG.stages||Object.keys(STAGE_LABELS)).map(k=>
+    '<span class="chip '+(cur.stage===k?'on':'')+'" data-stage="'+k+'">'+esc(STAGE_LABELS[k]||k)+'</span>').join('');
+  $('stages').querySelectorAll('[data-stage]').forEach(ch=>ch.addEventListener('click',()=>{
+    cur.stage = cur.stage===ch.dataset.stage ? null : ch.dataset.stage; renderStages();
+  }));
+}
+// A lead from a scan arrives with its files; one opened from the list asks.
+// Never awaited by openForm — a slow file list must not hold up the form.
+async function renderFiles(lead){
+  const box=$('a-files'); box.innerHTML='';
+  if(!isCareer() || !lead.id) return;
+  let files=lead.files;
+  if(!files){ try{ files=(await api('/exhibitor/leads/'+lead.id+'/files')).files; }catch{ return; } }
+  if(!cur || cur.id!==lead.id) return;   // they moved on to another person
+  box.innerHTML=(files||[]).map(f=>'<div class="kv"><b>'+esc(f.label)+'</b><span><a target="_blank" rel="noopener" href="/api/exhibitor/leads/'
+    +encodeURIComponent(lead.id)+'/files/'+encodeURIComponent(f.id)+'">'+esc(f.name||'Open')+'</a></span></div>').join('');
+}
+
 function openForm(lead){
-  cur={ id:lead.id, client_ref:uuid(), qr_code:null, rating:lead.rating||0, temperature:lead.temperature||null, notes:lead.notes||'', answers:{...(lead.answers||{})} };
-  $('a-name').textContent=lead.contact.name||'Attendee';
+  cur={ id:lead.id, client_ref:uuid(), qr_code:null, rating:lead.rating||0, temperature:lead.temperature||null, stage:lead.stage||null, notes:lead.notes||'', answers:{...(lead.answers||{})} };
+  $('a-name').textContent=lead.contact.name||W('Attendee','Candidate');
   $('a-fields').innerHTML = (lead.display||[]).filter(p=>p.label!=='Name').map(p=>'<div class="kv"><b>'+esc(p.label)+'</b><span>'+esc(p.value||'—')+'</span></div>').join('');
   $('consent').classList.toggle('hidden', !CFG.consent_note);
-  renderQualifiers(); paintStars(); paintTemp(); $('notes').value=cur.notes; $('save').textContent='Save lead'; $('save').classList.remove('saved');
+  renderQualifiers(); renderStages(); renderFiles(lead); paintStars(); paintTemp(); $('notes').value=cur.notes; $('save').textContent=W('Save lead','Save candidate'); $('save').classList.remove('saved');
   $('form').classList.remove('hidden'); window.scrollTo({top:$('form').offsetTop-60,behavior:'smooth'});
 }
 
@@ -472,12 +513,13 @@ function answersArray(){
 async function save(){
   cur.notes=$('notes').value;
   const payload={ rating:cur.rating, temperature:cur.temperature, notes:cur.notes, answers:answersArray() };
+  if(isCareer()) payload.stage=cur.stage;
   if(cur.id) payload.lead_id=cur.id; else payload.qr_code=cur.qr_code;
   payload.client_ref=cur.client_ref;
   if(navigator.onLine===false){ queueEdit(payload); return; }
   try{
     const d=await api('/exhibitor/leads',{method:'POST',body:payload});
-    cur.id=d.lead.id; $('save').textContent='Saved ✓'; $('save').classList.add('saved'); flash('Lead saved');
+    cur.id=d.lead.id; $('save').textContent='Saved ✓'; $('save').classList.add('saved'); flash(W('Lead saved','Candidate saved'));
     setTimeout(()=>{ $('form').classList.add('hidden'); }, 700);
   }catch(err){
     if(err.status){ flash(err.message); return; }
@@ -494,7 +536,7 @@ function queueEdit(payload){
 function renderPending(){
   const q=queue(); const p=$('pending');
   if(!q.length){ p.classList.remove('on'); return; }
-  p.classList.add('on'); $('pending-txt').textContent=q.length+' lead'+(q.length>1?'s':'')+' waiting to sync';
+  p.classList.add('on'); $('pending-txt').textContent=q.length+' '+W('lead','candidate')+(q.length>1?'s':'')+' waiting to sync';
 }
 async function sync(){
   const q=queue(); if(!q.length) return;
@@ -510,7 +552,7 @@ async function loadLeads(){
   try{
     const d=await api('/exhibitor/leads');
     $('cnt').textContent='('+d.leads.length+')'; $('list-cnt').textContent=d.leads.length+' captured';
-    $('leads').innerHTML = d.leads.length ? d.leads.map(cardHtml).join('') : '<div class="muted">No leads yet. Scan a badge to start.</div>';
+    $('leads').innerHTML = d.leads.length ? d.leads.map(cardHtml).join('') : '<div class="muted">'+W('No leads yet. Scan a badge to start.','No candidates yet. Scan a badge to start.')+'</div>';
     d.leads.forEach(l=>{
       $('edit-'+l.id).addEventListener('click',()=>{ showTab('cap'); openForm(l); });
       $('del-'+l.id).addEventListener('click',async()=>{ if(!confirm('Delete this lead?'))return; await api('/exhibitor/leads/'+l.id,{method:'DELETE'}); loadLeads(); });
@@ -535,6 +577,7 @@ async function loadStats(){
       + '<div class="roi-nums">'
         + tile(t.total,'captured') + tile(t.hot||0,'hot')
         + tile(t.avg_rating==null?'–':Number(t.avg_rating).toFixed(1),'avg rating')
+        + (isCareer() ? tile(t.interviewed||0,'interviewed') + tile((t.offer_made||0)+(t.offer_accepted||0),'offers') : '')
       + '</div>'
       + (days.length>1 ? '<div class="roi-days">'+days.map(d=>
           '<div class="roi-day"><i style="height:'+Math.round((d.n/peak)*36+4)+'px"></i>'
@@ -547,7 +590,8 @@ function tile(v,label){ return '<div class="roi-tile"><b>'+esc(v)+'</b><span>'+e
 
 function cardHtml(l){
   const c=l.contact||{}; const stars='★'.repeat(l.rating||0)+'☆'.repeat(5-(l.rating||0));
-  const pill=l.temperature?'<span class="pill '+l.temperature+'">'+l.temperature+'</span>':'';
+  const pill=(l.temperature?'<span class="pill '+l.temperature+'">'+l.temperature+'</span>':'')
+    +(isCareer()&&l.stage?'<span class="pill">'+esc(STAGE_LABELS[l.stage]||l.stage)+'</span>':'');
   return '<div class="card lead-item"><div><div class="nm">'+esc(c.name||'Attendee')+'</div>'+
     '<div class="em">'+esc(c.email||'')+'</div><div class="em" style="color:var(--accent)">'+stars+'</div></div>'+
     '<div class="row-actions">'+pill+'<button id="edit-'+l.id+'">Edit</button><button id="del-'+l.id+'">✕</button></div></div>';

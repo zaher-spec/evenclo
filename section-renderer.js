@@ -918,6 +918,40 @@ function renderAbstractSubmission(content, event) {
 </script>`;
 }
 
+// The career fair's job board (jobs-renderer.js), iframed the way exhibit_apply
+// iframes /exhibit: one board, never a second copy in section HTML.
+function renderJobBoard(content, event) {
+  const id = `evc-jb-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="/jobs?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('Jobs'))}"
+            loading="lazy" scrolling="no"
+            style="width:100%;border:0;display:block;min-height:520px;"></iframe>
+  </div>
+</section>
+<script>
+(function(){
+  var frame=document.getElementById('${id}').querySelector('.evc-reg-frame');
+  // The candidate's own link rides into the frame, so Apply works from the
+  // fair's home page and not only from /jobs.
+  var t=new URLSearchParams(location.search).get('t');
+  if(t) frame.src=frame.getAttribute('src')+'&t='+encodeURIComponent(t);
+  function fit(){
+    try{
+      var doc=frame.contentWindow.document;
+      var h=Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+      if(h>0) frame.style.height=h+'px';
+    }catch(e){/* not ready yet */}
+  }
+  frame.addEventListener('load',function(){ fit(); setInterval(fit,600); });
+  window.addEventListener('resize',fit);
+})();
+</script>`;
+}
+
 function renderExhibitApply(content, event) {
   // Same reasoning as renderRegistrationForm: this section IS the live
   // exhibit-application widget. It embeds /exhibit — the exact same
@@ -2173,6 +2207,7 @@ export const SECTION_RENDERERS = {
   registration_form:  renderRegistrationForm,
   abstract_submission: renderAbstractSubmission,
   exhibit_apply:      renderExhibitApply,
+  job_board:          renderJobBoard,
   real_estate_explorer: renderRealEstateExplorer,
   floor_plan:         renderFloorPlan,
   seating_plan:       renderSeatingPlan,

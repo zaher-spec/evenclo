@@ -23,6 +23,7 @@ import { mergeInvite as merge } from './invitations.js';
 import { pushToParty } from './push.js';
 import { fireWebhooks } from './webhooks.js';
 import { safeTz, resolveLocalTime, resolveLocalTimes } from './tz.js';
+import { capacityOf, freeTable, isFull, tableLabel } from './meeting-tables.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -72,7 +73,8 @@ export function intervalFor(settings, party) {
 export async function loadParty(pool, event, { registrantId = null, exhibitorId = null } = {}) {
   if (exhibitorId) {
     const { rows } = await pool.query(
-      `SELECT id, company_name, meeting_slot_minutes, meetings_opt_out, logo_url, description
+      `SELECT id, company_name, meeting_slot_minutes, meetings_opt_out, logo_url, description,
+              meeting_capacity
          FROM exhibitors WHERE id = $1 AND event_id = $2 AND status = 'active'`,
       [exhibitorId, event.id]);
     if (!rows.length) return null;
@@ -81,6 +83,8 @@ export async function loadParty(pool, event, { registrantId = null, exhibitorId 
       kind: 'exhibitor', id: x.id, name: x.company_name, email: null,
       slot_minutes: x.meeting_slot_minutes, opt_out: x.meetings_opt_out,
       logo_url: x.logo_url, description: x.description,
+      // How many meetings the stand holds at once (096) — interview tables.
+      capacity: x.meeting_capacity,
     };
   }
   if (!registrantId) return null;
@@ -190,19 +194,26 @@ export async function saveAvailability(pool, event, party, windows) {
   finally { client.release(); }
 }
 
-// Everything already on a party's diary that blocks a slot.
-async function busyFor(pool, event, party, client = pool) {
+// The stand a meeting is held at: the invited exhibitor's, else the inviting
+// one's. Its table_no is a table at THAT stand and nowhere else.
+const tableSide = (m) => m.to_exhibitor_id || m.from_exhibitor_id || null;
+
+// Everything already on a party's diary that blocks a slot, as
+// [start, end, table] (meeting-tables.js). `excludeId` leaves out the meeting
+// being moved, so it does not clash with itself.
+async function busyFor(pool, event, party, client = pool, excludeId = null) {
   const [reg, exh] = ids(party);
   const { rows } = await client.query(
-    `SELECT starts_at, ends_at FROM meetings
+    `SELECT id, starts_at, ends_at, table_no, from_exhibitor_id, to_exhibitor_id FROM meetings
       WHERE event_id = $1 AND status = ANY($2)
         AND (from_registrant_id = $3 OR to_registrant_id = $3
           OR from_exhibitor_id  = $4 OR to_exhibitor_id  = $4)`,
     [event.id, BUSY_STATUSES, reg, exh]);
-  return rows.map(r => [new Date(r.starts_at).getTime(), new Date(r.ends_at).getTime()]);
+  return rows.filter(r => !excludeId || String(r.id) !== String(excludeId)).map(r => [
+    new Date(r.starts_at).getTime(), new Date(r.ends_at).getTime(),
+    exh && String(tableSide(r)) === String(exh) ? r.table_no : null,
+  ]);
 }
-
-const overlaps = (busy, a, b) => busy.some(([x, y]) => a < y && b > x);
 
 // The bookable grid for `target`, optionally minus whatever `viewer` is already
 // doing — you cannot be in two rooms at once, so showing a clashing slot as
@@ -223,8 +234,9 @@ export async function openSlots(pool, event, target, viewer = null) {
     for (let a = new Date(w.starts_at).getTime(); a + step <= end; a += step) {
       const b = a + step;
       if (b <= now) continue;                       // a slot that has already run
-      if (overlaps(targetBusy, a, b)) continue;
-      if (overlaps(viewerBusy, a, b)) continue;
+      // A multi-table stand stays open until every table is taken.
+      if (isFull(targetBusy, a, b, capacityOf(target))) continue;
+      if (isFull(viewerBusy, a, b, capacityOf(viewer))) continue;
       slots.push({ starts_at: new Date(a).toISOString(), ends_at: new Date(b).toISOString() });
       if (slots.length >= 600) return slots;        // a week of 5-minute slots; nobody scrolls further
     }
@@ -335,7 +347,7 @@ export async function defaultLocation(pool, event, party) {
 
 const MEETING_COLS = `
   m.id, m.starts_at, m.ends_at, m.status, m.location, m.location_ref, m.note,
-  m.response_note, m.proposed_starts_at, m.proposed_ends_at, m.created_at,
+  m.response_note, m.proposed_starts_at, m.proposed_ends_at, m.created_at, m.table_no,
   m.from_registrant_id, m.from_exhibitor_id, m.to_registrant_id, m.to_exhibitor_id,
   COALESCE(fr.full_name, fx.company_name) AS from_name,
   COALESCE(tr.full_name, tx.company_name) AS to_name`;
@@ -355,6 +367,7 @@ function shape(row, party) {
   return {
     id: row.id, starts_at: row.starts_at, ends_at: row.ends_at, status: row.status,
     location: row.location, location_ref: row.location_ref,
+    table_no: row.table_no == null ? null : Number(row.table_no),
     note: row.note, response_note: row.response_note,
     proposed_starts_at: row.proposed_starts_at, proposed_ends_at: row.proposed_ends_at,
     from: { kind: row.from_exhibitor_id ? 'exhibitor' : 'attendee', id: row.from_exhibitor_id || row.from_registrant_id, name: row.from_name },
@@ -435,32 +448,34 @@ export async function bookMeeting(pool, event, {
     await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`meetings:${event.id}`]);
 
     // Both diaries checked inside the lock — this, not the UI, is what stops
-    // two attendees taking the same booth slot on the same second.
-    const { rows: clash } = await client.query(
-      `SELECT status, from_registrant_id, from_exhibitor_id, to_registrant_id, to_exhibitor_id
-         FROM meetings
-        WHERE event_id = $1 AND status = ANY($2)
-          AND tstzrange(starts_at, ends_at) && tstzrange($3, $4)
-          AND (from_registrant_id = ANY($5::uuid[]) OR to_registrant_id = ANY($5::uuid[])
-            OR from_exhibitor_id  = ANY($6::uuid[]) OR to_exhibitor_id  = ANY($6::uuid[]))
-        LIMIT 1`,
-      [event.id, BUSY_STATUSES, a, b,
-       [freg, treg].filter(Boolean), [fexh, texh].filter(Boolean)]);
-    if (clash.length) {
+    // two attendees taking the same booth slot on the same second. A stand
+    // with several tables is full only when all of them are (meeting-tables.js),
+    // and the table this meeting gets is chosen here, under the same lock.
+    const t0 = a.getTime(), t1 = b.getTime();
+    const targetTable = freeTable(await busyFor(pool, event, target, client), t0, t1, capacityOf(target));
+    const requesterTable = freeTable(await busyFor(pool, event, requester, client), t0, t1, capacityOf(requester));
+    if (targetTable === null || requesterTable === null) {
       await client.query('ROLLBACK');
       return { ok: false, code: 409, error: 'That slot has just been taken. Pick another one.' };
     }
+    // The table belongs to whichever side's stand hosts it (tableSide above).
+    const side = target.kind === 'exhibitor' ? target : requester.kind === 'exhibitor' ? requester : null;
+    const tableNo = side === target ? targetTable : side === requester ? requesterTable : null;
 
-    // Fall back to the recipient's booth when the caller didn't name a place.
+    // Fall back to the recipient's booth when the caller didn't name a place,
+    // and name the table when that booth runs more than one.
     let loc = location, ref = location_ref || null;
-    if (!loc) { const d = await defaultLocation(pool, event, target); loc = d.location; ref = ref || d.location_ref; }
+    if (!loc) {
+      const d = await defaultLocation(pool, event, target); loc = d.location; ref = ref || d.location_ref;
+      if (side === target) loc = tableLabel(loc, tableNo, capacityOf(target));
+    }
 
     const { rows } = await client.query(
       `INSERT INTO meetings (event_id, from_registrant_id, from_exhibitor_id,
-         to_registrant_id, to_exhibitor_id, starts_at, ends_at, status, location, location_ref, note)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
+         to_registrant_id, to_exhibitor_id, starts_at, ends_at, status, location, location_ref, note, table_no)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
       [event.id, freg, fexh, treg, texh, a, b, status, loc || null,
-       ref ? JSON.stringify(ref) : null, note ? String(note).slice(0, 2000) : null]);
+       ref ? JSON.stringify(ref) : null, note ? String(note).slice(0, 2000) : null, tableNo]);
     await client.query('COMMIT');
 
     const meeting = rows[0];
@@ -539,20 +554,51 @@ export async function respondToMeeting(pool, event, meetingId, party, action, {
 
   const len = (new Date(m.ends_at) - new Date(m.starts_at)) || intervalFor(s, party) * 60000;
   const propA = action === 'propose' ? new Date(proposed_starts_at) : null;
-  const { rows: upd } = await pool.query(
-    `UPDATE meetings SET status = $2,
-            starts_at = COALESCE($3, starts_at),
-            ends_at   = COALESCE($4, ends_at),
-            proposed_starts_at = $5, proposed_ends_at = $6,
-            response_note = COALESCE($7, response_note),
-            location = COALESCE($8, location),
-            location_ref = COALESCE($9, location_ref),
-            updated_at = now()
-      WHERE id = $1 RETURNING *`,
-    [m.id, sets.status, sets.starts_at, sets.ends_at,
-     propA, propA ? new Date(propA.getTime() + len) : null,
-     response_note ? String(response_note).slice(0, 1000) : null,
-     location || null, location_ref ? JSON.stringify(location_ref) : null]);
+  const client = await pool.connect();
+  let upd;
+  try {
+    await client.query('BEGIN');
+    // Accepting a counter-offer MOVES the meeting, and the move used to be
+    // written with no clash check at all: whatever filled either diary at the
+    // new time while the offer sat there was double-booked. It is checked
+    // under the same lock bookMeeting takes, and the table is re-chosen at the
+    // new time (a stand's table 2 at 10:00 is not necessarily free at 14:00).
+    let tableNo = m.table_no;
+    if (sets.starts_at) {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`meetings:${event.id}`]);
+      const a = new Date(sets.starts_at).getTime(), b = new Date(sets.ends_at).getTime();
+      const sideId = tableSide(m);
+      for (const p of [
+        await loadParty(pool, event, m.from_exhibitor_id ? { exhibitorId: m.from_exhibitor_id } : { registrantId: m.from_registrant_id }),
+        await loadParty(pool, event, m.to_exhibitor_id ? { exhibitorId: m.to_exhibitor_id } : { registrantId: m.to_registrant_id }),
+      ]) {
+        if (!p) continue;
+        const t = freeTable(await busyFor(pool, event, p, client, m.id), a, b, capacityOf(p));
+        if (t === null) {
+          await client.query('ROLLBACK');
+          return { ok: false, code: 409, error: 'That time has been taken since it was suggested. Suggest another one.' };
+        }
+        if (p.kind === 'exhibitor' && String(p.id) === String(sideId)) tableNo = t;
+      }
+    }
+    ({ rows: upd } = await client.query(
+      `UPDATE meetings SET status = $2,
+              starts_at = COALESCE($3, starts_at),
+              ends_at   = COALESCE($4, ends_at),
+              proposed_starts_at = $5, proposed_ends_at = $6,
+              response_note = COALESCE($7, response_note),
+              location = COALESCE($8, location),
+              location_ref = COALESCE($9, location_ref),
+              table_no = $10,
+              updated_at = now()
+        WHERE id = $1 RETURNING *`,
+      [m.id, sets.status, sets.starts_at, sets.ends_at,
+       propA, propA ? new Date(propA.getTime() + len) : null,
+       response_note ? String(response_note).slice(0, 1000) : null,
+       location || null, location_ref ? JSON.stringify(location_ref) : null, tableNo]));
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { client.release(); }
 
   notify(pool, event, upd[0], action, {}).catch(e => console.error('meeting notify', e.message));
   return { ok: true, meeting: shape({ ...upd[0], from_name: m.from_name, to_name: m.to_name }, party) };

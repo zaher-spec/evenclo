@@ -72,5 +72,10 @@ export async function streamPrivateFile(objectName, res) {
   return true;
 }
 
+// Erasure. A missing object is already the outcome asked for.
+export async function deletePrivateFile(objectName) {
+  await bucket.file(objectName).delete({ ignoreNotFound: true });
+}
+
 export const PRIVATE_MAX_BYTES = MAX_BYTES;
 export const PRIVATE_BUCKET_NAME = BUCKET_NAME;
