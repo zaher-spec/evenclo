@@ -586,7 +586,11 @@ const REPORTS = {
     ],
     sql: `
       SELECT o.created_at, o.invoice_number, o.status, o.provider, o.currency,
-             o.subtotal, o.discount_amount, o.total, o.refunded_amount, o.paid_at,
+             o.subtotal, o.discount_amount, o.total, o.refunded_amount,
+             -- orders has no paid_at (exhibitor_orders does — docs/baseline_schema.sql);
+             -- settlement stamps updated_at in the same UPDATE that sets 'paid'.
+             -- ponytail: a later refund moves updated_at too; add orders.paid_at if that matters.
+             CASE WHEN o.status IN ('paid', 'refunded') THEN o.updated_at END AS paid_at,
              COALESCE(r.full_name, x.company_name) AS buyer_name,
              COALESCE(r.email, o.buyer_email) AS buyer_email,
              (SELECT string_agg(oi.ticket_name || ' ×' || oi.quantity, ', ')
