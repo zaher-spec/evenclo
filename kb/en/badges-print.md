@@ -26,11 +26,9 @@ This is the one to use for a late batch: filter to people who registered since y
 
 > note: Batch printing never checks anyone in. You can print the whole event a week early without touching your attendance numbers.
 
-## Server-side PDF may not be available
+## A PDF for your print supplier
 
-If PDF generation is not enabled on your installation, the flow falls back to printing through your browser instead. It still works — you get the same badges — but you print from a browser window rather than downloading a file.
-
-If you need proper PDFs for a print supplier and only get browser printing, contact support: it is a server setting, not something you can change from here.
+**Print all / PDF…** gives you a PDF of the badges at their true size, ready to send to a print supplier or to print yourself. If PDF generation is ever unavailable, it falls back to printing through your browser — the same badges, printed from a browser window instead of a file.
 
 ## Pre-print or print on arrival?
 

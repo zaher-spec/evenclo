@@ -13,14 +13,15 @@ page: exhibits.html
 For a plan of regular booths, generate them rather than creating each one.
 
 1. Open **Exhibitors**, go to **Floor plan**, and select the hall.
-2. Use the bulk generator and click **Generate**.
+2. Press **Generate booths**, then choose the **Package** and **Hall**, a **Prefix** such as `A-`, where to **Start at**, and **How many**.
+3. Press **Generate**.
    ![Floor plan tab with the booth grid generator](floorplan-booths-01.png)
 
-You get a block of booths with sequential codes, ready to be positioned.
+You get a block of booths with sequential codes, ready to be positioned. Running it again with the same prefix tops up whatever is missing rather than failing.
 
 ## Position them
 
-Drag booths to place them over the hall's background plan.
+Switch the view to **2D** and drag booths to place them over the hall's background plan. Drag the corner handle to resize a booth, and the round handle to rotate it.
 
 Working over the venue's real architectural plan is much easier than positioning against a blank grid — see [Manage halls and background plans](floorplan-halls).
 
@@ -28,7 +29,7 @@ Working over the venue's real architectural plan is much easier than positioning
 
 ## Move booths between halls
 
-Select booths and **Move** them to another hall. Useful when you rebalance a layout, or when the venue reassigns you a different space.
+Select booths and press **Move to hall…** to move them to another hall. Useful when you rebalance a layout, or when the venue reassigns you a different space.
 
 ## Laying out a floor that works
 

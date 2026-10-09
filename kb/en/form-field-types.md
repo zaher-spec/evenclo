@@ -1,5 +1,5 @@
 ---
-title: The 22 question types
+title: The 21 question types
 category: registration
 order: 30
 summary: What every field type is for, and which one to reach for when two look similar.
@@ -10,43 +10,45 @@ page: form-editor.html
 
 Every type available in the **Form fields** step, and what each is actually for.
 
+Full name and Email are built into every form, so you never add them yourself.
+
 | Type | Use it for |
 |---|---|
-| Full name | Their name. Already built in — you do not add it. |
-| Text | A short single-line answer: job title, company, dietary note. |
+| Short text | A short single-line answer: job title, company, dietary note. |
 | Long text | A paragraph: a bio, a question for the panel. |
 | Email | An email address, checked for a valid shape. |
 | Phone | A phone number, with country dialling code. |
 | URL | A link: their website, LinkedIn, portfolio. |
 | Number | A quantity or an age. Can be capped with min and max. |
-| Rating (stars) | A 1-to-5 star rating. |
+| Rating | A 1-to-5 star rating. |
 | Dropdown | One answer from a long list. Compact. |
 | Multi-select | Several answers from a list. |
-| Checkbox group | Several answers, all visible at once. |
+| Checkboxes | Several answers, all visible at once. |
 | Radio buttons | One answer, all options visible at once. |
 | Date | A single date. |
 | Date range | A start and an end date, in one field. |
 | Time | A time of day. |
 | File upload | A document or image: a CV, a student card, a logo. |
 | Country | A country, from a standard list. |
-| Consent / Legal | A tickbox with your terms above it. |
+| Consent | A tickbox with your terms above it. |
+| 1:1 meeting picker | Lets people book 1:1 meetings while they register — see [Run 1:1 meetings](meetings). |
 | Section heading | A heading to break up a long form. Collects nothing. |
-| Matrix / Grid | The same question asked across several rows. |
-| Hidden field | A value carried through without being shown. |
+| Matrix | The same question asked across several rows. |
+| Hidden value | A value carried through without being shown. |
 
 ## Choosing between the similar ones
 
-**Dropdown, Radio buttons or Checkbox group?** All three offer a fixed list. Radio buttons for one answer from about five or fewer, where seeing every option matters. Dropdown for one answer from a longer list. Checkbox group when several answers are allowed and you want them all visible.
+**Dropdown, Radio buttons or Checkboxes?** All three offer a fixed list. Radio buttons for one answer from about five or fewer, where seeing every option matters. Dropdown for one answer from a longer list. Checkboxes when several answers are allowed and you want them all visible.
 
-**Multi-select or Checkbox group?** Both take several answers. Multi-select is compact and suits long lists; a checkbox group shows everything at once and suits short ones.
+**Multi-select or Checkboxes?** Both take several answers. Multi-select is compact and suits long lists; checkboxes show everything at once and suits short ones.
 
-**Text or Long text?** If the answer is more than a few words, use Long text — a single-line box tells people to keep it short whether you meant that or not.
+**Short text or Long text?** If the answer is more than a few words, use Long text — a single-line box tells people to keep it short whether you meant that or not.
 
-**Consent / Legal or Checkbox group?** Consent is purpose-built: your terms display above a single tickbox, and you can make it required so nobody registers without agreeing.
+**Consent or Checkboxes?** Consent is purpose-built: your terms display above a single tickbox, and you can make it required so nobody registers without agreeing.
 
-**Matrix / Grid.** Use it when you would otherwise add six near-identical questions — rating five workshops on the same scale, for instance. It saves a lot of vertical space.
+**Matrix.** Use it when you would otherwise add six near-identical questions — rating five workshops on the same scale, for instance. It saves a lot of vertical space.
 
-**Hidden field.** For a value you set rather than ask for, such as tagging where a registration came from. Registrants never see it.
+**Hidden value.** For a value you set rather than ask for, such as tagging where a registration came from. Registrants never see it.
 
 ## Notes worth knowing
 

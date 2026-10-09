@@ -2,7 +2,7 @@
 title: Webhook payloads and signatures
 category: developers
 order: 20
-summary: The reference for whoever is building the receiving end — headers, the signature check, and the exact JSON for each of the four topics.
+summary: The reference for whoever is building the receiving end — headers, the signature check, and the exact JSON for each topic.
 keywords: webhook payload, signature, hmac, verify webhook, json, headers, topics, developer, api, endpoint, integration reference
 roles: owner, admin
 page: webhooks.html
@@ -80,14 +80,14 @@ def verify(raw: bytes, headers, secret: str) -> bool:
 
 ## The attendee object
 
-Three of the four topics carry the same `registrant` object, so a receiver only has to learn it once.
+`registration.created` and `checkin.created` carry the same `registrant` object, so a receiver only has to learn it once. Other topics carry a shorter version of it.
 
 ```json
 {
   "id": "b1e7…",
   "email": "sara@example.com",
   "full_name": "Sara Halim",
-  "phone": "+201234567890",
+  "phone": "+20XXXXXXXXXX",
   "status": "confirmed",
   "attendee_type_id": "5c2a…",
   "qr_code": "9f31…",
@@ -175,6 +175,78 @@ A lead is captured on scan and then edited as the booth staffer fills in the for
 `registrant` is `null` whenever the survey is anonymous — and it stays null, so there is nothing on your side to be careful with. It carries no email even when named: match it to the person by `id` against the `registration.created` you already received.
 
 `kind` is `survey` or `poll`. `value` is a string, a number, or an array for a multi-select.
+
+## `meeting.booked`
+
+Fires when a 1:1 meeting is booked, by an attendee, an exhibitor or you.
+
+```json
+{
+  "meeting": {
+    "id": "6d0e…",
+    "status": "pending",
+    "starts_at": "2026-08-11T13:00:00.000Z",
+    "ends_at": "2026-08-11T13:30:00.000Z",
+    "location": "Stand A-12",
+    "from": { "kind": "attendee", "name": "Sara Halim" },
+    "to": { "kind": "exhibitor", "name": "Northwind Systems" }
+  }
+}
+```
+
+`status` is `pending` when the exhibitor approves requests, otherwise `confirmed`. `kind` is `attendee` or `exhibitor`.
+
+## `session.checkin`
+
+Fires on the first scan into a session only; coming back in does not fire again.
+
+```json
+{
+  "session": { "id": "71c2…", "title": "Cold chain in practice" },
+  "registrant": { "id": "b1e7…", "full_name": "Sara Halim", "email": "sara@example.com" },
+  "checked_in_at": "2026-08-10T14:00:00.000Z"
+}
+```
+
+## `exhibitor.confirmed`
+
+Fires when a booth order is paid and when an exhibitor application is approved.
+
+```json
+{
+  "exhibitor": { "id": "3a9f…", "company_name": "Northwind Systems" },
+  "package": { "name": "Gold Sponsor", "booth": "A-12" }
+}
+```
+
+## The submission topics
+
+Four topics follow a call for abstracts or cases. Every one carries the submission's `id`, `reference_code` and (except `submission.author_responded`) its `title`.
+
+**`submission.received`** — an author submitted. Carries the `call` (`id`, `name`, `slug`), `is_late`, `submitted_at`, `eligibility_passed`, `deident_status` and the `authors` (`full_name`, `email`, `affiliation`, `is_presenting`, `is_corresponding`).
+
+> warning: At a double-blind call, this payload names the authors. Send it only to a system your review committee cannot read.
+
+**`submission.withdrawn`** — the author withdrew. Carries the `reason` they gave.
+
+**`submission.decided`** — the decision letter went out (not when the decision was recorded). Carries `outcome`, `presentation_format`, `round`, `mean_score` and `decided_at`.
+
+**`submission.author_responded`** — the author answered the offered format. `response` is `accepted` or `declined`, with the `presentation_format` they were offered.
+
+```json
+{
+  "id": "c88e…",
+  "reference_code": "ABS-014",
+  "title": "A rare presentation of a common condition",
+  "outcome": "accept",
+  "presentation_format": "oral",
+  "round": 1,
+  "mean_score": 8.4,
+  "decided_at": "2026-01-15T10:00:00.000Z"
+}
+```
+
+An integration tool can fetch a sample of any topic from `GET /api/v1/samples/<topic>` — see [Connect Zapier, Make or your own scripts](api-keys).
 
 ## Retries, ordering and duplicates
 

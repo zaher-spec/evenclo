@@ -23,6 +23,10 @@ Merge tags are placeholders replaced with each recipient's own details when the 
 | `{{event_venue}}` | Your venue |
 | `{{qr_image}}` | Their QR code, as an image |
 | `{{qr_code}}` | Their check-in code, as text |
+| `{{seat}}` | Their seat label, if they have been seated — see [Plan who sits where](seating) |
+| `{{agenda_link}}` | Their personal agenda link — see [Let attendees build their own agenda](agenda) |
+| `{{survey_link}}` | Their personal link to your survey |
+| `{{share_link}}` | Their link to the "I'm attending" share buttons — see [Let attendees share](share-card) |
 
 ## Steps
 

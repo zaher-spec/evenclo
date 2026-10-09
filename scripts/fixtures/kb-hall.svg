@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <!-- An architect-style hall outline for the demo floor plan: walls, two
+       entrances, the café edge and the service corridor. Fictional venue. -->
+  <rect width="1600" height="900" fill="#f6f5f2"/>
+  <rect x="30" y="30" width="1540" height="840" fill="none" stroke="#2b2b2b" stroke-width="10"/>
+  <g stroke="#b9b6ae" stroke-width="1">
+    <path d="M30 230H1570M30 430H1570M30 630H1570"/>
+  </g>
+  <rect x="30" y="800" width="1540" height="70" fill="#e7e3da"/>
+  <text x="800" y="845" font-family="Arial, sans-serif" font-size="26" fill="#6f6a60" text-anchor="middle">SERVICE CORRIDOR</text>
+  <rect x="1380" y="60" width="160" height="150" fill="#ebe6dc" stroke="#b9b6ae"/>
+  <text x="1460" y="142" font-family="Arial, sans-serif" font-size="22" fill="#6f6a60" text-anchor="middle">CAFÉ</text>
+  <rect x="700" y="20" width="200" height="20" fill="#f6f5f2"/>
+  <text x="800" y="70" font-family="Arial, sans-serif" font-size="22" fill="#6f6a60" text-anchor="middle">MAIN ENTRANCE</text>
+  <rect x="20" y="400" width="20" height="120" fill="#f6f5f2"/>
+  <text x="70" y="465" font-family="Arial, sans-serif" font-size="18" fill="#6f6a60" transform="rotate(-90 70 465)" text-anchor="middle">HALL B DOOR</text>
+</svg>

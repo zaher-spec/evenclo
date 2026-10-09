@@ -13,7 +13,7 @@ Lead capture lets booth staff scan an attendee's badge and record them as a lead
 ## Steps
 
 1. Open **Leads**.
-2. Turn lead capture **on** for the event.
+2. Click the switch so it reads **Capture is ON**.
 3. Choose [what attendee details are shared](leads-fields).
 4. Write the **Consent reminder shown to booth staff**.
    ![Leads page capture settings with the on switch, shared fields and consent reminder](leads-setup-01.png)

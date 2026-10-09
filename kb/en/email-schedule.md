@@ -12,18 +12,19 @@ Scheduling sets an email to go out on its own, so your reminders do not depend o
 
 ## Steps
 
-1. Open **Email editor** and create a scheduled email.
-2. Pick a **template**.
-3. Choose the trigger:
-   - **Days before start**
+1. Open **Email editor** and scroll to **Scheduled emails**.
+2. Pick a **Template**.
+3. Choose **When**:
+   - **Reminder — days before start**, with the number of **Days**
    - **Day of event**
-   - **Days after end**
-   - **A specific date and time**
-4. Set the **audience** filters, as for a campaign.
+   - **Thank-you — days after end**, with the number of **Days**
+   - **Custom date & time**
+4. Check **Sends at**. It is worked out from your choice and you can still edit it. Times are the venue's clock.
+5. Set the audience with **Status**, **Ticket type** and **Check-in**, as for a campaign.
    ![Scheduled email panel with the trigger options and audience filters](email-schedule-01.png)
-5. Save.
+6. Press **Schedule**.
 
-**View scheduled emails** lists what is queued, and each can be cancelled.
+Everything queued is listed below the form, and each one has a **Cancel** button.
 
 ## A schedule that works
 

@@ -2,27 +2,35 @@
 title: Read your analytics
 category: marketing
 order: 110
-summary: Page views, registrations and conversion rate — and what to actually do about them.
-keywords: analytics, page views, conversion rate, registrations, traffic, chart, export
+summary: Page views, where visitors came from, and your conversion rate — and what to actually do about them.
+keywords: analytics, page views, conversion rate, registrations, traffic, site traffic, referrers, utm, campaigns, chart, export
 roles: owner, admin, finance, viewer
-page: admin.html
+page: reports.html
 ---
 
-Analytics lives on your event's own address — open **Analytics** in the sidebar and it takes you there.
+Your site's traffic is a report like any other. Open **Reports** in the sidebar and choose **Site traffic** under Revenue.
 
 ## What you get
 
 **Page views** — visits to your public pages.
 
-**Registrations** — how many completed.
+**UTM-tagged** — how many visits arrived on a link carrying a campaign tag.
 
-**Conversion rate** — registrations as a share of views. The most useful single number you have.
+**Referring sites** — how many different websites sent people to you.
 
-**30-day charts** for registrations and page views.
+Four charts: **Views per day**, **By page**, **Top referrers** and **UTM campaigns**. Below them, every visit with its page, referrer and campaign. **Export CSV** downloads exactly what is on screen.
 
-**Export summary CSV** and **Export detailed views CSV**.
+![Site traffic report with the headline numbers, views per day and the referrer and campaign charts](analytics-01.png)
 
-![Analytics page with the headline numbers and the 30-day charts](analytics-01.png)
+For registrations, open the **Registrations** report next to it. Your **conversion rate** is registrations divided by page views over the same dates.
+
+## Tag your links
+
+Add campaign tags to every link you share, so the report can tell your LinkedIn post apart from your newsletter:
+
+`https://your-event.evenclo.com/?utm_source=linkedin&utm_medium=social&utm_campaign=early-bird`
+
+Visits with no tag still show where they came from under **Top referrers**, when the visitor's browser reports it.
 
 ## Reading the conversion rate
 
@@ -52,16 +60,16 @@ Registrations for most events are flat in the middle and spike at deadlines — 
 
 ## What happens next
 
-Analytics covers your public pages. For attendees, orders and revenue, use [the reports](reports-overview).
+Site traffic covers your public pages. For attendees, orders and revenue, see [the other reports](reports-overview).
 
 ## Common problems
 
 **Views but no registrations.** See the conversion checklist above.
 
-**Numbers seem low.** Analytics starts when your event goes live. A Draft event has no public traffic.
+**Numbers seem low.** Traffic is counted from when your event goes live. A Draft event has no public traffic.
 
 **They do not match Google Analytics.** Different tools count differently. Use one consistently rather than reconciling them.
 
-**A spike you cannot explain.** Usually a share on social or a newsletter mention. The detailed views export may show where it came from.
+**A spike you cannot explain.** Usually a share on social or a newsletter mention. Narrow the dates to that day and look at **Top referrers**.
 
 **You need per-ticket revenue.** That is the **Orders & revenue** report, not analytics.

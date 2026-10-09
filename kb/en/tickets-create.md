@@ -21,7 +21,7 @@ page: tickets.html
    - **Base price** — if paid.
 4. Set the sales window with **Sales start** and **Sales end**. Outside it the ticket cannot be bought.
 5. Set a **Quantity limit** to cap how many exist. Leave empty for unlimited.
-6. For group bookings, set **Min per order** and **Max per order**.
+6. For group bookings, tick **Allow buying several at once (group purchase)** and set **Min per order** and **Max per order**.
 7. Set **Visible to attendee types** — which types can see and buy this ticket.
    ![Ticket panel second step with sales window, quantity limit and visibility settings](tickets-create-02.png)
 8. Save.
@@ -34,9 +34,9 @@ If a ticket is visible to nobody, it cannot be bought by anybody. That is the mo
 
 ## Group bookings
 
-**Min per order** and **Max per order** let one person book several places. A minimum of 5 makes a genuine group rate; a maximum stops one buyer taking your whole allocation.
+With group purchase on, **Min per order** and **Max per order** let one person book several places. A minimum of 5 makes a genuine group rate; a maximum stops one buyer taking your whole allocation.
 
-> note: A group booking creates one order. How the individual attendees within it are captured depends on your form — check what you actually get by making a group booking yourself before relying on it for a corporate table.
+A group booking is one order, but every person in it is named with their own email and becomes an attendee with their own badge and QR code — see [Let one person register a group](group-registration).
 
 ## Quantity, capacity, and the difference
 

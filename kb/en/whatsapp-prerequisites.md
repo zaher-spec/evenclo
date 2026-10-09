@@ -18,7 +18,7 @@ Read this before planning any WhatsApp campaign into your timeline.
 
 **2. A message template approved by Meta.** This is the one that catches people out. You cannot send free-form marketing messages. You write a template, submit it to Meta, and **wait for a human review**. See [Create a WhatsApp message template](whatsapp-templates).
 
-**3. Phone numbers for your recipients**, with country codes. Collect them with a **Phone** field on your registration form — see [The 22 question types](form-field-types).
+**3. Phone numbers for your recipients**, with country codes. Collect them with a **Phone** field on your registration form — see [The 21 question types](form-field-types).
 
 ## Meta approval is the long pole
 

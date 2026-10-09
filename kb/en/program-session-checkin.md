@@ -27,9 +27,11 @@ Do not enable it everywhere. Someone has to stand at each door, and an unmanned 
 
 The same badge QR code works here as at the main door.
 
+At the door itself, staff usually scan with the **evenclo staff app** instead: pick the session under session check-in and scan. Scans are kept on the phone when the room has no signal and sent when it comes back.
+
 ## Running it in practice
 
-- **One person per door**, with a phone. Sessions start together, so you need one per room.
+- **One person per door**, with the staff app on a phone. Sessions start together, so you need one per room.
 - **Scan on the way in**, not out. People leave in a rush.
 - **Do not block the door.** If a queue forms, let people in and scan whoever you can — partial data beats a bottleneck.
 - **Enable it only where you need it.** Three tracked workshops is manageable; twenty parallel sessions is not.

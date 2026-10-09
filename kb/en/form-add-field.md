@@ -13,7 +13,7 @@ page: form-editor.html
 1. Open **Form builder**, mode switcher on **Registration form**, and go to step **4 Form fields**.
 2. At the bottom of the field list, choose a type from the dropdown.
    ![Form builder field list with the field type dropdown open and the Add field button](form-field-01.png)
-   All 22 types are listed in [The 22 question types](form-field-types).
+   All 21 types are listed in [The 21 question types](form-field-types).
 3. Click **+ Add field**.
 4. The new field opens in the settings panel. Give it a **Label** — this is what the registrant reads.
    ![Field settings panel with label, placeholder, helper text and required toggle](form-field-02.png)
@@ -45,6 +45,6 @@ The field appears on your public registration form as soon as you save. Check it
 
 **You want to group questions under a title.** Add a **Section heading** field. It displays a heading and collects nothing.
 
-**You want to carry a value through without asking.** Use a **Hidden field**.
+**You want to carry a value through without asking.** Use a **Hidden value** field.
 
 **You cannot open the Form builder.** Owner and admin only.

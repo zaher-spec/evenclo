@@ -31,7 +31,7 @@ Do not recreate these. For many events they are enough on their own.
 
 ## Adding your own
 
-These questions are shared across every exhibitor, so they must make sense at any booth. That constrains what is useful.
+These questions are shared across every exhibitor, so they must make sense at any booth. That constrains what is useful. Exhibitors can add their own private questions for their stand in the app.
 
 Questions that work:
 
@@ -54,10 +54,10 @@ Questions appear in the capture app for every exhibitor. Answers are attached to
 
 **You cannot find where to edit them.** Form builder, lead capture mode — not the Leads page.
 
-**Exhibitors want their own questions.** Not supported; the question set is shared. They can use the **Notes** field for anything specific.
+**Exhibitors want their own questions.** They can add private questions for their own stand under **Your own questions** in the lead capture app. Those are seen only by that stand, on top of yours.
 
 **Answers are blank.** Staff skipped them. Only the scan itself is required. Fewer questions gets better completion.
 
 **A question makes no sense for some booths.** Keep questions generic enough for every exhibitor.
 
-**Exhibitors want to change the questions themselves.** They cannot. This is yours to set.
+**Exhibitors want to change the shared questions.** They cannot — the shared set is yours. They can add their own instead, as above.

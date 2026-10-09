@@ -13,7 +13,7 @@ The Leads page shows every lead captured across your event, and how each exhibit
 ## Steps
 
 1. Open **Leads**.
-2. Read the live totals: **Total**, **Booths**, **Avg rating**, **Last capture**.
+2. Read the live totals under **Dashboard**: **Total**, **Hot**, **Warm**, **Cold**, **Booths** and **Attendees**, with a row per booth showing its count and when it last captured.
 3. Filter **All leads** by exhibitor.
    ![Leads page with totals across the top and the lead list filtered by exhibitor](leads-review-01.png)
 4. Click **Export all leads (CSV)** for everything.
@@ -24,7 +24,7 @@ The totals are the most useful thing here, on the day.
 
 **A booth with zero captures by mid-morning has a problem.** Almost always the link never reached the staff on the stand. Walk over and sort it out — that is a much better outcome than an exhibitor telling you afterwards that lead capture did not work for them.
 
-**Last capture** tells you whether a booth has stopped. A busy exhibitor who last scanned two hours ago has probably lost the link or run out of battery.
+The **last capture** time on each booth tells you whether it has stopped. A busy exhibitor who last scanned two hours ago has probably lost the link or run out of battery.
 
 > tip: Check the totals at morning break on day one. Fixing a broken booth at 11am recovers most of the event for them; discovering it at the closing party recovers nothing.
 
@@ -48,7 +48,7 @@ Your export contains every lead across every exhibitor, with the qualification a
 
 **A booth shows zero.** The link never reached them, or they are capturing on paper. Contact them during the event, not after.
 
-**Average rating is meaningless.** Ratings are subjective per booth and not comparable across exhibitors. Use lead counts for comparison.
+**Ratings are not comparable.** Ratings and hot/warm/cold are subjective per booth. Use lead counts to compare exhibitors.
 
 **An exhibitor wants their leads and cannot find them.** Their portal has an export — send them [Review, edit and export your leads](exhibitor-my-leads).
 

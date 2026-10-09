@@ -12,9 +12,15 @@ Select a section and open the **Style** tab in the drawer.
 
 ![Page editor style tab with spacing, colours and animation controls](pages-style-01.png)
 
+## Presets and layout
+
+**Presets** at the top of the tab are a starting point for the section's look; every control below still applies on top. Where a section type has more than one arrangement, **Layout** picks it — a grid or a list of speakers, for example.
+
+Depending on the section type you will also see **Grid & rhythm** (how many across and how far apart), **Cards**, **Typography** (which of the theme's three fonts each part uses), **Chips & tags**, **Images** (shape and captions) and **Decoration** — background layers such as a starfield, glow, rings, grid lines, noise or an image, drawn in your theme colours.
+
 ## Spacing
 
-Presets for the space above and below a section.
+**Padding top** and **Padding bottom** set the space above and below a section, and **Content width** under **Layout** sets how wide it runs: Narrow, Normal, Wide or Full.
 
 Spacing is what makes a page feel considered. The usual mistake is too little: sections that run into each other read as one dense block, and nothing stands out.
 
@@ -28,9 +34,9 @@ Use it deliberately and rarely — one dark band between light sections gives yo
 
 If you find yourself overriding most sections, change the [theme](pages-theme) instead.
 
-## Layout, background and corners
+## Background and corners
 
-Per-section controls for the background, corner rounding, and layout options where the section type offers them.
+**Background** sets the section's own background. **Corners** goes from **Square** to **Extra round**, or **Theme** to follow the rest of the site.
 
 Keep corner rounding consistent across the site. Mixed radii is one of those details nobody consciously notices and everybody feels.
 

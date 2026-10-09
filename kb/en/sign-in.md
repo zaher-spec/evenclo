@@ -16,6 +16,9 @@ Everyone on your team signs in at the same place, whatever their role.
    ![Sign-in page, empty email and password fields with the Sign in button](getting-started-signin-01.png)
 2. Enter the email address your invitation was sent to, and your password.
 3. Click **Sign in**.
+4. If you are an owner or admin, enter the 6-digit code from your authenticator app. The first time, you scan a QR code to set it up — see [Sign in with two-step verification](two-step-sign-in).
+
+If your company uses single sign-on, press **Use single sign-on** instead and sign in with your work account — see [Sign in with single sign-on](single-sign-on).
 
 You land on **Your events** — every event in your workspace, with its status next to it.
 
@@ -31,7 +34,7 @@ Click **Sign out** in the top right. On a shared machine at a venue — a check-
 
 **Your email and password are right but it will not let you in.** Your account may have been deactivated. Deactivation takes effect immediately, even mid-session, so this can happen while you are already working. Ask your workspace owner to reactivate you from the Team page.
 
-**You never received an invitation.** Invitations go to one specific email address. Check the exact address with whoever invited you, and look in spam. They can resend it — see [Invite someone to your team](roles-permissions).
+**You never received an invitation.** Invitations go to one specific email address. Check the exact address with whoever invited you, and look in spam. They can resend it — see [Invite someone to your team](invite-team).
 
 **You are signed in but a page you expected is missing from the sidebar.** That is your role, not a bug. See [What each team role can do](roles-permissions).
 

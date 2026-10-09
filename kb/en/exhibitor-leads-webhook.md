@@ -14,7 +14,7 @@ Most teams point this at Zapier or Make, which then create the contact in whatev
 
 ## Set it up
 
-On your lead capture page, find **Where your leads should also go** and paste your URL. It has to start with `https://`.
+On your lead capture page, open **Send leads to your CRM**, paste your URL and press **Save**. It has to start with `https://`.
 
 ![The lead capture page showing the webhook URL field with a saved https URL and the Send a test button](exhibitor-leads-webhook-01.png)
 

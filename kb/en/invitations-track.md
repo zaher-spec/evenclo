@@ -14,13 +14,17 @@ The Invitations page shows counts by status and a per-person state, so you alway
 
 ## The statuses
 
-**Not sent** — on your list, nothing has gone out. See [Send invitations by email](invitations-send-email).
+**Pending** — on your list, nothing has gone out. See [Send invitations by email](invitations-send-email).
 
 **Sent** — the invitation went out, no reply yet.
+
+**Opened** — they opened the email but have not answered.
 
 **Accepted** — they said yes. Depending on your setting they are either already a confirmed attendee or have been sent to the form. See [Choose what happens when someone accepts](invitations-setup).
 
 **Declined** — they said no.
+
+**Failed** — it could not be delivered. Check the address or phone number, fix it and send again.
 
 ## Chasing the silence
 

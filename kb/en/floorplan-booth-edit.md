@@ -13,8 +13,9 @@ page: exhibits.html
 1. Open **Exhibitors**, go to **Floor plan**, and click a booth.
 2. Edit what you need:
    - **Code** — the booth number attendees and exhibitors navigate by.
-   - **Price override** — a price for this specific booth, different from the package price.
-   - **Specs** — size, depth, and anything particular about the stand.
+   - **Price for this booth** — a price for this specific booth, different from the package price.
+   - **Package** and **Hall** — what the booth is sold as, and where it stands. A booth with no package is not sellable.
+   - **Specs & requirements** — one per line, as `Label | Value`: `Size | 3×3 m`, `Power | 16A single phase`. Vendors see them before they reserve, and attendees on the public plan.
    ![Booth detail panel with code, price override and specs](floorplan-booth-01.png)
 3. Save.
 
@@ -45,7 +46,7 @@ Block booths that are:
 
 Mark a booth taken when it is allocated outside the normal flow — a deal agreed offline, a partner arrangement, space given to a co-organiser.
 
-It shows as unavailable without being tied to an application.
+Press **Mark as taken…** on an available booth. It opens the same grant step as [granting a package free of charge](exhibitors-comp), so a taken booth always has a company behind it — that company's name and logo are what the plan then shows.
 
 ## Deleting a booth
 
@@ -63,6 +64,6 @@ Blocked and taken booths show as unavailable on the public plan. Freed booths be
 
 **The price override is not applying.** Save, then check the public plan rather than the editor.
 
-**You deleted a booth with an exhibitor on it.** Reallocate them to another booth and update their listing — see [Edit an exhibitor's public listing](exhibitors-listing).
+**There is no Delete or Block button.** The booth is taken. Only free and blocked booths can be deleted or blocked; move the exhibitor first.
 
 **Two booths have the same code.** Nothing prevents it, and it causes real confusion on the day. Check your codes are unique per hall.

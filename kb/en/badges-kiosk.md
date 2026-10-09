@@ -12,7 +12,7 @@ The kiosk is one lane: someone scans, their badge prints, they walk on. Open it 
 
 ## Steps
 
-1. Open **Print kiosk** on the machine with the printer.
+1. On the machine with the printer, open **Badges**, then change `badge-designer.html` in the address bar to `badge-kiosk.html` and press Enter. Bookmark it for the day.
 2. Select the target printer.
 3. Decide whether **Check in on print** is on for this lane.
 4. Scan a ticket QR — with a hardware scanner, or the camera.
@@ -33,11 +33,17 @@ If someone's badge has already been printed, the kiosk warns you rather than pri
 
 The warning exists because a queue of people rescanning is the main way you burn through your badge stock.
 
+## Printing through the local agent
+
+The kiosk prints through QZ Tray, a small helper installed on the machine. If your team runs the **evenclo print agent** on that machine instead, press **Local printer…** and enter the details it gives you. The kiosk then sends each badge straight to the printer with no prompt, and falls back to QZ Tray if the agent is not reachable.
+
+The agent is set up per machine. Ask evenclo support for it before the event, not on the morning.
+
 ## Silent printing
 
 By default each print shows a confirmation prompt, which is fine for a low-volume desk and painful for a busy one.
 
-Silent printing — where the badge simply prints with no dialog — requires printing certificates configured on the server. If your kiosk prompts on every print and you need it not to, contact support. It is not a setting you can change from this page.
+Silent printing with QZ Tray — where the badge simply prints with no dialog — requires printing certificates configured on the server. The local print agent above prints silently without them. If your kiosk prompts on every print and you need it not to, contact support.
 
 ## Setting up the lane
 
@@ -57,7 +63,7 @@ Prints are recorded, which is how duplicate detection works. Check-in numbers up
 
 **It prints the wrong size.** Printer settings, not evenclo. Set the correct stock size in the operating system's printer preferences.
 
-**A confirmation prompt every time.** Silent printing is not configured — see above.
+**A confirmation prompt every time.** Silent printing is not configured — use the local print agent, see above.
 
 **"Already printed" for everyone.** Someone already ran a batch print. Use **Reprint anyway**, or switch the desk to handing out pre-printed badges.
 

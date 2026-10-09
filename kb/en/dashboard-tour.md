@@ -21,30 +21,40 @@ The sidebar only lists what **your role** can reach, so yours may be shorter tha
 - **Registration**
   - **Form builder** — the questions people answer when they register, plus attendee types and form steps.
   - **Tickets** — ticket types and prices, payment methods, discount codes, and reconciliation.
+  - **Share card** — the "I'm attending" card attendees post to LinkedIn and X. See [Let attendees share](share-card).
 - **Attendee Management**
   - **Attendees** — your registrant list: add, import, edit, export, check in, merge duplicates.
   - **Invitations** — invite named guests directly and track who replied.
+  - **Surveys** — feedback forms, session surveys and live polls.
 - **Exhibitors** — exhibitor packages, applications, payments, the floor plan and your shared catalog.
+- **Sponsors** — your sponsor tiers for the app. See [Add sponsors and tiers](sponsors).
 - **Leads** — lead capture settings, and every lead your exhibitors scanned.
+- **Engagement** — the [leaderboard](leaderboard), [rewards](rewards-store), [activity queues](activity-queues), [trivia](trivia) and the [photo hub](photo-hub).
+- **Networking** — [matchmaking](matchmaking), [1:1 meetings](meetings) and [chat](networking-chat).
 - **Program** — tracks, sessions, speakers, and per-session check-in.
+- **Submissions** — calls for abstracts and cases, review and decisions. See [Open a call](submissions-calls).
+- **Live session** — polls and questions from the room. See [Run a live poll](live-polls-qa).
+- **Venue** — the [venue map](venue-map), the floor plan and [seating](seating).
 - **Check-in** — the door. Look someone up or scan their QR code to check them in.
 - **Badges** — design badge templates and assign one per attendee type.
-- **Print kiosk** — the scan-and-print lane for badge printing on the day.
 - **Email editor** — your email templates, campaigns and scheduled sends.
 - **WhatsApp** — connect a WhatsApp number and run campaigns.
-- **Analytics** — page views, registrations and conversion rate.
-- **Reports** — 15 ready-made reports, all exportable to CSV.
+- **App alerts** — [announcements](announcements) sent to the evenclo app.
+- **Mobile app** — what the app shows and your branding in it. See [Set up the evenclo app](app-settings).
+- **Reports** — 15 ready-made reports, including site traffic, all exportable to CSV.
 - **Team** — invite people and set their roles.
+- **Webhooks** — send event data to your own systems, and API keys for Zapier and Make.
+- **Real Estate** — the [3D property explorer](real-estate) for property shows.
 
-## Two things that live somewhere slightly different
+## One thing that lives somewhere slightly different
 
-**Email editor** and **Analytics** open on your event's own address (`your-event-slug.evenclo.com/admin.html`) rather than the main dashboard. The sidebar takes you there; it just explains why the address changes.
+**Overview** and **Email editor** open on your event's own address (`your-event-slug.evenclo.com/admin.html`) rather than the main dashboard. The sidebar takes you there; it just explains why the address changes.
 
 ## Getting between events
 
 Click the event name at the top of the sidebar to go back to **Your events** and pick a different one.
 
-> note: Your sidebar may also show **Meta Ads** or **Real Estate**. Both are still being built and are not ready to rely on for a live event, so this help center does not cover them yet. If you need either, contact support first.
+> note: Your sidebar may also show **Meta Ads**. It is still being built and is not ready to rely on for a live event, so this help center does not cover it yet.
 
 ## Common problems
 

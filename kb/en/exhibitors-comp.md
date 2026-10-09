@@ -14,7 +14,7 @@ Not every exhibitor pays cash. Media partners, barter deals, charities and strat
 
 1. Open **Exhibitors** and go to the **Exhibitors** tab.
 2. Find the company, or approve their application first.
-3. **Grant** them the package, choosing the reason: **Complimentary** or **Barter / in-kind**.
+3. Press **Grant a package (no charge)**, pick the **Package** and booth, and choose the **Type**: **Complimentary** or **Barter / in-kind**. Say **Why** — it goes on the audit log with your name.
    ![Exhibitors tab with the grant package panel showing complimentary and barter options](exhibitors-comp-01.png)
 4. Save.
 

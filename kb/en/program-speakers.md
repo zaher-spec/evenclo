@@ -17,6 +17,8 @@ page: program.html
    - **Organization**
    - **Bio**
    - **Photo**
+   - **Email** — the address their [speaker portal](speaker-portal) link goes to.
+   - The Arabic name, job title, organization and bio, if your site is bilingual.
    ![Speakers tab with the speaker detail panel](program-speakers-01.png)
 3. Save.
 

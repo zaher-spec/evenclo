@@ -2,15 +2,15 @@
 title: What each team role can do
 category: getting-started
 order: 100
-summary: The five roles, what each one can actually change, and why seeing a page in the sidebar is not the same as being able to use it.
-keywords: roles, permissions, owner, admin, finance, check-in, viewer, access, team, who can
+summary: The six roles, what each one can actually change, and why seeing a page in the sidebar is not the same as being able to use it.
+keywords: roles, permissions, owner, admin, finance, check-in, viewer, scientific, scientific committee, access, team, who can
 roles: owner, admin, finance, checkin, viewer
 page: team.html
 ---
 
-There are five roles. Read this before you invite anyone — picking the right one first time saves a lot of "I can't click the button" messages later.
+There are six roles. Read this before you invite anyone — picking the right one first time saves a lot of "I can't click the button" messages later.
 
-## The five roles
+## The six roles
 
 **Owner** — everything, including managing the team. Only an owner can invite people, change someone's role, or deactivate them. Your workspace needs at least one.
 
@@ -22,6 +22,8 @@ There are five roles. Read this before you invite anyone — picking the right o
 
 **Viewer** — read-only everywhere they can see. They can look and export, and change nothing. Good for a client, a sponsor contact, or a colleague who only needs numbers.
 
+**Scientific** — the scientific committee. They see only the [Submissions](submissions-review) page: calls, submissions, reviewers, decisions and the competition. Nothing else about your event, its attendees or its money.
+
 ## Seeing a page is not the same as using it
 
 This is the thing that confuses people most.
@@ -30,20 +32,21 @@ The sidebar shows a slightly **wider** set of pages than each role can actually 
 
 So "I can see it but it won't let me" is usually your role working as designed, not a fault.
 
-> warning: One real gap to know about: **finance and viewer users are shown Tickets in the sidebar, but the Tickets page will not load for them** — not even read-only. Until that is fixed, anyone who needs to work on tickets, discounts, refunds or reconciliation needs **admin** or **owner**. If you have already given someone finance expecting them to handle refunds, they cannot; change their role or do it for them.
+> warning: One real gap to know about: **finance, viewer and scientific users currently see an empty sidebar**, and the pages they open do not load the event's own details. Until that is fixed, anyone who needs to work in the dashboard day to day needs **admin** or **owner**. If you have already given someone finance expecting them to handle refunds, do it for them or change their role.
 
 ## What each role can change
 
-| | Owner | Admin | Finance | Check-in | Viewer |
-|---|---|---|---|---|---|
-| Team: invite, change roles, deactivate | Yes | No | No | No | No |
-| Event details, status | Yes | Yes | No | No | No |
-| Page editor, Form builder | Yes | Yes | No | No | No |
-| Tickets, discounts, refunds | Yes | Yes | **No** | No | No |
-| Attendees: add, edit, import, delete | Yes | Yes | Read only | Limited, at the door | Read only |
-| Check-in and print kiosk | Yes | Yes | No | Yes | No |
-| Reports and analytics | Yes | Yes | Read | No | Read |
-| CSV exports | Yes | Yes | Yes | No | Yes |
+| | Owner | Admin | Finance | Check-in | Viewer | Scientific |
+|---|---|---|---|---|---|---|
+| Team: invite, change roles, deactivate | Yes | No | No | No | No | No |
+| Event details, status | Yes | Yes | No | No | No | No |
+| Page editor, Form builder | Yes | Yes | No | No | No | No |
+| Tickets, discounts, refunds | Yes | Yes | **No** | No | No | No |
+| Attendees: add, edit, import, delete | Yes | Yes | Read only | Limited, at the door | Read only | No |
+| Check-in and print kiosk | Yes | Yes | No | Yes | No | No |
+| Reports and analytics | Yes | Yes | Read | No | Read | No |
+| CSV exports | Yes | Yes | Yes | No | Yes | Submissions only |
+| Submissions, reviewers, decisions | Yes | Yes | No | No | No | Yes |
 
 ## Changing someone's role
 

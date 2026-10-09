@@ -42,3 +42,6 @@ GTM-BRIEF.md
 MIGRATION-PLAN.md
 MOBILE.md
 STATUS.html
+# Local output of scripts/kb-shots.mjs: screenshots and the demo model it
+# serves. Uploaded to the asset bucket, never committed.
+kb/shots/

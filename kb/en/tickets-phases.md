@@ -45,7 +45,7 @@ People who already bought keep the price they paid. Phases never change an exist
 
 ## Common problems
 
-**The old price is still showing.** The phase boundary is a date and time. Check the end of one phase and the start of the next line up, and remember they are interpreted in your own timezone.
+**The old price is still showing.** The phase boundary is a date and time. Check the end of one phase and the start of the next line up, and remember they are in the event's time zone, not yours.
 
 **A day shows the base price.** There is a gap between phases. Close it.
 

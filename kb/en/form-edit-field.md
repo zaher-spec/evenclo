@@ -24,7 +24,7 @@ Click any field in the **Form fields** list to open its settings.
 
 ## Options, for list fields
 
-Dropdown, Multi-select, Checkbox group and Radio buttons each need an option list. Each option has a **label** (what the registrant reads) and a **value** (what is stored).
+Dropdown, Multi-select, Checkboxes and Radio buttons each need an option list. Each option has a **label** (what the registrant reads) and a **value** (what is stored).
 
 ![Options editor with label and value rows and an add option button](form-edit-02.png)
 
@@ -38,7 +38,7 @@ What is available depends on the type:
 
 - **Text and Long text** — minimum and maximum length.
 - **Number** — minimum and maximum value.
-- **Multi-select and Checkbox group** — minimum and maximum number of selections.
+- **Multi-select and Checkboxes** — minimum and maximum number of selections.
 - **File upload** — allowed file types and maximum file size in MB.
 
 Keep these loose. A phone-number rule that rejects a legitimate international format costs you a registration and you will never hear about it.

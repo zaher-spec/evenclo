@@ -12,10 +12,11 @@ The email editor lives on your event's own address — open **Email editor** in 
 
 ## The built-in templates
 
-- **Confirmation / QR ticket** — the most important email you send. Every registrant gets it.
-- **Invitation** and **Invitation confirmed**
-- **Exhibitor application received**, **approved**, **rejected**
-- **Staff badge ready**
+They are grouped in the list:
+
+- **Registrant emails** — **Confirmation / QR ticket** (the most important email you send; every registrant gets it), **Invitation**, **Invitation confirmed**, and **Attendee app sign-in code**.
+- **Exhibitor emails** — the application received, approved and rejected; requirement approved, needs changes and deadline reminder; booth confirmed; transfer receipt received; the lead capture link; staff badge ready; the sign-in code and password link; and the invitation to exhibit again.
+- **Meeting emails** — meeting requested, booked with you, scheduled by you, confirmed, declined, and a different time suggested.
 
 ## Steps
 

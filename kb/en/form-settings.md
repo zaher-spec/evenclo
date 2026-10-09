@@ -12,10 +12,10 @@ The last screen of your form is the one people screenshot. It is worth wording d
 
 ## Steps
 
-1. Open **Form builder** and find **Form settings**.
-   ![Form settings panel with submit label, success message and redirect fields](form-settings-01.png)
-2. Set what you need.
-3. Save.
+1. Open **Form builder** and go to step **5 Save & publish**.
+2. Set the **Submit button label** and the **Success message**.
+   ![Save and publish step with the submit button label and success message fields](form-settings-01.png)
+3. Press **Save & publish form**.
 
 ## The settings
 
@@ -23,9 +23,9 @@ The last screen of your form is the one people screenshot. It is worth wording d
 
 **Success message** — shown after they register. Say what happens next, not just "thank you". A good one covers: they are registered, a confirmation email is coming, and it carries the QR code they will need at the door. That single sentence prevents a lot of "did it work?" emails.
 
-**Redirect URL** — send them to a page of your own instead of showing the success message. Leave it empty unless you have a reason.
+**Redirect URL** — send them to a page of your own instead of showing the success message. This setting is not on the Form builder at the moment; contact evenclo support if you need it.
 
-**Ticket step position** — whether ticket selection comes before or after the questions. See [Break your form into steps](form-steps).
+**Ticket step position** — whether ticket selection comes before or after the questions. It is on **Registration → Tickets**, under **Payment settings**. See [Break your form into steps](form-steps).
 
 ## About the redirect
 

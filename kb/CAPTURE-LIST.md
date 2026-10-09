@@ -1,6 +1,6 @@
 # Screenshot capture list
 
-136 screenshots across 19 pages. Generated — do not edit by hand.
+165 screenshots across 35 pages. Generated — do not edit by hand.
 Run `node scripts/kb-capture-list.mjs` to refresh.
 
 Take them at a consistent window width (1440px works well), signed in as an
@@ -13,12 +13,15 @@ Upload when done — no deploy needed, the articles pick them up on next view:
 gsutil -m cp kb/shots/*.png gs://evenclo-event-assets/knowledge/
 ```
 
+## activities.html
+
+
+_Run games and demos at stands_ — `/a/activity-queues`
+
+- [ ] `activities-01.png`                 Activity queues page with the add form, the activities running now and who played
+
 ## admin.html
 
-
-_Read your analytics_ — `/a/analytics`
-
-- [ ] `analytics-01.png`                  Analytics page with the headline numbers and the 30-day charts
 
 _Send an email campaign_ — `/a/email-campaign`
 
@@ -39,6 +42,20 @@ _Edit your email templates_ — `/a/email-templates`
 _Work through the setup checklist_ — `/a/setup-checklist`
 
 - [ ] `getting-started-checklist-01.png`  Event overview showing the setup checklist with Go buttons beside each incomplete item
+
+## announcements.html
+
+
+_Send an announcement to the app_ — `/a/announcements`
+
+- [ ] `announcements-01.png`              App alerts page with the announcement form and the list of sent announcements
+
+## app-settings.html
+
+
+_Set up the evenclo app for your event_ — `/a/app-settings`
+
+- [ ] `app-settings-01.png`               Mobile app page listing each app screen with its switch and name, and the brand settings
 
 ## attendees.html
 
@@ -146,6 +163,13 @@ _Run the badge print kiosk_ — `/a/badges-kiosk`
 
 - [ ] `badges-kiosk-01.png`               Badge kiosk ready to scan, showing printer status and the check-in-on-print setting
 
+## chat.html
+
+
+_Turn on networking and chat_ — `/a/networking-chat`
+
+- [ ] `chat-01.png`                       Networking and chat page with the switch to turn networking on
+
 ## checkin.html
 
 
@@ -207,6 +231,14 @@ _Sign in to evenclo_ — `/a/sign-in`
 
 - [ ] `getting-started-signin-01.png`     Sign-in page, empty email and password fields with the Sign in button
 - [ ] `getting-started-signin-02.png`     Your events list after signing in, showing event cards with Draft and Published status
+
+_Sign in with single sign-on (SSO)_ — `/a/single-sign-on`
+
+- [ ] `single-sign-on-01.png`             Sign-in page showing the single sign-on box with the work email field
+
+_Sign in with two-step verification_ — `/a/two-step-sign-in`
+
+- [ ] `two-step-01.png`                   Sign-in screen asking for the 6-digit code, with the QR code to scan the first time
 
 ## exhibits.html
 
@@ -296,7 +328,7 @@ _Preview and publish your registration form_ — `/a/form-publish`
 
 _Set the submit button, success message and redirect_ — `/a/form-settings`
 
-- [ ] `form-settings-01.png`              Form settings panel with submit label, success message and redirect fields
+- [ ] `form-settings-01.png`              Save and publish step with the submit button label and success message fields
 
 _Break your form into steps_ — `/a/form-steps`
 
@@ -361,6 +393,14 @@ _Open the lead capture app_ — `/a/exhibitor-signin`
 
 - [ ] `exhibitor-signin-01.png`           Lead capture app open on a phone, ready to scan
 
+## leaderboard.html
+
+
+_Score attendees and show a leaderboard_ — `/a/leaderboard`
+
+- [ ] `leaderboard-01.png`                Leaderboard page with the switch on, the headline numbers and the list of actions with their points
+- [ ] `leaderboard-02.png`                Sessions worth more table with check-in counts and a points box per session
+
 ## leads.html
 
 
@@ -379,6 +419,20 @@ _Review and export leads_ — `/a/leads-review`
 _Turn on lead capture_ — `/a/leads-setup`
 
 - [ ] `leads-setup-01.png`                Leads page capture settings with the on switch, shared fields and consent reminder
+
+## matchmaking.html
+
+
+_Suggest who people should meet_ — `/a/matchmaking`
+
+- [ ] `matchmaking-01.png`                Matchmaking page with coverage numbers, the category list and the AI tagging panel
+
+## meetings.html
+
+
+_Run 1:1 meetings between attendees and stands_ — `/a/meetings`
+
+- [ ] `meetings-01.png`                   Meetings page with the switches, slot length and default hours, and the booked meetings list
 
 ## page-editor.html
 
@@ -432,6 +486,13 @@ _Change your theme, colours and fonts_ — `/a/pages-theme`
 
 - [ ] `pages-theme-01.png`                Page editor theme panel with colour pickers, font choice and Arabic toggle
 
+## photo-hub.html
+
+
+_Run the photo wall_ — `/a/photo-hub`
+
+- [ ] `photo-hub-01.png`                  Photo hub page with the switches, the wall filters and the who can post search
+
 ## program.html
 
 
@@ -463,12 +524,80 @@ _Create and manage tracks_ — `/a/program-tracks`
 
 - [ ] `program-tracks-01.png`             Program agenda tab with the track list and add track control
 
+_Give speakers their own page_ — `/a/speaker-portal`
+
+- [ ] `speaker-portal-01.png`             Speakers tab with speaker cards and the Send link button on each
+
+## real-estate.html
+
+
+_Show a 3D property explorer_ — `/a/real-estate`
+
+- [ ] `real-estate-01.png`                Real Estate page with a compound, its scenes and the 3D model view
+
 ## reports.html
 
+
+_Read your analytics_ — `/a/analytics`
+
+- [ ] `analytics-01.png`                  Site traffic report with the headline numbers, views per day and the referrer and campaign charts
 
 _Filter and export a report_ — `/a/reports-export`
 
 - [ ] `reports-export-01.png`             Reports page with a report selected, date filters and the results table
+
+## seating.html
+
+
+_Plan who sits where_ — `/a/seating`
+
+- [ ] `seating-01.png`                    Seating plan with ten tables in a ballroom, seated chairs showing each attendee and empty chairs
+
+## share-card.html
+
+
+_Let attendees share "I'm attending" posts_ — `/a/share-card`
+
+- [ ] `share-card-01.png`                 Share card page with the card design, the photo and name settings and the caption
+
+## sponsors.html
+
+
+_Add sponsors and tiers_ — `/a/sponsors`
+
+- [ ] `sponsors-01.png`                   Sponsors page with the add sponsor form, the tiers and the sponsor wall
+
+## store.html
+
+
+_Let attendees spend points on rewards_ — `/a/rewards-store`
+
+- [ ] `store-01.png`                      Rewards page with the add a perk form and the shelf of live perks
+- [ ] `store-02.png`                      Who has swapped list showing claimed and used swaps
+
+## submissions.html
+
+
+_Open a call for abstracts or cases_ — `/a/submissions-calls`
+
+- [ ] `submissions-calls-01.png`          Calls tab with two open calls and the call editor showing deadlines, blinding, fee and form fields
+
+_Run a judged case competition_ — `/a/submissions-competition`
+
+- [ ] `submissions-competition-01.png`    Competition tab with the button to add a new block
+
+_Decide and notify authors_ — `/a/submissions-decisions`
+
+- [ ] `submissions-decisions-01.png`      Decisions tab with the decide and notify panels
+
+_Put accepted work on the programme_ — `/a/submissions-program`
+
+- [ ] `submissions-program-01.png`        Program tab with the publish panel and the list of presenters still to register
+
+_Review submissions_ — `/a/submissions-review`
+
+- [ ] `submissions-review-01.png`         Review panel tab listing reviewers with their expertise, load and progress
+- [ ] `submissions-review-02.png`         Submissions tab with reference codes, titles, tracks, mean scores, spread and review counts
 
 ## team.html
 
@@ -487,6 +616,10 @@ _What each team role can do_ — `/a/roles-permissions`
 _Create a discount code_ — `/a/discounts-create`
 
 - [ ] `discounts-01.png`                  Discount codes tab with the code, type, value, redemption limit and date fields
+
+_Let one person register a group_ — `/a/group-registration`
+
+- [ ] `group-registration-01.png`         Ticket panel with the group purchase option and the minimum and maximum per order
 
 _Reconcile your paid orders_ — `/a/reconciliation`
 
@@ -517,12 +650,31 @@ _Set your currency, tax and invoice numbering_ — `/a/tickets-settings`
 
 - [ ] `tickets-settings-01.png`           Payment settings panel with currency, invoice prefix and tax fields
 
+## trivia.html
+
+
+_Push a trivia question to the room_ — `/a/trivia`
+
+- [ ] `trivia-01.png`                     Trivia page with a question, three answers with the right one marked, points and countdown settings
+- [ ] `trivia-02.png`                     Questions list showing sent questions with answer counts and a saved draft
+
+## venue.html
+
+
+_Build the venue map and give directions_ — `/a/venue-map`
+
+- [ ] `venue-01.png`                      Venue Studio with the building and level list, the map with Hall 1 placed on it, and the level inspector
+
 ## webhooks.html
 
 
+_Connect Zapier, Make or your own scripts_ — `/a/api-keys`
+
+- [ ] `api-keys-01.png`                   Webhooks page with the API key section, a named key and the Create a key button
+
 _Send your event data to another system_ — `/a/webhooks`
 
-- [ ] `webhooks-01.png`                   The Webhooks page with a URL filled in and the four topic checkboxes ticked
+- [ ] `webhooks-01.png`                   The Webhooks page with a URL filled in and the topic checkboxes
 - [ ] `webhooks-02.png`                   A configured webhook in the list showing an OK 200 status, its topics and the Test, Pause, New secret and Remove buttons
 
 ## whatsapp.html

@@ -13,7 +13,7 @@ Scanning is much faster than searching. A practised desk clears roughly one pers
 ## Steps
 
 1. Open **Check-in** on a phone or tablet.
-2. Tap **Scan QR** and allow camera access when the browser asks.
+2. Tap **Scan** and allow camera access when the browser asks.
    ![Check-in page with the camera scanner open and the IN and OUT direction toggle](checkin-scan-01.png)
 3. Check the direction toggle says **IN**.
 4. Point the camera at the attendee's QR code. It reads and checks them in automatically.

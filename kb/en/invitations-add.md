@@ -21,7 +21,7 @@ page: invitations.html
 2. Paste one guest per line as **Name, email, phone**:
 
 ```
-Layla Hassan, layla@example.com, +201000000000
+Layla Hassan, layla@example.com, +20 1XX XXX XXXX
 Omar Farid, omar@example.com
 ```
 

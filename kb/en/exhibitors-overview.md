@@ -44,9 +44,9 @@ you, requirements to review, past exhibitors to invite back, and rejections.
 
 **Floor plan** — halls, booths, and whether attendees can see the plan.
 
-**Meetings** — 1:1 meeting settings and the booked diary.
-
 **Catalog** — your shared package definitions, venues and halls.
+
+1:1 meetings between attendees and stands have their own page — see [Run 1:1 meetings](meetings).
 
 ## Where to start
 
@@ -73,6 +73,6 @@ Their booth staff, though, usually do need to attend — register them as attend
 
 **A package is missing from the event.** It is in the catalog but not added to this event. See [Add packages to this event](exhibitors-event-packages).
 
-**Applications come in but nothing happens.** Approving is manual. See [Approve or reject an application](exhibitors-approve).
+**Applications come in but nothing happens.** Approving is manual, on the **Operations** tab. See [Approve or reject an application](exhibitors-approve).
 
 **You cannot see the Exhibitors page.** Owner and admin only.

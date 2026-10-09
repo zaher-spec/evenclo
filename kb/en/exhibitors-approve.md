@@ -10,8 +10,8 @@ page: exhibits.html
 
 ## Review an application
 
-1. Open **Exhibitors** and go to the **Exhibitors** tab.
-2. Open the application to see **Application details** — their answers, contact details and the package requested.
+1. Open **Exhibitors** and go to the **Operations** tab. Applications waiting for you are under **Needs your review**.
+2. Open an application to see its details — their answers, contact details and the package requested.
    ![Exhibitors tab with an application open showing application details](exhibitors-approve-01.png)
 
 ## Approve

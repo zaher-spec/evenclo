@@ -12,13 +12,17 @@ page: program.html
 
 1. Open **Program**, go to **Agenda**, and add a session to a track.
 2. Fill in:
-   - **Name** — the session title.
-   - **Start** and **End**.
-   - **Location** — the room, if it differs from the track.
-   - **Description** — what it covers.
-   - **Capacity** — for a session with limited places.
-   - **Related sessions** and speakers.
+   - **Title** and **Description**.
+   - **Track** and **Location** — the room.
+   - **Start** and **End**, in the event's time zone (shown beside **Start**).
+   - **Type** — talk, workshop, panel, or your own word.
+   - **Capacity** — for a session with limited places. Blank means unlimited.
+   - The Arabic **Title**, **Description** and **Location**, if your site is bilingual.
+   - **Speakers** and **About** — tick the speakers, and the [matchmaking categories](matchmaking) the session covers.
+   - **Handouts** — slides or files attendees can download.
    ![Session panel with name, times, location, description and capacity](program-sessions-01.png)
+
+Two switches sit under the Arabic fields: **Enable session check-in** — see [Check attendees into a session](program-session-checkin) — and **Highlight**, which puts the session on the app's home screen for its day.
 3. Save.
 
 ## Writing session titles
@@ -53,7 +57,7 @@ Sessions can also have their own check-in — see [Check attendees into a sessio
 
 **The session is not on the public agenda.** It is hidden, or your site has no schedule section.
 
-**Times look wrong.** Times are shown in each visitor's own timezone. State the event timezone somewhere on your site if you have international attendees.
+**Times look wrong.** Every time is the venue's clock — the event's time zone — not the viewer's. Check the time zone on the event overview page.
 
 **A speaker is not in the picker.** Add them on the Speakers tab first.
 

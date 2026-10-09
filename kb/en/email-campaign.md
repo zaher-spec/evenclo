@@ -10,14 +10,14 @@ page: admin.html
 
 ## Steps
 
-1. Open **Email editor** and start a campaign.
-2. Pick a **template**.
-3. Set the **audience** by status, ticket type and checked-in state.
-4. Click **estimate recipients** and read the number.
+1. Open **Email editor** and scroll to **Send a campaign**.
+2. Pick a **Template**.
+3. Set the audience with **Status**, **Ticket type** and **Check-in**.
+4. Click **Estimate recipients** and read the number.
    ![Email campaign panel with template, audience filters and the recipient estimate](email-campaign-01.png)
-5. **Send a test** to your own address.
+5. Type your own address and press **Send test**.
 6. Read the test on a phone.
-7. Send.
+7. Press **Send campaign**.
 
 ## Do not skip the estimate and the test
 

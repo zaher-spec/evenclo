@@ -13,7 +13,7 @@ Your catalog defines packages. This is where you decide which ones **this** even
 ## Steps
 
 1. Open **Exhibitors** and go to the **Packages** tab.
-2. Click **Add a package to this event** and pick one from your catalog.
+2. Click **Add a package** and pick one from your catalog.
 3. Set this event's **price**.
 4. Set an **availability limit** — how many can be sold.
    ![Packages tab listing this event's packages with price and availability](exhibitors-event-pkg-01.png)

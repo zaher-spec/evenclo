@@ -13,7 +13,7 @@ Check this **before** resending. It usually answers the question outright, and s
 ## Steps
 
 1. Open **Attendees** and click the person's row.
-2. Click **Email history**.
+2. Look at **Email history** in their panel.
    ![Attendee panel showing the email history list with dates and delivery states](attendees-history-01.png)
 
 You see every email evenclo sent them for this event, most recent first, with what happened to it.

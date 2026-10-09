@@ -13,7 +13,7 @@ The catalog is shared across your whole workspace. Define a package once and eve
 ## Steps
 
 1. Open **Exhibitors** and go to the **Catalog** tab.
-2. Click **Add a package**.
+2. Click **New package**.
 3. Choose the kind: **booth**, **sponsorship** or **bundle**.
 4. Give it a name and description.
    ![Catalog tab with the package list and the add package panel](exhibitors-catalog-01.png)

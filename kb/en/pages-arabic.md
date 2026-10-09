@@ -12,8 +12,8 @@ evenclo's own wording is already translated. What needs you is the copy **you** 
 
 ## Steps
 
-1. Enable Arabic in **Theme** — see [Change your theme, colours and fonts](pages-theme).
-2. Switch the editor language toggle to **Arabic**.
+1. In **Theme**, tick **Offer an Arabic version** — see [Change your theme, colours and fonts](pages-theme).
+2. Switch the language toggle at the top of the editor from **EN** to **ع**.
    ![Page editor with the Arabic language toggle selected and the preview in RTL](pages-arabic-01.png)
 3. Work down each section, filling in the Arabic for every text field.
 4. Repeat for every page.
@@ -49,11 +49,11 @@ Then check it on a phone. Do this before you publish, not after.
 
 Visitors get a language toggle. Their choice follows them through the whole flow — pages, registration, payment and the confirmation email.
 
-Arabic uses IBM Plex Sans Arabic, the same typeface family as the English, so the two languages sit together rather than looking bolted on.
+Arabic pages use the Cairo typeface unless your theme picks another font that covers Arabic.
 
 ## Common problems
 
-**The toggle is not on the public site.** Arabic is not enabled in Theme.
+**The switch is not on the public site.** **Offer an Arabic version** is not ticked in Theme.
 
 **Arabic renders as empty boxes.** Your theme font does not support Arabic. Change it.
 

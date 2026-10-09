@@ -30,7 +30,7 @@ import crypto from 'node:crypto';
 
 const SLUG = process.env.DEMO_SLUG || 'demo-cairo-medtech';
 const RESET = process.argv.includes('--reset');
-const TENANT_ARG = process.argv[process.argv.indexOf('--tenant') + 1];
+const TENANT_ARG = process.argv.includes('--tenant') ? process.argv[process.argv.indexOf('--tenant') + 1] : undefined;
 const MY_EMAIL = process.env.DEMO_MY_EMAIL || 'zaher+1@evenclo.com';
 
 if (!SLUG.startsWith('demo-')) {
@@ -375,7 +375,7 @@ async function seedExhibitors(eventId, tenantId, interests) {
       event_id: eventId, company_name: name, status: 'active',
       logo_url: mark(name),
       description: `${name} supplies ${pick(['cardiac imaging systems', 'interventional consumables', 'monitoring hardware', 'laboratory diagnostics', 'theatre equipment', 'clinical software'])} to hospitals across the region. Fictional company, created for a demo event.`,
-      links: JSON.stringify({ website: `https://${slugify(name)}.example.com` }),
+      links: JSON.stringify([{ label: 'Website', url: `https://${slugify(name)}.example.com` }]),
       handouts: JSON.stringify([]),
       meeting_slot_minutes: R() < 0.3 ? 30 : null,
       meetings_opt_out: i >= 46,
@@ -509,7 +509,8 @@ async function seedForms(eventId) {
   for (const [label, field_type, required, options, key, helper_text] of fields) {
     const r = await insert('event_registration_fields', {
       event_id: eventId, label, field_type, required, field_key: null, helper_text,
-      options: options ? JSON.stringify(options) : null,
+      // The editor and the renderer both read {label, value}; a bare string draws an empty option.
+      options: options ? JSON.stringify(options.map(o => (typeof o === 'string' ? { label: o, value: o } : o))) : null,
       // width is a smallint grid span constrained to 12/6/4/3 — 12 is a full row.
       sort_order: i++, is_built_in: false, attendee_editable: true,
       width: ['job_title', 'country', 'dietary', 'reg_no'].includes(key) ? 6 : 12,
@@ -738,8 +739,10 @@ async function seedActivity(eventId, attendees, exhibitors) {
       temperature: pick(['hot', 'warm', 'cold']),
       notes: pick(['Wants a quote.', 'Asked for a demo at their hospital.',
                    'Committee decision in Q1.', 'Existing customer, renewing.']),
-      contact_snapshot: JSON.stringify({ full_name: a.name, email: a.email,
-                                         organization: a.org, job_title: a.title }),
+      // The shape lead-retrieval.js#buildContactSnapshot writes: { name, email, fields }.
+      contact_snapshot: JSON.stringify({ name: a.name, email: a.email, fields: [
+        { key: 'organization', label: 'Hospital or organisation', value: a.org || '' },
+        { key: 'job_title', label: 'Job title', value: a.title || '' }] }),
       captured_at: dayAt(Math.floor(R() * 3), 10 + Math.floor(R() * 6), Math.floor(R() * 59)),
       // One lead per person per booth — scanning the same badge twice appends
       // to the existing lead rather than making a second contact to merge.

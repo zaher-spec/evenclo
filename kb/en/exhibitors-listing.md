@@ -14,7 +14,7 @@ A confirmed exhibitor's **public listing** is what attendees see: their name, lo
 
 1. Open **Exhibitors** and go to the **Exhibitors** tab.
 2. Open a confirmed exhibitor.
-3. Edit their public listing.
+3. Under **Public listing**, press **Edit listing**.
    ![Confirmed exhibitor with the public listing fields](exhibitors-listing-01.png)
 4. Save.
 

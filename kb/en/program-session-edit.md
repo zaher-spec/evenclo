@@ -53,6 +53,6 @@ The public agenda reflects changes as soon as they are saved. Sessions with chec
 
 **You deleted the wrong session.** Rebuild it, or re-import from a CSV export if you have one — see [Import and export sessions](program-import).
 
-**Times shifted unexpectedly.** Times display in the viewer's timezone.
+**Times shifted unexpectedly.** Times are always in the event's time zone. If they all moved, someone changed the event's time zone on the overview page.
 
 **You want to change many sessions at once.** Use bulk actions, or export, edit and re-import.

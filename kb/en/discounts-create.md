@@ -11,7 +11,7 @@ page: tickets.html
 ## Steps
 
 1. Open **Tickets** and go to the **Discounts** tab.
-2. Add a code and fill in:
+2. Press **+ New code** and fill in:
    - **Code** — what people type. Short, memorable, no ambiguous characters.
    - **Percentage** or **Fixed amount**.
    - **Value** — 20 for 20%, or 200 for 200 off.

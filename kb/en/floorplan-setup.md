@@ -8,7 +8,7 @@ roles: owner, admin
 page: exhibits.html
 ---
 
-Two switches control what the floor plan does. Both are on the **Floor plan** tab.
+Three switches control what the floor plan does. All are on the **Floor plan** tab.
 
 ## Show the floor plan to attendees
 
@@ -34,10 +34,14 @@ This changes how the exhibitor application works.
 
 Packages with no individual stands — sponsorships, advertising — still appear as cards underneath the plan, so they remain reachable either way.
 
+## Offer a 3D view of the hall
+
+Adds a 2D/3D switch to the public plan. Stands are built from the booth boxes you drew, at the size their package gives them, so set **Hall width** in metres next to the hall selector — otherwise every stand comes out the wrong size.
+
 ## Steps
 
 1. Open **Exhibitors** and go to the **Floor plan** tab.
-2. Set the two toggles.
+2. Set the three switches.
    ![Floor plan tab with the show-to-attendees and vendor-selection toggles](floorplan-setup-01.png)
 
 ## What happens next

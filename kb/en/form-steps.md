@@ -18,9 +18,11 @@ A form with twenty questions on one screen loses people. Steps break it into a f
 3. Drag to reorder, or delete a step you do not need.
 4. Assign fields to steps in **4 Form fields** — see [Edit a question](form-edit-field).
 
+> warning: Steps only take effect when the form is in multi-step mode. That switch is not on the Form builder at the moment — contact evenclo support to turn it on for your form.
+
 ## Where ticket selection goes
 
-In **Form settings** you choose whether the ticket step comes **Before the form fields** or **After the form fields**.
+On **Registration → Tickets**, under **Payment settings**, **“Pick a ticket” step position** decides whether ticket selection comes **Before the form fields** or **After the form fields**.
 
 **Before** — they pick and pay first. Best for paid events: you find out immediately whether they will pay, and questions come after commitment.
 

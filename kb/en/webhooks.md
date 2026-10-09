@@ -20,14 +20,21 @@ Open **Webhooks** in the sidebar.
 
 1. Paste your URL into **URL**. It has to start with `https://`.
 2. Give it a name under **What is it for** — "Salesforce lead sync", "ops dashboard". You will thank yourself when there are four of them.
-3. Tick what should be sent. All four are ticked to begin with:
+3. Untick anything that should not be sent. Every topic is ticked to begin with:
    - **Someone registers**
    - **Someone checks in**
-   - **A booth captures a lead**
+   - **A booth captures a lead, or an attendee enquires about a product**
    - **A survey is answered**
+   - **A 1:1 meeting is booked**
+   - **Someone is scanned into a session**
+   - **A booth or sponsorship is confirmed**
+   - **An abstract or case is submitted**
+   - **An author withdraws a submission**
+   - **The committee notifies a decision**
+   - **An author accepts or declines the offered format**
 4. Press **Add webhook**.
 
-   ![The Webhooks page with a URL filled in and the four topic checkboxes ticked](webhooks-01.png)
+   ![The Webhooks page with a URL filled in and the topic checkboxes](webhooks-01.png)
 
 A **signing secret** appears — a long string starting with `whsec_`. Copy it now and give it to whoever is building the receiving end.
 
@@ -60,6 +67,14 @@ After real events start flowing, the webhook shows a status from its last delive
 **A booth captures a lead** fires for every lead any exhibitor scans. Individual exhibitors can also point their *own* leads at their own CRM — see [Send your leads to your CRM](exhibitor-leads-webhook) in the exhibitor guide — and that is separate from this.
 
 **A survey is answered** fires on submission. If the survey is anonymous, we send the answers and no name.
+
+**Someone is scanned into a session** fires on the first scan only. Coming back into the same session is not a new fact, so it does not fire again.
+
+**A booth or sponsorship is confirmed** fires both when a booth order is paid and when an application is approved.
+
+The submission topics follow a call for abstracts or cases through submission, withdrawal, the decision letter and the author's reply. See [Decide and notify authors](submissions-decisions).
+
+To let Zapier or Make subscribe to these topics themselves, see [Connect Zapier, Make or your own scripts](api-keys).
 
 > Bulk CSV imports do **not** fire. Importing 500 attendees would fire 500 messages at your CRM in a few seconds, which most of them treat as an attack. Import the same file at both ends instead.
 

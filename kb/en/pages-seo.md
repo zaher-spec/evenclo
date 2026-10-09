@@ -15,7 +15,7 @@ The second one matters more than most organisers expect. Every share is free pro
 ## Steps
 
 1. Open **Page editor**, select the page, and open its page settings.
-2. Set the **SEO** fields.
+2. Set **Meta title**, **Meta description** and **Social share image (og:image)**.
    ![Page settings panel with meta title, meta description and OG image fields](pages-seo-01.png)
 3. **Save page settings**.
 
@@ -33,7 +33,7 @@ Say what it is and give a reason to click: `Three days, forty speakers, one hall
 
 Write one per page. The same description on every page is a wasted opportunity and looks automated.
 
-## OG image
+## Social share image (og:image)
 
 The picture shown when your link is shared. Nothing matters more for how a shared link performs.
 

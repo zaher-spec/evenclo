@@ -2,8 +2,8 @@
 title: Change your theme, colours and fonts
 category: website
 order: 60
-summary: Set the colours, typeface and direction that apply across every page, and enable Arabic.
-keywords: theme, colors, colours, fonts, branding, primary, accent, background, arabic, direction, typography
+summary: Set the logo, colours, typefaces and direction that apply across every page, and enable Arabic.
+keywords: theme, colors, colours, fonts, branding, primary, accent, background, logo, arabic, direction, typography
 roles: owner, admin
 page: page-editor.html
 ---
@@ -12,38 +12,47 @@ The theme applies to your whole site at once. Set it before you build pages, so 
 
 ## Steps
 
-1. Open **Page editor** and open **Theme** in the drawer.
-2. Set your colours, font and language options.
+1. Open **Page editor** and press **Theme** at the top.
+2. Set your logo, colours, fonts and language options.
    ![Page editor theme panel with colour pickers, font choice and Arabic toggle](pages-theme-01.png)
-3. Save.
+
+Changes save as you make them.
+
+## Logo
+
+Replaces the event name in the site header. It is also used on the exhibitor portal and in emails. With no logo, the header shows the event name as text.
 
 ## The colours
 
-**Primary** — your main brand colour. Headings, navigation, prominent surfaces.
+**Primary (buttons, links)** — the colour for the thing you want clicked.
 
-**Accent** — the colour for the thing you want clicked. Buttons, links, highlights.
+**Accent (labels, highlights)** — small touches: labels, tags, highlights.
 
-**Background** and **Surface** — the page background and the cards sitting on it.
+**Background** and **Surface (cards)** — the page background and the cards sitting on it.
 
 **Text** — your body text colour.
 
 Two rules that matter more than the exact values:
 
-**Use the accent sparingly.** If everything is highlighted, nothing is. Reserve it for your register button and it will get pressed.
+**Keep the primary colour for actions.** If everything is in it, nothing stands out. Reserve it for your register button and it will get pressed.
 
 **Check contrast.** Pale grey text on white looks refined on your monitor and is unreadable on a phone in daylight — which is where a lot of people will read it. Body text needs real contrast against its background.
 
-## The font
+## The fonts
 
-Pick one from the Google font list. One typeface for the whole site is right; the theme handles the size and weight hierarchy.
+Three pickers, all from Google Fonts:
 
-If you are running an Arabic version, choose a font that supports Arabic. A Latin-only face renders Arabic as empty boxes.
+- **Body font** — everything else, and the font your badges, emails and form use too.
+- **Headings** — leave it on **Same as body**, or pick a second face. A separate heading face is what makes a site look designed rather than templated.
+- **Labels & small caps** — the small uppercase labels. Usually left on **Same as body**.
 
 ## Enable Arabic
 
-Turn on the Arabic version here. This is what makes the language toggle appear on your public site.
+Tick **Offer an Arabic version**. This is what makes the language switch appear on your public pages.
 
-Enabling it does not translate anything — see [Add the Arabic version of your site](pages-arabic) for the wording, and [Translate your registration form](form-arabic) for the form.
+Buttons, dates and other built-in wording are translated automatically. Your own headings and copy are not — see [Add the Arabic version of your site](pages-arabic) for the wording, and [Translate your registration form](form-arabic) for the form.
+
+**Right-to-left** under **Direction** makes the *English* page itself right to left. The Arabic version is always right to left, whatever this says.
 
 ## Per-section colours
 
@@ -61,10 +70,8 @@ Your event's colours also feed other places attendees see — check your badges 
 
 **A section ignores the theme.** It has a per-section colour override on its Style tab.
 
-**Arabic text shows as boxes.** The font does not cover Arabic. Change it.
+**The language switch is missing.** **Offer an Arabic version** is not ticked.
 
-**The language toggle is missing.** Arabic is not enabled here.
-
-**Buttons are hard to see.** Your accent is too close to your background. They need to stand out from everything around them.
+**Buttons are hard to see.** Your primary colour is too close to your background. They need to stand out from everything around them.
 
 **It looked fine while editing and wrong when published.** Check it on a phone in daylight, not on your monitor.

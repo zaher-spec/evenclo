@@ -16,7 +16,7 @@ Each section's **Advanced** tab takes custom HTML, CSS and JS, and there is a **
 
 1. Open **Page editor** and select the section.
 2. Open the **Advanced** tab.
-3. Add **Override HTML**, **Custom CSS**, **Custom JS** or a **Custom class**.
+3. Add **Override HTML**, **Custom CSS** or **Custom JS**. A **Custom class** for the section is set at the bottom of the **Style** tab.
    ![Page editor advanced tab with the custom HTML, CSS and JS fields](pages-advanced-01.png)
 4. **Save code**, then check the preview on every device size.
 
@@ -35,7 +35,7 @@ Each section's **Advanced** tab takes custom HTML, CSS and JS, and there is a **
 
 ## If you write custom CSS
 
-- **Scope it.** Use the **Custom class** on the section and target that, so you do not restyle the rest of the site by accident.
+- **Scope it.** Set a **Custom class** on the section's **Style** tab and target that, so you do not restyle the rest of the site by accident.
 - **Test RTL** if you run Arabic. Hard-coded `left` and `right` break in Arabic — use logical properties or test both directions.
 - **Test on mobile.** Fixed pixel widths are the usual cause of a page that scrolls sideways on a phone.
 

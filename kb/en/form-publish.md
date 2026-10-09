@@ -10,7 +10,7 @@ page: form-editor.html
 
 ## Preview while you build
 
-The Form builder has an **Edit / Preview** toggle, a device switcher for **Desktop / Tablet / Mobile**, and an EN / AR language toggle.
+On step **4 Form fields**, the Form builder has an **Edit / Preview** toggle, a device switcher for **Desktop / Tablet / Mobile**, and an EN / AR language toggle.
 
 ![Form builder in preview mode with the device and language switchers](form-publish-01.png)
 
