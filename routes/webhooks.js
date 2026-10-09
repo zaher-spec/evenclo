@@ -8,7 +8,7 @@
 import express from 'express';
 import { randomBytes } from 'crypto';
 import { hashToken } from '../packages/sales.js';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { validateWebhookUrl, newSecret, postWebhook, envelope, TOPICS, TOPIC_KEYS } from '../webhooks.js';
 
 // What the organizer sees. The secret is returned in full only on create — from
@@ -29,7 +29,7 @@ function cleanTopics(raw) {
 
 export default function webhooksAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer')));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer'))));
 
   async function ownEvent(req, res) {
     const { rows } = await pool.query(`SELECT id, title, slug FROM events WHERE id=$1 AND tenant_id=$2`,

@@ -13,7 +13,7 @@
 // keep it out of a payload until it is safe to send.
 
 import express from 'express';
-import { resolveEvent, requireTenantUser, adminOrReadOnly } from '../auth.js';
+import { resolveEvent, requireTenantUser, adminOrReadOnly, ownRoutes } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { readExhibitorToken } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
@@ -274,7 +274,7 @@ export default function triviaRoutes(pool) {
 // ── organizer console ──────────────────────────────────────────────────────
 export function triviaAdminRoutes(pool) {
   const router = express.Router();
-  router.use(adminOrReadOnly(pool));
+  router.use(ownRoutes(router, adminOrReadOnly(pool)));
 
   async function ownEvent(req, res) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`,

@@ -5,7 +5,7 @@
 // they set it, which the login flow already understands).
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate, can, TENANT_ROLES, hashPassword, isEmail } from '../auth.js';
+import { requireTenantUser, roleGate, can, TENANT_ROLES, hashPassword, isEmail, ownRoutes } from '../auth.js';
 import { createResetToken, resetEmailHtml } from '../password-reset.js';
 import { auditLog } from '../audit.js';
 import { sendRawEmail } from '../email-templates.js';
@@ -27,9 +27,9 @@ function inviteEmailHtml(link, name, inviterName, role) {
 
 export default function teamRoutes(pool) {
   const router = express.Router();
-  router.use(requireTenantUser);
+  router.use(ownRoutes(router, requireTenantUser));
   // Reads for any admin (so the page can render for admins too); writes owner-only.
-  router.use(roleGate(pool, (req, role) => (req.method === 'GET' ? can.admin(role) : can.manageTeam(role))));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => (req.method === 'GET' ? can.admin(role) : can.manageTeam(role)))));
 
   function origin(req) {
     const host = req.get('x-forwarded-host') || req.get('host');

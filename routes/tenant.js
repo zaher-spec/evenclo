@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
-import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, getJwtSecret } from '../auth.js';
+import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, getJwtSecret, can, ownRoutes } from '../auth.js';
 import { generateSecret, verify as verifyTotp, otpauthUri } from '../totp.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { auditLog } from '../audit.js';
@@ -309,13 +309,14 @@ export default function tenantRoutes(pool) {
   router.get('/me2', requireTenantUser, meHandler);
 
   // ---------- role enforcement for everything below ----------
-  // Owners and admins get full access. Check-in staff may only list events
-  // (needed by the dashboard and the check-in page); every other management
-  // endpoint in this router is off-limits to them.
-  router.use(roleGate(pool, (req, role) =>
-    role === 'owner' || role === 'admin' ||
-    (role === 'checkin' && req.method === 'GET' && req.path === '/events')
-  ));
+  // Owners and admins get full access. Every other role may only LIST the
+  // tenant's events: the dashboard's event picker and shell.js's sidebar both
+  // find the event through this call, so refusing it left finance, viewer and
+  // scientific users with an empty sidebar on every page they could otherwise
+  // read. Every other management endpoint in this router stays owner/admin.
+  router.use(ownRoutes(router, roleGate(pool, (req, role) =>
+    can.admin(role) || (req.method === 'GET' && req.path === '/events')
+  )));
 
   // ---------- event management, scoped to the logged-in user's tenant ----------
 

@@ -15,7 +15,7 @@
 // project's conventions ask for.
 
 import express from 'express';
-import { resolveEvent, requireTenantUser, roleGate } from '../auth.js';
+import { resolveEvent, requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { readExhibitorToken } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
@@ -282,7 +282,7 @@ export default function meetingsRoutes(pool) {
 // would be a second place for them to drift.
 export function meetingsAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer')));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer'))));
 
   // The event, or a 404 already sent. Scoping is the authenticated user's
   // tenant, never the URL — the same guard every /dashboard/api router uses.

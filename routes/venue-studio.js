@@ -31,7 +31,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { Storage } from '@google-cloud/storage';
 import QRCode from 'qrcode';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { safeTz, applyLocalFields } from '../tz.js';
 import { assetBucketName, assetUrl, eventOrigin } from '../lib/deployment.js';
 import { validateImageFile } from '../image-upload.js';
@@ -147,7 +147,7 @@ function anchorCode() {
 
 export default function venueStudioRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin')));
 
   // ── multipart ─────────────────────────────────────────────────────────
   const uploadImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });

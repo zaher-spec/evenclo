@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate, resolveEvent, isEmail } from '../auth.js';
+import { requireTenantUser, roleGate, resolveEvent, isEmail, ownRoutes, can } from '../auth.js';
 import { issueShareGrant, shareLinkFor } from './share.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
@@ -29,7 +29,11 @@ const HOLD_MINUTES = 30;
 // ════════════════════════════════════════════════════════════════════════
 export function ticketsAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  // Admins manage everything here, refunds and gateway credentials included.
+  // Finance and viewer READ it: the sidebar has always offered them Tickets,
+  // and no GET below returns a credential (the provider list says only whether
+  // one is set; decrypting happens on POSTs that stay owner/admin).
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role)))));
 
   async function ownEvent(id, tenantId) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [id, tenantId]);

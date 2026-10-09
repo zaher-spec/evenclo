@@ -1,6 +1,6 @@
 import express from 'express';
 import multer from 'multer';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { validateHandoutFile, uploadHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
 import { issueSpeakerLink } from '../speaker-auth.js';
 import { sendSpeakerPortalLink } from '../speaker-emails.js';
@@ -32,11 +32,14 @@ export default function programRoutes(pool) {
     { m: 'GET',  re: /^\/sessions\/[^/]+\/checkin\/stats$/ },
     { m: 'GET',  re: /^\/sessions\/[^/]+\/checkin\/attendees$/ },
   ];
-  router.use(roleGate(pool, (req, role) => {
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => {
     if (role === 'owner' || role === 'admin') return true;
     if (role === 'checkin') return CHECKIN_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
+    // Viewers are offered Live session (presenter.html), which picks a session
+    // from this list. The list only: speakers carry emails and stay admin-only.
+    if (role === 'viewer') return req.method === 'GET' && /^\/events\/[^/]+\/sessions$/.test(req.path);
     return false;
-  }));
+  })));
 
   // ── ownership guards ────────────────────────────────────────────────────
   async function ownEvent(eventId, tenantId) {

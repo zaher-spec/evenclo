@@ -2,7 +2,7 @@ import express from 'express';
 import { auditLog } from '../audit.js';
 import { toCsv } from '../csv-util.js';
 import crypto from 'crypto';
-import { requireTenantUser, roleGate, can, isEmail } from '../auth.js';
+import { requireTenantUser, roleGate, can, isEmail, ownRoutes } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
 import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
 import { SEAT_LABEL_SQL } from './seating-admin.js';
@@ -30,13 +30,13 @@ export default function registrantsRoutes(pool) {
     { m: 'GET',   re: /^\/events\/[^/]+\/checkin\/stats$/ },
     { m: 'PATCH', re: /^\/registrants2\/[^/]+$/ },   // staff may fix details at the door (no add/delete)
   ];
-  router.use(roleGate(pool, (req, role) => {
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => {
     if (can.admin(role)) return true;
     if (role === 'checkin') return CHECKIN_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
     // viewer/finance: read-only (GET) — lists, stats, exports pages they can see.
     if (req.method === 'GET' && can.read(role)) return true;
     return false;
-  }));
+  })));
 
   async function ownEvent(eventId, tenantId) {
     const { rows } = await pool.query(

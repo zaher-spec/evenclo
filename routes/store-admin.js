@@ -16,7 +16,7 @@
 // been bought is not a discount.
 
 import express from 'express';
-import { adminOrReadOnly, can } from '../auth.js';
+import { adminOrReadOnly, can, ownRoutes } from '../auth.js';
 import { applyLocalFields, safeTz } from '../tz.js';
 import { STATUSES, perkError, perkNumbers } from '../earn-swap.js';
 
@@ -34,7 +34,7 @@ const ADMIN_PERK = `
 
 export default function storeAdminRoutes(pool) {
   const router = express.Router();
-  router.use(adminOrReadOnly(pool));
+  router.use(ownRoutes(router, adminOrReadOnly(pool)));
 
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 

@@ -14,7 +14,7 @@
 // button would need the dispatcher this deliberately doesn't have.
 
 import express from 'express';
-import { resolveEvent, requireTenantUser, roleGate } from '../auth.js';
+import { resolveEvent, requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { readExhibitorToken } from '../exhibitor-auth.js';
 import { pushToEvent } from '../push.js';
@@ -63,7 +63,7 @@ export default function announcementsRoutes(pool) {
 // ── organizer console ────────────────────────────────────────────────────
 export function announcementsAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer')));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer'))));
 
   async function ownEvent(req, res) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`,

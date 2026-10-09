@@ -3,7 +3,7 @@
 // attendee-types2 in registrants.js), live preview, print-ready HTML, single &
 // batch PDF, and the print audit log with the check-in-on-print toggle honored.
 import express from 'express';
-import { requireTenantUser, roleGate, can } from '../auth.js';
+import { requireTenantUser, roleGate, can, ownRoutes } from '../auth.js';
 import { renderBadge, renderBadgeBatch, htmlToPdf, loadResponsesByKey, DEFAULT_DESIGN } from '../badges.js';
 import { qzSign, qzCertificate, qzConfigured } from '../qz-signing.js';
 // Feeds {{seat}} (badges.js#valueMap). Derived on read rather than stored, so a
@@ -12,7 +12,7 @@ import { SEAT_LABEL_SQL } from './seating-admin.js';
 
 export default function badgeRoutes(pool) {
   const router = express.Router();
-  router.use(requireTenantUser);
+  router.use(ownRoutes(router, requireTenantUser));
   // Designing is an admin activity; viewer/finance may look (GET). Check-in
   // staff can operate the KIOSK: resolve scans, fetch badge HTML/settings,
   // sign QZ requests, and record prints — nothing else (no template editing).
@@ -30,12 +30,12 @@ export default function badgeRoutes(pool) {
     { m: 'POST', re: /^\/events\/[^/]+\/print-jobs\/claim$/ },
     { m: 'POST', re: /^\/print-jobs\/[^/]+\/done$/ },
   ];
-  router.use(roleGate(pool, (req, role) => {
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => {
     if (can.admin(role)) return true;
     if (req.method === 'GET' && can.read(role)) return true;
     if (role === 'checkin') return KIOSK_ALLOWED.some(r => r.m === req.method && r.re.test(req.path));
     return false;
-  }));
+  })));
 
   const ownEvent = async (id, tenantId) => (await pool.query(
     `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [id, tenantId])).rows[0] || null;

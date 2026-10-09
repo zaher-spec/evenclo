@@ -51,4 +51,4 @@ The refund shows in Reconciliation and in the **Orders & revenue** report immedi
 
 **They asked their bank instead of you.** That is a chargeback and it is handled entirely in your provider dashboard, not in evenclo. Do not also refund in evenclo or you will pay twice.
 
-**You cannot reach this page.** Owner and admin only — the finance role cannot currently open the Tickets page. See [What each team role can do](roles-permissions).
+**There is no Refund button for you.** Refunds are owner and admin only; finance and viewers can read orders but not refund them. See [What each team role can do](roles-permissions).

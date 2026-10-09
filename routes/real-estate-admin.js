@@ -14,7 +14,7 @@
 // This replaced an Autodesk Platform Services upload/translate flow that was
 // never exercised against real credentials. Models are now just URLs.
 import express from 'express';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { signGlbUpload, confirmGlbUpload } from '../glb-upload.js';
 import { parseCsv } from '../csv-util.js';
 import { slugify } from '../estate-model.js';
@@ -23,7 +23,7 @@ const UNIT_STATUS = new Set(['available', 'reserved', 'sold']);
 
 export default function realEstateAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin')));
 
   // ── ownership guards ─────────────────────────────────────
   // Every one of these joins back to tenant_id. Real-estate rows carry prices

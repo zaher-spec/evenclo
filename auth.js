@@ -183,6 +183,29 @@ export const can = {
   scientific:   (role) => role === 'owner' || role === 'admin' || role === 'scientific',
 };
 
+// A router-wide gate that applies to THIS router's routes only.
+//
+// Every dashboard router is mounted on the same '/dashboard/api' prefix, and
+// Express runs a path-less router.use() for every request that ENTERS a router
+// — not just the ones it ends up handling. So a bare router.use(roleGate(...))
+// in the third router mounted also judged requests meant for the thirtieth,
+// and a request only arrived if every gate above it let that role through.
+// tenant.js and pages.js are owner/admin-only and mounted near the top, so
+// finance, viewer and scientific users were refused almost everything — the
+// read-only rules further down (adminOrReadOnly, can.read) never even ran, and
+// the sidebar came up empty because the event list itself was refused.
+//
+// Wrap every router-wide gate in this: the gate runs when one of the router's
+// own routes matches the path and method, and otherwise the request passes on
+// to the router it was meant for. scripts/test-gate-scope.mjs refuses a bare
+// one. (layer.match / route._handles_method are Express 4's own dispatch.)
+export function ownRoutes(router, gate) {
+  return (req, res, next) => {
+    const owned = router.stack.some(l => l.route && l.match(req.path) && l.route._handles_method(req.method));
+    return owned ? gate(req, res, next) : next();
+  };
+}
+
 // The common gate most content routers need: full access for admins, read-only
 // GET access for viewers (and finance, who need context like event data).
 export function adminOrReadOnly(pool) {

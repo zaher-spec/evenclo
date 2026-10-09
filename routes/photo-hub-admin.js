@@ -15,7 +15,7 @@
 // gets QA_PUBLIC.
 
 import express from 'express';
-import { adminOrReadOnly, can } from '../auth.js';
+import { adminOrReadOnly, can, ownRoutes } from '../auth.js';
 import { STATUSES } from '../photo-hub.js';
 import { deletePhotoObject } from '../photo-upload.js';
 
@@ -36,7 +36,7 @@ const ADMIN_CARD = `
 
 export default function photoHubAdminRoutes(pool) {
   const router = express.Router();
-  router.use(adminOrReadOnly(pool));
+  router.use(ownRoutes(router, adminOrReadOnly(pool)));
 
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 

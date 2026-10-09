@@ -13,7 +13,7 @@
 // numbers.
 
 import express from 'express';
-import { adminOrReadOnly, can } from '../auth.js';
+import { adminOrReadOnly, can, ownRoutes } from '../auth.js';
 import { HOLDING, activityError, activityNumbers } from '../activity-queue.js';
 
 const ADMIN_ACTIVITY = `
@@ -32,7 +32,7 @@ const ADMIN_ACTIVITY = `
 
 export default function activitiesAdminRoutes(pool) {
   const router = express.Router();
-  router.use(adminOrReadOnly(pool));
+  router.use(ownRoutes(router, adminOrReadOnly(pool)));
 
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 

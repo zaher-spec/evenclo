@@ -25,7 +25,7 @@
 
 import express from 'express';
 import multer from 'multer';
-import { resolveEvent, requireTenantUser, roleGate } from '../auth.js';
+import { resolveEvent, requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 
 const MAX_NAME = 160;
@@ -82,8 +82,8 @@ export default function sponsorsRoutes(pool) {
 // ── organizer console ────────────────────────────────────────────────────
 export function sponsorsAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'
-    || (req.method === 'GET' && (role === 'viewer' || role === 'finance'))));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin'
+    || (req.method === 'GET' && (role === 'viewer' || role === 'finance')))));
   const uploadImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
 
   async function ownEvent(req, res) {

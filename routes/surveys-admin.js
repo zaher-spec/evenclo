@@ -12,7 +12,7 @@
 // them unmodified.
 
 import express from 'express';
-import { roleGate, can } from '../auth.js';
+import { roleGate, can, ownRoutes } from '../auth.js';
 import { csvRow } from '../lead-retrieval.js';
 import { SURVEY_KINDS, SURVEY_STATUSES, SURVEY_TYPES, aggregateQuestion, answerToText } from '../survey-model.js';
 import { loadSurvey } from './surveys.js';
@@ -25,7 +25,7 @@ export default function surveysAdminRoutes(pool) {
   const router = express.Router();
   // Admins write, viewers/finance read — results are reporting, and reporting
   // is deliberately open to the read-only roles (same call as routes/leads.js).
-  router.use(roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role))));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role)))));
 
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 

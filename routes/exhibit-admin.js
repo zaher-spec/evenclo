@@ -3,7 +3,7 @@
 // Mounted at /dashboard/api. Q6: admin covers floor space, no new role.
 
 import express from 'express';
-import { requireTenantUser, roleGate, adminOrReadOnly, isEmail } from '../auth.js';
+import { requireTenantUser, roleGate, adminOrReadOnly, isEmail, ownRoutes } from '../auth.js';
 import { getAdapter } from '../payments/index.js';
 import { decryptJson } from '../crypto-util.js';
 import { streamPrivateFile } from '../private-upload.js';
@@ -27,7 +27,7 @@ import { auditLog } from '../audit.js';
 
 export default function exhibitAdminRoutes(pool) {
   const router = express.Router();
-  router.use(adminOrReadOnly(pool)); // admins manage; viewer/finance read
+  router.use(ownRoutes(router, adminOrReadOnly(pool))); // admins manage; viewer/finance read
 
   async function ownEvent(id, tenantId) {
     return (await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`, [id, tenantId])).rows[0] || null;

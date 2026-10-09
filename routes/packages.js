@@ -6,7 +6,7 @@
 // so a sponsorship tier and a 4x5 island are the same kind of row.
 
 import express from 'express';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import {
   ENTITLEMENT_KINDS, REQUIREMENT_KINDS, describeSpec, derivePixels,
   validateEntitlement, validateRequirement, hasBoothSpace,
@@ -19,7 +19,7 @@ export default function packagesRoutes(pool) {
   const router = express.Router();
 
   // Q6: admin covers floor space. No new role.
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin')));
 
   // ── ownership guards ─────────────────────────────────────
   async function ownPackage(id, tenantId) {

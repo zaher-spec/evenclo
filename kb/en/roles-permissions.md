@@ -16,7 +16,7 @@ There are six roles. Read this before you invite anyone — picking the right on
 
 **Admin** — everything except managing the team. This is the right role for most people actually running the event.
 
-**Finance** — intended for the money side: orders, refunds, reconciliation. In practice, treat this as a **read-only** seat today and see the warning below before you assign it.
+**Finance** — the money side, read-only: tickets, orders, reconciliation, reports and exports. Refunds, discount codes and every other change stay with owners and admins.
 
 **Check-in staff** — the check-in page and the print kiosk. They can look someone up, scan them in, and correct details at the door. They cannot see your tickets, reports or settings. This is the role for temporary staff and volunteers.
 
@@ -32,7 +32,7 @@ The sidebar shows a slightly **wider** set of pages than each role can actually 
 
 So "I can see it but it won't let me" is usually your role working as designed, not a fault.
 
-> warning: One real gap to know about: **finance, viewer and scientific users currently see an empty sidebar**, and the pages they open do not load the event's own details. Until that is fixed, anyone who needs to work in the dashboard day to day needs **admin** or **owner**. If you have already given someone finance expecting them to handle refunds, do it for them or change their role.
+> note: Finance and viewer can open everything in their sidebar and read it, but every button that saves, edits or deletes will refuse. If someone needs to issue refunds or change settings, give them **admin**.
 
 ## What each role can change
 
@@ -41,7 +41,8 @@ So "I can see it but it won't let me" is usually your role working as designed, 
 | Team: invite, change roles, deactivate | Yes | No | No | No | No | No |
 | Event details, status | Yes | Yes | No | No | No | No |
 | Page editor, Form builder | Yes | Yes | No | No | No | No |
-| Tickets, discounts, refunds | Yes | Yes | **No** | No | No | No |
+| Tickets, orders, reconciliation | Yes | Yes | Read only | No | Read only | No |
+| Refunds, discount codes, payment methods | Yes | Yes | No | No | No | No |
 | Attendees: add, edit, import, delete | Yes | Yes | Read only | Limited, at the door | Read only | No |
 | Check-in and print kiosk | Yes | Yes | No | Yes | No | No |
 | Reports and analytics | Yes | Yes | Read | No | Read | No |

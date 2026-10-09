@@ -10,7 +10,7 @@
 // Read-only surface: admins and the read-only roles (finance, viewer) both get it.
 
 import express from 'express';
-import { roleGate, can } from '../auth.js';
+import { roleGate, can, ownRoutes } from '../auth.js';
 import { csvRow } from '../lead-retrieval.js';
 import { safeTz } from '../tz.js';
 
@@ -638,7 +638,7 @@ export default function reportsRoutes(pool) {
 
   // Reporting is deliberately open to the read-only roles — a finance or viewer
   // seat exists to read exactly this. can.read already covers owner and admin.
-  router.use(roleGate(pool, (req, role) => can.read(role)));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => can.read(role))));
 
   async function ownEvent(eventId, tenantId) {
     const { rows } = await pool.query(

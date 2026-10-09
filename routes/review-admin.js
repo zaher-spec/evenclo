@@ -14,7 +14,7 @@
 // first mis-click emails four hundred people.
 
 import express from 'express';
-import { roleGate, can } from '../auth.js';
+import { roleGate, can, ownRoutes } from '../auth.js';
 import { applyLocalFields } from '../tz.js';
 import { issueLink } from '../submission-auth.js';
 import { sendReviewerInvite, sendReviewerReminder, sendDecisionLetter } from '../submission-emails.js';
@@ -54,8 +54,8 @@ function fillTemplate(text, vars) {
 
 export default function reviewAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) =>
-    can.scientific(role) || (req.method === 'GET' && can.admin(role))));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) =>
+    can.scientific(role) || (req.method === 'GET' && can.admin(role)))));
 
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 

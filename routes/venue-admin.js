@@ -13,7 +13,7 @@
 // pin becomes a way to read across tenants. Same check real-estate makes on a
 // hotspot's target scene (routes/real-estate-admin.js#validateHotspots).
 import express from 'express';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { isPinKind, isAisle, cleanGeometry, cleanLink, AISLE } from '../venue-map.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,7 +24,7 @@ const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
 export default function venueAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin')));
 
   // ── ownership guards ────────────────────────────────────────────────
   async function ownEvent(id, tenantId) {

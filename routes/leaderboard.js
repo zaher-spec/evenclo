@@ -14,13 +14,13 @@
 // at two different orders.
 
 import express from 'express';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { loadBoard, pointsFor, DEFAULT_POINTS, ACTIONS } from '../leaderboard.js';
 import { toCsv } from '../csv-util.js';
 
 export default function leaderboardAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer')));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer'))));
 
   async function ownEvent(req, res) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`,

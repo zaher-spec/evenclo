@@ -4,7 +4,7 @@
 // surface is readable by any role that can read (admin, finance, viewer).
 
 import express from 'express';
-import { roleGate, can } from '../auth.js';
+import { roleGate, can, ownRoutes } from '../auth.js';
 import {
   STANDARD_SHARE_FIELDS, DEFAULT_SHARE_FIELDS, QUALIFIER_KINDS,
   normalizeShareFields, snapshotToPairs, csvRow,
@@ -17,7 +17,7 @@ export default function leadsRoutes(pool) {
 
   // Admins write; viewers/finance read. Same shape as adminOrReadOnly but kept
   // explicit because reporting is deliberately open to read-only roles.
-  router.use(roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role))));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role)))));
 
   async function ownEvent(eventId, tenantId) {
     const { rows } = await pool.query(

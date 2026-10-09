@@ -46,4 +46,4 @@ The export is what you hand to your accountant.
 
 **Someone paid but is Pending in evenclo.** The gateway confirmation did not reach evenclo. Confirm the payment in your provider dashboard first, then set them to Confirmed with [Edit an attendee's details](attendees-edit) and resend their confirmation.
 
-**You cannot open this tab.** Owner and admin only. Despite the name, the finance role currently cannot reach the Tickets page at all — see [What each team role can do](roles-permissions).
+**You cannot open this tab.** Owners, admins, finance and viewers can open it. Finance and viewers can read and export but not refund — see [What each team role can do](roles-permissions).

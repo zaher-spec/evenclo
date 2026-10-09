@@ -18,7 +18,7 @@ import express from 'express';
 import multer from 'multer';
 import { randomUUID } from 'crypto';
 import { Storage } from '@google-cloud/storage';
-import { roleGate } from '../auth.js';
+import { roleGate, ownRoutes } from '../auth.js';
 import { assetBucketName, assetUrl } from '../lib/deployment.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { buildForEvent, rebuildEventPackage } from '../venue-build.js';
@@ -44,7 +44,7 @@ const finite = (v) => Number.isFinite(num(v));
 
 export default function venueStaffRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || role === 'checkin'));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || role === 'checkin')));
 
   async function ownEvent(id, tenantId) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id = $1 AND tenant_id = $2`, [id, tenantId]);

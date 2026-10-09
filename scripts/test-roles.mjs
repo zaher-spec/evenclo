@@ -20,15 +20,15 @@ const mkUser = async (role) => {
   const email = `${role}@roles.test`;
   await pool.query(`DELETE FROM users WHERE email=$1`, [email]);
   const { rows: [u] } = await pool.query(
-    `INSERT INTO users (tenant_id,email,role,password_hash,is_active) VALUES ($1,$2,$3,$4,true) RETURNING id`,
-    [ev.tenant_id, email, role, await hashPassword('x')]);
+    `INSERT INTO users (tenant_id,email,first_name,last_name,role,password_hash,is_active) VALUES ($1,$2,$3,$3,$4,$5,true) RETURNING id`,
+    [ev.tenant_id, email, 'Role ' + role, role, await hashPassword('x')]);
   return jwt.sign({ id: u.id, tenant_id: ev.tenant_id, type: 'tenant_user' }, 'test-secret');
 };
 const call = async (tok, m, p, b) => (await fetch('http://localhost:4835/dashboard/api' + p, {
   method: m, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: b ? JSON.stringify(b) : undefined })).status;
 
 console.log('\ncapability matrix');
-t('roles list', TENANT_ROLES.join(',') === 'owner,admin,finance,checkin,viewer');
+t('roles list', TENANT_ROLES.join(',') === 'owner,admin,finance,checkin,viewer,scientific');
 t('finance can money, not admin', can.money('finance') && !can.admin('finance'));
 t('viewer can read only', can.read('viewer') && !can.money('viewer') && !can.admin('viewer'));
 t('only owner manages team', can.manageTeam('owner') && !can.manageTeam('admin'));
@@ -37,7 +37,10 @@ console.log('\nrouter enforcement');
 const fin = await mkUser('finance'), view = await mkUser('viewer'), chk = await mkUser('checkin'), adm = await mkUser('admin'), own = await mkUser('owner');
 // tickets (money surface)
 t('finance can read tickets admin', (await call(fin, 'GET', `/events/${ev.id}/discount-codes`)) === 200);
-t('finance can create a discount code', (await call(fin, 'POST', `/events/${ev.id}/discount-codes`, { code: 'FINX', kind: 'percent', value: 5 })) === 201);
+// Finance READS the tickets area; every write there, discount codes and refunds
+// included, is owner/admin, as it has been since routes/tickets.js was written.
+// Giving finance money WRITES is a product decision, not something to drift into.
+t('finance cannot create a discount code', (await call(fin, 'POST', `/events/${ev.id}/discount-codes`, { code: 'FINX', kind: 'percent', value: 5 })) === 403);
 t('viewer can read tickets admin', (await call(view, 'GET', `/events/${ev.id}/discount-codes`)) === 200);
 t('viewer cannot create a discount code', (await call(view, 'POST', `/events/${ev.id}/discount-codes`, { code: 'VX', kind: 'percent', value: 5 })) === 403);
 t('checkin cannot see the money surface', (await call(chk, 'GET', `/events/${ev.id}/discount-codes`)) === 403);
@@ -53,7 +56,7 @@ t('admin can view the team', (await call(adm, 'GET', '/team')) === 200);
 t('admin cannot invite', (await call(adm, 'POST', '/team/invite', { email: 'new@roles.test', role: 'viewer' })) === 403);
 t('viewer cannot view the team', (await call(view, 'GET', '/team')) === 403);
 globalThis.__sent = [];
-t('owner invites a finance member', (await call(own, 'POST', '/team/invite', { email: 'fin2@roles.test', role: 'finance', first_name: 'F' })) === 201);
+t('owner invites a finance member', (await call(own, 'POST', '/team/invite', { email: 'fin2@roles.test', role: 'finance', first_name: 'F', last_name: 'Inance' })) === 201);
 t('invite email sent with set-password link', globalThis.__sent.length === 1 && /reset-password\.html\?token=/.test(globalThis.__sent[0].html));
 t('duplicate email refused', (await call(own, 'POST', '/team/invite', { email: 'fin2@roles.test', role: 'viewer' })) === 409);
 t('second owner refused', (await call(own, 'POST', '/team/invite', { email: 'o2@roles.test', role: 'owner' })) === 400);

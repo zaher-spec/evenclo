@@ -17,7 +17,7 @@
 // filtered dropdown is a convenience; this is the control.
 import express from 'express';
 import multer from 'multer';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { firstSeat, lastSeat, hasSeat } from '../seat-layout.js';
 import { isDecorKind } from '../seat-decor.js';
 import { readPlan, isReadableType, visionReady, MAX_BYTES } from '../seating-vision.js';
@@ -93,7 +93,7 @@ function cleanGeometry(g) {
 
 export default function seatingAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin'));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin')));
 
   // ── ownership guards ────────────────────────────────────────────────
   async function ownEvent(id, tenantId) {

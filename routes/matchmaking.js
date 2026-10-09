@@ -14,7 +14,7 @@
 // pattern here; two implementations of one table is not.
 
 import express from 'express';
-import { requireTenantUser, roleGate } from '../auth.js';
+import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { weightsFor, rankCandidates, loadSignals, DEFAULT_WEIGHTS } from '../matchmaking.js';
 import { loadDirectory, meetingSettings } from '../meetings.js';
 import { aiReady, tagEvent, clearInferred, suggestInterests, loadCatalogue } from '../match-tagger.js';
@@ -22,7 +22,7 @@ import { rerank, rerankEnabled, withProfiles, viewerProfileText, MAX_RERANK } fr
 
 export default function matchmakingAdminRoutes(pool) {
   const router = express.Router();
-  router.use(roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer')));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => role === 'owner' || role === 'admin' || (req.method === 'GET' && role === 'viewer'))));
 
   async function ownEvent(req, res) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id=$1 AND tenant_id=$2`,

@@ -14,7 +14,7 @@
 // wall can never disagree about what a question says.
 
 import express from 'express';
-import { roleGate, can } from '../auth.js';
+import { roleGate, can, ownRoutes } from '../auth.js';
 import { QA_STATUSES, loadQuestions } from './live.js';
 import { aggregateQuestion } from '../survey-model.js';
 import { generateQrCodePng } from '../email.js';
@@ -24,7 +24,7 @@ export default function liveAdminRoutes(pool) {
   const router = express.Router();
   // Same call as surveys-admin: admins act, the read-only roles watch. Running
   // the screen is an admin job; a viewer projecting the wall is legitimate.
-  router.use(roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role))));
+  router.use(ownRoutes(router, roleGate(pool, (req, role) => can.admin(role) || (req.method === 'GET' && can.read(role)))));
 
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 
