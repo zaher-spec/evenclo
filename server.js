@@ -14,6 +14,7 @@ import { fileURLToPath } from 'url';
 
 import { resolveEvent, requireTenantUser, roleGate, readToken } from './auth.js';
 import { baseDomain } from './lib/deployment.js';
+import { isPublicPath } from './lib/public-files.js';
 import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
 import pagesRoutes from './routes/pages.js';
@@ -1236,11 +1237,17 @@ app.use('/booths', express.static('booths', { maxAge: '365d', immutable: true })
 // public page is one — the event site, the form, the agenda, the portals and
 // the help centre are all rendered by a route. The static .html files are the
 // app's own UI and the kiosks, and none of those belong in an index.
-app.use(express.static('.', {
+//
+// It is behind an allowlist (lib/public-files.js) because the working
+// directory is the whole repo: without it this served auth.js, the routes,
+// the migrations and the schema to anyone. A path that is not listed falls
+// through to a plain 404.
+const serveRoot = express.static('.', {
   setHeaders: (res, path) => {
     if (path.endsWith('.html')) res.set('X-Robots-Tag', 'noindex');
   },
-}));
+});
+app.use((req, res, next) => (isPublicPath(req.path) ? serveRoot(req, res, next) : next()));
 
 app.use((err, req, res, next) => {
   reportError(err, { req, kind: 'request' });
