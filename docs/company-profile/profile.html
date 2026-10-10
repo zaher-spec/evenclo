@@ -1,0 +1,678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>evenclo Company Profile</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/light/style.css">
+<style>
+:root{
+  --night:#14101B; --aub:#2A1B3D; --violet:#6B3FA0; --violet-lift:#9A6BD0;
+  --amber:#E8722C; --amber-lift:#F4995A;
+  --ink:#1A1523; --ink-2:#4B4459; --ink-3:#6E6780; --line:#E3E0EA; --paper:#FFFFFF; --bone:#F6F3F8;
+  --sans:'IBM Plex Sans',system-ui,sans-serif;
+}
+@page{size:A4;margin:0}
+*{box-sizing:border-box}
+html,body{margin:0;background:#D9D5DF;color:var(--ink);font-family:var(--sans);font-size:9.6pt;line-height:1.5;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact;text-rendering:optimizeLegibility}
+.page{width:210mm;height:297mm;margin:10mm auto;background:var(--paper);position:relative;overflow:hidden;
+  padding:21mm 18mm 18mm;display:flex;flex-direction:column;box-shadow:0 2px 24px rgba(20,16,27,.12)}
+@media print{html,body{background:none}.page{margin:0;box-shadow:none;break-after:page}}
+.rh{position:absolute;top:9mm;left:18mm;right:18mm;display:flex;justify-content:space-between;align-items:center;
+  font:500 7.2pt/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3)}
+.rh .wm{font:600 10pt/1 var(--sans);letter-spacing:-.01em;text-transform:none;color:var(--ink)}
+.wm i{color:var(--amber);font-style:normal}
+.rf{position:absolute;bottom:9mm;left:18mm;right:18mm;display:flex;justify-content:space-between;
+  font:400 7.2pt/1 var(--sans);color:var(--ink-3)}
+.map .rh,.map .rf{color:#9C92AE}.map .rh .wm{color:#fff}
+
+h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.02em;color:var(--aub);text-wrap:balance}
+h2{font-size:25pt;line-height:1.08;max-width:160mm}
+h3{font-size:11pt;line-height:1.25;margin-bottom:1.6mm}
+p{margin:0 0 3mm}
+.lede{font-size:11.5pt;line-height:1.5;color:var(--ink-2);font-weight:300;max-width:158mm;margin-top:5mm;text-wrap:pretty}
+.small{font-size:8.3pt;line-height:1.45}
+.muted{color:var(--ink-3)}
+ul.tick{list-style:none;padding:0;margin:0}
+ul.tick li{padding-left:5mm;position:relative;margin-bottom:1.7mm}
+ul.tick li::before{content:"";position:absolute;left:0;top:.66em;width:2.2mm;border-top:1.5px solid var(--amber)}
+.fill{flex:1;min-height:0}
+
+/* screenshots: data-crop="x y w h naturalWidth" in source pixels, applied by the script at the end */
+.shot{margin:0;border-radius:3mm;overflow:hidden;border:1px solid var(--line);background:var(--bone);position:relative;
+  box-shadow:0 1px 2px rgba(42,27,61,.06),0 10px 24px -14px rgba(42,27,61,.24)}
+.shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:top left}
+figure{margin:0}
+figcaption{font:400 7.8pt/1.4 var(--sans);color:var(--ink-3);margin-top:2mm}
+.phone{border-radius:7mm;border:2.2mm solid var(--night);overflow:hidden;background:var(--night);
+  box-shadow:0 14px 30px -14px rgba(20,16,27,.45);aspect-ratio:9/19.5}
+.phone img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
+
+/* layout helpers */
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:5mm 9mm}
+.feat{display:grid;grid-template-columns:repeat(2,1fr);gap:5mm 9mm}
+.feat h3,.g3 h3{font-size:10pt}
+.feat p,.g3 p{font-size:8.4pt;line-height:1.45;margin:0;color:var(--ink-2)}
+.ic{font-size:15pt;color:var(--violet);display:block;margin-bottom:1.5mm}
+.rule{border-top:1.4px solid var(--aub);padding-top:3mm}
+.band{background:var(--aub);color:#E9E1F3;border-radius:3mm;padding:7mm 8mm}
+.band h3{color:#fff}
+.band .muted,.band p{color:#C3B6D4}
+.mt6{margin-top:6mm}.mt8{margin-top:8mm}
+
+/* cover */
+.cover{background:var(--night);color:#fff;padding:22mm 18mm}
+.cover .glow{position:absolute;inset:0;background:
+  radial-gradient(95mm 95mm at 86% 16%,rgba(154,107,208,.30),transparent 70%),
+  radial-gradient(75mm 75mm at 8% 96%,rgba(232,114,44,.22),transparent 70%)}
+.brand{position:relative;display:flex;align-items:center;gap:4mm;font:600 30pt/1 var(--sans);letter-spacing:-.02em;color:#fff}
+.brand i{color:var(--amber);font-style:normal}
+.cover h1{position:relative;color:#fff;font-size:40pt;line-height:1.03;letter-spacing:-.035em;font-weight:600;margin-top:26mm;max-width:165mm}
+.cover h1 em{font-style:normal;color:var(--violet-lift)}
+.cover .sub{position:relative;margin-top:6mm;font-size:12pt;font-weight:300;color:#CFC4DE;max-width:150mm;line-height:1.5}
+.cover .stage{position:absolute;left:18mm;right:-34mm;bottom:28mm;height:108mm}
+.cover .stage .shot{position:absolute;border-color:rgba(255,255,255,.12);box-shadow:0 30px 60px -20px rgba(0,0,0,.7)}
+.cover .foot{position:absolute;left:18mm;right:18mm;bottom:12mm;display:flex;justify-content:space-between;
+  font:400 7.8pt/1 var(--sans);letter-spacing:.04em;color:#A79DB6}
+
+/* the map */
+.map{background:var(--night);color:#EDE6F5;padding:21mm 14mm 16mm}
+.map .glow{position:absolute;inset:0;background:
+  radial-gradient(120mm 80mm at 50% 0%,rgba(107,63,160,.35),transparent 70%),
+  radial-gradient(70mm 70mm at 100% 100%,rgba(232,114,44,.16),transparent 70%)}
+.map h2{color:#fff;position:relative}
+.map .lede{color:#C3B6D4;position:relative}
+/* platform house: pillars (phases), beams (cross-cutting), base (foundation) */
+.house{position:relative;display:grid;grid-template-columns:repeat(3,1fr);column-gap:4.5mm;margin-top:7mm}
+.pillar{grid-row:1/5;border-radius:4mm 4mm 0 0;background:linear-gradient(180deg,rgba(154,107,208,.22),rgba(154,107,208,.06));border:1px solid rgba(154,107,208,.32);border-bottom:0}
+.ph{grid-row:1;display:flex;align-items:center;gap:2.6mm;padding:4.5mm 4.5mm 2mm;position:relative}
+.ph i{width:9mm;height:9mm;border-radius:50%;background:var(--violet);display:grid;place-items:center;font-size:13pt;color:#fff}
+.ph b{font:600 12pt/1.15 var(--sans);color:#fff;letter-spacing:-.01em}
+.mods{grid-row:2;position:relative;padding:0 4.5mm 4mm}
+.mod{padding:2.6mm 0;border-top:1px solid rgba(255,255,255,.12)}
+.mod h4{margin:0 0 .8mm;display:flex;justify-content:space-between;gap:2mm;font:600 9.4pt/1.25 var(--sans);color:#fff}
+.mod h4 span,.beam h4 span,.types span{font-weight:500;font-size:7.6pt;color:var(--amber-lift);white-space:nowrap}
+.mod p{margin:0;font-size:7.7pt;line-height:1.4;color:#C3B6D4}
+.beam{grid-column:1/4;position:relative;margin:0 -2.5mm;border-radius:3mm;padding:3.6mm 5mm;display:grid;grid-template-columns:62mm 1fr;gap:4mm;align-items:center;
+  background:linear-gradient(90deg,rgba(232,114,44,.30),rgba(232,114,44,.14));border:1px solid rgba(244,153,90,.45);backdrop-filter:blur(2px)}
+.beam.b1{grid-row:3;margin-bottom:3mm}.beam.b2{grid-row:4;margin-bottom:5mm}
+.beam h4{margin:0;display:flex;align-items:center;gap:2.4mm;font:600 10.5pt/1.2 var(--sans);color:#fff}
+.beam h4 i{font-size:15pt;color:var(--amber-lift)}
+.beam p{margin:0;font-size:8pt;line-height:1.45;color:#F1E3D8}
+.base{position:relative;border-radius:3mm;background:var(--violet);padding:4.5mm 5mm 5mm}
+.base h4{margin:0 0 3mm;font:600 10.5pt/1 var(--sans);color:#fff}
+.base .row{display:grid;grid-template-columns:repeat(5,1fr);gap:4mm}
+.base .row div{font-size:7.8pt;line-height:1.35;color:#EADFF6}
+.base .row b{display:block;color:#fff;font-size:8.6pt;margin:1.2mm 0 .6mm}
+.base .row i{font-size:15pt;color:#fff}
+.types{position:relative;display:grid;grid-template-columns:repeat(5,1fr);gap:3mm;margin-top:5mm}
+.types div{border:1px solid rgba(255,255,255,.14);border-radius:3mm;padding:3mm 3.4mm;font:600 8.6pt/1.3 var(--sans);color:#fff}
+.types small{display:block;font-weight:400;font-size:7.4pt;color:#9C92AE;margin-bottom:1mm}
+
+/* detail pages: the text leads, screenshots support it */
+.detail{display:grid;grid-template-columns:1fr 62mm;gap:11mm;margin-top:10mm;align-items:start}
+.copy .blk{margin-bottom:8mm}
+.copy.tight .blk{margin-bottom:5mm;break-inside:avoid}
+.copy h3{font-size:13pt;margin-bottom:1.8mm}
+.copy p{font-size:10.5pt;line-height:1.55;color:var(--ink-2);margin:0}
+.copy p.eg{margin-top:2mm;font-size:9.6pt;color:var(--ink-3)}
+.copy p.eg b{color:var(--aub);font-weight:600}
+.side{display:grid;gap:6mm}
+.side figcaption{font-size:7.6pt}
+.phones{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+.page .lede{font-size:12.6pt;max-width:166mm}
+
+/* two ways */
+.ways{display:grid;grid-template-columns:1fr 1fr;gap:5mm;margin-top:8mm}
+.way{border-radius:4mm;padding:6.5mm 7mm;border:1px solid var(--line);background:var(--bone)}
+.way.pm{background:var(--aub);border-color:var(--aub);color:#E9E1F3}
+.way.pm h3{color:#fff}
+.way i.big{font-size:22pt;color:var(--violet);display:block;margin-bottom:3mm}
+.way.pm i.big{color:var(--amber-lift)}
+.way ul.tick li{font-size:8.6pt}
+.way.pm ul.tick li::before{border-color:var(--amber-lift)}
+table.facts{width:100%;border-collapse:collapse;font-size:8.4pt}
+table.facts td{padding:2mm 3mm 2mm 0;border-bottom:1px solid var(--line);vertical-align:top}
+table.facts td:first-child{font-weight:600;color:var(--aub);width:34mm}
+</style>
+</head>
+<body>
+
+<!-- COVER -->
+<section class="page cover">
+  <div class="glow"></div>
+  <div class="brand">
+    <span>evenclo<i>.</i></span>
+  </div>
+  <h1>The A-to-Z <em>Event Management Platform</em></h1>
+  <p class="sub">Registration, payments, check-in, badges, exhibitors, speakers, engagement and reporting, for organisers in Egypt and the Gulf.</p>
+  <div class="stage">
+    <div class="shot" style="left:0;top:12mm;width:128mm" data-crop="214 0 1586 1125 1800"><img src="img/page-editor.jpg" alt="The page editor"></div>
+    <div class="shot" style="left:106mm;top:-6mm;width:104mm;height:70mm;transform:rotate(-2deg)"><img src="img/floorplan.jpg" alt="Floor plan" style="object-position:center"></div>
+    <div class="phone" style="position:absolute;left:132mm;top:30mm;width:42mm;transform:rotate(3deg)"><img src="img/landing-mobile.jpg" alt="The event website on a phone"></div>
+  </div>
+  <div class="foot"><span>Company profile, October 2026</span><span>evenclo.com</span></div>
+</section>
+
+<!-- INTRO + TWO WAYS -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>About evenclo</span></div>
+  <h2>One platform for the whole event.</h2>
+  <p class="lede">evenclo is the event platform your team works from: the website and registration form, ticket sales and payments, invitations, attendee messages, exhibitors and speakers before the event; check-in, badges, floor plans and the apps on the day; and the reports afterwards. One attendee list runs through all of it.</p>
+  <div class="ways">
+    <div class="way">
+      <i class="ph-light ph-cursor-click big"></i>
+      <h3>Self-serve</h3>
+      <p class="small" style="color:var(--ink-2)">Your team builds and runs the event in the browser. No developer, no build step.</p>
+      <ul class="tick">
+        <li>Site, form, tickets and badges built by your own staff</li>
+        <li>Step-by-step guides in English and Arabic at knowledge.evenclo.com</li>
+        <li>Roles for owners, admins, finance, check-in and read-only staff</li>
+      </ul>
+    </div>
+    <div class="way pm">
+      <i class="ph-light ph-user-circle-check big"></i>
+      <h3>Managed by a project manager</h3>
+      <p class="small" style="color:#CFC4DE">We assign an evenclo project manager who sets up and runs the event with you.</p>
+      <ul class="tick">
+        <li>Website, registration form, tickets and payment set up for you</li>
+        <li>Exhibitors and speakers onboarded, badges designed and supplied</li>
+        <li>Your team trained and supported through event day</li>
+      </ul>
+    </div>
+  </div>
+  <div class="fill"></div>
+  <h3 style="font-size:12pt">Built for how events run in this region.</h3>
+  <div class="g3 mt6" style="grid-template-columns:repeat(4,1fr);gap:6mm">
+    <div class="rule"><h3>WhatsApp first</h3><p>Campaigns, templates, delivery tracking and opt-in per person. Email works too; it is not the assumption.</p></div>
+    <div class="rule"><h3>Arabic throughout</h3><p>Pages, forms, badges, messages and reports read right to left. One bilingual event, one attendee list.</p></div>
+    <div class="rule"><h3>Works offline</h3><p>Check-in and lead capture queue on the device and sync when the connection returns.</p></div>
+    <div class="rule"><h3>Local money</h3><p>Card payment through a regional gateway, and bank transfer reconciled as a first-class path.</p></div>
+  </div>
+  <div class="fill"></div>
+  <div class="g2" style="gap:10mm;align-items:end">
+    <table class="facts">
+      <tr><td>Markets</td><td>Egypt and the Gulf</td></tr>
+      <tr><td>Languages</td><td>Arabic and English, right-to-left throughout</td></tr>
+      <tr><td>Delivered as</td><td>Web platform, an attendee app and a staff app</td></tr>
+      <tr><td>Contact</td><td>sales@evenclo.com</td></tr>
+      <tr><td>Web</td><td>evenclo.com</td></tr>
+    </table>
+    <p class="small muted" style="margin:0">Screenshots in this profile come from demonstration events with fictional organisations, people and figures. They show the product, not a customer.</p>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>02</span></div>
+</section>
+
+<!-- THE MAP -->
+<section class="page map">
+  <div class="glow"></div>
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>The platform</span></div>
+  <h2>The platform at a glance.</h2>
+  <p class="lede" style="font-size:10.5pt;margin-top:4mm">Twelve modules across the life of an event, two that run through all of it, and the foundation they share. The numbers point to the page that explains each one.</p>
+  <div class="house">
+    <div class="pillar" style="grid-column:1"></div><div class="pillar" style="grid-column:2"></div><div class="pillar" style="grid-column:3"></div>
+    <div class="ph" style="grid-column:1"><i class="ph-light ph-calendar-plus"></i><b>Before the event</b></div>
+    <div class="ph" style="grid-column:2"><i class="ph-light ph-qr-code"></i><b>On the day</b></div>
+    <div class="ph" style="grid-column:3"><i class="ph-light ph-chart-line-up"></i><b>After the event</b></div>
+    <div class="mods" style="grid-column:1">
+      <div class="mod"><h4>Website and registration <span>p. 4</span></h4><p>Event website, six templates, form builder, conditional logic, attendee types</p></div>
+      <div class="mod"><h4>Tickets and payments <span>p. 5</span></h4><p>Price phases, promo codes, card and bank transfer, group bookings, invoices, refunds</p></div>
+      <div class="mod"><h4>Invitations and messages <span>p. 6</span></h4><p>Tracked invitations, approvals, WhatsApp campaigns, email, app announcements</p></div>
+      <div class="mod"><h4>Exhibitors and speakers <span>p. 7</span></h4><p>Applications, packages, exhibitor portal, sponsors, sessions, speaker portal</p></div>
+    </div>
+    <div class="mods" style="grid-column:2">
+      <div class="mod"><h4>Check-in and badges <span>p. 8</span></h4><p>QR check-in that works offline, badge designer, kiosk, print queue, printed badges</p></div>
+      <div class="mod"><h4>Floor plans and maps <span>p. 9</span></h4><p>Floor plans in 2D and 3D, seating plans, venue maps with offline directions</p></div>
+      <div class="mod"><h4>Running the day <span>p. 10</span></h4><p>Live polls and Q&amp;A, presenter console, announcements, sale at the door</p></div>
+      <div class="mod"><h4>Lead capture <span>p. 14</span></h4><p>Badge scanning at the stand, qualifying questions, catalogue, booth sales</p></div>
+    </div>
+    <div class="mods" style="grid-column:3">
+      <div class="mod"><h4>Reports and exports <span>p. 11</span></h4><p>Attendance, revenue, campaigns and sessions, every report exportable to CSV</p></div>
+      <div class="mod"><h4>Exhibitor ROI <span>p. 14</span></h4><p>Leads, enquiries and cost per lead for each stand, as one sortable table</p></div>
+      <div class="mod"><h4>Certificates and surveys <span>p. 11</span></h4><p>Certificates based on real attendance, event and session feedback</p></div>
+      <div class="mod"><h4>Data and integrations <span>p. 20</span></h4><p>Exports, data requests, signed webhooks, an API for Zapier and Make</p></div>
+    </div>
+    <div class="beam b1"><h4><i class="ph-light ph-users-three"></i>Engagement and networking <span>p. 12</span></h4><p>AI matchmaking, 1:1 meetings and interview tables, connections and chat, leaderboard, rewards store, trivia, photo wall, activity queues</p></div>
+    <div class="beam b2"><h4><i class="ph-light ph-device-mobile"></i>The apps <span>p. 18</span></h4><p>An attendee app branded for your event, and one staff app for your organisers, your door staff and your exhibitors</p></div>
+  </div>
+  <div class="base">
+    <h4>Shared by every module</h4>
+    <div class="row">
+      <div><i class="ph-light ph-identification-card"></i><b>One attendee list</b>Registered once, used everywhere</div>
+      <div><i class="ph-light ph-translate"></i><b>Arabic and English</b>Right to left, throughout</div>
+      <div><i class="ph-light ph-chat-circle-dots"></i><b>WhatsApp first</b>Opt-in recorded per person</div>
+      <div><i class="ph-light ph-wifi-slash"></i><b>Works offline</b>Scans queue and sync later</div>
+      <div><i class="ph-light ph-shield-check"></i><b>Secure by design</b>Roles, two-factor, audit trail</div>
+    </div>
+  </div>
+  <div class="types">
+    <div><small>Built for</small>Trade shows <span>p. 14</span></div>
+    <div><small>Built for</small>Career fairs <span>p. 15</span></div>
+    <div><small>Built for</small>Real estate launches <span>p. 16</span></div>
+    <div><small>Built for</small>Conferences and government <span>p. 17</span></div>
+    <div><small>Delivered</small>Self-serve or managed <span>p. 2</span></div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>03</span></div>
+</section>
+
+<!-- BEFORE: WEBSITE & FORM -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Before the event</span></div>
+  <h2>Website and registration form.</h2>
+  <p class="lede">Your team builds the event's public site and its registration form in the browser, in Arabic or English, with no build step and no developer to book. The site keeps changing until the doors open.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Event website</h3><p>The site lives on the event's own address and is built from sections: hero, agenda, speakers, sponsors, tickets and the registration form. Add pages for the programme, exhibitors, travel and visa under one theme. Typefaces and spacing are set once for the event and every page follows them. Six templates to start from.</p>
+        <p class="eg"><b>In practice:</b> a trade show announces its dates and needs a live site that week, then keeps adding speakers as they confirm, without an agency.</p></div>
+      <div class="blk"><h3>Arabic and English</h3><p>Pages, forms, badges, messages, certificates and reports all read in the right direction with the right typeface. A bilingual event is one event with one attendee list, not two sites that drift apart.</p></div>
+      <div class="blk"><h3>Registration forms</h3><p>Any question, file uploads such as a CV, and Arabic text for every field. Conditional logic shows, hides or requires a question based on earlier answers, and the same rules are checked again on the server, so the form cannot be bypassed.</p></div>
+      <div class="blk"><h3>Attendee types</h3><p>Delegate, VIP, press, speaker, exhibitor staff: each type sees its own questions, gets its own tickets and approval rule, and prints its own badge.</p>
+        <p class="eg"><b>In practice:</b> a medical congress asks doctors for a syndicate number and the press for their outlet, on one form.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="0 0 1440 1900 1440"><img src="img/landing-full.jpg" alt="Event landing page"></div><figcaption>An event landing page: hero, countdown, about, figures and speakers.</figcaption></figure>
+      <figure><div class="shot" data-crop="630 230 880 1400 2160"><img src="img/register-bg.jpg" alt="Registration form"></div><figcaption>The registration form on the event site, over the section's photo.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>04</span></div>
+</section>
+
+<!-- BEFORE: TICKETS & PAYMENTS -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Before the event</span></div>
+  <h2>Tickets and payments.</h2>
+  <p class="lede">Sell tickets online and at the desk, take card payments through a regional gateway in your own name, and treat bank transfer as a normal way to pay, because that is how many sponsors and exhibitors here pay.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Tickets, phases and promo codes</h3><p>Paid and free tickets with capacity limits, early-bird and late price phases, and tickets visible only to some attendee types. Capacity is enforced at the moment of purchase. Promo codes take a percentage or a fixed amount, with limits and dates.</p>
+        <p class="eg"><b>In practice:</b> when the early-bird seats run out, the next buyer sees the standard price automatically, at any hour.</p></div>
+      <div class="blk"><h3>Card and bank transfer</h3><p>Card payment through a regional gateway, with your credentials encrypted. A bank transfer order is held as pending with proof uploaded, marked paid by your finance team, and reconciled against the same records as card sales.</p></div>
+      <div class="blk"><h3>Group and delegation bookings</h3><p>One coordinator books and pays for a party. Every member still gets their own badge, QR and confirmation, and the coordinator can correct names later.</p></div>
+      <div class="blk"><h3>Sale at the door</h3><p>Cash, card terminal or transfer at the registration desk, recorded as the same kind of order as a website sale. A registrant already marked paid cannot be charged twice.</p></div>
+      <div class="blk"><h3>Invoices and refunds</h3><p>Invoice numbers come from the event's own sequence. Full and partial refunds, and a finance role that sees the money without the rest of the setup.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="0 0 1200 1064 1200"><img src="img/tickets-phases.jpg" alt="Ticket price phases"></div><figcaption>Price phases on one ticket, from early bird to late.</figcaption></figure>
+      <figure><div class="shot" data-crop="367 295 733 285 1800"><img src="img/reconciliation.jpg" alt="Reconciliation totals"></div><figcaption>Reconciliation: card, transfer and door sales in one total.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>05</span></div>
+</section>
+
+<!-- BEFORE: INVITATIONS, APPROVALS, COMMS -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Before the event</span></div>
+  <h2>Invitations, approvals and messages.</h2>
+  <p class="lede">Invite the guests you want, approve the registrations that need a check, and reach everyone on the channel they actually read. In this region that is WhatsApp; email is there and works.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Invitations</h3><p>Personal invitations by WhatsApp or email, each with its own link and Accept and Decline in the message. Every guest is tracked from sent to opened to registered, so you chase only those who have not replied.</p>
+        <p class="eg"><b>In practice:</b> a VIP list of ministers, sponsors and press stops being a spreadsheet somebody colours in by hand.</p></div>
+      <div class="blk"><h3>Approvals</h3><p>Hold chosen attendee types for review before they get a badge. Accept or decline from the queue, find duplicates, edit records and resend confirmations from the attendee list.</p></div>
+      <div class="blk"><h3>WhatsApp campaigns</h3><p>Campaigns from your own WhatsApp number with approved templates, audience filters, delivery tracking and opt-in recorded per person. A retried or overlapping send cannot message the same person twice.</p></div>
+      <div class="blk"><h3>Email and scheduled sends</h3><p>Every message the event sends is editable: the confirmation, the joining instructions, the reminder. Scheduled sends run on the venue's clock, whatever timezone your team is in.</p></div>
+      <div class="blk"><h3>App announcements</h3><p>One message to every phone in the app, for everyone, attendees only or exhibitors only. A room change reaches the whole hall at once.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="80 64 1120 1420 1280"><img src="img/invitation.jpg" alt="An invitation"></div><figcaption>A finished invitation, with Accept and Decline.</figcaption></figure>
+      <figure><div class="shot" data-crop="267 62 833 388 1800"><img src="img/approvals.jpg" alt="Attendee list"></div><figcaption>The attendee list, with status and tags.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>06</span></div>
+</section>
+
+<!-- BEFORE: EXHIBITORS & SPEAKERS -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Before the event</span></div>
+  <h2>Exhibitors and speakers.</h2>
+  <p class="lede">Exhibitors and speakers each get their own portal, so the logos, staff names, slides and bios arrive in the platform rather than in a WhatsApp group with forty companies in it.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Applications and packages</h3><p>A public application form with your own questions, an approval queue, and packages that decide what each exhibitor gets: stand space, staff badges, lead licences and logo placements. Stands are sold off the floor plan, paid online or by transfer, or granted.</p></div>
+      <div class="blk"><h3>Exhibitor portal</h3><p>Each exhibitor signs in to find their stand, their package, their deadlines and their staff. Missing items show up on their own, so nobody chases a logo one message at a time.</p></div>
+      <div class="blk"><h3>Sponsors</h3><p>Sponsor tiers with logos and placements across the site and the app, delivered without a designer editing pages each time a sponsor is added.</p></div>
+      <div class="blk"><h3>Sessions and speakers</h3><p>Sessions, tracks, rooms and speakers, entered or imported, published to the site and the app, where attendees build their own agenda.</p></div>
+      <div class="blk"><h3>Speaker portal</h3><p>One emailed link, no password. Speakers read their schedule, fix their profile and photo, and upload slides that go live on the agenda. Sessions stay read-only: a speaker sends a change request as a note, and nothing moves without you. After the talk, they see their Q&amp;A, polls and feedback.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="0 0 1240 800 1240"><img src="img/packages.jpg" alt="Exhibitor packages"></div><figcaption>A package: what the exhibitor gets and must send.</figcaption></figure>
+      <figure><div class="shot" data-crop="0 0 1200 800 1200"><img src="img/speakers.jpg" alt="Speaker record"></div><figcaption>A speaker record with the portal email.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>07</span></div>
+</section>
+
+<!-- ON THE DAY: CHECK-IN & BADGES -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>On the day</span></div>
+  <h2>Check-in and badges.</h2>
+  <p class="lede">The door is where an event is judged. Check-in runs on any phone, tablet or laptop, keeps working when the venue's network fails, and prints each badge as its owner arrives.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>QR check-in</h3><p>Scan the QR from the confirmation, or look people up by name or email. Check in and out per door, and per session with the room's capacity enforced. When the network drops, scans queue on the device and sync when it returns.</p>
+        <p class="eg"><b>In practice:</b> a crowd arrives at once on a saturated network. The phones on the door keep scanning, nothing is lost, and the count is right by the keynote.</p></div>
+      <div class="blk"><h3>Badge designer</h3><p>A badge template for each attendee type, designed at true millimetre size. Name, company, QR, photo and seat come straight from the registration record.</p></div>
+      <div class="blk"><h3>Kiosk and print queue</h3><p>Badges print as people arrive at a self-service kiosk, from a queue your staff fill from their phones, or as a batch PDF. Two desks never print the same badge twice.</p></div>
+      <div class="blk"><h3>Lost badges</h3><p>Reissuing an attendee's QR cancels the old code and any app session opened with it, so a lost badge is useless to whoever picks it up.</p></div>
+      <div class="blk"><h3>Printed badges supplied</h3><p>We can produce the physical badges for you, printed to your design and delivered ready to hand out.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="280 60 755 500 1800"><img src="img/checkin.jpg" alt="Check-in"></div><figcaption>Check-in by QR or name, with the live count.</figcaption></figure>
+      <figure><div class="shot" style="width:46mm" data-crop="0 0 1110 1587 1110"><img src="img/badge.jpg" alt="A printed delegate badge"></div><figcaption>A delegate badge from the designer, as it prints.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>08</span></div>
+</section>
+
+<!-- ON THE DAY: FLOOR / SEATING / VENUE -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>On the day</span></div>
+  <h2>Floor plans, seating and venue maps.</h2>
+  <p class="lede">One drawing serves everyone: your sales team sells stands from it, visitors find their way with it, and guests look up their seat on it.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Floor plans in 2D and 3D</h3><p>Draw halls and aisles over the venue's own plan, lay out stands at real dimensions, and assign companies by dragging them onto a stand, coloured by package. Each stand carries the exhibitor's logo, products and contact. The same plan is published to visitors, including a 3D view, so nobody keeps two versions of the floor.</p></div>
+      <div class="blk"><h3>Seating plans</h3><p>Rooms, tables and rows drawn over the venue's drawing, with seats assigned to real attendees. Seat numbers print on the badge, guests look up their own seat from their link, and the plan can change on the afternoon of the dinner.</p>
+        <p class="eg"><b>In practice:</b> the seating for a gala dinner is still being negotiated at four o'clock. The plan changes on a laptop and every guest's link shows the new seat at once.</p></div>
+      <div class="blk"><h3>Seating from the venue's plan</h3><p>Send the venue's plan as a PDF or an image and its rows are read and proposed for you to check. Nothing is saved until you have looked at it.</p></div>
+      <div class="blk"><h3>Venue maps and directions</h3><p>A map of the whole venue, with directions on the phone that work offline. "You are here" comes from QR signs placed around the venue, not from guessing a position.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="0 0 1800 1296 1800"><img src="img/floorplan.jpg" alt="Exhibition floor plan"></div><figcaption>An exhibition hall with stands, aisles and services.</figcaption></figure>
+      <div class="phones">
+        <figure><div class="phone"><img src="img/app-venue.jpg" alt="Floor plan in the app"></div><figcaption>The plan in the app.</figcaption></figure>
+        <figure><div class="shot" data-crop="392 230 640 580 1800"><img src="img/seating.jpg" alt="Seating plan"></div><figcaption>Dinner tables, seated.</figcaption></figure>
+      </div>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>09</span></div>
+</section>
+
+<!-- ON THE DAY: RUN FROM THE APP -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>On the day</span></div>
+  <h2>Running the event day.</h2>
+  <p class="lede">On the day your team walks the floor, not the office. The staff app carries the dashboard, the door and the decisions waiting on you, and the rooms run their own polls and questions.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>The organiser's phone</h3><p>Live arrivals and pace at the door, one queue of everything waiting on you (approvals, bank transfers, stand applications, meetings), and the full attendee list, searchable by who is inside and who has not arrived.</p></div>
+      <div class="blk"><h3>Live polls and Q&amp;A</h3><p>Polls and audience questions in every session, with upvoting and moderation, shown on the room's screen and on every phone. A presenter console runs the session from the stage.</p>
+        <p class="eg"><b>In practice:</b> a panel takes questions from the whole room instead of two roaming microphones, and the chair sees the most upvoted first.</p></div>
+      <div class="blk"><h3>Announcements</h3><p>A room change or a schedule update goes to every attendee's phone at once.</p></div>
+      <div class="blk"><h3>Badges from anywhere</h3><p>A badge requested on a staff phone prints at the nearest desk, and a lost badge is reissued on the spot.</p></div>
+      <div class="blk"><h3>Offline first</h3><p>Scans and leads are stored on the device when the hall network fails and sync when it returns.</p></div>
+    </div>
+    <div class="side">
+      <div class="phones">
+        <figure><div class="phone"><img src="img/staff-1.jpg" alt="The door, live"></div><figcaption>The door, live.</figcaption></figure>
+        <figure><div class="phone"><img src="img/staff-2.jpg" alt="The queue"></div><figcaption>What waits on you.</figcaption></figure>
+      </div>
+      <figure><div class="phone" style="width:29mm"><img src="img/staff-3.jpg" alt="Who is here"></div><figcaption>Who is here, and who is not.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>10</span></div>
+</section>
+
+<!-- AFTER -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>After the event</span></div>
+  <h2>Reports and exports.</h2>
+  <p class="lede">The report to your client or board comes from what happened, not from three exports pasted together. Every number is read in the venue's own clock and exports exactly as shown.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Attendance</h3><p>Registrations, no-shows, check-in by hour and by door, badges printed, and who sat in which session, not just who bought a pass.</p></div>
+      <div class="blk"><h3>Revenue and campaigns</h3><p>Orders, payment methods, refunds and promo code use, with site traffic and registrations traced to each campaign link.</p></div>
+      <div class="blk"><h3>Exhibitor ROI</h3><p>Leads, enquiries and meetings for every stand, and cost per lead against what the exhibitor actually paid.</p>
+        <p class="eg"><b>In practice:</b> you know which stands had a weak show before the renewal invoice goes out.</p></div>
+      <div class="blk"><h3>Certificates</h3><p>Attendance certificates issued against a rule you set, based on real session scans, and sent by WhatsApp and email.</p></div>
+      <div class="blk"><h3>Surveys</h3><p>Event and session surveys sent only to people who attended, with results per question.</p></div>
+      <div class="blk"><h3>Your data</h3><p>Export attendees, orders, leads, attendance and responses at any time, without a support ticket.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="317 85 1100 330 1800"><img src="img/reports.jpg" alt="Reports menu"></div><figcaption>The reports, by area.</figcaption></figure>
+      <figure><div class="shot" data-crop="317 440 960 470 1800"><img src="img/reports.jpg" alt="Site traffic report"></div><figcaption>Site traffic: views, campaign links and the daily trend.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>11</span></div>
+</section>
+
+<!-- ENGAGEMENT 1 -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Engagement and networking</span></div>
+  <h2>Matchmaking and meetings.</h2>
+  <p class="lede">At many events the value is who you met. evenclo suggests who to meet, says why, and turns each suggestion into a booked meeting with a time and a place.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Matchmaking</h3><p>Attendees and exhibitors pick interests from one list you control. Every suggestion explains itself, for example "Both interested in cold chain", and a suggestion that cannot be explained is never shown. It works from day one, with no history to learn from.</p></div>
+      <div class="blk"><h3>AI fills the gaps</h3><p>Most people never open the interests picker. AI reads what they already told you, such as their headline, registration answers and an exhibitor's products, and maps it onto your list. A guess is labelled as a guess and is replaced the moment the person picks for themselves.</p></div>
+      <div class="blk"><h3>1:1 meetings</h3><p>Attendees book exhibitors and each other in open slots, from real availability. A stand keeps one diary however many staff it has, and can run several interview tables at once. You can also schedule a hosted-buyer programme in bulk; both sides get the time and place.</p></div>
+      <div class="blk"><h3>Connections and chat</h3><p>A delegate directory people choose to appear in, connection requests, and chat that opens only once both sides accept. Nobody hands out a phone number.</p></div>
+      <div class="blk"><h3>Privacy built in</h3><p>Networking is off until you switch it on. "Do not book me" and "do not list me" are separate choices for each attendee.</p></div>
+    </div>
+    <div class="side">
+      <div class="phones">
+        <figure><div class="phone"><img src="img/app-a3.jpg" alt="Who to meet"></div><figcaption>Who to meet, and why.</figcaption></figure>
+        <figure><div class="phone"><img src="img/app-a6.jpg" alt="Meetings"></div><figcaption>Confirmed meetings.</figcaption></figure>
+      </div>
+      <figure><div class="shot" data-crop="492 140 1084 280 1800"><img src="img/matchmaking.jpg" alt="Matchmaking coverage"></div><figcaption>Coverage: how many people can be matched.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>12</span></div>
+</section>
+
+<!-- ENGAGEMENT 2 -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Engagement and networking</span></div>
+  <h2>Leaderboard, rewards and trivia.</h2>
+  <p class="lede">Give attendees a reason to open the app all day, and give sponsors something to attach a prize to. Points come from things people already do at the event.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Leaderboard</h3><p>Session check-ins, stand visits, connections, meetings and answers earn points. You set what each is worth and which sessions count for more. Ties share a place, and anyone hidden from the directory stays off the board.</p>
+        <p class="eg"><b>In practice:</b> more points for the stands at the quiet end of the hall on day two.</p></div>
+      <div class="blk"><h3>Rewards store</h3><p>Points buy perks from you or from a stand: a speaker meeting, a stand discount, a dinner seat. Limits are binding, first come first served.</p></div>
+      <div class="blk"><h3>Trivia</h3><p>Push a question with three answers to every phone. The countdown is the same second on every screen, each person answers once, and a right answer earns points on the board.</p></div>
+      <div class="blk"><h3>Photo wall</h3><p>Attendees post photos and short clips in the app. You approve, pin or block.</p></div>
+      <div class="blk"><h3>Activity queues</h3><p>A demo or a game at a stand: attendees join the queue by scanning and walk away until their turn.</p></div>
+    </div>
+    <div class="side">
+      <div class="phones">
+        <figure><div class="phone"><img src="img/app-a4.jpg" alt="Leaderboard"></div><figcaption>The board and your points.</figcaption></figure>
+        <figure><div class="phone"><img src="img/app-a8.jpg" alt="Trivia"></div><figcaption>A live trivia question.</figcaption></figure>
+      </div>
+      <figure><div class="shot" data-crop="504 410 1060 720 1800"><img src="img/leaderboard.jpg" alt="Points settings"></div><figcaption>What each action is worth, set by you.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>13</span></div>
+</section>
+
+<!-- TRADE SHOWS -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>By event type</span></div>
+  <h2>Trade shows and exhibitions.</h2>
+  <p class="lede">At a trade show the exhibitor is your second customer. They get their own portal and app, and you get the numbers that renew their stand.</p>
+  <figure class="mt8"><div class="shot" data-crop="80 150 2240 1180 2400"><img src="img/booths-illustration.jpg" alt="Illustration of branded stands in a 3D hall"></div><figcaption>Illustration: stands of different builds on the hall plan, each carrying its exhibitor's logo.</figcaption></figure>
+  <div class="copy tight" style="margin-top:7mm;columns:2;column-gap:10mm">
+      <div class="blk"><h3>Stands sold from the floor plan</h3><p>Exhibitors pick an available stand on the plan and pay online or by transfer; you approve or grant. The same plan is what visitors use to find them.</p></div>
+      <div class="blk"><h3>Lead capture on the stand</h3><p>Stand staff scan a badge and the lead card opens with the answers that visitor gave at registration. Your own qualifying questions appear on every card, so every exhibitor leaves with a comparable file. Scanning works offline, and leads can flow into the exhibitor's own CRM.</p>
+        <p class="eg"><b>In practice:</b> the hall network keeps dropping over three days. Nothing is lost, and the sales team gets job titles and answers, not a list of names.</p></div>
+      <div class="blk"><h3>Catalogues and booth sales</h3><p>Exhibitors list their products. A visitor's enquiry becomes a lead for that stand, and booth sales settle into the exhibitor's own payment gateway, never ours.</p></div>
+      <div class="blk"><h3>Meetings with buyers</h3><p>Visitors book meetings with a stand in its open slots, and you can schedule a hosted-buyer programme in bulk. Both sides get the time and place, and the stand keeps one diary for all its staff.</p></div>
+      <div class="blk"><h3>Booth ROI</h3><p>Every stand sees its own leads, enquiries, meetings and cost per lead during the event, while there is still time to act. You read all stands as one sortable table.</p></div>
+</div>
+  <div class="rf"><span>evenclo company profile</span><span>14</span></div>
+</section>
+
+<!-- CAREER FAIRS -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>By event type</span></div>
+  <h2>Career fairs and job expos.</h2>
+  <p class="lede">Candidates register with a CV, employers post jobs and interview at their stand, and you report who was hired. At a career fair the platform speaks of employers and candidates instead of exhibitors and leads.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Candidates</h3><p>Register with a CV and a career profile, browse jobs by category, level and type, and apply in one tap. Their profile and CV go with every application.</p></div>
+      <div class="blk"><h3>Employers</h3><p>Post jobs and a careers page, scan candidates at the stand, run several interview tables at once, and mark each candidate shortlisted, interviewed, offered or hired.</p></div>
+      <div class="blk"><h3>Outcome report</h3><p>Who came, applied, was interviewed, offered and hired, by employer, and split by sex, governorate, university, career level and age. Each step counts people, not scans, so the funnel always adds up.</p></div>
+      <div class="blk"><h3>National ID</h3><p>Where you ask for an Egyptian national ID, the report reads birth date, governorate and sex from the number itself, so the breakdown does not depend on a dropdown someone skipped.</p></div>
+      <div class="blk"><h3>Consent and privacy</h3><p>A CV is shared only with employers the candidate met, only when the candidate consents, and every view is logged. National ID numbers are never shared with employers.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="phone" style="width:40mm"><img src="img/jobs-m.jpg" alt="Job board"></div><figcaption>The job board on a phone.</figcaption></figure>
+      <figure><div class="shot" data-crop="440 130 1200 230 1800"><img src="img/career-report.jpg" alt="Hiring funnel"></div><figcaption>The funnel from registered to hired.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>15</span></div>
+</section>
+
+<!-- REAL ESTATE -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>By event type</span></div>
+  <h2>Real estate launches.</h2>
+  <p class="lede">Visitors walk through a 3D model of the development, compare units and payment terms, and reserve a specific unit. The reservation is an ordinary registration, so the launch event and the sales pipeline are one list.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>3D property explorer</h3><p>The developer supplies 3D models of an apartment, a building or a whole compound. They are prepared in the browser, with no outside pipeline. Visitors orbit the model and cut through it to see the furnished layout.</p></div>
+      <div class="blk"><h3>From masterplan to unit</h3><p>A visitor clicks a building to walk into it, then a unit type, then a specific apartment. One unit-type model is linked from every tower that has it rather than copied into each.</p></div>
+      <div class="blk"><h3>Camera views without a specialist</h3><p>Each view a visitor flies to is set by orbiting to the shot and saving it. No 3D specialist and no hand-written camera settings.</p></div>
+      <div class="blk"><h3>Live availability</h3><p>Units, floors and prices with available or reserved status, and the developer's down payment and instalment terms.</p></div>
+      <div class="blk"><h3>Reserve to register</h3><p>Reserving opens your registration form with the unit already attached. The visitor gets the usual QR, and the unit appears on their record and in the sales team's export.</p>
+        <p class="eg"><b>In practice:</b> a launch weekend where the alternative is a printed masterplan and a salesperson with a tablet.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" style="border-color:#222" data-crop="300 200 1040 860 1800"><img src="img/explore.jpg" alt="3D unit model"></div><figcaption>A unit in the explorer, cut open.</figcaption></figure>
+      <figure><div class="shot" style="border-color:#222" data-crop="1335 18 448 420 1800"><img src="img/explore.jpg" alt="Unit availability"></div><figcaption>Units, prices and terms, live.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>16</span></div>
+</section>
+
+<!-- CONFERENCES & GOVERNMENT -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>By event type</span></div>
+  <h2>Conferences, corporate and government events.</h2>
+  <p class="lede">Programmes with parallel tracks, seated dinners, delegations and ministries that publish in Arabic first. The same platform, with the controls these events ask for.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Programme and attendance</h3><p>Multi-track agendas with personal schedules in the app, and check-in at the door of every session. You learn which sessions filled, which emptied and who actually sat in the room.</p></div>
+      <div class="blk"><h3>Live polls, Q&amp;A and feedback</h3><p>Polls and moderated questions in every session, a presenter console on the stage, and session feedback sent only to the people who were in the room.</p></div>
+      <div class="blk"><h3>Certificates</h3><p>Certificates of attendance issued only to those who meet your rule, based on the session scans. When an accreditation body asks how you know someone attended, the answer is the scans.</p></div>
+      <div class="blk"><h3>Seated dinners</h3><p>Seating plans with the seat number on the badge and on each guest's own link.</p></div>
+      <div class="blk"><h3>Government and ministry events</h3><p>Fully bilingual publishing, Arabic first if you choose. Delegations booked by one coordinator under one invoice. Staff access separated by role, with two-factor sign-in and single sign-on, and a full audit trail of who changed what.</p></div>
+    </div>
+    <div class="side">
+      <figure><div class="shot" data-crop="392 230 1284 578 1800"><img src="img/seating.jpg" alt="Seating plan"></div><figcaption>A gala dinner, seated.</figcaption></figure>
+      <figure><div class="shot" data-crop="60 210 1700 430 1784"><img src="img/sessions.jpg" alt="Session check-ins"></div><figcaption>Who checked in to each session.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>17</span></div>
+</section>
+
+<!-- ATTENDEE APP -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>The apps</span></div>
+  <h2>The attendee app.</h2>
+  <p class="lede">Your event, branded, in every attendee's pocket. The app shows only what your event uses: an agenda tab appears because there are sessions, not because a box was ticked.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Your brand</h3><p>The app carries your event's name, colours and logo, and shows only the features your event actually uses.</p></div>
+      <div class="blk"><h3>Badge and sign-in</h3><p>Attendees sign in with a code sent to their email or with the link in their confirmation. The QR badge is always in the app.</p></div>
+      <div class="blk"><h3>Programme and agenda</h3><p>The programme by day and track, a personal agenda, the speakers, and live polls and questions in every session.</p></div>
+      <div class="blk"><h3>Meetings and people</h3><p>Who to meet and why, booked meetings with their time and place, connections and chat.</p></div>
+      <div class="blk"><h3>The venue</h3><p>The venue map with directions, the floor plan, exhibitors and their catalogues, and the attendee's own seat.</p></div>
+      <div class="blk"><h3>Engagement</h3><p>The leaderboard and points, the rewards store, live trivia, activity queues and the photo wall.</p></div>
+      <div class="blk"><h3>Alerts and certificates</h3><p>Announcements from you, reminders, and the certificate when it is issued.</p></div>
+    </div>
+    <div class="side">
+      <div class="phones">
+        <figure><div class="phone"><img src="img/app-a1.jpg" alt="Home"></div><figcaption>Home: today and next.</figcaption></figure>
+        <figure><div class="phone"><img src="img/app-a2.jpg" alt="Programme"></div><figcaption>The programme.</figcaption></figure>
+        <figure><div class="phone"><img src="img/app-a7.jpg" alt="Rewards"></div><figcaption>Rewards store.</figcaption></figure>
+        <figure><div class="phone"><img src="img/app-a5.jpg" alt="All features"></div><figcaption>Everything, one tap away.</figcaption></figure>
+      </div>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>18</span></div>
+</section>
+
+<!-- STAFF APP -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>The apps</span></div>
+  <h2>The staff app.</h2>
+  <p class="lede">One app for your organisers, your door staff and your exhibitors. Each person sees only what their role needs, and access ends when you remove it, not at their next sign-in.</p>
+  <div class="detail">
+    <div class="copy">
+      <div class="blk"><h3>Organisers</h3><p>Live numbers, approvals, announcements, WhatsApp, tickets, invitations, seating, matchmaking and reports on the move. Sell a ticket at the door, reissue a lost badge or send a badge to the print desk from the phone.</p>
+        <p class="eg"><b>In practice:</b> walking the floor on day two and doing from the phone what would otherwise mean a walk back to a laptop.</p></div>
+      <div class="blk"><h3>Check-in staff</h3><p>A fast scanner for each door, in and out, with offline queueing and badge printing requests. Temporary staff get the door and nothing else.</p></div>
+      <div class="blk"><h3>Exhibitors</h3><p>Scan and rate leads, add notes, manage the catalogue and orders, run the meeting diary and see the stand's own numbers. Leads export to a spreadsheet or flow to their CRM.</p></div>
+      <div class="blk"><h3>Who sees what</h3><p>Owner, admin, finance, check-in and viewer roles decide what each person can see and change. A role change or a deactivation takes effect immediately, on the phone as on the dashboard.</p></div>
+      <div class="blk"><h3>Works without signal</h3><p>Door scans and stand leads are written to the phone first and sync when the connection returns, so a dropped network never loses a scan.</p></div>
+    </div>
+    <div class="side">
+      <div class="phones">
+        <figure><div class="phone"><img src="img/staff-more.jpg" alt="Organiser menu"></div><figcaption>Organiser: everything you run.</figcaption></figure>
+        <figure><div class="phone"><img src="img/staff-leads.jpg" alt="Leads"></div><figcaption>Exhibitor: leads, rated.</figcaption></figure>
+      </div>
+      <figure><div class="phone" style="width:29mm"><img src="img/staff-diary.jpg" alt="Meeting diary"></div><figcaption>Exhibitor: the meeting diary.</figcaption></figure>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>19</span></div>
+</section>
+
+<!-- SECURITY -->
+<section class="page">
+  <div class="rh"><span class="wm">evenclo<i>.</i></span><span>Security and data</span></div>
+  <h2>Security and data protection.</h2>
+  <p class="lede">These protections are built into the platform and checked by automated tests on every release. A July 2026 internal security review is documented and its findings are closed; the notes are available to your security team on request.</p>
+  <div class="feat sec" style="margin-top:10mm;gap:10mm 12mm">
+    <div class="rule"><i class="ph-light ph-lock-key ic"></i><h3>Access control</h3><p>Two-factor sign-in for owners and admins, single sign-on over SAML and OIDC, and role changes that take effect on the next click.</p></div>
+    <div class="rule"><i class="ph-light ph-list-magnifying-glass ic"></i><h3>Audit trail</h3><p>Every change by your staff or ours is recorded: who, what, when, on which record. The log cannot be edited.</p></div>
+    <div class="rule"><i class="ph-light ph-shield-check ic"></i><h3>Data separation</h3><p>Every record belongs to one event and one organiser account, enforced in the database queries themselves.</p></div>
+    <div class="rule"><i class="ph-light ph-key ic"></i><h3>Credentials</h3><p>Payment gateway keys are encrypted at rest and never shown or logged. Sign-in is rate-limited per address and per account.</p></div>
+    <div class="rule"><i class="ph-light ph-user-switch ic"></i><h3>Data requests</h3><p>Export or erase one person's data, including uploaded files, for data-subject requests.</p></div>
+    <div class="rule"><i class="ph-light ph-plugs-connected ic"></i><h3>Integration</h3><p>Signed webhooks and an API for Zapier and Make, so your CRM receives registrations and leads as they happen.</p></div>
+  </div>
+  <div class="fill"></div>
+  <div class="band">
+    <h3 style="font-size:13pt;margin-bottom:4mm">What we do not do.</h3>
+    <div class="g2" style="gap:4mm 9mm">
+      <p class="small" style="margin:0"><b style="color:#fff">No video streaming or virtual hosting.</b> The programme, polls and Q&amp;A run in the room.</p>
+      <p class="small" style="margin:0"><b style="color:#fff">We never hold an exhibitor's sales money.</b> Booth sales settle into the exhibitor's own gateway.</p>
+      <p class="small" style="margin:0"><b style="color:#fff">No venue sourcing,</b> hotel room blocks, catering, travel or accounting.</p>
+      <p class="small" style="margin:0"><b style="color:#fff">No self-service sign-up.</b> Accounts are opened with us.</p>
+    </div>
+  </div>
+  <div class="rf"><span>evenclo company profile</span><span>20</span></div>
+</section>
+
+<!-- BACK COVER -->
+<section class="page cover">
+  <div class="glow" style="background:radial-gradient(110mm 110mm at 50% 45%,rgba(154,107,208,.28),transparent 70%),radial-gradient(60mm 60mm at 90% 100%,rgba(232,114,44,.2),transparent 70%)"></div>
+  <div class="brand">
+    <svg width="34" height="34" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#2A1B3D"/><circle cx="32" cy="10" r="6" fill="#9A6BD0"/><circle cx="54" cy="32" r="6" fill="#9A6BD0"/><circle cx="32" cy="54" r="6" fill="#9A6BD0"/><circle cx="10" cy="32" r="6" fill="#9A6BD0"/><circle cx="32" cy="32" r="11" fill="#E8722C"/></svg>
+    <span>evenclo<i>.</i></span>
+  </div>
+  <h1 style="margin-top:58mm">Run it yourself, or let us run it <em>with you.</em></h1>
+  <p class="sub">Thirty minutes, screen shared, on your own event, in Arabic or English.</p>
+  <div style="position:relative;margin-top:16mm;display:grid;grid-template-columns:repeat(3,1fr);gap:8mm;max-width:170mm">
+    <div><div style="font:500 7.4pt/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#A79DB6">Sales</div><div style="font:500 13pt/1.3 var(--sans);margin-top:3mm">sales@evenclo.com</div></div>
+    <div><div style="font:500 7.4pt/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#A79DB6">Website</div><div style="font:500 13pt/1.3 var(--sans);margin-top:3mm">evenclo.com</div></div>
+    <div><div style="font:500 7.4pt/1 var(--sans);letter-spacing:.08em;text-transform:uppercase;color:#A79DB6">Help centre</div><div style="font:500 13pt/1.3 var(--sans);margin-top:3mm">knowledge.evenclo.com</div></div>
+  </div>
+  <div class="foot"><span>Company profile, October 2026</span><span>evenclo.com</span></div>
+</section>
+
+<script>
+// Crop a screenshot to a source-pixel rectangle: the frame takes the crop's aspect, so it is never taller than the image.
+for (const s of document.querySelectorAll('.shot[data-crop]')) {
+  const [x, y, w, h, nw] = s.dataset.crop.split(/\s+/).map(Number);
+  s.style.aspectRatio = `${w} / ${h}`;
+  s.querySelector('img').style.cssText += `position:absolute;height:auto;max-width:none;object-fit:initial;width:${nw / w * 100}%;left:${-x / w * 100}%;top:${-y / h * 100}%`;
+}
+</script>
+</body>
+</html>
