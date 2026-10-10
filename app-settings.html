@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Mobile app — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
@@ -20,7 +20,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .card h3 { font-size:14px; margin-bottom:3px; }
 .card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
 .hint { font-size:11px; color:var(--dim); line-height:1.5; }
-.warn { background:#fff6e8; border:1px solid #f0dcc0; color:#8a5200; border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
+.warn { background:rgba(255,163,69,.13); border:1px solid rgba(255,163,69,.4); color:var(--wn); border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
 
 /* One module: switch, name, and the reason it might not show. The switch is a
    bare checkbox — dashboard-skin.css turns every checkbox outside a table into
@@ -36,7 +36,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .mod.off { opacity:.55; }
 .mod.off .rename { display:none; }
 .tag { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); margin-left:7px; vertical-align:1px; }
-.tag.none { background:#fdecef; color:var(--danger); }
+.tag.none { background:rgba(179,38,30,.08); color:var(--danger); }
 
 /* Brand: two uploads side by side, two colours under them. */
 .brand { display:flex; gap:22px; flex-wrap:wrap; }
@@ -61,7 +61,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Mobile app</h1><p class="tx-sub">What the attendee app shows for this event, and how it looks.</p></div></div>
 <div class="wrap">
   <div class="card">
     <h3>What the app shows</h3>

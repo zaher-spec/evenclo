@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Chat — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --purple2:#624185; --accent:#FFA345; --bg:#f5f3f9; --bg2:#fff; --surface:#fff; --surface2:var(--tint);
   --border:#e0d9ec; --border-lt:#c9bede; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
@@ -31,11 +31,10 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Networking &amp; chat</h1><p class="tx-sub">Attendees see who they should meet, can find each other, and can connect and chat. Suggestions are ranked from shared categories plus what people have already done here — sessions saved, stands scanned.</p></div></div>
 <div class="wrap">
   <div class="card">
-    <h3>Networking &amp; chat</h3>
-    <p class="sub">Attendees see who they should meet, can find each other, and can connect and chat. Suggestions are ranked from shared categories plus what people have already done here — sessions saved, stands scanned.</p>
     <div class="fp-switches">
       <label><input type="checkbox" id="nw-on" /> <b>Turn networking on</b><span class="hint" style="color:var(--danger)">This publishes a delegate list to every confirmed attendee. They can hide themselves, but the default is visible.</span></label>
     </div>

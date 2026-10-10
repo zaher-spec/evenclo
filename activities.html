@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Activity queues — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
@@ -25,8 +25,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
 .link-danger { color:var(--danger); }
 .pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); text-transform:capitalize; }
-.pill-danger { background:#fdeaee; color:var(--danger); }
-.pill-ok { background:#e8f7f0; color:var(--ok); }
+.pill-danger { background:rgba(179,38,30,.08); color:var(--danger); }
+.pill-ok { background:rgba(30,123,69,.09); color:var(--ok); }
 
 .act { display:flex; gap:12px; align-items:flex-start; padding:13px 0; border-bottom:1px solid var(--border); }
 .act:last-child { border-bottom:none; }
@@ -60,16 +60,12 @@ td { padding:8px; border-bottom:1px solid var(--border); overflow-wrap:anywhere;
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Activity queues</h1><p class="tx-sub">Games and demos at stands. An attendee scans the activity's printed code to take a place in the line; a member of the stand's staff scans their badge to start their turn, and that is what lands in the exhibitor's report and scores points. Exhibitors can add and run their own from the exhibitor app.</p></div></div>
 <div class="wrap">
 
   <div class="card">
-    <h3>Activity queues</h3>
-    <p class="sub">Games and demos at stands. An attendee scans the activity's printed code to take
-      a place in the line; a member of the stand's staff scans their badge to start their turn, and
-      that is what lands in the exhibitor's report and scores points. Exhibitors can add and run
-      their own from the exhibitor app.</p>
-  </div>
+    </div>
 
   <div class="card">
     <h3 id="form-title">Add an activity</h3>

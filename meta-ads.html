@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Meta Ads — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
@@ -24,8 +24,8 @@ h2 { font-size:15px; margin-bottom:4px; }
 .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
 .muted { color:var(--text-muted); font-size:13px; padding:14px 4px; }
 .pill { font-size:11px; font-weight:800; padding:3px 8px; border-radius:20px; text-transform:uppercase; }
-.pill.on { background:#e2f6ec; color:var(--ok); }
-.pill.off { background:#fbe1e8; color:var(--danger); }
+.pill.on { background:rgba(30,123,69,.09); color:var(--ok); }
+.pill.off { background:rgba(179,38,30,.08); color:var(--danger); }
 table { width:100%; border-collapse:collapse; font-size:13.5px; }
 th,td { text-align:start; padding:9px 10px; border-bottom:1px solid var(--border); }
 th { font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
@@ -33,14 +33,14 @@ tr:last-child td { border-bottom:none; }
 .kv { display:grid; grid-template-columns:140px 1fr; gap:6px 12px; font-size:13px; margin-top:10px; }
 .kv b { color:var(--text-muted); font-weight:600; }
 .banner { padding:10px 14px; border-radius:10px; font-size:13px; margin-bottom:16px; }
-.banner.ok { background:#e2f6ec; color:var(--ok); }
-.banner.err { background:#fbe1e8; color:var(--danger); }
+.banner.ok { background:rgba(30,123,69,.09); color:var(--ok); }
+.banner.err { background:rgba(179,38,30,.08); color:var(--danger); }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
 <script src="/shell.js"></script>
-<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+<div class="topbar"><a href="#" id="back" style="display:none">evenclo</a><span id="ev" style="display:none">…</span><div class="tx-head"><h1 class="tx-title">Meta Ads</h1><p class="tx-sub">Facebook and Instagram campaigns for this event.</p></div></div>
 <div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
 
 <script>

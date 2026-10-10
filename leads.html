@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Leads — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --accent:#FFA345; --bg:#f5f3f9; --surface:#ffffff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; --ok:#1f9d68; --warm:#e08a1e; --cold:#3f7cc4; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
@@ -33,7 +33,7 @@ tr:last-child td { border-bottom:none; }
 .switch.on::after { left:21px; }
 .fields { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 14px; }
 .fld { display:inline-flex; align-items:center; gap:7px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); cursor:pointer; font-size:13.5px; }
-.fld.on { border-color:var(--purple); background:#efeaf6; }
+.fld.on { border-color:var(--purple); background:var(--tint); }
 .fld.locked { opacity:.7; cursor:not-allowed; background:var(--surface2); }
 textarea,input,select { font-family:inherit; font-size:14px; padding:10px; border:1px solid var(--border); border-radius:10px; background:var(--surface); color:var(--text); width:100%; }
 textarea { min-height:56px; resize:vertical; }
@@ -46,7 +46,7 @@ textarea { min-height:56px; resize:vertical; }
 .qitem .qn { font-weight:700; } .qitem .qk { font-size:12px; color:var(--text-muted); }
 .qadd { display:grid; grid-template-columns:1fr 150px 1fr auto; gap:8px; margin-top:12px; align-items:center; }
 .pill { font-size:11px; font-weight:800; padding:3px 8px; border-radius:20px; text-transform:uppercase; }
-.pill.hot { background:#fbe1e8; color:var(--danger); } .pill.warm { background:#fbeecf; color:var(--warm); } .pill.cold { background:#e2edfb; color:var(--cold); }
+.pill.hot { background:rgba(179,38,30,.08); color:var(--danger); } .pill.warm { background:rgba(255,163,69,.13); color:var(--warm); } .pill.cold { background:rgba(37,99,235,.09); color:var(--cold); }
 .muted { color:var(--text-muted); font-size:13px; padding:14px 4px; }
 .right { margin-inline-start:auto; }
 .save-row { display:flex; align-items:center; gap:12px; margin-top:12px; }
@@ -69,10 +69,10 @@ a.export { color:var(--purple); font-weight:700; text-decoration:none; font-size
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
 <script src="/shell.js"></script>
 <script src="/tz-browser.js"></script>
-<div class="top"><a href="#" id="back">‹ evenclo<span>.</span></a><span class="ev" id="ev">…</span></div>
+<div class="topbar"><a href="#" id="back" style="display:none">evenclo</a><span id="ev" style="display:none">…</span><div class="tx-head"><h1 class="tx-title">Leads</h1><p class="tx-sub">Badge scans and enquiries captured at the stands, and what exhibitors may see.</p></div></div>
 <div class="wrap" id="wrap"><div class="muted">Loading…</div></div>
 
 <script>

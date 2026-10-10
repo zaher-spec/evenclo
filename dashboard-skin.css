@@ -299,6 +299,7 @@ body.tx .tabs {
   gap:2px; margin:18px 32px 0; padding:3px; flex-shrink:0;
   background:var(--wl); border:1px solid var(--bd); border-radius:10px;
 }
+body.tx .wrap .tabs { margin:0 0 16px; max-width:100%; }
 body.tx .tab {
   padding:6px 14px; margin:0; border:0; border-radius:7px; background:none; box-shadow:none;
   font:inherit; font-size:13px; font-weight:500; color:var(--tx2); cursor:pointer; white-space:nowrap;

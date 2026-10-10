@@ -128,6 +128,7 @@
     if (/webhooks\.html/.test(p)) return 'webhooks';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/real-estate\.html/.test(p)) return 'real-estate';
+    if (/dashboard\.html/.test(p)) return 'events';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';
       return 'overview';
@@ -552,7 +553,7 @@
     // Tenant-level pages (e.g. team.html) have no event in scope. Rather than a
     // blank panel, show the surfaces that make sense without one.
     if (!eventObj) {
-      const tenantItems = [`<a href="/dashboard.html">${svg('back')}Dashboard</a>`];
+      const tenantItems = [`<a href="/dashboard.html" class="${cur === 'events' ? 'es-active' : ''}">${svg('program')}Events</a>`];
       if (role === 'owner' || role === 'admin') {
         tenantItems.push(`<a href="/team.html" class="${cur === 'team' ? 'es-active' : ''}">${svg('team')}Team</a>`);
       }
@@ -613,6 +614,8 @@
   }
 
   window.EvenShell = {
+    // dashboard.html signs in without a reload; this is how the sidebar finds out.
+    refresh() { boot(); },
     setEvent(ev) {
       if (!ev) return;
       eventObj = { id: ev.id, title: ev.title, slug: ev.slug, career_fair: !!ev.career_fair };

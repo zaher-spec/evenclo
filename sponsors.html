@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Sponsors — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
@@ -45,7 +45,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Sponsors</h1><p class="tx-sub">The sponsors shown in the attendee app, grouped by tier.</p></div></div>
 <div class="wrap">
   <div class="card">
     <h3>Add a sponsor</h3>

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Trivia — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
@@ -24,7 +24,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .send-row { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:16px; flex-wrap:wrap; }
 .send-row .btns { display:flex; gap:8px; }
 .hint { font-size:11px; color:var(--dim); line-height:1.5; }
-.warn { background:#fff6e8; border:1px solid #f0dcc0; color:#8a5200; border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
+.warn { background:rgba(255,163,69,.13); border:1px solid rgba(255,163,69,.4); color:var(--wn); border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
 .count { display:inline-flex; gap:5px; align-items:baseline; }
 .count b { font-size:15px; font-variant-numeric:tabular-nums; }
 /* An answer row: the radio IS the "this one is right" control, so there is no
@@ -49,7 +49,7 @@ details.ar [dir=rtl] { font-family:'Cairo','Tajawal',-apple-system,sans-serif; }
 .bar .b.right .lbl { font-weight:700; }
 .bar .b .n { flex:none; width:34px; text-align:right; font-variant-numeric:tabular-nums; color:var(--muted); }
 .pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); text-transform:capitalize; }
-.pill.live { background:#e6f7ef; color:var(--ok); }
+.pill.live { background:rgba(30,123,69,.09); color:var(--ok); }
 .link { background:none; border:none; color:var(--purple2); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
 .link-danger { color:var(--danger); }
 #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
@@ -57,7 +57,8 @@ details.ar [dir=rtl] { font-family:'Cairo','Tajawal',-apple-system,sans-serif; }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Trivia</h1><p class="tx-sub">Timed questions pushed to the app. A right answer earns leaderboard points.</p></div></div>
 <div class="wrap">
   <div class="card">
     <h3 id="form-h">Ask a trivia question</h3>

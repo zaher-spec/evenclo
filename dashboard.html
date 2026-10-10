@@ -142,12 +142,12 @@
     padding: 8px 14px; font-size: 13px; font-weight: 600; box-shadow: var(--sh-1);
     transition: background .15s, border-color .15s;
   }
-  .btn-secondary:hover { background: #f6f4f9; border-color: #ddd6e8; }
+  .btn-secondary:hover { background: var(--wl); border-color: var(--border-lt); }
   .btn-danger { background: var(--surface); color: var(--danger); border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; font-size: 13px; font-weight: 600; }
-  .btn-danger:hover { background: #fdecea; border-color: #f0c9c4; }
+  .btn-danger:hover { background: rgba(179,38,30,.08); border-color: rgba(179,38,30,.3); }
   .btn-text { background: none; border: none; color: var(--text-muted); font-size: 13px; text-decoration: underline; padding: 4px; }
   :focus-visible { outline: none; box-shadow: var(--focus); }
-  .error-msg { background: #fdf2f2; color: var(--danger); border-radius: 9px; padding: 9px 13px; font-size: 13px; margin-top: 14px; box-shadow: inset 2px 0 0 var(--danger); }
+  .error-msg { background: rgba(179,38,30,.08); color: var(--danger); border-radius: 9px; padding: 9px 13px; font-size: 13px; margin-top: 14px; box-shadow: inset 2px 0 0 var(--danger); }
 
   /* ---------- shell ---------- */
   #app-shell { min-height: 100vh; }
@@ -166,11 +166,16 @@
   }
   header .who button { font-size: 12.5px; padding: 6px 12px; }
   header .who #logout-btn { background: none; border: 1px solid transparent; color: var(--text-muted); box-shadow: none; border-radius: 9px; font-weight: 600; }
-  header .who #logout-btn:hover { color: var(--text); background: #f6f4f9; }
+  header .who #logout-btn:hover { color: var(--text); background: var(--wl); }
 
   main { padding: 32px 24px 56px; max-width: 1000px; margin: 0 auto; }
+  /* With the shared sidebar on, it carries the name, Team, the theme and Sign out,
+     so this page's own bar goes and the list lines up like every other page. */
+  body.evenshell-on #app-shell > header { display: none; }
+  body.evenshell-on main { max-width: 1244px; margin: 0; padding: 28px 32px 64px; }
+  .panel-header .acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-  .panel-header h2 { font-size: 24px; font-weight: 800; letter-spacing: -0.032em; margin: 0; }
+  .panel-header h2 { font-size: 26px; font-weight: 600; letter-spacing: -0.032em; margin: 0; }
   .panel-header .count { font-size: 13px; color: var(--text-muted); font-weight: 500; margin-left: 2px; }
 
   /* An event card leads with its live address — that's the thing you check. */
@@ -187,7 +192,7 @@
   }
   .event-card.is-published::before { background: var(--purple); }
   .event-card.is-draft::before { background: var(--orange); }
-  .event-card:hover { border-color: #d9d1e6; box-shadow: var(--sh-2); transform: translateY(-1px); }
+  .event-card:hover { border-color: var(--border-lt); box-shadow: var(--sh-2); transform: translateY(-1px); }
   .event-card .info { flex: 1; min-width: 0; }
   .event-card .title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
   .event-card .title-row h3 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
@@ -197,12 +202,12 @@
   .event-card .actions { display: flex; gap: 8px; flex-shrink: 0; }
 
   .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
-  .pill-published { background: #e9f7ee; color: #1a7a45; }
-  .pill-draft { background: #fdf3e7; color: #9a6000; }
+  .pill-published { background: rgba(30,123,69,.09); color: var(--ok-c); }
+  .pill-draft { background: rgba(255,163,69,.14); color: var(--wn); }
 
   .empty-state {
     text-align: center; padding: 56px 24px; color: var(--text-muted);
-    background: var(--surface); border: 1px dashed #ded7ea; border-radius: var(--radius);
+    background: var(--surface); border: 1px dashed var(--border-lt); border-radius: var(--radius);
   }
   .empty-state h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; color: var(--text); }
   .empty-state p { margin: 0 auto 18px; font-size: 13.5px; line-height: 1.6; max-width: 40ch; }
@@ -290,10 +295,10 @@
     cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px;
   }
   .section-card:hover { border-color: var(--purple); }
-  .section-card.active { border-color: var(--purple); background: #f8f6fc; }
+  .section-card.active { border-color: var(--purple); background: var(--tint); }
   .section-card .type-badge {
     font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
-    color: var(--purple); background: #eeedfe; padding: 2px 7px; border-radius: 4px;
+    color: var(--purple); background: var(--tint); padding: 2px 7px; border-radius: 4px;
   }
   .section-card .section-card-actions { display: flex; gap: 2px; flex-shrink: 0; }
   .section-card .icon-btn {
@@ -317,6 +322,7 @@
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
 <body>
+<script src="/shell.js"></script>
 
 <!-- ================= LOGIN ================= -->
 <div id="login-screen">
@@ -389,7 +395,6 @@
     <span class="who">
       <span id="who-name"></span>
       <span id="who-role"></span>
-      <button class="btn-secondary" id="account-btn">Account</button>
       <button class="btn-secondary" id="team-btn" style="display:none;">Team</button>
       <button id="logout-btn">Sign out</button>
     </span>
@@ -398,7 +403,7 @@
   <main>
     <div class="panel-header">
       <h2>Your events <span class="count" id="events-count"></span></h2>
-      <button class="btn-primary" id="open-create-event">+ New event</button>
+      <div class="acts"><button class="btn-secondary" id="account-btn">Account</button><button class="btn-primary" id="open-create-event">+ New event</button></div>
     </div>
     <div id="events-wrap"></div>
   </main>
@@ -707,6 +712,7 @@ function enterApp() {
   document.getElementById('who-role').textContent = session.role || '';
   applyRoleUI();
   loadEvents();
+  if (window.EvenShell) EvenShell.refresh();
 }
 
 // Try to resume an existing session on page load

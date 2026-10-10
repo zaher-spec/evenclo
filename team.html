@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Team — evenclo.</title>
 <style>
-:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:#efeaf6;
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
@@ -22,9 +22,9 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
 .row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; } .row > div { flex:1; min-width:140px; }
 .pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; text-transform:capitalize; }
-.pill-owner { background:#efe7fb; color:var(--purple2); } .pill-admin { background:#e8eefc; color:#2f5bd0; }
-.pill-finance { background:#e6f4ee; color:var(--ok); } .pill-checkin { background:#fdf1e2; color:#b26a00; }
-.pill-viewer { background:#f3f1f7; color:var(--muted); }
+.pill-owner { background:var(--tint); color:var(--purple2); } .pill-admin { background:rgba(37,99,235,.09); color:var(--in); }
+.pill-finance { background:rgba(30,123,69,.09); color:var(--ok); } .pill-checkin { background:rgba(255,163,69,.13); color:var(--wn); }
+.pill-viewer { background:var(--wl); color:var(--muted); }
 .hint { font-size:11px; color:var(--dim); line-height:1.5; }
 table { width:100%; border-collapse:collapse; }
 td { padding:10px 8px; border-bottom:1px solid var(--border); font-size:12.5px; vertical-align:middle; }
@@ -42,7 +42,8 @@ select.role-sel { width:auto; min-width:110px; }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Team</h1><p class="tx-sub">Who can sign in to the dashboard, and what each person can do.</p></div></div>
 <div class="wrap">
   <div class="card" id="invite-card" style="display:none;">
     <h3>Invite a team member</h3>
