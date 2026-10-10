@@ -1,8 +1,8 @@
 /* dashboard-skin.css
  *
- * The premium skin for the backend. Loaded LAST in every dashboard page's
- * <head>, after that page's own inline <style>, so it wins on the cascade
- * without any page having to give up its layout.
+ * The backend's look: "Tactile". Loaded LAST in every dashboard page's <head>,
+ * after that page's own inline <style>, so it wins on the cascade without any
+ * page having to give up its layout.
  *
  * Why one file instead of 24 rewrites: every dashboard page already draws
  * itself out of the same dozen custom properties (--purple, --bg, --surface,
@@ -11,148 +11,206 @@
  * component blocks below then only have to correct GEOMETRY and TYPE — the
  * colours already arrived through the tokens.
  *
+ * Tactile, in one line: controls you could press. Buttons are raised with a lit
+ * top edge, fields are recessed, the switch has a knob with a shadow. Cards are
+ * white on a cool grey canvas with a hairline and a 1px drop, never a glow.
+ * Purple #624185 is the brand and the only fill; #FFA345 is an accent for
+ * highlights and the search match, never text on white (it is ~1.9:1 there).
+ *
+ * Dark mode is `html[data-theme=dark]`, set by shell.js from the user menu
+ * (Light / Dark / System). It is a token swap and nothing else, which is why a
+ * page that hardcodes #fff shows a white patch in the dark — fix the page to use
+ * a token, never add a per-page exception here.
+ *
  * Rule for anything added here: it must be safe on a page nobody re-checked.
  * Tokens, type, radius, borders, focus rings — yes. Layout (display, position,
  * width, flex) — no, that belongs to the page.
  */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@300;400;500;600&display=swap');
 
 :root {
   /* ── the palette ──────────────────────────────────────── */
-  --pu:#6B3FA0; --pu-l:#9A6BD0; --pu-d:#4A2F66;
-  --em:#E8722C; --em-l:#F4995A;
-  --ok-c:#22C55E; --wn:#F59E0B; --er:#EF4444; --in:#3B82F6;
-  --pg:#F3F0F6; --cd:#ffffff; --cd2:#FAF8FC; --wl:#F5F2F8;
-  --bd:#E3E0EA; --bd2:#EDE9F2;
-  --tx:#1A1523; --tx2:#5C5470; --tx3:#9B93A8;
-  --sd:#14101B; --sd2:#1B1226;
-  --sh:0 1px 2px rgba(98,65,133,.06);
-  --sh2:0 12px 32px rgba(98,65,133,.16);
-  --sans:'IBM Plex Sans Arabic',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
-  --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  --pu:#624185; --pu-l:#7A55A3; --pu-d:#4F3470;
+  --em:#FFA345; --em-tx:#9A5310;
+  --ok-c:#1E7B45; --wn:#9A5310; --er:#B3261E; --in:#2563EB;
+  --pg:#EDECF0;            /* the canvas */
+  --cd:#ffffff;            /* a card */
+  --cd2:#FAFAFB;           /* a card's quiet band */
+  --wl:#F6F5F8;            /* a well: field, track, table head */
+  --tint:#F1ECF8;          /* selected / hovered row */
+  --bd:rgba(26,21,35,.10); --bd2:rgba(26,21,35,.07); --bd3:rgba(26,21,35,.17);
+  --tx:#18141F; --tx2:#575069; --tx3:#857E94;
+  --raise:0 1px 0 rgba(26,21,35,.04),0 1px 3px rgba(26,21,35,.06);
+  --sh2:0 16px 40px rgba(26,21,35,.16),0 2px 6px rgba(26,21,35,.06);
+  --inset:inset 0 1px 2px rgba(26,21,35,.07);
+  --hl:inset 0 1px 0 #fff;
+  --btn:linear-gradient(#fff,#F7F6F9);
+  --btn-pri:linear-gradient(#6E4B94,#5A3B7C);
+  --btn-pri-h:linear-gradient(#7653A0,#62418A);
+  --ring:0 0 0 3px rgba(98,65,133,.22);
+  --knob:linear-gradient(#fff,#F1EFF4);
+  --track:#DEDAE4;
+  --sans:'Geist','IBM Plex Sans Arabic',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  --mono:'Geist Mono',ui-monospace,Menlo,monospace;
   --ease:cubic-bezier(.22,1,.36,1);
-  --r:8px; --r2:12px; --rh:34px;
+  --r:8px; --r2:12px; --rh:38px;
 
   /* ── the names the pages already use, repointed ───────── */
-  --purple:var(--pu); --brand:var(--pu); --purple2:var(--pu-l);
-  --purple-dim:rgba(107,63,160,.5);
+  --purple:var(--pu); --brand:var(--pu); --primary:var(--pu); --purple2:var(--pu-l);
+  --purple-dim:rgba(98,65,133,.5);
   --accent:var(--em);
   --bg:var(--pg); --bg2:var(--cd); --card:var(--cd);
   --surface:var(--cd); --surface2:var(--wl);
-  --border:var(--bd); --border2:var(--bd2); --border-lt:#D6D1E0;
+  --border:rgba(26,21,35,.11); --border2:var(--bd2); --border-lt:rgba(26,21,35,.17);
   --text:var(--tx); --text-muted:var(--tx2); --muted:var(--tx2);
   --text-dim:var(--tx3); --dim:var(--tx3);
   --danger:var(--er); --ok:var(--ok-c); --amber:var(--wn);
+  color-scheme:light;
+}
+
+html[data-theme=dark] {
+  --pu:#7350A0; --pu-l:#8F6BB8; --pu-d:#5E4087;
+  --em-tx:#FFB866;
+  --ok-c:#5FD08E; --wn:#FFB866; --er:#E5534B; --in:#6EA8FE;
+  --pg:#0D0B11; --cd:#18141E; --cd2:#1C1723; --wl:#110E15; --tint:#2A2136;
+  --bd:rgba(255,255,255,.09); --bd2:rgba(255,255,255,.06); --bd3:rgba(255,255,255,.14);
+  --tx:#EEEAF2; --tx2:#ADA6BA; --tx3:#7F788C;
+  --raise:inset 0 1px 0 rgba(255,255,255,.04),0 1px 2px rgba(0,0,0,.45);
+  --sh2:0 18px 44px rgba(0,0,0,.55);
+  --inset:inset 0 1px 2px rgba(0,0,0,.4);
+  --hl:inset 0 1px 0 rgba(255,255,255,.06);
+  --btn:linear-gradient(#27212E,#211B28);
+  --btn-pri:linear-gradient(#7A56A6,#664490);
+  --btn-pri-h:linear-gradient(#8360AF,#6E4B98);
+  --ring:0 0 0 3px rgba(167,132,204,.32);
+  --knob:linear-gradient(#fff,#E6E2EB);
+  --track:#2E2836;
+  --border:rgba(255,255,255,.10); --border-lt:rgba(255,255,255,.16);
+  --purple-dim:rgba(167,132,204,.5);
+  color-scheme:dark;
 }
 
 /* ── type ────────────────────────────────────────────────── */
 body {
   font-family:var(--sans);
-  font-size:12.5px;
+  font-size:13px;
+  background:var(--pg);
+  color:var(--tx);
   -webkit-font-smoothing:antialiased;
   -moz-osx-font-smoothing:grayscale;
 }
-::selection { background:rgba(232,114,44,.22); }
-h1,h2,h3 { letter-spacing:-.02em; }
-h1 { font-weight:300; }
-h2,h3 { font-weight:500; }
-b,strong { font-weight:500; }
-/* The old sheets shout at 700/800. The system says weight is for hierarchy,
-   not emphasis — one step, never three. */
-.it-name, .card h3 { font-weight:500; }
-/* The mono micro-label, but only on a label that IS one. ~38 labels in these
-   pages wrap their own checkbox and carry a sentence ("Send confirmation email
-   with QR ticket") — uppercase 9.5px mono would mangle every one of them.
-   Written as :not(:has()) on purpose: a browser without :has() drops the whole
-   rule and labels stay exactly as they are today, which is the harmless way
-   for this to fail. */
+::selection { background:rgba(255,163,69,.32); }
+h1,h2,h3 { letter-spacing:-.022em; }
+h1 { font-weight:600; }
+h2,h3 { font-weight:600; }
+b,strong { font-weight:600; }
+.it-name, .card h3 { font-weight:600; }
+/* A label that IS a label: sentence case, medium, one step quieter than the
+   text. ~38 labels in these pages wrap their own checkbox and carry a sentence
+   ("Send confirmation email with QR ticket") — those keep body type. Written as
+   :not(:has()) so a browser without :has() drops the rule harmlessly. */
 label:not(:has(input)):not(:has(select)):not(:has(textarea)) {
-  font-family:var(--mono); font-size:9.5px; font-weight:400;
-  letter-spacing:.16em; text-transform:uppercase; color:var(--tx3);
+  font-size:12.5px; font-weight:500; letter-spacing:0; text-transform:none; color:var(--tx2);
 }
+label:has(> input[type=checkbox]) { font-size:13px; font-weight:400; color:var(--tx); letter-spacing:0; text-transform:none; }
 .sub, .note, .hint { color:var(--tx3); font-weight:400; }
-.mono, code, pre { font-family:var(--mono); }
+.mono, code, pre, kbd { font-family:var(--mono); }
+a { color:var(--pu-l); }
+html[data-theme=dark] a { color:#C9AEE8; }
 
 /* ── controls ────────────────────────────────────────────── */
+/* Recessed: a field sits below the surface, a button sits on it. */
 input, select, textarea {
   font-family:inherit;
-  border-radius:7px;
-  border:1px solid var(--bd);
-  background:var(--cd);
-  transition:border-color .15s var(--ease), box-shadow .15s var(--ease);
+  color:var(--tx);
+  border-radius:8px;
+  border:1px solid var(--bd3);
+  background:var(--wl);
+  box-shadow:var(--inset);
+  transition:border-color .15s var(--ease), box-shadow .15s var(--ease), background .15s var(--ease);
 }
 input:focus, select:focus, textarea:focus {
+  outline:0;
   border-color:var(--pu);
-  box-shadow:0 0 0 3px rgba(107,63,160,.18);
+  background:var(--cd);
+  box-shadow:var(--inset), var(--ring);
 }
-input[type=range] { box-shadow:none; accent-color:var(--pu); }
+input::placeholder, textarea::placeholder { color:var(--tx3); }
+input[type=range], input[type=color], input[type=file] { box-shadow:none; background:none; border:0; }
+input[type=range] { accent-color:var(--pu); }
+
+kbd {
+  font-size:11px; font-weight:500; color:var(--tx2);
+  background:var(--cd); border:1px solid var(--bd3); border-bottom-width:2px;
+  border-radius:5px; padding:0 5px;
+}
 
 .btn {
   display:inline-flex; align-items:center; justify-content:center; gap:6px;
-  border-radius:7px; border:1px solid var(--bd); background:var(--wl);
-  color:var(--tx); font-weight:400; letter-spacing:0;
-  transition:background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .1s var(--ease);
+  border-radius:8px; border:1px solid var(--bd3);
+  background:var(--btn); color:var(--tx);
+  font-weight:500; letter-spacing:0;
+  box-shadow:0 1px 1px rgba(26,21,35,.05), var(--hl);
+  transition:background .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), transform .08s var(--ease);
 }
-.btn:hover { background:var(--cd2); border-color:var(--pu-l); color:var(--pu); }
-.btn:active { transform:scale(.98); }
-.btn:focus-visible { outline:0; box-shadow:0 0 0 3px rgba(107,63,160,.24); }
+.btn:hover { border-color:var(--border-lt); color:var(--tx); background:var(--btn); filter:brightness(.985); }
+.btn:active { transform:translateY(1px); }
+a.btn, a.btn:hover { text-decoration:none; }
+.btn:focus-visible { outline:0; box-shadow:0 1px 1px rgba(26,21,35,.05), var(--ring); }
 .btn-primary, .btn.primary {
-  background:var(--pu); border-color:var(--pu); color:#fff; font-weight:500;
+  background:var(--btn-pri); border-color:#4A2F68; color:#fff; font-weight:500;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.2), 0 1px 2px rgba(57,35,82,.35);
 }
-.btn-primary:hover, .btn.primary:hover { background:var(--pu-d); border-color:var(--pu-d); color:#fff; }
+.btn-primary:hover, .btn.primary:hover { background:var(--btn-pri-h); border-color:#4A2F68; color:#fff; filter:none; }
 .btn-danger, .btn.danger { color:var(--er); }
-.btn-danger:hover, .btn.danger:hover { background:rgba(239,68,68,.08); border-color:var(--er); color:var(--er); }
-.btn:disabled, .btn[disabled] { opacity:.45; }
-.btn:disabled:hover, .btn[disabled]:hover { background:var(--wl); border-color:var(--bd); color:var(--tx); }
+.btn-danger:hover, .btn.danger:hover { border-color:var(--er); color:var(--er); }
+.btn:disabled, .btn[disabled] { opacity:.45; transform:none; }
+.btn:disabled:hover, .btn[disabled]:hover { filter:none; border-color:var(--bd3); }
 
 /* ── the toggles ─────────────────────────────────────────── */
-/* Every settings checkbox becomes a real switch. Checkboxes inside a table are
-   row selection — those stay checkboxes, because a switch in a grid of rows
-   reads as a setting per row rather than "this one is selected".
+/* Every settings checkbox becomes a switch with a real knob. Checkboxes inside
+   a table are row selection — those stay checkboxes, because a switch in a grid
+   of rows reads as a setting per row rather than "this one is selected".
    !important on the box: a dozen pages carry inline style="width:auto" to
    escape the old global input rule, and an inline style beats a sheet. */
 input[type=checkbox] {
   appearance:none; -webkit-appearance:none;
-  width:32px !important; height:18px !important;
-  min-width:32px; flex:none;
+  width:36px !important; height:20px !important;
+  min-width:36px; flex:none;
   border-radius:99px; border:0 !important; padding:0 !important;
-  background:var(--bd);
+  background:var(--track);
+  box-shadow:inset 0 1px 2px rgba(26,21,35,.2);
   position:relative; cursor:pointer; vertical-align:middle;
   transition:background .18s var(--ease);
-  box-shadow:none;
 }
 input[type=checkbox]::after {
   content:''; position:absolute; top:2px; inset-inline-start:2px;
-  width:14px; height:14px; border-radius:50%; background:#fff;
-  box-shadow:0 1px 2px rgba(20,16,27,.3);
-  transition:transform .18s var(--ease);
+  width:16px; height:16px; border-radius:50%; background:var(--knob);
+  box-shadow:0 1px 2px rgba(0,0,0,.28), 0 0 0 .5px rgba(0,0,0,.06);
+  transition:transform .2s cubic-bezier(.3,1.4,.5,1);
 }
 input[type=checkbox]:checked { background:var(--pu); }
-input[type=checkbox]:checked::after { transform:translateX(14px); }
-html[dir=rtl] input[type=checkbox]:checked::after { transform:translateX(-14px); }
-input[type=checkbox]:focus-visible {
-  outline:0; box-shadow:0 0 0 3px rgba(107,63,160,.24);
-}
+input[type=checkbox]:checked::after { transform:translateX(16px); }
+html[dir=rtl] input[type=checkbox]:checked::after { transform:translateX(-16px); }
+input[type=checkbox]:focus-visible { outline:0; box-shadow:inset 0 1px 2px rgba(26,21,35,.2), var(--ring); }
 input[type=checkbox]:disabled { opacity:.45; cursor:default; }
-/* Row selection stays a checkbox: a switch in a grid of rows reads as a
-   setting for that row, not as "this one is selected". Written as a plain
-   descendant selector rather than :not(table input) — a complex :not() makes
-   the WHOLE rule invalid on older Safari, and losing it would take the toggles
-   with it. */
+/* Row selection stays a checkbox. A plain descendant selector rather than
+   :not(table input) — a complex :not() makes the WHOLE rule invalid on older
+   Safari, and losing it would take the toggles with it. */
 table input[type=checkbox] {
   appearance:auto; -webkit-appearance:auto;
   width:14px !important; height:14px !important; min-width:0;
-  background:none; border-radius:3px; accent-color:var(--pu); cursor:pointer;
+  background:none; box-shadow:none; border-radius:3px; accent-color:var(--pu); cursor:pointer;
 }
 table input[type=checkbox]::after { display:none; }
-input[type=radio] { accent-color:var(--pu); }
+input[type=radio] { accent-color:var(--pu); box-shadow:none; }
 
 /* ── surfaces ────────────────────────────────────────────── */
 .card, .modal, .drawer {
   border-radius:var(--r2);
   border:1px solid var(--bd);
   background:var(--cd);
-  box-shadow:var(--sh);
+  box-shadow:var(--raise);
 }
 .modal { box-shadow:var(--sh2); }
 .drawer { border-radius:0; box-shadow:var(--sh2); }
@@ -166,61 +224,175 @@ input[type=radio] { accent-color:var(--pu); }
 
 /* ── tables ──────────────────────────────────────────────── */
 th {
-  font-family:var(--mono); font-size:9.5px; font-weight:400;
-  letter-spacing:.16em; text-transform:uppercase;
-  color:var(--tx3); background:var(--cd);
+  font-size:12px; font-weight:500; letter-spacing:0; text-transform:none;
+  color:var(--tx2); background:var(--wl);
   border-bottom:1px solid var(--bd);
 }
 td { height:var(--rh); border-bottom:1px solid var(--bd2); }
-tbody tr:hover td { background:var(--wl); }
-tr.rowsel td, tr.is-sel td { background:rgba(107,63,160,.07); }
+tbody tr:hover td { background:var(--cd2); }
+tr.rowsel td, tr.is-sel td { background:var(--tint); }
 /* Figures line up in a column or they are not a column. */
-td, .stat, .num, .count-pill { font-feature-settings:'tnum'; }
+td, .stat, .num, .count-pill { font-variant-numeric:tabular-nums; }
 
 /* ── tabs ────────────────────────────────────────────────── */
-.tabs { border-bottom:1px solid var(--bd); gap:2px; }
-.tab {
-  font-weight:400; color:var(--tx3);
-  border-bottom:2px solid transparent;
-  transition:color .15s var(--ease);
-}
+/* Pass 1 keeps each page's own tab geometry (underline bars, pills, all of it)
+   and only recolours. The segmented control arrives page by page. */
+.tabs { border-bottom-color:var(--bd); }
+.tab { font-weight:500; color:var(--tx3); transition:color .15s var(--ease); }
 .tab:hover { color:var(--tx); }
-.tab.on, .tab.is-on, .tab.active {
-  color:var(--tx); font-weight:500;
-  border-bottom-color:var(--em);
-}
+.tab.on, .tab.is-on, .tab.active { color:var(--tx); font-weight:600; border-bottom-color:var(--pu); }
 
 /* ── chips, tags, pills ──────────────────────────────────── */
+/* A keycap, not a lozenge: 6px corners and a hairline in the status's own hue. */
 .chip, .tag, .pill, .badge {
-  border-radius:99px; font-weight:500; letter-spacing:0;
-  border:1px solid var(--bd2); background:var(--wl); color:var(--tx2);
+  border-radius:6px; font-weight:500; letter-spacing:0;
+  border:1px solid var(--bd3); background:var(--wl); color:var(--tx2);
 }
-.chip.confirmed, .pill.ok, .tag.ok { background:rgba(34,197,94,.12); color:#1E7E3A; border-color:transparent; }
-.chip.pending, .chip.waitlisted, .pill.warn { background:rgba(245,158,11,.14); color:#B3691B; border-color:transparent; }
-.chip.rejected, .chip.cancelled, .pill.danger { background:rgba(239,68,68,.12); color:#B3261E; border-color:transparent; }
+/* a count badge with nothing to count is not a thin empty box */
+.chip:empty, .tag:empty, .pill:empty, .badge:empty { display:none; }
+.chip.confirmed, .pill.ok, .tag.ok { background:rgba(30,123,69,.07); color:var(--ok-c); border-color:rgba(30,123,69,.28); }
+.chip.pending, .chip.waitlisted, .pill.warn { background:rgba(255,163,69,.13); color:var(--wn); border-color:rgba(255,163,69,.5); }
+.chip.rejected, .chip.cancelled, .pill.danger { background:rgba(179,38,30,.06); color:var(--er); border-color:rgba(179,38,30,.28); }
 
 /* ── chrome ──────────────────────────────────────────────── */
 .topbar, .filters, .pager { background:var(--cd); border-color:var(--bd); }
 #toast, .toast {
-  background:var(--sd); border:0; color:#F1EDF3;
-  border-radius:var(--r); box-shadow:var(--sh2);
+  background:#221B2B; border:1px solid rgba(255,255,255,.08); color:#F1EDF3;
+  border-radius:10px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 10px 28px rgba(20,16,27,.28);
 }
+html[data-theme=dark] #toast, html[data-theme=dark] .toast { background:#2C2436; }
 #toast.err, .toast.err { background:#4A1620; color:#FFD9DE; }
-.progress { background:var(--wl); border-radius:99px; }
+.progress { background:var(--wl); border-radius:99px; box-shadow:var(--inset); }
 .progress > div { background:var(--pu); border-radius:99px; }
 
 /* A scrollbar is chrome, not content. */
-* { scrollbar-width:thin; scrollbar-color:var(--bd) transparent; }
+* { scrollbar-width:thin; scrollbar-color:var(--bd3) transparent; }
 ::-webkit-scrollbar { width:9px; height:9px; }
 ::-webkit-scrollbar-track { background:transparent; }
-::-webkit-scrollbar-thumb { background:var(--bd); border-radius:99px; border:2px solid var(--pg); }
-::-webkit-scrollbar-thumb:hover { background:var(--border-lt); }
+::-webkit-scrollbar-thumb { background:var(--bd3); border-radius:99px; border:2px solid var(--pg); }
+::-webkit-scrollbar-thumb:hover { background:var(--tx3); }
+
+/* ══ the page frame ═══════════════════════════════════════════════════════
+   OPT-IN: a page reworked onto it says <body class="tx">. This is the one
+   place the skin touches layout, which is why it is gated — a page nobody has
+   re-checked must not have its header rearranged by a stylesheet. Opting in is
+   the page saying "my .topbar is a title row, my .tabs are a switcher, my .wrap
+   is the content column", and every reworked page reads the same.
+
+   .topbar   → a title row: .tx-head (.tx-title + .tx-sub) and .tx-actions
+   .tabs     → a segmented control under it
+   .wrap     → the content column, left-aligned with the title
+   .tx-kpis / .tx-kpi(.hero) / .tx-meter / .tx-chart / .tx-more / .tx-tablecard
+             → the shared pieces, usable inside any opted-in page */
+body.tx .topbar {
+  height:auto; min-height:0; background:none; border:0; box-shadow:none;
+  padding:28px 32px 0; gap:12px; align-items:flex-end; flex-wrap:wrap;
+}
+body.tx .topbar .brand, body.tx .topbar .event-name, body.tx .topbar > a.btn[href="/dashboard.html"] { display:none; }
+.tx-head { flex:1 1 320px; min-width:0; }
+.tx-title { font-size:26px; font-weight:600; letter-spacing:-.032em; line-height:1.15; margin:0; color:var(--tx); }
+.tx-sub { margin:4px 0 0; font-size:13.5px; color:var(--tx2); }
+.tx-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+body.tx .tabs {
+  display:inline-flex; align-self:flex-start; width:auto; max-width:calc(100% - 64px); overflow-x:auto;
+  gap:2px; margin:18px 32px 0; padding:3px; flex-shrink:0;
+  background:var(--wl); border:1px solid var(--bd); border-radius:10px;
+}
+body.tx .tab {
+  padding:6px 14px; margin:0; border:0; border-radius:7px; background:none; box-shadow:none;
+  font:inherit; font-size:13px; font-weight:500; color:var(--tx2); cursor:pointer; white-space:nowrap;
+}
+body.tx .tab:hover { color:var(--tx); }
+body.tx .tab.on, body.tx .tab.active, body.tx .tab.is-on {
+  background:var(--cd); color:var(--tx); font-weight:500; border:0;
+  box-shadow:0 1px 2px rgba(26,21,35,.14), 0 0 0 .5px var(--bd3);
+}
+html[data-theme=dark] body.tx .tab.on, html[data-theme=dark] body.tx .tab.active { background:#2A2333; }
+body.tx .wrap { max-width:1180px; margin:0; padding:20px 32px 64px; }
+body.tx .card { padding:20px 22px; margin-bottom:16px; }
+body.tx .card h3 { font-size:15px; font-weight:600; letter-spacing:-.01em; }
+body.tx .card .sub { font-size:12.5px; color:var(--tx2); }
+
+.tx-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:14px; margin-bottom:16px; }
+.tx-kpi {
+  background:var(--cd); border:1px solid var(--bd); border-radius:12px; box-shadow:var(--raise);
+  padding:16px 18px; display:flex; flex-direction:column; gap:4px; min-width:0;
+}
+.tx-kpi .k-l { font-size:12.5px; font-weight:500; color:var(--tx2); }
+.tx-kpi .k-v { font-size:30px; font-weight:600; letter-spacing:-.035em; line-height:1.15; color:var(--tx); font-variant-numeric:tabular-nums; }
+.tx-kpi .k-v small { font-size:13px; font-weight:500; letter-spacing:0; color:var(--tx3); margin-inline-start:4px; }
+.tx-kpi .k-f { font-size:12px; color:var(--tx3); }
+.tx-kpi .k-up {
+  display:inline-block; font-weight:500; color:var(--ok-c); margin-inline-end:4px; padding:0 6px;
+  background:rgba(30,123,69,.07); border:1px solid rgba(30,123,69,.25); border-radius:6px;
+}
+.tx-kpi.hero {
+  background:var(--btn-pri); border-color:#4A2F68;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 8px 22px rgba(74,47,104,.26);
+}
+.tx-kpi.hero .k-l, .tx-kpi.hero .k-f { color:rgba(255,255,255,.8); }
+.tx-kpi.hero .k-v { color:#fff; }
+.tx-kpi.hero .k-v small { color:rgba(255,255,255,.7); }
+.tx-kpi.hero .k-up { color:#FFC58A; background:rgba(255,163,69,.16); border-color:rgba(255,163,69,.42); }
+
+.tx-meter { height:6px; border-radius:99px; background:var(--wl); box-shadow:var(--inset); overflow:hidden; }
+.tx-meter > i { display:block; height:100%; background:var(--pu-l); border-radius:inherit; }
+
+.tx-chart svg { display:block; width:100%; height:auto; }
+.tx-chart .grid { stroke:var(--bd2); stroke-width:1; }
+.tx-chart .ax { fill:var(--tx3); font-size:11px; font-family:var(--sans); }
+.tx-chart .line { fill:none; stroke:var(--pu-l); stroke-width:2; stroke-linejoin:round; stroke-linecap:round; }
+.tx-chart .area { fill:var(--pu-l); opacity:.12; }
+.tx-chart .end { fill:var(--cd); stroke:var(--pu-l); stroke-width:2; }
+
+/* "More" actions: a <details>, so it opens with no script; shell.js closes it
+   on an outside click. */
+.tx-more { position:relative; }
+.tx-more > summary { list-style:none; }
+.tx-more > summary::-webkit-details-marker { display:none; }
+.tx-more > summary::after {
+  content:''; width:5px; height:5px; margin:-3px 0 0 2px;
+  border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); opacity:.6;
+}
+.tx-menu {
+  position:absolute; inset-inline-end:0; top:calc(100% + 6px); z-index:40; min-width:200px;
+  display:flex; flex-direction:column; gap:1px; padding:6px;
+  background:var(--cd); border:1px solid var(--bd); border-radius:12px; box-shadow:var(--sh2);
+}
+.tx-menu .btn { justify-content:flex-start; width:100%; height:32px; border:0; background:none; box-shadow:none; }
+.tx-menu .btn:hover { background:var(--wl); filter:none; }
+
+.tx-tablecard .bulkbar, .tx-tablecard .filters { margin:0; border-radius:0; border:0; border-bottom:1px solid var(--bd2); }
+body.tx .toolbar { background:none; border:0; padding:16px 32px 0; }
+body.tx .bulkbar { margin:12px 32px 0; padding:8px 12px; border:1px solid var(--pu-l); border-radius:10px; background:var(--tint); }
+body.tx .bulkbar .sel { font-weight:600; }
+body.tx .count-pill { color:var(--tx3); }
+.tx-tablecard {
+  background:var(--cd); border:1px solid var(--bd); border-radius:12px; box-shadow:var(--raise);
+  overflow:hidden; display:flex; flex-direction:column; min-height:0;
+}
+
+@media (max-width:760px) {
+  body.tx .topbar { padding:18px 16px 0; }
+  body.tx .tabs { margin:14px 16px 0; max-width:calc(100% - 32px); }
+  body.tx .wrap { padding:16px 16px 48px; }
+  .tx-title { font-size:22px; }
+}
+
+/* Jumped here from the settings search (shell.js). */
+@keyframes es-found { 0%,45% { background:rgba(255,163,69,.26); box-shadow:0 0 0 6px rgba(255,163,69,.26); } 100% { background:transparent; box-shadow:0 0 0 6px transparent; } }
+.es-found { animation:es-found 2.2s var(--ease); border-radius:6px; }
+
+@media (prefers-reduced-motion:reduce) {
+  .es-found { animation:none; outline:2px solid var(--em); outline-offset:4px; }
+}
 
 @media (max-width:760px) {
   /* iOS zooms a focused field under 16px, and the zoom never comes back. */
   input, select, textarea { font-size:16px; }
-  input[type=checkbox] { width:38px !important; height:22px !important; }
-  input[type=checkbox]::after { width:18px; height:18px; }
-  input[type=checkbox]:checked::after { transform:translateX(16px); }
-  html[dir=rtl] input[type=checkbox]:checked::after { transform:translateX(-16px); }
+  input[type=checkbox] { width:42px !important; height:24px !important; }
+  input[type=checkbox]::after { width:20px; height:20px; }
+  input[type=checkbox]:checked::after { transform:translateX(18px); }
+  html[dir=rtl] input[type=checkbox]:checked::after { transform:translateX(-18px); }
 }

@@ -30,16 +30,19 @@ body:not(.exhibitors) .col-company { display:none; }
 .filters { display:flex; gap:8px; align-items:center; padding:10px 12px; background:var(--surface); border-bottom:1px solid var(--border); flex-wrap:wrap; }
 .filters input[type="search"] { width:220px; }
 .count-pill { font-size:11.5px; color:var(--text-dim); margin-inline-start:auto; }
-.bulkbar { display:none; gap:8px; align-items:center; padding:8px 12px; background:rgba(58,36,81,.09); border-bottom:1px solid var(--purple); }
+.bulkbar { display:none; gap:8px; align-items:center; padding:8px 12px; background:var(--tint); border-bottom:1px solid var(--pu-l); }
 .bulkbar.on { display:flex; flex-wrap:wrap; }
 .bulkbar .sel { font-weight:700; font-size:12px; }
 .table-wrap { flex:1; overflow:auto; }
+#tx-tablecard { flex:1; margin:16px 32px 24px; }
+.filters { background:none; }
+.pager { background:none; border-top-color:var(--bd2); }
 table { width:100%; border-collapse:collapse; font-size:12.5px; }
-th { position:sticky; top:0; background:var(--surface); text-align:start; padding:9px 10px; font-size:10.5px; text-transform:uppercase; letter-spacing:.07em; color:var(--text-dim); border-bottom:1px solid var(--border); cursor:pointer; user-select:none; z-index:2; }
+th { position:sticky; top:0; background:var(--surface); text-align:start; padding:9px 10px; font-size:12px; color:var(--text-dim); border-bottom:1px solid var(--border); cursor:pointer; user-select:none; z-index:2; }
 td { padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:middle; }
 tr:hover td { background:rgba(42,33,64,.03); }
-tr.rowsel td { background:rgba(58,36,81,.06); }
-.chip { display:inline-block; padding:2px 9px; border-radius:12px; font-size:10.5px; font-weight:700; }
+tr.rowsel td { background:var(--tint); }
+.chip { display:inline-block; padding:2px 9px; border-radius:12px; font-size:11.5px; font-weight:500; text-transform:capitalize; }
 .chip.confirmed { background:rgba(62,207,142,.15); color:var(--ok); }
 .chip.waitlisted, .chip.pending { background:rgba(255,163,69,.15); color:var(--accent); }
 .chip.rejected,.chip.cancelled { background:rgba(255,84,112,.15); color:var(--danger); }
@@ -82,6 +85,8 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
   .filters input[type="search"] { width:100%; }
   .filters select, .filters input[type="text"] { flex:1 1 45%; width:auto !important; }
   .count-pill { margin-inline-start:0; width:100%; }
+  #tx-tablecard { margin:12px 16px 16px; }
+  .tx-actions { width:100%; }
   input, select, textarea { font-size:16px; }   /* no iOS zoom-on-focus */
   .table-wrap { overflow-x:auto; }
   th, td { padding:7px 8px; }
@@ -95,20 +100,27 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
 <script src="/shell.js"></script>
 <script src="/tz-browser.js"></script>
 <div class="topbar">
   <a class="brand" id="back-link" href="/admin.html">‹ evenclo<span>.</span></a>
   <span class="event-name" id="event-name">…</span>
-  <div class="spacer"></div>
-  <a class="btn" id="checkin-btn" href="#">Check-in mode</a>
-  <button class="btn" id="dups-btn">Duplicates</button>
-  <button class="btn" id="approvals-btn">Approvals</button>
-  <button class="btn" id="audit-btn">Audit log</button>
-  <button class="btn" id="import-btn">Import CSV</button>
-  <a class="btn" id="export-btn" href="#">Export CSV</a>
-  <button class="btn btn-primary" id="add-btn">+ Add attendee</button>
+  <div class="tx-head"><h1 class="tx-title">Attendees</h1><p class="tx-sub">Everyone registered, and the exhibitor staff working the stands.</p></div>
+  <div class="tx-actions">
+    <details class="tx-more">
+      <summary class="btn">More</summary>
+      <div class="tx-menu">
+        <button class="btn" id="approvals-btn">Approvals</button>
+        <button class="btn" id="dups-btn">Duplicates</button>
+        <button class="btn" id="audit-btn">Audit log</button>
+        <a class="btn" id="checkin-btn" href="#">Check-in mode</a>
+      </div>
+    </details>
+    <button class="btn" id="import-btn">Import CSV</button>
+    <a class="btn" id="export-btn" href="#">Export CSV</a>
+    <button class="btn btn-primary" id="add-btn">+ Add attendee</button>
+  </div>
 </div>
 
 <div class="tabs">
@@ -116,6 +128,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
   <button class="tab" data-tab="exhibitors">Exhibitors</button>
 </div>
 
+<div class="tx-tablecard" id="tx-tablecard">
 <div class="filters">
   <input type="search" id="f-q" placeholder="Search name or email…" />
   <select id="f-status"><option value="">All statuses</option><option value="pending">Pending approval</option><option value="confirmed">Confirmed</option><option value="waitlisted">Waitlisted</option><option value="cancelled">Cancelled</option><option value="rejected">Rejected</option></select>
@@ -166,6 +179,7 @@ html[dir="rtl"] .drawer { transform:translateX(-105%); }
   <span id="pg-info"></span>
   <button class="btn" id="pg-next">Next ›</button>
   <select id="pg-size" style="width:auto;"><option>50</option><option>100</option><option>200</option></select>
+</div>
 </div>
 
 <div class="drawer-backdrop" id="drawer-backdrop"></div>

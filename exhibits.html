@@ -43,13 +43,13 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .inline { display:flex; align-items:center; gap:8px; }
 .hint { font-size:11px; color:var(--dim); margin-top:4px; }
 .pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
-.pill-booth { background:#e6f4ee; color:var(--ok); }
-.pill-spon { background:#fdf0e2; color:#b06d1a; }
+.pill-booth { background:rgba(30,123,69,.09); color:var(--ok); }
+.pill-spon { background:rgba(255,163,69,.16); color:var(--wn); }
 .pill-bundle { background:var(--surface2); color:var(--purple2); }
-.pill-available { background:#e6f4ee; color:var(--ok); }
-.pill-blocked { background:#f3f1f7; color:var(--dim); }
-.pill-sold { background:#3a2451; color:#fff; }
-.pill-held, .pill-pending_approval, .pill-awaiting_payment { background:#fdf0e2; color:#b06d1a; }
+.pill-available { background:rgba(30,123,69,.09); color:var(--ok); }
+.pill-blocked { background:var(--wl); color:var(--dim); }
+.pill-sold { background:var(--pu-d); color:#fff; }
+.pill-held, .pill-pending_approval, .pill-awaiting_payment { background:rgba(255,163,69,.16); color:var(--wn); }
 .item { display:flex; align-items:center; gap:12px; padding:11px 12px; border:1px solid var(--border); border-radius:10px; margin-bottom:8px; }
 .item .it-main { flex:1; min-width:0; }
 .item .it-name { font-weight:700; }
@@ -81,8 +81,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .fp-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
 .fp-stage { border:1px solid var(--border); border-radius:12px; background:var(--surface2); overflow:auto; }
 .fp-canvas { position:relative; aspect-ratio:1.5; background-size:contain; background-position:center; background-repeat:no-repeat; min-width:520px; }
-.fp-b { position:absolute; border:1.5px solid var(--purple2); background:color-mix(in srgb, var(--purple2) 18%, #fff); border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; cursor:grab; user-select:none; overflow:hidden; text-align:center; }
-.fp-b.sold, .fp-b.held, .fp-b.awaiting_payment { background:#3a2451; border-color:#3a2451; color:#fff; }
+.fp-b { position:absolute; border:1.5px solid var(--purple2); background:color-mix(in srgb, var(--purple2) 18%, var(--cd)); border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:800; cursor:grab; user-select:none; overflow:hidden; text-align:center; }
+.fp-b.sold, .fp-b.held, .fp-b.awaiting_payment { background:var(--pu-d); border-color:var(--pu-d); color:#fff; }
 .fp-b.blocked { background:repeating-linear-gradient(45deg,#eee,#eee 4px,#ddd 4px,#ddd 8px); border-color:#ccc; color:var(--dim); }
 .fp-b.on { outline:2px solid var(--accent); outline-offset:1px; }
 .fp-b img { max-width:88%; max-height:88%; object-fit:contain; }
@@ -114,13 +114,13 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 /* Stand picker in the package editor: cards you can see, not a dropdown. */
 .sp-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px; margin-bottom:10px; }
 .sp-card { border:1.5px solid var(--border); border-radius:9px; padding:9px; cursor:pointer; background:var(--bg2); text-align:left; font:inherit; }
-.sp-card.on { border-color:var(--purple2); background:color-mix(in srgb, var(--purple2) 8%, #fff); }
+.sp-card.on { border-color:var(--purple2); background:color-mix(in srgb, var(--purple2) 8%, var(--cd)); }
 .sp-card b { display:block; font-size:12px; font-weight:800; margin-bottom:2px; }
 .sp-card span { font-size:11px; color:var(--muted); line-height:1.35; display:block; }
 .sp-stage { position:relative; height:250px; border:1px solid var(--border); border-radius:10px; background:var(--surface2); overflow:hidden; margin-bottom:10px; }
 .sp-stage canvas { display:block; width:100%; height:100%; touch-action:none; }
 .sp-stage .fp-msg { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:18px; color:var(--muted); font-size:12px; }
-.warn { background:#fdf0e2; border:1px solid #f0d5ae; color:#8a5a12; border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
+.warn { background:rgba(255,163,69,.12); border:1px solid rgba(255,163,69,.45); color:var(--wn); border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
 .shared { background:var(--surface2); border:1px solid var(--border); color:var(--purple2); border-radius:10px; padding:10px 12px; font-size:12px; margin-bottom:14px; line-height:1.5; }
 .modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
 .modal-bg.on { display:flex; }
@@ -133,7 +133,7 @@ td { padding:8px; border-bottom:1px solid var(--border); }
 tr:last-child td { border-bottom:none; }
 .derived { background:var(--surface2); border:1px solid var(--border); border-radius:8px; padding:9px 11px; font-size:12px; margin-top:8px; line-height:1.5; }
 .derived b { color:var(--purple2); }
-.derived.bad { background:#fbe9ee; border-color:#f0c2ce; color:var(--danger); }
+.derived.bad { background:rgba(179,38,30,.07); border-color:rgba(179,38,30,.3); color:var(--danger); }
 .toast { position:fixed; bottom:18px; inset-inline-start:50%; transform:translateX(-50%); background:var(--text); color:#fff; padding:9px 16px; border-radius:8px; font-size:12.5px; opacity:0; pointer-events:none; transition:opacity .2s; z-index:80; }
 .toast.on { opacity:1; }
 .toast.err { background:var(--danger); }
@@ -142,11 +142,11 @@ tr:last-child td { border-bottom:none; }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx">
 <div class="topbar">
   <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
   <span class="event-name" id="event-name">…</span>
-  <span class="spacer"></span>
+  <div class="tx-head"><h1 class="tx-title" id="tx-title">Exhibitors</h1><p class="tx-sub">Packages, stands, applications, payments and the floor plan.</p></div>
   <a class="btn btn-sm" href="/dashboard.html">Dashboard</a>
 </div>
 <div class="tabs">
@@ -2168,6 +2168,8 @@ async function init() {
     const tab = new URLSearchParams(location.search).get('tab');
     if (tab) document.querySelector(`.tab[data-tab="${tab}"]`)?.click();
     document.getElementById('event-name').textContent = 'Exhibits';
+    // the same page is "Employers" at a career fair, as it is in the sidebar
+    if (state.ev && state.ev.career_fair) document.getElementById('tx-title').textContent = 'Employers';
   } catch (e) { toast('Load failed: ' + e.message, true); }
 }
 init();

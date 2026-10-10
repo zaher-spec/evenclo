@@ -60,7 +60,7 @@ t('the switch travels the other way in Arabic', () => {
 t('an inline width:auto cannot shrink the track', () => {
   // A dozen pages carry style="width:auto" on their checkboxes, and an inline
   // style beats a stylesheet without this.
-  assert.match(bare, /input\[type=checkbox\]\s*\{[^}]*width:32px !important/);
+  assert.match(bare, /input\[type=checkbox\]\s*\{[^}]*width:\d+px !important/);
 });
 
 console.log('\nthe pages');

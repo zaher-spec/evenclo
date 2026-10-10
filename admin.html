@@ -11,33 +11,33 @@
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
   :root {
-    --ink:         #17121f;
-    --ink-2:       #5b5470;
+    --ink:         var(--tx);
+    --ink-2:       var(--tx2);
     --plum:        #3a2451;   /* matches the shell.js sidebar */
     --plum-deep:   #241436;
     --purple:      #624185;
     --purple-dark: #4a3166;
     --amber:       #ffa345;
-    --paper:       #faf9fb;
-    --surface:     #ffffff;
-    --line:        #e9e5ef;
-    --line-soft:   #f2eff6;
-    --green:       #1f9d68;
+    --paper:       var(--pg);
+    --surface:     var(--cd);
+    --line:        var(--bd);
+    --line-soft:   var(--bd2);
+    --green:       var(--ok-c);
     --red:         #c0392b;
     --danger:      #c0392b;
 
     /* legacy aliases — still referenced by the form builder / page editor CSS */
-    --black:       #17121f;
-    --gray-1:      #f6f4f9;
-    --gray-2:      #e9e5ef;
-    --gray-3:      #8b8399;
-    --gray-4:      #5b5470;
-    --white:       #ffffff;
+    --black:       var(--tx);
+    --gray-1:      var(--wl);
+    --gray-2:      var(--bd);
+    --gray-3:      var(--tx3);
+    --gray-4:      var(--tx2);
+    --white:       var(--cd);
     --border:      #e9e5ef;
     --text-muted:  #5b5470;
     --radius:      8px;
 
-    --sh-1: 0 1px 2px rgba(23,18,31,.05), 0 1px 3px rgba(23,18,31,.04);
+    --sh-1: var(--raise);
     --sh-2: 0 18px 44px -12px rgba(23,18,31,.22), 0 2px 8px rgba(23,18,31,.05);
     --focus: 0 0 0 3px rgba(98,65,133,.16);
   }
@@ -639,26 +639,34 @@
 
 /* ── App layout + cards ── */
 .layout { display: flex; min-height: 100vh; }
-.layout .content { flex: 1; min-width: 0; max-width: 1080px; margin: 0 auto; }
+.layout .content { flex: 1; min-width: 0; max-width: 1244px; margin: 0; padding: 28px 32px 64px; }
 .ov-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 .ov-card {
   border: 1px solid var(--line); border-radius: 14px; padding: 20px;
   background: var(--surface); box-shadow: var(--sh-1);
 }
-.ov-card h3 {
-  margin: 0 0 16px; font-size: 12px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2);
-  padding-bottom: 12px; border-bottom: 1px solid var(--line-soft);
-}
-.ov-label { display: block; font-size: 11px; font-weight: 600; color: var(--ink-2); margin: 14px 0 5px; text-transform: uppercase; letter-spacing: .05em; }
+.ov-card h3 { margin: 0 0 14px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; color: var(--ink); }
+/* The overview: title row, KPIs, the two charts, then settings. */
+.ovx-head { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.ovx-row { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: stretch; }
+.ovx-card-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.ovx-card-h h3 { margin: 0; }
+.ovx-sec { font-size: 17px; font-weight: 600; letter-spacing: -.02em; margin: 28px 0 12px; }
+.ovx-stack { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.ovx-type { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: baseline; padding: 8px 0; }
+.ovx-type b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovx-type span { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.ovx-type .tx-meter { grid-column: 1 / -1; }
+.ovx-empty { padding: 28px 8px; text-align: center; color: var(--ink-2); font-size: 13px; }
+.ov-label { display: block; font-size: 12.5px; font-weight: 500; color: var(--ink-2); margin: 14px 0 6px; }
 .ov-card > .ov-label:first-of-type { margin-top: 0; }
 .ov-input {
-  width: 100%; box-sizing: border-box; background: var(--surface);
-  border: 1px solid var(--line); border-radius: 9px; color: var(--ink);
+  width: 100%; box-sizing: border-box; background: var(--wl);
+  border: 1px solid var(--bd3); border-radius: 8px; color: var(--ink); box-shadow: var(--inset);
   padding: 9px 11px; font-size: 13.5px; font-family: inherit;
   transition: border-color .15s, box-shadow .15s;
 }
-.ov-input:focus { outline: none; border-color: var(--purple); box-shadow: var(--focus); }
+.ov-input:focus { outline: none; border-color: var(--purple); background: var(--cd); box-shadow: var(--inset), var(--ring); }
 .ov-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
 /* Stats — the number is the message, so it carries the weight */
@@ -678,19 +686,19 @@
 .ov-tick {
   width: 24px; height: 24px; border-radius: 50%; display: inline-flex;
   align-items: center; justify-content: center; font-size: 12px; font-weight: 800;
-  border: 1.5px solid var(--line); color: transparent; flex-shrink: 0;
+  border: 1.5px solid var(--bd3); color: var(--ink-2); flex-shrink: 0; font-weight: 600;
 }
 .ov-check.done .ov-tick { background: var(--green); border-color: var(--green); color: #fff; }
 
 .em-grid { grid-template-columns: 300px 1fr; align-items: start; }
 @media (max-width: 900px) {
-  .ov-grid, .em-grid { grid-template-columns: 1fr; }
+  .ov-grid, .em-grid, .ovx-row { grid-template-columns: 1fr; }
   .layout { flex-direction: column; }
 }
 
 /* ── Mobile (breakpoint matches shell.js's nav flip) ── */
 @media (max-width: 760px) {
-  .content { padding: 18px 14px; }
+  .content, .layout .content { padding: 18px 16px 48px; }
   .panel-header { flex-wrap: wrap; gap: 10px; }
   .panel-header > div { margin-inline-start: 0 !important; }
   /* inline grid-template-columns on .ov-row2 needs !important to lose */
@@ -780,7 +788,35 @@
 
     <!-- Panel: Overview -->
     <div class="panel active" id="panel-overview">
-      <div class="panel-header"><h2>Overview</h2></div>
+      <div class="ovx-head">
+        <div class="tx-head"><h1 class="tx-title">Overview</h1><p class="tx-sub" id="ov-when">&nbsp;</p></div>
+        <div class="tx-actions"><a class="btn" id="ov-site" href="#" target="_blank" rel="noopener">View site</a></div>
+      </div>
+
+      <div class="tx-kpis">
+        <div class="tx-kpi hero"><span class="k-l">Registrations</span><span class="k-v" id="ov-regs">–</span><span class="k-f" id="ov-regs-f">&nbsp;</span></div>
+        <div class="tx-kpi"><span class="k-l">Confirmed</span><span class="k-v" id="ov-conf">–</span><span class="k-f" id="ov-conf-f">&nbsp;</span></div>
+        <div class="tx-kpi"><span class="k-l">Checked in</span><span class="k-v" id="ov-in">–</span><span class="k-f" id="ov-in-f">&nbsp;</span></div>
+        <div class="tx-kpi"><span class="k-l">Ticket revenue</span><span class="k-v" id="ov-rev">–</span><span class="k-f" id="ov-rev-f">&nbsp;</span></div>
+      </div>
+
+      <div class="ovx-row">
+        <div class="ov-card tx-chart">
+          <div class="ovx-card-h"><h3>Registrations per day</h3><span class="sub">Last 30 days, venue time</span></div>
+          <div id="ov-chart"><p class="sub">Loading…</p></div>
+        </div>
+        <div class="ov-card">
+          <div class="ovx-card-h"><h3>By attendee type</h3></div>
+          <div id="ov-types"><p class="sub">Loading…</p></div>
+        </div>
+      </div>
+
+      <div class="ov-card" id="ov-setup" style="margin-bottom:16px;">
+        <div class="ovx-card-h"><h3>Setup checklist</h3><span class="sub" id="ov-setup-n"></span></div>
+        <div id="ov-checklist"><p class="sub">Loading…</p></div>
+      </div>
+
+      <h2 class="ovx-sec">Event settings</h2>
       <div class="ov-grid">
         <div class="ov-card">
           <h3>Event details</h3>
@@ -788,7 +824,7 @@
           <input type="text" id="ov-title" class="ov-input" />
           <label class="ov-label">Logo</label>
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <img id="ov-logo-prev" alt="" style="width:56px;height:56px;object-fit:contain;border-radius:8px;background:#f0ecf6;border:1px solid var(--border);flex:none;display:none;" />
+            <img id="ov-logo-prev" alt="" style="width:56px;height:56px;object-fit:contain;border-radius:8px;background:var(--wl);border:1px solid var(--border);flex:none;display:none;" />
             <input type="file" id="ov-logo-file" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="max-width:260px;" />
             <button type="button" class="btn btn-secondary btn-sm" id="ov-logo-clear" style="display:none;">Remove</button>
           </div>
@@ -809,15 +845,7 @@
           <button class="btn btn-primary" id="ov-save" style="margin-top:14px;">Save details</button>
           <span id="ov-save-msg" class="sub" style="margin-inline-start:10px;"></span>
         </div>
-        <div class="ov-card">
-          <h3>Event stats</h3>
-          <div class="ov-stats">
-            <div class="ov-stat"><b id="ov-regs">–</b><span>Registrations</span></div>
-            <div class="ov-stat"><b id="ov-in" style="color:#1f9d68;">–</b><span>Checked in</span></div>
-            <div class="ov-stat"><b id="ov-noshow" style="color:#ffa345;">–</b><span>No-shows</span></div>
-          </div>
-          <p class="sub" style="margin-top:10px;">No-shows = confirmed attendees not yet checked in.</p>
-        </div>
+        <div class="ovx-stack">
         <div class="ov-card">
           <h3>Exhibitor app sign-in</h3>
           <label class="ov-label">How exhibitors sign in</label>
@@ -844,9 +872,6 @@
           <button class="btn btn-primary" id="ov-app-save" style="margin-top:14px;">Save home screen</button>
           <span id="ov-app-msg" class="sub" style="margin-inline-start:10px;"></span>
         </div>
-        <div class="ov-card" style="grid-column: 1 / -1;">
-          <h3>Setup checklist</h3>
-          <div id="ov-checklist"><p class="sub">Loading…</p></div>
         </div>
       </div>
     </div>
@@ -1354,18 +1379,26 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     setExSignin(ev.exhibitor_signin_mode || 'password');
     setAppHome(ev);
 
+    paintOverviewHead(ev);
     const grab = (p, fb) => api(p).catch(() => fb);
-    const [stats, pages, types, team] = await Promise.all([
+    // limit=1: the reports send their rows too, and the overview wants only
+    // the tiles and the charts — the same definitions reports.html shows, so
+    // the two screens can never disagree about a count.
+    const [stats, pages, types, team, regRep, ordRep, pay] = await Promise.all([
       grab(`/events/${ev.id}/checkin/stats`, null),
       grab(`/events/${ev.id}/pages`, []),
       grab(`/events/${ev.id}/attendee-types2`, []),
       grab(`/team`, []),
+      grab(`/events/${ev.id}/reports/registrations?limit=1`, null),
+      grab(`/events/${ev.id}/reports/orders?limit=1`, null),
+      grab(`/events/${ev.id}/payment-settings`, null),
     ]);
     if (stats) {
-      document.getElementById('ov-regs').textContent = stats.total;
-      document.getElementById('ov-in').textContent = stats.checked_in;
-      document.getElementById('ov-noshow').textContent = Math.max(0, (stats.confirmed || 0) - (stats.checked_in || 0));
+      document.getElementById('ov-regs').textContent = fmtN(stats.total);
+      document.getElementById('ov-conf').textContent = fmtN(stats.confirmed);
+      document.getElementById('ov-in').textContent = fmtN(stats.checked_in);
     }
+    paintOverviewNumbers(ev, stats, regRep, ordRep, pay);
     const published = pages.some(p => p.published_at);
     const items = [
       { done: !!(ev.title && ev.starts_at && ev.venue_name), label: 'Complete event details (name, date, venue)', action: null },
@@ -1374,6 +1407,11 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       { done: (stats && stats.total > 0), label: 'Receive your first registration (try a test one)', action: () => window.open(`https://${ev.slug}.${BASE_DOMAIN}/`, '_blank') },
       { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => window.location.href = `https://${BASE_DOMAIN}/dashboard.html` },
     ];
+    const left = items.filter(i => !i.done).length;
+    // Done is done: the checklist is for an event being set up, and a finished
+    // one would only push the settings further down the page.
+    document.getElementById('ov-setup').style.display = left ? '' : 'none';
+    document.getElementById('ov-setup-n').textContent = left ? `${items.length - left} of ${items.length} done` : '';
     document.getElementById('ov-checklist').innerHTML = items.map((it, i) => `
       <div class="ov-check ${it.done ? 'done' : ''}">
         <span class="ov-tick">${it.done ? '✓' : (i + 1)}</span>
@@ -1384,8 +1422,96 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       const b = document.querySelector(`[data-check="${i}"]`);
       if (b && it.action) b.addEventListener('click', it.action);
     });
-    if (items.every(i => i.done)) document.getElementById('ov-checklist').insertAdjacentHTML('beforeend',
-      '<p class="sub" style="margin-top:10px;color:#1f9d68;">All set — your event is ready to go live. 🎉</p>');
+  }
+
+  const fmtN = (n) => (n == null || n === '' ? '–' : Number(n).toLocaleString('en-US'));
+  const escO = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  function paintOverviewHead(ev) {
+    const tz = ev.timezone || 'UTC';
+    const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: tz });
+    let when = '';
+    if (ev.starts_at) {
+      const a = day(ev.starts_at), b = ev.ends_at ? day(ev.ends_at) : a;
+      when = a === b ? a : `${a} to ${b}`;
+    }
+    const where = [ev.venue_name, ev.venue_city].filter(Boolean).join(', ');
+    document.getElementById('ov-when').textContent = [ev.title, when, where].filter(Boolean).join('  ·  ');
+    document.getElementById('ov-site').href = `https://${ev.slug}.${BASE_DOMAIN}/`;
+  }
+
+  // The venue's calendar date for an instant, as YYYY-MM-DD — the same text the
+  // registrations report buckets its per-day chart under.
+  const venueDate = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+  function paintOverviewNumbers(ev, stats, regRep, ordRep, pay) {
+    const tz = ev.timezone || 'UTC';
+    const chart = (rep, label) => ((rep && rep.charts) || []).find(c => c.label === label);
+    const tile = (rep, label) => { const t = ((rep && rep.tiles) || []).find(x => x.label === label); return t ? Number(t.value) || 0 : null; };
+
+    // per day: fill the gaps, so a quiet Sunday is a zero rather than a jump
+    const perDay = new Map(((chart(regRep, 'Registrations per day') || {}).points || []).map(p => [String(p.k).slice(0, 10), p.n]));
+    const days = [];
+    for (let i = 29; i >= 0; i--) {
+      const k = venueDate(new Date(Date.now() - i * 864e5), tz);
+      days.push({ k, n: perDay.get(k) || 0 });
+    }
+    const today = days[days.length - 1].n;
+    document.getElementById('ov-regs-f').innerHTML = stats
+      ? (today ? `<span class="k-up">+${fmtN(today)}</span> today` : 'None yet today') : '&nbsp;';
+
+    const byStatus = new Map(((chart(regRep, 'By status') || {}).points || []).map(p => [p.k, p.n]));
+    const pending = byStatus.get('pending') || 0;
+    document.getElementById('ov-conf-f').textContent = pending
+      ? `${fmtN(pending)} waiting for approval`
+      : (stats && stats.total ? `${Math.round(100 * (stats.confirmed || 0) / stats.total)}% of registrations` : '');
+
+    const net = tile(ordRep, 'Net'), paid = tile(ordRep, 'Paid');
+    const cur = (pay && pay.settings && pay.settings.currency) || 'EGP';
+    if (net == null) { document.getElementById('ov-rev').textContent = '–'; }
+    else {
+      document.getElementById('ov-rev').innerHTML = `${fmtN(Math.round(net))}<small>${escO(cur)}</small>`;
+      document.getElementById('ov-rev-f').textContent = paid ? `${fmtN(paid)} paid order${paid === 1 ? '' : 's'}` : 'No paid orders yet';
+    }
+
+    // Before the doors open every confirmed attendee is a "no-show", which is
+    // true and alarming. Say when check-in starts instead.
+    const inF = document.getElementById('ov-in-f');
+    if (ev.starts_at && new Date(ev.starts_at) > new Date() && stats && !stats.checked_in) {
+      inF.textContent = 'Check-in opens ' + new Date(ev.starts_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: tz });
+    } else if (stats) {
+      inF.innerHTML = `No-shows <b>${fmtN(Math.max(0, (stats.confirmed || 0) - (stats.checked_in || 0)))}</b>`;
+    }
+
+    drawOverviewChart(days);
+
+    const types = ((chart(regRep, 'By attendee type') || {}).points || []).slice(0, 6);
+    const max = Math.max(1, ...types.map(t => t.n));
+    document.getElementById('ov-types').innerHTML = types.length
+      ? types.map(t => `<div class="ovx-type"><b>${escO(t.k === '(none)' ? 'No type' : t.k)}</b><span>${fmtN(t.n)}</span>
+          <div class="tx-meter"><i style="width:${Math.max(2, Math.round(100 * t.n / max))}%"></i></div></div>`).join('')
+      : '<div class="ovx-empty">Nobody has registered yet.</div>';
+  }
+
+  function drawOverviewChart(days) {
+    const el = document.getElementById('ov-chart');
+    if (!days.some(d => d.n)) { el.innerHTML = '<div class="ovx-empty">No registrations in the last 30 days.</div>'; return; }
+    const W = 640, H = 210, L = 34, R = 12, T = 10, B = 26;
+    const top = Math.max(...days.map(d => d.n));
+    // a round top, and gridlines that are whole numbers
+    const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find(s => s * 4 >= top) || Math.ceil(top / 4);
+    const max = step * 4;
+    const x = (i) => L + i * (W - L - R) / (days.length - 1);
+    const y = (v) => T + (H - T - B) * (1 - v / max);
+    let g = '';
+    for (let v = 0; v <= max; v += step) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${fmtN(v)}</text>`;
+    const label = (k) => new Date(k + 'T12:00:00Z').toLocaleDateString('en-US', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+    days.forEach((d, i) => { if (i % 7 === 1 || i === days.length - 1) g += `<text class="ax" x="${x(i)}" y="${H - 6}" text-anchor="${i === days.length - 1 ? 'end' : 'middle'}">${i === days.length - 1 ? 'Today' : label(d.k)}</text>`; });
+    const path = days.map((d, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(d.n).toFixed(1)}`).join('');
+    const n = days.length - 1;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Registrations per day for the last 30 days">${g}
+      <path class="area" d="${path}L${x(n)},${y(0)}L${x(0)},${y(0)}Z"/><path class="line" d="${path}"/>
+      <circle class="end" cx="${x(n)}" cy="${y(days[n].n)}" r="4"/></svg>`;
   }
   // ── Email editor panel ─────────────────────────────────
   // Built-in, keyed templates the editor manages. Each shows as its own row
