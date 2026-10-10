@@ -25,20 +25,20 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .hint { font-size:11px; color:var(--dim); margin-top:4px; line-height:1.45; }
 .empty { text-align:center; color:var(--dim); padding:22px 10px; font-size:12.5px; line-height:1.5; }
 .note { border-radius:10px; padding:9px 11px; font-size:12px; line-height:1.5; margin:10px 0; border:1px solid; }
-.note.warn { background:#fdf0e2; border-color:#f0d5ae; color:#8a5a12; }
-.note.good { background:#e6f6ee; border-color:#b7e2cd; color:#14684a; }
-.note.bad  { background:#fdeaea; border-color:#f3c2c2; color:#9b1c1c; }
+.note.warn { background:rgba(255,163,69,.13); border-color:rgba(255,163,69,.4); color:var(--wn); }
+.note.good { background:rgba(30,123,69,.09); border-color:rgba(30,123,69,.3); color:var(--ok-c); }
+.note.bad  { background:rgba(179,38,30,.08); border-color:rgba(179,38,30,.3); color:var(--er); }
 .note.info { background:var(--surface2); border-color:var(--border); color:var(--text); }
 .pill { display:inline-flex; align-items:center; gap:4px; font-size:10.5px; font-weight:600; padding:1px 8px; border-radius:99px; background:var(--surface2); color:var(--muted); white-space:nowrap; }
-.pill.ok { background:rgba(34,197,94,.12); color:#1E7E3A; }
-.pill.warn { background:rgba(245,158,11,.14); color:#B3691B; }
-.pill.bad { background:rgba(239,68,68,.12); color:#B3261E; }
+.pill.ok { background:rgba(34,197,94,.12); color:var(--ok-c); }
+.pill.warn { background:rgba(245,158,11,.14); color:var(--wn); }
+.pill.bad { background:rgba(239,68,68,.12); color:var(--er); }
 .mono { font-family:ui-monospace,Menlo,monospace; }
 .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
 
 /* ── the frame: fixed to the viewport, beside (or under) the shell ─────── */
 #vs-app { position:fixed; inset:0; display:flex; flex-direction:column; background:var(--bg); }
-body.evenshell-on #vs-app { inset-inline-start:214px; }
+body.evenshell-on #vs-app { inset-inline-start:var(--es-w, 240px); }
 .vs-top { height:var(--top); flex:none; display:flex; align-items:center; gap:8px; padding:0 12px; background:var(--surface); border-bottom:1px solid var(--border); overflow-x:auto; overflow-y:hidden; }
 .vs-top .title { font-weight:600; font-size:13.5px; white-space:nowrap; }
 .vs-top select { width:auto; max-width:220px; }
@@ -48,7 +48,7 @@ body.evenshell-on #vs-app { inset-inline-start:214px; }
 .seg button.on { background:var(--purple2); color:#fff; }
 .seg button:disabled { opacity:.4; cursor:not-allowed; }
 .status { font-size:11.5px; color:var(--muted); white-space:nowrap; }
-.status.dirty { color:#B3691B; font-weight:600; }
+.status.dirty { color:var(--wn); font-weight:600; }
 .only-tablet { display:none !important; }
 
 .vs-body { flex:1; min-height:0; display:grid; grid-template-columns:260px minmax(0,1fr) 320px; }
@@ -154,7 +154,7 @@ table.tbl td, table.tbl th { padding:5px 4px; text-align:start; }
 /* ── phone: read-only. A map preview, the checks, the sign sheet and the
       issues inbox; drawing needs a tablet or larger. ───────────────────── */
 @media (max-width:760px) {
-  body.evenshell-on #vs-app { top:46px; }
+  body.evenshell-on #vs-app { top:var(--es-h, 50px); }
 }
 @media (max-width:767px) {
   .vs-tools, .vs-hint, .hide-ro { display:none !important; }
@@ -166,7 +166,7 @@ table.tbl td, table.tbl th { padding:5px 4px; text-align:start; }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx-tool">
 <div id="vs-app">
   <header class="vs-top">
     <button class="btn btn-sm only-tablet" id="nav-toggle" aria-label="Menu">☰</button>

@@ -24,7 +24,7 @@ body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--
 .ev { font-size:13px; color:var(--text-muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
 /* The shell's mobile nav is a 46px fixed bar; a sticky header at top:0 would
    slide underneath it. */
-@media (max-width:760px){ body.evenshell-on .top { top:46px; } }
+@media (max-width:760px){ body.evenshell-on .top { top:var(--es-h, 50px); } }
 
 /* Connection state. The door's most common real failure is venue wifi, and the
    old page showed nothing at all when it dropped. */

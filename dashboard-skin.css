@@ -381,6 +381,19 @@ body.tx .count-pill { color:var(--tx3); }
   .tx-title { font-size:22px; }
 }
 
+/* ══ the editor frame ═══════════════════════════════════════════════════
+   OPT-IN with <body class="tx-tool">, for the full-screen editors (page, form,
+   badge, seating, venue, real estate). Their top bar is a working toolbar full
+   of controls, so it stays a bar; it only takes the Tactile surface and drops
+   what the sidebar already says (the logo, the way back to the dashboard). The
+   canvases are the tenant's own content and keep their own colours. */
+body.tx-tool .topbar { background:var(--cd); border-bottom:1px solid var(--bd); box-shadow:none; }
+body.tx-tool .topbar .brand, body.tx-tool .topbar .back-link, body.tx-tool .top-divider,
+body.tx-tool .topbar > a.btn[href="/dashboard.html"] { display:none; }
+body.tx-tool .topbar .event-name, body.tx-tool .topbar .event-title, body.tx-tool .topbar .name {
+  font-weight:600; font-size:14px; letter-spacing:-.01em; color:var(--tx);
+}
+
 /* Jumped here from the settings search (shell.js). */
 @keyframes es-found { 0%,45% { background:rgba(255,163,69,.26); box-shadow:0 0 0 6px rgba(255,163,69,.26); } 100% { background:transparent; box-shadow:0 0 0 6px transparent; } }
 .es-found { animation:es-found 2.2s var(--ease); border-radius:6px; }

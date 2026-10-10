@@ -43,7 +43,7 @@ textarea { resize: vertical; min-height: 60px; }
 .btn { border: 1px solid var(--border); background: var(--bg2); color: var(--text); padding: 7px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
 .btn:hover { border-color: var(--border-lt); }
 .btn-primary { background: var(--purple); border-color: var(--purple); color: #fff; }
-.btn-primary:hover { background: #4e3268; }
+.btn-primary:hover { background: var(--pu-d); }
 .btn-primary:disabled { opacity: .5; cursor: default; }
 .save-status { font-size: 11px; color: var(--text-dim); white-space: nowrap; min-width: 58px; text-align: end; }
 .save-status.saving { color: var(--accent); }
@@ -101,7 +101,7 @@ textarea { resize: vertical; min-height: 60px; }
 .group-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; color: var(--text-dim); }
 .add-row { margin-top: 8px; }
 .stale-notice { display: flex; align-items: center; gap: 8px; padding: 7px 14px; font-size: 12px;
-  color: #8a5a00; background: #fff6e0; border-bottom: 1px solid #f0dfae; }
+  color: var(--wn); background: rgba(255,163,69,.13); border-bottom: 1px solid rgba(255,163,69,.4); }
 .preset-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .preset-chip { text-align: left; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--white); cursor: pointer; flex: 1 1 calc(50% - 3px); }
@@ -131,7 +131,7 @@ input[type="range"] { padding: 0; height: 24px; accent-color: var(--purple); }
 .variant-card.sel { border-color: var(--purple2); }
 .variant-name { display: block; font-size: 12px; font-weight: 700; margin-top: 6px; }
 .variant-desc { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.3; }
-.variant-thumb { display: block; height: 30px; border-radius: 4px; background: #efeaf7; position: relative; overflow: hidden; }
+.variant-thumb { display: block; height: 30px; border-radius: 4px; background: var(--tint); position: relative; overflow: hidden; }
 .variant-thumb::before, .variant-thumb::after { content: ''; position: absolute; background: var(--purple2); opacity: .55; border-radius: 2px; }
 /* speakers */
 .v-grid::before { inset: 6px 52% 6px 6px; } .v-grid::after { inset: 6px 6px 6px 52%; }
@@ -191,7 +191,7 @@ textarea.code { font-family: 'SF Mono', Consolas, Monaco, monospace; font-size: 
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx-tool">
 <script src="/shell.js"></script>
 
 <div class="topbar">

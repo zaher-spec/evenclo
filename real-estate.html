@@ -51,8 +51,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .item .it-meta { font-size:11px; color:var(--muted); margin-top:2px; }
 .empty { text-align:center; color:var(--dim); padding:28px 12px; font-size:12.5px; }
 .pill { display:inline-block; font-size:10px; font-weight:700; padding:1px 7px; border-radius:10px; }
-.pill-ready { background:#e6f4ee; color:var(--ok); }
-.pill-pending { background:#fdf0e2; color:#b06d1a; }
+.pill-ready { background:rgba(30,123,69,.09); color:var(--ok); }
+.pill-pending { background:rgba(255,163,69,.13); color:var(--wn); }
 .pill-entry { background:var(--surface2); color:var(--purple2); }
 .modal-bg { position:fixed; inset:0; background:rgba(20,12,35,.55); display:none; align-items:flex-start; justify-content:center; padding:40px 16px; overflow-y:auto; z-index:60; }
 .modal-bg.on { display:flex; }
@@ -83,8 +83,8 @@ tbody tr:hover td { background:var(--surface2); }
 .drop { border:2px dashed var(--border-lt); border-radius:10px; padding:26px 16px; text-align:center; color:var(--muted); cursor:pointer; }
 .drop.over { border-color:var(--purple2); background:var(--surface2); color:var(--purple2); }
 .verdict { margin-top:10px; font-size:12px; border-radius:8px; padding:10px 12px; border:1px solid var(--border); background:var(--bg); }
-.verdict.bad { border-color:var(--danger); background:#fbe9ee; }
-.verdict.warn { border-color:#e2b578; background:#fdf0e2; }
+.verdict.bad { border-color:var(--danger); background:rgba(179,38,30,.08); }
+.verdict.warn { border-color:rgba(255,163,69,.4); background:rgba(255,163,69,.13); }
 .verdict ul { margin:6px 0 0; padding-inline-start:18px; }
 .verdict code { font-family:ui-monospace,Consolas,monospace; }
 .bar { height:4px; border-radius:4px; background:var(--surface2); overflow:hidden; margin-top:8px; }
@@ -99,7 +99,7 @@ tbody tr:hover td { background:var(--surface2); }
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx-tool">
 <div class="topbar">
   <a class="brand" href="/dashboard.html">evenclo<span>.</span></a>
   <div class="spacer"></div>

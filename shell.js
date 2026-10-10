@@ -6,11 +6,11 @@
 
   // Appearance: Light, Dark or System, from the user menu. Applied the moment
   // this file runs (it is the first script in <body>) so a dark page never
-  // flashes white. The default stays Light while pages are still being moved
-  // onto tokens: a page that hardcodes #fff would show white patches in the
-  // dark, and nobody should get that without having asked for dark.
+  // flashes white. Unset means System: follow the OS, the way the rest of the
+  // person's machine already does. That default is only safe because every
+  // page draws from tokens — a page that hardcodes #fff shows a white patch here.
   const THEME_KEY = 'evenclo-theme';
-  const themePref = () => { try { return localStorage.getItem(THEME_KEY) || 'light'; } catch (e) { return 'light'; } };
+  const themePref = () => { try { return localStorage.getItem(THEME_KEY) || 'system'; } catch (e) { return 'system'; } };
   const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   function applyTheme() {
     const p = themePref();
@@ -128,7 +128,7 @@
     if (/webhooks\.html/.test(p)) return 'webhooks';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/real-estate\.html/.test(p)) return 'real-estate';
-    if (/dashboard\.html/.test(p)) return 'events';
+    if (/(dashboard|create-event)\.html/.test(p)) return 'events';
     if (/admin\.html/.test(p)) {
       if (location.hash === '#email') return 'email';
       return 'overview';
@@ -272,7 +272,11 @@
 
   const css = document.createElement('style');
   css.textContent = `
-    body.evenshell-on { padding-inline-start: 240px; }
+    /* The sidebar's size, for the few pages that lay themselves out with
+       position:fixed (venue.html, checkin.html) and so cannot lean on the padding. */
+    :root { --es-w: 240px; --es-h: 50px; }
+    @media (max-width: 760px) { :root { --es-w: 0px; } }
+    body.evenshell-on { padding-inline-start: var(--es-w); }
     #evenshell { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: 240px; z-index: 500;
       display: flex; flex-direction: column; gap: 1px; padding: 14px 12px 12px; box-sizing: border-box;
       background: var(--cd, #fff); border-inline-end: 1px solid var(--bd, rgba(26,21,35,.1));
@@ -373,7 +377,7 @@
 
     body.evenshell-on .topbar .brand, body.evenshell-on #back-link, body.evenshell-on .top > a { display: none !important; }
     @media (max-width: 760px) {
-      body.evenshell-on { padding-inline-start: 0; padding-top: 50px; }
+      body.evenshell-on { padding-inline-start: 0; padding-top: var(--es-h); }
       #evenshell { flex-direction: row; align-items: center; width: auto; height: 50px; bottom: auto;
         inset-inline-end: 0; padding: 0 8px; overflow-x: auto; overflow-y: hidden;
         border-inline-end: 0; border-bottom: 1px solid var(--bd, rgba(26,21,35,.1)); }

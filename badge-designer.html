@@ -27,7 +27,7 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
 .panel h4:first-child { margin-top:0; }
 .topbar { height:52px; background:var(--surface); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px; padding:0 14px; }
 .topbar .name { font-weight:700; }
-.canvas-wrap { display:flex; align-items:center; justify-content:center; overflow:auto; background:repeating-conic-gradient(#eceaf2 0% 25%, #f5f3f9 0% 50%) 50%/24px 24px; position:relative; }
+.canvas-wrap { display:flex; align-items:center; justify-content:center; overflow:auto; background:repeating-conic-gradient(var(--wl) 0% 25%, var(--pg) 0% 50%) 50%/24px 24px; position:relative; }
 #stage { position:relative; background:#fff; box-shadow:0 6px 30px rgba(58,36,81,.18); }
 #stage .el { position:absolute; cursor:move; outline:1px dashed transparent; }
 #stage .el:hover { outline-color:rgba(98,65,133,.5); }
@@ -68,7 +68,7 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
 </style>
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
-<body>
+<body class="tx-tool">
 <div class="topbar">
   <span class="name">Badge designer</span>
   <select id="tb-tpl" style="width:220px;"></select>
