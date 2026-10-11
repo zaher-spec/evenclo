@@ -764,6 +764,19 @@
         <div class="notice notice-error" id="login-error">Wrong password. Try again.</div>
         <p class="login-alt"><a href="#" id="forgot-link">Forgot your password?</a></p>
       </div>
+      <!-- Owners/admins: the password answers {mfa|enroll, mfa_token}, not a
+           session (routes/tenant.js). Same two-step flow as dashboard.html. -->
+      <div id="mfa-box" style="display:none;">
+        <p id="mfa-lede" style="font-size:13px;color:var(--ink-2);line-height:1.55;margin:4px 0 14px;">Enter the 6-digit code from your authenticator app.</p>
+        <img id="mfa-qr" alt="Scan with your authenticator app" style="display:none;margin:0 auto 14px;width:200px;height:200px;border-radius:10px;background:#fff;padding:8px;">
+        <div class="field">
+          <label for="mfa-code">Code</label>
+          <input type="text" id="mfa-code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" maxlength="6" placeholder="123456">
+        </div>
+        <button class="btn btn-primary" id="mfa-submit">Verify</button>
+        <div class="notice notice-error" id="mfa-error"></div>
+        <p class="login-alt"><a href="#" id="mfa-cancel">‹ Back to sign in</a></p>
+      </div>
       <div id="forgot-box" style="display:none;">
         <p style="font-size:13px;color:var(--ink-2);line-height:1.55;margin:4px 0 14px;">Enter your email — if an account exists, we'll send a reset link. It expires in 1 hour.</p>
         <div class="field">
@@ -1171,6 +1184,10 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
         credentials: 'include', body: JSON.stringify({ email, password: pw })
       });
       const data = await res.json();
+      if (data.mfa || data.enroll) {
+        btn.disabled = false; btn.textContent = 'Sign in';
+        return showMfa(data.mfa_token, !!data.enroll);
+      }
       if (!data.error) {
         await bootApp();
       } else {
@@ -1264,6 +1281,48 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     msg.textContent = `If an account exists for ${email}, a reset link is on its way.`;
     btn.disabled = false;
   });
+
+  let mfaToken = null;
+  function showMfa(token, enroll) {
+    mfaToken = token;
+    document.getElementById('signin-box').style.display = token ? 'none' : '';
+    document.getElementById('mfa-box').style.display = token ? 'block' : 'none';
+    document.getElementById('mfa-error').style.display = 'none';
+    document.getElementById('mfa-qr').style.display = 'none';
+    document.getElementById('mfa-code').value = '';
+    if (!token) return;
+    document.getElementById('mfa-lede').textContent = enroll
+      ? 'Your role needs two-step sign-in. Scan this with an authenticator app, then enter the code it shows.'
+      : 'Enter the 6-digit code from your authenticator app.';
+    if (enroll) {
+      fetch(`${API}/dashboard/api/login/mfa/enroll`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'include', body: JSON.stringify({ mfa_token: token }),
+      }).then(r => r.json()).then(d => {
+        if (d.error) throw new Error(d.error);
+        const img = document.getElementById('mfa-qr'); img.src = d.qr; img.style.display = 'block';
+      }).catch(e => showNotice(document.getElementById('mfa-error'), e.message || 'Could not start enrolment.'));
+    }
+    document.getElementById('mfa-code').focus();
+  }
+  async function submitMfa() {
+    const err = document.getElementById('mfa-error');
+    err.style.display = 'none';
+    try {
+      const res = await fetch(`${API}/dashboard/api/login/mfa`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ mfa_token: mfaToken, code: document.getElementById('mfa-code').value.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) return showNotice(err, data.error || 'That code did not work.');
+      showMfa(null);
+      await bootApp();
+    } catch { showNotice(err, 'Could not reach the server.'); }
+  }
+  document.getElementById('mfa-submit').addEventListener('click', submitMfa);
+  document.getElementById('mfa-code').addEventListener('keydown', e => { if (e.key === 'Enter') submitMfa(); });
+  document.getElementById('mfa-cancel').addEventListener('click', e => { e.preventDefault(); showMfa(null); });
 
   document.getElementById('login-btn').addEventListener('click', tryLogin);
   document.getElementById('login-password').addEventListener('keydown', e => { if (e.key === 'Enter') tryLogin(); });
