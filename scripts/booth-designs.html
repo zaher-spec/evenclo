@@ -1,0 +1,107 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Booth designs</title>
+<!-- The stands drawn for the company profile's booth illustration
+     (docs/company-profile/booth-illustration.html), rebuilt without anybody's
+     name on them and exported as GLBs for booths/. Driven by
+     build-booth-designs.mjs; the logo panels are one empty, transparent
+     material named "logo", which booth-scene.js#brand fills per exhibitor. -->
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}</script>
+</head><body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.05, ...o });
+function box(w, h, d, m, x, y, z, parent) {
+  const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  g.position.set(x, y + h / 2, z); parent.add(g); return g;
+}
+function cyl(rt, rb, h, m, x, y, z, parent, seg = 48, open = false, arc = Math.PI * 2, start = 0) {
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, start, arc), m);
+  g.position.set(x, y + h / 2, z); parent.add(g); return g;
+}
+// Empty until an exhibitor holds the stand: transparent, so an unsold stand
+// shows nothing where the logo would be (test-booth-model.mjs holds this).
+const SLOT = new THREE.MeshStandardMaterial({ name: 'logo', color: '#ffffff', roughness: 0.4,
+  transparent: true, opacity: 0, side: THREE.DoubleSide });
+function slot(w, h, x, y, z, ry, parent) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), SLOT);
+  m.position.set(x, y, z); m.rotation.y = ry; parent.add(m); return m;
+}
+const canvasTex = (w, h, draw) => {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+};
+const ALU = mat('#C9C6CF', { metalness: 0.6, roughness: 0.3 });
+
+const DESIGNS = {
+  // Corner stand: two walls, a light totem, a counter and two lounge tables.
+  corner(g) {
+    const color = '#624185';
+    box(8, 0.15, 6, mat('#2A1B3D', { roughness: 0.6 }), 0, 0, 0, g);
+    box(8, 3.2, 0.25, mat('#ffffff'), 0, 0.15, -2.875, g);
+    box(0.25, 3.2, 5.75, mat(color), -3.875, 0.15, 0.125, g);
+    slot(3.2, 1.6, 0.4, 2.0, -2.74, 0, g);
+    box(2.4, 1.1, 0.8, mat('#ffffff', { roughness: 0.3 }), 2.2, 0.15, 1.6, g);
+    slot(0.8, 0.8, 2.2, 0.85, 2.01, 0, g);
+    box(0.9, 4.6, 0.9, mat(color, { roughness: 0.35 }), 3.4, 0.15, -1.6, g);
+    for (let s = 0; s < 4; s++) slot(0.8, 0.8,
+      3.4 + [0, 0.46, 0, -0.46][s], 3.9, -1.6 + [0.46, 0, -0.46, 0][s], s * Math.PI / 2, g);
+    for (const [x, z] of [[-1.5, 0.8], [0, 1.2]]) {
+      cyl(0.45, 0.45, 0.75, mat('#ffffff'), x, 0.15, z, g, 32);
+      for (const a of [0, 2.1, 4.2]) cyl(0.2, 0.2, 0.45, mat('#E8722C'), x + Math.cos(a) * 0.85, 0.15, z + Math.sin(a) * 0.85, g, 20);
+    }
+  },
+  // Round island: a central screen totem under a hanging ring banner.
+  island(g) {
+    const color = '#E8722C';
+    cyl(5.2, 5.2, 0.2, mat('#ffffff', { roughness: 0.4 }), 0, 0, 0, g, 64);
+    cyl(5.21, 5.21, 0.06, mat(color), 0, 0.2, 0, g, 64);
+    cyl(4.2, 4.2, 1.3, mat(color, { roughness: 0.45 }), 0, 5.4, 0, g, 96, true);
+    cyl(4.19, 4.19, 1.3, mat('#C85A1C', { side: THREE.BackSide }), 0, 5.4, 0, g, 96, true);
+    for (const a of [0.4, 2.5, 4.6]) cyl(0.02, 0.02, 3, ALU, Math.cos(a) * 4.2, 6.7, Math.sin(a) * 4.2, g, 6);
+    box(1.6, 3.6, 1.6, mat('#1C1626', { roughness: 0.3 }), 0, 0.2, 0, g);
+    for (let s = 0; s < 4; s++) { const a = s * Math.PI / 2; slot(1.3, 1.3, Math.sin(a) * 0.81, 2.6, Math.cos(a) * 0.81, a, g); }
+    for (let k = 0; k < 4; k++) {
+      const a = k * Math.PI / 2 + Math.PI / 4, x = Math.cos(a) * 3, z = Math.sin(a) * 3;
+      cyl(0.5, 0.5, 0.74, mat('#ffffff'), x, 0.2, z, g, 32);
+      for (const d of [-0.9, 0.9]) cyl(0.22, 0.22, 0.45, mat('#624185'), x + Math.cos(a + Math.PI / 2) * d, 0.2, z + Math.sin(a + Math.PI / 2) * d, g, 20);
+    }
+  },
+  // Peninsula: a curved graphic wall behind three product plinths.
+  curve(g) {
+    const color = '#1D4ED8';
+    box(9, 0.12, 7, mat('#DCE4F7', { roughness: 0.8 }), 0, 0, 0, g);
+    const wall = canvasTex(1024, 256, (x) => {
+      const gr = x.createLinearGradient(0, 0, 1024, 0); gr.addColorStop(0, '#1D4ED8'); gr.addColorStop(1, '#0E7490');
+      x.fillStyle = gr; x.fillRect(0, 0, 1024, 256);
+      x.globalAlpha = 0.15; x.fillStyle = '#fff';
+      for (let i = 0; i < 9; i++) { x.beginPath(); x.arc(100 + i * 115, 210 - (i % 3) * 45, 70, 0, 7); x.fill(); }
+    });
+    cyl(4.2, 4.2, 3.4, new THREE.MeshStandardMaterial({ map: wall, side: THREE.DoubleSide, roughness: 0.5 }), 0, 0.12, 1.2, g, 64, true, Math.PI * 0.9, Math.PI * 0.55);
+    for (const [x, z, h] of [[-2, 0.5, 1.1], [0, -0.2, 1.3], [2, 0.5, 1.0]]) {
+      box(0.8, h, 0.8, mat('#ffffff', { roughness: 0.25 }), x, 0.12, z, g);
+      box(0.5, 0.35, 0.5, mat(color, { metalness: 0.4, roughness: 0.3 }), x, 0.12 + h, z, g);
+    }
+    box(2.8, 1.05, 0.7, mat('#ffffff'), 0, 0.12, 2.6, g);
+    slot(1.6, 0.8, 0, 0.62, 2.96, 0, g);
+  },
+};
+
+// Build one design, set it on the floor with its footprint centred on the
+// origin (the contract booth-3d.js places against), and return the GLB.
+window.exportDesign = async (key) => {
+  const g = new THREE.Group(); DESIGNS[key](g);
+  const root = new THREE.Scene(); root.add(g);
+  const b = new THREE.Box3().setFromObject(g);
+  g.position.set(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
+  const size = b.getSize(new THREE.Vector3());
+  const buf = await new GLTFExporter().parseAsync(root, { binary: true });
+  let s = ''; const u = new Uint8Array(buf);
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return { b64: btoa(s), size: [size.x, size.y, size.z] };
+};
+window.__ready = true;
+</script>
+</body></html>
