@@ -31,6 +31,7 @@ import { safeTz } from '../tz.js';
 import { t } from '../i18n.js';
 import { eventOrigin } from '../lib/deployment.js';
 import { resolveModules } from '../app-modules.js';
+import { effectiveHome, resolveHome, packRows, legacyRails } from '../app-home.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -336,7 +337,6 @@ export async function loadBootstrap(pool, event) {
                      WHERE event_id = $1 AND sent_at IS NOT NULL) AS on`,
     [event.id]).then(r => r.rows[0].on).catch(() => false);
 
-  const show = k => event[k] !== false;
 
   // The DERIVED answer, before the organizer has been asked. `networking` and
   // `gamification` join it here: the app's launcher has always drawn those two
@@ -361,6 +361,14 @@ export async function loadBootstrap(pool, event) {
   // this route and app-settings.html cannot disagree about the rule — which is
   // that a switch may only ever narrow what the data supports.
   const modules = resolveModules(derived, event.app_modules);
+  const homeWidgets = resolveHome(effectiveHome(event), derived, modules);
+  // What builds older than the widget home read. Until an organizer saves a
+  // layout, exactly the old app_show_* answer — the default layout carries no
+  // exhibitors rail, and an unedited event must not lose one on an old phone.
+  const rails = event.app_home
+    ? legacyRails(homeWidgets)
+    : { sessions: event.app_show_sessions !== false, speakers: event.app_show_speakers !== false,
+        exhibitors: event.app_show_exhibitors !== false, sponsors: event.app_show_sponsors !== false };
 
   return {
     event: {
@@ -411,15 +419,18 @@ export async function loadBootstrap(pool, event) {
     // translated name — a custom label is one string and is shown as typed in
     // both languages, which is what an organizer who typed it expects.
     modules,
-    // What the home screen puts on a rail. Separate from `features`, which
-    // answers "does this tab lead anywhere" — a carousel can be switched off
-    // while the tab behind it stays open, and the app must be able to tell the
-    // two apart.
+    // The home screen, as the organizer laid it out (app-home.js, migration
+    // 100). `rows` is the layout packed into rows — the phone draws it as is.
+    // The four booleans are for builds older than the widget home; they are
+    // derived from the same layout, so the two can never disagree. Separate
+    // from `features`, which answers "does this tab lead anywhere" — a widget
+    // can be off while the tab behind it stays open.
     home: {
-      sessions:   f.agenda    && show('app_show_sessions'),
-      speakers:   f.speakers  && show('app_show_speakers'),
-      exhibitors: f.directory && show('app_show_exhibitors'),
-      sponsors:   f.sponsors  && show('app_show_sponsors'),
+      sessions:   f.agenda    && rails.sessions,
+      speakers:   f.speakers  && rails.speakers,
+      exhibitors: f.directory && rails.exhibitors,
+      sponsors:   f.sponsors  && rails.sponsors,
+      rows: packRows(homeWidgets),
     },
     // An APK in someone's hand cannot be told anything except here. `min` is the
     // version below which the app must refuse to run — the only lever there is

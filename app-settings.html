@@ -9,18 +9,99 @@
   --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
 * { box-sizing:border-box; margin:0; padding:0; }
 body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
-input { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; width:100%; }
-input:focus { outline:none; border-color:var(--purple2); }
+input, select { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; width:100%; }
+input:focus, select:focus { outline:none; border-color:var(--purple2); }
 label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
 .btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-sm { padding:5px 10px; font-size:11.5px; }
 .btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-danger { color:var(--danger); }
 .btn:disabled { opacity:.5; cursor:default; }
-.wrap { max-width:820px; margin:0 auto; padding:20px 16px 90px; }
 .card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
 .card h3 { font-size:14px; margin-bottom:3px; }
 .card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
 .hint { font-size:11px; color:var(--dim); line-height:1.5; }
 .warn { background:rgba(255,163,69,.13); border:1px solid rgba(255,163,69,.4); color:var(--wn); border-radius:8px; padding:9px 11px; font-size:11.5px; line-height:1.5; margin-bottom:12px; }
+
+/* ── the studio: the phone, and the panel beside it ── */
+.studio { display:grid; grid-template-columns:380px minmax(0,1fr); gap:28px; align-items:start; }
+.stage { position:sticky; top:16px; display:flex; flex-direction:column; align-items:center; gap:10px; }
+@media (max-width: 900px) { .studio { grid-template-columns:1fr; } .stage { position:static; } }
+
+/* The phone is the APP's palette, not the dashboard's: light paper, the event's
+   two colours. It does not follow the dashboard's dark mode — it shows what an
+   attendee's phone shows. */
+.phone { width:360px; height:740px; border-radius:46px; background:#0B0812; padding:10px; box-shadow:0 30px 60px -25px rgba(26,21,35,.55); }
+.screen { --org:#624185; --ember:#FFA345; --paper:#F6F2EB; --card:#fff; --line:#E3E0EA; --ink:#1A1523; --t2:#5C5470; --mut:#9B93A8; --soft:rgba(107,63,160,.09);
+  position:relative; width:100%; height:100%; border-radius:37px; overflow:hidden; background:var(--paper); color:var(--ink);
+  font-family:'IBM Plex Sans Arabic',system-ui,sans-serif; }
+.scroll { height:100%; overflow-y:auto; padding:46px 14px 110px; scrollbar-width:none; }
+.scroll::-webkit-scrollbar { display:none; }
+.p-logo { height:24px; max-width:140px; object-fit:contain; display:block; margin-bottom:8px; }
+.p-kick { font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.p-hi { font-size:25px; font-weight:600; letter-spacing:-.5px; margin-bottom:12px; }
+.p-hi i { color:var(--ember); font-style:normal; }
+.rows { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.w { position:relative; border-radius:22px; background:var(--card); border:1px solid var(--line); padding:13px; min-height:96px; overflow:hidden; cursor:pointer; }
+.w.full { min-height:0; }
+.w.full { grid-column:span 2; }
+.w.org { background:var(--org); border-color:var(--org); color:#fff; }
+.w.ember { background:var(--ember); border-color:var(--ember); color:#fff; }
+.w.ink { background:#2A1B3D; border-color:#2A1B3D; color:#F1EDF3; }
+.w.soft { background:var(--soft); border-color:transparent; }
+.w.flat { padding:0; background:transparent; border:none; }
+.w.sel { outline:2px solid #2f7cf6; outline-offset:2px; }
+.w.ghost { opacity:.55; border-style:dashed; }
+.w .lab { font-family:'IBM Plex Mono',ui-monospace,monospace; font-size:8.5px; letter-spacing:1px; text-transform:uppercase; opacity:.75; }
+.w .big { font-family:'IBM Plex Mono',ui-monospace,monospace; font-weight:600; font-size:21px; margin-top:4px; }
+.w .t { font-weight:600; font-size:13px; line-height:1.25; margin-top:3px; }
+.w .m { font-size:10.5px; opacity:.72; margin-top:2px; }
+.w .note { display:inline-block; font-size:8.5px; font-weight:700; background:rgba(26,21,35,.72); color:#fff; border-radius:8px; padding:2px 6px; margin-bottom:6px; }
+.w .empty { font-size:10.5px; color:var(--mut); margin-top:6px; }
+.sec { grid-column:span 2; display:flex; justify-content:space-between; align-items:baseline; font-weight:600; font-size:13px; margin:8px 2px -2px; }
+.sec span { font-family:'IBM Plex Mono',monospace; font-size:10px; color:var(--org); font-weight:500; }
+.hscroll { display:flex; gap:8px; overflow:hidden; }
+.photo { flex:none; width:210px; height:140px; border-radius:20px; position:relative; overflow:hidden; background:var(--org) center/cover; color:#fff; }
+.photo.lg { width:250px; height:190px; }
+.photo::after { content:''; position:absolute; inset:0; background:linear-gradient(transparent 30%, rgba(20,16,27,.9)); }
+.photo div { position:absolute; left:12px; right:12px; bottom:10px; z-index:1; }
+.photo b { display:block; font-size:13.5px; line-height:1.2; }
+.photo small { font-size:10px; opacity:.75; }
+.faces { display:flex; } .faces img, .faces .ini { width:34px; height:34px; border-radius:50%; border:2px solid var(--card); margin-left:-9px; object-fit:cover; flex:none; }
+.faces > :first-child { margin-left:0; }
+.ini { display:inline-flex; align-items:center; justify-content:center; background:#b7a4d0; color:#fff; font:600 11px 'IBM Plex Mono',monospace; }
+.chipx { flex:none; display:flex; align-items:center; gap:6px; border:1px solid var(--line); background:var(--card); border-radius:999px; padding:5px 10px 5px 5px; font-size:11px; font-weight:600; color:var(--t2); }
+.chipx img, .chipx .ini { width:20px; height:20px; border-radius:6px; object-fit:contain; }
+.card2 { flex:none; width:118px; border:1px solid var(--line); background:var(--card); border-radius:16px; padding:10px; font-size:11px; font-weight:600; }
+.card2 img, .card2 .ini { width:100%; height:62px; object-fit:cover; border-radius:10px; margin-bottom:6px; display:block; }
+.ring { display:block; margin:8px auto 0; }
+.banner { border-radius:22px; background:#ddd center/cover; aspect-ratio:16/6; position:relative; }
+.banner.lg { aspect-ratio:16/9; }
+.banner span { position:absolute; left:12px; bottom:10px; color:#fff; font-weight:600; font-size:13px; text-shadow:0 1px 6px rgba(0,0,0,.5); }
+.dock { position:absolute; left:10px; right:10px; bottom:12px; height:58px; border-radius:22px; background:rgba(255,255,255,.95); border:1px solid var(--line);
+  display:flex; align-items:center; justify-content:space-around; font-size:9px; color:var(--mut); font-weight:600; z-index:5; }
+.dock b { width:46px; height:46px; border-radius:50%; background:var(--ember); border:4px solid var(--paper); margin-top:-26px; display:block; }
+.stage .hint { text-align:center; max-width:340px; }
+
+/* ── the panel ── */
+.panel .tabs { margin-bottom:14px; }
+.pane { display:none; } .pane.on { display:block; }
+.selbox { border:1px solid #2f7cf6; border-radius:12px; padding:14px; margin-bottom:16px; background:rgba(47,124,246,.04); }
+.selbox h4 { font-size:13px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.seg { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+.seg button { border:none; background:var(--surface); color:var(--text); padding:6px 12px; font-size:12px; font-weight:600; cursor:pointer; border-right:1px solid var(--border); }
+.seg button:last-child { border-right:none; }
+.seg button.on { background:var(--purple2); color:#fff; }
+.row-btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:12px; }
+.palette { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:10px; }
+.pal { border:1px solid var(--border); border-radius:10px; padding:11px; background:var(--surface); cursor:pointer; text-align:left; font:inherit; color:inherit; }
+.pal:hover:not(:disabled) { border-color:var(--purple2); }
+.pal:disabled { opacity:.5; cursor:default; }
+.pal b { font-size:12.5px; display:block; }
+.pal p { font-size:11px; color:var(--muted); margin-top:3px; line-height:1.45; }
+.pal .sizes { font-size:10px; color:var(--dim); margin-top:6px; }
+.tag { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); margin-left:7px; vertical-align:1px; }
+.tag.none { background:rgba(179,38,30,.08); color:var(--danger); }
 
 /* One module: switch, name, and the reason it might not show. The switch is a
    bare checkbox — dashboard-skin.css turns every checkbox outside a table into
@@ -35,8 +116,6 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .mod .rename .cap { font-size:11px; color:var(--dim); white-space:nowrap; }
 .mod.off { opacity:.55; }
 .mod.off .rename { display:none; }
-.tag { display:inline-block; font-size:10px; font-weight:700; padding:1px 8px; border-radius:10px; background:var(--surface2); color:var(--purple2); margin-left:7px; vertical-align:1px; }
-.tag.none { background:rgba(179,38,30,.08); color:var(--danger); }
 
 /* Brand: two uploads side by side, two colours under them. */
 .brand { display:flex; gap:22px; flex-wrap:wrap; }
@@ -53,7 +132,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .pick input[type=color] { width:44px; height:34px; padding:2px; cursor:pointer; flex:none; }
 .pick input[type=text] { font-family:ui-monospace,Menlo,monospace; text-transform:uppercase; }
 
-.bar { position:fixed; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--border);
+.bar { position:fixed; left:var(--es-w,0); right:0; bottom:0; background:var(--surface); border-top:1px solid var(--border);
   padding:11px 16px; display:flex; justify-content:flex-end; gap:10px; align-items:center; z-index:50; }
 .bar .hint { margin-right:auto; }
 #toast { position:fixed; bottom:70px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
@@ -62,111 +141,147 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 <link rel="stylesheet" href="/dashboard-skin.css" />
 </head>
 <body class="tx">
-<div class="topbar"><div class="tx-head"><h1 class="tx-title">Mobile app</h1><p class="tx-sub">What the attendee app shows for this event, and how it looks.</p></div></div>
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Mobile app</h1><p class="tx-sub">Lay out the attendee app's home screen, and choose how the app looks and what its menu shows.</p></div></div>
 <div class="wrap">
-  <div class="card">
-    <h3>What the app shows</h3>
-    <p class="sub">Every screen in the attendee app appears by itself when there is something behind it —
-      a programme because you have sessions, a seating tab because you published a plan. Switch one off here
-      and it is hidden for this event, tab and all. You can also call it whatever your event calls it.</p>
-    <p class="hint">This is the app only. Hiding <b>Feedback</b> does not close your surveys, and hiding
-      <b>Alerts</b> does not stop a notification you send — it hides where they are read.</p>
-    <div id="mods" style="margin-top:14px;"><p class="sub">Loading…</p></div>
+ <div class="studio">
+  <div class="stage">
+    <div class="phone"><div class="screen" id="screen">
+      <div class="scroll" id="phone-scroll"><p class="hint">Loading…</p></div>
+      <div class="dock"><span>Home</span><span>Agenda</span><b></b><span>Explore</span><span>Menu</span></div>
+    </div></div>
+    <p class="hint">Your event's own content. Click a widget to change it, drag it to move it. Widgets marked
+      <b>example</b> are personal — each attendee sees their own.</p>
   </div>
 
-  <div class="card">
-    <h3>Your brand in the app</h3>
-    <p class="sub">Nothing here changes the sign-in screen — until someone signs in, the app has no idea
-      which event they are coming to. From the moment they pick it, the app is yours: your logo on the
-      event picker, the home screen, the menu and the badge, your splash while it opens, and your two
-      colours everywhere ours used to be.</p>
-    <p class="warn">The logo and the two colours are your <b>event</b> brand — the same ones your website
-      uses. Change them here and the site changes too, which is usually what you want.</p>
+  <div class="panel">
+    <div class="tabs">
+      <button class="tab on" data-tab="widgets">Widgets</button>
+      <button class="tab" data-tab="theme">Theme</button>
+      <button class="tab" data-tab="menu">Menu</button>
+    </div>
 
-    <div class="brand">
-      <div class="up">
-        <label>Logo</label>
-        <div class="prev" id="logo-prev"></div>
-        <div class="upbtns">
-          <button class="btn" id="logo-pick">Upload</button>
-          <button class="btn" id="logo-clear">Remove</button>
+    <!-- ── widgets ── -->
+    <div class="pane on" id="pane-widgets">
+      <div id="selbox"></div>
+      <div class="card">
+        <h3>Add a widget</h3>
+        <p class="sub">It goes to the bottom of the home screen; drag it where you want it. A widget with nothing
+          behind it at this event is skipped by the app, so it is safe to leave one in for later.</p>
+        <div class="palette" id="palette"></div>
+        <div class="row-btns" style="margin-top:16px">
+          <button class="btn btn-sm" id="home-reset">Back to the default layout</button>
         </div>
-        <p class="hint">PNG or SVG, wider than it is tall. It is drawn on dark backgrounds as well as
-          light ones, so a version that survives both reads best.</p>
-        <input type="file" id="logo-file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden />
-      </div>
-
-      <div class="up">
-        <label>Splash screen</label>
-        <div class="prev tall" id="splash-prev"></div>
-        <div class="upbtns">
-          <button class="btn" id="splash-pick">Upload</button>
-          <button class="btn" id="splash-clear">Remove</button>
-        </div>
-        <p class="hint">PNG, exactly <b>1242 × 2688px</b>. Shown full screen for a moment after the
-          attendee picks your event. Keep anything important away from the edges.</p>
-        <input type="file" id="splash-file" accept="image/png" hidden />
       </div>
     </div>
 
-    <div class="colors">
-      <div>
-        <label>Main colour</label>
-        <div class="pick">
-          <input type="color" id="primary-c" />
-          <input type="text" id="primary-t" maxlength="7" placeholder="#624185" spellcheck="false" />
+    <!-- ── theme ── -->
+    <div class="pane" id="pane-theme">
+      <div class="card">
+        <h3>Your brand in the app</h3>
+        <p class="sub">Nothing here changes the sign-in screen — until someone signs in, the app has no idea
+          which event they are coming to. From the moment they pick it, the app is yours: your logo on the
+          event picker, the home screen, the menu and the badge, your splash while it opens, and your two
+          colours everywhere ours used to be.</p>
+        <p class="warn">The logo and the two colours are your <b>event</b> brand — the same ones your website
+          uses. Change them here and the site changes too, which is usually what you want.</p>
+
+        <div class="brand">
+          <div class="up">
+            <label>Logo</label>
+            <div class="prev" id="logo-prev"></div>
+            <div class="upbtns">
+              <button class="btn" id="logo-pick">Upload</button>
+              <button class="btn" id="logo-clear">Remove</button>
+            </div>
+            <p class="hint">PNG or SVG, wider than it is tall. It is drawn on dark backgrounds as well as
+              light ones, so a version that survives both reads best.</p>
+            <input type="file" id="logo-file" accept="image/png,image/svg+xml,image/jpeg,image/webp" hidden />
+          </div>
+
+          <div class="up">
+            <label>Splash screen</label>
+            <div class="prev tall" id="splash-prev"></div>
+            <div class="upbtns">
+              <button class="btn" id="splash-pick">Upload</button>
+              <button class="btn" id="splash-clear">Remove</button>
+            </div>
+            <p class="hint">PNG, exactly <b>1242 × 2688px</b>. Shown full screen for a moment after the
+              attendee picks your event. Keep anything important away from the edges.</p>
+            <input type="file" id="splash-file" accept="image/png" hidden />
+          </div>
         </div>
-        <p class="hint">Buttons, headings, the menu, the band across the badge.</p>
-      </div>
-      <div>
-        <label>Accent colour</label>
-        <div class="pick">
-          <input type="color" id="accent-c" />
-          <input type="text" id="accent-t" maxlength="7" placeholder="#FFA345" spellcheck="false" />
+
+        <div class="colors">
+          <div>
+            <label>Main colour</label>
+            <div class="pick">
+              <input type="color" id="primary-c" />
+              <input type="text" id="primary-t" maxlength="7" placeholder="#624185" spellcheck="false" />
+            </div>
+            <p class="hint">Buttons, headings, the countdown tile, the band across the badge.</p>
+          </div>
+          <div>
+            <label>Accent colour</label>
+            <div class="pick">
+              <input type="color" id="accent-c" />
+              <input type="text" id="accent-t" maxlength="7" placeholder="#FFA345" spellcheck="false" />
+            </div>
+            <p class="hint">What is happening now — the live tile, the badge button, an unread alert.</p>
+          </div>
         </div>
-        <p class="hint">The one thing happening now — a live session, an unread alert.</p>
+        <p class="hint" id="contrast-note" style="margin-top:10px;"></p>
       </div>
     </div>
-    <p class="hint" id="contrast-note" style="margin-top:10px;"></p>
-  </div>
 
-  <div class="card">
-    <h3>Getting help on the day</h3>
-    <p class="sub">A badge that will not scan, a room nobody can find. The app shows these on the attendee's
-      own screen and hands them straight to their phone — we do not run an inbox, so whatever you put here
-      is where the problem actually lands. Leave them empty and the app shows nothing.</p>
-    <div class="colors">
-      <div>
-        <label>Desk phone</label>
-        <input type="tel" id="support-phone" placeholder="+20 100 000 0000" spellcheck="false" />
-        <p class="hint">One tap dials it. Use a number somebody is holding during the event.</p>
+    <!-- ── menu ── -->
+    <div class="pane" id="pane-menu">
+      <div class="card">
+        <h3>What the menu shows</h3>
+        <p class="sub">Every screen in the attendee app appears by itself when there is something behind it —
+          a programme because you have sessions, a seating tab because you published a plan. Switch one off here
+          and it is hidden for this event, tab and all. You can also call it whatever your event calls it.</p>
+        <p class="hint">This is the app only. Hiding <b>Feedback</b> does not close your surveys, and hiding
+          <b>Alerts</b> does not stop a notification you send — it hides where they are read.</p>
+        <div id="mods" style="margin-top:14px;"><p class="sub">Loading…</p></div>
       </div>
-      <div>
-        <label>Help email</label>
-        <input type="email" id="support-email" placeholder="desk@yourcongress.com" spellcheck="false" />
-        <p class="hint">Opens their mail app with the event already in the subject.</p>
+
+      <div class="card">
+        <h3>Getting help on the day</h3>
+        <p class="sub">A badge that will not scan, a room nobody can find. The app shows these on the attendee's
+          own screen and hands them straight to their phone — we do not run an inbox, so whatever you put here
+          is where the problem actually lands. Leave them empty and the app shows nothing.</p>
+        <div class="colors">
+          <div>
+            <label>Desk phone</label>
+            <input type="tel" id="support-phone" placeholder="+20 100 000 0000" spellcheck="false" />
+            <p class="hint">One tap dials it. Use a number somebody is holding during the event.</p>
+          </div>
+          <div>
+            <label>Help email</label>
+            <input type="email" id="support-email" placeholder="desk@yourcongress.com" spellcheck="false" />
+            <p class="hint">Opens their mail app with the event already in the subject.</p>
+          </div>
+        </div>
       </div>
     </div>
   </div>
-
-  <div class="card">
-    <h3>The home screen</h3>
-    <p class="sub">Which carousels the first screen carries. A rail can be off while the tab behind it stays open —
-      an event with 300 exhibitors may still not want them on the opening screen.</p>
-    <div id="rails"></div>
-  </div>
+ </div>
 </div>
 
 <div class="bar">
   <span class="hint" id="dirty-note">Saved changes reach a phone the next time the app is opened.</span>
-  <button class="btn" id="reset">Reset to defaults</button>
+  <button class="btn" id="reset">Reset menu to defaults</button>
   <button class="btn btn-primary" id="save" disabled>Save</button>
 </div>
+<input type="file" id="banner-file" accept="image/png,image/jpeg,image/webp" hidden />
 <div id="toast"></div>
 
 <script src="/shell.js"></script>
-<script>
-'use strict';
+<script type="module">
+// The catalogue, the cleaning and the row rule are the server's own file — so
+// this preview cannot lay a row out differently from the phone. See app-home.js.
+import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, sanitizeHome, packRows } from '/app-home.js';
+
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eventId = new URLSearchParams(location.search).get('event');
@@ -181,40 +296,289 @@ async function api(path, opts={}){
   return data;
 }
 
-// The four home rails. Their own columns since migration 043, so they are read
-// off the event row rather than out of app_modules — one setting, one home.
-const RAILS = [
-  ['app_show_sessions',   'Sessions',   'The next few things happening.'],
-  ['app_show_speakers',   'Speakers',   'Faces from the programme.'],
-  ['app_show_exhibitors', 'Exhibitors', 'Stands, as a carousel.'],
-  ['app_show_sponsors',   'Sponsors',   'Your sponsor tiers.'],
-];
-
 // The one image on an event with a single right size — it is drawn edge to
 // edge on a phone. Same numbers as image-upload.js#SPLASH_SIZE; checked here
 // so whoever is picking the file hears about it before the upload, and there
 // so the rule holds without a browser.
 const SPLASH_W = 1242, SPLASH_H = 2688;
 const DEFAULT_PRIMARY = '#624185', DEFAULT_ACCENT = '#FFA345';
+const DEF = Object.fromEntries(HOME_WIDGETS.map(w => [w.type, w]));
+const SIZE_NAME = { small:'Small', wide:'Wide', large:'Large' };
+// What each shortcut/banner target is called on the phone. The organizer's own
+// module name wins (MODULES[key].label), as it does in the app.
+const TARGET_NAME = { agenda:'Agenda', speakers:'Speakers', exhibitors:'Exhibitors', sponsors:'Sponsors',
+  meetings:'Meetings', people:'Who to meet', connections:'My people', leaderboard:'Leaderboard', store:'Rewards',
+  trivia:'Trivia', surveys:'Feedback', certificates:'Certificates', announcements:'Alerts', seating:'Seating',
+  venue:'Venue map', posters:'Posters', activities:'Queues', photo_hub:'Photo hub', play:'Play' };
 
-let CATALOGUE = [];
+let CATALOGUE = [];   // app modules (menu)
 let AVAILABLE = {};   // the derived answer: does this event have anything behind it
+let MODULES = {};     // resolved modules: on, label
+let EV = {};          // the event, for the preview header and the countdown
+let SAMPLE = {};      // this event's own content, for the preview
 let stored = {};      // events.app_modules, as edited on this page
-let rails = {};       // the four app_show_* columns
 let brand = {};       // logo_url, app_splash_url, primary_color, accent_color
 let support = {};     // support_phone, support_email (migration 079)
-let clean = '';       // a snapshot of all three, to tell dirty from untouched
+let home = [];        // the widget layout, as edited
+let homeTouched = false;  // only a layout someone edited is saved — see save
+let homeReset = false;    // "back to the default": save NULL
+let sel = null;       // id of the selected widget
+let clean = '';       // a snapshot, to tell dirty from untouched
 
-function renderSupport(){
-  $('support-phone').value = support.support_phone || '';
-  $('support-email').value = support.support_email || '';
-}
-for (const [id, key] of [['support-phone','support_phone'], ['support-email','support_email']]) {
-  $(id).oninput = e => { support[key] = e.target.value.trim() || null; markDirty(); };
-}
-
-function snapshot(){ return JSON.stringify([stored, rails, brand, support]); }
+function snapshot(){ return JSON.stringify([stored, brand, support, homeTouched ? home : null, homeReset]); }
 function markDirty(){ $('save').disabled = snapshot() === clean; }
+
+// ---------- tabs ----------
+document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-'+b.dataset.tab));
+});
+
+// ---------- the phone ----------
+
+const ini = n => String(n||'?').trim().split(/\s+/).slice(0,2).map(w=>w[0]).join('').toUpperCase();
+const face = (src, name) => src ? '<img src="'+esc(src)+'" alt="" />' : '<span class="ini">'+esc(ini(name))+'</span>';
+const fmtT = iso => { try { return new Date(iso).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit', timeZone: EV.timezone || undefined }); } catch(e){ return ''; } };
+const targetName = to => (MODULES[to] && MODULES[to].label) || TARGET_NAME[to] || to;
+const hasData = w => !DEF[w.type].flag || !!AVAILABLE[DEF[w.type].flag];
+
+function ringSvg(pct, c){
+  const r = 38, len = 2*Math.PI*r;
+  return '<svg class="ring" width="88" height="88" viewBox="0 0 88 88" style="transform:rotate(-90deg)">'
+    + '<circle cx="44" cy="44" r="'+r+'" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="7"/>'
+    + '<circle cx="44" cy="44" r="'+r+'" fill="none" stroke="'+c+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+len+'" stroke-dashoffset="'+(len*(1-pct))+'"/></svg>';
+}
+
+// One widget, drawn from this event's own sample. Returns [classes, html, note].
+function draw(w){
+  const S = SAMPLE, now = Date.now();
+  const sess = S.sessions || [];
+  const upcoming = sess.filter(s => s.starts_at && new Date(s.ends_at || s.starts_at).getTime() > now);
+  const pickNext = upcoming[0] || sess[0];
+  const big = w.size === 'large', small = w.size === 'small';
+  switch (w.type) {
+    case 'countdown': {
+      const ms = EV.starts_at ? new Date(EV.starts_at).getTime() - now : -1;
+      const d = Math.floor(ms/864e5), h = Math.floor(ms/36e5) % 24;
+      return ['org', '<div class="lab">Doors open in</div><div class="big">'+(ms>0 ? (d ? d+' days' : h+' hours') : '—')+'</div>'
+        + '<div class="m">'+(ms>0 ? esc(EV.title||'') : 'Hidden now: the event has started')+'</div>', ms>0 ? '' : 'hidden now'];
+    }
+    case 'next': {
+      const s = pickNext || {};
+      return ['org', '<div class="lab">Next up</div>'
+        + (small ? ringSvg(.65, 'var(--ember)') : '')
+        + '<div class="big">18 min</div><div class="m">'+esc(s.title || 'Your next meeting or session')+'</div>', 'example'];
+    }
+    case 'live': {
+      const s = sess.find(x => x.starts_at && new Date(x.starts_at) <= now && now < new Date(x.ends_at || x.starts_at)) || sess[0];
+      return ['ember', '<div class="lab">● Live'+(s && s.room ? ' · '+esc(s.room) : '')+'</div><div class="t">'+esc(s ? s.title : 'The session on now')+'</div>', 'only while live'];
+    }
+    case 'for_you':
+      return ['', '<div class="lab">People for you</div><div class="big">37</div><div class="m" style="color:var(--org)">suggested matches</div>', 'example'];
+    case 'announcement': {
+      const a = S.announcement;
+      return ['soft', a ? '<div class="t">'+esc(a.title)+'</div><div class="m">'+esc(a.body||'')+'</div>'
+        : '<div class="t">Your newest announcement</div><div class="empty">None sent yet.</div>', a ? '' : 'hidden now'];
+    }
+    case 'requests':
+      return ['', '<div class="t" style="color:#B45309">● 2 meetings need an answer</div>', 'example'];
+    case 'highlights': {
+      const hl = sess.filter(s => s.highlighted);
+      const list = (hl.length ? hl : upcoming.slice(0,3)).slice(0,4);
+      if (!list.length) return ['', '<div class="t">Highlighted sessions</div><div class="empty">No sessions yet.</div>', ''];
+      return ['flat', '<div class="hscroll">'+list.map(s => {
+        const img = s.image_url || s.speaker_photo;
+        return '<div class="photo'+(big?' lg':'')+'"'+(img ? ' style="background-image:url(\''+esc(img)+'\')"' : '')+'><div><b>'+esc(s.title)+'</b><small>'+esc([fmtT(s.starts_at), s.room].filter(Boolean).join(' · '))+'</small></div></div>';
+      }).join('')+'</div>', ''];
+    }
+    case 'speakers': {
+      const sp = S.speakers || [];
+      if (!sp.length) return ['', '<div class="t">Speakers</div><div class="empty">No speakers yet.</div>', ''];
+      if (big) return ['flat', '<div class="hscroll">'+sp.map(s => '<div class="card2">'+face(s.photo_url, s.full_name)+esc(s.full_name)+'</div>').join('')+'</div>', ''];
+      return ['', '<div style="display:flex;gap:10px;align-items:center"><div class="faces">'+sp.slice(0,4).map(s => face(s.photo_url, s.full_name)).join('')+'</div>'
+        + '<div><div class="t" style="margin:0">'+sp.length+' speakers</div><div class="m">'+esc(sp.slice(0,3).map(s=>s.full_name).join(', '))+'</div></div></div>', ''];
+    }
+    case 'exhibitors': {
+      const ex = S.exhibitors || [];
+      if (!ex.length) return ['', '<div class="t">Exhibitors</div><div class="empty">No exhibitors yet.</div>', ''];
+      if (big) return ['flat', '<div class="hscroll">'+ex.map(x => '<div class="card2">'+face(x.logo_url, x.company_name)+esc(x.company_name)+(x.code?'<div class="m" style="font-family:monospace">'+esc(x.code)+'</div>':'')+'</div>').join('')+'</div>', ''];
+      return ['flat', '<div class="hscroll">'+ex.map(x => '<span class="chipx">'+face(x.logo_url, x.company_name)+esc(x.company_name)+'</span>').join('')+'</div>', ''];
+    }
+    case 'partners': {
+      const sp = S.sponsors || [];
+      if (!sp.length) return ['', '<div class="t">Partners</div><div class="empty">No sponsors yet.</div>', ''];
+      const ribbon = '<div class="hscroll" style="margin-top:8px">'+sp.slice(big?3:0).map(s => '<span class="chipx">'+face(s.logo_url, s.name)+esc(s.name)+'</span>').join('')+'</div>';
+      if (!big) return ['flat', ribbon, ''];
+      const tones = ['ink','ember','soft'];
+      return ['flat', '<div class="rows">'+sp.slice(0,3).map((s,i) => '<div class="w '+tones[i]+(i===0?' full':'')+'" style="min-height:0;cursor:inherit"><div class="lab">'+esc(s.tier||'')+'</div><div class="t">'+esc(s.name)+'</div></div>').join('')+'</div>'+(sp.length>3?ribbon:''), ''];
+    }
+    case 'banner':
+      return ['flat', '<div class="banner'+(big?' lg':'')+'" style="background-image:url(\''+esc(w.image_url)+'\')">'+(w.label?'<span>'+esc(w.label)+'</span>':'')+'</div>', ''];
+    case 'shortcut':
+      return ['', '<div class="lab">Open</div><div class="t">'+esc(w.label || targetName(w.to))+' →</div>', MODULES[w.to] && !MODULES[w.to].on && w.to !== 'play' ? 'screen is off' : ''];
+  }
+  return ['', '', ''];
+}
+
+function renderPhone(){
+  const scr = $('screen');
+  scr.style.setProperty('--org', brand.primary_color || DEFAULT_PRIMARY);
+  scr.style.setProperty('--ember', brand.accent_color || DEFAULT_ACCENT);
+  let html = (brand.logo_url ? '<img class="p-logo" src="'+esc(brand.logo_url)+'" alt="" />' : '')
+    + '<div class="p-kick">Day 1 · '+esc(EV.title||'')+'</div><div class="p-hi">Hi Nour<i>.</i></div>';
+  // The same rows the phone is sent: app-home.js#packRows.
+  html += '<div class="rows" id="rows">';
+  for (const row of packRows(home)) {
+    for (const w of row) {
+      const [cls, body, note] = draw(w);
+      const ghost = !hasData(w);
+      html += '<div class="w '+cls+(row.length === 1 ? ' full' : '')+(w.id === sel ? ' sel' : '')+(ghost ? ' ghost' : '')+'" data-id="'+esc(w.id)+'">'
+        + (ghost ? '<span class="note">nothing to show yet</span>' : note ? '<span class="note">'+esc(note)+'</span>' : '')
+        + body + '</div>';
+    }
+  }
+  if (!home.length) html += '<p class="hint" style="grid-column:span 2;text-align:center;margin-top:30px">An empty home screen. Add a widget from the panel.</p>';
+  html += '</div>';
+  const keep = $('phone-scroll').scrollTop;
+  $('phone-scroll').innerHTML = html;
+  $('phone-scroll').scrollTop = keep;
+  initSort();
+}
+
+$('phone-scroll').addEventListener('click', e => {
+  const t = e.target.closest('.w[data-id]');
+  if (!t) return;
+  sel = t.dataset.id; renderPhone(); renderSel();
+});
+
+// Drag to reorder, with Sortable from the CDN page-editor.html already uses.
+// The DOM order after a drop IS the new order; the rows are then re-packed.
+let sortable = null;
+function initSort(){
+  if (!window.Sortable || !$('rows')) return;
+  if (sortable) sortable.destroy();
+  sortable = window.Sortable.create($('rows'), { animation:140, draggable:'.w[data-id]', onEnd: () => {
+    const order = [...$('rows').querySelectorAll('.w[data-id]')].map(el => el.dataset.id);
+    home = order.map(id => home.find(w => w.id === id)).filter(Boolean);
+    touch(); renderPhone();
+  } });
+}
+(function loadSortable(){
+  const s = document.createElement('script');
+  s.src = 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js';
+  s.onload = initSort;
+  document.head.appendChild(s);
+})();
+
+function touch(){ homeTouched = true; homeReset = false; markDirty(); }
+
+// ---------- the selected widget ----------
+
+const targetOptions = cur => TARGETS.map(k => '<option value="'+k+'"'+(k===cur?' selected':'')+'>'+esc(targetName(k))
+  + (k !== 'play' && MODULES[k] && !MODULES[k].on ? ' (off at this event)' : '')+'</option>').join('');
+
+function renderSel(){
+  const w = home.find(x => x.id === sel);
+  if (!w) { $('selbox').innerHTML = ''; return; }
+  const d = DEF[w.type], i = home.indexOf(w);
+  let extra = '';
+  if (w.type === 'shortcut') {
+    extra = '<label>Opens</label><select data-f="to">'+targetOptions(w.to)+'</select>'
+      + '<label>Label <span class="hint" style="font-weight:400">optional — the screen\'s own name otherwise</span></label>'
+      + '<input data-f="label" maxlength="24" value="'+esc(w.label||'')+'" placeholder="'+esc(targetName(w.to))+'" />';
+  }
+  if (w.type === 'banner') {
+    const link = w.to ? 'to' : w.url ? 'url' : '';
+    extra = '<label>Picture</label><div class="row-btns" style="margin-top:0"><button class="btn btn-sm" data-act="banner-img">Replace picture</button></div>'
+      + '<p class="hint" style="margin-top:4px">Wide is drawn 16:6 and large 16:9 — a 1600×600 or 1600×900 image fits either.</p>'
+      + '<label>Words on it <span class="hint" style="font-weight:400">optional</span></label><input data-f="label" maxlength="24" value="'+esc(w.label||'')+'" />'
+      + '<label>When tapped</label><select data-f="link"><option value=""'+(!link?' selected':'')+'>Nothing</option>'
+      + '<option value="to"'+(link==='to'?' selected':'')+'>Open a screen in the app</option><option value="url"'+(link==='url'?' selected':'')+'>Open a web page</option></select>'
+      + (link === 'to' ? '<select data-f="to" style="margin-top:6px">'+targetOptions(w.to)+'</select>' : '')
+      + (link === 'url' ? '<input data-f="url" style="margin-top:6px" placeholder="https://…" value="'+esc(w.url||'')+'" />' : '');
+  }
+  $('selbox').innerHTML = '<div class="selbox"><h4><span>'+esc(d.label)+'</span><button class="btn btn-sm" data-act="deselect">Done</button></h4>'
+    + '<p class="hint" style="margin-top:4px">'+esc(d.blurb)+'</p>'
+    + (d.sizes.length > 1 ? '<label>Size</label><div class="seg">'+d.sizes.map(z => '<button data-size="'+z+'" class="'+(z===w.size?'on':'')+'">'+SIZE_NAME[z]+'</button>').join('')+'</div>' : '')
+    + extra
+    + '<div class="row-btns"><button class="btn btn-sm" data-act="up"'+(i===0?' disabled':'')+'>Move up</button>'
+    + '<button class="btn btn-sm" data-act="down"'+(i===home.length-1?' disabled':'')+'>Move down</button>'
+    + '<button class="btn btn-sm btn-danger" data-act="remove">Remove</button></div></div>';
+}
+
+$('selbox').addEventListener('click', e => {
+  const w = home.find(x => x.id === sel); if (!w) return;
+  const z = e.target.getAttribute('data-size');
+  if (z) { w.size = z; touch(); renderPhone(); renderSel(); return; }
+  const act = e.target.getAttribute('data-act'); if (!act) return;
+  const i = home.indexOf(w);
+  if (act === 'deselect') sel = null;
+  if (act === 'remove') { home.splice(i, 1); sel = null; touch(); }
+  if (act === 'up' && i > 0) { [home[i-1], home[i]] = [home[i], home[i-1]]; touch(); }
+  if (act === 'down' && i < home.length-1) { [home[i+1], home[i]] = [home[i], home[i+1]]; touch(); }
+  if (act === 'banner-img') { pickBanner(w); return; }
+  renderPhone(); renderSel();
+});
+$('selbox').addEventListener('change', e => {
+  const w = home.find(x => x.id === sel); const f = e.target.getAttribute('data-f'); if (!w || !f) return;
+  if (f === 'link') { delete w.to; delete w.url; if (e.target.value === 'to') w.to = 'agenda'; }
+  else if (f === 'to') w.to = e.target.value;
+  else if (f === 'url') { const v = e.target.value.trim(); if (v && !/^https?:\/\//i.test(v)) toast('A web address starts with https://', true); if (v) w.url = v; else delete w.url; }
+  touch(); renderPhone(); renderSel();
+});
+$('selbox').addEventListener('input', e => {
+  const w = home.find(x => x.id === sel); if (!w || e.target.getAttribute('data-f') !== 'label') return;
+  const v = e.target.value.trim(); if (v) w.label = v; else delete w.label;
+  touch(); renderPhone();
+});
+
+// ---------- the palette ----------
+
+function renderPalette(){
+  $('palette').innerHTML = HOME_WIDGETS.map(d => {
+    const used = !d.multi && home.some(w => w.type === d.type);
+    const none = d.flag && !AVAILABLE[d.flag];
+    return '<button class="pal" data-add="'+d.type+'"'+(used?' disabled':'')+'><b>'+esc(d.label)
+      + (used ? '<span class="tag">on the screen</span>' : none ? '<span class="tag none">nothing to show yet</span>' : '')+'</b>'
+      + '<p>'+esc(d.blurb)+'</p><div class="sizes">'+d.sizes.map(z => SIZE_NAME[z]).join(' · ')+'</div></button>';
+  }).join('');
+}
+$('palette').addEventListener('click', e => {
+  const b = e.target.closest('[data-add]'); if (!b || b.disabled) return;
+  const d = DEF[b.dataset.add];
+  let n = 1; while (home.some(w => w.id === d.type + n)) n++;
+  const w = { id: d.type + n, type: d.type, size: d.sizes[0] };
+  if (d.type === 'shortcut') w.to = TARGETS.find(k => MODULES[k] && MODULES[k].on) || 'agenda';
+  // A banner IS its picture, so adding one starts with the file picker and the
+  // widget exists only once an image has landed.
+  if (d.type === 'banner') { pickBanner(w, true); return; }
+  home.push(w); sel = w.id; touch(); renderPhone(); renderSel(); renderPalette();
+  $('phone-scroll').scrollTop = 1e6;
+});
+
+let bannerFor = null;
+function pickBanner(w, isNew){ bannerFor = { w, isNew }; $('banner-file').click(); }
+$('banner-file').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f || !bannerFor) return;
+  try {
+    const url = await upload(f);
+    const { w, isNew } = bannerFor; bannerFor = null;
+    w.image_url = url;
+    if (isNew) home.push(w);
+    sel = w.id; touch(); renderPhone(); renderSel(); renderPalette();
+    if (isNew) $('phone-scroll').scrollTop = 1e6;
+  } catch(err){ toast(err.message, true); }
+};
+
+$('home-reset').onclick = () => {
+  if (!confirm('Put the home screen back to the default layout? Banners and shortcuts you added go.')) return;
+  home = DEFAULT_HOME.map(w => ({ ...w })); sel = null;
+  homeTouched = false; homeReset = true;
+  renderPhone(); renderSel(); renderPalette(); markDirty();
+};
+
+// ---------- the menu (modules) ----------
 
 // A module is OFF only if the organizer said so. Everything else — including a
 // module with nothing behind it yet — is on, because switching it off would
@@ -242,12 +606,12 @@ function renderMods(){
   }).join('');
 }
 
-function renderRails(){
-  $('rails').innerHTML = RAILS.map(([k, name, blurb]) =>
-    '<div class="mod">'
-    + '<div class="sw"><input type="checkbox" data-rail="'+k+'"'+(rails[k] !== false ? ' checked':'')+' /></div>'
-    + '<div class="body"><div class="name">'+esc(name)+'</div><div class="blurb">'+esc(blurb)+'</div></div>'
-    + '</div>').join('');
+function renderSupport(){
+  $('support-phone').value = support.support_phone || '';
+  $('support-email').value = support.support_email || '';
+}
+for (const [id, key] of [['support-phone','support_phone'], ['support-email','support_email']]) {
+  $(id).oninput = e => { support[key] = e.target.value.trim() || null; markDirty(); };
 }
 
 // ---------- brand ----------
@@ -270,6 +634,7 @@ function renderBrand(){
       + ' too pale to see on the app’s light background, so the app will show a deeper shade of it. '
       + 'A darker colour here keeps it exactly as you picked it.'
     : '';
+  renderPhone();
 }
 
 // WCAG relative luminance, the same maths theme.js does on the phone.
@@ -286,9 +651,8 @@ function ratio(x, y){
   return (Math.max(a,b)+0.05) / (Math.min(a,b)+0.05);
 }
 
-// The upload happens now and the URL is held in `brand` until Save — so an
-// upload that is never saved costs a file in the bucket and nothing else, and
-// Remove is undoable right up until the moment Save is pressed.
+// The upload happens now and the URL is held until Save — so an upload that is
+// never saved costs a file in the bucket and nothing else.
 async function upload(file, kind){
   const fd = new FormData();
   fd.append('image', file);
@@ -345,28 +709,24 @@ for (const [key, c, t] of [['primary_color','primary-c','primary-t'], ['accent_c
   $(t).oninput = e => {
     const v = e.target.value.trim();
     if (!/^#[0-9a-f]{6}$/i.test(v)) return;
-    brand[key] = v.toUpperCase(); $(c).value = brand[key]; markDirty();
+    brand[key] = v.toUpperCase(); $(c).value = brand[key]; markDirty(); renderPhone();
   };
 }
 
-// One listener for the whole page rather than one per control — the rows are
-// re-rendered on every toggle, and a per-node handler would be re-bound each
-// time or leak.
-document.addEventListener('change', e => {
+// One listener for the module switches rather than one per control — the rows
+// are re-rendered on every toggle, and a per-node handler would leak.
+$('mods').addEventListener('change', e => {
   const on = e.target.getAttribute('data-on');
-  if (on){
-    const cur = stored[on] || {};
-    if (e.target.checked) delete cur.on; else cur.on = false;
-    if (Object.keys(cur).length) stored[on] = cur; else delete stored[on];
-    renderMods(); markDirty(); return;
-  }
-  const rail = e.target.getAttribute('data-rail');
-  if (rail){ rails[rail] = e.target.checked; markDirty(); }
+  if (!on) return;
+  const cur = stored[on] || {};
+  if (e.target.checked) delete cur.on; else cur.on = false;
+  if (Object.keys(cur).length) stored[on] = cur; else delete stored[on];
+  renderMods(); markDirty();
 });
 
 // Typing a name is not a re-render: rebuilding the row under the cursor would
 // empty the box being typed in. The tag catches up on the next toggle or save.
-document.addEventListener('input', e => {
+$('mods').addEventListener('input', e => {
   const k = e.target.getAttribute('data-label');
   if (!k) return;
   const cur = stored[k] || {};
@@ -376,33 +736,41 @@ document.addEventListener('input', e => {
   markDirty();
 });
 
+// The layout is sent only when someone edited it: saving a colour must not
+// freeze today's default into an event that never chose a layout. The server
+// cleans it with the same sanitizeHome this page imported.
 $('save').onclick = async () => {
   $('save').disabled = true;
+  const body = Object.assign({ app_modules: stored }, brand, support);
+  if (homeReset) body.app_home = null;
+  else if (homeTouched) body.app_home = sanitizeHome({ widgets: home });
   try {
-    await api('/events/'+eventId, { method:'PATCH', body: Object.assign({ app_modules: stored }, rails, brand, support) });
+    await api('/events/'+eventId, { method:'PATCH', body });
     await load();
     toast('Saved');
   } catch(e){ toast(e.message, true); $('save').disabled = false; }
 };
 
-$('reset').onclick = async () => {
+$('reset').onclick = () => {
   if (!confirm('Show every module the event has data for, under its usual name?')) return;
   stored = {};
-  for (const [k] of RAILS) rails[k] = true;
-  renderMods(); renderRails(); markDirty();
+  renderMods(); markDirty();
 };
 
 async function load(){
-  let d;
-  try { d = await api('/events/'+eventId+'/app-modules'); }
-  catch(e){ $('mods').innerHTML = '<p class="sub">'+esc(e.message)+'</p>'; return; }
+  let d, h;
+  try { [d, h] = await Promise.all([api('/events/'+eventId+'/app-modules'), api('/events/'+eventId+'/app-home')]); }
+  catch(e){ $('mods').innerHTML = '<p class="sub">'+esc(e.message)+'</p>'; $('phone-scroll').innerHTML = '<p class="hint">'+esc(e.message)+'</p>'; return; }
   CATALOGUE = d.catalogue || [];
   AVAILABLE = d.available || {};
+  MODULES = h.modules || {};
   stored = d.stored || {};
+  EV = h.event || {};
+  SAMPLE = h.sample || {};
+  home = (h.widgets || []).map(w => ({ ...w }));
+  homeTouched = false; homeReset = false; sel = null;
   try {
     const ev = (await api('/events') || []).find(e => e.id === eventId) || {};
-    rails = {};
-    for (const [k] of RAILS) rails[k] = ev[k] !== false;
     brand = {
       logo_url: ev.logo_url || null,
       app_splash_url: ev.app_splash_url || null,
@@ -410,8 +778,8 @@ async function load(){
       accent_color: ev.accent_color || DEFAULT_ACCENT,
     };
     support = { support_phone: ev.support_phone || '', support_email: ev.support_email || '' };
-  } catch(e){ rails = {}; brand = {}; support = {}; }
-  renderMods(); renderRails(); renderBrand(); renderSupport();
+  } catch(e){ brand = {}; support = {}; }
+  renderMods(); renderBrand(); renderSupport(); renderPalette(); renderSel();
   clean = snapshot();
   $('save').disabled = true;
 }

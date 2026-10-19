@@ -18,7 +18,10 @@ import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templa
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { isValidTimezone, resolveLocalTimes } from '../tz.js';
 import { APP_MODULES, sanitizeModules } from '../app-modules.js';
-import { loadBootstrap } from './attendee.js';
+import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, effectiveHome, sanitizeHome } from '../app-home.js';
+import { loadBootstrap, loadSpeakers, loadExhibitorDirectory } from './attendee.js';
+import { loadSponsors } from './sponsors.js';
+import { loadAgenda } from './agenda.js';
 import { rebuildEventPackage } from '../venue-build.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
@@ -441,6 +444,58 @@ export default function tenantRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // Everything the home-screen editor on app-settings.html draws: the widget
+  // catalogue, the layout in force, which widgets have anything behind them,
+  // and a SAMPLE of the event's own content so the phone preview shows this
+  // event rather than placeholders. Read-only; saving is the event PATCH.
+  //
+  // The sample goes through the same loaders the app's endpoints use, so the
+  // preview cannot show a hidden session or an unpublished sponsor.
+  router.get('/events/:id/app-home', requireTenantUser, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `SELECT * FROM events WHERE id = $1 AND tenant_id = $2`,
+        [req.params.id, req.user.tenant_id]);
+      if (!rows.length) return res.status(404).json({ error: 'Event not found' });
+      const ev = rows[0];
+      const boot = await loadBootstrap(pool, ev);
+      const f = boot.features;
+      const soft = p => p.catch(() => null);
+      const [agenda, speakers, sponsors, exhibitors, news] = await Promise.all([
+        f.agenda ? soft(loadAgenda(pool, ev)) : null,
+        f.speakers ? soft(loadSpeakers(pool, ev)) : null,
+        f.sponsors ? soft(loadSponsors(pool, ev)) : null,
+        f.directory ? soft(loadExhibitorDirectory(pool, ev)) : null,
+        soft(pool.query(
+          `SELECT title, body, sent_at FROM announcements
+            WHERE event_id = $1 AND sent_at IS NOT NULL ORDER BY sent_at DESC LIMIT 1`, [ev.id])),
+      ]);
+      const sessions = (agenda && agenda.sessions) || [];
+      const pickS = s => ({ id: s.id, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, room: s.room,
+        session_type: s.session_type, highlighted: s.highlighted, image_url: s.image_url, speaker_photo: s.speaker_photo,
+        speaker_names: s.speaker_names });
+      res.json({
+        catalogue: HOME_WIDGETS,
+        targets: TARGETS,
+        default: DEFAULT_HOME,
+        stored: ev.app_home || null,
+        widgets: effectiveHome(ev),
+        available: f,
+        modules: boot.modules,
+        event: { title: ev.title, starts_at: ev.starts_at, ends_at: ev.ends_at, timezone: boot.event.timezone,
+          logo_url: ev.logo_url, primary_color: ev.primary_color, accent_color: ev.accent_color },
+        sample: {
+          sessions: sessions.slice(0, 40).map(pickS),
+          speakers: ((speakers && speakers.speakers) || []).slice(0, 8).map(s => ({ full_name: s.full_name, photo_url: s.photo_url, title: s.title })),
+          sponsors: ((sponsors && sponsors.tiers) || []).flatMap(t => (t.sponsors || []).map(s => ({ name: s.name, logo_url: s.logo_url, tier: t.name }))).slice(0, 15),
+          exhibitors: ((exhibitors && exhibitors.exhibitors) || []).slice(0, 10).map(x => ({ company_name: x.company_name, logo_url: x.logo_url,
+            code: ((x.booths || [])[0] || {}).code || null })),
+          announcement: news && news.rows[0] || null,
+        },
+      });
+    } catch (err) { next(err); }
+  });
+
   router.patch('/events/:id', requireTenantUser, async (req, res, next) => {
     try {
       // Build the SET clause only from fields actually present in the
@@ -502,6 +557,10 @@ export default function tenantRoutes(pool) {
         // (migrations/077, edited on app-settings.html). Same "only ever
         // narrows" rule as the four above, enforced in app-modules.js.
         'app_modules',
+        // The home screen's widgets, their order and size (migration 100,
+        // app-home.js). Supersedes the four app_show_* rails above, which are
+        // kept for events never edited since and for old app builds.
+        'app_home',
         // The tenant's own splash, shown once after the attendee picks which
         // event they are here for (migrations/078). The logo and the two
         // colours the app wears are the event's own `logo_url` /
@@ -531,6 +590,12 @@ export default function tenantRoutes(pool) {
       if (Object.prototype.hasOwnProperty.call(req.body, 'app_modules')) {
         const clean = sanitizeModules(req.body.app_modules);
         req.body.app_modules = clean ? JSON.stringify(clean) : null;
+      }
+      // Same rule for the home layout: cleaned, never refused. null (or
+      // anything that is not a layout) is "back to the default".
+      if (Object.prototype.hasOwnProperty.call(req.body, 'app_home')) {
+        const clean = sanitizeHome(req.body.app_home);
+        req.body.app_home = clean ? JSON.stringify(clean) : null;
       }
       if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_signin_mode')
           && !['password', 'otp'].includes(req.body.exhibitor_signin_mode)) {
