@@ -70,7 +70,7 @@ export const TARGETS = ['agenda', 'speakers', 'exhibitors', 'sponsors', 'meeting
 // screen that is not on the dock.
 export const DOCK_SLOTS = 5;
 export const DOCK_ITEMS = ['home', 'menu', 'badge', ...TARGETS];
-export const DEFAULT_DOCK = ['menu', 'agenda', 'badge', 'exhibitors', 'home'];
+export const DEFAULT_DOCK = ['home', 'agenda', 'badge', 'exhibitors', 'menu'];
 
 export const MAX_WIDGETS = 24;
 export const MAX_LABEL = 24;
@@ -116,13 +116,13 @@ export function cleanTone(v) {
 }
 
 // Five distinct slots with Menu among them. Missing slots are filled from the
-// default; a dock without Menu gets it in the first slot.
+// default; a dock without Menu gets it in the last slot, where the default has it.
 export function sanitizeDock(input) {
   if (!Array.isArray(input)) return null;
   const out = [];
   for (const k of input) if (DOCK_ITEMS.includes(k) && !out.includes(k) && out.length < DOCK_SLOTS) out.push(k);
   for (const k of DEFAULT_DOCK) if (out.length < DOCK_SLOTS && !out.includes(k)) out.push(k);
-  if (!out.includes('menu')) out[0] = 'menu';
+  if (!out.includes('menu')) out[out.length - 1] = 'menu';
   return out;
 }
 

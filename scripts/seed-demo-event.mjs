@@ -954,7 +954,7 @@ async function seedAppExtras(eventId, attendees, exhibitors) {
       { id: 'countdown', type: 'countdown', cols: 2, shape: 'rect', tone: 'soft' },
       { id: 'partners', type: 'partners', cols: 3, shape: 'square' },
     ],
-    dock: ['menu', 'agenda', 'badge', 'people', 'home'],
+    dock: ['home', 'agenda', 'badge', 'people', 'menu'],
   })]);
   tally('home layout');
 }

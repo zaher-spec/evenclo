@@ -92,16 +92,16 @@ ok('labels capped, and only where a label is drawn; capped at 24 widgets', () =>
 });
 
 ok('the dock: five distinct slots, Menu always among them', () => {
-  assert.deepEqual(sanitizeDock(['home', 'home', 'nope', 'people']), ['home', 'people', 'menu', 'agenda', 'badge']);
+  assert.deepEqual(sanitizeDock(['home', 'home', 'nope', 'people']), ['home', 'people', 'agenda', 'badge', 'menu']);
   assert.ok(sanitizeDock(['home', 'agenda', 'badge', 'people', 'venue']).includes('menu'));
   assert.equal(sanitizeDock(['a', 'b', 'c', 'd', 'e', 'f', 'g']).length, 5);
   assert.equal(sanitizeDock('x'), null);
   assert.deepEqual(effectiveDock({}), DEFAULT_DOCK);
   // A dock alone is a layout; the widgets stay the default.
-  const dockOnly = sanitizeHome({ dock: ['menu', 'people', 'badge', 'agenda', 'home'] });
+  const dockOnly = sanitizeHome({ dock: ['home', 'people', 'badge', 'agenda', 'menu'] });
   assert.equal(dockOnly.widgets, undefined);
   assert.deepEqual(effectiveHome({ app_home: dockOnly }), DEFAULT_HOME);
-  assert.deepEqual(resolveDock(DEFAULT_DOCK, { agenda: { on: true }, exhibitors: { on: false } }), ['menu', 'agenda', 'badge', 'home']);
+  assert.deepEqual(resolveDock(DEFAULT_DOCK, { agenda: { on: true }, exhibitors: { on: false } }), ['home', 'agenda', 'badge', 'menu']);
 });
 
 ok('never edited = the default minus the old rail switches', () => {

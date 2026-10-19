@@ -93,6 +93,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .swatches input[type=color] { width:34px; height:30px; padding:2px; cursor:pointer; }
 .dockrow { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
 .dockrow label { margin-top:0; }
+.dock { cursor:pointer; }
 .stage .hint { text-align:center; max-width:340px; }
 
 /* ── the panel ── */
@@ -162,14 +163,14 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
       <div class="dock" id="dock"></div>
     </div></div>
     <p class="hint">Your event's own content. Click a widget to change it, drag it to move it. Widgets marked
-      <b>example</b> are personal — each attendee sees their own.</p>
+      <b>example</b> are personal — each attendee sees their own. Click the bottom bar to change its buttons.</p>
   </div>
 
   <div class="panel">
     <div class="tabs">
       <button class="tab on" data-tab="widgets">Widgets</button>
       <button class="tab" data-tab="theme">Theme</button>
-      <button class="tab" data-tab="menu">Menu</button>
+      <button class="tab" data-tab="menu">Menu &amp; navigation</button>
     </div>
 
     <!-- ── widgets ── -->
@@ -249,10 +250,11 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
     <div class="pane" id="pane-menu">
       <div class="card">
         <h3>Bottom navigation</h3>
-        <p class="sub">Five buttons on every screen of the app, left to right. Pick any screen for each one — the
-          badge is usually in the middle, where a thumb finds it at the door. Menu always stays: it is the way to
-          every screen that is not down here. A button whose screen is off at this event is left out.</p>
-        <div class="dockrow" id="dock-slots"></div>
+        <p class="sub">Five buttons on every screen of the app, left to right. Pick any screen for each one, and
+          use the arrows to change their order — the badge is usually in the middle, where a thumb finds it at the
+          door. Menu always stays: it is the way to every screen that is not down here. A button whose screen is off
+          at this event is left out.</p>
+        <div class="dockrow" id="dock-card"><!-- filled by renderDock --></div>
         <div class="row-btns"><button class="btn btn-sm" id="dock-reset">Back to the default buttons</button></div>
       </div>
 
@@ -636,11 +638,26 @@ function toneSwatch(k){
 // ---------- the dock ----------
 
 function renderDock(){
-  $('dock-slots').innerHTML = dock.map((k, i) => '<div><label>'+['Left','2nd','Middle','4th','Right'][i]+'</label>'
+  $('dock-card').innerHTML = dock.map((k, i) => '<div class="dslot"><label>'+['Left','2nd','Middle','4th','Right'][i]+'</label>'
     + '<select data-slot="'+i+'">'+DOCK_ITEMS.map(o => '<option value="'+o+'"'+(o===k?' selected':'')+'>'+esc(targetName(o))
-      + (['home','menu','badge','play'].includes(o) || !MODULES[o] || MODULES[o].on ? '' : ' (off here)')+'</option>').join('')+'</select></div>').join('');
+      + (['home','menu','badge','play'].includes(o) || !MODULES[o] || MODULES[o].on ? '' : ' (off here)')+'</option>').join('')+'</select>'
+    + '<div class="row-btns" style="margin-top:6px"><button class="btn btn-sm" data-move="'+i+'" data-by="-1"'+(i===0?' disabled':'')+' title="Move left">←</button>'
+    + '<button class="btn btn-sm" data-move="'+i+'" data-by="1"'+(i===dock.length-1?' disabled':'')+' title="Move right">→</button></div></div>').join('');
 }
-$('dock-slots').addEventListener('change', e => {
+// Arrows swap a button with its neighbour: the order IS the dock, left to right.
+$('dock-card').addEventListener('click', e => {
+  const b = e.target.closest('[data-move]'); if (!b || b.disabled) return;
+  const i = Number(b.dataset.move), j = i + Number(b.dataset.by);
+  [dock[i], dock[j]] = [dock[j], dock[i]];
+  dockTouched = true; dockReset = false;
+  renderDock(); renderPhone(); markDirty();
+});
+// The preview's bar is a way in: clicking it opens the editor for it.
+$('dock').addEventListener('click', () => {
+  document.querySelector('.tab[data-tab="menu"]').click();
+  $('dock-card').scrollIntoView({ behavior:'smooth', block:'center' });
+});
+$('dock-card').addEventListener('change', e => {
   const i = Number(e.target.getAttribute('data-slot')); if (isNaN(i)) return;
   const next = [...dock]; const was = next.indexOf(e.target.value);
   // Picking a screen that is already on the dock swaps the two.
