@@ -41,10 +41,9 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .p-kick { font-size:11px; color:var(--mut); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .p-hi { font-size:25px; font-weight:600; letter-spacing:-.5px; margin-bottom:12px; }
 .p-hi i { color:var(--ember); font-style:normal; }
-.rows { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
-.w { position:relative; border-radius:22px; background:var(--card); border:1px solid var(--line); padding:13px; min-height:96px; overflow:hidden; cursor:pointer; }
-.w.full { min-height:0; }
-.w.full { grid-column:span 2; }
+.rows { display:grid; grid-template-columns:repeat(3,1fr); grid-auto-rows:var(--u); gap:8px; --u:98px; }
+.w { position:relative; border-radius:22px; background:var(--card); border:1px solid var(--line); padding:12px; overflow:hidden; cursor:pointer; min-width:0; }
+.w.hex .m, .w.hex .lab { opacity:.8; }
 .w.org { background:var(--org); border-color:var(--org); color:#fff; }
 .w.ember { background:var(--ember); border-color:var(--ember); color:#fff; }
 .w.ink { background:#2A1B3D; border-color:#2A1B3D; color:#F1EDF3; }
@@ -58,7 +57,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .w .m { font-size:10.5px; opacity:.72; margin-top:2px; }
 .w .note { display:inline-block; font-size:8.5px; font-weight:700; background:rgba(26,21,35,.72); color:#fff; border-radius:8px; padding:2px 6px; margin-bottom:6px; }
 .w .empty { font-size:10.5px; color:var(--mut); margin-top:6px; }
-.sec { grid-column:span 2; display:flex; justify-content:space-between; align-items:baseline; font-weight:600; font-size:13px; margin:8px 2px -2px; }
+.sec { grid-column:span 3; display:flex; justify-content:space-between; align-items:baseline; font-weight:600; font-size:13px; margin:8px 2px -2px; }
 .sec span { font-family:'IBM Plex Mono',monospace; font-size:10px; color:var(--org); font-weight:500; }
 .hscroll { display:flex; gap:8px; overflow:hidden; }
 .photo { flex:none; width:210px; height:140px; border-radius:20px; position:relative; overflow:hidden; background:var(--org) center/cover; color:#fff; }
@@ -75,12 +74,25 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .card2 { flex:none; width:118px; border:1px solid var(--line); background:var(--card); border-radius:16px; padding:10px; font-size:11px; font-weight:600; }
 .card2 img, .card2 .ini { width:100%; height:62px; object-fit:cover; border-radius:10px; margin-bottom:6px; display:block; }
 .ring { display:block; margin:8px auto 0; }
-.banner { border-radius:22px; background:#ddd center/cover; aspect-ratio:16/6; position:relative; }
-.banner.lg { aspect-ratio:16/9; }
+.banner { border-radius:22px; background:#ddd center/cover; height:100%; position:relative; }
+.mini { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+.mini .w { cursor:inherit; }
+.mini .w:first-child { grid-column:span 2; }
 .banner span { position:absolute; left:12px; bottom:10px; color:#fff; font-weight:600; font-size:13px; text-shadow:0 1px 6px rgba(0,0,0,.5); }
 .dock { position:absolute; left:10px; right:10px; bottom:12px; height:58px; border-radius:22px; background:rgba(255,255,255,.95); border:1px solid var(--line);
   display:flex; align-items:center; justify-content:space-around; font-size:9px; color:var(--mut); font-weight:600; z-index:5; }
-.dock b { width:46px; height:46px; border-radius:50%; background:var(--ember); border:4px solid var(--paper); margin-top:-26px; display:block; }
+.dock > span { flex:1; text-align:center; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; padding:0 2px; }
+.dock > span.on { color:var(--ink); }
+.dock > span.on::after { content:''; display:block; width:4px; height:4px; border-radius:2px; background:var(--ember); margin:3px auto 0; }
+.dock > span.bdg { overflow:visible; color:var(--ink); }
+.dock b { width:46px; height:46px; border-radius:50%; background:var(--ember); border:4px solid var(--paper); margin:-30px auto 3px; display:block; }
+.swatches { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.sw-b { width:28px; height:28px; border-radius:8px; border:1px solid var(--border); cursor:pointer; padding:0; }
+.sw-b.on { outline:2px solid #2f7cf6; outline-offset:2px; }
+.sw-b.def { width:auto; padding:0 9px; font-size:11px; font-weight:600; background:var(--surface); color:var(--text); }
+.swatches input[type=color] { width:34px; height:30px; padding:2px; cursor:pointer; }
+.dockrow { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px; }
+.dockrow label { margin-top:0; }
 .stage .hint { text-align:center; max-width:340px; }
 
 /* ── the panel ── */
@@ -147,7 +159,7 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
   <div class="stage">
     <div class="phone"><div class="screen" id="screen">
       <div class="scroll" id="phone-scroll"><p class="hint">Loading…</p></div>
-      <div class="dock"><span>Home</span><span>Agenda</span><b></b><span>Explore</span><span>Menu</span></div>
+      <div class="dock" id="dock"></div>
     </div></div>
     <p class="hint">Your event's own content. Click a widget to change it, drag it to move it. Widgets marked
       <b>example</b> are personal — each attendee sees their own.</p>
@@ -236,6 +248,15 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
     <!-- ── menu ── -->
     <div class="pane" id="pane-menu">
       <div class="card">
+        <h3>Bottom navigation</h3>
+        <p class="sub">Five buttons on every screen of the app, left to right. Pick any screen for each one — the
+          badge is usually in the middle, where a thumb finds it at the door. Menu always stays: it is the way to
+          every screen that is not down here. A button whose screen is off at this event is left out.</p>
+        <div class="dockrow" id="dock-slots"></div>
+        <div class="row-btns"><button class="btn btn-sm" id="dock-reset">Back to the default buttons</button></div>
+      </div>
+
+      <div class="card">
         <h3>What the menu shows</h3>
         <p class="sub">Every screen in the attendee app appears by itself when there is something behind it —
           a programme because you have sessions, a seating tab because you published a plan. Switch one off here
@@ -278,9 +299,11 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 
 <script src="/shell.js"></script>
 <script type="module">
-// The catalogue, the cleaning and the row rule are the server's own file — so
-// this preview cannot lay a row out differently from the phone. See app-home.js.
-import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, sanitizeHome, packRows } from '/app-home.js';
+// The catalogue, the cleaning and the tile sizes are the server's own file. The
+// preview places tiles with CSS grid's own sparse auto-placement, which is the
+// rule app-home.js#placeTiles is written to — so dragging a tile reflows the
+// grid the way the phone will. See app-home.js.
+import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, DEFAULT_DOCK, DOCK_ITEMS, TONES, sanitizeHome, sanitizeDock, tileRows } from '/app-home.js';
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -303,13 +326,16 @@ async function api(path, opts={}){
 const SPLASH_W = 1242, SPLASH_H = 2688;
 const DEFAULT_PRIMARY = '#624185', DEFAULT_ACCENT = '#FFA345';
 const DEF = Object.fromEntries(HOME_WIDGETS.map(w => [w.type, w]));
-const SIZE_NAME = { small:'Small', wide:'Wide', large:'Large' };
+const COL_NAME = { 1:'1 column', 2:'2 columns', 3:'3 columns' };
+const SHAPE_NAME = { square:'Square', rect:'Rectangle' };
+const TONE_NAME = { org:'Main colour', ember:'Accent colour', ink:'Ink', soft:'Soft', surface:'White' };
 // What each shortcut/banner target is called on the phone. The organizer's own
 // module name wins (MODULES[key].label), as it does in the app.
 const TARGET_NAME = { agenda:'Agenda', speakers:'Speakers', exhibitors:'Exhibitors', sponsors:'Sponsors',
   meetings:'Meetings', people:'Who to meet', connections:'My people', leaderboard:'Leaderboard', store:'Rewards',
   trivia:'Trivia', surveys:'Feedback', certificates:'Certificates', announcements:'Alerts', seating:'Seating',
-  venue:'Venue map', posters:'Posters', activities:'Queues', photo_hub:'Photo hub', play:'Play' };
+  venue:'Venue map', posters:'Posters', activities:'Queues', photo_hub:'Photo hub', play:'Play',
+  home:'Home', menu:'Menu', badge:'Badge' };
 
 let CATALOGUE = [];   // app modules (menu)
 let AVAILABLE = {};   // the derived answer: does this event have anything behind it
@@ -322,10 +348,13 @@ let support = {};     // support_phone, support_email (migration 079)
 let home = [];        // the widget layout, as edited
 let homeTouched = false;  // only a layout someone edited is saved — see save
 let homeReset = false;    // "back to the default": save NULL
+let storedHome = null;    // events.app_home as loaded, so an untouched half is kept
+let dock = [];            // the five dock slots, as edited
+let dockTouched = false, dockReset = false;
 let sel = null;       // id of the selected widget
 let clean = '';       // a snapshot, to tell dirty from untouched
 
-function snapshot(){ return JSON.stringify([stored, brand, support, homeTouched ? home : null, homeReset]); }
+function snapshot(){ return JSON.stringify([stored, brand, support, homeTouched ? home : null, homeReset, dockTouched ? dock : null, dockReset]); }
 function markDirty(){ $('save').disabled = snapshot() === clean; }
 
 // ---------- tabs ----------
@@ -355,7 +384,7 @@ function draw(w){
   const sess = S.sessions || [];
   const upcoming = sess.filter(s => s.starts_at && new Date(s.ends_at || s.starts_at).getTime() > now);
   const pickNext = upcoming[0] || sess[0];
-  const big = w.size === 'large', small = w.size === 'small';
+  const big = w.shape === 'square', small = w.cols === 1;
   switch (w.type) {
     case 'countdown': {
       const ms = EV.starts_at ? new Date(EV.starts_at).getTime() - now : -1;
@@ -366,7 +395,7 @@ function draw(w){
     case 'next': {
       const s = pickNext || {};
       return ['org', '<div class="lab">Next up</div>'
-        + (small ? ringSvg(.65, 'var(--ember)') : '')
+        + (small && w.shape === 'rect' ? ringSvg(.65, 'var(--ember)') : '')
         + '<div class="big">18 min</div><div class="m">'+esc(s.title || 'Your next meeting or session')+'</div>', 'example'];
     }
     case 'live': {
@@ -410,10 +439,10 @@ function draw(w){
       const ribbon = '<div class="hscroll" style="margin-top:8px">'+sp.slice(big?3:0).map(s => '<span class="chipx">'+face(s.logo_url, s.name)+esc(s.name)+'</span>').join('')+'</div>';
       if (!big) return ['flat', ribbon, ''];
       const tones = ['ink','ember','soft'];
-      return ['flat', '<div class="rows">'+sp.slice(0,3).map((s,i) => '<div class="w '+tones[i]+(i===0?' full':'')+'" style="min-height:0;cursor:inherit"><div class="lab">'+esc(s.tier||'')+'</div><div class="t">'+esc(s.name)+'</div></div>').join('')+'</div>'+(sp.length>3?ribbon:''), ''];
+      return ['flat', '<div class="mini">'+sp.slice(0,3).map((s,i) => '<div class="w '+tones[i]+'"><div class="lab">'+esc(s.tier||'')+'</div><div class="t">'+esc(s.name)+'</div></div>').join('')+'</div>'+(sp.length>3?ribbon:''), ''];
     }
     case 'banner':
-      return ['flat', '<div class="banner'+(big?' lg':'')+'" style="background-image:url(\''+esc(w.image_url)+'\')">'+(w.label?'<span>'+esc(w.label)+'</span>':'')+'</div>', ''];
+      return ['flat', '<div class="banner" style="background-image:url(\''+esc(w.image_url)+'\')">'+(w.label?'<span>'+esc(w.label)+'</span>':'')+'</div>', ''];
     case 'shortcut':
       return ['', '<div class="lab">Open</div><div class="t">'+esc(w.label || targetName(w.to))+' →</div>', MODULES[w.to] && !MODULES[w.to].on && w.to !== 'play' ? 'screen is off' : ''];
   }
@@ -426,22 +455,34 @@ function renderPhone(){
   scr.style.setProperty('--ember', brand.accent_color || DEFAULT_ACCENT);
   let html = (brand.logo_url ? '<img class="p-logo" src="'+esc(brand.logo_url)+'" alt="" />' : '')
     + '<div class="p-kick">Day 1 · '+esc(EV.title||'')+'</div><div class="p-hi">Hi Nour<i>.</i></div>';
-  // The same rows the phone is sent: app-home.js#packRows.
+  // Each tile spans its width and its height in units; CSS places them in list
+  // order, as the phone does. A carousel is drawn at a fixed height here — on
+  // the phone it takes the height of its cards.
   html += '<div class="rows" id="rows">';
-  for (const row of packRows(home)) {
-    for (const w of row) {
-      const [cls, body, note] = draw(w);
-      const ghost = !hasData(w);
-      html += '<div class="w '+cls+(row.length === 1 ? ' full' : '')+(w.id === sel ? ' sel' : '')+(ghost ? ' ghost' : '')+'" data-id="'+esc(w.id)+'">'
-        + (ghost ? '<span class="note">nothing to show yet</span>' : note ? '<span class="note">'+esc(note)+'</span>' : '')
-        + body + '</div>';
-    }
+  for (const w of home) {
+    const [cls, body, note] = draw(w);
+    const ghost = !hasData(w);
+    const rows = DEF[w.type].rail ? (w.shape === 'square' ? 3 : 2) : tileRows(w);
+    const hex = w.tone && w.tone[0] === '#';
+    const tone = hex ? 'hex' : w.tone ? (w.tone === 'surface' ? '' : w.tone) : cls;
+    const paint = hex ? 'background:'+w.tone+';border-color:'+w.tone+';color:'+(ratio(w.tone, '#ffffff') >= 3 ? '#fff' : '#1A1523')+';' : '';
+    html += '<div class="w '+tone+(w.id === sel ? ' sel' : '')+(ghost ? ' ghost' : '')+'" data-id="'+esc(w.id)+'"'
+      + ' style="grid-column:span '+w.cols+';grid-row:span '+rows+';'+paint+'">'
+      + (ghost ? '<span class="note">nothing to show yet</span>' : note ? '<span class="note">'+esc(note)+'</span>' : '')
+      + body + '</div>';
   }
-  if (!home.length) html += '<p class="hint" style="grid-column:span 2;text-align:center;margin-top:30px">An empty home screen. Add a widget from the panel.</p>';
+  if (!home.length) html += '<p class="hint" style="grid-column:span 3;text-align:center;margin-top:30px">An empty home screen. Add a widget from the panel.</p>';
   html += '</div>';
   const keep = $('phone-scroll').scrollTop;
   $('phone-scroll').innerHTML = html;
   $('phone-scroll').scrollTop = keep;
+  // The dock, as configured, minus a slot whose screen is off here, as the
+  // server does (app-home.js#resolveDock).
+  const shown = dock.filter(k => ['home','menu','badge'].includes(k) || (k === 'play'
+    ? ['trivia','leaderboard','store'].some(m => MODULES[m] && MODULES[m].on) : MODULES[k] && MODULES[k].on));
+  $('dock').innerHTML = shown.map(k => k === 'badge'
+    ? '<span class="bdg"><b></b>'+esc(targetName(k))+'</span>'
+    : '<span class="'+(k === 'home' ? 'on' : '')+'">'+esc(targetName(k))+'</span>').join('');
   initSort();
 }
 
@@ -490,7 +531,7 @@ function renderSel(){
   if (w.type === 'banner') {
     const link = w.to ? 'to' : w.url ? 'url' : '';
     extra = '<label>Picture</label><div class="row-btns" style="margin-top:0"><button class="btn btn-sm" data-act="banner-img">Replace picture</button></div>'
-      + '<p class="hint" style="margin-top:4px">Wide is drawn 16:6 and large 16:9 — a 1600×600 or 1600×900 image fits either.</p>'
+      + '<p class="hint" style="margin-top:4px">The picture fills the tile and is cropped to its shape — keep the important part in the middle.</p>'
       + '<label>Words on it <span class="hint" style="font-weight:400">optional</span></label><input data-f="label" maxlength="24" value="'+esc(w.label||'')+'" />'
       + '<label>When tapped</label><select data-f="link"><option value=""'+(!link?' selected':'')+'>Nothing</option>'
       + '<option value="to"'+(link==='to'?' selected':'')+'>Open a screen in the app</option><option value="url"'+(link==='url'?' selected':'')+'>Open a web page</option></select>'
@@ -499,7 +540,13 @@ function renderSel(){
   }
   $('selbox').innerHTML = '<div class="selbox"><h4><span>'+esc(d.label)+'</span><button class="btn btn-sm" data-act="deselect">Done</button></h4>'
     + '<p class="hint" style="margin-top:4px">'+esc(d.blurb)+'</p>'
-    + (d.sizes.length > 1 ? '<label>Size</label><div class="seg">'+d.sizes.map(z => '<button data-size="'+z+'" class="'+(z===w.size?'on':'')+'">'+SIZE_NAME[z]+'</button>').join('')+'</div>' : '')
+    + (d.cols.length > 1 ? '<label>Width</label><div class="seg">'+d.cols.map(c => '<button data-cols="'+c+'" class="'+(c===w.cols?'on':'')+'">'+COL_NAME[c]+'</button>').join('')+'</div>' : '')
+    + '<label>Shape</label><div class="seg">'+Object.keys(SHAPE_NAME).map(z => '<button data-shape="'+z+'" class="'+(z===w.shape?'on':'')+'">'+SHAPE_NAME[z]+'</button>').join('')+'</div>'
+    + '<p class="hint" style="margin-top:4px">'+(d.rail ? 'Square is the tall version of the carousel.' : 'Square is as tall as it is wide. A one-column rectangle is a tall tile; a wider one is a strip.')+'</p>'
+    + (d.tone ? '<label>Colour</label><div class="swatches">'
+      + '<button class="sw-b def'+(!w.tone?' on':'')+'" data-tone="">Default</button>'
+      + TONES.map(k => '<button class="sw-b'+(w.tone===k?' on':'')+'" data-tone="'+k+'" title="'+TONE_NAME[k]+'" style="background:'+toneSwatch(k)+'"></button>').join('')
+      + '<input type="color" data-f="hex" title="Any colour" value="'+(w.tone && w.tone[0]==='#' ? w.tone : '#2f7cf6')+'" /></div>' : '')
     + extra
     + '<div class="row-btns"><button class="btn btn-sm" data-act="up"'+(i===0?' disabled':'')+'>Move up</button>'
     + '<button class="btn btn-sm" data-act="down"'+(i===home.length-1?' disabled':'')+'>Move down</button>'
@@ -508,8 +555,10 @@ function renderSel(){
 
 $('selbox').addEventListener('click', e => {
   const w = home.find(x => x.id === sel); if (!w) return;
-  const z = e.target.getAttribute('data-size');
-  if (z) { w.size = z; touch(); renderPhone(); renderSel(); return; }
+  const c = e.target.getAttribute('data-cols'), z = e.target.getAttribute('data-shape'), tn = e.target.getAttribute('data-tone');
+  if (c) { w.cols = Number(c); touch(); renderPhone(); renderSel(); return; }
+  if (z) { w.shape = z; touch(); renderPhone(); renderSel(); return; }
+  if (tn !== null) { if (tn) w.tone = tn; else delete w.tone; touch(); renderPhone(); renderSel(); return; }
   const act = e.target.getAttribute('data-act'); if (!act) return;
   const i = home.indexOf(w);
   if (act === 'deselect') sel = null;
@@ -521,7 +570,8 @@ $('selbox').addEventListener('click', e => {
 });
 $('selbox').addEventListener('change', e => {
   const w = home.find(x => x.id === sel); const f = e.target.getAttribute('data-f'); if (!w || !f) return;
-  if (f === 'link') { delete w.to; delete w.url; if (e.target.value === 'to') w.to = 'agenda'; }
+  if (f === 'hex') w.tone = e.target.value.toLowerCase();
+  else if (f === 'link') { delete w.to; delete w.url; if (e.target.value === 'to') w.to = 'agenda'; }
   else if (f === 'to') w.to = e.target.value;
   else if (f === 'url') { const v = e.target.value.trim(); if (v && !/^https?:\/\//i.test(v)) toast('A web address starts with https://', true); if (v) w.url = v; else delete w.url; }
   touch(); renderPhone(); renderSel();
@@ -540,14 +590,14 @@ function renderPalette(){
     const none = d.flag && !AVAILABLE[d.flag];
     return '<button class="pal" data-add="'+d.type+'"'+(used?' disabled':'')+'><b>'+esc(d.label)
       + (used ? '<span class="tag">on the screen</span>' : none ? '<span class="tag none">nothing to show yet</span>' : '')+'</b>'
-      + '<p>'+esc(d.blurb)+'</p><div class="sizes">'+d.sizes.map(z => SIZE_NAME[z]).join(' · ')+'</div></button>';
+      + '<p>'+esc(d.blurb)+'</p><div class="sizes">'+(d.rail ? 'Full width' : d.cols.map(c => COL_NAME[c]).join(' · '))+'</div></button>';
   }).join('');
 }
 $('palette').addEventListener('click', e => {
   const b = e.target.closest('[data-add]'); if (!b || b.disabled) return;
   const d = DEF[b.dataset.add];
   let n = 1; while (home.some(w => w.id === d.type + n)) n++;
-  const w = { id: d.type + n, type: d.type, size: d.sizes[0] };
+  const w = { id: d.type + n, type: d.type, cols: d.cols[d.cols.length - 1], shape: 'rect' };
   if (d.type === 'shortcut') w.to = TARGETS.find(k => MODULES[k] && MODULES[k].on) || 'agenda';
   // A banner IS its picture, so adding one starts with the file picker and the
   // widget exists only once an image has landed.
@@ -576,6 +626,33 @@ $('home-reset').onclick = () => {
   home = DEFAULT_HOME.map(w => ({ ...w })); sel = null;
   homeTouched = false; homeReset = true;
   renderPhone(); renderSel(); renderPalette(); markDirty();
+};
+
+function toneSwatch(k){
+  return { org: brand.primary_color || DEFAULT_PRIMARY, ember: brand.accent_color || DEFAULT_ACCENT,
+    ink:'#2A1B3D', soft:'#EEE8F4', surface:'#FFFFFF' }[k];
+}
+
+// ---------- the dock ----------
+
+function renderDock(){
+  $('dock-slots').innerHTML = dock.map((k, i) => '<div><label>'+['Left','2nd','Middle','4th','Right'][i]+'</label>'
+    + '<select data-slot="'+i+'">'+DOCK_ITEMS.map(o => '<option value="'+o+'"'+(o===k?' selected':'')+'>'+esc(targetName(o))
+      + (['home','menu','badge','play'].includes(o) || !MODULES[o] || MODULES[o].on ? '' : ' (off here)')+'</option>').join('')+'</select></div>').join('');
+}
+$('dock-slots').addEventListener('change', e => {
+  const i = Number(e.target.getAttribute('data-slot')); if (isNaN(i)) return;
+  const next = [...dock]; const was = next.indexOf(e.target.value);
+  // Picking a screen that is already on the dock swaps the two.
+  if (was >= 0) next[was] = next[i];
+  next[i] = e.target.value;
+  if (!next.includes('menu')) { toast('Menu stays on the dock — it is the way to every other screen.', true); renderDock(); return; }
+  dock = sanitizeDock(next); dockTouched = true; dockReset = false;
+  renderDock(); renderPhone(); markDirty();
+});
+$('dock-reset').onclick = () => {
+  dock = [...DEFAULT_DOCK]; dockTouched = false; dockReset = true;
+  renderDock(); renderPhone(); markDirty();
 };
 
 // ---------- the menu (modules) ----------
@@ -742,8 +819,13 @@ $('mods').addEventListener('input', e => {
 $('save').onclick = async () => {
   $('save').disabled = true;
   const body = Object.assign({ app_modules: stored }, brand, support);
-  if (homeReset) body.app_home = null;
-  else if (homeTouched) body.app_home = sanitizeHome({ widgets: home });
+  // Each half is sent as stored unless it was edited or reset, so changing the
+  // dock does not freeze today's default widgets, nor the other way round.
+  if (homeTouched || homeReset || dockTouched || dockReset) {
+    const widgets = homeReset ? null : homeTouched ? home : (storedHome && storedHome.widgets) || null;
+    const dk = dockReset ? null : dockTouched ? dock : (storedHome && storedHome.dock) || null;
+    body.app_home = widgets || dk ? sanitizeHome({ ...(widgets ? { widgets } : {}), ...(dk ? { dock: dk } : {}) }) : null;
+  }
   try {
     await api('/events/'+eventId, { method:'PATCH', body });
     await load();
@@ -769,6 +851,9 @@ async function load(){
   SAMPLE = h.sample || {};
   home = (h.widgets || []).map(w => ({ ...w }));
   homeTouched = false; homeReset = false; sel = null;
+  storedHome = h.stored || null;
+  dock = [...(h.dock || DEFAULT_DOCK)];
+  dockTouched = false; dockReset = false;
   try {
     const ev = (await api('/events') || []).find(e => e.id === eventId) || {};
     brand = {
@@ -779,7 +864,7 @@ async function load(){
     };
     support = { support_phone: ev.support_phone || '', support_email: ev.support_email || '' };
   } catch(e){ brand = {}; support = {}; }
-  renderMods(); renderBrand(); renderSupport(); renderPalette(); renderSel();
+  renderMods(); renderBrand(); renderSupport(); renderPalette(); renderSel(); renderDock();
   clean = snapshot();
   $('save').disabled = true;
 }

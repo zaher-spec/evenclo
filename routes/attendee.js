@@ -31,7 +31,7 @@ import { safeTz } from '../tz.js';
 import { t } from '../i18n.js';
 import { eventOrigin } from '../lib/deployment.js';
 import { resolveModules } from '../app-modules.js';
-import { effectiveHome, resolveHome, packRows, legacyRails } from '../app-home.js';
+import { effectiveHome, effectiveDock, resolveHome, resolveDock, legacyRails } from '../app-home.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -365,7 +365,7 @@ export async function loadBootstrap(pool, event) {
   // What builds older than the widget home read. Until an organizer saves a
   // layout, exactly the old app_show_* answer — the default layout carries no
   // exhibitors rail, and an unedited event must not lose one on an old phone.
-  const rails = event.app_home
+  const rails = event.app_home && Array.isArray(event.app_home.widgets)
     ? legacyRails(homeWidgets)
     : { sessions: event.app_show_sessions !== false, speakers: event.app_show_speakers !== false,
         exhibitors: event.app_show_exhibitors !== false, sponsors: event.app_show_sponsors !== false };
@@ -420,8 +420,10 @@ export async function loadBootstrap(pool, event) {
     // both languages, which is what an organizer who typed it expects.
     modules,
     // The home screen, as the organizer laid it out (app-home.js, migration
-    // 100). `rows` is the layout packed into rows — the phone draws it as is.
-    // The four booleans are for builds older than the widget home; they are
+    // 100). `widgets` is the list in order with each tile's width and shape;
+    // the phone places them with app-home.js#placeTiles, its own copy of the
+    // file, after dropping whatever has nothing to show. `dock` is the five
+    // slots of the bottom navigation. The four booleans are for builds older than the widget home; they are
     // derived from the same layout, so the two can never disagree. Separate
     // from `features`, which answers "does this tab lead anywhere" — a widget
     // can be off while the tab behind it stays open.
@@ -430,7 +432,8 @@ export async function loadBootstrap(pool, event) {
       speakers:   f.speakers  && rails.speakers,
       exhibitors: f.directory && rails.exhibitors,
       sponsors:   f.sponsors  && rails.sponsors,
-      rows: packRows(homeWidgets),
+      widgets: homeWidgets,
+      dock: resolveDock(effectiveDock(event), modules),
     },
     // An APK in someone's hand cannot be told anything except here. `min` is the
     // version below which the app must refuse to run — the only lever there is

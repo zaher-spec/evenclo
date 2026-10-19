@@ -17,7 +17,7 @@
 // Scope is fenced to the one event it creates: --reset deletes BY SLUG, and the
 // slug must start with `demo-`.
 //
-//   DATABASE_URL=... node scripts/seed-demo-event.mjs [--reset] [--tenant <id>]
+//   DATABASE_URL=... node scripts/seed-demo-event.mjs [--reset] [--live] [--tenant <id>]
 //
 // Addresses are @example.com (RFC 2606, reserved so they can never reach a real
 // person) apart from the single real address passed in DEMO_MY_EMAIL. No phone
@@ -27,9 +27,13 @@
 
 import pg from 'pg';
 import crypto from 'node:crypto';
+import { respondentKey } from '../survey-model.js';
 
 const SLUG = process.env.DEMO_SLUG || 'demo-cairo-medtech';
 const RESET = process.argv.includes('--reset');
+// --live: the event runs TODAY, with a session on now — for demoing the app,
+// whose live tile, Q&A wall and trivia only exist while something is on.
+const LIVE = process.argv.includes('--live');
 const TENANT_ARG = process.argv.includes('--tenant') ? process.argv[process.argv.indexOf('--tenant') + 1] : undefined;
 const MY_EMAIL = process.env.DEMO_MY_EMAIL || 'zaher+1@evenclo.com';
 
@@ -126,7 +130,7 @@ const mark = (s) => `https://api.dicebear.com/9.x/shapes/png?size=256&seed=${enc
 const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const qr = () => crypto.randomBytes(9).toString('base64url').toUpperCase();
 
-const DAY1 = new Date(Date.now() + 42 * 864e5);
+const DAY1 = new Date(Date.now() + (LIVE ? 0 : 42) * 864e5);
 DAY1.setUTCHours(6, 0, 0, 0);                        // 09:00 Africa/Cairo
 const dayAt = (d, h, m = 0) => new Date(DAY1.getTime() + d * 864e5 + (h - 9) * 36e5 + m * 6e4);
 
@@ -201,6 +205,8 @@ async function main() {
   await seedSubmissions(eventId, tenantId);
   await seedMeetings(eventId, attendees, exhibitors);
   await seedActivity(eventId, attendees, exhibitors);
+  await seedAppExtras(eventId, attendees, exhibitors);
+  await seedPlaces(eventId, attendees, exhibitors);
 
   console.log('\nseeded:');
   for (const [k, v] of Object.entries(counts)) console.log(`  ${String(v).padStart(5)}  ${k}`);
@@ -772,6 +778,273 @@ async function seedActivity(eventId, attendees, exhibitors) {
     });
     tally('announcements');
   }
+}
+
+// Everything the attendee app draws that the rows above do not reach: session
+// pictures, sponsors, a session running NOW with its Q&A wall and a poll,
+// trivia, the points store, the delegate's own day (saved sessions, a meeting
+// coming up, a request waiting), and a home screen laid out with every width,
+// shape and colour the organizer can pick.
+async function seedAppExtras(eventId, attendees, exhibitors) {
+  const me = attendees[0];
+  const { rows: [meRow] } = await pool.query(`SELECT qr_code FROM registrants WHERE id = $1`, [me.id]);
+
+  // Every session gets a picture; keynotes and panels are the highlights.
+  const { rows: sess } = await pool.query(
+    `SELECT id, title, session_type FROM sessions WHERE event_id = $1 ORDER BY starts_at`, [eventId]);
+  for (const s of sess) {
+    await pool.query(`UPDATE sessions SET image_url = $2, highlighted = $3 WHERE id = $1`,
+      [s.id, photo(`session-${slugify(s.title)}`, 1200, 800), ['keynote', 'panel'].includes(s.session_type)]);
+  }
+  tally('session pictures', sess.length);
+
+  // Sponsors: three tiers.
+  let si = 0;
+  for (const [tier, n] of [['Platinum', 2], ['Gold', 3], ['Silver', 5]]) {
+    const t = await insert('sponsor_tiers', { event_id: eventId, name: tier, sort_order: si });
+    for (let k = 0; k < n && t; k++) {
+      const name = `${CO_A[(si * 7 + k * 3) % CO_A.length]} ${CO_B[(si + k) % CO_B.length]}`;
+      await insert('sponsors', {
+        event_id: eventId, tier_id: t.id, name, logo_url: mark(name),
+        description: `${tier} partner of the congress.`, sort_order: k,
+      });
+      tally('sponsors');
+    }
+    si++;
+  }
+
+  // A session that is running whenever the demo is opened: it started twenty
+  // minutes ago and runs for three hours, in the room the polls point at.
+  if (LIVE) {
+    const start = new Date(Date.now() - 20 * 6e4);
+    const live = await insert('sessions', {
+      event_id: eventId, title: 'Live case: complex left main intervention',
+      description: 'A live transmission from the cath lab, with the panel taking questions from the room.',
+      starts_at: start, ends_at: new Date(start.getTime() + 180 * 6e4),
+      room: 'Main Auditorium', session_type: 'keynote', sort_order: 999, hidden: false,
+      check_in_enabled: true, capacity: 300, qa_enabled: true, qa_moderated: false, points: 20,
+      highlighted: true, image_url: photo('session-live-case', 1200, 800),
+    });
+    if (live) {
+      tally('live session');
+      const speakerIds = (await pool.query(`SELECT id FROM speakers WHERE event_id = $1 LIMIT 2`, [eventId])).rows;
+      for (const sp of speakerIds) {
+        await insert('session_speakers', { session_id: live.id, speaker_id: sp.id },
+          { onConflict: 'ON CONFLICT DO NOTHING', returning: 'session_id' });
+      }
+      await insert('session_bookmarks', { event_id: eventId, session_id: live.id, registrant_id: me.id },
+        { onConflict: 'ON CONFLICT DO NOTHING' });
+
+      const askers = attendees.slice(1, 7);
+      for (const [i, [body, votes, status]] of [
+        ['How do you decide between IVUS and OCT for left main sizing?', 48, 'approved'],
+        ['What is your bailout if the side branch closes?', 31, 'approved'],
+        ['Would you have sent this patient to surgery five years ago?', 22, 'answered'],
+        ['How long is dual antiplatelet therapy after this procedure?', 12, 'approved'],
+      ].entries()) {
+        await insert('session_questions', {
+          event_id: eventId, session_id: live.id, registrant_id: askers[i].id,
+          asker_name: askers[i].name, body, status, vote_count: votes,
+          created_at: new Date(Date.now() - (15 - i * 3) * 6e4),
+        });
+        tally('live questions');
+      }
+
+      // The poll: the delegate has voted, so the app shows the room's bars.
+      const poll = await insert('surveys', {
+        event_id: eventId, session_id: live.id, kind: 'poll', status: 'open', anonymous: true,
+        title: 'Biggest barrier to treating left main disease percutaneously?',
+      });
+      const q = poll && await insert('survey_questions', {
+        survey_id: poll.id, event_id: eventId, kind: 'select', sort_order: 0, active: true,
+        label: 'Biggest barrier to treating left main disease percutaneously?',
+        options: JSON.stringify(['Imaging access', 'Operator experience', 'Guideline caution']),
+      });
+      if (q) {
+        const voters = [{ id: me.id, qr: meRow.qr_code }, ...attendees.slice(10, 60).map(a => ({ id: a.id }))];
+        for (const [i, v] of voters.entries()) {
+          const resp = await insert('survey_responses', {
+            survey_id: poll.id, event_id: eventId, registrant_id: v.id,
+            respondent_key: v.qr ? respondentKey(eventId, v.qr) : `seed-${v.id}`,
+          });
+          if (resp) await insert('survey_answers', {
+            response_id: resp.id, question_id: q.id,
+            // jsonb: the answer is stored as JSON, as routes/surveys.js writes it.
+            value: JSON.stringify(['Imaging access', 'Imaging access', 'Operator experience', 'Guideline caution'][i % 4]),
+          }, { returning: 'response_id' });
+        }
+        tally('poll votes', voters.length);
+      }
+    }
+  }
+
+  // The delegate's own day: three saved sessions, a meeting in forty minutes,
+  // and a request from another delegate waiting for an answer.
+  for (const s of sess.filter(x => x.session_type !== 'break').slice(0, 3)) {
+    await insert('session_bookmarks', { event_id: eventId, session_id: s.id, registrant_id: me.id },
+      { onConflict: 'ON CONFLICT DO NOTHING' });
+    tally('saved sessions');
+  }
+  const soon = new Date(Math.ceil((Date.now() + 40 * 6e4) / 6e5) * 6e5);
+  await insert('meetings', {
+    event_id: eventId, from_registrant_id: me.id, to_exhibitor_id: exhibitors[0].id,
+    starts_at: soon, ends_at: new Date(soon.getTime() + 20 * 6e4), status: 'confirmed',
+    location: 'Meeting Point, Hall 2', note: 'Demo of the imaging suite.',
+  });
+  const later = new Date(soon.getTime() + 3 * 36e5);
+  await insert('meetings', {
+    event_id: eventId, from_registrant_id: attendees[3].id, to_registrant_id: me.id,
+    starts_at: later, ends_at: new Date(later.getTime() + 20 * 6e4), status: 'pending',
+    location: 'Networking lounge', note: 'Would like to compare notes on the radial programme.',
+  });
+  tally('my meetings', 2);
+
+  // Trivia: one already played (the delegate got it right), one open now.
+  const played = await insert('trivia_questions', {
+    event_id: eventId, question: 'Which artery is most often used for transradial access?',
+    options: JSON.stringify(['Radial', 'Ulnar', 'Brachial']), correct_index: 0, points: 50,
+    audience: 'all', answer_seconds: 60,
+    sent_at: new Date(Date.now() - 2 * 36e5), closes_at: new Date(Date.now() - 2 * 36e5 + 6e4),
+  });
+  if (played) {
+    for (const [i, a] of attendees.slice(0, 40).entries()) {
+      await insert('trivia_answers', {
+        question_id: played.id, registrant_id: a.id, event_id: eventId,
+        choice: i % 3 === 2 ? 1 : 0, correct: i % 3 !== 2,
+      }, { onConflict: 'ON CONFLICT DO NOTHING', returning: 'question_id' });
+    }
+  }
+  // Open for twelve hours rather than a minute, so the demo still has a live
+  // question when somebody opens it later in the day.
+  await insert('trivia_questions', {
+    event_id: eventId, question: 'In which decade was the first coronary angioplasty performed?',
+    options: JSON.stringify(['1960s', '1970s', '1980s']), correct_index: 1, points: 100,
+    // answer_seconds is capped; closes_at is the stamp the app actually counts to.
+    audience: 'all', answer_seconds: 60,
+    sent_at: new Date(Date.now() - 5 * 6e4), closes_at: new Date(Date.now() + 12 * 36e5),
+  });
+  tally('trivia questions', 2);
+
+  // The points store: perks from three stands.
+  for (const [i, [name, cost]] of [['Lounge pass for day two', 600], ['Signed cardiology handbook', 400],
+                                    ['Coffee for three', 150]].entries()) {
+    await insert('perks', {
+      event_id: eventId, exhibitor_id: exhibitors[i].id, name, cost, status: 'active',
+      description: 'Collect at the stand with your badge.', logo_url: mark(name), redeem_limit: 50,
+    });
+    tally('perks');
+  }
+
+  // A home screen showing every size, shape and colour, and a dock with People.
+  await pool.query(`UPDATE events SET app_home = $2 WHERE id = $1`, [eventId, JSON.stringify({
+    widgets: [
+      { id: 'next', type: 'next', cols: 1, shape: 'rect' },
+      { id: 'live', type: 'live', cols: 2, shape: 'rect' },
+      { id: 'for_you', type: 'for_you', cols: 2, shape: 'rect' },
+      { id: 'announcement', type: 'announcement', cols: 3, shape: 'rect' },
+      { id: 'requests', type: 'requests', cols: 3, shape: 'rect' },
+      { id: 'sc-venue', type: 'shortcut', to: 'venue', cols: 1, shape: 'square', tone: 'ink' },
+      { id: 'sc-play', type: 'shortcut', to: 'play', cols: 1, shape: 'square', tone: 'ember' },
+      { id: 'sc-meet', type: 'shortcut', to: 'meetings', label: 'Book a 1:1', cols: 1, shape: 'square', tone: '#0e7490' },
+      { id: 'highlights', type: 'highlights', cols: 3, shape: 'square' },
+      { id: 'banner1', type: 'banner', cols: 3, shape: 'rect', image_url: photo('gala-dinner-banner', 1600, 600),
+        label: 'Gala dinner · Thursday 20:00', to: 'agenda' },
+      { id: 'speakers', type: 'speakers', cols: 3, shape: 'rect' },
+      { id: 'exhibitors', type: 'exhibitors', cols: 3, shape: 'square' },
+      { id: 'countdown', type: 'countdown', cols: 2, shape: 'rect', tone: 'soft' },
+      { id: 'partners', type: 'partners', cols: 3, shape: 'square' },
+    ],
+    dock: ['menu', 'agenda', 'badge', 'people', 'home'],
+  })]);
+  tally('home layout');
+}
+
+// The building and the room: a published venue map whose corridors route to
+// every session room, and a gala-dinner seating plan with the delegate on it.
+// Then the last switches the app reads — stand activities and the photo wall.
+async function seedPlaces(eventId, attendees, exhibitors) {
+  const me = attendees[0];
+
+  const room = await insert('seating_rooms', {
+    event_id: eventId, name: 'Gala dinner hall', stated_capacity: 48, plan_aspect: 1.5,
+  });
+  if (room) {
+    let seated = 1;
+    for (let i = 0; i < 6; i++) {
+      const g = await insert('seating_groups', {
+        event_id: eventId, room_id: room.id, kind: 'table', label: `T${i + 1}`, seat_count: 8, sort_order: i,
+        geometry: JSON.stringify({ x: 10 + (i % 3) * 30, y: 18 + Math.floor(i / 3) * 42, w: 18, h: 26, rot: 0 }),
+      });
+      if (!g) continue;
+      for (let s = 1; s <= 8; s++) {
+        // The delegate is at T3, seat 4; the rest fill around them.
+        const who = i === 2 && s === 4 ? me : (s % 3 ? attendees[seated++] : null);
+        if (!who) continue;
+        await insert('seating_assignments', {
+          event_id: eventId, room_id: room.id, group_id: g.id, seat_no: s, registrant_id: who.id,
+        }, { onConflict: 'ON CONFLICT DO NOTHING' });
+        tally('seats assigned');
+      }
+    }
+  }
+
+  const map = await insert('venue_maps', {
+    event_id: eventId, name: 'Ground floor', plan_aspect: 1.5, plan_width_m: 120,
+  });
+  if (map) {
+    const pin = (kind, text, geometry, link) => insert('venue_pins', {
+      event_id: eventId, map_id: map.id, kind, text,
+      geometry: JSON.stringify(geometry), link: link ? JSON.stringify(link) : null,
+    });
+    // One spine corridor and a branch to each room; the routing joins each pin
+    // to its nearest corridor, so no stub is drawn per room.
+    await pin('aisle', null, { points: [{ x: 6, y: 52 }, { x: 94, y: 52 }] });
+    await pin('aisle', null, { points: [{ x: 50, y: 52 }, { x: 50, y: 88 }] });
+    const rooms = [
+      ['Main Auditorium', { x: 6, y: 10, w: 26, h: 30 }, { to: 'session_room', room: 'Main Auditorium' }],
+      ['Interventional', { x: 37, y: 10, w: 26, h: 30 }, { to: 'session_room', room: 'Interventional' }],
+      ['Allied Health', { x: 68, y: 10, w: 26, h: 30 }, { to: 'session_room', room: 'Allied Health' }],
+      ['Industry', { x: 6, y: 62, w: 26, h: 28 }, { to: 'session_room', room: 'Industry' }],
+      ['Gala dinner hall', { x: 68, y: 62, w: 26, h: 28 }, room ? { to: 'seating_room', id: room.id } : null],
+    ];
+    for (const [name, geo, link] of rooms) { await pin('box', name, geo, link); tally('venue rooms'); }
+    await pin('gate', 'Entrance', { x: 44, y: 90, w: 12, h: 3 });
+    await pin('lift', null, { x: 40, y: 62, w: 6, h: 8 });
+    await pin('stairs_up', null, { x: 54, y: 62, w: 6, h: 10 });
+  }
+
+  for (const [i, [name, description, cap]] of [
+    ['Live radial access simulator', 'Ten minutes on the simulator with one of our trainers.', 2],
+    ['Echo probe hands-on', 'Scan a phantom with the new phased-array probe.', 1],
+  ].entries()) {
+    await insert('exhibitor_activities', {
+      event_id: eventId, exhibitor_id: exhibitors[i + 3].id, name, description, capacity: cap,
+      round_seconds: 600, status: 'active',
+    });
+    tally('stand activities');
+  }
+
+  // A certificate of attendance, earned by checking in — the delegate is.
+  const text = (id, y, size, content, weight = 'normal') => ({
+    id, type: 'text', x_mm: 20, y_mm: y, w_mm: 257, h_mm: size * 0.6, z: 2, content,
+    style: { align: 'center', color: '#2a2140', font_weight: weight, font_size_pt: size },
+  });
+  await insert('badge_templates', {
+    event_id: eventId, name: 'Certificate of attendance', kind: 'certificate', media_type: 'paper',
+    width_mm: 297, height_mm: 210, orientation: 'landscape', bleed_mm: 0, safe_margin_mm: 10,
+    mode: 'visual', background: '#ffffff', is_default: false, published: true, requires_checkin: true,
+    design_json: JSON.stringify({ elements: [
+      text('c-title', 40, 30, 'Certificate of attendance', 'bold'),
+      text('c-pre', 80, 14, 'This certifies that'),
+      text('c-name', 98, 28, '{{full_name}}', 'bold'),
+      text('c-event', 130, 14, 'attended the Cairo MedTech & Cardiology Congress 2026'),
+    ] }),
+  });
+  tally('certificate templates');
+
+  await pool.query(
+    `UPDATE events SET seating_public = true, venue_map_public = true, photo_hub_enabled = true WHERE id = $1`,
+    [eventId]);
 }
 
 main()

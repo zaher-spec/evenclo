@@ -18,7 +18,7 @@ import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templa
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { isValidTimezone, resolveLocalTimes } from '../tz.js';
 import { APP_MODULES, sanitizeModules } from '../app-modules.js';
-import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, effectiveHome, sanitizeHome } from '../app-home.js';
+import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, effectiveHome, effectiveDock, sanitizeHome } from '../app-home.js';
 import { loadBootstrap, loadSpeakers, loadExhibitorDirectory } from './attendee.js';
 import { loadSponsors } from './sponsors.js';
 import { loadAgenda } from './agenda.js';
@@ -480,6 +480,7 @@ export default function tenantRoutes(pool) {
         default: DEFAULT_HOME,
         stored: ev.app_home || null,
         widgets: effectiveHome(ev),
+        dock: effectiveDock(ev),
         available: f,
         modules: boot.modules,
         event: { title: ev.title, starts_at: ev.starts_at, ends_at: ev.ends_at, timezone: boot.event.timezone,

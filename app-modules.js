@@ -30,7 +30,7 @@ export const APP_MODULES = [
   { key: 'speakers',    flag: 'speakers',     label: 'Speakers',
     blurb: 'Who is presenting, with bios.' },
   { key: 'exhibitors',  flag: 'directory',    label: 'Exhibitors',
-    blurb: 'The stand directory, and the floor plan on it. One of the three screens people swipe between.' },
+    blurb: 'The stand directory, and the floor plan on it.' },
   { key: 'sponsors',    flag: 'sponsors',     label: 'Sponsors',
     blurb: 'Your sponsor tiers, as the app shows them.' },
   { key: 'meetings',    flag: 'meetings',     label: 'Meetings',
