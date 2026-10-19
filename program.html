@@ -439,6 +439,8 @@ function openSession(id){
       <label>المكان — Location</label><input id="s-room-ar" value="${arv(s,'room')}"/>`)}
     <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="s-ci" ${s&&s.check_in_enabled?'checked':''}/> Enable session check-in (scannable in the app)</label>
     <label style="display:flex;align-items:center;gap:8px;margin-top:8px"><input type="checkbox" id="s-hl" ${s&&s.highlighted?'checked':''}/> Highlight — show this one on the app's home screen for its day</label>
+    <label>Image <span class="hint" style="font-weight:400">the picture on the app's session card · without one the first speaker's photo is used</span></label>
+    <div style="display:flex;gap:6px;align-items:center"><img id="s-img-prev" src="${s&&s.image_url?esc(s.image_url):''}" style="width:64px;height:40px;border-radius:7px;object-fit:cover;background:var(--surface2)"/><button class="btn btn-sm" id="s-img-btn" type="button">Upload</button><button class="btn btn-sm" id="s-img-clear" type="button">Remove</button></div><input type="hidden" id="s-img" value="${s&&s.image_url?esc(s.image_url):''}"/>
     <label>Speakers</label>
     <div class="pick-list" id="s-speakers">${speakers.map(sp=>`<div class="pick-row"><input type="checkbox" id="ss_${sp.id}" ${selSpk.has(sp.id)?'checked':''}/><label for="ss_${sp.id}">${esc(sp.full_name)}${sp.title?' — '+esc(sp.title):''}</label></div>`).join('')||'<div class="hint">No speakers yet — add them in the Speakers tab.</div>'}</div>
     ${interests.length?`<label>About <span class="hint" style="font-weight:400">what this talk covers — used to recommend it to the right attendees</span></label>
@@ -450,6 +452,8 @@ function openSession(id){
   $('modal').classList.add('on');
   renderHandouts();
   if(s)$('s-add-handout').onclick=()=>pickHandout(s.id);
+  $('s-img-btn').onclick=()=>{const inp=$('hidden-file');inp.value='';inp.onchange=async()=>{const f=inp.files[0];if(!f)return;try{toast('Uploading…');const r=await uploadFile('/events/'+eventId+'/images',f,'image');$('s-img').value=r.url;$('s-img-prev').src=r.url;toast('Uploaded');}catch(e){toast(e.message,1);}};inp.click();};
+  $('s-img-clear').onclick=()=>{$('s-img').value='';$('s-img-prev').removeAttribute('src');};
   $('s-save').onclick=()=>saveSession(s);
 }
 function renderHandouts(){
@@ -471,7 +475,7 @@ async function saveSession(s){
     // Sent as typed, on the venue's clock — the server resolves it.
     location:$('s-room').value,starts_at_local:$('s-start').value||null,ends_at_local:$('s-end').value||null,
     session_type:$('s-type').value||'talk',capacity:$('s-cap').value?parseInt($('s-cap').value,10):null,
-    check_in_enabled:$('s-ci').checked,highlighted:$('s-hl').checked,speakers:speakersSel,
+    check_in_enabled:$('s-ci').checked,highlighted:$('s-hl').checked,image_url:$('s-img').value||null,speakers:speakersSel,
     ...(interestsSel?{interests:interestsSel}:{}),
     i18n:arBody({title:av('s-title-ar'),description:av('s-desc-ar'),room:av('s-room-ar')})};
   if(!body.title)return toast('Title required',1);

@@ -204,6 +204,11 @@ export default function networkingRoutes(pool) {
         const other = String(c.from_registrant_id) === String(viewer.id) ? c.to_registrant_id : c.from_registrant_id;
         exclude.add(`attendee:${other}`);
       }
+      // "Not for me", pressed on an earlier suggestion.
+      const dismissed = (await pool.query(
+        `SELECT target_kind, target_id FROM networking_dismissals
+          WHERE event_id = $1 AND registrant_id = $2`, [req.event.id, viewer.id])).rows;
+      for (const d of dismissed) exclude.add(`${d.target_kind}:${d.target_id}`);
 
       // Hidden people stay hidden here too. loadDirectory only honours
       // meetings_opt_out — networking_opt_out is this feature's own consent and
@@ -248,6 +253,43 @@ export default function networkingRoutes(pool) {
       // `ai` tells the page whether asking again is worth a round trip, so a
       // switched-off event makes exactly one call instead of two.
       res.json({ suggestions: ranked, slot_minutes: s.slot_minutes, ai: rerankEnabled(req.event) ? false : null });
+    } catch (e) { next(e); }
+  });
+
+  // Skip a suggestion. Recorded for the suggestions query and nothing else —
+  // the other party is never told and no listing reads it. Any (kind, id) is
+  // accepted without a lookup: a row naming nobody excludes nobody, and
+  // answering differently for a real id would say who is here.
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const dismissTarget = (b) => {
+    const kind = String(b?.kind || ''), id = String(b?.id || '');
+    return (kind === 'attendee' || kind === 'exhibitor') && UUID.test(id) ? { kind, id } : null;
+  };
+
+  router.post('/networking/suggestions/dismiss', withEvent, reqLimiter, async (req, res, next) => {
+    try {
+      const viewer = await gate(req, res); if (!viewer) return;
+      const tgt = dismissTarget(req.body);
+      if (!tgt) return res.status(400).json({ error: t(req.lang, 'Pick someone to connect with.') });
+      await pool.query(
+        `INSERT INTO networking_dismissals (event_id, registrant_id, target_kind, target_id)
+         VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING`,
+        [req.event.id, viewer.id, tgt.kind, tgt.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // Undo, for the toast that follows a swipe.
+  router.delete('/networking/suggestions/dismiss', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await gate(req, res); if (!viewer) return;
+      const tgt = dismissTarget(req.body);
+      if (!tgt) return res.status(400).json({ error: t(req.lang, 'Pick someone to connect with.') });
+      await pool.query(
+        `DELETE FROM networking_dismissals
+          WHERE registrant_id = $1 AND target_kind = $2 AND target_id = $3`,
+        [viewer.id, tgt.kind, tgt.id]);
+      res.json({ ok: true });
     } catch (e) { next(e); }
   });
 

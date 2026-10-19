@@ -56,7 +56,7 @@ export async function loadAgenda(pool, event, { req = null } = {}) {
 
   const { rows } = await pool.query(
     `SELECT s.id, s.track_id, s.title, s.description, s.starts_at, s.ends_at,
-            s.room, s.session_type, s.capacity, s.qa_enabled, s.highlighted,
+            s.room, s.session_type, s.capacity, s.qa_enabled, s.highlighted, s.image_url,
             -- Which day of the conference this is, in the venue's timezone and
             -- not the reader's. Both the page and the app group by it, so it is
             -- data rather than a formatted label.
@@ -65,6 +65,10 @@ export async function loadAgenda(pool, event, { req = null } = {}) {
             COALESCE((SELECT string_agg(spk.full_name, ', ' ORDER BY ss.sort_order)
                       FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
                       WHERE ss.session_id = s.id AND spk.hidden = false), '') AS speaker_names,
+            -- The app's fallback when the session has no image_url of its own.
+            (SELECT spk.photo_url FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
+              WHERE ss.session_id = s.id AND spk.hidden = false AND spk.photo_url IS NOT NULL
+              ORDER BY ss.sort_order LIMIT 1) AS speaker_photo,
             (SELECT COUNT(*) FROM session_bookmarks b WHERE b.session_id = s.id)::int AS saved_count,
             -- Whether there is anything to do in the room right now. This is
             -- the only route by which most attendees ever find the live page,
