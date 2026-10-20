@@ -163,6 +163,8 @@
     { s: 'meetings', find: 'Schedule meetings', t: 'Schedule meetings in bulk', k: 'bulk organizer schedule hosted buyer meetings' },
     { s: 'steering', find: 'Which sessions will be thin', t: 'Session forecast', k: 'forecast attendance thin empty room fill steering' },
     { s: 'steering', find: 'Protect from meetings', t: 'Protect a session from meetings', k: 'meetings clash conflict protect session steering' },
+    { s: 'steering', find: 'Steer attendees toward your goals', t: 'Steering goals', k: 'steering goals fill room nudge holdout feed for you' },
+    { s: 'steering', find: 'Progress cards', t: 'Progress cards', k: 'progress card stands sessions meetings head start reward steering' },
     { s: 'leaderboard', find: 'Score attendees and show a leaderboard', t: 'Leaderboard', k: 'gamification points game competition score' },
     { s: 'leaderboard', find: 'What earns points', t: 'Point values', k: 'points weights gamification' },
     { s: 'leaderboard', find: 'Sessions worth more', t: 'Points per session', k: 'points session keynote gamification' },

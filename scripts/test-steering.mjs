@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULTS, settingsFor, inHoldout, fnv1a, normRel, fatigueMul, capacityPrice, goalGain, softmaxPick,
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
-  streakDays, composeFeed, learnRates, slotFactors, slotKey,
+  streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, boostPriority,
 } from '../steering.js';
 
 let pass = 0;
@@ -143,6 +143,24 @@ t('targetNow is linear over the window without a curve, piecewise with one', () 
   assert.equal(curveFrac(null, 'x', 'y', 0), 1);
 });
 
+t('a step change: urgency rises while behind, then settles once caught up — never leaving the clamp', () => {
+  // A plant: each step, delivered moves toward demand in proportion to urgency.
+  let s = { urgency: 1, integral: 0 }, delivered = 0;
+  const target = (k) => (k < 20 ? 0 : 100);              // the goal steps up at k = 20
+  const us = [];
+  for (let k = 0; k < 400; k++) {
+    const T = target(k);
+    s = piUpdate(s, (T - delivered) / 100);
+    delivered += 0.02 * s.urgency * Math.max(0, T - delivered);
+    us.push(s.urgency);
+    assert.ok(s.urgency >= DEFAULTS.pi.uMin && s.urgency <= DEFAULTS.pi.uMax);
+  }
+  assert.ok(Math.max(...us.slice(20, 80)) > 1.5, 'urgency rose after the step');
+  assert.ok(Math.abs(delivered - 100) < 1, 'the goal was reached: ' + delivered);
+  const tail = us.slice(-50);
+  assert.ok(Math.max(...tail) - Math.min(...tail) < 0.01, 'and urgency settled: ' + (Math.max(...tail) - Math.min(...tail)));
+});
+
 console.log('\npaid share (invariant 5)');
 t('psi(0) = 1 - 1/e, psi(1) = 0, decreasing', () => {
   assert.ok(Math.abs(psi(0) - (1 - 1 / Math.E)) < 1e-12); assert.equal(psi(1), 0);
@@ -189,6 +207,80 @@ t('composeFeed never returns anything outside organic ∪ {pick}, and respects s
   }
 });
 
+console.log('\nthe steering decision (invariants 1 and 3)');
+const cand = (entries) => new Map(entries.map(([key, r, slot = null]) => [key, { kind: key.split(':')[0], id: key.split(':')[1], r, slot }]));
+const goal = (key, items, extra = {}) => ({ key, items: new Set(items), urgency: 1, delivered: 0, target: 100, ...extra });
+t('the pick is always an organic candidate at or above thetaMin', () => {
+  const R = lcg(11);
+  for (let k = 0; k < 500; k++) {
+    const c = cand(Array.from({ length: 8 }, (_, i) => [`session:s${i}`, R()]));
+    const g = goal('goal:a', [...Array.from({ length: 12 }, (_, i) => `session:s${i}`), 'session:outside']);
+    const d = chooseSteered({ goals: [g], candidates: c, limits: {}, rand: R });
+    if (!d) continue;
+    assert.ok(c.has(d.item.key), 'in the organic set');
+    assert.ok(d.item.r >= DEFAULTS.thetaMin, 'relevant enough');
+    assert.equal(d.goalKey, 'goal:a');
+  }
+});
+t('an item at its cap, at the hard stop, or in a full slot is never picked', () => {
+  const c = cand([['session:a', 0.9, 'x'], ['session:b', 0.9, 'y'], ['session:c', 0.9, 'z'], ['session:d', 0.5, 'w']]);
+  const limits = { caps: { 'session:a': 3 }, issued: { 'session:a': 3 }, price: { 'session:b': Infinity },
+    slotSteered: { z: 30 }, slotLimit: 30 };
+  for (let k = 0; k < 200; k++) {
+    const d = chooseSteered({ goals: [goal('goal:g', ['session:a', 'session:b', 'session:c', 'session:d'])], candidates: c, limits, rand: lcg(k + 1) });
+    assert.equal(d.item.key, 'session:d');
+  }
+});
+t('a goal already met serves nothing; no goals, no pick', () => {
+  const c = cand([['session:a', 0.9]]);
+  assert.equal(chooseSteered({ goals: [goal('goal:g', ['session:a'], { delivered: 100, target: 100 })], candidates: c, limits: {}, rand: Math.random }), null);
+  assert.equal(chooseSteered({ goals: [], candidates: c, limits: {}, rand: Math.random }), null);
+});
+t('a price eats into the gain: an expensive item loses to a free one', () => {
+  const c = cand([['session:a', 0.9], ['session:b', 0.9]]);
+  let a = 0;
+  for (let k = 0; k < 300; k++) {
+    const d = chooseSteered({ goals: [goal('goal:g', ['session:a', 'session:b'])], candidates: c, limits: { price: { 'session:a': 0.08 } }, adoption: 0.1, rand: lcg(k + 7) });
+    if (d.item.key === 'session:a') a++;
+  }
+  assert.ok(a < 30, a);
+});
+
+console.log('\npaid boosts (P4)');
+const boost = (key, items, extra = {}) => ({ key, items: new Set(items), urgency: 1, delivered: 0, target: 100, priority: 1, lookalike: false, ...extra });
+t('an organizer goal with anything eligible always beats a paid boost', () => {
+  const c = cand([['session:a', 0.9], ['exhibitor:x', 0.95]]);
+  for (let k = 0; k < 200; k++) {
+    const d = chooseSteered({ goals: [goal('goal:g', ['session:a'])], boosts: [boost('boost:b', ['exhibitor:x'], { priority: 1000 })],
+      candidates: c, limits: {}, rand: lcg(k + 3) });
+    assert.equal(d.goalKey, 'goal:g');
+  }
+});
+t('a boost is served when no organizer goal has anything eligible', () => {
+  const c = cand([['session:a', 0.1], ['exhibitor:x', 0.9]]);
+  const d = chooseSteered({ goals: [goal('goal:g', ['session:a'])], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(5) });
+  assert.equal(d.goalKey, 'boost:b'); assert.equal(d.kind, 'boost');
+});
+t('a lookalike relaxes the relevance floor for its stand — and never adds a stand that is not a candidate', () => {
+  const c = cand([['exhibitor:x', 0.05]]);
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(1) }), null);
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }).item.key, 'exhibitor:x');
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:y'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }), null);
+});
+t('boost priority is bid × follow × psi(spent/budget): a spent budget has no priority', () => {
+  assert.ok(Math.abs(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 100 }) - 10 * 0.1 * psi(0)) < 1e-12);
+  assert.equal(boostPriority({ bid: 10, follow: 0.1, spent: 100, budget: 100 }), 0);
+  assert.ok(boostPriority({ bid: 10, follow: 0.1, spent: 20, budget: 100 }) > boostPriority({ bid: 10, follow: 0.1, spent: 80, budget: 100 }));
+  assert.equal(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 0 }), 0);
+});
+t('among boosts, the higher priority is chosen more often', () => {
+  const c = cand([['exhibitor:x', 0.9], ['exhibitor:y', 0.9]]);
+  let x = 0;
+  for (let k = 0; k < 1000; k++) if (chooseSteered({ goals: [], boosts: [boost('boost:x', ['exhibitor:x'], { priority: 3 }), boost('boost:y', ['exhibitor:y'], { priority: 1 })],
+    candidates: c, limits: {}, rand: lcg(k + 11) }).goalKey === 'boost:x') x++;
+  assert.ok(x > 650 && x < 850, x);
+});
+
 console.log('\nlookalikes, lift, progress, streaks');
 t('jaccard and lookalikeScore', () => {
   assert.equal(jaccard([], []), 0); assert.equal(jaccard(['a'], ['a']), 1);
@@ -196,12 +288,15 @@ t('jaccard and lookalikeScore', () => {
   assert.equal(lookalikeScore(['a', 'b'], [['z'], ['a', 'b', 'c']]), 2 / 3);
   assert.equal(lookalikeScore(['a'], []), 0);
 });
-t('liftCI is p1 - p0 with a 95% normal interval, null on an empty arm', () => {
-  const r = liftCI(30, 100, 20, 100);
-  assert.ok(Math.abs(r.lift - 0.1) < 1e-12);
-  const se = Math.sqrt(0.3 * 0.7 / 100 + 0.2 * 0.8 / 100);
-  assert.ok(Math.abs(r.lo - (0.1 - 1.96 * se)) < 1e-12 && Math.abs(r.hi - (0.1 + 1.96 * se)) < 1e-12);
+t('liftCI is the Newcombe score interval (his published example), null on an empty arm', () => {
+  const r = liftCI(56, 70, 48, 80);                       // Newcombe 1998, method 10: 0.0524 to 0.3339
+  assert.ok(Math.abs(r.lift - 0.2) < 1e-12);
+  assert.ok(Math.abs(r.lo - 0.0524) < 5e-4 && Math.abs(r.hi - 0.3339) < 5e-4, `${r.lo} ${r.hi}`);
   assert.equal(liftCI(1, 0, 1, 10), null);
+});
+t('a tiny holdout with zero outcomes is NOT significant (the normal interval said it was)', () => {
+  const r = liftCI(15, 135, 0, 10);
+  assert.ok(r.lo < 0, r.lo);
 });
 t('goalProgress: a head start is a longer card, never a shorter one', () => {
   assert.deepEqual(goalProgress({ target: 5, head_start: 2 }, 0), { done: 2, of: 7, d: 5 / 7, complete: false });

@@ -28,6 +28,7 @@ import { requireExhibitor } from '../exhibitor-auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
+import { boostReport } from '../steering-boosts.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import {
   DEFAULT_SHARE_FIELDS, buildContactSnapshot, snapshotToPairs, postLeadWebhook,
@@ -567,6 +568,15 @@ export default function exhibitorProductsRoutes(pool) {
   router.get('/exhibitor/report', withEvent, gate, async (req, res, next) => {
     try {
       res.json(await boothReport(pool, req.exhibitor.id));
+    } catch (e) { next(e); }
+  });
+
+  // A stand's own visit boost (steering P4): the budget, the visits it added
+  // against the holdout, by day, and who came — by attendee type and interest,
+  // small groups folded together. Never a list of people.
+  router.get('/exhibitor/boost', withEvent, gate, async (req, res, next) => {
+    try {
+      res.json({ boosts: await boostReport(pool, req.event, req.exhibitor.id) });
     } catch (e) { next(e); }
   });
 

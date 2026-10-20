@@ -24,6 +24,10 @@ invented.
 
 | S9 | Alibaba, [A General Traffic Shaping Protocol in E-Commerce](https://arxiv.org/abs/2112.14941) (2021), online A/B test | arXiv, cited | Steering exposure toward target items cost **−0.89%** purchase rate and −0.70% GMV, against −2.53% / −2.51% for the PID + bandit baseline. Constraint satisfaction rose from 66.1% to 82.7% | E-commerce feed at huge scale. It is the field anchor for P2's "organic engagement within 1% of holdout" gate |
 
+| S10 | Gurol-Urganci et al., [Mobile phone messaging reminders for attendance at healthcare appointments](https://www.cochranelibrary.com/cdsr/doi/10.1002/14651858.CD007458.pub3/full) (Cochrane 2013) | Abstract, cited | Text reminders: attendance 67.8% → 78.6%, RR 1.14 (1.03–1.26), 7 RCTs, 5,841 people | Clinic appointments, not conferences (A10) |
+| S11 | Johnson, Lewis & Nubbemeyer, [Ghost Ads](https://conference.nber.org/conf_papers/f84173.pdf) (JMR 2017; NBER working version) | Cited | Logging the would-be exposure in the control group; both arms on one decision path ("predicted ghost ads"); an even split maximises precision | Ad platforms at huge scale |
+| S12 | Bell et al., [How notifications affect engagement with a behavior change app](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10337295/) (JMIR mHealth 2023, micro-randomised trial) | Open access (PMC) | A notification raises opening the app within the hour 3.5× (2.91–4.25); no difference in time to disengagement | One health app; app opens, not physical attendance |
+
 Sources looked at and **not** used: a Pitt independent-study report on Conference Navigator (no uptake figures); the 2024 JORS paper "Scheduling conferences using data on attendees' preferences" (paywalled, 403); the SocioPatterns "Infectious" exhibition data (CC BY-NC-SA, and evenclo is commercial); vendor B2B meeting no-show figures (6.5%–25%, methods unclear); the Isle of Man government conference (one anecdote: 75% of registrants attended day 2).
 
 ## Parameters the seed and simulator will use
@@ -93,3 +97,11 @@ The simulator learns per-person rates from the tenant's history. With no history
 | `boothRatePrior`, stand scans per arrival per day | 3.5 | S7 (26 stands per show) × A1 (0.4 scanned) ÷ an assumed 3-day show. **Assumption** |
 
 On the stand-in, the learned `walkRate` was **0.259 at 60% savers and 0.267 at 12% savers**: nearly invariant to how many people save. The plan's walk-in ratio is not; it grows roughly fivefold when savers drop to 12%. That invariance is why the simulator now uses `walkRate`.
+
+## Added in P2–P3
+
+- A7: save probability of a shown organic session card = 0.06 × r̂ (first three cards only).
+- A8: share of app users who open Your day before doors = 0.25; A9: share who keep its suggestions = 0.35.
+- A10: a received evening digest brings back a person who was not coming the next day with probability 0.06 / 0.33 / 0.55 — S10's no-show reduction at its low bound, point estimate and high bound. Transfers clinic reminders to conference days: **assumption**.
+- A11: a session push is followed like a steered card, at the adoption sweep's value. S12 supports a near-term effect on opening the app, not on walking into a room: **assumption**.
+- Each simulator seed now gets its own event id, so the holdout (a hash of event and person) is drawn afresh per replication.

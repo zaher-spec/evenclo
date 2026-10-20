@@ -7,8 +7,8 @@
 import { BUSY_STATUSES } from './meetings.js';
 import { scoreSession } from './session-recommendations.js';
 import { scoreCandidate, weightsFor } from './matchmaking.js';
-import { settingsFor, learnRates, slotFactors, slotKey, normRel } from './steering.js';
-import { expectations } from './steering-sim.js';
+import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, liftCI, betaMean, goalProgress as goalProgressOf } from './steering.js';
+import { expectations, computeCaps } from './steering-sim.js';
 
 // ── P0: the forecast ─────────────────────────────────────────
 // Rates come from this tenant's PAST events, only from sessions that scanned
@@ -242,18 +242,157 @@ export function relevanceFor(person, catalog, S, { event = null, now = null } = 
 
 // Which items a goal serves. Session goals name sessions, track goals name
 // tracks (every session in them inside the window), exhibitor goals name
-// stands, and day goals serve every session in the window — holding a day
-// means giving people a reason to be there.
-export function goalItemKeys(goal, catalog) {
+// stands. A day goal serves the sessions of ONE venue day — the day its window
+// ends on, up to its end — while its window may start earlier: holding day 2
+// means giving people a reason to come back, and that has to start on day 1.
+// (The plan's draft read every session in the window, which made "hold day 2"
+// unable to steer until day 2 had already begun; changed in P2.)
+const dateIn = (d, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d));
+export function goalItemKeys(goal, catalog, tz = 'UTC') {
   const a = +new Date(goal.starts_at), b = +new Date(goal.ends_at);
   const ids = new Set((goal.target_ids || []).map(String));
   const inWindow = (s) => +new Date(s.starts_at) < b && +new Date(s.ends_at) > a;
   if (goal.target_kind === 'session') return catalog.sessions.filter(s => ids.has(s.id)).map(s => `session:${s.id}`);
   if (goal.target_kind === 'track') return catalog.sessions.filter(s => ids.has(s.track_id) && inWindow(s)).map(s => `session:${s.id}`);
   if (goal.target_kind === 'exhibitor') return catalog.exhibitors.filter(x => ids.has(x.id)).map(x => `exhibitor:${x.id}`);
-  if (goal.target_kind === 'day') return catalog.sessions.filter(inWindow).map(s => `session:${s.id}`);
+  if (goal.target_kind === 'day') {
+    const day = dateIn(goal.ends_at, tz);
+    return catalog.sessions.filter(s => s.date === day && +new Date(s.starts_at) < b).map(s => `session:${s.id}`);
+  }
   return [];
 }
+
+// ── P2: the report ───────────────────────────────────────────
+// Treated = people shown a steered item for the goal; control = holdout
+// members for whom the engine logged what it WOULD have shown (a shadow
+// impression). Outcome = attended a goal session or visited a goal stand
+// inside the goal window, after their first impression. Aggregates only —
+// nothing here is per person.
+const MIN_ARM = 30;
+export async function loadReport(pool, event, { now = new Date() } = {}) {
+  const S = settingsFor(event);
+  const [catalog, goals, engagement, issued, caps, people] = await Promise.all([
+    loadCatalog(pool, event),
+    pool.query(`SELECT * FROM steering_goals WHERE event_id = $1 ORDER BY created_at`, [event.id]),
+    // Feed engagement per person: session cards shown, and how many of them
+    // that person saved within three hours.
+    pool.query(
+      `SELECT i.registrant_id::text AS rid, count(*)::int AS shown,
+              count(*) FILTER (WHERE EXISTS (SELECT 1 FROM session_bookmarks b
+                 WHERE b.event_id = i.event_id AND b.session_id = i.item_id AND b.registrant_id = i.registrant_id
+                   AND b.created_at > i.shown_at AND b.created_at <= i.shown_at + interval '3 hours'))::int AS saved
+         FROM steering_impressions i
+        WHERE i.event_id = $1 AND NOT i.shadow AND i.surface = 'feed' AND i.item_kind = 'session'
+        GROUP BY 1`, [event.id]),
+    pool.query(
+      `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
+         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1, 2`, [event.id]),
+    pool.query(`SELECT item_kind AS kind, item_id::text AS id, cap FROM steering_caps WHERE event_id = $1`, [event.id]),
+    // Arm balance: a fixed holdout of a few hundred people can, by chance,
+    // hold fewer app users or fewer arrivals than everyone else, and then it
+    // generates fewer would-be impressions. Shown so nobody reads a lift
+    // without seeing whether the two groups were alike.
+    pool.query(
+      `SELECT r.id::text AS id, (r.checked_in_at IS NOT NULL) AS arrived,
+              EXISTS (SELECT 1 FROM device_tokens d WHERE d.event_id = $1 AND d.registrant_id = r.id) AS app
+         FROM registrants r WHERE r.event_id = $1 AND r.status = 'confirmed' AND r.exhibitor_id IS NULL`, [event.id]),
+  ]);
+  const bal = { treated: { people: 0, app: 0, arrived: 0 }, holdout: { people: 0, app: 0, arrived: 0 } };
+  for (const r of people.rows) {
+    const b = bal[inHoldout(event.id, r.id, S.holdout) ? 'holdout' : 'treated'];
+    b.people++; if (r.app) b.app++; if (r.arrived) b.arrived++;
+  }
+  const share = (b) => ({ people: b.people, app_share: b.people ? round3(b.app / b.people) : null, arrived_share: b.people ? round3(b.arrived / b.people) : null });
+
+  const out = [];
+  for (const g of goals.rows) {
+    const keys = goalItemKeys(g, catalog, event.timezone);
+    const sessions = keys.filter(k => k.startsWith('session:')).map(k => k.slice(8));
+    const stands = keys.filter(k => k.startsWith('exhibitor:')).map(k => k.slice(10));
+    const unscanned = catalog.sessions.filter(s => sessions.includes(s.id) && !s.check_in_enabled).length;
+    const { rows } = await pool.query(
+      `WITH first AS (
+         SELECT registrant_id, bool_or(shadow) AS control, min(shown_at) AS at
+           FROM steering_impressions
+          WHERE event_id = $1 AND goal_key = $2 AND (steered OR shadow)
+          GROUP BY registrant_id)
+       SELECT f.control, count(*)::int AS n,
+              count(*) FILTER (WHERE
+                EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.registrant_id = f.registrant_id
+                         AND c.session_id = ANY($3::uuid[]) AND c.checked_in_at >= f.at AND c.checked_in_at <= $5)
+             OR EXISTS (SELECT 1 FROM leads l WHERE l.event_id = $1 AND l.registrant_id = f.registrant_id AND l.deleted_at IS NULL
+                         AND l.exhibitor_id = ANY($4::uuid[]) AND l.captured_at >= f.at AND l.captured_at <= $5)
+             OR EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = $1 AND m.status = 'confirmed'
+                         AND f.registrant_id IN (m.from_registrant_id, m.to_registrant_id)
+                         AND (m.to_exhibitor_id = ANY($4::uuid[]) OR m.from_exhibitor_id = ANY($4::uuid[]))
+                         AND m.starts_at >= f.at AND m.starts_at <= $5)
+              )::int AS hits
+         FROM first f GROUP BY f.control`,
+      [event.id, `goal:${g.id}`, sessions, stands, g.ends_at]);
+    const arm = (c) => rows.find(r => r.control === c) || { n: 0, hits: 0 };
+    const t1 = arm(false), t0 = arm(true);
+    const ci = liftCI(t1.hits, t1.n, t0.hits, t0.n);
+    const notes = [];
+    if (t0.n < MIN_ARM || t1.n < MIN_ARM) notes.push(`Too few people to tell yet: ${t1.n} shown, ${t0.n} in the holdout; each needs at least ${MIN_ARM}.`);
+    if (unscanned) notes.push(`${unscanned} of ${sessions.length} rooms in this goal do not scan people in, so attendance there cannot be counted.`);
+    if (g.held_out) notes.push('Held out: measured, never served.');
+    out.push({
+      id: g.id, label: g.label, metric: g.metric, target_value: Number(g.target_value), held_out: g.held_out, active: g.active,
+      treated: { n: t1.n, outcome: t1.hits }, control: { n: t0.n, outcome: t0.hits },
+      lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
+      incremental: ci ? Math.round(ci.lift * t1.n) : null,
+      significant: !!ci && t0.n >= MIN_ARM && t1.n >= MIN_ARM && (ci.lo > 0 || ci.hi < 0),
+      notes,
+    });
+  }
+
+  // The evening digest: people sent "Tomorrow, for you" against holdout
+  // members who would have been sent it. Outcome: they came that day (a door
+  // scan or a session check-in on that venue date).
+  const tz = event.timezone || 'UTC';
+  const { rows: digests } = await pool.query(
+    `WITH d AS (
+       SELECT registrant_id, bool_or(shadow) AS control, substr(goal_key, 8) AS day
+         FROM steering_impressions WHERE event_id = $1 AND surface = 'push' AND goal_key LIKE 'digest:%'
+        GROUP BY registrant_id, substr(goal_key, 8))
+     SELECT d.day, d.control, count(*)::int AS n,
+            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM checkin_scans s WHERE s.event_id = $1 AND s.registrant_id = d.registrant_id
+                                            AND s.action IN ('in','reentry') AND to_char(s.scanned_at AT TIME ZONE $2, 'YYYY-MM-DD') = d.day)
+                                OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.registrant_id = d.registrant_id
+                                            AND c.checked_in_at IS NOT NULL AND to_char(c.checked_in_at AT TIME ZONE $2, 'YYYY-MM-DD') = d.day))::int AS came
+       FROM d GROUP BY 1, 2 ORDER BY 1`, [event.id, tz]);
+  const digestDays = [...new Set(digests.map(r => r.day))].map(day => {
+    const t = digests.find(r => r.day === day && !r.control) || { n: 0, came: 0 };
+    const c = digests.find(r => r.day === day && r.control) || { n: 0, came: 0 };
+    const ci = liftCI(t.came, t.n, c.came, c.n);
+    return { day, sent: { n: t.n, came: t.came }, holdout: { n: c.n, came: c.came },
+      lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
+      significant: !!ci && t.n >= MIN_ARM && c.n >= MIN_ARM && (ci.lo > 0 || ci.hi < 0) };
+  });
+
+  // Organic engagement, treated vs holdout: the feed must not get worse for
+  // the people it steers.
+  const eng = { treated: { shown: 0, saved: 0 }, holdout: { shown: 0, saved: 0 } };
+  for (const r of engagement.rows) {
+    const k = inHoldout(event.id, r.rid, S.holdout) ? 'holdout' : 'treated';
+    eng[k].shown += r.shown; eng[k].saved += r.saved;
+  }
+  const per100 = (a) => a.shown ? round3(100 * a.saved / a.shown) : null;
+  const ec = liftCI(eng.treated.saved, eng.treated.shown, eng.holdout.saved, eng.holdout.shown);
+
+  const capOf = new Map(caps.rows.map(c => [`${c.kind}:${c.id}`, c.cap]));
+  const overCap = issued.rows.filter(r => capOf.has(`${r.kind}:${r.id}`) && r.n > capOf.get(`${r.kind}:${r.id}`))
+    .map(r => ({ kind: r.kind, id: r.id, issued: r.n, cap: capOf.get(`${r.kind}:${r.id}`) }));
+
+  return {
+    holdout: S.holdout, balance: { treated: share(bal.treated), holdout: share(bal.holdout) }, goals: out, digests: digestDays,
+    engagement: { treated_saves_per_100: per100(eng.treated), holdout_saves_per_100: per100(eng.holdout),
+      treated_shown: eng.treated.shown, holdout_shown: eng.holdout.shown,
+      difference_per_100: ec && round3(100 * ec.lift), lo_per_100: ec && round3(100 * ec.lo), hi_per_100: ec && round3(100 * ec.hi) },
+    over_cap: overCap,
+  };
+}
+const round3 = (x) => Math.round(x * 1000) / 1000;
 
 // ── P1: the simulator's input ────────────────────────────────
 // Everyone who could be steered: confirmed attendees, never stand staff.
@@ -297,7 +436,7 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
   ];
   const goalItems = new Set();
   const goalsOut = goals.map(g => {
-    const keys = goalItemKeys(g, catalog).flatMap(k => k.startsWith('exhibitor:') ? days.map(d => `${k}@${d}`) : [k]);
+    const keys = goalItemKeys(g, catalog, event.timezone).flatMap(k => k.startsWith('exhibitor:') ? days.map(d => `${k}@${d}`) : [k]);
     keys.forEach(k => goalItems.add(k));
     return { ...g, items: keys };
   });
@@ -317,4 +456,155 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
     return { id: p.id, rel: r, bookmarks: new Set([...sv].map(s => `session:${s}`)), busy: meet.get(p.id) || [] };
   });
   return { people: out, items, goals: goalsOut, rates, catalog, days, hist };
+}
+
+// ── P3: progress cards ───────────────────────────────────────
+// Each live card with how far this person is along it. `done` is counted from
+// rows that already exist — distinct stands scanned in the card's halls,
+// distinct sessions checked into in its tracks, or confirmed meetings that
+// have happened — never a counter of our own. A finished card is recorded once
+// (`record`), which is what the leaderboard counts.
+export async function loadProgress(pool, event, viewerId, { now = new Date(), record = true } = {}) {
+  const { rows: cards } = await pool.query(
+    `SELECT * FROM progress_cards WHERE event_id = $1 AND active
+        AND (starts_at IS NULL OR starts_at <= $2) AND (ends_at IS NULL OR ends_at > $2)
+      ORDER BY sort_order, title`, [event.id, now]);
+  if (!cards.length) return [];
+  const [stands, sessions, meetings, done] = await Promise.all([
+    pool.query(
+      `SELECT DISTINCT l.exhibitor_id::text AS id, u.hall_id::text AS hall, l.captured_at AS at
+         FROM leads l
+         LEFT JOIN exhibitor_packages xp ON xp.exhibitor_id = l.exhibitor_id AND xp.status <> 'cancelled'
+         LEFT JOIN event_booth_units u ON u.id = xp.event_booth_unit_id AND u.event_id = $1
+        WHERE l.event_id = $1 AND l.registrant_id = $2 AND l.deleted_at IS NULL`, [event.id, viewerId]),
+    pool.query(
+      `SELECT c.session_id::text AS id, s.track_id::text AS track, c.checked_in_at AS at
+         FROM session_check_ins c JOIN sessions s ON s.id = c.session_id AND s.event_id = $1
+        WHERE c.event_id = $1 AND c.registrant_id = $2 AND c.checked_in_at IS NOT NULL`, [event.id, viewerId]),
+    pool.query(
+      `SELECT id::text AS id, starts_at AS at FROM meetings
+        WHERE event_id = $1 AND status = 'confirmed' AND ends_at <= $3
+          AND $2 IN (from_registrant_id, to_registrant_id)`, [event.id, viewerId, now]),
+    pool.query(
+      `SELECT pc.card_id::text AS id FROM progress_card_completions pc JOIN progress_cards c ON c.id = pc.card_id
+        WHERE c.event_id = $1 AND pc.registrant_id = $2`, [event.id, viewerId]),
+  ]);
+  const finished = new Set(done.rows.map(r => r.id));
+  const inWin = (c, at) => (!c.starts_at || +new Date(at) >= +new Date(c.starts_at)) && (!c.ends_at || +new Date(at) < +new Date(c.ends_at));
+  const out = [];
+  for (const c of cards) {
+    const scope = new Set((c.scope_ids || []).map(String));
+    const hit = c.kind === 'stands'
+      ? new Set(stands.rows.filter(r => (!scope.size || scope.has(r.hall)) && inWin(c, r.at)).map(r => r.id)).size
+      : c.kind === 'sessions'
+        ? new Set(sessions.rows.filter(r => (!scope.size || scope.has(r.track)) && inWin(c, r.at)).map(r => r.id)).size
+        : meetings.rows.filter(r => inWin(c, r.at)).length;
+    const p = goalProgressOf(c, hit);
+    out.push({ id: c.id, title: c.title, i18n: c.i18n, kind: c.kind, scope_ids: c.scope_ids, reward_points: c.reward_points,
+      ...p, complete: p.complete || finished.has(c.id) });
+    if (record && p.complete && !finished.has(c.id)) {
+      await pool.query(
+        `INSERT INTO progress_card_completions (card_id, registrant_id)
+         SELECT $1, $2 FROM progress_cards WHERE id = $1 AND event_id = $3 ON CONFLICT DO NOTHING`, [c.id, viewerId, event.id]);
+    }
+  }
+  // After one is finished the next is offered (sort_order): `current` is the
+  // first card still open.
+  const current = out.find(c => !c.complete);
+  return out.map(c => ({ ...c, current: !!current && c.id === current.id }));
+}
+
+// Sessions this person checked into during a goal's bonus window, with the
+// multiplier — so the app can say "Bonus: 2× points" AFTER the fact, and only
+// then. The same rule leaderboard.js's SESSION_POINTS_SQL scores.
+export async function loadBonuses(pool, event, viewerId) {
+  const { rows } = await pool.query(
+    `SELECT c.session_id::text AS session_id, max(g.bonus_multiplier)::float AS multiplier
+       FROM session_check_ins c
+       JOIN sessions s ON s.id = c.session_id AND s.event_id = $1
+       JOIN events e ON e.id = s.event_id
+       JOIN steering_goals g ON g.event_id = $1 AND g.active AND NOT g.held_out AND g.bonus_multiplier > 1
+        AND c.checked_in_at >= g.starts_at AND c.checked_in_at < g.ends_at
+        AND ((g.target_kind = 'session' AND s.id = ANY(g.target_ids))
+          OR (g.target_kind = 'track' AND s.track_id = ANY(g.target_ids))
+          OR (g.target_kind = 'day' AND (s.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date
+                                      = (g.ends_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date))
+      WHERE c.event_id = $1 AND c.registrant_id = $2 AND c.checked_in_at IS NOT NULL
+      GROUP BY 1`, [event.id, viewerId]);
+  return rows;
+}
+
+// The venue days this person was there: a door scan or a session check-in.
+export async function loadDaysAttended(pool, event, viewerId) {
+  const tz = event.timezone || 'UTC';
+  const { rows: seen } = await pool.query(
+      `SELECT DISTINCT d FROM (
+         SELECT to_char(scanned_at AT TIME ZONE $3, 'YYYY-MM-DD') AS d FROM checkin_scans
+          WHERE event_id = $1 AND registrant_id = $2 AND action IN ('in','reentry')
+         UNION SELECT to_char(checked_in_at AT TIME ZONE $3, 'YYYY-MM-DD') FROM session_check_ins
+          WHERE event_id = $1 AND registrant_id = $2 AND checked_in_at IS NOT NULL) x`, [event.id, viewerId, tz]);
+  // The event's venue days, from the row already in hand.
+  const fmt = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const days = [];
+  if (event.starts_at) {
+    const last = fmt(new Date(event.ends_at || event.starts_at));
+    for (let t = +new Date(event.starts_at); days.length < 60; t += 864e5) { const d = fmt(new Date(t)); if (d > last) break; if (!days.includes(d)) days.push(d); }
+  }
+  return { days, attended: new Set(seen.map(r => r.d)) };
+}
+
+// The simulator's input, briefly cached per event for the live loop (pacing
+// and pushes both read it every few minutes).
+// shortcut: per-instance, 30 s; a cron every 5 minutes always gets a fresh one.
+const simCache = new Map();
+export async function simInputFor(pool, event, ttl = 30000) {
+  const hit = simCache.get(event.id);
+  if (hit && Date.now() - hit.at < ttl) return hit.value;
+  const value = await loadSimInput(pool, event);
+  simCache.set(event.id, { at: Date.now(), value });
+  return value;
+}
+export function clearSimCache() { simCache.clear(); }
+
+// ── P1: running the simulator, and storing caps ──────────────
+// The goals steering serves: active, and not held out (a held-out goal is
+// measured, never served).
+export const servedGoals = async (pool, event) => (await pool.query(
+  `SELECT * FROM steering_goals WHERE event_id = $1 AND active AND NOT held_out ORDER BY created_at`, [event.id])).rows;
+
+// shortcut: synchronous in the request; move to a Cloud Run Job if an event
+// over 20k attendees takes more than 20 s.
+export async function simulateGoals(pool, event, goals, adoptionIn) {
+  const S = settingsFor(event);
+  const t0 = Date.now();
+  const input = await loadSimInput(pool, event, { goals });
+  const adoption = Number.isFinite(adoptionIn) && adoptionIn >= 0 && adoptionIn <= 1 ? adoptionIn : betaMean(S.adoptionPrior, 0, 0);
+  const params = { ...input.rates, adoption, target: S.capacityTarget, thetaMin: S.thetaMin };
+  const res = computeCaps(input.people, input.items, params, { goals: input.goals });
+  return { S, input, res, adoption, took_ms: Date.now() - t0 };
+}
+
+// Replaces the event's caps with one row per goal item (a stand's per-day
+// caps are summed into one), in one transaction.
+export async function storeCaps(pool, event, adoptionIn) {
+  const run = await simulateGoals(pool, event, await servedGoals(pool, event), adoptionIn);
+  const caps = new Map();
+  for (const it of run.input.items.filter(i => i.goal)) {
+    const k = `${it.kind}:${it.id}`;
+    caps.set(k, { kind: it.kind, id: it.id, cap: (caps.get(k)?.cap || 0) + (run.res.caps[it.key] ?? 0) });
+  }
+  const inputs = { adoption: run.adoption, capacity_target: run.S.capacityTarget, show_up: run.input.rates.showUp, walk_rate: run.input.rates.walkRate };
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(`DELETE FROM steering_caps WHERE event_id = $1`, [event.id]);
+    for (const c of caps.values()) {
+      await client.query(
+        `INSERT INTO steering_caps (event_id, item_kind, item_id, cap, inputs) VALUES ($1,$2,$3,$4,$5)`,
+        [event.id, c.kind, c.id, c.cap, inputs]);
+    }
+    await client.query('COMMIT');
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+  finally { client.release(); }
+  return { run, caps: [...caps.values()] };
 }

@@ -26,11 +26,11 @@ next phase may be written).
 
 - [x] P0 Forecast, conflict report, protected sessions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P1 Simulator and nudge caps — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
-- [ ] P2 Goals, feed engine, For You feed, Your day, holdout, impressions
+- [x] P2 Goals, feed engine, For You feed, Your day, holdout, impressions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); lift gate met only by the "n too small" branch
 - [ ] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points
 - [ ] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard
 - [ ] P5 Tuning from data, team points, multi-action score
-- [ ] CLAUDE.md section + test list entries added (do at end of P2, update after)
+- [x] CLAUDE.md section + test list entries added (do at end of P2, update after)
 - [ ] `graphify update .` after each phase
 
 ## 1. Decisions already taken (do not re-litigate)
@@ -449,6 +449,8 @@ App (`../evenclo-attendee`, separate repo, Android-first but both platforms):
 - "Your day" screen reachable from the widget; Keep / Swap / Clear.
 - Do not show anything different for steered cards.
 
+Day goals (changed in P2): a `day` goal serves the sessions on the venue day its window ENDS on, before its end; the window's start is only when steering may begin (holding day 2 has to start on day 1).
+
 Report — `GET /dashboard/api/events/:eventId/steering/report(.csv)`:
 per goal and per boost: treated = non-holdout viewers with a real steered
 impression for the goal; control = holdout viewers with a shadow impression for
@@ -592,13 +594,13 @@ Exit gate: budgets delivered within ±20%; floor held; no protected field read
 | Normalised relevance | `r̂ = 1 − e^{−r/ρ}` | ours |
 | Fatigue | `r̂ ← r̂ · φ^n`, φ = 0.7 | YouTube impression features |
 | Goal gain | `gain_i = (min(d+f_i,T) − min(d,T))·u − c_i` | Alibaba guaranteed-delivery objective `min(Σ, C)` |
-| Sampling | `P(i) = e^{gain_i/τ} / Σ_j e^{gain_j/τ}` | Balseiro et al. entropy-regularised allocation |
+| Sampling | `P(i) = e^{(gain_i/gain_max − 1)/τ} / Σ_j …` (scale-free; changed in P2 — raw gains are ~0.01–0.1, so τ on them was near uniform) | Balseiro et al. entropy-regularised allocation |
 | Capacity price | `c = λ·max(0, occ/cap − τc)/(1 − τc)`; ∞ at ≥ 0.95 | Christakopoulou hinge; NYC 95% |
 | Pacing | `I_t = βI_{t−1} + e_t`; `u_{t+1} = clamp(u_t·exp(k_P e_t + k_I I_t))`; no D term | Balseiro et al. PID: PI best (0.949 vs 0.919), D never helped |
 | Paid share | `ψ(x) = 1 − e^{x−1}`; priority = bid × f × ψ | Mehta et al. AdWords (pay-per-click extension) |
 | Follow / show-up | `(α + hits)/(α + β + n)` | Beta–binomial |
 | Lookalike | `max_{s∈S} |F_u∩F_s| / |F_u∪F_s|` | Yahoo lookalike, similarity method |
-| Lift | `p1 − p0 ± 1.96·sqrt(p1(1−p1)/n1 + p0(1−p0)/n0)` | standard |
+| Lift | Newcombe hybrid score interval (method 10) on `p1 − p0`; arms under 30 reported as "too few to tell" (changed in P2: the normal interval is degenerate at 0/n) | Newcombe 1998 |
 | Holdout hash | FNV-1a 32-bit of `event:registrant` / 2^32 < share | ours |
 | Goal gradient | `d = (target − done)/target`; head start h → card of target+h with h done | Kivetz et al. |
 
@@ -667,3 +669,12 @@ and the human docs' Status reflects it.
   - The Forecast tab now uses the same baseline (MAE 0.114 vs 0.135).
   - `projectSession` was deleted. `computeCaps` caches baselines, so caps for 1,500 people take ~1.3 s.
   - The Simulate button moves to P2's Goals tab.
+- **2026-10-20 — P2 done (PROVISIONAL).**
+  - Sampling is scale-free (gain / best gain).
+  - The lift interval is Newcombe's, and an arm under 30 is "too few to tell".
+  - Day goals are separated from their steering window.
+  - Shadows count toward the per-day cap, so the holdout runs the same decision path (ghost ads).
+  - Caps are recomputed on every goal write.
+  - The report shows arm balance.
+  - Impression retention is 90 days (the §9 proposal, as a default).
+  - Finding: at a 1,500-person event, 6% share and a 10% holdout give per-goal arms of 8–50, so no single-event per-goal lift is readable. The simulated whole-event effect of the feed alone is about +1 fill point on the target session. P3's pushes and digest are the next lever. Holdout size is put to the user (§9).

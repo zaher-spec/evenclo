@@ -13,6 +13,10 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
 | V4 | P1 | The simulator's no-steering baseline reproduces fill at MAE 0.10–0.13 (≤0.15 gate), at 60% and at 12% of attendees saving sessions | Run Simulate before doors, then compare with scanned fill (the Forecast tab's `accuracy.mae_fill` now measures exactly this) |
 | V5 | P1 | `walkRate` (P(enter a session \| present, nothing saved)) ≈ 0.26 and stable whatever the share of savers | Learned from a real past event's rows |
 | V6 | P1 | Caps for 1,500 attendees and 3 goals compute in ~1.3 s | Time `POST /steering/caps` on the real event; the shortcut threshold is 20 s |
+| V7 | P2 | Feed engagement unaffected by steering: 0.25 vs 0.23 saves per 100 session cards, difference +0.02 (CI −0.13 to +0.12) | Report tab, "Sessions saved per 100 For You cards", steered vs holdout |
+| V8 | P2 | No steered item over its cap; busiest goal room peaked at 80% | Report tab `over_cap`, and scanned fill of goal rooms |
+| V9 | P2 | Whole-event effect of the feed alone at 6% share: about +1 point of fill on the key panel (CI includes 0); nothing measurable on day-2 morning or the small stands | Goal fill on a steered event vs its own forecast (the holdout cannot measure an effect this size at 1,500 people) |
+| V10 | P2 | Per-goal holdout arms of 8–50 people: no goal lift is detectable at one 1,500-person event | Arm sizes in the report; decide holdout size and pooling (see open questions) |
 | V3 | P0 | Protecting the key session: people who saved it and had a clashing meeting went from 25 to 0; its audience +15.2 (95% CI +8.1 to +22.3, paired over 5 seeds) | Protect one session whose saved-by list overlaps a busy stand's meetings; compare its scanned audience with the forecast and with a comparable unprotected session |
 
 ---
@@ -147,3 +151,106 @@ How the revision was chosen. On one replay, prototype A (learned per-person walk
 
 ### Open questions for you
 - None blocking.
+
+---
+
+## P2 — Goals, feed engine, For You feed, Your day, holdout, impressions (2026-10-20)
+
+### What was built
+- **Organizer side:**
+  - goals CRUD (`/events/:eventId/steering/goals`), with ids checked against the event, the measure matched to the kind, and the window taken on the venue clock;
+  - **caps recomputed on every goal write**, so a goal is never served uncapped;
+  - `steering_enabled` and `steering_settings` on the event PATCH;
+  - the report (`/steering/report` and `.csv`): treated vs holdout per goal with Newcombe intervals, an arm-size note, arm balance (app share, arrivals), and over-cap items;
+  - Goals and Report tabs on `steering.html`, with Simulate and a "Not reachable by steering" badge.
+- **Engine:** `steering-feed.js#buildFeed` / `buildDay`, and `steering.js#chooseSteered`, the pure decision covering caps, hard stop, slot limit, met goals, and the permutation fence.
+- **Attendee router** `routes/steering.js`: `GET /api/feed`, `GET /api/feed/day` (with `exclude=` for Swap), `POST /api/feed/day/confirm`, and `POST`/`DELETE /api/feed/dismiss`. The phone never receives a steering flag.
+- **App** (`../evenclo-attendee`, branch `steering`):
+  - the `feed` home widget (rail of cards with Save, Walk there, Not for me);
+  - the `YourDayScreen` (Keep, Swap, Clear);
+  - `app-home.js` vendored byte-identical;
+  - Arabic for every new string.
+- **Retention:** steering impressions are deleted 90 days after the event ends, in the venue-retention sweep. This is the plan's own §9 proposal, applied as a reversible default.
+
+### Tests
+- `test-steering.mjs` **33** (added: `chooseSteered` invariants, Newcombe's published example, the tiny-arm case, a PI step change); `test-steering-sim.mjs` **14**; `test-steering-fence.mjs` **130 checks**, including that it catches each bad statement shape; `test-steering-routes.mjs` **35** (P2 adds goals, feed, holdout shadows, dismissals, fatigue, Your day, the report and CSV).
+- Existing suites green: `test-gate-scope` 159, `test-skin`, `test-inline-js` 24, `test-registrants-columns` (91 statements), `test-migrate`, `test-app-home-layout` 14, `test-session-recommendations`, `test-leaderboard`, `test-earn-swap`. App: `test-parses` (87 files) and `test-i18n` (672 Arabic entries).
+- Unchanged pre-existing failures: `test-meetings` (4), `test-public-files` (untracked `virtual-venue.js`), `test-shell-search` ("App tabs").
+- **Bugs found by the tests and simulation, and fixed:**
+
+| Bug | Fix |
+|---|---|
+| The softmax temperature was larger than the gains, so the choice was almost uniform (a heavily priced item still won 37%) | Scale-free softmax |
+| The normal-approximation interval called 0/10 against 15/135 significant | Newcombe score interval |
+| A day goal could not steer until its day had begun | A day goal's sessions are separated from its steering window |
+| The per-day cap ignored shadows, so the holdout got shadows on occasions a treated attendee would have been capped out | Ghost-ads symmetry: shadows count toward the cap |
+| The report query had a leftover `$6` parameter | Fixed |
+| `toCsv` was called with one argument instead of two | Fixed |
+| Social proof could not work: `attendeeViewer` returns no attendee type | The route loads the type |
+
+### Simulation against the exit gate (PROVISIONAL — simulated on public-data-grounded seed, needs a live event)
+Three seeds per row, **each seed with its own event id so its holdout is drawn afresh**. My first sweep reused one holdout across seeds; its intervals were too narrow, and it produced a spurious negative lift (12/17 vs 108/273). Goals:
+- the key panel at 55% fill;
+- the day-2 morning at 35% fill, steering from the event start;
+- six Bronze stands, 240 visits.
+
+| Share | Adoption | Key panel: shown vs holdout (lift, CI) | Day-2 morning | Bronze stands | Saves/100 cards: steered vs holdout (diff, CI) |
+|---|---|---|---|---|---|
+| 6% | low 0.014 | 18/101 vs 0/8: +0.18 (−0.15, +0.26) | 67/159 vs 4/14: +0.14 (−0.14, +0.32) | 22/268 vs 2/24: 0.00 (−0.18, +0.07) | 0.251 vs 0.232: +0.02 (−0.14, +0.12) |
+| 6% | mid 0.059 | 20/101 vs 0/8: +0.20 (−0.13, +0.29) | 67/159 vs 4/14: +0.14 (−0.14, +0.32) | 28/268 vs 2/24: +0.02 (−0.16, +0.10) | 0.252 vs 0.232: +0.02 (−0.13, +0.12) |
+| 6% | high 0.087 | 22/101 vs 0/8: +0.22 (−0.11, +0.31) | 66/159 vs 4/14: +0.13 (−0.14, +0.32) | 30/268 vs 2/24: +0.03 (−0.15, +0.10) | 0.256 vs 0.232: +0.03 (−0.13, +0.13) |
+| 10% | mid | 29/142 vs 0/15: +0.20 (−0.01, +0.28) | 107/262 vs 11/27: 0.00 (−0.19, +0.17) | 48/418 vs 4/50: +0.04 (−0.08, +0.09) | 0.247 vs 0.232: +0.02 (−0.14, +0.12) |
+
+**Whole-event effect** (paired against the same seed with steering off, which the simulator can see and a live event cannot):
+
+| Goal | At 6% share | At 10% share |
+|---|---|---|
+| Key panel fill | +0.7 / +0.9 / +1.1 points (low / mid / high adoption), all CIs include 0 | +1.3 points |
+| Day-2 morning fill | ±0.1 point | ±0.1 point |
+| Bronze visits | −3 to −0 (noise; CI ±12) | +4 (CI ±21) |
+
+- **No item over its cap** in any of 12 steered runs.
+- **Busiest goal room peaked at 80%** of capacity (the limit is 95%).
+
+**Exit gate (PROVISIONAL):**
+1. Positive lift with CI excluding 0 on ≥1 goal: **not met**. The report explains why, which is the gate's alternative branch: no holdout arm reaches 30 people, so every row says "too few to tell".
+2. Feed saves per 100 within 1 of the holdout: **met** (+0.02, CI −0.13 to +0.12, read as absolute saves per 100; the relative difference is +9% and pure noise at this n).
+3. No steered item over its cap: **met**.
+
+### Assumptions checked
+| Assumption | Result | Evidence or only the simulator? |
+|---|---|---|
+| §5 softmax at τ = 0.15 on raw gain | **Contradicted:** gains are ~0.01–0.1, so the choice was near uniform | Arithmetic, no simulator needed. Fixed with scale-free relative gain |
+| §7 lift interval, normal approximation | **Contradicted** for event-sized arms (degenerate at 0/n) | Arithmetic. Fixed with Newcombe; the published example is in the test |
+| A 10% holdout gives a readable lift per goal at one event | **Contradicted.** At 1,500 attendees and a 6% share, each goal's holdout arm is 8–50 people. Detecting a +6-point lift on a 20% base needs about 770 per arm | Power arithmetic plus simulated arm sizes. The arm sizes depend on the simulator's app-open rate (A3) and the share |
+| `share` 0.06 is enough to move a goal | **Contradicted on the stand-in.** About 1 point of fill on the key panel; 10% adds little | Depends on the simulator: the world's adoption comes from S5/S6 email field trials (A5). Whether an in-feed card behaves like an email is untested |
+| Steering does not hurt organic engagement | **Supported**: +0.02 per 100, CI ±0.13 | Depends on the simulator: the save model (A7) values steered and organic cards by r̂ alike |
+| Day goals | **Contradicted as specified**: window and items conflated | Design logic. Fixed (see changelog) |
+| Shadow impressions as the control (the plan's design) | **Supported in principle** by Ghost Ads, **with one asymmetry fixed** (the cap) | Literature (S11) |
+| Social proof threshold ≥10 of one's own type | **Untestable** here: the world does not respond to social proof | Simulator limit |
+
+### Research
+- **Johnson, Lewis & Nubbemeyer, "Ghost Ads"** ([NBER working version](https://conference.nber.org/conf_papers/f84173.pdf), read in full; JMR 54(6) 2017).
+  - Shadow impressions are ghost ads. Their "predicted ghost ads" rule is that both arms run through one decision path, which **found and fixed the cap asymmetry**.
+  - They note that an even split maximises precision and that platforms use small controls to save cost. That is the trade-off behind the holdout-size question below.
+- **Bell et al. 2023, Drink Less micro-randomised trial** ([JMIR mHealth, PMC10337295](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10337295/), read). A notification makes opening the app in the next hour 3.5× as likely (CI 2.91–4.25), with no effect on time to disengagement. This supports **short-lead pushes** (P3's 10–15 minutes) and argues against counting on retention effects. Added as S12.
+- **Gurol-Urganci et al. 2013, Cochrane CD007458** ([abstract](https://www.cochranelibrary.com/cdsr/doi/10.1002/14651858.CD007458.pub3/full), read). Text reminders: attendance 67.8% to 78.6%, RR 1.14 (1.03–1.26). This becomes P3's digest effect on day-2 return (A10 transfers it from clinics to conferences). Added as S10.
+- **Free et al. 2013, PLoS Medicine** (via [DOAJ](https://doaj.org/article/ec8bd443e42040e79ee9b9beb32785bd), abstract only): SMS reminder RR 1.06 (1.05–1.07). A lower anchor, recorded.
+- **Alibaba traffic shaping** (S9, from P1) holds for the engagement gate: our cost sits inside their −0.9%.
+
+### What changed for the next phase
+- P3's simulator gets the two channels the research supports: session pushes followed at the adoption sweep (A11), and the digest rescuing day-2 non-returners at S10's 6% / 33% / 55% (A10).
+- P3 report rows add digest lift (sent vs shadow), measured by "came that day".
+- Plan changes are in the changelog (softmax, Newcombe, day goals, ghost-ads cap, report balance).
+
+### Open questions for you (§9, reached in P2)
+I built each on its reversible default rather than stop. Each is one setting or one line to change.
+1. **Holdout size** (10% vs 5%). The evidence argues against 5%, and 10% is already too small to read a goal at a 1,500-person event. Options:
+   - (a) keep 10% and read lift **pooled across goals and events**, which the report can add;
+   - (b) run a **measurement event at 30–50%** to calibrate, then go back to 10%;
+   - (c) keep 10% and accept per-event reports saying "too few to tell".
+
+   I recommend (b) for the first live event.
+2. **"Why am I seeing this" line.** Default built: every card shows its organic reasons ("About Digital health"), which are true for steered cards too, and nothing says steered. Tell me if you want an explicit line.
+3. **Your day for everyone or app users only.** Default built: anyone with the app session or their personal `?t=` link.
+4. **Impression retention.** Default built: 90 days after the event ends (the plan's proposal).

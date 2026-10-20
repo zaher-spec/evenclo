@@ -1,0 +1,186 @@
+// steering-push.js
+// Steering pushes (docs/STEERING_PLAN.md P3): at most `pushesPerDay` session
+// nudges per attendee per venue day, sent 10–15 minutes before a goal session
+// to people it fits who have nothing saved then; and one evening digest of
+// tomorrow. Same fences as the feed: relevance first (r̂ >= thetaMin), the
+// item's cap, the holdout. Holdout members are selected by exactly the same
+// rule and get a SHADOW row instead of a push, so the report can compare like
+// with like.
+//
+// A push is claimed by its steering_impressions row BEFORE it is sent (WHERE
+// NOT EXISTS on person + item + venue day), so a retried or overlapping cron
+// never sends twice. Nothing is claimed when push cannot be delivered (no
+// FCM_PROJECT_ID): a recorded push nobody received would make the report lie.
+//
+// The words follow docs/STEERING_PLAN.md §1: no scarcity, no countdown, no
+// counts, no guilt — and a missed day is never mentioned.
+
+import { settingsFor, inHoldout, streakDays } from './steering.js';
+import { simInputFor, servedGoals, goalItemKeys } from './steering-load.js';
+import { pushToParty, pushConfigured } from './push.js';
+import { safeTz } from './tz.js';
+
+const pad2 = (n) => String(n).padStart(2, '0');
+const localParts = (d, tz) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(d)).map(x => [x.type, x.value]));
+  return { date: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour), time: `${pad2(p.hour)}:${p.minute}` };
+};
+
+// ── the words (pure; scripts/test-steering-push.mjs reads them) ──
+export function sessionPushText(lang, { title, time, room }) {
+  if (lang === 'ar') return { title, body: room ? `تبدأ الساعة ${time} في ${room}.` : `تبدأ الساعة ${time}.` };
+  return { title, body: room ? `Starts at ${time} in ${room}.` : `Starts at ${time}.` };
+}
+// `streak` is true only when the person has been there every day so far; a
+// broken streak has no wording at all, so it cannot be worded badly.
+export function digestText(lang, { titles, streak }) {
+  const list = titles.slice(0, 3).join(' · ');
+  if (lang === 'ar') {
+    return { title: 'غداً، مختار لك', body: `${titles.length === 1 ? 'جلسة واحدة' : titles.length === 2 ? 'جلستان' : '3 جلسات'}: ${list}${streak ? '. حضرت كل يوم حتى الآن.' : ''}` };
+  }
+  return { title: 'Tomorrow, for you', body: `${titles.length === 1 ? '1 session' : `${Math.min(titles.length, 3)} sessions`}: ${list}${streak ? '. You have been here every day so far.' : ''}` };
+}
+
+async function claim(pool, event, rows, now, tz) {
+  if (!rows.length) return [];
+  const { rows: got } = await pool.query(
+    `INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, goal_key, position, steered, shadow, surface, shown_at)
+     SELECT $1, x.rid, x.kind, x.id, x.goal_key, 1, x.steered, x.shadow, 'push', $2
+       FROM json_to_recordset($3) AS x(rid uuid, kind text, id uuid, goal_key text, steered boolean, shadow boolean)
+      WHERE NOT EXISTS (SELECT 1 FROM steering_impressions i
+                         WHERE i.event_id = $1 AND i.registrant_id = x.rid AND i.surface = 'push'
+                           AND ((x.goal_key LIKE 'digest:%' AND i.goal_key = x.goal_key)
+                             OR (x.goal_key NOT LIKE 'digest:%' AND i.item_id = x.id))
+                           AND (i.shown_at AT TIME ZONE $4)::date = ($2::timestamptz AT TIME ZONE $4)::date)
+     RETURNING registrant_id::text AS rid, item_id::text AS id, shadow`,
+    [event.id, now, JSON.stringify(rows), tz]);
+  return got;
+}
+
+// `send` is injectable for the simulator; `force` claims even without FCM.
+export async function dispatchSteeringPushes(pool, { now = new Date(), send = pushToParty, force = false } = {}) {
+  if (!force && !pushConfigured()) return { sent: 0, shadow: 0, skipped: 'push not configured' };
+  const { rows: events } = await pool.query(
+    `SELECT * FROM events -- fence: cron (every event with steering on)
+      WHERE steering_enabled AND starts_at IS NOT NULL
+        AND $1 BETWEEN starts_at - interval '12 hours' AND COALESCE(ends_at, starts_at)`, [now]);
+  let sent = 0, shadow = 0;
+  for (const event of events) {
+    const r = await eventPushes(pool, event, { now, send });
+    sent += r.sent; shadow += r.shadow;
+  }
+  return { sent, shadow };
+}
+
+async function eventPushes(pool, event, { now, send }) {
+  const S = settingsFor(event);
+  const tz = safeTz(event.timezone);
+  const here = localParts(now, tz);
+  // Nothing to do most of the time: no session starting in the push window and
+  // not the digest hour.
+  const [lead0, lead1] = S.pushLeadMinutes;
+  const { rows: [due] } = await pool.query(
+    `SELECT count(*)::int AS n FROM sessions WHERE event_id = $1 AND NOT hidden
+        AND starts_at >= $2::timestamptz + make_interval(mins => $3) AND starts_at < $2::timestamptz + make_interval(mins => $4)`,
+    [event.id, now, lead0, lead1]);
+  if (!due.n && here.hour !== S.digestHour) return { sent: 0, shadow: 0 };
+  const goals = await servedGoals(pool, event);
+  const [tokens, langs, today, caps, issued] = await Promise.all([
+    pool.query(`SELECT DISTINCT registrant_id::text AS id FROM device_tokens WHERE event_id = $1 AND registrant_id IS NOT NULL`, [event.id]),
+    pool.query(`SELECT id::text AS id, lang FROM registrants WHERE event_id = $1 AND status = 'confirmed' AND exhibitor_id IS NULL`, [event.id]),
+    // Session pushes already claimed today per person (shadows count toward this
+    // per-person limit, never toward a room's cap: one decision path for both arms).
+    pool.query(
+      `SELECT registrant_id::text AS id, count(*)::int AS n FROM steering_impressions
+        WHERE event_id = $1 AND surface = 'push' AND (goal_key IS NULL OR goal_key NOT LIKE 'digest:%')
+          AND (shown_at AT TIME ZONE $2)::date = $3::date GROUP BY 1`, [event.id, tz, here.date]),
+    pool.query(`SELECT item_kind AS kind, item_id::text AS id, cap FROM steering_caps WHERE event_id = $1`, [event.id]),
+    pool.query(
+      `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
+         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1, 2`, [event.id]),
+  ]);
+  const reachable = new Set(tokens.rows.map(r => r.id));
+  if (!reachable.size) return { sent: 0, shadow: 0 };
+  const lang = new Map(langs.rows.map(r => [r.id, r.lang === 'ar' ? 'ar' : 'en']));
+  const pushedToday = new Map(today.rows.map(r => [r.id, r.n]));
+  const capOf = new Map(caps.rows.map(c => [`${c.kind}:${c.id}`, c.cap]));
+  const issuedOf = new Map(issued.rows.map(c => [`${c.kind}:${c.id}`, c.n]));
+  const input = await simInputFor(pool, event);
+  const people = input.people.filter(p => reachable.has(p.id));
+  const byKey = new Map(input.catalog.sessions.map(s => [`session:${s.id}`, s]));
+  let sent = 0, shadow = 0;
+
+  // 1. Session pushes: goal sessions starting 10–15 minutes from now.
+  const soon = [];
+  for (const g of goals) {
+    if (+new Date(g.starts_at) > +now || +new Date(g.ends_at) <= +now) continue;
+    for (const k of goalItemKeys(g, input.catalog, tz)) {
+      const s = byKey.get(k);
+      if (!s) continue;
+      const mins = (+new Date(s.starts_at) - +now) / 60000;
+      if (mins >= lead0 && mins < lead1) soon.push({ key: k, s, goal_key: `goal:${g.id}` });
+    }
+  }
+  if (soon.length) {
+    const offers = [];
+    for (const p of people) {
+      if ((pushedToday.get(p.id) || 0) >= S.pushesPerDay) continue;
+      const free = (s) => ![...p.bookmarks].some(b => { const x = byKey.get(b); return x && +new Date(x.starts_at) < +new Date(s.ends_at) && +new Date(s.starts_at) < +new Date(x.ends_at); })
+        && !p.busy.some(([a, b]) => a < +new Date(s.ends_at) && +new Date(s.starts_at) < b);
+      // Their best fitting goal session in this window, if it is relevant enough.
+      const best = soon.filter(o => (p.rel[o.key] || 0) >= S.thetaMin && free(o.s))
+        .sort((a, b) => p.rel[b.key] - p.rel[a.key])[0];
+      if (best) offers.push({ p, o: best, r: p.rel[best.key] });
+    }
+    // Most relevant first, up to what each session's cap still allows.
+    offers.sort((a, b) => b.r - a.r || a.p.id.localeCompare(b.p.id));
+    const left = new Map(soon.map(o => [o.key, (capOf.get(o.key) ?? Infinity) - (issuedOf.get(o.key) || 0)]));
+    const rows = [];
+    for (const { p, o } of offers) {
+      if (!(left.get(o.key) > 0)) continue;
+      left.set(o.key, left.get(o.key) - 1);
+      const hold = inHoldout(event.id, p.id, S.holdout);
+      rows.push({ rid: p.id, kind: 'session', id: o.s.id, goal_key: o.goal_key, steered: !hold, shadow: hold });
+    }
+    for (const c of await claim(pool, event, rows, now, tz)) {
+      if (c.shadow) { shadow++; continue; }
+      const s = byKey.get(`session:${c.id}`);
+      const text = sessionPushText(lang.get(c.rid), { title: s.title, time: localParts(s.starts_at, tz).time, room: s.room });
+      await send(pool, { registrantIds: [c.rid] }, { ...text, data: { type: 'session', session_id: c.id }, collapse: `steer-${c.id}` });
+      sent++;
+    }
+  }
+
+  // 2. The evening digest, once, in the digest hour, about tomorrow.
+  const days = [...new Set(input.catalog.sessions.map(s => s.date))].sort();
+  const tomorrow = days.find(d => d > here.date);
+  if (here.hour === S.digestHour && tomorrow) {
+    const goalKeys = new Set(goals.flatMap(g => goalItemKeys(g, input.catalog, tz)));
+    const { rows: seen } = await pool.query(
+      `SELECT x.rid, array_agg(DISTINCT x.d) AS days FROM (
+         SELECT registrant_id::text AS rid, to_char(scanned_at AT TIME ZONE $2, 'YYYY-MM-DD') AS d FROM checkin_scans
+          WHERE event_id = $1 AND action IN ('in','reentry')
+         UNION SELECT registrant_id::text, to_char(checked_in_at AT TIME ZONE $2, 'YYYY-MM-DD') FROM session_check_ins
+          WHERE event_id = $1 AND checked_in_at IS NOT NULL) x GROUP BY 1`, [event.id, tz]);
+    const attended = new Map(seen.map(r => [r.rid, new Set(r.days)]));
+    const soFar = days.filter(d => d <= here.date);
+    const rows = [], texts = new Map();
+    for (const p of people) {
+      const hold = inHoldout(event.id, p.id, S.holdout);
+      const picks = input.catalog.sessions.filter(s => s.date === tomorrow && !p.bookmarks.has(`session:${s.id}`) && (p.rel[`session:${s.id}`] || 0) > 0)
+        .map(s => ({ s, score: p.rel[`session:${s.id}`] + (!hold && goalKeys.has(`session:${s.id}`) && p.rel[`session:${s.id}`] >= S.thetaMin ? 0.2 : 0) }))
+        .sort((a, b) => b.score - a.score).slice(0, 3);
+      if (!picks.length) continue;
+      const streak = streakDays(attended.get(p.id) || new Set(), soFar).every(d => d.attended) && soFar.length > 0;
+      texts.set(p.id, digestText(lang.get(p.id), { titles: picks.map(x => x.s.title), streak }));
+      rows.push({ rid: p.id, kind: 'session', id: picks[0].s.id, goal_key: `digest:${tomorrow}`, steered: !hold, shadow: hold });
+    }
+    for (const c of await claim(pool, event, rows, now, tz)) {
+      if (c.shadow) { shadow++; continue; }
+      await send(pool, { registrantIds: [c.rid] }, { ...texts.get(c.rid), data: { type: 'digest', date: tomorrow }, collapse: `digest-${tomorrow}` });
+      sent++;
+    }
+  }
+  return { sent, shadow };
+}

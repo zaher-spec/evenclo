@@ -122,6 +122,9 @@ function entitlementLine(e) {
     case 'lead_retrieval':  return c('lead-retrieval licence', 'lead-retrieval licences');
     case 'ad_placement':    return esc(T('Advertising placement'));
     case 'bag_insert':      return c('bag insert', 'bag inserts');
+    // Visits are a budget, not a promise: the stand is suggested to attendees
+    // who would find it relevant, up to this many extra visits.
+    case 'steering_boost':  return `<b>${n * (Number(e.visits) || 0)}</b> ${esc(T('suggested visits from interested attendees'))}`;
     default:                return esc(e.kind);
   }
 }

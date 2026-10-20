@@ -47,6 +47,93 @@ td input[type=checkbox] { width:auto; }
 <div class="wrap">
   <div class="tabs" id="tabs">
     <button class="tab active" data-tab="forecast">Forecast</button>
+    <button class="tab" data-tab="goals">Goals</button>
+    <button class="tab" data-tab="live">Live</button>
+    <button class="tab" data-tab="progress">Progress</button>
+    <button class="tab" data-tab="report">Report</button>
+  </div>
+
+  <div class="panel" id="p-live" hidden>
+    <div class="card">
+      <h3>Goals right now</h3>
+      <p class="sub">Where each goal is against where it should be by now. Urgency rises when a goal falls behind and settles when it catches up; steering gives more of its share to the goals that need it.</p>
+      <div id="live-goals"><p class="empty">Loading…</p></div>
+    </div>
+    <div class="card">
+      <h3>Rooms on now</h3>
+      <p class="sub">A room that does not scan people in shows "No data", not "Empty". Steering never sends anyone to a room that is 95% full.</p>
+      <div id="live-rooms"><p class="empty">Loading…</p></div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-progress" hidden>
+    <div class="card">
+      <h3>Progress cards</h3>
+      <p class="sub">A card gives attendees something to finish: visit five stands in a hall, attend three sessions in a track, or hold two meetings. Finishing one earns points on the leaderboard, and the next card is offered.</p>
+      <div id="card-list"><p class="empty">Loading…</p></div>
+    </div>
+    <div class="card">
+      <h3>Add a card</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0 12px">
+        <div><label for="c-title">Title</label><input id="c-title" placeholder="Visit five stands in Hall 2" maxlength="120" /></div>
+        <div><label for="c-title-ar">Title in Arabic</label><input id="c-title-ar" dir="rtl" maxlength="120" /></div>
+        <div><label for="c-kind">Counts</label><select id="c-kind"><option value="stands">Stands visited</option><option value="sessions">Sessions attended</option><option value="meetings">Meetings held</option></select></div>
+        <div><label for="c-target">How many</label><input id="c-target" type="number" min="1" max="100" value="5" /></div>
+        <div><label for="c-head">Head start</label><input id="c-head" type="number" min="0" max="10" value="1" /></div>
+        <div><label for="c-points">Points when finished</label><input id="c-points" type="number" min="0" max="1000" placeholder="Leaderboard default" /></div>
+      </div>
+      <div id="c-scope-wrap"><label for="c-scope">Only in</label><select id="c-scope" multiple size="4"></select>
+        <p class="hint">Leave empty for every hall or track. A head start counts as already done, so a card of five with a head start of one shows 1 of 6 on day one.</p></div>
+      <div style="margin-top:12px"><button class="btn btn-primary" id="c-save">Add card</button></div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-goals" hidden>
+    <div class="card">
+      <h3>Steer attendees toward your goals</h3>
+      <p class="sub">When this is on, a small share of For You cards and pushes in the app go to sessions and stands that serve your goals. Only items the attendee would already find relevant are used, no room is pushed past 90% full, and one attendee in ten is never steered so you can see what it changed.</p>
+      <label class="hint" style="display:flex;gap:8px;align-items:center;font-size:12.5px;color:var(--text)"><input type="checkbox" id="st-on" style="width:auto" /> Steering is on for this event</label>
+    </div>
+    <div class="card">
+      <h3>Goals</h3>
+      <p class="sub">Each goal names what you want filled or visited, by when. Caps are worked out again every time you save, so steering never sends more people to a room than it can take.</p>
+      <div id="goal-list"><p class="empty">Loading…</p></div>
+      <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+        <button class="btn btn-primary" id="sim-btn">Simulate</button>
+        <span class="hint" id="sim-note" style="align-self:center"></span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Add a goal</h3>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 12px">
+        <div><label for="g-label">Name</label><input id="g-label" placeholder="Fill the procurement panel" maxlength="120" /></div>
+        <div><label for="g-kind">About</label><select id="g-kind">
+          <option value="session">Sessions</option><option value="track">A track</option>
+          <option value="exhibitor">Stands</option><option value="day">A day</option></select></div>
+        <div><label for="g-metric">Measure</label><select id="g-metric"></select></div>
+        <div><label for="g-value">Target</label><input id="g-value" type="number" step="any" min="0" /></div>
+        <div><label for="g-from">From</label><input id="g-from" type="datetime-local" /></div>
+        <div><label for="g-to">Until</label><input id="g-to" type="datetime-local" /></div>
+      </div>
+      <div id="g-items-wrap"><label for="g-items">Items</label><select id="g-items" multiple size="6"></select>
+        <p class="hint">Hold Ctrl (or Cmd) to pick more than one.</p></div>
+      <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="g-held" style="width:auto" /> Measure only: never steer toward this goal</label>
+      <div style="margin-top:12px"><button class="btn btn-primary" id="g-save">Add goal</button></div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-report" hidden>
+    <div class="card">
+      <h3>What steering changed</h3>
+      <p class="sub">For each goal: people who were shown a steered card, against people in the holdout who would have been shown the same card. The difference is what steering added. Counts only — never who.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Goal</th><th style="text-align:right">Shown</th><th style="text-align:right">Holdout</th><th style="text-align:right">Difference</th><th style="text-align:right">Added</th></tr></thead>
+        <tbody id="rep-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+      </table></div>
+      <p class="hint" id="rep-eng" style="margin-top:10px"></p>
+      <div id="rep-boosts"></div>
+      <p style="margin-top:10px"><a class="btn" id="rep-csv" href="#">Download CSV</a></p>
+    </div>
   </div>
 
   <div class="panel" id="p-forecast">
@@ -138,6 +225,158 @@ async function refresh(){
   try { render(await api('/events/' + eventId + '/steering/forecast')); }
   catch (err) { $('rows').innerHTML = '<tr><td colspan="5" class="empty">' + esc(err.message) + '</td></tr>'; }
 }
+
+// ── tabs ────────────────────────────────────────────────────
+const loaded = {};
+document.getElementById('tabs').addEventListener('click', ev => {
+  const b = ev.target.closest('.tab'); if (!b) return;
+  document.querySelectorAll('#tabs .tab').forEach(x => x.classList.toggle('active', x === b));
+  document.querySelectorAll('.panel').forEach(p => { p.hidden = p.id !== 'p-' + b.dataset.tab; });
+  if (b.dataset.tab === 'goals' && !loaded.goals) loadGoals();
+  if (b.dataset.tab === 'report') loadReport();
+  if (b.dataset.tab === 'live') loadLive();
+  if (b.dataset.tab === 'progress') loadCards();
+});
+
+// ── live ────────────────────────────────────────────────────
+async function loadLive(){
+  try {
+    const d = await api('/events/' + eventId + '/steering/live');
+    $('live-goals').innerHTML = d.goals.length ? '<div class="scroll"><table><thead><tr><th>Goal</th><th style="text-align:right">So far</th><th style="text-align:right">Due by now</th><th style="text-align:right">Target</th><th style="text-align:right">Urgency</th></tr></thead><tbody>'
+      + d.goals.map(g => '<tr><td><b>' + esc(g.label) + '</b></td><td class="n">' + g.actual + '</td><td class="n">' + g.due_now + '</td><td class="n">' + g.total + '</td><td class="n">' + g.urgency.toFixed(2) + '</td></tr>').join('')
+      + '</tbody></table></div>' : '<p class="empty">No goals are being steered right now.</p>';
+    $('live-rooms').innerHTML = d.rooms.length ? '<div class="scroll"><table><thead><tr><th>Room</th><th>Session</th><th style="text-align:right">Inside</th></tr></thead><tbody>'
+      + d.rooms.map(r => '<tr><td>' + esc(r.room || '—') + '</td><td>' + esc(r.title) + '</td><td class="n">'
+        + (r.coverage === 'no_data' ? '<span class="hint">No data</span>' : r.inside + (r.capacity ? ' of ' + r.capacity : '') + (r.full_now ? ' <b>· Full now</b>' : '')) + '</td></tr>').join('')
+      + '</tbody></table></div>' : '<p class="empty">Nothing is on right now.</p>';
+  } catch (err) { $('live-goals').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
+}
+
+// ── progress cards ──────────────────────────────────────────
+let CARDS = null;
+function syncCardForm(){
+  const k = $('c-kind').value;
+  $('c-scope-wrap').hidden = k === 'meetings';
+  $('c-scope').innerHTML = ((CARDS && CARDS.options[k]) || []).map(o => '<option value="' + esc(o.id) + '">' + esc(o.name) + '</option>').join('');
+}
+async function loadCards(){
+  try {
+    CARDS = await api('/events/' + eventId + '/steering/cards'); syncCardForm();
+    const unit = { stands: 'stands', sessions: 'sessions', meetings: 'meetings' };
+    $('card-list').innerHTML = CARDS.cards.length ? '<div class="scroll"><table><thead><tr><th>Card</th><th>Goal</th><th style="text-align:right">Finished by</th><th></th></tr></thead><tbody>'
+      + CARDS.cards.map(c => '<tr><td><b>' + esc(c.title) + '</b>' + (c.active ? '' : ' <span class="hint">(off)</span>') + '</td><td>' + c.target + ' ' + unit[c.kind]
+        + (c.head_start ? ' (head start ' + c.head_start + ')' : '') + '</td><td class="n">' + c.completed + '</td><td><button class="btn" data-card-del="' + esc(c.id) + '">Delete</button></td></tr>').join('')
+      + '</tbody></table></div>' : '<p class="empty">No cards yet.</p>';
+  } catch (err) { $('card-list').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
+}
+$('c-kind').addEventListener('change', syncCardForm);
+$('c-save').addEventListener('click', async () => {
+  const body = { title: $('c-title').value, kind: $('c-kind').value, target: Number($('c-target').value), head_start: Number($('c-head').value || 0),
+    scope_ids: [...$('c-scope').selectedOptions].map(o => o.value), sort_order: (CARDS ? CARDS.cards.length : 0) };
+  if ($('c-points').value !== '') body.reward_points = Number($('c-points').value);
+  if ($('c-title-ar').value.trim()) body.i18n = { ar: { title: $('c-title-ar').value.trim() } };
+  try { await api('/events/' + eventId + '/steering/cards', { method:'POST', body }); toast('Card added'); $('c-title').value = ''; $('c-title-ar').value = ''; await loadCards(); }
+  catch (err) { toast(err.message, true); }
+});
+$('card-list').addEventListener('click', async ev => {
+  const id = ev.target.getAttribute && ev.target.getAttribute('data-card-del'); if (!id) return;
+  try { await api('/events/' + eventId + '/steering/cards/' + id, { method:'DELETE' }); toast('Card deleted'); await loadCards(); }
+  catch (err) { toast(err.message, true); }
+});
+
+// ── goals ───────────────────────────────────────────────────
+const METRICS = { session: [['fill_pct', 'Share of seats filled']], track: [['fill_pct', 'Share of seats filled']],
+  exhibitor: [['visits', 'Visits']], day: [['day_attendance', 'People who come that day'], ['fill_pct', 'Share of seats filled that day']] };
+let G = null;
+const nameOf = (kind, id) => { const o = (G.options[kind] || []).find(x => x.id === id); return o ? (o.title || o.name) : '—'; };
+const targetText = g => g.metric === 'fill_pct' ? Math.round(g.target_value * 100) + '% of seats' : g.target_value + (g.metric === 'visits' ? ' visits' : ' people');
+function syncForm(){
+  const kind = $('g-kind').value;
+  $('g-metric').innerHTML = METRICS[kind].map(m => '<option value="' + m[0] + '">' + m[1] + '</option>').join('');
+  $('g-items-wrap').hidden = kind === 'day';
+  $('g-items').innerHTML = (G.options[kind] || []).map(o => '<option value="' + esc(o.id) + '">' + esc(o.title || o.name)
+    + (o.starts_at ? ' · ' + esc(EvenTz.fmt(o.starts_at, TZ, {weekday:'short', hour:'2-digit', minute:'2-digit'})) : '') + '</option>').join('');
+  $('g-value').placeholder = $('g-metric').value === 'fill_pct' ? '0.7' : '300';
+}
+function renderGoals(sim){
+  $('st-on').checked = !!G.enabled;
+  if (!G.goals.length) { $('goal-list').innerHTML = '<p class="empty">No goals yet. Add one below.</p>'; return; }
+  const simOf = id => sim && sim.goals.find(x => x.id === id);
+  $('goal-list').innerHTML = '<div class="scroll"><table><thead><tr><th>Goal</th><th>Target</th><th>Window</th>' + (sim ? '<th>Without steering</th><th>With steering</th>' : '') + '<th></th></tr></thead><tbody>'
+    + G.goals.map(g => {
+      const s = simOf(g.id);
+      const items = g.target_kind === 'day' ? 'Every session on the day the goal ends, up to its end. Steering starts when the goal does.' : g.target_ids.map(id => nameOf(g.target_kind, id)).join(', ');
+      const v = x => x == null ? '—' : (g.metric === 'fill_pct' ? Math.round(x * 100) + '%' : Math.round(x));
+      const fix = g.metric === 'fill_pct' ? 'Move it to a busier time, or give it a smaller room.' : 'Lower the target, or give it a longer window.';
+      const badge = s && !s.reachable ? '<div class="why" style="color:var(--danger)">Not reachable by steering. ' + fix + '</div>' : '';
+      return '<tr><td><b>' + esc(g.label) + '</b>' + (g.held_out ? ' <span class="hint">(measure only)</span>' : '') + '<div class="why">' + esc(items) + '</div>' + badge + '</td>'
+        + '<td>' + esc(targetText(g)) + '</td>'
+        + '<td class="why">' + esc(EvenTz.fmt(g.starts_at, TZ, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})) + ' – ' + esc(EvenTz.fmt(g.ends_at, TZ, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})) + '</td>'
+        + (sim ? '<td class="n">' + v(s && s.baseline) + '</td><td class="n">' + v(s && s.steered) + '</td>' : '')
+        + '<td><button class="btn" data-del="' + esc(g.id) + '">Delete</button></td></tr>';
+    }).join('') + '</tbody></table></div>';
+}
+async function loadGoals(){
+  try {
+    G = await api('/events/' + eventId + '/steering/goals'); loaded.goals = true; TZ = G.timezone || TZ;
+    if (!$('g-from').value && G.starts_at) { $('g-from').value = EvenTz.toInput(G.starts_at, TZ); $('g-to').value = EvenTz.toInput(G.ends_at, TZ); }
+    syncForm(); renderGoals();
+  } catch (err) { $('goal-list').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
+}
+$('g-kind').addEventListener('change', syncForm);
+$('g-metric').addEventListener('change', () => { $('g-value').placeholder = $('g-metric').value === 'fill_pct' ? '0.7' : '300'; });
+$('st-on').addEventListener('change', async () => {
+  try { await api('/events/' + eventId, { method:'PATCH', body:{ steering_enabled: $('st-on').checked } });
+    toast($('st-on').checked ? 'Steering is on' : 'Steering is off'); }
+  catch (err) { $('st-on').checked = !$('st-on').checked; toast(err.message, true); }
+});
+$('g-save').addEventListener('click', async () => {
+  const body = { label: $('g-label').value, target_kind: $('g-kind').value, metric: $('g-metric').value,
+    target_value: Number($('g-value').value), target_ids: [...$('g-items').selectedOptions].map(o => o.value),
+    starts_at_local: $('g-from').value || null, ends_at_local: $('g-to').value || null, held_out: $('g-held').checked };
+  try { await api('/events/' + eventId + '/steering/goals', { method:'POST', body }); toast('Goal added, caps updated');
+    $('g-label').value = ''; $('g-value').value = ''; await loadGoals(); }
+  catch (err) { toast(err.message, true); }
+});
+$('goal-list').addEventListener('click', async ev => {
+  const id = ev.target.getAttribute && ev.target.getAttribute('data-del'); if (!id) return;
+  try { await api('/events/' + eventId + '/steering/goals/' + id, { method:'DELETE' }); toast('Goal deleted'); await loadGoals(); }
+  catch (err) { toast(err.message, true); }
+});
+$('sim-btn').addEventListener('click', async () => {
+  $('sim-btn').disabled = true; $('sim-note').textContent = 'Running…';
+  try { const sim = await api('/events/' + eventId + '/steering/simulate', { method:'POST', body:{} });
+    renderGoals(sim); $('sim-note').textContent = 'Projected for everyone registered, assuming ' + Math.round(sim.adoption * 100) + '% of people follow a steered card.'; }
+  catch (err) { toast(err.message, true); $('sim-note').textContent = ''; }
+  finally { $('sim-btn').disabled = false; }
+});
+
+// ── report ──────────────────────────────────────────────────
+async function loadReport(){
+  $('rep-csv').href = '/dashboard/api/events/' + eventId + '/steering/report.csv';
+  try {
+    const r = await api('/events/' + eventId + '/steering/report');
+    $('rep-rows').innerHTML = r.goals.length ? r.goals.map(g => {
+      const diff = g.lift == null ? '—' : (g.lift >= 0 ? '+' : '') + Math.round(g.lift * 1000) / 10 + ' pts'
+        + '<div class="why">' + Math.round(g.lo * 1000) / 10 + ' to ' + Math.round(g.hi * 1000) / 10 + '</div>';
+      return '<tr><td><b>' + esc(g.label) + '</b>' + g.notes.map(n => '<div class="why">' + esc(n) + '</div>').join('') + '</td>'
+        + '<td class="n">' + g.treated.outcome + ' of ' + g.treated.n + '</td><td class="n">' + g.control.outcome + ' of ' + g.control.n + '</td>'
+        + '<td class="n">' + diff + '</td><td class="n">' + (g.significant && g.incremental != null ? g.incremental : '—') + '</td></tr>';
+    }).join('') : '<tr><td colspan="5" class="empty">No goals yet.</td></tr>';
+    $('rep-boosts').innerHTML = (r.boosts || []).length ? '<h3 style="margin-top:16px">Visit boosts</h3><div class="scroll"><table><thead><tr><th>Stand</th><th style="text-align:right">Budget</th><th style="text-align:right">Shown</th><th style="text-align:right">Added</th></tr></thead><tbody>'
+      + r.boosts.map(b => '<tr><td><b>' + esc(b.company_name) + '</b>' + (b.note ? '<div class="why">' + esc(b.note) + '</div>' : '')
+        + (b.tripwire ? '<div class="why" style="color:var(--danger)">Shown attendees visited more than twice as often as the holdout: check what the boost is doing.</div>' : '') + '</td>'
+        + '<td class="n">' + b.budget + '</td><td class="n">' + b.shown + '</td><td class="n">' + (b.incremental == null ? '—' : b.incremental + '<div class="why">' + b.incremental_lo + ' to ' + b.incremental_hi + '</div>') + '</td></tr>').join('')
+      + '</tbody></table></div>' : '';
+    const e = r.engagement;
+    $('rep-eng').textContent = e.treated_saves_per_100 == null ? 'No feed cards shown yet.'
+      : 'Sessions saved per 100 For You cards: ' + e.treated_saves_per_100 + ' for steered attendees, ' + (e.holdout_saves_per_100 ?? '—') + ' for the holdout.'
+        + (r.over_cap.length ? ' ' + r.over_cap.length + ' item(s) went over their cap.' : '')
+        + (r.balance && r.balance.holdout.people ? ' The holdout is ' + r.balance.holdout.people + ' people: ' + Math.round(r.balance.holdout.app_share * 100) + '% have the app against '
+          + Math.round(r.balance.treated.app_share * 100) + '% of everyone else.' : '');
+  } catch (err) { $('rep-rows').innerHTML = '<tr><td colspan="5" class="empty">' + esc(err.message) + '</td></tr>'; }
+}
+
 if (!eventId) $('rows').innerHTML = '<tr><td colspan="5" class="empty">Open this page from an event.</td></tr>';
 else refresh();
 </script>

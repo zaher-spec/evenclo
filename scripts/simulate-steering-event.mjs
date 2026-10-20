@@ -17,8 +17,12 @@ import pg from 'pg';
 import { pathToFileURL } from 'node:url';
 import { buildWorld, replay, ADOPTION, rng } from './steering-world.mjs';
 import { seedEvent, liveWriter, playPast } from './seed-steering-demo.mjs';
-import { loadForecast, loadSimInput } from '../steering-load.js';
+import { loadForecast, loadSimInput, loadReport, storeCaps, clearSimCache } from '../steering-load.js';
+import { runSteeringPace } from '../steering-pace.js';
+import { dispatchSteeringPushes } from '../steering-push.js';
 import { computeCaps } from '../steering-sim.js';
+import { buildFeed, buildDay, clearFeedCache } from '../steering-feed.js';
+import { liftCI, inHoldout, settingsFor } from '../steering.js';
 
 export const PROVISIONAL = 'PROVISIONAL — simulated on public-data-grounded seed, needs a live event';
 
@@ -39,11 +43,11 @@ const r3 = (x) => x == null ? null : Math.round(x * 1000) / 1000;
 // One full event. `prepare(world)` runs after the reseed (goals, settings);
 // `hook` is the attendee's phone asking the feed; `cron(now)` runs every 5
 // simulated minutes, as Cloud Scheduler would.
-export async function runEvent(pool, { seed, adoption = 0, protect = [], bookmarkers, prepare = null, hook = null, cron = null }) {
-  const world = buildWorld(2026, { protect, ...(bookmarkers != null ? { bookmarkers } : {}) });
+export async function runEvent(pool, { seed, adoption = 0, protect = [], bookmarkers, salt = null, prepare = null, hook = null, dayHook = null, cron = null }) {
+  const world = buildWorld(2026, { protect, salt, ...(bookmarkers != null ? { bookmarkers } : {}) });
   await seedEvent(pool, world);
   const { rows: [event] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [world.eventId]);
-  const ctx = { world, event, pool };
+  const ctx = { world, event, pool, pushes: 0, rescued: 0 };
   if (prepare) await prepare(ctx);
   const out = liveWriter(pool, world);
   const all = { door: [], session_in: [], session_out: [], scan: [], save: [] };
@@ -52,13 +56,14 @@ export async function runEvent(pool, { seed, adoption = 0, protect = [], bookmar
     seed: `sim-${seed}`, adoption,
     emit: (k, r) => { out.push(k, r); all[k].push(r); },
     hook: hook ? (person, now, slot) => hook(ctx, person, now, slot) : null,
+    dayHook: dayHook ? (person, now, d) => dayHook(ctx, person, now, d) : null,
     onMinute: async (now, info) => {
       await out.flush();
       if (cron && info.minute % 5 === 0) await cron(ctx, now);
     },
   });
   await out.flush();
-  return { ...ctx, rows: all, stats: res.stats, ms: Date.now() - t0 };
+  return { ...ctx, rows: all, stats: res.stats, ms: Date.now() - t0, pushes: ctx.pushes, rescued: ctx.rescued };
 }
 
 // Attendance per session from the rows (scanned or not — the simulator knows
@@ -126,7 +131,8 @@ export function demoGoals(world) {
     { id: 'key-panel', label: 'Fill the procurement panel', target_kind: 'session', target_ids: [key.id], metric: 'fill_pct',
       target_value: 0.55, starts_at: before, ends_at: key.ends_at },
     { id: 'day2-am', label: 'Hold the second morning', target_kind: 'day', target_ids: [], metric: 'fill_pct',
-      target_value: 0.35, starts_at: new Date(`${day2}T09:00:00+02:00`), ends_at: new Date(`${day2}T12:30:00+02:00`), sessions: d2am.map(s => s.id) },
+      // Steering for a morning has to happen before it: from the event's start.
+      target_value: 0.35, starts_at: world.starts_at, ends_at: new Date(`${day2}T12:30:00+02:00`), sessions: d2am.map(s => s.id) },
     { id: 'bronze', label: 'Bring visits to six small stands', target_kind: 'exhibitor', target_ids: bronze.map(x => x.id), metric: 'visits',
       target_value: 240, starts_at: world.starts_at, ends_at: world.ends_at },
   ];
@@ -182,7 +188,208 @@ async function simVsActual(pool, ev) {
   return { mae: mean(err), n: cmp.length };
 }
 
-const PHASES = { p0, p1 };
+// ── P2: the feed, the holdout and the report ────────────────
+// The simulated app (assumptions, docs/STEERING_DATA.md): an app user opens
+// Your day before doors with probability A8 and keeps its suggestions with A9.
+const A8_DAY_OPEN = 0.25, A9_DAY_KEEP = 0.35;
+
+// Each seed gets its own event id, so its holdout is drawn afresh.
+export async function steeredRun(pool, { seed, adoption = 0, steering = true, settings = null, cron = null, goals = demoGoals, prepareMore = null }) {
+  clearFeedCache(); clearSimCache();
+  const feedStats = { calls: 0 };
+  return runEvent(pool, {
+    seed, adoption, cron, salt: seed,
+    prepare: async (ctx) => {
+      const { world, event } = ctx;
+      await pool.query(`UPDATE events SET steering_enabled = $2, steering_settings = $3 WHERE id = $1`,
+        [world.eventId, steering, settings ? JSON.stringify(settings) : null]);
+      ctx.goalIds = {};
+      for (const g of goals(world)) {
+        const { rows: [r] } = await pool.query(
+          `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at, bonus_multiplier)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+          [world.eventId, g.label, g.target_kind, g.target_ids, g.metric, g.target_value, g.starts_at, g.ends_at, g.bonus_multiplier ?? null]);
+        ctx.goalIds[g.id] = r.id;
+      }
+      Object.assign(event, (await pool.query(`SELECT * FROM events WHERE id = $1`, [world.eventId])).rows[0]);
+      if (steering) await storeCaps(pool, event);
+      ctx.feedStats = feedStats;
+      if (prepareMore) await prepareMore(ctx);
+    },
+    hook: async (ctx, person, now) => {
+      feedStats.calls++;
+      const rand = rng('feed', seed, person.i, +now);
+      const res = await buildFeed(pool, ctx.event, { id: person.id, attendee_type_id: person.type.id }, { now, rand, ttl: 30000 });
+      const rOf = new Map(res.meta.organic.map(o => [`${o.kind}:${o.id}`, o.r]));
+      const [kind, id] = res.meta.steered ? res.meta.steered.split(':') : [];
+      return { steered: kind ? { kind, id } : null, organic: res.items.map(i => ({ kind: i.kind, id: i.id, r: rOf.get(`${i.kind}:${i.id}`) || 0 })) };
+    },
+    dayHook: async (ctx, person, now, d) => {
+      const rand = rng('day', seed, person.i, d);
+      if (rand() >= A8_DAY_OPEN) return [];
+      const plan = await buildDay(pool, ctx.event, { id: person.id, attendee_type_id: person.type.id }, { date: ctx.world.cfg.days[d], now, rand, ttl: 30000 });
+      return rand() < A9_DAY_KEEP ? plan.sessions.filter(s => !s.saved).map(s => s.id) : [];
+    },
+  });
+}
+
+// What the goals actually got, counted from the replay itself (who was in the
+// room, whose badge a stand scanned) — the whole-event view, independent of
+// the holdout comparison.
+export function goalOutcomes(run) {
+  const { world, rows } = run;
+  const att = attendance(world, rows);
+  const g = demoGoals(world);
+  const key = world.keySession;
+  const d2 = g[1].sessions;
+  const bronze = new Set(g[2].target_ids);
+  const d2cap = world.sessions.filter(s => d2.includes(s.id)).reduce((a, s) => a + s.capacity, 0);
+  const visitors = new Set(rows.scan.filter(r => bronze.has(r.exhibitor_id)).map(r => r.registrant_id + r.exhibitor_id));
+  return {
+    'key-panel': att.get(key.id) / key.capacity,
+    'day2-am': d2.reduce((a, id) => a + att.get(id), 0) / d2cap,
+    bronze: visitors.size,
+    peak_goal_session_fill: Math.max(att.get(key.id) / key.capacity, ...d2.map(id => att.get(id) / world.sessions.find(s => s.id === id).capacity)),
+  };
+}
+
+async function p2(pool, seeds, { levels }) {
+  const out = { label: PROVISIONAL, seeds: seeds.length, share: Number(arg('share', 0.06)), levels: {} };
+  const off = {};
+  for (const seed of seeds) {
+    const r = await steeredRun(pool, { seed, steering: false });
+    off[seed] = goalOutcomes(r);
+    console.error(`  off seed ${seed}: ${JSON.stringify(off[seed])} (${r.ms} ms)`);
+  }
+  for (const [level, adoption] of levels) {
+    const pooled = {}, eff = {}, eng = [], over = [], calls = [], peak = [];
+    for (const seed of seeds) {
+      const run = await steeredRun(pool, { seed, adoption, settings: arg('share') ? { share: Number(arg('share')) } : null });
+      const rep = await loadReport(pool, run.event);
+      const outc = goalOutcomes(run);
+      for (const g of rep.goals) {
+        const k = Object.keys(run.goalIds).find(x => run.goalIds[x] === g.id);
+        const p = (pooled[k] ||= { t1: 0, n1: 0, t0: 0, n0: 0, per: [] });
+        p.t1 += g.treated.outcome; p.n1 += g.treated.n; p.t0 += g.control.outcome; p.n0 += g.control.n;
+        p.per.push({ seed, lift: g.lift, lo: g.lo, hi: g.hi, n1: g.treated.n, n0: g.control.n });
+        (eff[k] ||= []).push(outc[k] - off[seed][k]);
+      }
+      eng.push(rep.engagement);
+      over.push(rep.over_cap.length);
+      calls.push(run.feedStats.calls);
+      peak.push(outc.peak_goal_session_fill);
+      console.error(`  ${level} seed ${seed}: ${rep.goals.map(g => `${g.label.slice(0, 12)} ${g.treated.outcome}/${g.treated.n} vs ${g.control.outcome}/${g.control.n}`).join(' | ')}  eng ${rep.engagement.treated_saves_per_100}/${rep.engagement.holdout_saves_per_100}  (${run.ms} ms, ${run.feedStats.calls} feeds)`);
+    }
+    const goals = {};
+    for (const [k, p] of Object.entries(pooled)) {
+      const ci = liftCI(p.t1, p.n1, p.t0, p.n0);
+      goals[k] = { treated: `${p.t1}/${p.n1}`, holdout: `${p.t0}/${p.n0}`,
+        lift: r3(ci?.lift), lo: r3(ci?.lo), hi: r3(ci?.hi), excludes_zero: !!ci && p.n0 >= 30 && p.n1 >= 30 && (ci.lo > 0 || ci.hi < 0),
+        whole_event_effect_vs_off: ci95(eff[k].map(x => r3(x))), per_seed: p.per };
+    }
+    const t = eng.reduce((a, e) => ({ s: a.s + e.treated_saves_per_100 * e.treated_shown / 100, n: a.n + e.treated_shown }), { s: 0, n: 0 });
+    const h = eng.reduce((a, e) => ({ s: a.s + (e.holdout_saves_per_100 || 0) * e.holdout_shown / 100, n: a.n + e.holdout_shown }), { s: 0, n: 0 });
+    const ec = liftCI(Math.round(t.s), t.n, Math.round(h.s), h.n);
+    out.levels[level] = {
+      adoption, goals,
+      engagement: { treated_per_100: r3(100 * t.s / t.n), holdout_per_100: r3(100 * h.s / h.n),
+        diff_per_100: r3(100 * ec.lift), lo: r3(100 * ec.lo), hi: r3(100 * ec.hi),
+        relative: r3((t.s / t.n) / (h.s / h.n) - 1) },
+      over_cap_items: over, peak_goal_session_fill: ci95(peak.map(r3)), feed_calls: ci95(calls),
+    };
+  }
+  await seedEvent(pool, buildWorld(2026));
+  return out;
+}
+
+// ── P3: pacing, pushes, the digest ──────────────────────────
+// What a push does in the simulated world (docs/STEERING_DATA.md):
+//   A11 a session push is followed like a steered card, at the sweep's adoption;
+//   A10 a digest brings back someone who was NOT coming tomorrow with the
+//       no-show reduction S10 (Cochrane, text reminders) implies: 6% at the
+//       interval's low end, 33% at its point estimate, 55% at its high end.
+export const RESCUE = { low: 0.06, mid: 0.33, high: 0.55 };
+
+export function liveCron({ seed, adoption, rescue, series }) {
+  return async (ctx, now) => {
+    await runSteeringPace(pool_(ctx), { now });
+    const { rows } = await ctx.pool.query(`SELECT key, urgency, delivered FROM steering_state WHERE event_id = $1`, [ctx.event.id]);
+    for (const r of rows) (series[r.key] ||= []).push([+now, Number(r.urgency), Number(r.delivered)]);
+    const send = async (_pool, { registrantIds }, payload) => {
+      for (const id of registrantIds) {
+        const p = ctx.world.peopleById?.get(id);
+        if (!p) continue;
+        const R = rng('push', seed, p.i, +now);
+        ctx.pushes = (ctx.pushes || 0) + 1;
+        if (payload.data.type === 'session' && R() < adoption) p._commit.set(payload.data.session_id, true);
+        if (payload.data.type === 'digest' && R() < rescue) {
+          const d = ctx.world.cfg.days.indexOf(payload.data.date);
+          if (d >= 0 && ctx.world.rescue(p, d)) ctx.rescued = (ctx.rescued || 0) + 1;
+        }
+      }
+      return { sent: registrantIds.length };
+    };
+    await dispatchSteeringPushes(ctx.pool, { now, force: true, send });
+  };
+}
+const pool_ = (ctx) => ctx.pool;
+
+async function p3(pool, seeds, { levels }) {
+  const out = { label: PROVISIONAL, seeds: seeds.length, levels: {} };
+  const off = {};
+  for (const seed of seeds) {
+    const r = await steeredRun(pool, { seed, steering: false });
+    const day2 = new Set(r.rows.door.filter(x => new Date(x.at).toISOString().slice(0, 10) >= r.world.cfg.days[1]).map(x => x.registrant_id)).size;
+    off[seed] = { ...goalOutcomes(r), day2 };
+  }
+  for (const [level, adoption] of levels) {
+    const acc = { goals: {}, digest: { t1: 0, n1: 0, t0: 0, n0: 0 }, eff: {}, day2eff: [], peak: [], over: [], pushes: [], rescued: [], settle: {} };
+    for (const seed of seeds) {
+      const series = {};
+      const run = await steeredRun(pool, { seed, adoption, cron: liveCron({ seed, adoption, rescue: RESCUE[level], series }) });
+      const rep = await loadReport(pool, run.event);
+      const outc = goalOutcomes(run);
+      const day2 = new Set(run.rows.door.filter(x => new Date(x.at).toISOString().slice(0, 10) >= run.world.cfg.days[1]).map(x => x.registrant_id)).size;
+      for (const g of rep.goals) {
+        const k = Object.keys(run.goalIds).find(x => run.goalIds[x] === g.id);
+        const a = (acc.goals[k] ||= { t1: 0, n1: 0, t0: 0, n0: 0 });
+        a.t1 += g.treated.outcome; a.n1 += g.treated.n; a.t0 += g.control.outcome; a.n0 += g.control.n;
+        (acc.eff[k] ||= []).push(outc[k] - off[seed][k]);
+        // Urgency: does it settle? Range of the last 2 hours of each day vs the whole.
+        const sr = series[`goal:${g.id}`] || [];
+        const u = sr.map(x => x[1]);
+        (acc.settle[k] ||= []).push({ min: Math.min(...u), max: Math.max(...u), last: u.at(-1),
+          tail_range: (() => { const t = sr.filter(x => x[0] >= sr.at(-1)[0] - 2 * 3600e3).map(x => x[1]); return Math.max(...t) - Math.min(...t); })() });
+      }
+      for (const d of rep.digests || []) { acc.digest.t1 += d.sent.came; acc.digest.n1 += d.sent.n; acc.digest.t0 += d.holdout.came; acc.digest.n0 += d.holdout.n; }
+      acc.day2eff.push(day2 - off[seed].day2);
+      acc.peak.push(outc.peak_goal_session_fill);
+      acc.over.push(rep.over_cap.length);
+      acc.pushes.push(run.pushes || 0);
+      acc.rescued.push(run.rescued || 0);
+      console.error(`  ${level} seed ${seed}: pushes ${run.pushes || 0}, rescued ${run.rescued || 0}, day2 ${day2} (off ${off[seed].day2}), digest ${JSON.stringify(rep.digests)}  ${rep.goals.map(g => `${g.label.slice(0, 10)} ${g.treated.outcome}/${g.treated.n} vs ${g.control.outcome}/${g.control.n}`).join(' | ')} (${run.ms} ms)`);
+    }
+    const goals = {};
+    for (const [k, a] of Object.entries(acc.goals)) {
+      const ci = liftCI(a.t1, a.n1, a.t0, a.n0);
+      goals[k] = { treated: `${a.t1}/${a.n1}`, holdout: `${a.t0}/${a.n0}`, lift: r3(ci?.lift), lo: r3(ci?.lo), hi: r3(ci?.hi),
+        excludes_zero: !!ci && a.n0 >= 30 && a.n1 >= 30 && (ci.lo > 0 || ci.hi < 0),
+        whole_event_effect_vs_off: ci95(acc.eff[k].map(r3)), urgency: acc.settle[k] };
+    }
+    const dg = liftCI(acc.digest.t1, acc.digest.n1, acc.digest.t0, acc.digest.n0);
+    out.levels[level] = {
+      adoption, rescue: RESCUE[level], goals,
+      digest_day2_return: { sent: `${acc.digest.t1}/${acc.digest.n1}`, holdout: `${acc.digest.t0}/${acc.digest.n0}`,
+        lift: r3(dg?.lift), lo: r3(dg?.lo), hi: r3(dg?.hi), excludes_zero: !!dg && acc.digest.n0 >= 30 && (dg.lo > 0 || dg.hi < 0) },
+      day2_attendance_vs_off: ci95(acc.day2eff), peak_goal_session_fill: ci95(acc.peak.map(r3)), over_cap_items: acc.over,
+      pushes: ci95(acc.pushes), rescued: ci95(acc.rescued),
+    };
+  }
+  await seedEvent(pool, buildWorld(2026));
+  return out;
+}
+
+const PHASES = { p0, p1, p2, p3 };
 export function registerPhase(name, fn) { PHASES[name] = fn; }
 
 async function main() {

@@ -667,6 +667,19 @@ const AR = {
   'No guides match "%s". Try a different word.': 'لا توجد أدلة تطابق "%s". جرّب كلمة أخرى.',
   'Sign in': 'تسجيل الدخول',
   'Contact support': 'تواصل مع الدعم',
+
+  // ── For You and Your day (routes/steering.js) ──
+  'Open the personal link from your email to see this.': 'افتح الرابط الشخصي الذي وصلك في البريد الإلكتروني لترى هذا.',
+  'Pick at least one session.': 'اختر جلسة واحدة على الأقل.',
+  'That is not something we suggested.': 'هذا ليس من الاقتراحات المعروضة لك.',
+  'suggested visits from interested attendees': 'زيارة مقترحة من زوار مهتمين',
+  'Your visit boost': 'دعم الزيارات',
+  'visits budgeted': 'زيارة في الباقة',
+  'visits added so far': 'زيارة إضافية حتى الآن',
+  'people shown your stand': 'زائر رأى جناحك في اقتراحاته',
+  'Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.': 'من المبكر معرفة عدد الزيارات التي أضافها الدعم. يظهر الرقم عندما يرى عدد كافٍ من الزوار جناحك.',
+  'Who came': 'من زارك',
+  'Rate a lead 4 or 5 stars and the boost looks for more people like them.': 'قيّم العميل المحتمل بأربع أو خمس نجوم، وسيبحث الدعم عن زوار يشبهونه.',
 };
 
 const TABLES = { ar: AR };

@@ -159,11 +159,14 @@ const minOf = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h *
 // ── the world ───────────────────────────────────────────────
 // `protect`: session keys whose window no meeting is booked into — what the
 // diary looks like when the organizer protects them BEFORE bookings open.
-export function buildWorld(edition = 2026, { protect = [], bookmarkers = RATES.bookmarkers } = {}) {
+// `salt` re-draws the event's id (and with it who is in the holdout, which is a
+// hash of event id and person) while keeping every person and session the same:
+// replications that share one holdout are not independent.
+export function buildWorld(edition = 2026, { protect = [], bookmarkers = RATES.bookmarkers, salt = null } = {}) {
   const cfg = worldConfig(edition);
   const S = (k) => uid('steering-demo', edition, k);
   const R = rng('steering-world', edition);
-  const eventId = S('event');
+  const eventId = S(salt == null ? 'event' : `event:${salt}`);
   const tenantId = uid('steering-demo', 'tenant');
 
   const interests = INTERESTS.map((label, i) => ({ id: S(`interest:${i}`), label, i }));
@@ -353,7 +356,9 @@ export function buildWorld(edition = 2026, { protect = [], bookmarkers = RATES.b
 // returns { steered: {kind, id}|null, organic: [{kind,id,r}] }. `onMinute`
 // runs before each minute's tasks (the simulator flushes rows and runs cron
 // there). `adoption` is the follow probability of a steered card.
-export async function replay(world, { seed = 'run', adoption = 0, hook = null, emit, onMinute = null } = {}) {
+// `dayHook(person, now, day)` (optional, async) runs at 07:30 each venue day
+// for app users: it returns session ids the person kept from Your day.
+export async function replay(world, { seed = 'run', adoption = 0, hook = null, dayHook = null, emit, onMinute = null } = {}) {
   const { sessions, exhibitors, people, meetings, cfg } = world;
   const bySlot = new Map();
   for (const s of sessions) (bySlot.get(s.slot) || bySlot.set(s.slot, []).get(s.slot)).push(s);
@@ -409,12 +414,10 @@ export async function replay(world, { seed = 'run', adoption = 0, hook = null, e
     }
   };
 
-  for (const sl of slots) {
-    const d = sl.day;
-    const dayStart = at(cfg.days[d], '00:00').getTime();
-    const slotA = dayStart + sl.start * 6e4, slotB = dayStart + sl.end * 6e4;
-    for (const person of people) {
-      if (!person._present[d]) continue;
+  const scheduleSlot = (person, sl) => {
+      const d = sl.day;
+      const dayStart = at(cfg.days[d], '00:00').getTime();
+      const slotA = dayStart + sl.start * 6e4, slotB = dayStart + sl.end * 6e4;
       const r = person._r;
       const dm = sl.start - 2 - Math.floor(r() * 12);
       at2(d, dm, async () => {
@@ -464,12 +467,49 @@ export async function replay(world, { seed = 'run', adoption = 0, hook = null, e
           emit('session_out', { registrant_id: person.id, session_id: target.id, at: dayStart + Math.min(outM, person._present[d][1]) * 6e4, scanned: target.check_in_enabled });
         });
       });
-    }
-  }
-  // Lunch is floor time for everyone present and not in a meeting.
-  for (const d of [0, 1]) {
+  };
+  const scheduleLunch = (person, d) => {
     const a = minOf(LUNCH[0]), b = minOf(LUNCH[1]);
-    for (const person of people) if (person._present[d]) at2(d, a - 1, () => { if (present(person, d, a + 5)) floor(person, d, a, b); });
+    at2(d, a - 1, () => { if (present(person, d, a + 5)) floor(person, d, a, b); });
+  };
+  for (const sl of slots) for (const person of people) if (person._present[sl.day]) scheduleSlot(person, sl);
+  // Lunch is floor time for everyone present and not in a meeting.
+  for (const d of [0, 1]) for (const person of people) if (person._present[d]) scheduleLunch(person, d);
+
+  // Someone who was NOT coming on day d decides to come after all (the
+  // simulator calls this when an evening digest reaches them; S10, A10).
+  // Their day is drawn from its own stream, so the calibrated people are
+  // untouched, and scheduled like everyone else's.
+  world.rescue = (person, d) => {
+    if (person._present[d]) return false;
+    const r = rng('rescue', seed, world.edition, person.i, d);
+    const arrive = 525 + invCdf(RATES.day2Arrival.map(([m, f]) => [m, f]), r());
+    const leave = 540 + invCdf(RATES.day2Leave, r());
+    person._present[d] = [arrive, Math.max(arrive + 45, leave)];
+    at2(d, arrive, () => {
+      emit('door', { registrant_id: person.id, action: person._arrived ? 'reentry' : 'in', at: at(cfg.days[d], '00:00').getTime() + arrive * 6e4 });
+      person._arrived = true;
+    });
+    for (const sl of slots) if (sl.day === d) scheduleSlot(person, sl);
+    scheduleLunch(person, d);
+    return true;
+  };
+  world.peopleById = new Map(people.map(p => [p.id, p]));
+
+  // Your day, before the doors open (A8: share of app users who open it; the
+  // keep decision is the hook's, so the simulator owns that assumption).
+  if (dayHook) for (const d of [0, 1]) {
+    for (const person of people) {
+      if (!person.app || !person._present[d]) continue;
+      at2(d, 450, async () => {
+        const kept = await dayHook(person, new Date(at(cfg.days[d], '07:30')), d) || [];
+        for (const id of kept) {
+          if (person._bm.has(id)) continue;
+          person._bm.add(id);
+          emit('save', { registrant_id: person.id, session_id: id, at: +at(cfg.days[d], '07:30') });
+        }
+      });
+    }
   }
 
   for (const d of [0, 1]) {

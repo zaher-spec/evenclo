@@ -406,6 +406,11 @@ function draw(w){
     }
     case 'for_you':
       return ['', '<div class="lab">People for you</div><div class="big">37</div><div class="m" style="color:var(--org)">suggested matches</div>', 'example'];
+    case 'feed': {
+      const list = upcoming.slice(0, 3);
+      if (!list.length) return ['', '<div class="t">For you</div><div class="empty">No sessions yet.</div>', ''];
+      return ['flat', '<div class="hscroll">'+list.map(s => '<div class="card2"><b>'+esc(s.title)+'</b><div class="m">'+esc([fmtT(s.starts_at), s.room].filter(Boolean).join(' · '))+'</div><div class="m">Picked for each attendee</div></div>').join('')+'</div>', 'example'];
+    }
     case 'announcement': {
       const a = S.announcement;
       return ['soft', a ? '<div class="t">'+esc(a.title)+'</div><div class="m">'+esc(a.body||'')+'</div>'

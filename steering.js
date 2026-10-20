@@ -172,14 +172,24 @@ export const lookalikeScore = (tokens, seeds) =>
 
 export const betaMean = ([a, b], hits, n) => (a + (Number(hits) || 0)) / (a + b + (Number(n) || 0));
 
-// Treated minus control with a 95% normal interval. null when either arm is
-// empty — a lift with no comparison is not a number worth printing.
-export function liftCI(t1, n1, t0, n0) {
+// Treated minus control with a 95% interval. null when either arm is empty —
+// a lift with no comparison is not a number worth printing.
+//
+// Newcombe's hybrid score interval (method 10), not the plan's normal
+// approximation: a holdout arm at an event is small and its outcome is often
+// 0 of 10, where the normal interval collapses to a falsely tight band around
+// p1 and reports "significant" from nothing (found in P2's simulation).
+const wilson = (x, n, z) => {
+  const p = x / n, d = 1 + z * z / n;
+  const c = (p + z * z / (2 * n)) / d, h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [c - h, c + h];
+};
+export function liftCI(t1, n1, t0, n0, z = 1.96) {
   if (!(n1 > 0) || !(n0 > 0)) return null;
   const p1 = t1 / n1, p0 = t0 / n0;
-  const se = Math.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0);
+  const [l1, u1] = wilson(t1, n1, z), [l0, u0] = wilson(t0, n0, z);
   const lift = p1 - p0;
-  return { lift, lo: lift - 1.96 * se, hi: lift + 1.96 * se, p1, p0 };
+  return { lift, lo: lift - Math.sqrt((p1 - l1) ** 2 + (u0 - p0) ** 2), hi: lift + Math.sqrt((u1 - p1) ** 2 + (p0 - l0) ** 2), p1, p0 };
 }
 
 // A head start (Kivetz et al.) is a longer card with h already done, never a
@@ -210,6 +220,51 @@ export function composeFeed({ organic, steeredPick = null, position = 1, size = 
   if (pick) out.splice(Math.max(0, Math.min(out.length, position - 1)), 0, pick);
   const seen = new Set();
   return out.filter(i => { const k = itemKey(i); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, size);
+}
+
+// ── P2: the steering decision for one feed request ───────────
+// Everything the engine knows, in; at most one steered item, out. Pure so the
+// invariants can be asserted without a database:
+//   * the pick is always an ORGANIC candidate with r̂ >= thetaMin (the fence);
+//   * an item at its cap, at the hard stop, or in a slot already steering
+//     maxSteeredShare of the population is never picked;
+//   * a goal that is met (gain <= 0 everywhere) serves nothing.
+// The caller decides whether this person may be steered at all (holdout,
+// share, per-day cap); for a holdout member it still calls this to log what
+// WOULD have been shown, never to show it.
+//
+// goals: [{ key, items: Set<itemKey>, urgency, delivered, target }]
+// candidates: Map<itemKey, { kind, id, r, slot }>   (organic, before truncation)
+// limits: { caps: {itemKey: n}, issued: {itemKey: n}, price: {itemKey: c}, slotSteered: {slot: n}, slotLimit }
+export function chooseSteered({ goals, candidates, limits, S = DEFAULTS, adoption = 0.1, rand }) {
+  const ok = (key) => {
+    const c = candidates.get(key);
+    if (!c || !(c.r >= S.thetaMin)) return false;
+    if ((limits.issued?.[key] || 0) >= (limits.caps?.[key] ?? Infinity)) return false;
+    if ((limits.price?.[key] || 0) === Infinity) return false;
+    if (c.slot != null && (limits.slotSteered?.[c.slot] || 0) >= (limits.slotLimit ?? Infinity)) return false;
+    return true;
+  };
+  const scored = [];
+  for (const g of goals || []) {
+    const items = [...g.items].filter(ok).map(key => {
+      const c = candidates.get(key);
+      const gain = goalGain({ delivered: g.delivered, target: g.target, follow: adoption * c.r,
+        urgency: g.urgency, price: limits.price?.[key] || 0 });
+      return { ...c, key, gain };
+    }).filter(i => i.gain > 0);
+    if (items.length) scored.push({ ...g, eligible: items.length, list: items });
+  }
+  const g = pickGoal(scored, rand);
+  if (!g) return null;
+  // Scale-free: gains are "people moved" (adoption × r̂ × urgency, ~0.01–0.1),
+  // so a temperature in those units made the choice nearly uniform. Relative
+  // to the best gain, tau = 0.15 gives an item at 85% of the best weight 1/e.
+  // (Changed in P2; STEERING_PLAN changelog.)
+  const best = Math.max(...g.list.map(i => i.gain));
+  for (const i of g.list) i.rel = i.gain / best - 1;
+  const pick = softmaxPick(g.list, 'rel', S.tau, rand);
+  return pick ? { item: pick, goalKey: g.key } : null;
 }
 
 // ── P0: the forecast ──────────────────────────────────────────

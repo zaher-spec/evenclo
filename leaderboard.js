@@ -35,6 +35,10 @@ export const DEFAULT_POINTS = {
   // A question may carry its own number — this is the fallback, the same way
   // session_checkin is the fallback for a session with no `points`.
   trivia: 10,
+  // A completed progress card (steering, migration 101). A card may carry its
+  // own reward_points; this is the fallback, the way session_checkin is the
+  // fallback for a session with no `points`.
+  card: 20,
 };
 
 // The organizer's screen needs a name and a sentence for each of these, and the
@@ -52,6 +56,7 @@ export const ACTIONS = [
   { key: 'question',        label: 'Asked in live Q&A',       earned: 'Asked a question that the room saw. Questions moderated away or still pending score nothing.' },
   { key: 'bookmark',        label: 'Saved a session',         earned: 'Added a session to their personal agenda. One tap, so keep it cheap or it is the easiest thing to farm.' },
   { key: 'activity',        label: 'Played at a stand',       earned: 'Took part in an exhibitor\u2019s game or demo, started by that stand scanning their badge. Counts distinct activities, so playing the same game twice is still one.' },
+  { key: 'card',            label: 'Finished a progress card', earned: 'Completed one of the progress cards set on the Steering page, such as visiting five stands in a hall. A card can be worth its own number; this is what a card without one is worth.' },
   { key: 'trivia',          label: 'Answered trivia',         earned: 'Got a pushed trivia question right before its countdown ran out. A wrong answer scores nothing, and individual questions can be worth more or less than this — set that on the Trivia page.' },
 ];
 
@@ -99,13 +104,43 @@ export function rank(rows) {
 }
 
 // ── the derivation ──────────────────────────────────────────
+// Session check-ins, each worth its session's own points (or the event's), times
+// a goal's bonus multiplier when the check-in fell inside a goal window that
+// covers that session (steering, P3). Never announced beforehand — the app only
+// says so after the check-in — so it rewards without steering (Deci et al.:
+// unexpected rewards do no harm). Shared by the board and earnedFor so the two
+// cannot disagree. $1 = event id, $2 = the session_checkin weight; `extra` adds
+// a further condition (one registrant).
+const SESSION_POINTS_SQL = (extra = '') => `
+  SELECT c.registrant_id AS id, count(*)::int AS n,
+         coalesce(sum(coalesce(s.points, $2) * coalesce(gm.m, 1)), 0)::int AS pts
+    FROM session_check_ins c
+    JOIN sessions s ON s.id = c.session_id
+    JOIN events e ON e.id = s.event_id
+    LEFT JOIN LATERAL (
+      SELECT max(g.bonus_multiplier) AS m FROM steering_goals g
+       WHERE g.event_id = s.event_id AND g.active AND NOT g.held_out AND g.bonus_multiplier IS NOT NULL
+         AND c.checked_in_at >= g.starts_at AND c.checked_in_at < g.ends_at
+         AND ((g.target_kind = 'session' AND s.id = ANY(g.target_ids))
+           OR (g.target_kind = 'track' AND s.track_id = ANY(g.target_ids))
+           OR (g.target_kind = 'day' AND (s.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date
+                                       = (g.ends_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date))) gm ON true
+   WHERE s.event_id = $1 AND c.checked_in_at IS NOT NULL ${extra}
+   GROUP BY 1`;
+// Completed progress cards: each worth its own reward, else the event's weight.
+const CARD_POINTS_SQL = (extra = '') => `
+  SELECT pc.registrant_id AS id, count(*)::int AS n,
+         coalesce(sum(CASE WHEN c.reward_points > 0 THEN c.reward_points ELSE $2 END), 0)::int AS pts
+    FROM progress_card_completions pc JOIN progress_cards c ON c.id = pc.card_id
+   WHERE c.event_id = $1 ${extra}
+   GROUP BY 1`;
 // One query per signal across the whole event, grouped in JS. Five small
 // grouped reads beat one join that multiplies rows five ways and then has to be
 // de-duplicated with DISTINCTs nobody can verify.
 export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const points = pointsFor(event);
 
-  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia] = await Promise.all([
+  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia, cards] = await Promise.all([
     // Anyone hidden from the directory is hidden here too. A leaderboard is a
     // published list of names, and someone who opted out of being listed did
     // not opt into being listed in rank order.
@@ -116,13 +151,7 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
     // The one signal whose weight is per-row: a session may carry its own
     // `points`, so the sum happens here rather than as count × weight. `n` is
     // still returned because the attendee is shown "3 sessions", not "30".
-    pool.query(
-      `SELECT c.registrant_id AS id, count(*)::int AS n,
-              sum(coalesce(s.points, $2))::int AS pts
-         FROM session_check_ins c
-         JOIN sessions s ON s.id = c.session_id
-        WHERE s.event_id = $1 AND c.checked_in_at IS NOT NULL GROUP BY 1`,
-      [event.id, points.session_checkin]),
+    pool.query(SESSION_POINTS_SQL(), [event.id, points.session_checkin]),
     // Distinct stands, not scans: being scanned twice at one booth is one
     // visit, and counting it twice rewards a queue.
     pool.query(
@@ -172,12 +201,14 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
          FROM trivia_answers a JOIN trivia_questions q ON q.id = a.question_id
         WHERE a.event_id = $1 AND a.correct GROUP BY 1`,
       [event.id, points.trivia]),
+    pool.query(CARD_POINTS_SQL(), [event.id, points.card]),
   ]);
 
   const map = (rs, f = 'n') => { const m = {}; for (const r of rs.rows) m[r.id] = r[f]; return m; };
   const c = map(checkins), cp = map(checkins, 'pts'), v = map(visits);
   const n = map(connections), mt = map(meetings), q = map(questions), bm = map(bookmarks);
   const ac = map(plays), tv = map(trivia), tvp = map(trivia, 'pts');
+  const cd = map(cards), cdp = map(cards, 'pts');
   const sv = {}, pl = {};
   for (const r of answers.rows) (r.kind === 'poll' ? pl : sv)[r.id] = r.n;
 
@@ -187,10 +218,10 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
       session_checkin: c[p.id] || 0, booth_visit: v[p.id] || 0,
       connection: n[p.id] || 0, meeting: mt[p.id] || 0, survey: sv[p.id] || 0,
       poll: pl[p.id] || 0, question: q[p.id] || 0, bookmark: bm[p.id] || 0,
-      activity: ac[p.id] || 0, trivia: tv[p.id] || 0,
+      activity: ac[p.id] || 0, trivia: tv[p.id] || 0, card: cd[p.id] || 0,
     };
     const { total, breakdown } = scoreOf(counts, points,
-      { session_checkin: cp[p.id] || 0, trivia: tvp[p.id] || 0 });
+      { session_checkin: cp[p.id] || 0, trivia: tvp[p.id] || 0, card: cdp[p.id] || 0 });
     return { id: p.id, name: p.full_name, photo_url: p.photo_url, score: total, counts, breakdown };
   });
 
@@ -226,16 +257,13 @@ export async function earnedFor(pool, event, registrantId) {
   const points = pointsFor(event);
   const one = (sql, params) => pool.query(sql, params).then(r => r.rows[0] || {});
 
-  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays, tv] = await Promise.all([
+  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays, tv, cards] = await Promise.all([
     one(`SELECT (checked_in_at IS NOT NULL) AS arrived FROM registrants
           WHERE id = $2 AND event_id = $1`, [event.id, registrantId]),
     // Same per-row weighting as the board: a session may carry its own points,
     // so the sum happens in SQL next to the rows and is passed to scoreOf as
     // `fixed` rather than recomputed as count × weight.
-    one(`SELECT count(*)::int AS n, coalesce(sum(coalesce(s.points, $3)), 0)::int AS pts
-           FROM session_check_ins c JOIN sessions s ON s.id = c.session_id
-          WHERE s.event_id = $1 AND c.registrant_id = $2 AND c.checked_in_at IS NOT NULL`,
-      [event.id, registrantId, points.session_checkin]),
+    one(SESSION_POINTS_SQL('AND c.registrant_id = $3'), [event.id, points.session_checkin, registrantId]),
     // Distinct stands, not scans — being scanned twice at one booth is one
     // visit, exactly as the board counts it.
     one(`SELECT count(DISTINCT exhibitor_id)::int AS n FROM leads
@@ -266,6 +294,8 @@ export async function earnedFor(pool, event, registrantId) {
            FROM trivia_answers a JOIN trivia_questions q ON q.id = a.question_id
           WHERE a.event_id = $1 AND a.registrant_id = $2 AND a.correct`,
       [event.id, registrantId, points.trivia]),
+    // Completed progress cards, worth what the board counts them at.
+    one(CARD_POINTS_SQL('AND pc.registrant_id = $3'), [event.id, points.card, registrantId]),
   ]);
 
   let survey = 0, poll = 0;
@@ -282,8 +312,9 @@ export async function earnedFor(pool, event, registrantId) {
     bookmark: bms.n || 0,
     activity: plays.n || 0,
     trivia: tv.n || 0,
+    card: cards.n || 0,
   };
   const { total, breakdown } = scoreOf(counts, points,
-    { session_checkin: sess.pts || 0, trivia: tv.pts || 0 });
+    { session_checkin: sess.pts || 0, trivia: tv.pts || 0, card: cards.pts || 0 });
   return { earned: total, counts, breakdown, points };
 }

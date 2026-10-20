@@ -57,7 +57,10 @@ export async function bulk(pool, table, rows, conflict = 'ON CONFLICT DO NOTHING
 
 export async function resetEvent(pool, world) {
   if (!world.cfg.slug.startsWith('demo-steering-')) throw new Error('refusing to reset a non-demo slug');
-  await pool.query(`DELETE FROM exhibitor_packages WHERE exhibitor_id IN (SELECT id FROM exhibitors WHERE event_id = $1)`, [world.eventId]);
+  // By id OR slug: a simulator run may have rebuilt the event under another id.
+  await pool.query(
+    `DELETE FROM exhibitor_packages WHERE exhibitor_id IN (SELECT x.id FROM exhibitors x JOIN events e ON e.id = x.event_id
+      WHERE e.id = $1 OR (e.slug = $2 AND e.tenant_id = $3))`, [world.eventId, world.cfg.slug, world.tenantId]);
   await pool.query(`DELETE FROM events WHERE id = $1 OR (slug = $2 AND tenant_id = $3)`, [world.eventId, world.cfg.slug, world.tenantId]);
 }
 

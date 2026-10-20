@@ -57,7 +57,7 @@ function consentGranted(consentLog, scope) {
 // the opportunistic sweep in server.js, same shape as every other cron job
 // here (processScheduledEmails, dispatchDueCampaigns, dispatchDueTrivia).
 export async function runVenueRetention(pool) {
-  const [samples, radio, shares] = await Promise.all([
+  const [samples, radio, shares, steering] = await Promise.all([
     pool.query(
       `DELETE FROM venue_position_samples s
         USING events e
@@ -67,8 +67,17 @@ export async function runVenueRetention(pool) {
         USING events e
        WHERE e.id = o.event_id AND e.ends_at IS NOT NULL AND e.ends_at < now() - interval '30 days'`),
     pool.query(`DELETE FROM venue_location_shares WHERE expires_at < now() - interval '1 day'`),
+    // Steering impressions (what each attendee was shown, and the holdout's
+    // would-have-been rows) are kept 90 days after the event ends: long enough
+    // to write the report and re-fit the next edition, no longer.
+    // shortcut: the plan's proposed window (STEERING_PLAN §9), pending the
+    // organizer-facing decision.
+    pool.query(
+      `DELETE FROM steering_impressions i
+        USING events e
+       WHERE e.id = i.event_id AND e.ends_at IS NOT NULL AND e.ends_at < now() - interval '90 days'`),
   ]);
-  return { samples: samples.rowCount, radio: radio.rowCount, shares: shares.rowCount };
+  return { samples: samples.rowCount, radio: radio.rowCount, shares: shares.rowCount, steering_impressions: steering.rowCount };
 }
 
 export default function venueRuntimeRoutes(pool) {

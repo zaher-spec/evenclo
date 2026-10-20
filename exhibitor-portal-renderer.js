@@ -30,6 +30,9 @@ const PORTAL_STRINGS = [
   'Connect your own payment account and money from your products goes straight to you, it never passes through the organizer.',
   'Nothing is connected yet. Your products still show; there is just no way to pay for them.',
   'Your numbers', 'enquiries', 'badge scans', 'total leads', 'confirmed meetings',
+  'Your visit boost', 'visits budgeted', 'visits added so far', 'people shown your stand',
+  'Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.',
+  'Who came', 'Rate a lead 4 or 5 stars and the boost looks for more people like them.',
   'Most asked about', 'Nothing yet, numbers appear as people find your stand.',
   'cost per lead', 'you paid',
   'Your products', 'Add a product', 'Name', 'SKU', 'Price', 'Photo', 'Description',
@@ -558,6 +561,10 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     // another product.
     h += '<div class="card"><h2>' + esc(S['Your numbers']) + '</h2>' +
          '<div class="tiles" id="rep-tiles"></div><div id="rep-products"></div></div>';
+    // Only drawn when the stand bought a visit boost.
+    h += '<div class="card" id="boost-card" hidden><h2>' + esc(S['Your visit boost']) + '</h2>' +
+         '<div class="tiles" id="boost-tiles"></div><div id="boost-more"></div>' +
+         '<p class="sub" style="margin-top:10px">' + esc(S['Rate a lead 4 or 5 stars and the boost looks for more people like them.']) + '</p></div>';
 
     // Sales sit between the catalogue and the gateway, which is the order a
     // vendor actually thinks in: what I sell, what sold, how I get paid.
@@ -739,6 +746,21 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       : '<div class="note">' + esc(S['Nothing yet, numbers appear as people find your stand.']) + '</div>';
   }
 
+  // ---- the visit boost ------------------------------------
+  // "Added" is the difference against attendees who were held out, times the
+  // people shown — and only once both groups are big enough to say.
+  function renderBoost(d){
+    var b = (d.boosts || [])[0], card = qs('#boost-card');
+    if (!b || !card) return;
+    card.hidden = false;
+    var tile = function(n, label){ return '<div class="tile"><div class="tile-n">' + n + '</div><div class="tile-l">' + esc(label) + '</div></div>'; };
+    qs('#boost-tiles').innerHTML = tile(b.budget, S['visits budgeted']) + tile(b.shown, S['people shown your stand']) +
+      (b.incremental != null ? tile(b.incremental, S['visits added so far']) : '');
+    var mix = (b.audience && b.audience.by_type || []).map(function(x){ return esc(x.label) + ' ' + x.n; }).join(' · ');
+    qs('#boost-more').innerHTML = (b.incremental == null ? '<div class="note">' + esc(S['Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.']) + '</div>' : '') +
+      (mix ? '<div class="task-spec" style="margin-top:12px">' + esc(S['Who came']) + '</div><div class="note">' + mix + '</div>' : '');
+  }
+
   // ---- sales ----------------------------------------------
   // Two calls rather than one: the tiles come from the same salesReport() the
   // organizer reads, so a vendor and the organizer can never be shown different
@@ -882,6 +904,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   }
   function loadReport(){
     if (!qs('#rep-tiles')) return Promise.resolve();
+    jreq('/api/exhibitor/boost').then(renderBoost).catch(function(){});
     return jreq('/api/exhibitor/report').then(renderReport).catch(function(){});
   }
 

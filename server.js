@@ -84,6 +84,9 @@ import exhibitorLeadsRoutes from './routes/exhibitor-leads.js';
 import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
 import speakerPortalRoutes from './routes/speaker-portal.js';
 import networkingRoutes from './routes/networking.js';
+import steeringRoutes from './routes/steering.js';
+import { runSteeringPace } from './steering-pace.js';
+import { dispatchSteeringPushes } from './steering-push.js';
 import exhibitorProductsRoutes from './routes/exhibitor-products.js';
 import vacanciesRoutes, { loadJobBoard, loadInterests, appliedKeys } from './routes/vacancies.js';
 import { renderJobsHtml } from './jobs-renderer.js';
@@ -410,6 +413,18 @@ app.post('/internal/cron/dispatch-trivia', async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// Attendee steering's live loop (docs/STEERING_PLAN.md P3): pace every goal,
+// then send the session nudges and the evening digest that are due. Same shape
+// as dispatch-trivia; the push claim is a row in steering_impressions, so a
+// Scheduler run overlapping the fallback still sends each push once.
+app.post('/internal/cron/steering-pace', async (req, res) => {
+  const secret = process.env.CRON_KEY;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
+  try { res.json({ paced: await runSteeringPace(pool), pushes: await dispatchSteeringPushes(pool) }); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
   const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
@@ -445,6 +460,7 @@ app.use((req, res, next) => {
     dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
     sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
     dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
+    runSteeringPace(pool).then(() => dispatchSteeringPushes(pool)).catch(err => console.error('steering:', err.message));
     runVenueRetention(pool).catch(err => console.error('venue-retention:', err.message));
   }
   next();
@@ -531,6 +547,7 @@ app.use('/api', exhibitorPortalRoutes(pool));
 app.use('/api', exhibitorLeadsRoutes(pool));
 app.use('/api', speakerPortalRoutes(pool));
 app.use('/api', networkingRoutes(pool));
+app.use('/api', steeringRoutes(pool));       // attendee steering: For You feed, Your day
 app.use('/api', exhibitorProductsRoutes(pool));
 app.use('/api', vacanciesRoutes(pool));   // career fairs: jobs, the board, applying
 

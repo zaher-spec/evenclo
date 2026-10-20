@@ -13,11 +13,18 @@ import pg from 'pg';
 import jwt from 'jsonwebtoken';
 import steeringAdminRoutes from '../routes/steering-admin.js';
 import programRoutes from '../routes/program.js';
+import steeringRoutes from '../routes/steering.js';
+import { inHoldout } from '../steering.js';
+import { dispatchSteeringPushes } from '../steering-push.js';
+import { runSteeringPace } from '../steering-pace.js';
+import { earnedFor, loadBoard, DEFAULT_POINTS } from '../leaderboard.js';
+import { activeBoosts, lookalikeTokens, boostReport } from '../steering-boosts.js';
 import { openSlots, bookMeeting, loadParty, inProtected, respondToMeeting } from '../meetings.js';
 import { buildWorld, uid } from './steering-world.mjs';
 import { seedEvent } from './seed-steering-demo.mjs';
 
 process.env.JWT_SECRET = 'test-secret';
+process.env.ALLOW_EVENT_ID_HEADER = '1';   // the public routers resolve the event from X-Event-ID in tests
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres://postgres@localhost:5433/evenclo' });
 const app = express();
 app.use(express.json());
@@ -188,6 +195,268 @@ await t('caps: one row per goal item, replacing the last run', async () => {
   await pool.query(`DELETE FROM steering_caps WHERE event_id = $1`, [ev.id]);
 });
 
-srv.close(); await pool.end();
+console.log('\nP2 goals');
+const goalBody = { label: 'Fill the panel', target_kind: 'session', target_ids: [key.id], metric: 'fill_pct', target_value: 0.55 };
+let goalId;
+await t('a goal is created, scoped, and caps follow it in the same request', async () => {
+  await pool.query(`DELETE FROM steering_goals WHERE event_id = $1`, [ev.id]);
+  const r = await call(bearer(owner), 'POST', `/events/${ev.id}/steering/goals`, goalBody);
+  eq(r.status, 201); goalId = r.data.goal.id;
+  ok(r.data.caps && r.data.caps.caps.length === 1, 'caps recomputed: ' + JSON.stringify(r.data.caps).slice(0, 120));
+  eq((await pool.query(`SELECT count(*)::int n FROM steering_caps WHERE event_id = $1`, [ev.id])).rows[0].n, 1);
+});
+await t('a goal is refused for an id from another event, a mismatched measure, or a bad target', async () => {
+  const past = buildWorld(2025);
+  eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/goals`, { ...goalBody, target_ids: [past.sessions[0].id] })).status, 400);
+  eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/goals`, { ...goalBody, metric: 'visits' })).status, 400);
+  eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/goals`, { ...goalBody, target_value: 7 })).status, 400);
+  eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/goals`, { ...goalBody, label: ' ' })).status, 400);
+});
+await t('a goal window on the venue clock', async () => {
+  const r = await call(bearer(owner), 'PATCH', `/events/${ev.id}/steering/goals/${goalId}`,
+    { starts_at_local: '2026-11-10T09:00', ends_at_local: '2026-11-17T15:45' });
+  eq(r.status, 200);
+  eq(new Date(r.data.goal.ends_at).toISOString(), '2026-11-17T13:45:00.000Z', 'Cairo is UTC+2 in November');
+});
+await t('a viewer can read goals and the report, not write them; another tenant sees nothing', async () => {
+  eq((await call(bearer(viewer), 'GET', `/events/${ev.id}/steering/goals`)).status, 200);
+  eq((await call(bearer(viewer), 'POST', `/events/${ev.id}/steering/goals`, goalBody)).status, 403);
+  eq((await call(bearer(viewer), 'GET', `/events/${ev.id}/steering/report`)).status, 200);
+  if (stranger) eq((await call(bearer(stranger), 'PATCH', `/events/${ev.id}/steering/goals/${goalId}`, { label: 'x' })).status, 404);
+});
+
+console.log('\nP2 the feed');
+const feedApp = express();
+feedApp.use(express.json());
+feedApp.use('/api', steeringRoutes(pool));
+const FPORT = 4612;
+const fsrv = feedApp.listen(FPORT);
+const api = async (method, p, body) => {
+  const r = await fetch(`http://localhost:${FPORT}/api${p}`, { method,
+    headers: { 'Content-Type': 'application/json', 'X-Event-ID': ev.id }, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, data: await r.json().catch(() => ({})) };
+};
+// share 1 so every request is a steering request; the feed never says which.
+await pool.query(`UPDATE events SET steering_enabled = true, steering_settings = '{"share":1}' WHERE id = $1`, [ev.id]);
+await pool.query(`UPDATE steering_goals SET starts_at = now() - interval '1 day' WHERE id = $1`, [goalId]);
+const S0 = { holdout: 0.10 };
+const people = world.people.filter(p => p.interests.length);
+const treatedP = people.find(p => !inHoldout(ev.id, p.id, S0.holdout) && p.interests.some(i => [3, 0].includes(i.i)) && !p.bookmarks.includes(key.id));
+const holdP = people.find(p => inHoldout(ev.id, p.id, S0.holdout) && p.interests.some(i => [3, 0].includes(i.i)) && !p.bookmarks.includes(key.id));
+try {
+  await t('no credential, no feed', async () => { eq((await api('GET', '/feed')).status, 401); });
+  await t('the feed answers with items and nothing that says steered', async () => {
+    const r = await api('GET', `/feed?t=${treatedP.qr}`);
+    eq(r.status, 200); ok(r.data.items.length > 0 && r.data.items.length <= 10);
+    const text = JSON.stringify(r.data);
+    ok(!/steer|shadow|goal|meta/i.test(text), 'leaks steering: ' + text.slice(0, 200));
+    ok(r.data.items.every(i => Array.isArray(i.reasons) && i.reasons.length), 'every card has a reason');
+  });
+  await t('a treated attendee is steered to the goal session, and it is logged', async () => {
+    for (let k = 0; k < 4; k++) await api('GET', `/feed?t=${treatedP.qr}`);
+    const { rows } = await pool.query(
+      `SELECT item_id::text AS id, goal_key FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2 AND steered`, [ev.id, treatedP.id]);
+    ok(rows.length > 0, 'steered at least once');
+    ok(rows.every(r => r.id === key.id && r.goal_key === `goal:${goalId}`));
+  });
+  await t('a holdout member is never steered; what they would have seen is a shadow row', async () => {
+    for (let k = 0; k < 5; k++) await api('GET', `/feed?t=${holdP.qr}`);
+    const { rows } = await pool.query(
+      `SELECT steered, shadow, item_id::text AS id FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2`, [ev.id, holdP.id]);
+    ok(rows.length && !rows.some(r => r.steered), 'no steered rows');
+    ok(rows.some(r => r.shadow && r.id === key.id), 'a shadow row for the goal session');
+    const { rows: [n] } = await pool.query(`SELECT count(*)::int AS n FROM steering_impressions WHERE event_id = $1 AND shadow AND NOT registrant_id = ANY($2::uuid[])`,
+      [ev.id, world.people.filter(p => inHoldout(ev.id, p.id, S0.holdout)).map(p => p.id)]);
+    eq(n.n, 0, 'shadow rows only ever for holdout members');
+  });
+  await t('a dismissed session never comes back; undo brings it back', async () => {
+    const first = (await api('GET', `/feed?t=${treatedP.qr}`)).data.items.find(i => i.kind === 'session');
+    eq((await api('POST', `/feed/dismiss?t=${treatedP.qr}`, { kind: 'session', id: first.id })).status, 200);
+    for (let k = 0; k < 3; k++) ok(!(await api('GET', `/feed?t=${treatedP.qr}`)).data.items.some(i => i.id === first.id));
+    eq((await api('DELETE', `/feed/dismiss?t=${treatedP.qr}`, { kind: 'session', id: first.id })).status, 200);
+  });
+  await t('a dismissal of something not in this event is refused', async () => {
+    eq((await api('POST', `/feed/dismiss?t=${treatedP.qr}`, { kind: 'session', id: buildWorld(2025).sessions[0].id })).status, 400);
+  });
+  await t('fatigue: cards shown again and again give way to others', async () => {
+    const p = people.find(x => !inHoldout(ev.id, x.id, 0.1) && x.interests.length >= 3);
+    const a = (await api('GET', `/feed?t=${p.qr}`)).data.items.map(i => i.id);
+    for (let k = 0; k < 6; k++) await api('GET', `/feed?t=${p.qr}`);
+    const b = (await api('GET', `/feed?t=${p.qr}`)).data.items.map(i => i.id);
+    ok(a.join() !== b.join(), 'the list moved');
+  });
+  await t('Your day: at most six sessions, no clashes, nothing saved until confirmed', async () => {
+    const p = people.find(x => x.interests.length >= 2 && !inHoldout(ev.id, x.id, 0.1) && x.id !== treatedP.id);
+    const before = (await pool.query(`SELECT count(*)::int n FROM session_bookmarks WHERE registrant_id = $1`, [p.id])).rows[0].n;
+    const r = await api('GET', `/feed/day?t=${p.qr}&date=${world.cfg.days[0]}`);
+    eq(r.status, 200); ok(r.data.sessions.length <= 6);
+    const s = r.data.sessions;
+    for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) {
+      ok(!(+new Date(s[i].starts_at) < +new Date(s[j].ends_at) && +new Date(s[j].starts_at) < +new Date(s[i].ends_at)), 'no clash');
+    }
+    eq((await pool.query(`SELECT count(*)::int n FROM session_bookmarks WHERE registrant_id = $1`, [p.id])).rows[0].n, before);
+    const fresh = s.filter(x => !x.saved).map(x => x.id);
+    if (fresh.length) {
+      const c = await api('POST', `/feed/day/confirm?t=${p.qr}`, { session_ids: [...fresh, buildWorld(2025).sessions[0].id] });
+      eq(c.status, 200); eq(c.data.saved, fresh.length, 'a foreign id saves nothing');
+    }
+  });
+  await t('the report counts shown vs holdout per goal, and flags small arms', async () => {
+    const r = await call(bearer(owner), 'GET', `/events/${ev.id}/steering/report`);
+    eq(r.status, 200);
+    const g = r.data.goals.find(x => x.id === goalId);
+    ok(g.treated.n >= 1 && g.control.n >= 1);
+    ok(g.notes.some(n => /Too few people/.test(n)));
+    eq(r.data.over_cap.length, 0);
+    const csv = await fetch(`http://localhost:${PORT}/dashboard/api/events/${ev.id}/steering/report.csv`, { headers: { Authorization: `Bearer ${bearer(owner)}` } });
+    eq(csv.status, 200); ok((await csv.text()).startsWith('goal,'));
+  });
+} finally {
+  await pool.query(`UPDATE events SET steering_enabled = false, steering_settings = NULL WHERE id = $1`, [ev.id]);
+  await pool.query(`DELETE FROM steering_goals WHERE event_id = $1`, [ev.id]);
+  await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1`, [ev.id]);
+  await pool.query(`DELETE FROM steering_caps WHERE event_id = $1`, [ev.id]);
+}
+
+console.log('\nP3 pushes, bonus points, progress cards, days');
+await seedEvent(pool, world);
+const { rows: [ev3] } = await pool.query(`UPDATE events SET steering_enabled = true WHERE id = $1 RETURNING *`, [ev.id]);
+const keyStart = +key.starts_at;
+const { rows: [g3] } = await pool.query(
+  `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at, bonus_multiplier)
+   VALUES ($1,'Panel','session',$2,'fill_pct',0.6,$3,$4,2) RETURNING *`, [ev.id, [key.id], new Date(keyStart - 7 * 864e5), key.ends_at]);
+try {
+  await t('session pushes: claimed once, holdout gets shadows and is never sent anything', async () => {
+    const sent = [];
+    const send = async (_p, { registrantIds }, payload) => { sent.push(...registrantIds.map(id => [id, payload])); return {}; };
+    const now = new Date(keyStart - 12 * 60000);
+    const a = await dispatchSteeringPushes(pool, { now, force: true, send });
+    ok(a.sent > 0, 'some pushes went out: ' + JSON.stringify(a));
+    ok(sent.every(([id]) => !inHoldout(ev.id, id, 0.1)), 'nobody in the holdout was sent anything');
+    ok(sent.every(([, p]) => p.data.session_id === key.id && typeof p.title === 'string' && /14:45/.test(p.body)));
+    const b = await dispatchSteeringPushes(pool, { now: new Date(now.getTime() + 60000), force: true, send });
+    eq(b.sent, 0, 'a retried cron sends nothing twice'); eq(b.shadow, 0);
+    const { rows: [n] } = await pool.query(`SELECT count(*)::int n FROM steering_impressions WHERE event_id = $1 AND surface = 'push' AND shadow`, [ev.id]);
+    eq(n.n, a.shadow, 'shadows recorded for the holdout');
+    const none = await dispatchSteeringPushes(pool, { now });   // FCM not configured, not forced
+    eq(none.sent, 0); ok(/not configured/.test(none.skipped), 'nothing claimed when a push cannot be delivered');
+  });
+  await t('the evening digest goes once, in the digest hour, about tomorrow', async () => {
+    const sent = [];
+    const send = async (_p, { registrantIds }, payload) => { sent.push(payload); return {}; };
+    const at19 = new Date(`${world.cfg.days[0]}T19:02:00+02:00`);
+    const a = await dispatchSteeringPushes(pool, { now: at19, force: true, send });
+    ok(a.sent > 0 && sent.every(p => p.data.type === 'digest' && p.data.date === world.cfg.days[1]));
+    eq((await dispatchSteeringPushes(pool, { now: new Date(at19.getTime() + 5 * 60000), force: true, send })).sent, 0);
+    eq((await dispatchSteeringPushes(pool, { now: new Date(`${world.cfg.days[0]}T17:02:00+02:00`), force: true, send })).sent, 0, 'not outside the hour');
+  });
+  await t('pacing writes urgency and delivered for a live goal', async () => {
+    const moved = await runSteeringPace(pool, { now: new Date(keyStart - 3600e3) });
+    ok(moved >= 1);
+    const { rows: [s] } = await pool.query(`SELECT urgency, delivered FROM steering_state WHERE event_id = $1 AND key = $2`, [ev.id, `goal:${g3.id}`]);
+    ok(s && s.urgency >= 0.1 && s.urgency <= 10 && s.delivered > 0, JSON.stringify(s));
+  });
+  await t('bonus points: 2× for a goal session checked into inside the window, not outside it', async () => {
+    const [a, b] = world.people.slice(10, 12);
+    await pool.query(`INSERT INTO session_check_ins (event_id, session_id, registrant_id, checked_in_at) VALUES ($1,$2,$3,$4)`,
+      [ev.id, key.id, a.id, new Date(keyStart + 60000)]);
+    await pool.query(`INSERT INTO session_check_ins (event_id, session_id, registrant_id, checked_in_at) VALUES ($1,$2,$3,$4)`,
+      [ev.id, key.id, b.id, new Date(+key.ends_at + 60000)]);       // after the goal's window
+    const ea = await earnedFor(pool, ev3, a.id), eb = await earnedFor(pool, ev3, b.id);
+    eq(ea.breakdown.session_checkin, 2 * DEFAULT_POINTS.session_checkin);
+    eq(eb.breakdown.session_checkin, DEFAULT_POINTS.session_checkin);
+    const r = await api('GET', `/progress?t=${a.qr}`);
+    eq(r.status, 200); eq(r.data.bonuses[0]?.multiplier, 2);
+    eq((await api('GET', `/progress?t=${b.qr}`)).data.bonuses.length, 0);
+    const board = await loadBoard(pool, ev3, { limit: 2000 });
+    eq(board.ranked.find(x => x.id === a.id).breakdown.session_checkin, 2 * DEFAULT_POINTS.session_checkin, 'the board agrees with the wallet');
+  });
+  await t('progress cards: validated, counted from real rows, finished once, worth points, next one offered', async () => {
+    eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/cards`, { title: 'x', kind: 'laps', target: 3 })).status, 400);
+    eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/cards`, { title: 'x', kind: 'stands', target: 0 })).status, 400);
+    eq((await call(bearer(owner), 'POST', `/events/${ev.id}/steering/cards`, { title: 'x', kind: 'sessions', target: 2, scope_ids: [buildWorld(2025).tracks[0].id] })).status, 400);
+    eq((await call(bearer(viewer), 'POST', `/events/${ev.id}/steering/cards`, { title: 'x', kind: 'stands', target: 2 })).status, 403);
+    const c1 = await call(bearer(owner), 'POST', `/events/${ev.id}/steering/cards`, { title: 'Visit two stands in Hall 1', kind: 'stands', target: 2, head_start: 1, reward_points: 50, scope_ids: [world.halls[0].id], sort_order: 0 });
+    eq(c1.status, 201);
+    const c2 = await call(bearer(owner), 'POST', `/events/${ev.id}/steering/cards`, { title: 'Two meetings', kind: 'meetings', target: 2, sort_order: 1 });
+    eq(c2.status, 201);
+    const p = world.people[20];
+    let r = await api('GET', `/progress?t=${p.qr}`);
+    eq(r.data.cards[0].done, 1); eq(r.data.cards[0].of, 3); eq(r.data.cards[0].current, true);
+    const hall1 = world.exhibitors.filter(x => x.hall.id === world.halls[0].id).slice(0, 2);
+    const hall2 = world.exhibitors.find(x => x.hall.id === world.halls[1].id);
+    for (const x of [...hall1, hall2]) {
+      await pool.query(`INSERT INTO leads (event_id, exhibitor_id, registrant_id, captured_at) VALUES ($1,$2,$3,now()) ON CONFLICT DO NOTHING`, [ev.id, x.id, p.id]);
+    }
+    r = await api('GET', `/progress?t=${p.qr}`);
+    eq(r.data.cards[0].done, 3, 'two Hall 1 stands + the head start; the Hall 2 one does not count');
+    eq(r.data.cards[0].complete, true); eq(r.data.cards[1].current, true, 'the next card is offered');
+    await api('GET', `/progress?t=${p.qr}`);
+    eq((await pool.query(`SELECT count(*)::int n FROM progress_card_completions WHERE registrant_id = $1`, [p.id])).rows[0].n, 1, 'recorded once');
+    const e = await earnedFor(pool, ev3, p.id);
+    eq(e.breakdown.card, 50, 'worth its own reward');
+  });
+  await t('days attended: venue days, attended or not, with no word for a missed one', async () => {
+    const p = world.people[30];
+    await pool.query(`INSERT INTO checkin_scans (event_id, registrant_id, action, scanned_at) VALUES ($1,$2,'in',$3)`,
+      [ev.id, p.id, new Date(`${world.cfg.days[0]}T09:00:00+02:00`)]);
+    const r = await api('GET', `/me/days?t=${p.qr}`);
+    eq(r.status, 200);
+    eq(JSON.stringify(r.data.days), JSON.stringify([{ date: world.cfg.days[0], attended: true }, { date: world.cfg.days[1], attended: false }]));
+    ok(!/miss|broke|lost/i.test(JSON.stringify(r.data)));
+  });
+  await t('Live: goals with what is due now; a viewer may read it', async () => {
+    const r = await call(bearer(viewer), 'GET', `/events/${ev.id}/steering/live`);
+    eq(r.status, 200); ok(Array.isArray(r.data.goals) && Array.isArray(r.data.rooms));
+    ok(r.data.goals.some(g => g.id === g3.id && g.total === Math.round(0.6 * key.capacity)));
+  });
+} finally {
+  await seedEvent(pool, world);
+}
+
+console.log('\nP4 paid boosts');
+await seedEvent(pool, world);
+const stand = world.exhibitors[30];
+try {
+  await t('a boost is derived from a package entitlement; cancelling the package ends it', async () => {
+    await pool.query(`INSERT INTO exhibitor_entitlements (exhibitor_package_id, kind, quantity, config, status) VALUES ($1,'steering_boost',2,'{"visits":40}','pending')`, [stand.packageId]);
+    const b = await activeBoosts(pool, ev);
+    eq(b.length, 1); eq(b[0].budget, 80); eq(b[0].exhibitor_id, stand.id);
+    ok(b[0].bid > 0, 'bid = price per budgeted visit');
+    await pool.query(`UPDATE exhibitor_packages SET status = 'cancelled' WHERE id = $1`, [stand.packageId]);
+    eq((await activeBoosts(pool, ev)).length, 0);
+    await pool.query(`UPDATE exhibitor_packages SET status = 'confirmed' WHERE id = $1`, [stand.packageId]);
+  });
+  await t('lookalike tokens use interests, type and choice answers — never gender or governorate', async () => {
+    const tok = await lookalikeTokens(pool, ev);
+    const all = [...tok.values()].flatMap(s => [...s]);
+    const F = (k) => uid('steering-demo', 2026, 'field', k);
+    ok(all.some(x => x.startsWith(`a:${F('role')}=`)), 'the role question is a token');
+    ok(!all.some(x => x.startsWith(`a:${F('gender')}=`) || x.startsWith(`a:${F('governorate')}=`)), 'protected answers never are');
+    ok(all.some(x => x.startsWith('i:')) && all.some(x => x.startsWith('t:')));
+  });
+  await t('with no organizer goal, a boosted stand is served to people it is relevant to — and the feed never says so', async () => {
+    await pool.query(`UPDATE events SET steering_enabled = true, steering_settings = '{"share":1}' WHERE id = $1`, [ev.id]);
+    const fans = world.people.filter(p => !inHoldout(ev.id, p.id, 0.1) && p.interests.some(i => stand.interests.includes(i.i))).slice(0, 25);
+    for (const p of fans) {
+      const r = await api('GET', `/feed?t=${p.qr}`);
+      ok(!/boost|steer|shadow/i.test(JSON.stringify(r.data)));
+    }
+    const { rows } = await pool.query(
+      `SELECT DISTINCT goal_key, item_id::text AS id FROM steering_impressions WHERE event_id = $1 AND steered`, [ev.id]);
+    ok(rows.length > 0 && rows.every(r => r.goal_key.startsWith('boost:') && r.id === stand.id), JSON.stringify(rows));
+  });
+  await t('the boost report: too few to tell, audience folded below ten, no people', async () => {
+    const [b] = await boostReport(pool, ev, stand.id);
+    eq(b.budget, 80); ok(b.shown > 0);
+    eq(b.incremental, null); ok(/Too few people/.test(b.note));
+    ok(!JSON.stringify(b).match(/@example\.com|registrant_id/), 'aggregates only');
+    for (const x of [...b.audience.by_type, ...b.audience.by_interest]) ok(x.label === 'Other' || x.n >= 10);
+  });
+} finally {
+  await seedEvent(pool, world);
+}
+
+fsrv.close(); srv.close(); await pool.end();
 console.log(`\nsteering-routes: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

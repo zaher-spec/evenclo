@@ -3961,6 +3961,7 @@ function entitlementLabel(e) {
     case 'lead_retrieval':  return `${n} lead-retrieval licence${n > 1 ? 's' : ''}`;
     case 'ad_placement':    return 'Advertising placement';
     case 'bag_insert':      return `${n} bag insert${n > 1 ? 's' : ''}`;
+    case 'steering_boost':  return `${n * (Number(c.visits) || 0)} suggested visits from interested attendees`;
     default: return null;
   }
 }

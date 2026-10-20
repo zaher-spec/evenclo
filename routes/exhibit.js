@@ -74,6 +74,7 @@ export async function listExhibitPackages(pool, ev) {
       includes: ents.rows.map(e => ({
         kind: e.kind, quantity: e.quantity,
         size_cm: e.kind === 'booth_space' ? { w: e.config.width_cm, h: e.config.height_cm } : undefined,
+        visits: e.kind === 'steering_boost' ? e.config.visits : undefined,
       })),
       has_booth_space: hasBoothSpace(ents.rows),
       selection_mode: selection,

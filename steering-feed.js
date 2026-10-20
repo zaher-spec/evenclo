@@ -1,0 +1,384 @@
+// steering-feed.js
+// The For You feed and Your day (docs/STEERING_PLAN.md P2). This file is the
+// orchestration: it reads (event-scoped, through the same catalogue the
+// simulator uses), asks the organic recommenders for this person's list, asks
+// steering.js#chooseSteered whether one slot serves a goal, and logs what was
+// shown. Every rule lives in steering.js, session-recommendations.js and
+// matchmaking.js — this file only wires them.
+//
+// What an attendee sees is never marked as steered (decision 1 in the plan):
+// the item they are shown is one the organic rules already approved for them,
+// carrying its own organic reasons.
+
+import { recommendSessions, overlaps } from './session-recommendations.js';
+import { rankCandidates, weightsFor } from './matchmaking.js';
+import { BUSY_STATUSES } from './meetings.js';
+import { safeTz } from './tz.js';
+import {
+  settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
+  chooseSteered, itemKey,
+} from './steering.js';
+import { loadCatalog, goalItemKeys, loadProgress } from './steering-load.js';
+import { waitEstimate } from './activity-queue.js';
+
+// shortcut: per-instance, per-event cache of the reads that are the same for
+// every attendee (the programme, the stands, social-proof counts, the follow
+// rate). 60 s on the request path; a multi-instance deploy just warms more
+// caches. Move to a shared cache only if the event grows past ~50k attendees.
+const cache = new Map();
+// For the simulator, which rebuilds an event under the same id between runs.
+export function clearFeedCache() { cache.clear(); }
+async function cached(key, ttl, load) {
+  const hit = cache.get(key);
+  if (hit && ttl > 0 && Date.now() - hit.at < ttl) return hit.value;
+  const value = await load();
+  cache.set(key, { at: Date.now(), value });
+  return value;
+}
+
+export const venueDate = (d, tz) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: safeTz(tz), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(d));
+
+// A conversion is what the steered card asked for, done within three hours of
+// being shown: the session saved or attended, the stand scanned or booked.
+export async function followRate(pool, event) {
+  const { rows: [r] } = await pool.query(
+    `SELECT count(*)::int AS n,
+            count(*) FILTER (WHERE
+              (i.item_kind = 'session' AND (
+                 EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.event_id = i.event_id AND b.session_id = i.item_id
+                          AND b.registrant_id = i.registrant_id AND b.created_at > i.shown_at AND b.created_at <= i.shown_at + interval '3 hours')
+              OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = i.event_id AND c.session_id = i.item_id
+                          AND c.registrant_id = i.registrant_id AND c.checked_in_at > i.shown_at AND c.checked_in_at <= i.shown_at + interval '3 hours')))
+              OR (i.item_kind = 'exhibitor' AND (
+                 EXISTS (SELECT 1 FROM leads l WHERE l.event_id = i.event_id AND l.exhibitor_id = i.item_id AND l.deleted_at IS NULL
+                          AND l.registrant_id = i.registrant_id AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours')
+              OR EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = i.event_id AND m.to_exhibitor_id = i.item_id
+                          AND m.from_registrant_id = i.registrant_id AND m.created_at > i.shown_at AND m.created_at <= i.shown_at + interval '3 hours')))
+            )::int AS hits
+       FROM steering_impressions i
+      WHERE i.event_id = $1 AND i.steered AND NOT i.shadow`, [event.id]);
+  return r;
+}
+
+async function eventWide(pool, event, ttl) {
+  return cached(`ew:${event.id}`, ttl, async () => {
+    const [catalog, pop, social, types] = await Promise.all([
+      loadCatalog(pool, event),
+      pool.query(`SELECT count(*)::int AS n FROM registrants WHERE event_id = $1 AND status = 'confirmed' AND exhibitor_id IS NULL`, [event.id]),
+      // Social proof: how many people of each attendee type saved or attended
+      // each session. Counts only, never who.
+      pool.query(
+        `SELECT x.session_id::text AS sid, r.attendee_type_id::text AS tid, count(DISTINCT x.registrant_id)::int AS n
+           FROM (SELECT session_id, registrant_id FROM session_bookmarks WHERE event_id = $1
+                 UNION SELECT session_id, registrant_id FROM session_check_ins WHERE event_id = $1 AND checked_in_at IS NOT NULL) x
+           JOIN registrants r ON r.id = x.registrant_id AND r.event_id = $1
+          WHERE r.attendee_type_id IS NOT NULL GROUP BY 1, 2`, [event.id]),
+      pool.query(`SELECT id::text AS id, name FROM event_attendee_types WHERE event_id = $1`, [event.id]),
+    ]);
+    const proof = new Map(), saves = new Map();
+    for (const r of social.rows) {
+      proof.set(`${r.sid}:${r.tid}`, r.n);
+      saves.set(r.sid, (saves.get(r.sid) || 0) + r.n);
+    }
+    return { catalog, population: pop.rows[0].n, proof, saves, typeName: new Map(types.rows.map(t => [t.id, t.name])) };
+  });
+}
+
+// Everything for one person, plus the live counters steering reads. All of it
+// WHERE event_id = $1 (scripts/test-steering-fence.mjs).
+export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
+  const tz = safeTz(event.timezone);
+  const today = venueDate(now, tz);
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards] = await Promise.all([
+    eventWide(pool, event, ttl),
+    pool.query(
+      `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
+         JOIN event_interests ei ON ei.id = ri.interest_id
+        WHERE ei.event_id = $1 AND ri.registrant_id = $2`, [event.id, viewer.id]),
+    pool.query(`SELECT session_id::text AS id FROM session_bookmarks WHERE event_id = $1 AND registrant_id = $2`, [event.id, viewer.id]),
+    pool.query(
+      `SELECT starts_at, ends_at, to_exhibitor_id::text AS xid FROM meetings
+        WHERE event_id = $1 AND status = ANY($3) AND (from_registrant_id = $2 OR to_registrant_id = $2)`,
+      [event.id, viewer.id, BUSY_STATUSES]),
+    pool.query(
+      `SELECT DISTINCT exhibitor_id::text AS id FROM leads
+        WHERE event_id = $1 AND registrant_id = $2 AND deleted_at IS NULL`, [event.id, viewer.id]),
+    pool.query(
+      `SELECT target_kind AS kind, target_id::text AS id FROM networking_dismissals
+        WHERE event_id = $1 AND registrant_id = $2`, [event.id, viewer.id]),
+    // Shown to this person today (venue date), for fatigue; and how often they
+    // were steered — or, in the holdout, WOULD have been — for the per-day cap.
+    // Counting shadows toward the cap keeps both arms on one decision path
+    // (Johnson, Lewis & Nubbemeyer's "predicted ghost ads"): otherwise holdout
+    // members collect would-be impressions on occasions a treated attendee is
+    // already capped out of, and the comparison is no longer like for like.
+    pool.query(
+      `SELECT item_kind AS kind, item_id::text AS id, count(*) FILTER (WHERE NOT shadow)::int AS n,
+              count(*) FILTER (WHERE steered OR shadow)::int AS steered
+         FROM steering_impressions
+        WHERE event_id = $1 AND registrant_id = $2
+          AND (shown_at AT TIME ZONE $3)::date = $4::date
+        GROUP BY 1, 2`, [event.id, viewer.id, tz, today]),
+    // Nudges already issued per item: distinct people, the unit caps count.
+    pool.query(
+      `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
+         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1, 2`, [event.id]),
+    // Who is in each room right now.
+    pool.query(
+      `SELECT c.session_id::text AS id, count(*)::int AS n FROM session_check_ins c
+         JOIN sessions s ON s.id = c.session_id AND s.event_id = $1
+        WHERE c.event_id = $1 AND c.checked_in_at IS NOT NULL AND c.checked_out_at IS NULL
+          AND s.starts_at <= $2 AND s.ends_at > $2 GROUP BY 1`, [event.id, now]),
+    pool.query(
+      `SELECT * FROM steering_goals WHERE event_id = $1 AND active AND NOT held_out
+          AND starts_at <= $2 AND ends_at > $2`, [event.id, now]),
+    pool.query(`SELECT key, urgency, delivered FROM steering_state WHERE event_id = $1`, [event.id]),
+    pool.query(`SELECT item_kind AS kind, item_id::text AS id, cap FROM steering_caps WHERE event_id = $1`, [event.id]),
+    cached(`follow:${event.id}`, ttl, () => followRate(pool, event)),
+    // Stands taking meetings right now, per stand (P3 saturation).
+    pool.query(
+      `SELECT x::text AS id, count(*)::int AS n FROM meetings m, unnest(ARRAY[m.to_exhibitor_id, m.from_exhibitor_id]) x
+        WHERE m.event_id = $1 AND m.status = 'confirmed' AND m.starts_at <= $2 AND m.ends_at > $2 AND x IS NOT NULL
+        GROUP BY 1`, [event.id, now]),
+    // Queues with a round clock: the only stands whose wait can be stated.
+    pool.query(
+      `SELECT a.exhibitor_id::text AS id, a.capacity, a.round_seconds,
+              (SELECT count(*) FROM activity_queue q WHERE q.event_id = $1 AND q.activity_id = a.id AND q.status = 'waiting')::int AS waiting
+         FROM exhibitor_activities a WHERE a.event_id = $1 AND a.status = 'active' AND a.round_seconds IS NOT NULL`, [event.id]),
+    loadProgress(pool, event, viewer.id, { now, record: false }),
+  ]);
+  return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
+    dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
+    state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards };
+}
+
+// The organic list for one person: sessions from session-recommendations.js,
+// stands from matchmaking.js, with nothing they dismissed, nothing they have
+// already done, and relevance faded by how often it was ignored today.
+function organicFor(ctx, event, viewer, S, now) {
+  const { catalog } = ctx.ew;
+  const byId = new Map(catalog.sessions.map(s => [s.id, s]));
+  const saved = new Set(ctx.saved);
+  const savedSpeakerIds = new Set();
+  for (const id of saved) for (const sp of byId.get(id)?.speakers || []) savedSpeakerIds.add(sp.id);
+  const dismissed = new Set(ctx.dismissed.map(d => `${d.kind}:${d.id}`));
+  const shownToday = new Map(ctx.shown.map(r => [`${r.kind}:${r.id}`, r.n]));
+  const interests = Object.fromEntries(ctx.mine.map(r => [r.id, r.source]));
+  // Their saved sessions AND their meetings are busy time: a suggestion they
+  // cannot attend is how the tab loses its credibility.
+  const busy = [...[...saved].map(id => byId.get(id)).filter(Boolean), ...ctx.meetings]
+    .map(x => ({ starts_at: x.starts_at, ends_at: x.ends_at }));
+
+  const sessions = recommendSessions({ interests, savedSessionIds: saved, savedSlots: busy, savedSpeakerIds },
+    catalog.sessions, { limit: 50, now })
+    .filter(s => !dismissed.has(`session:${s.id}`))
+    .map(s => ({ ...s, kind: 'session', r: normRel(s.score, S.rhoSession) * fatigueMul(shownToday.get(`session:${s.id}`) || 0, S.fatigue),
+      slot: new Date(s.starts_at).toISOString() }));
+
+  const party = {
+    kind: 'attendee', id: viewer.id, interestLabels: catalog.interestLabels,
+    interests: Object.keys(interests), inferred: Object.keys(interests).filter(k => interests[k] === 'inferred'),
+    sessions: [...saved], scannedBy: ctx.scans,
+  };
+  // Stands they already visited or are meeting are done; dismissed ones are gone.
+  const exclude = new Set([...ctx.scans, ...ctx.meetings.map(m => m.xid).filter(Boolean)].map(id => `exhibitor:${id}`));
+  for (const d of ctx.dismissed) if (d.kind === 'exhibitor') exclude.add(`exhibitor:${d.id}`);
+  const booths = rankCandidates(party, catalog.exhibitors, { weights: weightsFor(event), exclude, limit: 50 })
+    .map(x => ({ ...x, kind: 'exhibitor', r: normRel(x.score, S.rhoExhibitor) * fatigueMul(shownToday.get(`exhibitor:${x.id}`) || 0, S.fatigue),
+      slot: null }));
+
+
+  // Goal gradient (Kivetz et al.): an item that moves this person's current
+  // progress card forward gets +0.1 × (1 − d), stronger as the card nears its
+  // end. Only items that already have a reason are touched.
+  const card = (ctx.cards || []).find(c => c.current);
+  if (card) {
+    const scope = new Set((card.scope_ids || []).map(String));
+    const lift = 0.1 * (1 - card.d);
+    if (card.kind === 'sessions') for (const s of sessions) if (!scope.size || scope.has(s.track_id)) s.r = Math.min(1, s.r + lift);
+    if (card.kind === 'stands') for (const x of booths) if (!scope.size || scope.has(x.hall_id)) x.r = Math.min(1, x.r + lift);
+  }
+  sessions.sort((a, b) => b.r - a.r || +new Date(a.starts_at) - +new Date(b.starts_at));
+  booths.sort((a, b) => b.r - a.r || String(a.name).localeCompare(String(b.name)));
+  // shortcut: a fixed 2:1 interleave of sessions and stands; P5's multi-action
+  // score replaces it once there are logs to weigh the two.
+  const organic = [];
+  for (let i = 0, j = 0; i < sessions.length || j < booths.length;) {
+    for (let k = 0; k < 2 && i < sessions.length; k++) organic.push(sessions[i++]);
+    if (j < booths.length) organic.push(booths[j++]);
+  }
+  return { organic, candidates: new Map(organic.map(o => [itemKey(o), o])) };
+}
+
+// The goals that may be served now, in the units goalGain compares: a fill
+// goal's target is people (value × the capacity of its rooms), cumulative to
+// now along its curve.
+function liveGoals(ctx, now) {
+  const { catalog } = ctx.ew;
+  const cap = new Map(catalog.sessions.map(s => [`session:${s.id}`, Number(s.capacity) || 0]));
+  const state = new Map(ctx.state.map(s => [s.key, s]));
+  return ctx.goals.map(g => {
+    const items = new Set(goalItemKeys(g, catalog, ctx.tz));
+    const total = g.metric === 'fill_pct'
+      ? Number(g.target_value) * [...items].reduce((a, k) => a + (cap.get(k) || 0), 0)
+      : Number(g.target_value);
+    const st = state.get(`goal:${g.id}`);
+    return { key: `goal:${g.id}`, goal: g, items, target: total * curveFrac(g.curve, g.starts_at, g.ends_at, now),
+      urgency: st ? Number(st.urgency) : 1, delivered: st ? Number(st.delivered) : 0 };
+  });
+}
+
+// The shortest honest wait at a stand's clocked queues, in seconds, or null.
+function standWait(ctx, exhibitorId) {
+  const w = (ctx.queues || []).filter(q => q.id === exhibitorId)
+    .map(q => waitEstimate({ position: q.waiting + 1, capacity: q.capacity, roundSeconds: q.round_seconds }))
+    .filter(x => x != null);
+  return w.length ? Math.min(...w) : null;
+}
+
+function limitsFor(ctx, candidates, S) {
+  const { catalog, population, saves } = ctx.ew;
+  const caps = Object.fromEntries(ctx.caps.map(c => [`${c.kind}:${c.id}`, c.cap]));
+  const issued = Object.fromEntries(ctx.issued.map(c => [`${c.kind}:${c.id}`, c.n]));
+  const live = new Map(ctx.live.map(r => [r.id, r.n]));
+  const price = {}, slotSteered = {};
+  for (const s of catalog.sessions) {
+    const key = `session:${s.id}`;
+    // Running now: who is in the room. Not started yet: the crowd its saves
+    // point to (S2: attendance ≈ 0.9 × saves at the median session).
+    // shortcut: saves × 0.9 before a session starts; swap for the simulator's
+    // baseline if the price ever needs to be sharper than a guard.
+    const occ = live.has(s.id) ? live.get(s.id) : 0.9 * (saves.get(s.id) || 0);
+    price[key] = capacityPrice(occ, Number(s.capacity) || null, S);
+    const slot = new Date(s.starts_at).toISOString();
+    slotSteered[slot] = (slotSteered[slot] || 0) + (issued[key] || 0);
+  }
+  // A stand is saturated when every meeting table is taken right now, or its
+  // queue is over 20 minutes long: it costs the full lambda, not Infinity —
+  // busy is not the same as full.
+  const busy = new Map(ctx.standBusy.map(r => [r.id, r.n]));
+  for (const x of catalog.exhibitors) {
+    const wait = standWait(ctx, x.id);
+    if ((busy.get(x.id) || 0) >= (Number(x.meeting_capacity) || 1) || (wait != null && wait > 20 * 60)) price[`exhibitor:${x.id}`] = S.lambdaCap;
+  }
+  return { caps, issued, price, slotSteered, slotLimit: S.maxSteeredShare * population };
+}
+
+// One feed request. `rand` is injected so the simulator and the tests are
+// deterministic. Returns the items to show and, for server-side callers only,
+// what steering did (the route never sends `meta`).
+export async function buildFeed(pool, event, viewer, { now = new Date(), rand = Math.random, ttl = 60000, log = true } = {}) {
+  const S = settingsFor(event);
+  const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
+  const { organic, candidates } = organicFor(ctx, event, viewer, S, now);
+
+  const holdout = inHoldout(event.id, viewer.id, S.holdout);
+  const steeredToday = ctx.shown.reduce((a, r) => a + r.steered, 0);
+  // The share draw happens for everyone, so a holdout member's would-have-been
+  // pick is drawn exactly as a treated member's is.
+  const wouldSteer = !!event.steering_enabled && rand() < S.share && steeredToday < S.pushesPerDay + 3;
+  const adoption = betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n);
+  const decision = wouldSteer
+    ? chooseSteered({ goals: liveGoals(ctx, now), candidates, limits: limitsFor(ctx, candidates, S), S, adoption, rand })
+    : null;
+  const position = S.steeredPositions[Math.floor(rand() * S.steeredPositions.length)];
+  const pick = decision && !holdout ? decision.item : null;
+  const feed = composeFeed({ organic, steeredPick: pick, position, size: S.feedSize, candidates: [...candidates.keys()] });
+
+  const items = feed.map(o => shapeItem(o, ctx, viewer, S));
+  if (log && (feed.length || (holdout && decision))) {
+    const rows = feed.map((o, k) => ({ kind: o.kind, id: o.id, position: k + 1,
+      steered: !!pick && itemKey(o) === itemKey(pick), goal_key: pick && itemKey(o) === itemKey(pick) ? decision.goalKey : null, shadow: false }));
+    if (holdout && decision) rows.push({ kind: decision.item.kind, id: decision.item.id, position, steered: false, goal_key: decision.goalKey, shadow: true });
+    await logImpressions(pool, event, viewer, rows, 'feed', now);
+  }
+  return { items, meta: { holdout, steered: pick ? itemKey(pick) : null, shadow: holdout && decision ? itemKey(decision.item) : null,
+    goalKey: decision?.goalKey || null, organic: organic.map(o => ({ kind: o.kind, id: o.id, r: o.r })) } };
+}
+
+// What a phone renders. No steering flag, ever: a steered item carries its own
+// organic reasons, plus social proof when it is true for this person's type.
+function shapeItem(o, ctx, viewer, S) {
+  const reasons = [...(o.reasons || [])];
+  if (o.kind === 'session') {
+    const n = viewer.attendee_type_id ? ctx.ew.proof.get(`${o.id}:${viewer.attendee_type_id}`) || 0 : 0;
+    const crowd = 0.9 * (ctx.ew.saves.get(o.id) || 0);
+    if (n >= S.socialProofMin && o.capacity && crowd / o.capacity < S.socialProofMaxFill) {
+      reasons.push(`${n} people registered as ${ctx.ew.typeName.get(String(viewer.attendee_type_id)) || 'attendees'} saved this`);
+    }
+    return { kind: 'session', id: o.id, title: o.title, starts_at: o.starts_at, ends_at: o.ends_at, room: o.room,
+      image_url: o.image_url || null, reasons };
+  }
+  // A wait is shown only where a queue has a clock; otherwise nothing — never
+  // an invented number of minutes.
+  const wait = standWait(ctx, o.id);
+  return { kind: 'exhibitor', id: o.id, name: o.name, logo_url: o.logo_url || null, booth: o.booth || null, reasons,
+    ...(wait != null ? { wait_minutes: Math.ceil(wait / 60) } : {}) };
+}
+
+export async function logImpressions(pool, event, viewer, rows, surface, now = new Date()) {
+  if (!rows.length) return;
+  await pool.query(
+    `INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, goal_key, position, steered, shadow, surface, shown_at)
+     SELECT $1, $2, x.kind, x.id, x.goal_key, x.position, x.steered, x.shadow, $3, $4
+       FROM json_to_recordset($5) AS x(kind text, id uuid, goal_key text, position smallint, steered boolean, shadow boolean)`,
+    [event.id, viewer.id, surface, now, JSON.stringify(rows)]);
+}
+
+// ── Your day ─────────────────────────────────────────────────
+// A draft of one venue day: what they saved stays, each other time slot gets
+// the most relevant session that fits around it (a goal session gets +0.2 when
+// steering is on and the person is not held out), max six sessions, then four
+// stands. Nothing is saved until they confirm.
+// `exclude`: sessions the attendee swapped out of this draft, so the next best
+// in that slot takes the place.
+export async function buildDay(pool, event, viewer, { date, exclude = [], now = new Date(), rand = Math.random, ttl = 60000, log = true } = {}) {
+  const S = settingsFor(event);
+  const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
+  const { organic, candidates } = organicFor(ctx, event, viewer, S, now);
+  const holdout = inHoldout(event.id, viewer.id, S.holdout);
+  const goals = event.steering_enabled ? liveGoals(ctx, now) : [];
+  const limits = limitsFor(ctx, candidates, S);
+  const goalOf = (key) => goals.find(g => g.items.has(key));
+  const bonusOk = (o) => o.r >= S.thetaMin && (limits.issued[itemKey(o)] || 0) < (limits.caps[itemKey(o)] ?? Infinity)
+    && limits.price[itemKey(o)] !== Infinity;
+
+  const byId = new Map(ctx.ew.catalog.sessions.map(s => [s.id, s]));
+  const savedToday = ctx.saved.map(id => byId.get(id)).filter(s => s && s.date === date)
+    .map(s => ({ kind: 'session', id: s.id, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, room: s.room, saved: true, reasons: [] }));
+  const busy = [...savedToday, ...ctx.meetings];
+  const skip = new Set(exclude.map(String));
+  const pool2 = organic.filter(o => o.kind === 'session' && byId.get(o.id)?.date === date && !skip.has(o.id));
+  const slots = [...new Set(pool2.map(o => o.slot))].sort();
+  const chosen = [], logRows = [];
+  for (const slot of slots) {
+    if (savedToday.length + chosen.length >= 6) break;
+    const opts = pool2.filter(o => o.slot === slot
+      && !busy.some(b => overlaps(o.starts_at, o.ends_at, b.starts_at, b.ends_at))
+      && !chosen.some(c => overlaps(o.starts_at, o.ends_at, c.starts_at, c.ends_at)));
+    if (!opts.length) continue;
+    const organicBest = opts.reduce((a, b) => (b.r > a.r ? b : a));
+    const boosted = opts.reduce((a, b) => {
+      const sb = b.r + (goalOf(itemKey(b)) && bonusOk(b) ? 0.2 : 0), sa = a.r + (goalOf(itemKey(a)) && bonusOk(a) ? 0.2 : 0);
+      return sb > sa ? b : a;
+    });
+    const changed = itemKey(boosted) !== itemKey(organicBest);
+    const pick = changed && !holdout ? boosted : organicBest;
+    chosen.push(pick);
+    logRows.push({ kind: 'session', id: pick.id, position: chosen.length, steered: changed && !holdout,
+      goal_key: changed && !holdout ? goalOf(itemKey(boosted)).key : null, shadow: false });
+    if (changed && holdout) logRows.push({ kind: 'session', id: boosted.id, position: chosen.length, steered: false, goal_key: goalOf(itemKey(boosted)).key, shadow: true });
+  }
+  const stands = organic.filter(o => o.kind === 'exhibitor').slice(0, 4);
+  stands.forEach((o, k) => logRows.push({ kind: 'exhibitor', id: o.id, position: chosen.length + k + 1, steered: false, goal_key: null, shadow: false }));
+  if (log && logRows.length) await logImpressions(pool, event, viewer, logRows, 'day', now);
+  return {
+    date,
+    sessions: [...savedToday, ...chosen.map(o => ({ ...shapeItem(o, ctx, viewer, S), saved: false }))]
+      .sort((a, b) => +new Date(a.starts_at) - +new Date(b.starts_at)),
+    stands: stands.map(o => shapeItem(o, ctx, viewer, S)),
+    meta: { holdout, steered: logRows.filter(r => r.steered).map(r => r.id), shadow: logRows.filter(r => r.shadow).map(r => r.id) },
+  };
+}
+

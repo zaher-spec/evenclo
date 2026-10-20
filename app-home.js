@@ -41,6 +41,8 @@ export const HOME_WIDGETS = [
     blurb: 'The session happening right now. Hidden when nothing is on.' },
   { type: 'for_you', label: 'For you', cols: [1, 2, 3], tone: 'surface', flag: null,
     blurb: 'One number about the attendee: people suggested to them, else their leaderboard place, else the sessions they saved.' },
+  { type: 'feed', label: 'For you feed', cols: [3], tone: null, rail: true, flag: null,
+    blurb: 'Sessions and stands picked for each attendee, each with the reason it was picked, and a link to plan their day.' },
   { type: 'announcement', label: 'Latest announcement', cols: [2, 3], tone: 'soft', flag: 'announcements',
     blurb: 'Your newest announcement, until the attendee has read it.' },
   { type: 'requests', label: 'Meeting requests', cols: [2, 3], tone: 'ember', flag: 'meetings',

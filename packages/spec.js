@@ -30,6 +30,10 @@ export const ENTITLEMENT_KINDS = {
   lead_retrieval: { label: 'Lead retrieval licences', fields: [] },
   ad_placement:   { label: 'Advertising', fields: ['surface', 'dimensions'] },
   bag_insert:     { label: 'Bag insert', fields: [] },
+  // Attendee steering (migration 102): a share of the For You feed and pushes
+  // sends interested attendees to this stand, measured against a holdout.
+  // Budget = quantity × config.visits incremental visits.
+  steering_boost: { label: 'Visit boost', fields: ['visits'] },
 };
 
 // Staff badges are deliberately NOT a requirement kind here — the exhibitor
@@ -121,6 +125,10 @@ export function validateEntitlement(kind, quantity, config = {}) {
     if (config.model_url && !/^https?:\/\//i.test(String(config.model_url))) {
       return { ok: false, error: 'Stand model must be an http(s) URL' };
     }
+  }
+  if (kind === 'steering_boost') {
+    const v = Number(config.visits);
+    if (!Number.isInteger(v) || v < 10 || v > 100000) return { ok: false, error: 'A visit boost needs a number of visits from 10 to 100,000' };
   }
   return { ok: true };
 }
