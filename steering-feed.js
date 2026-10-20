@@ -16,9 +16,10 @@ import { BUSY_STATUSES } from './meetings.js';
 import { safeTz } from './tz.js';
 import {
   settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
-  chooseSteered, itemKey, roomTarget,
+  chooseSteered, itemKey, roomTarget, boostPriority, lookalikeScore,
 } from './steering.js';
 import { loadCatalog, goalItemKeys, loadProgress } from './steering-load.js';
+import { activeBoosts, lookalikeTokens, lookalikeSeeds } from './steering-boosts.js';
 import { waitEstimate } from './activity-queue.js';
 
 // shortcut: per-instance, per-event cache of the reads that are the same for
@@ -86,12 +87,34 @@ async function eventWide(pool, event, ttl) {
   });
 }
 
+// Paid boosts and what they need, the same for every attendee: the boosts,
+// each stand's follow rate, lookalike tokens and each boosted stand's seeds.
+async function boostContext(pool, event, ttl) {
+  return cached(`boosts:${event.id}`, ttl, async () => {
+    const boosts = await activeBoosts(pool, event);
+    if (!boosts.length) return { boosts: [] };
+    const [tokens, rates, seeds] = await Promise.all([
+      lookalikeTokens(pool, event),
+      pool.query(
+        `SELECT i.item_id::text AS id, count(*)::int AS n,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads l WHERE l.event_id = i.event_id AND l.exhibitor_id = i.item_id
+                   AND l.registrant_id = i.registrant_id AND l.deleted_at IS NULL
+                   AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours'))::int AS hits
+           FROM steering_impressions i WHERE i.event_id = $1 AND i.item_kind = 'exhibitor' AND i.steered AND NOT i.shadow
+          GROUP BY 1`, [event.id]),
+      Promise.all(boosts.map(b => lookalikeSeeds(pool, event, b.exhibitor_id))),
+    ]);
+    const follow = new Map(rates.rows.map(r => [r.id, r]));
+    return { boosts, tokens, follow, seeds: boosts.map((b, k) => seeds[k].map(rid => tokens.get(rid)).filter(Boolean)) };
+  });
+}
+
 // Everything for one person, plus the live counters steering reads. All of it
 // WHERE event_id = $1 (scripts/test-steering-fence.mjs).
 export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
   const tz = safeTz(event.timezone);
   const today = venueDate(now, tz);
-  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards] = await Promise.all([
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, standShown] = await Promise.all([
     eventWide(pool, event, ttl),
     pool.query(
       `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
@@ -148,10 +171,17 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
               (SELECT count(*) FROM activity_queue q WHERE q.event_id = $1 AND q.activity_id = a.id AND q.status = 'waiting')::int AS waiting
          FROM exhibitor_activities a WHERE a.event_id = $1 AND a.status = 'active' AND a.round_seconds IS NOT NULL`, [event.id]),
     loadProgress(pool, event, viewer.id, { now, record: false }),
+    boostContext(pool, event, ttl),
+    // Stand impressions today, for the exposure floor.
+    pool.query(
+      `SELECT item_id::text AS id, count(*)::int AS n FROM steering_impressions
+        WHERE event_id = $1 AND item_kind = 'exhibitor' AND NOT shadow
+          AND (shown_at AT TIME ZONE $2)::date = $3::date GROUP BY 1`, [event.id, tz, today]),
   ]);
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
-    state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards };
+    state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
+    boostCtx, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at] };
 }
 
 // The organic list for one person: sessions from session-recommendations.js,
@@ -200,6 +230,12 @@ function organicFor(ctx, event, viewer, S, now) {
     if (card.kind === 'sessions') for (const s of sessions) if (!scope.size || scope.has(s.track_id)) s.r = Math.min(1, s.r + lift);
     if (card.kind === 'stands') for (const x of booths) if (!scope.size || scope.has(x.hall_id)) x.r = Math.min(1, x.r + lift);
   }
+  // Exposure floor: a stand shown less than floorShare × the mean today gets
+  // +0.1 — only stands that already have a reason are here at all, so a small
+  // booth is lifted toward the people it suits, never shown to people it does not.
+  const shownStand = new Map((ctx.standShown || []).map(r => [r.id, r.n]));
+  const meanShown = catalog.exhibitors.length ? [...shownStand.values()].reduce((a, b) => a + b, 0) / catalog.exhibitors.length : 0;
+  if (meanShown > 0) for (const x of booths) if ((shownStand.get(x.id) || 0) < S.floorShare * meanShown) x.r = Math.min(1, x.r + 0.1);
   sessions.sort((a, b) => b.r - a.r || +new Date(a.starts_at) - +new Date(b.starts_at));
   booths.sort((a, b) => b.r - a.r || String(a.name).localeCompare(String(b.name)));
   // shortcut: a fixed 2:1 interleave of sessions and stands; P5's multi-action
@@ -236,6 +272,28 @@ function standWait(ctx, exhibitorId) {
     .map(q => waitEstimate({ position: q.waiting + 1, capacity: q.capacity, roundSeconds: q.round_seconds }))
     .filter(x => x != null);
   return w.length ? Math.min(...w) : null;
+}
+
+// Boosts as goals the chooser understands: the stand is the one item, the
+// target is the budget along the event's own window, delivered is what pacing
+// last measured, and priority is bid × follow rate × psi(spent / budget).
+function liveBoosts(ctx, viewer, S, now) {
+  const b = ctx.boostCtx;
+  if (!b || !b.boosts.length) return [];
+  const state = new Map(ctx.state.map(s => [s.key, s]));
+  const mine = b.tokens.get(String(viewer.id)) || new Set();
+  return b.boosts.map((x, k) => {
+    const st = state.get(x.key);
+    const f = b.follow.get(x.exhibitor_id) || { hits: 0, n: 0 };
+    const delivered = st ? Number(st.delivered) : 0;
+    return {
+      key: x.key, items: new Set([`exhibitor:${x.exhibitor_id}`]),
+      urgency: st ? Number(st.urgency) : 1, delivered,
+      target: x.budget * curveFrac(null, ctx.window[0], ctx.window[1], now),
+      priority: boostPriority({ bid: x.bid, follow: betaMean(S.adoptionPrior, f.hits, f.n), spent: delivered, budget: x.budget }) * (st ? Number(st.urgency) : 1),
+      lookalike: b.seeds[k].length >= S.lookalikeSeedsMin && lookalikeScore(mine, b.seeds[k]) >= S.lookalikeMin,
+    };
+  });
 }
 
 function limitsFor(ctx, candidates, S) {
@@ -285,13 +343,17 @@ export async function buildFeed(pool, event, viewer, { now = new Date(), rand = 
   const wouldSteer = !!event.steering_enabled && rand() < S.share && steeredToday < S.pushesPerDay + 3;
   const adoption = betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n);
   const decision = wouldSteer
-    ? chooseSteered({ goals: liveGoals(ctx, now), candidates, limits: limitsFor(ctx, candidates, S), S, adoption, rand })
+    ? chooseSteered({ goals: liveGoals(ctx, now), boosts: liveBoosts(ctx, viewer, S, now), candidates, limits: limitsFor(ctx, candidates, S), S, adoption, rand })
     : null;
   const position = S.steeredPositions[Math.floor(rand() * S.steeredPositions.length)];
   const pick = decision && !holdout ? decision.item : null;
   const feed = composeFeed({ organic, steeredPick: pick, position, size: S.feedSize, candidates: [...candidates.keys()] });
 
   const items = feed.map(o => shapeItem(o, ctx, viewer, S));
+  if (pick && decision.kind === 'boost' && S.labelPaid) {
+    const it = items.find(i => itemKey(i) === itemKey(pick));
+    if (it) it.featured = true;
+  }
   if (log && (feed.length || (holdout && decision))) {
     const rows = feed.map((o, k) => ({ kind: o.kind, id: o.id, position: k + 1,
       steered: !!pick && itemKey(o) === itemKey(pick), goal_key: pick && itemKey(o) === itemKey(pick) ? decision.goalKey : null, shadow: false }));

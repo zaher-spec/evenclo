@@ -28,7 +28,7 @@ next phase may be written).
 - [x] P1 Simulator and nudge caps — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P2 Goals, feed engine, For You feed, Your day, holdout, impressions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); lift gate met only by the "n too small" branch
 - [x] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
-- [ ] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard
+- [x] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); budget gate not met as sold, see docs/STEERING_REPORTS.md
 - [ ] P5 Tuning from data, team points, multi-action score
 - [x] CLAUDE.md section + test list entries added (do at end of P2, update after)
 - [ ] `graphify update .` after each phase
@@ -594,6 +594,11 @@ exclude digest rows like every other nudge count.
 Exit gate: budgets delivered within ±20%; floor held; no protected field read
 (fence test green).
 
+(Added in P4.) A boost's reach is bounded by the fence: `boostReach` =
+adoption × `boostExposure` × people the stand is relevant to, shown as "Can
+reach" beside each budget. Lookalikes need `lookalikeSeedsMin` rated leads.
+`labelPaid` (decision 1's hidden switch) labels a paid pick "Featured".
+
 ### P5 — Tune, team points, multi-action score
 
 - Re-fit `showUp`, `walkIn`, `share`, `tau`, PI gains, fatigue in the simulator
@@ -703,3 +708,10 @@ and the human docs' Status reflects it.
   (2) an unscanned day-2 room went 0.87 → 0.98: the simulator had expected ~55 people there and 122 came, because a room that never scans has no history to learn from → unscanned rooms are not steered by default (`steerUnscanned`);
   (3) digest impressions were counted as nudges toward their first session → excluded from issued counts, caps and follow rates.
   Finding: urgency settles at its clamps — 10 for the two fill goals (55% and 35% are above what steering can deliver), 0.1 for the stand goal (met early). Correct behaviour for an infeasible or met goal; the Simulate button's "Not reachable by steering" badge is the organizer's signal. The evening digest (A10) is the largest lever in the simulation and the least evidenced.
+- **2026-10-20 — P4 done (PROVISIONAL).** Built as planned, plus:
+  (1) the budget gate failed as sold: boosts delivered 3–8% of a 30-visit budget, and about the same with no organizer goals, so the limit is the fence and the share, not precedence → `boostReach` ("Can reach") on the report and in the portal, with `boostExposure` 0.05 fitted on the runs (A13);
+  (2) lookalikes need 5 rated leads (`lookalikeSeedsMin`, Ma et al.);
+  (3) `labelPaid` built, off (decision 1 unchanged);
+  (4) a boost is paced over the event's dates, so it serves nothing before doors;
+  (5) the boost's window is read from the event, not from the 60-second cache.
+  Recommended to the user (§9): price boosts per person shown, not per incremental visit — a single event cannot measure the latter (holdout arms 0–8 per boost).

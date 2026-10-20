@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULTS, settingsFor, inHoldout, fnv1a, normRel, fatigueMul, capacityPrice, goalGain, softmaxPick,
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
-  streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, roomForNudges, roomTarget,
+  streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, roomForNudges, roomTarget, boostPriority,
 } from '../steering.js';
 
 let pass = 0;
@@ -288,6 +288,42 @@ t('streakDays reports attended days only — there is no "broken" field to word'
   const r = streakDays(new Set(['2026-11-17']), ['2026-11-17', '2026-11-18']);
   assert.deepEqual(r, [{ date: '2026-11-17', attended: true }, { date: '2026-11-18', attended: false }]);
   assert.ok(r.every(d => Object.keys(d).join() === 'date,attended'));
+});
+
+console.log('\npaid boosts (P4)');
+const boost = (key, items, extra = {}) => ({ key, items: new Set(items), urgency: 1, delivered: 0, target: 100, priority: 1, lookalike: false, ...extra });
+t('an organizer goal with anything eligible always beats a paid boost', () => {
+  const c = cand([['session:a', 0.9], ['exhibitor:x', 0.95]]);
+  for (let k = 0; k < 200; k++) {
+    const d = chooseSteered({ goals: [goal('goal:g', ['session:a'])], boosts: [boost('boost:b', ['exhibitor:x'], { priority: 1000 })],
+      candidates: c, limits: {}, rand: lcg(k + 3) });
+    assert.equal(d.goalKey, 'goal:g');
+  }
+});
+t('a boost is served when no organizer goal has anything eligible', () => {
+  const c = cand([['session:a', 0.1], ['exhibitor:x', 0.9]]);
+  const d = chooseSteered({ goals: [goal('goal:g', ['session:a'])], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(5) });
+  assert.equal(d.goalKey, 'boost:b'); assert.equal(d.kind, 'boost');
+});
+t('a lookalike relaxes the relevance floor for its stand — and never adds a stand that is not a candidate', () => {
+  const c = cand([['exhibitor:x', 0.05]]);
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(1) }), null);
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }).item.key, 'exhibitor:x');
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:y'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }), null);
+});
+t('boost priority is bid × follow × psi(spent/budget): a spent budget has no priority', () => {
+  assert.ok(Math.abs(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 100 }) - 10 * 0.1 * psi(0)) < 1e-12);
+  assert.equal(boostPriority({ bid: 10, follow: 0.1, spent: 100, budget: 100 }), 0);
+  assert.ok(boostPriority({ bid: 10, follow: 0.1, spent: 20, budget: 100 }) > boostPriority({ bid: 10, follow: 0.1, spent: 80, budget: 100 }));
+  assert.equal(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 0 }), 0);
+});
+t('among boosts, the higher priority is chosen more often', () => {
+  const c = cand([['exhibitor:x', 0.9], ['exhibitor:y', 0.9]]);
+  // one stream: the first draw of lcg(k) barely moves with k
+  let x = 0; const rnd = lcg(11);
+  for (let k = 0; k < 1000; k++) if (chooseSteered({ goals: [], boosts: [boost('boost:x', ['exhibitor:x'], { priority: 3 }), boost('boost:y', ['exhibitor:y'], { priority: 1 })],
+    candidates: c, limits: {}, rand: rnd }).goalKey === 'boost:x') x++;
+  assert.ok(x > 650 && x < 850, x);
 });
 
 console.log(`\nsteering: ${pass} passed${process.exitCode ? ', SOME FAILED' : ''}`);

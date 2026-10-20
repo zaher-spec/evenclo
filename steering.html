@@ -363,10 +363,10 @@ async function loadReport(){
         + '<td class="n">' + g.treated.outcome + ' of ' + g.treated.n + '</td><td class="n">' + g.control.outcome + ' of ' + g.control.n + '</td>'
         + '<td class="n">' + diff + '</td><td class="n">' + (g.significant && g.incremental != null ? g.incremental : '—') + '</td></tr>';
     }).join('') : '<tr><td colspan="5" class="empty">No goals yet.</td></tr>';
-    $('rep-boosts').innerHTML = (r.boosts || []).length ? '<h3 style="margin-top:16px">Visit boosts</h3><div class="scroll"><table><thead><tr><th>Stand</th><th style="text-align:right">Budget</th><th style="text-align:right">Shown</th><th style="text-align:right">Added</th></tr></thead><tbody>'
+    $('rep-boosts').innerHTML = (r.boosts || []).length ? '<h3 style="margin-top:16px">Visit boosts</h3><div class="scroll"><table><thead><tr><th>Stand</th><th style="text-align:right">Budget</th><th style="text-align:right">Can reach</th><th style="text-align:right">Shown</th><th style="text-align:right">Added</th></tr></thead><tbody>'
       + r.boosts.map(b => '<tr><td><b>' + esc(b.company_name) + '</b>' + (b.note ? '<div class="why">' + esc(b.note) + '</div>' : '')
         + (b.tripwire ? '<div class="why" style="color:var(--danger)">Shown attendees visited more than twice as often as the holdout: check what the boost is doing.</div>' : '') + '</td>'
-        + '<td class="n">' + b.budget + '</td><td class="n">' + b.shown + '</td><td class="n">' + (b.incremental == null ? '—' : b.incremental + '<div class="why">' + b.incremental_lo + ' to ' + b.incremental_hi + '</div>') + '</td></tr>').join('')
+        + '<td class="n">' + b.budget + (b.budget > b.reach ? '<div class="why">More than steering can deliver here</div>' : '') + '</td><td class="n">' + b.reach + '</td><td class="n">' + b.shown + '</td><td class="n">' + (b.incremental == null ? '—' : b.incremental + '<div class="why">' + b.incremental_lo + ' to ' + b.incremental_hi + '</div>') + '</td></tr>').join('')
       + '</tbody></table></div>' : '';
     const e = r.engagement;
     $('rep-eng').textContent = e.treated_saves_per_100 == null ? 'No feed cards shown yet.'

@@ -675,6 +675,7 @@ const AR = {
   'suggested visits from interested attendees': 'زيارة مقترحة من زوار مهتمين',
   'Your visit boost': 'دعم الزيارات',
   'visits budgeted': 'زيارة في الباقة',
+  'Steering can bring about {n} extra visits to your stand at this event, so part of this budget may go unused.': 'يمكن أن يضيف التوجيه نحو {n} زيارة إلى جناحك في هذه الفعالية، لذا قد يبقى جزء من هذه الباقة دون استخدام.',
   'visits added so far': 'زيارة إضافية حتى الآن',
   'people shown your stand': 'زائر رأى جناحك في اقتراحاته',
   'Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.': 'من المبكر معرفة عدد الزيارات التي أضافها الدعم. يظهر الرقم عندما يرى عدد كافٍ من الزوار جناحك.',

@@ -20,6 +20,7 @@ import { seedEvent, liveWriter, playPast } from './seed-steering-demo.mjs';
 import { loadForecast, loadSimInput, loadReport, storeCaps, clearSimCache } from '../steering-load.js';
 import { runSteeringPace } from '../steering-pace.js';
 import { dispatchSteeringPushes } from '../steering-push.js';
+import { boostReport } from '../steering-boosts.js';
 import { computeCaps } from '../steering-sim.js';
 import { buildFeed, buildDay, clearFeedCache } from '../steering-feed.js';
 import { liftCI, inHoldout, settingsFor } from '../steering.js';
@@ -391,7 +392,93 @@ async function p3(pool, seeds, { levels }) {
   return out;
 }
 
-const PHASES = { p0, p1, p2, p3 };
+// ── P4: paid boosts, lookalikes, the exposure floor ─────────
+// Three Silver stands each buy a 30-visit boost; the organizer's goals stay on
+// (they come first). Stands rate the leads they like: 30% of a boosted stand's
+// scans get 4 stars each hour (assumption A12), which is what seeds lookalikes.
+export const BOOST_VISITS = 30;
+const boostStands = (world) => world.exhibitors.filter(x => x.tier === 'Silver').slice(0, 3);
+async function addBoosts(ctx) {
+  for (const x of boostStands(ctx.world)) {
+    await ctx.pool.query(`INSERT INTO exhibitor_entitlements (exhibitor_package_id, kind, quantity, config, status)
+                          VALUES ($1, 'steering_boost', 1, $2, 'pending')`, [x.packageId, JSON.stringify({ visits: BOOST_VISITS })]);
+  }
+}
+function rateLeads(base) {
+  return async (ctx, now) => {
+    if (base) await base(ctx, now);
+    if (new Date(now).getUTCMinutes() !== 0) return;
+    await ctx.pool.query(
+      `UPDATE leads SET rating = 4 WHERE event_id = $1 AND rating IS NULL AND exhibitor_id = ANY($2::uuid[])
+          AND get_byte(decode(md5(id::text), 'hex'), 0) % 10 < 3`,
+      [ctx.event.id, boostStands(ctx.world).map(x => x.id)]);
+  };
+}
+function standVisits(run, ids) {
+  const set = new Set(ids);
+  return new Set(run.rows.scan.filter(r => set.has(r.exhibitor_id)).map(r => r.registrant_id + r.exhibitor_id)).size;
+}
+// Impressions per stand over the event: how far below the mean the quietest go.
+async function floorStats(pool, event, world) {
+  const { rows } = await pool.query(
+    `SELECT item_id::text AS id, count(*)::int AS n FROM steering_impressions
+      WHERE event_id = $1 AND item_kind = 'exhibitor' AND NOT shadow GROUP BY 1`, [event.id]);
+  const n = new Map(rows.map(r => [r.id, r.n]));
+  const all = world.exhibitors.map(x => n.get(x.id) || 0);
+  const mean = all.reduce((a, b) => a + b, 0) / all.length;
+  return { mean: r3(mean), below_half_mean: all.filter(v => v < 0.5 * mean).length, min: Math.min(...all), stands: all.length };
+}
+
+// Two scenarios per seed, each against its own paired run without boosts:
+// "with goals" (the organizer's goals come first, as built) and "boosts only"
+// (no organizer goals: the most a boost can get). The floor is compared with
+// floorShare 0 at mid adoption only — it does not depend on adoption.
+async function p4(pool, seeds, { levels }) {
+  const out = { label: PROVISIONAL, seeds: seeds.length, boost_visits: BOOST_VISITS, levels: {} };
+  for (const [level, adoption] of levels) {
+    const acc = {};
+    for (const seed of seeds) {
+      const cronOf = () => rateLeads(liveCron({ seed, adoption, rescue: RESCUE[level], series: {} }));
+      for (const [name, goals] of [['with_goals', demoGoals], ['boosts_only', () => []]]) {
+        const a = (acc[name] ||= { truth: [], attributed: [], incremental: [], tripwire: 0, mix: [], floorOn: [], floorOff: [] });
+        const without = await steeredRun(pool, { seed, adoption, goals, cron: cronOf() });
+        const ids = boostStands(without.world).map(x => x.id);
+        const base = standVisits(without, ids);
+        if (name === 'with_goals' && level === 'mid') {
+          const noFloor = await steeredRun(pool, { seed, adoption, goals, cron: cronOf(), prepareMore: addBoosts, settings: { floorShare: 0 } });
+          a.floorOff.push(await floorStats(pool, noFloor.event, noFloor.world));
+        }
+        const withB = await steeredRun(pool, { seed, adoption, goals, cron: cronOf(), prepareMore: addBoosts });
+        const rep = await boostReport(pool, withB.event);
+        const { rows: mix } = await pool.query(
+          `SELECT split_part(coalesce(goal_key, 'none'), ':', 1) AS k, count(*)::int AS n FROM steering_impressions
+            WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1`, [withB.event.id]);
+        a.mix.push(Object.fromEntries(mix.map(r => [r.k, r.n])));
+        const { rows: st } = await pool.query(`SELECT key, delivered FROM steering_state WHERE event_id = $1 AND key LIKE 'boost:%'`, [withB.event.id]);
+        const truth = standVisits(withB, ids) - base;          // what the boosts really added, all three stands
+        a.truth.push(truth);
+        a.attributed.push(st.reduce((x, r) => x + Number(r.delivered), 0));
+        a.incremental.push(rep.map(b => [b.shown, b.holdout, b.incremental]));
+        a.tripwire += rep.filter(b => b.tripwire).length;
+        if (name === 'with_goals') a.floorOn.push(await floorStats(pool, withB.event, withB.world));
+        console.error(`  ${level} ${name} seed ${seed}: boosts added ${truth} visits (budget ${3 * BOOST_VISITS}), attributed ${a.attributed.at(-1)}, mix ${JSON.stringify(a.mix.at(-1))}, report ${JSON.stringify(a.incremental.at(-1))}`);
+      }
+    }
+    out.levels[level] = { adoption, budget_total: 3 * BOOST_VISITS };
+    for (const [name, a] of Object.entries(acc)) {
+      out.levels[level][name] = {
+        true_incremental_visits: ci95(a.truth), delivered_vs_budget: ci95(a.truth.map(x => r3(x / (3 * BOOST_VISITS)))),
+        attributed_by_pacing: ci95(a.attributed), report_shown_holdout_incremental: a.incremental,
+        tripwires: a.tripwire, steered_impressions_by_kind: a.mix,
+        ...(a.floorOn.length ? { floor: { with_floor: a.floorOn, without_floor: a.floorOff } } : {}),
+      };
+    }
+  }
+  await seedEvent(pool, buildWorld(2026));
+  return out;
+}
+
+const PHASES = { p0, p1, p2, p3, p4 };
 export function registerPhase(name, fn) { PHASES[name] = fn; }
 
 async function main() {

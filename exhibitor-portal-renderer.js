@@ -32,6 +32,7 @@ const PORTAL_STRINGS = [
   'Your numbers', 'enquiries', 'badge scans', 'total leads', 'confirmed meetings',
   'Your visit boost', 'visits budgeted', 'visits added so far', 'people shown your stand',
   'Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.',
+  'Steering can bring about {n} extra visits to your stand at this event, so part of this budget may go unused.',
   'Who came', 'Rate a lead 4 or 5 stars and the boost looks for more people like them.',
   'Most asked about', 'Nothing yet, numbers appear as people find your stand.',
   'cost per lead', 'you paid',
@@ -757,7 +758,8 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
     qs('#boost-tiles').innerHTML = tile(b.budget, S['visits budgeted']) + tile(b.shown, S['people shown your stand']) +
       (b.incremental != null ? tile(b.incremental, S['visits added so far']) : '');
     var mix = (b.audience && b.audience.by_type || []).map(function(x){ return esc(x.label) + ' ' + x.n; }).join(' · ');
-    qs('#boost-more').innerHTML = (b.incremental == null ? '<div class="note">' + esc(S['Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.']) + '</div>' : '') +
+    qs('#boost-more').innerHTML = (b.budget > b.reach ? '<div class="note">' + esc(S['Steering can bring about {n} extra visits to your stand at this event, so part of this budget may go unused.'].replace('{n}', b.reach)) + '</div>' : '') +
+      (b.incremental == null ? '<div class="note">' + esc(S['Too early to say how many visits the boost added. The number appears once enough people have been shown your stand.']) + '</div>' : '') +
       (mix ? '<div class="task-spec" style="margin-top:12px">' + esc(S['Who came']) + '</div><div class="note">' + mix + '</div>' : '');
   }
 

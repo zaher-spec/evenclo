@@ -17,7 +17,9 @@ import steeringRoutes from '../routes/steering.js';
 import { inHoldout } from '../steering.js';
 import { dispatchSteeringPushes } from '../steering-push.js';
 import { clearSimCache } from '../steering-load.js';
+import { clearFeedCache } from '../steering-feed.js';
 import { runSteeringPace } from '../steering-pace.js';
+import { activeBoosts, lookalikeTokens, boostReport } from '../steering-boosts.js';
 import { earnedFor, loadBoard, DEFAULT_POINTS } from '../leaderboard.js';
 import { openSlots, bookMeeting, loadParty, inProtected, respondToMeeting } from '../meetings.js';
 import { buildWorld, uid } from './steering-world.mjs';
@@ -425,6 +427,64 @@ try {
 } finally {
   await seedEvent(pool, world);
 }
+
+console.log('\nP4 paid boosts');
+await seedEvent(pool, world);
+const stand = world.exhibitors[30];
+try {
+  await t('a boost is derived from a package entitlement; cancelling the package ends it', async () => {
+    await pool.query(`INSERT INTO exhibitor_entitlements (exhibitor_package_id, kind, quantity, config, status) VALUES ($1,'steering_boost',2,'{"visits":40}','pending')`, [stand.packageId]);
+    const b = await activeBoosts(pool, ev);
+    eq(b.length, 1); eq(b[0].budget, 80); eq(b[0].exhibitor_id, stand.id);
+    ok(b[0].bid > 0, 'bid = price per budgeted visit');
+    await pool.query(`UPDATE exhibitor_packages SET status = 'cancelled' WHERE id = $1`, [stand.packageId]);
+    eq((await activeBoosts(pool, ev)).length, 0);
+    await pool.query(`UPDATE exhibitor_packages SET status = 'confirmed' WHERE id = $1`, [stand.packageId]);
+  });
+  await t('lookalike tokens use interests, type and choice answers — never gender or governorate', async () => {
+    const tok = await lookalikeTokens(pool, ev);
+    const all = [...tok.values()].flatMap(s => [...s]);
+    const F = (k) => uid('steering-demo', 2026, 'field', k);
+    ok(all.some(x => x.startsWith(`a:${F('role')}=`)), 'the role question is a token');
+    ok(!all.some(x => x.startsWith(`a:${F('gender')}=`) || x.startsWith(`a:${F('governorate')}=`)), 'protected answers never are');
+    ok(all.some(x => x.startsWith('i:')) && all.some(x => x.startsWith('t:')));
+  });
+  await t('with no organizer goal, a boosted stand is served to people it is relevant to — and the feed never says so', async () => {
+    // A boost is paced over the event's own dates: nothing is due before doors.
+    await pool.query(`UPDATE events SET steering_enabled = true, steering_settings = '{"share":1}', starts_at = now() - interval '1 day' WHERE id = $1`, [ev.id]);
+    clearFeedCache();
+    const fans = world.people.filter(p => !inHoldout(ev.id, p.id, 0.1) && p.interests.some(i => stand.interests.includes(i.i))).slice(0, 25);
+    for (const p of fans) {
+      const r = await api('GET', `/feed?t=${p.qr}`);
+      ok(!/boost|steer|shadow/i.test(JSON.stringify(r.data)));
+    }
+    const { rows } = await pool.query(
+      `SELECT DISTINCT goal_key, item_id::text AS id FROM steering_impressions WHERE event_id = $1 AND steered`, [ev.id]);
+    ok(rows.length > 0 && rows.every(r => r.goal_key.startsWith('boost:') && r.id === stand.id), JSON.stringify(rows));
+  });
+  await t('labelPaid marks the paid pick "Featured", and nothing else', async () => {
+    await pool.query(`UPDATE events SET steering_settings = '{"share":1,"labelPaid":1}' WHERE id = $1`, [ev.id]);
+    clearFeedCache();
+    const fans = world.people.filter(p => !inHoldout(ev.id, p.id, 0.1) && p.interests.some(i => stand.interests.includes(i.i))).slice(25, 45);
+    let featured = 0;
+    for (const p of fans) {
+      const r = await api('GET', `/feed?t=${p.qr}`);
+      for (const it of r.data.items || []) if (it.featured) { featured++; eq(it.id, stand.id); }
+    }
+    ok(featured > 0, 'some paid pick was labelled');
+    await pool.query(`UPDATE events SET steering_settings = '{"share":1}' WHERE id = $1`, [ev.id]);
+  });
+  await t('the boost report: too few to tell, audience folded below ten, no people', async () => {
+    const [b] = await boostReport(pool, ev, stand.id);
+    eq(b.budget, 80); ok(b.shown > 0);
+    eq(b.incremental, null); ok(/Too few people/.test(b.note));
+    ok(!JSON.stringify(b).match(/@example\.com|registrant_id/), 'aggregates only');
+    for (const x of [...b.audience.by_type, ...b.audience.by_interest]) ok(x.label === 'Other' || x.n >= 10);
+  });
+} finally {
+  await seedEvent(pool, world);
+}
+
 
 fsrv.close(); srv.close(); await pool.end();
 console.log(`\nsteering-routes: ${pass} passed, ${fail} failed`);

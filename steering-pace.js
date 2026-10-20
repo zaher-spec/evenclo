@@ -10,6 +10,7 @@
 
 import { settingsFor, piUpdate, curveFrac } from './steering.js';
 import { simInputFor, goalItemKeys } from './steering-load.js';
+import { activeBoosts } from './steering-boosts.js';
 import { expectations } from './steering-sim.js';
 import { safeTz } from './tz.js';
 
@@ -78,7 +79,8 @@ export async function runSteeringPace(pool, { now = new Date() } = {}) {
     const S = settingsFor(event);
     const { rows: goals } = await pool.query(
       `SELECT * FROM steering_goals WHERE event_id = $1 AND active AND NOT held_out`, [event.id]);
-    if (!goals.length) continue;
+    const boosts = await activeBoosts(pool, event);
+    if (!goals.length && !boosts.length) continue;
     const { rows: states } = await pool.query(`SELECT key, urgency, integral FROM steering_state WHERE event_id = $1`, [event.id]);
     const state = new Map(states.map(s => [s.key, s]));
     const actuals = await goalActuals(pool, event, goals, { now });
@@ -96,6 +98,27 @@ export async function runSteeringPace(pool, { now = new Date() } = {}) {
          ON CONFLICT (event_id, key) DO UPDATE SET urgency = EXCLUDED.urgency, integral = EXCLUDED.integral,
            delivered = EXCLUDED.delivered, updated_at = EXCLUDED.updated_at`,
         [event.id, `goal:${g.id}`, next.urgency, next.integral, a.actual, now]);
+      moved++;
+    }
+    // A boost's delivered: distinct people who visited the stand within three
+    // hours of being shown it by the boost — the attributed count the budget is
+    // paced against (the report's incremental count is the honest one).
+    for (const b of boosts) {
+      const { rows: [r] } = await pool.query(
+        `SELECT count(DISTINCT i.registrant_id)::int AS n FROM steering_impressions i
+           JOIN leads l ON l.event_id = $1 AND l.exhibitor_id = $3 AND l.registrant_id = i.registrant_id AND l.deleted_at IS NULL
+                       AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours'
+          WHERE i.event_id = $1 AND i.goal_key = $2 AND i.steered AND NOT i.shadow AND l.captured_at <= $4`,
+        [event.id, b.key, b.exhibitor_id, now]);
+      const due = b.budget * curveFrac(null, event.starts_at, event.ends_at || event.starts_at, now);
+      const prev = state.get(b.key) || { urgency: 1, integral: 0 };
+      const next = piUpdate({ urgency: Number(prev.urgency), integral: Number(prev.integral) }, (due - r.n) / Math.max(b.budget, 1), S.pi);
+      await pool.query(
+        `INSERT INTO steering_state (event_id, key, urgency, integral, delivered, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (event_id, key) DO UPDATE SET urgency = EXCLUDED.urgency, integral = EXCLUDED.integral,
+           delivered = EXCLUDED.delivered, updated_at = EXCLUDED.updated_at`,
+        [event.id, b.key, next.urgency, next.integral, r.n, now]);
       moved++;
     }
   }

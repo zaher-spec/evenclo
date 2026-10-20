@@ -16,7 +16,9 @@
 // fair or anywhere else (Ali et al. 2019: delivery optimisation skews by
 // exactly these, even with neutral targeting).
 
-import { liftCI, settingsFor } from './steering.js';
+import { liftCI, settingsFor, betaMean } from './steering.js';
+import { boostReach } from './steering-sim.js';
+import { simInputFor } from './steering-load.js';
 
 export const PROTECTED_PROFILE_KEYS = ['gender', 'governorate', 'national_id', 'birth_date', 'date_of_birth', 'birthdate', 'dob', 'age', 'birth_year'];
 // Any other key that names a birth date or an age.
@@ -82,9 +84,14 @@ export async function lookalikeSeeds(pool, event, exhibitorId) {
 // confirmed meeting), and the difference times the people shown. Plus visits
 // by day and who visited — by attendee type and interest only, groups under
 // K_FLOOR folded into "Other", never by sex or region.
-export async function boostReport(pool, event, exhibitorId) {
+// `reach` is boostReach at `adoption` (default: the prior mean), so a budget
+// steering cannot deliver is said out loud rather than found out afterwards.
+export async function boostReport(pool, event, exhibitorId, { adoption = null } = {}) {
   const S = settingsFor(event);
   const boosts = (await activeBoosts(pool, event)).filter(b => !exhibitorId || b.exhibitor_id === exhibitorId);
+  // Relevance to a stand is the same every day; the simulator keys it per day.
+  const { people = [], days = [] } = boosts.length ? await simInputFor(pool, event) : {};
+  const a = adoption ?? betaMean(S.adoptionPrior, 0, 0);
   const tz = event.timezone || 'UTC';
   const out = [];
   for (const b of boosts) {
@@ -130,6 +137,7 @@ export async function boostReport(pool, event, exhibitorId) {
     const enough = t1.n >= MIN_ARM && t0.n >= MIN_ARM;
     out.push({
       id: b.id, key: b.key, exhibitor_id: b.exhibitor_id, budget: b.budget,
+      reach: Math.round(boostReach(people, `exhibitor:${b.exhibitor_id}@${days[0]}`, { adoption: a, thetaMin: S.thetaMin, exposure: S.boostExposure })),
       shown: t1.n, holdout: t0.n,
       lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
       incremental: ci && enough ? Math.round(ci.lift * t1.n) : null,

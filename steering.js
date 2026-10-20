@@ -45,6 +45,16 @@ export const DEFAULTS = {
   socialProofMin: 10,
   socialProofMaxFill: 0.80,
   lookalikeMin: 0.30,
+  // Ma et al. 2016: with few seeds "noise is stronger than signal"; below this
+  // many rated leads a stand gets no lookalike relaxation at all.
+  lookalikeSeedsMin: 5,
+  // Decision 1 (plan §1): steered items carry no label. This hidden switch
+  // marks a PAID pick "Featured"; DSA Art. 26(1) likely requires it in the EU.
+  labelPaid: 0,
+  // Share of the people a boosted stand suits who ever get a steered card for
+  // it over the event (A13: 0.05 on the stand-in with organizer goals on,
+  // 0.08 with none). Only sizes the "can reach" estimate.
+  boostExposure: 0.05,
   floorShare: 0.5,
   doublingTripwire: 2,
 };
@@ -241,12 +251,24 @@ export function composeFeed({ organic, steeredPick = null, position = 1, size = 
 // WOULD have been shown, never to show it.
 //
 // goals: [{ key, items: Set<itemKey>, urgency, delivered, target }]
+// boosts (P4): [{ key, items, urgency, delivered, target, priority, lookalike }]
+//   — served only when NO organizer goal has an eligible item (precedence:
+//   capacity, then the organizer, then paid boosts). Among boosts, P ∝
+//   priority = bid × follow rate × psi(spent / budget) (Mehta et al.).
+//   `lookalike` (this viewer resembles the stand's best leads) relaxes the
+//   relevance floor for that stand only — the stand must still be one of the
+//   viewer's organic candidates, so a lookalike can never add an item.
 // candidates: Map<itemKey, { kind, id, r, slot }>   (organic, before truncation)
 // limits: { caps: {itemKey: n}, issued: {itemKey: n}, price: {itemKey: c}, slotSteered: {slot: n}, slotLimit }
-export function chooseSteered({ goals, candidates, limits, S = DEFAULTS, adoption = 0.1, rand }) {
-  const ok = (key) => {
+export function chooseSteered({ goals, boosts = [], candidates, limits, S = DEFAULTS, adoption = 0.1, rand }) {
+  const own = chooseAmong(goals, null, { candidates, limits, S, adoption, rand });
+  if (own) return own;
+  return chooseAmong(boosts.map(b => ({ ...b, urgency: b.priority })), 'boost', { candidates, limits, S, adoption, rand });
+}
+function chooseAmong(goals, kind, { candidates, limits, S, adoption, rand }) {
+  const ok = (key, g) => {
     const c = candidates.get(key);
-    if (!c || !(c.r >= S.thetaMin)) return false;
+    if (!c || !(c.r >= S.thetaMin || (kind === 'boost' && g.lookalike && c.r > 0))) return false;
     if ((limits.issued?.[key] || 0) >= (limits.caps?.[key] ?? Infinity)) return false;
     if ((limits.price?.[key] || 0) === Infinity) return false;
     if (c.slot != null && (limits.slotSteered?.[c.slot] || 0) >= (limits.slotLimit ?? Infinity)) return false;
@@ -254,7 +276,7 @@ export function chooseSteered({ goals, candidates, limits, S = DEFAULTS, adoptio
   };
   const scored = [];
   for (const g of goals || []) {
-    const items = [...g.items].filter(ok).map(key => {
+    const items = [...g.items].filter(key => ok(key, g)).map(key => {
       const c = candidates.get(key);
       const gain = goalGain({ delivered: g.delivered, target: g.target, follow: adoption * c.r,
         urgency: g.urgency, price: limits.price?.[key] || 0 });
@@ -271,8 +293,14 @@ export function chooseSteered({ goals, candidates, limits, S = DEFAULTS, adoptio
   const best = Math.max(...g.list.map(i => i.gain));
   for (const i of g.list) i.rel = i.gain / best - 1;
   const pick = softmaxPick(g.list, 'rel', S.tau, rand);
-  return pick ? { item: pick, goalKey: g.key } : null;
+  return pick ? { item: pick, goalKey: g.key, ...(kind ? { kind } : {}) } : null;
 }
+
+// A boost's priority: what was paid per visit, how often this stand's steered
+// cards are followed, and how much budget is left (psi falls to 0 as the
+// budget is spent, so a nearly-spent boost yields to a fresh one).
+export const boostPriority = ({ bid, follow, spent, budget }) =>
+  Math.max(0, Number(bid) || 0) * Math.max(0, Number(follow) || 0) * psi(budget > 0 ? spent / budget : 1);
 
 // How many MORE people may be nudged toward a room right now: the crowd it is
 // expected to get anyway, plus the followers already nudged, must stay at or

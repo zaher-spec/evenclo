@@ -72,6 +72,17 @@ export function expectations(people, items, nudges, params = SIM_DEFAULTS) {
   return E;
 }
 
+// What a paid boost can add: the people the stand is already relevant to
+// (r̂ ≥ thetaMin) — the permutation fence means it reaches no one else — times
+// the share of them who ever get a steered card for it (`exposure`), times
+// adoption. exposure = 1 is the ceiling; steered slots are scarce, and on the
+// stand-in ~5% of eligible people got a boost card with organizer goals on
+// (A13, PROVISIONAL).
+export function boostReach(people, key, params = SIM_DEFAULTS) {
+  const p = { exposure: 1, ...SIM_DEFAULTS, ...params };
+  return p.adoption * p.exposure * people.filter(u => (u.rel[key] || 0) >= p.thetaMin).length;
+}
+
 // Who may be nudged toward what: relevant enough, not already decided, no
 // clash with their own saved session or meeting, and serving a goal.
 export function eligiblePairs(people, items, params = SIM_DEFAULTS) {

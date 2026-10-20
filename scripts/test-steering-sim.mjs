@@ -5,7 +5,7 @@
 //   node scripts/test-steering-sim.mjs
 
 import assert from 'node:assert/strict';
-import { baseline, expectations, eligiblePairs, allocate, computeCaps, goalReached, SIM_DEFAULTS } from '../steering-sim.js';
+import { baseline, expectations, eligiblePairs, allocate, computeCaps, goalReached, SIM_DEFAULTS, boostReach } from '../steering-sim.js';
 
 let pass = 0;
 const t = (name, fn) => {
@@ -126,5 +126,12 @@ t('same inputs, same caps (deterministic)', () => {
   assert.deepEqual(a.caps, b.caps); assert.deepEqual(a.steered, b.steered);
 });
 t('defaults are the plan\'s', () => { assert.equal(SIM_DEFAULTS.target, 0.9); assert.equal(SIM_DEFAULTS.tau0, 0.3); });
+
+t('boost reach: adoption × the people the stand is relevant to, nobody else', () => {
+  const people = [0.9, 0.3, 0.24, 0, 0.5].map((r, k) => ({ id: 'p' + k, rel: r ? { 'exhibitor:x': r } : {} }));
+  assert.equal(boostReach(people, 'exhibitor:x', { adoption: 0.1, thetaMin: 0.25 }), 0.1 * 3);
+  assert.equal(boostReach(people, 'exhibitor:y', { adoption: 0.1 }), 0);
+  assert.ok(Math.abs(boostReach(people, 'exhibitor:x', { adoption: 0.1, thetaMin: 0.25, exposure: 0.05 }) - 0.1 * 0.05 * 3) < 1e-12);
+});
 
 console.log(`\nsteering-sim: ${pass} passed${process.exitCode ? ', SOME FAILED' : ''}`);

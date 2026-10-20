@@ -21,6 +21,10 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
 | V12 | P3 | With pushes, key-panel lift is readable: +0.07 to +0.10 (CIs above 0), whole-event +1.4 to +5.5 fill points | Goal row in the report, and scanned fill vs forecast |
 | V13 | P3 | No goal room above 95% once unscanned rooms are excluded and pushes check the room | Scanned peak fill of every goal room, and that unscanned rooms got no steered impressions |
 | V14 | P3 | Push opt-out no higher than for announcements: untested | Opt-out rate per push type on the live event |
+| V15 | P4 | A paid boost delivers what the steered slots allow, not what was sold: 3–8% of a 30-visit budget per stand; ~5% of the people a stand suits ever get a boost card (A13) | Report "Visit boosts": budget vs "can reach" vs shown, and stand scans vs the stand's own forecast |
+| V16 | P4 | Per-boost incremental visits are never readable at 1,500 people: holdout arms 0–8 | Pool boosts across events, or price on what is observable (people shown) |
+| V17 | P4 | The exposure floor lifts the quietest stands: stands under half the mean impressions 10–12 → 0–1 | Impressions per stand per day in the report |
+| V18 | P4 | Lookalike relaxation, `labelPaid` and the doubling tripwire were never exercised in the world | Rated leads per stand, labelled-card follow rate, tripwire flags |
 | V3 | P0 | Protecting the key session: people who saved it and had a clashing meeting went from 25 to 0; its audience +15.2 (95% CI +8.1 to +22.3, paired over 5 seeds) | Protect one session whose saved-by list overlaps a busy stand's meetings; compare its scanned audience with the forecast and with a comparable unprotected session |
 
 ---
@@ -354,3 +358,86 @@ Three seeds per level, each with its own holdout. A session push is followed at 
 1. **Unscanned rooms.** Built: they are never steered (`steerUnscanned` off). If clients usually leave some rooms unscanned, those rooms will get no steering. Say if you would rather allow it at a lowered target (the setting is there).
 2. **First progress cards** (§9): nothing is created by default. Organizers add cards on the Progress tab, and the form defaults to "visit five stands" with a head start of one.
 3. **The digest is the biggest lever and the least proven.** I recommend the first live event runs it with the holdout and reads "came next day" before anything else.
+
+---
+
+## P4 — Paid boosts, lookalikes, exposure floor, skew guard (2026-10-20)
+
+### What was built
+- **Boosts in the chooser** (`steering.js#chooseSteered`): an organizer goal with anything eligible always wins. Only then is a boost chosen, with probability ∝ `boostPriority` = bid × the stand's follow rate × ψ(spent / budget) (S13).
+- **Lookalikes**: someone who resembles a stand's 4–5-star leads may be shown that stand below the relevance floor, but only if it is already one of their organic candidates.
+  - Resemblance is Jaccard ≥ 0.30 on interests, attendee type and choice answers; gender, governorate, ID and age are never read.
+  - A stand needs `lookalikeSeedsMin` = 5 rated leads first (S14: with few seeds, noise outweighs signal).
+- **Exposure floor**: a stand shown less than half the mean today gets +0.1 relevance, and only if it already has a reason to be shown.
+- **Boost pacing** (`steering-pace.js`): visits within three hours of a boost card are attributed to it and paced against the budget across the event's dates.
+- **"Can reach"** (`steering-sim.js#boostReach`): adoption × `boostExposure` × the number of people the stand is relevant to.
+  - The organizer's report shows it next to each budget.
+  - The stand's portal shows it when the budget is larger, saying part of the budget may go unused.
+- **`labelPaid`**: the hidden switch from decision 1. When it is on, a paid pick carries `featured` and the app labels it "Featured" (مميّز). Off by default.
+- **Already committed in P2/P3:** migration 102, the `steering_boost` entitlement, the portal Boost card, and the boosts table with k-floor folding and the doubling tripwire.
+
+### Tests
+- `test-steering.mjs` **40**: the five parked boost tests are back: an organizer goal beats a boost; a boost is served when no goal is eligible; a lookalike relaxes the floor only for candidates; priority; the priority ratio. The ratio test built a fresh LCG on every iteration, whose first draw barely moves with the seed; it now uses one stream.
+- `test-steering-sim.mjs` **17**: `boostReach`.
+- `test-steering-routes.mjs` **41**: the parked boost route tests, plus a check that `labelPaid` marks only the paid pick. The boost test now moves the event's start into the past: a boost is paced over the event's dates, so nothing is due before doors.
+- `test-steering-fence.mjs`: **135 checks**, green. Existing suites green, as in P3.
+
+### Simulation against the exit gate (PROVISIONAL — simulated on public-data-grounded seed, needs a live event)
+Three Silver stands buy a 30-visit boost each (90 in all). Each seed runs two scenarios, each against its own paired run without boosts:
+- **With goals**: the P3 organizer goals on, as built.
+- **Boosts only**: no organizer goals, which is the most boosts can get.
+
+Three seeds per level.
+
+| | low (a 0.014) | mid (a 0.059) | high (a 0.087) |
+|---|---|---|---|
+| Steered feed cards per run, with goals: organizer / boost | ~1,510 / ~90 | ~1,510 / ~90 | ~1,490 / ~93 |
+| Boost cards per run, boosts only | ~131 | ~135 | ~138 |
+| **Visits the boosts added**, with goals (of 90) | 3 (−2, 8) | 5.3 (−0.9, 11.6) | 7.3 (−0.6, 15.3) |
+| Visits added, boosts only | 2 (2, 2) | 3.7 (−0.1, 7.5) | 6 (1.0, 11.0) |
+| "Can reach" at exposure 1 (ceiling) / 0.05 (A13) | 25 / 1.2 | 104 / 5.2 | 153 / 7.6 |
+| Per-boost report, shown vs holdout | 15–56 vs 0–8: too few to tell | same | same |
+| Visits attributed by pacing (3 h window) | 0.7 | 1.7 | 3 |
+| Doubling tripwires | 0 | 0 | 0 |
+
+Exposure floor (mid adoption, with vs without the floor):
+- stands under half the mean impressions: **10–12 → 0–1**;
+- the least-shown stand: **32–36 → 131–134** impressions.
+
+**Exit gate (PROVISIONAL):**
+1. **Budgets delivered within ±20%: not met as sold.** The boosts delivered 3–8% of their budget.
+   - Precedence is not the main cause: with no organizer goals at all, they delivered about the same.
+   - The cause is the fence. A boost can only be shown to people the stand already suits, and only in the 6% of feed slots steering may use. About 5% of those people ever get a boost card.
+   - Against the "can reach" estimate instead, delivery is 1.02× at mid and 0.96× at high. That estimate was fitted on these same runs (A13), so this is a consistency check, not independent evidence.
+   - At low adoption the numbers are about one visit, too small to read.
+2. **Floor held: met.**
+3. **No protected field read: met.** The fence is green, and lookalike tokens are tested to exclude gender and governorate.
+
+### Assumptions checked
+| Assumption | Result | Evidence or only the simulator? |
+|---|---|---|
+| Organizer-first precedence is what limits a boost | **Contradicted.** Boosts-only delivered no more | Simulator. The bound is structural: the permutation fence plus the share |
+| A boost's budget can be promised in visits | **Contradicted** at this scale. Visits sold must be bounded by "can reach" | Simulator for the size; the bound is arithmetic |
+| A boost's incremental visits can be measured per boost | **Contradicted**: holdout arms of 0–8 per boost | Arithmetic: ~90 people shown × 10% holdout |
+| Lookalikes widen reach | **Untested.** About 30% of a boosted stand's leads are rated in the world, but the logs do not separate shows made through the relaxed floor | — |
+| The floor costs organic quality | Not measured. It lifts only stands with a reason, by 0.1 | — |
+| ψ trade-off spreads spend (S13) | Not exercised: no boost came near its budget | — |
+
+### Research
+- **Mehta et al. (S13)**, read: bid × ψ(spent fraction) is the allocation rule, built as written.
+- **Ma et al. (S14)**, read: max-over-seeds Jaccard is their baseline method, and small seed sets are noise. This is why a stand now needs five rated leads before lookalikes switch on.
+- **Apparaju et al. (S15)**, read: small budgets are the hard case for pacing, and high gains oscillate. Here the budget is never what limits a boost, so pacing never matters. That is another reason to sell boosts on what can be delivered.
+- **DSA Art. 26 (S16)**, read: an EU online platform must mark each ad as an ad in real time, and say who it is for, who paid, and the main targeting parameters.
+  - `labelPaid` covers the first requirement with "Featured".
+  - The rest would need "Sponsored by <stand>" and a "why am I seeing this" line.
+  - This is your decision (§9). The switch is built and off.
+- **Ali et al. 2019** (from P2): delivery optimisation skews audiences. The boost report therefore breaks the audience down by attendee type and interest only, folding any group under 10.
+
+### What changed for the next phase
+- Boost budgets should be set at or below "can reach".
+- The pricing decision (§9) now has evidence. A price per incremental visit cannot be billed, because no single event can measure it. The honest unit is a price per person shown, which is observable, with "can reach" as an estimate.
+- `boostExposure` (A13) is the first number a live event must re-fit.
+
+### Open questions for you
+1. **Boost pricing (§9).** Built: a visit budget, with "can reach" shown and a portal warning when the budget is bigger. Recommended: sell per person shown.
+2. **Labels (§9, DSA Art. 26).** Built: `labelPaid`, off. If any client is in the EU, I recommend turning it on and changing the text to "Sponsored · <stand>".
