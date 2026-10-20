@@ -450,8 +450,8 @@ async function keptToday(pool, event, viewer, surface, ctx) {
 // third adds less. So when at least `peopleProofMin` of them are in a goal
 // session now, attending one later today, at a goal stand now or meeting it
 // today, one item is chosen through the same decision as the feed (fence,
-// caps, rooms, holdout) and up to `peopleShow` of them — ties first — go to
-// the top with that activity. Only people listed in the directory with
+// caps, rooms, holdout) and everyone doing it — ties first — goes to the top
+// with that activity (no cap: the user's decision). Only people listed in the directory with
 // `activity_visible` on are counted or shown.
 const AT_STAND_MINUTES = 20;   // a scan says nothing about leaving; this long counts as "at the stand now"
 export async function steerPeople(pool, event, viewer, suggestions,
@@ -544,11 +544,10 @@ export async function steerPeople(pool, event, viewer, suggestions,
   const activity = (rid, state) => ({ kind: decision.item.kind, id: decision.item.id, state,
     name: isSession ? it?.title : it?.name,
     at: state === 'later' ? (isSession ? it?.starts_at : meetAt.get(rid)) || null : null });
-  // Ties first, then the recommender's order; at most peopleShow of them.
+  // Ties first, then the recommender's order. Everyone doing it is shown.
   const order = new Map(similar.map((r, k) => [String(r.id), k]));
   const shown = [...who.keys()].filter(rid => people.has(rid))
-    .sort((a, b) => (people.get(a).tie ? 0 : 1) - (people.get(b).tie ? 0 : 1) || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
-    .slice(0, S.peopleShow);
+    .sort((a, b) => (people.get(a).tie ? 0 : 1) - (people.get(b).tie ? 0 : 1) || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
   const top = shown.map(rid => {
     const { row, tie } = people.get(rid);
     return { ...row, kind: 'attendee', ...(tie ? { tie } : {}), activity: activity(rid, who.get(rid)) };

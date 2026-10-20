@@ -52,7 +52,6 @@ export const DEFAULTS = {
   soonMinutes: 90,        // e-folding time of the pull, in minutes
   soonFloor: 0.3,         // weight of a session far ahead, never zero
   peopleProofMin: 2,      // Centola 2010: the second signal is the big jump in adoption
-  peopleShow: 4,          // at most this many people lifted to the top with what they are doing
   socialProofMaxFill: 0.80,
   lookalikeMin: 0.30,
   // Ma et al. 2016: with few seeds "noise is stronger than signal"; below this

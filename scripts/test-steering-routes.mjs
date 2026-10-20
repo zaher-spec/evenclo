@@ -601,7 +601,7 @@ try {
     eq(out[0].id, extra[1].id); eq(out[0].tie, 'connection');
     ok(out.slice(0, 4).every(s => s.activity), JSON.stringify(out.slice(0, 4)));
     ok(out.some(s => s.id === extra[0].id && s.activity), 'a similar person who was not suggested is lifted');
-    eq(out.filter(s => s.activity).length, 4);   // peopleShow
+    eq(out.filter(s => s.activity).length, 4);   // all four doing it: two suggested, two more
     eq(new Set(out.map(s => s.id)).size, out.length);
   });
   await t('a meeting at a goal stand later today counts as "meeting the stand"', async () => {

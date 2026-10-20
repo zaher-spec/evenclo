@@ -605,7 +605,7 @@ Social-media and marketing algorithms take weeks to move behaviour: they learn f
 | Lever | Evidence | Size | Time to effect | What steering does now |
 |---|---|---|---|---|
 | **Seeing people you know doing it** | Bond et al. 2012 (S19), full text | Faces of friends who had voted: +0.39 points real turnout; the same message without faces did nothing | Same day | People for you lifts the viewer's **connections and delegation first** |
-| **More than one person doing it** | Centola 2010 (S20), full text | The second signal is the big jump; a third adds less; more did nothing measurable | Days, but per-signal | Threshold lowered **from 3 to 2**, and at most **4** people are lifted |
+| **More than one person doing it** | Centola 2010 (S20), full text | The second signal is the big jump; a third adds less; more did nothing measurable | Days, but per-signal | Threshold lowered **from 3 to 2**; everyone doing it is lifted (your decision: no cap) |
 | **Near in time, when nearby** | Luo et al. 2014 (S21) | For people close by, the shorter the lead the better; for people far away, a day ahead | Hours | Goal sessions starting soon **outweigh** later ones (`soonness`); same-day pushes **only to people here today**; the digest covers the day before |
 | **When the person can act** | HeartSteps (S23), JITAI (S24) | +14% steps within 30 minutes of a suggestion, sent only when "available" | 30 minutes | No push to someone in a session that **runs past** the target's start |
 | **A plan with a time** | Milkman et al. 2011 (S22) | +4.2 points; largest when the chance is one day only | Same day | Already there: Your day and the session push name the time; People shows "Attending X at 14:00" |
@@ -620,7 +620,7 @@ The pattern across all of them: a same-day nudge works when it reaches the right
    - the viewer's ties (accepted connections, their delegation), even with no shared interest, because S19's effect ran through people they knew;
    - anyone the recommender gives a reason for, across the whole directory, not only its top 20.
 
-   Two of them doing it is enough (S20). At most four are lifted, ties first, with "Your connection" or "In your delegation" under the activity. Everything else holds: only directory-listed people with `activity_visible` on, the same decision path, the holdout gets a shadow.
+   Two of them doing it is enough (S20). Everyone doing it is lifted, ties first, with "Your connection" or "In your delegation" under the activity. Everything else holds: only directory-listed people with `activity_visible` on, the same decision path, the holdout gets a shadow.
 2. **Time pull.** Within a goal, a session starting within the next hour or two outweighs one later today or tomorrow: weight e^(−minutes/90), never below 0.3 (A14).
 3. **Pushes at the moment of opportunity.**
    - Session pushes go only to people scanned in at the door or into a session today, and never to someone in a room that runs past the goal session's start.
@@ -651,5 +651,4 @@ The P3 system with these refinements, mid adoption (a 0.059, digest rescue 0.33)
 
 
 ### Open questions for you
-1. **Ties shown regardless of interests.** A connection or delegation-mate doing the goal action is shown even without a shared interest. That is S19's mechanism; say if you would rather require a shared interest.
-2. **Pushes need a door scan to count as "here".** Where a client does not scan at the door, all pushes go as before; where it does, people who skipped the door scan get none that day.
+Both answered: ties are shown without a shared interest, and people not at the event get no same-day session pushes. You also asked for no cap on the people lifted, which is now built.
