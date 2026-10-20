@@ -63,6 +63,7 @@ export default function leaderboardAdminRoutes(pool) {
         board: board.board,
         total_players: board.total_players,
         total_ranked: board.ranked.length,
+        teams: board.teams,
         opted_out: hidden.rows[0].n,
         sessions: sessions.rows,
       });

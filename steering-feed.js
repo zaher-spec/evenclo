@@ -16,9 +16,9 @@ import { BUSY_STATUSES } from './meetings.js';
 import { safeTz } from './tz.js';
 import {
   settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
-  chooseSteered, itemKey, roomTarget, boostPriority, lookalikeScore,
+  chooseSteered, itemKey, roomTarget, boostPriority, lookalikeScore, kindRates, actionWeights, multiActionValue,
 } from './steering.js';
-import { loadCatalog, goalItemKeys, loadProgress } from './steering-load.js';
+import { loadCatalog, goalItemKeys, loadProgress, feedActions } from './steering-load.js';
 import { activeBoosts, lookalikeTokens, lookalikeSeeds } from './steering-boosts.js';
 import { waitEstimate } from './activity-queue.js';
 
@@ -114,7 +114,7 @@ async function boostContext(pool, event, ttl) {
 export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
   const tz = safeTz(event.timezone);
   const today = venueDate(now, tz);
-  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, standShown] = await Promise.all([
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, actions, standShown] = await Promise.all([
     eventWide(pool, event, ttl),
     pool.query(
       `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
@@ -172,6 +172,8 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
          FROM exhibitor_activities a WHERE a.event_id = $1 AND a.status = 'active' AND a.round_seconds IS NOT NULL`, [event.id]),
     loadProgress(pool, event, viewer.id, { now, record: false }),
     boostContext(pool, event, ttl),
+    // P5: organic action rates, read only when the multi-action order is on.
+    settingsFor(event).multiAction ? cached(`actions:${event.id}`, ttl, () => feedActions(pool, event)) : null,
     // Stand impressions today, for the exposure floor.
     pool.query(
       `SELECT item_id::text AS id, count(*)::int AS n FROM steering_impressions
@@ -181,7 +183,7 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
     state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
-    boostCtx, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at] };
+    boostCtx, actions, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at] };
 }
 
 // The organic list for one person: sessions from session-recommendations.js,
@@ -238,12 +240,19 @@ function organicFor(ctx, event, viewer, S, now) {
   if (meanShown > 0) for (const x of booths) if ((shownStand.get(x.id) || 0) < S.floorShare * meanShown) x.r = Math.min(1, x.r + 0.1);
   sessions.sort((a, b) => b.r - a.r || +new Date(a.starts_at) - +new Date(b.starts_at));
   booths.sort((a, b) => b.r - a.r || String(a.name).localeCompare(String(b.name)));
-  // shortcut: a fixed 2:1 interleave of sessions and stands; P5's multi-action
-  // score replaces it once there are logs to weigh the two.
-  const organic = [];
-  for (let i = 0, j = 0; i < sessions.length || j < booths.length;) {
-    for (let k = 0; k < 2 && i < sessions.length; k++) organic.push(sessions[i++]);
-    if (j < booths.length) organic.push(booths[j++]);
+  // A fixed 2:1 interleave of sessions and stands, unless the organizer turns
+  // on P5's multi-action order (one value per card from this event's own
+  // organic action rates). Off by default: the stand-in cannot judge it.
+  let organic = [];
+  if (S.multiAction && ctx.actions) {
+    const rates = kindRates(ctx.actions, S.actionPrior), w = actionWeights(rates.mean);
+    organic = [...sessions, ...booths].map(o => ({ o, v: multiActionValue(o.r, rates[o.kind], w) }))
+      .sort((a, b) => b.v - a.v).map(x => x.o);
+  } else {
+    for (let i = 0, j = 0; i < sessions.length || j < booths.length;) {
+      for (let k = 0; k < 2 && i < sessions.length; k++) organic.push(sessions[i++]);
+      if (j < booths.length) organic.push(booths[j++]);
+    }
   }
   return { organic, candidates: new Map(organic.map(o => [itemKey(o), o])) };
 }

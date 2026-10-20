@@ -131,6 +131,7 @@ td input[type=checkbox] { width:auto; }
         <tbody id="rep-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
       </table></div>
       <p class="hint" id="rep-eng" style="margin-top:10px"></p>
+      <p class="hint" id="rep-pos"></p>
       <div id="rep-boosts"></div>
       <p style="margin-top:10px"><a class="btn" id="rep-csv" href="#">Download CSV</a></p>
     </div>
@@ -369,6 +370,8 @@ async function loadReport(){
         + '<td class="n">' + b.budget + (b.budget > b.reach ? '<div class="why">More than steering can deliver here</div>' : '') + '</td><td class="n">' + b.reach + '</td><td class="n">' + b.shown + '</td><td class="n">' + (b.incremental == null ? '—' : b.incremental + '<div class="why">' + b.incremental_lo + ' to ' + b.incremental_hi + '</div>') + '</td></tr>').join('')
       + '</tbody></table></div>' : '';
     const e = r.engagement;
+    const pos = Object.entries(r.positions || {}).filter(([, v]) => v !== 1);
+    $('rep-pos').textContent = pos.length ? 'Cards lower in the feed are acted on less: ' + pos.map(([k, v]) => 'position ' + k + ' ' + Math.round(100 * v) + '%').join(', ') + ' of the highest steered position.' : '';
     $('rep-eng').textContent = e.treated_saves_per_100 == null ? 'No feed cards shown yet.'
       : 'Sessions saved per 100 For You cards: ' + e.treated_saves_per_100 + ' for steered attendees, ' + (e.holdout_saves_per_100 ?? '—') + ' for the holdout.'
         + (r.over_cap.length ? ' ' + r.over_cap.length + ' item(s) went over their cap.' : '')

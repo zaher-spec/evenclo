@@ -25,6 +25,10 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
 | V16 | P4 | Per-boost incremental visits are never readable at 1,500 people: holdout arms 0–8 | Pool boosts across events, or price on what is observable (people shown) |
 | V17 | P4 | The exposure floor lifts the quietest stands: stands under half the mean impressions 10–12 → 0–1 | Impressions per stand per day in the report |
 | V18 | P4 | Lookalike relaxation, `labelPaid` and the doubling tripwire were never exercised in the world | Rated leads per stand, labelled-card follow rate, tripwire flags |
+| V19 | P5 | Raising the share from 6% to 20% adds 1–2 fill points on the key session, nothing on day 2, and organic saves fall with every step (CIs include 0) | Organic saves per 100 cards, steered vs holdout, at the event's share |
+| V20 | P5 | Position bias: untestable on the stand-in (the world's follow does not depend on position) | `positions` on the Report tab, from randomised steered cards |
+| V21 | P5 | Multi-action order: untested (off) | Organic action rates per kind; then an A/B of `multiAction` |
+| V22 | P5 | Delegation team points: effect untested | Delegations' members' points vs individuals' |
 | V3 | P0 | Protecting the key session: people who saved it and had a clashing meeting went from 25 to 0; its audience +15.2 (95% CI +8.1 to +22.3, paired over 5 seeds) | Protect one session whose saved-by list overlaps a busy stand's meetings; compare its scanned audience with the forecast and with a comparable unprotected session |
 
 ---
@@ -441,3 +445,149 @@ Exposure floor (mid adoption, with vs without the floor):
 ### Open questions for you
 1. **Boost pricing (§9).** Built: a visit budget, with "can reach" shown and a portal warning when the budget is bigger. Recommended: sell per person shown.
 2. **Labels (§9, DSA Art. 26).** Built: `labelPaid`, off. If any client is in the EU, I recommend turning it on and changing the text to "Sponsored · <stand>".
+
+---
+
+## P5 — Tuning, position bias, multi-action, team points (2026-10-20)
+
+### What was built
+- **Position bias** (`steering.js#positionBias`), shown on the Report tab.
+  - It is measured on **steered** cards, because their position is drawn uniformly from `steeredPositions`. Organic logs mostly measure that the first card is also the best match (S17).
+  - It is anchored at the highest position with ≥ 200 cards.
+  - It does not correct the follow rate: randomised positions already leave that unbiased across items. So `correctedFollow`, drafted for this phase, was not built.
+- **Multi-action order** (`kindRates`, `actionWeights`, `multiActionValue`; `steering-load.js#feedActions`), behind `multiAction`, off by default.
+  - Each organic card gets one value: r̂ × the weighted chance it is attended, saved or booked, minus the weighted chance it is dismissed.
+  - Weights are ∝ 1 / mean rate, and the rates are Beta means from the event's own organic cards.
+  - When on, this order replaces the 2:1 interleave.
+- **Team points**, delegations only (`leaderboard.js#teamBoard`):
+  - a coordinator and the people they registered (`group_leader_id`);
+  - scored on the mean of the members who are on the board, three or more;
+  - shown on the organizer's page (`leaderboard.html`), in the app's leaderboard ("Your delegation is #n of m"), and on `GET /api/networking/leaderboard` as `teams`, `teams_total` and `my_team`.
+
+  Company is not a team: it is free text, and matching on free text is matching on spelling.
+- **The share sweep** (`simulate-steering-event.mjs p5`).
+- **Not built:** AI-written reasons (optional in the plan); a re-fit of τ, the PI gains or fatigue (see below).
+
+### Tests
+- `test-steering.mjs` **43**: position bias (anchor, thin positions, kinds summed), kind rates read the prior, and action weights (equal average contribution; dismissal subtracts).
+- `test-leaderboard.mjs` **16**: the mean, `TEAM_MIN`, and an unlisted leader leaves the team unnamed.
+- `test-steering-routes.mjs` **43**: multi-action feed still fenced, the report carries `positions`, and a delegation of three ranked on its mean.
+- Fence **136 checks**. Existing suites green. App: parses and the Arabic ratchet.
+
+### Simulation (PROVISIONAL — simulated on public-data-grounded seed, needs a live event)
+The full P3 system (feed, pushes, digest), two seeds per cell, against the same seeds with steering off. Shares are 6% (the default), 12% and 20%.
+
+| | share | Key panel vs off (fill points) | Day-2 morning vs off | Organic saves per 100 cards, steered vs holdout | Stand-goal arms (treated / holdout) |
+|---|---|---|---|---|---|
+| low (0.014) | 6% | +1.3 | +0.7 | 0.221 vs 0.279 | 11–46 / 1–6 |
+| | 12% | +1.7 | +0.9 | 0.212 vs 0.279 | 34–94 / 1–16 |
+| | 20% | +1.9 | +1.1 | 0.199 vs 0.279 | 58–119 / 3–16 |
+| mid (0.059) | 6% | +3.5 | +2.8 | 0.237 vs 0.279 | 12–46 / 1–6 |
+| | 12% | +4.3 | +2.9 | 0.221 vs 0.279 | 35–82 / 1–12 |
+| | 20% | +4.4 | +3.1 | 0.206 vs 0.279 | 61–130 / 3–16 |
+| high (0.087) | 6% | +5.7 | +5.0 | 0.248 vs 0.279 | 12–48 / 1–6 |
+| | 12% | +6.9 | +5.0 | 0.235 vs 0.279 | 36–88 / 1–12 |
+| | 20% | +7.3 | +5.2 | 0.220 vs 0.279 | 64–139 / 3–16 |
+
+- No goal room passed 95% (peak 0.73–0.86).
+- Every engagement interval includes 0: the widest is −0.29 to +0.05 per 100.
+- The key-panel and day-2 holdout arms (~460–620 vs ~56–75) do not depend on the share, because pushes fill them.
+
+**Result:**
+- Most of the effect comes from the pushes and the digest, not the feed share.
+- Tripling the share buys 0.6–1.6 fill points on the key panel and nothing on day 2.
+- Organic saves fall at every step up, at every adoption level. No single interval excludes 0, but the direction is the same in all nine cells.
+- **The default stays at 6%.**
+- With two seeds a cell these are directions, not estimates.
+
+### Re-fitting the other constants
+- **Rates** (`arrive`, `walkRate`, `boothRate`) are already learned from the tenant's past events (P1).
+- **τ, the PI gains and fatigue** were not re-fitted. τ only chooses among a goal's items. The PI gains settle on a reachable goal (P3 test) and sit at their clamps on unreachable ones. Fatigue has no effect in a world without per-card memory. Re-fitting any of them against the stand-in would fit the world's assumptions, not attendees.
+- **Position bias** in the world is fixed by construction (A7 saves only from the first three organic cards; steered follow ignores position). So the organic slope logged in the sweep (1, ~0.85, ~0.35, ~0.55…) describes A7 plus the relevance confound, not people.
+
+### Assumptions checked
+| Assumption | Result | Evidence or only the simulator? |
+|---|---|---|
+| More share, more goal | **Weakly supported**: +0.6 to +1.6 points from 6% → 20% | Simulator |
+| Steering does not hurt the organic feed | **Not contradicted, trending down**: −0.03 to −0.08 saves per 100, all intervals include 0 | Simulator; A7 makes a steered card displace an organic one in the top three |
+| Organic position bias can correct follow | **Contradicted in design**: organic position is confounded with relevance; steered positions are randomised (S17) | Literature |
+| Teams help (S18) | **Untestable** here. S18's behavioural effect is g = 0.25, with competitive-collaborative best | Literature only |
+
+### Research
+- **Joachims et al. 2017 (S17)**, read: randomising presentation removes position bias without a model. This is the property our steered slot already has, so position bias is measured there.
+- **Sailer & Homner 2020 (S18)**, read: g = 0.25 on behaviour; competition with collaboration beats none. This supports delegations competing as teams. A mean rather than a sum keeps it collaborative, not a headcount race.
+- **YouTube (Covington 2016, Zhao 2019; plan §8)** and **X's heavy ranker (plan §8)**: the multi-action shape is theirs, without a model. It is built off because no live rates exist.
+
+### Open questions for you
+1. **Team points (§9)**: built as delegations only. Say if you want company teams; that needs a structured company field first.
+2. **Multi-action order**: off. I recommend turning it on only after a live event has logged its own organic rates.
+
+---
+
+## Final report: P0–P5 (2026-10-20)
+
+Everything in this section that comes from the simulator is **PROVISIONAL — simulated on public-data-grounded seed, needs a live event**.
+
+### What shipped
+Branch `steering` in evenclo (commits per phase, not pushed, not tagged) and in evenclo-attendee.
+
+| Phase | Shipped | Exit gate on the stand-in |
+|---|---|---|
+| P0 | Forecast tab; conflict report; protected sessions (`meetings_protected`) that meetings cannot book over | Met. Forecast MAE 0.114 once P1 put it on the simulator's baseline |
+| P1 | Expected-value simulator; nudge caps by binary search (recomputed on every goal write); Simulate button | Met after replacing the plan's walk-in term with per-person rates |
+| P2 | Goals; the For You feed with one capped steered slot; Your day; 10% never-steered holdout with shadow impressions; report with Newcombe intervals | Met only by the "too few to tell" branch: arms of 8–50 per goal |
+| P3 | PI pacing; capacity price; session pushes and the evening digest; bonus points; progress cards; days attended; room guard on every push and bonus; unscanned rooms not steered | Met (no goal room over 95%); urgency settles at its clamps; opt-out untestable |
+| P4 | Paid boosts after organizer goals; lookalikes; exposure floor; "Can reach"; `labelPaid` | Floor and fence met; **budget gate not met as sold** |
+| P5 | Position bias (from randomised steered positions) on the report; multi-action order behind `multiAction`; delegation team points; the share sweep | See P5 |
+
+### What was not verified at all
+- **Any behaviour of a real person.** The world model is built from published aggregates (S1–S16) and twelve assumptions (A1–A13). Adoption, digest rescue and push follow-through are swept, not known.
+- Push opt-out, bonus points, progress cards, streak wording, lookalikes, multi-action order and team points: the world does not model them, so their effect is untested.
+- The app screens were checked by the parse and Arabic ratchets only, never run on a device.
+- Whether the attendee app is an "online platform" under the DSA (S16) is a legal question, not answered here.
+
+### Provisional list
+The table at the top of this file (V1–V22) is the full list. Each row's last column says what the first live event must measure. In order of importance:
+1. **The digest's day-2 effect (V11, A10).** It is the largest lever in the simulation and the least evidenced.
+2. **Adoption** (the follow rate of a steered card) and **`boostExposure` (A13)**. Every cap, every "Can reach" and every whole-event effect scales with them.
+3. **Forecast accuracy (V1, V4)**: `accuracy.mae_fill` on the Forecast tab, after the event.
+4. **Room safety (V13)**: scanned peak fill of every goal room.
+5. **Push opt-out by push type (V14).**
+
+### Recommended first live-event setup
+- **Event**: one event with 1,000+ confirmed attendees, the attendee app promoted at registration, and FCM configured (no push is recorded without it).
+- **Holdout**: **30–50%** for this event only (a §9 decision; the default stays 10%). At 10%, per-goal arms were 8–50 and nothing could be read. At 40%, the holdout costs some effect and buys a readable answer.
+- **Share**: keep the default 6%. In the P5 sweep, 12–20% added only 0.6–1.6 fill points on the key session, nothing on day 2, and organic saves fell at every step.
+- **Goals (three)**:
+  1. one key session to fill, in a room that scans people in;
+  2. day-2 morning, with the evening digest on (the A10 test);
+  3. one group of small stands.
+- **Paid boosts**: none sold on a visit guarantee. If any are sold, price them per person shown, keep the budget at or under "Can reach", and turn `labelPaid` on for EU clients.
+- **Scanning**:
+  - every goal room scans people in (an unscanned room is never steered);
+  - two or three similar non-goal rooms scan too, as comparisons;
+  - the door scans every day (day-2 return is counted from it).
+- **What to watch on the day**:
+  - the Live tab: urgency pinned at 10 means the goal is not reachable by steering, so stop pushing it rather than raise anything;
+  - each goal room's fill against 95%;
+  - `over_cap` on the Report tab, which should stay empty;
+  - push opt-outs;
+  - the help desk.
+- **Afterwards**:
+  - re-fit adoption, `boostExposure`, `arrive`, `walkRate` and `boothRate` from the event's rows;
+  - read the digest row first;
+  - compare the forecast with scanned fill.
+
+### Decisions still yours (§9)
+| Decision | Built as (reversible default) | Recommendation |
+|---|---|---|
+| Holdout size | 10% | 30–50% for the first measured event |
+| Labels for paid boosts | `labelPaid` off; "Featured" when on | On for EU clients, worded "Sponsored · <stand>" (DSA Art. 26) |
+| Boost pricing | Visit budget, with "Can reach" and a warning | Per person shown |
+| "Why am I seeing this" line | Not built; cards show their organic reasons | Needed with labels in the EU (Art. 26(1)(d)) |
+| Your day scope | Everyone with the app | Keep |
+| Impression retention | 90 days after the event | Keep |
+| First progress cards | None created; form defaults to "visit five stands" | Stands per hall |
+| Team points | Delegations only (`group_leader_id`) | Keep; company needs a structured field first |
+| Unscanned rooms | Not steered (`steerUnscanned` off) | Keep |
+| Multi-action order | Off (`multiAction`) | Turn on only after a live event has logged rates |

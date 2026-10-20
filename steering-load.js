@@ -7,7 +7,7 @@
 import { BUSY_STATUSES } from './meetings.js';
 import { scoreSession } from './session-recommendations.js';
 import { scoreCandidate, weightsFor } from './matchmaking.js';
-import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, liftCI, betaMean, goalProgress as goalProgressOf, roomTarget } from './steering.js';
+import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, liftCI, betaMean, goalProgress as goalProgressOf, roomTarget, positionBias } from './steering.js';
 import { expectations, computeCaps } from './steering-sim.js';
 
 // ── P0: the forecast ─────────────────────────────────────────
@@ -269,6 +269,33 @@ export function goalItemKeys(goal, catalog, tz = 'UTC') {
 // inside the goal window, after their first impression. Aggregates only —
 // nothing here is per person.
 const MIN_ARM = 30;
+// What people did within three hours of a feed card, by kind and position
+// (P5): organic cards give the multi-action rates; steered cards, whose
+// position is randomised, give position bias.
+export async function feedActions(pool, event, { steered = false } = {}) {
+  const { rows } = await pool.query(
+    `SELECT i.item_kind AS kind, i.position, count(*)::int AS shown,
+            count(*) FILTER (WHERE (i.item_kind = 'session' AND EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = i.event_id
+                       AND c.session_id = i.item_id AND c.registrant_id = i.registrant_id
+                       AND c.checked_in_at > i.shown_at AND c.checked_in_at <= i.shown_at + interval '3 hours'))
+                OR (i.item_kind = 'exhibitor' AND EXISTS (SELECT 1 FROM leads l WHERE l.event_id = i.event_id
+                       AND l.exhibitor_id = i.item_id AND l.registrant_id = i.registrant_id AND l.deleted_at IS NULL
+                       AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours')))::int AS attend,
+            count(*) FILTER (WHERE i.item_kind = 'session' AND EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.event_id = i.event_id
+                       AND b.session_id = i.item_id AND b.registrant_id = i.registrant_id
+                       AND b.created_at > i.shown_at AND b.created_at <= i.shown_at + interval '3 hours'))::int AS save,
+            count(*) FILTER (WHERE i.item_kind = 'exhibitor' AND EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = i.event_id
+                       AND m.to_exhibitor_id = i.item_id AND m.from_registrant_id = i.registrant_id
+                       AND m.created_at > i.shown_at AND m.created_at <= i.shown_at + interval '3 hours'))::int AS book,
+            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM networking_dismissals d WHERE d.event_id = i.event_id
+                       AND d.registrant_id = i.registrant_id AND d.target_kind = i.item_kind AND d.target_id = i.item_id
+                       AND d.created_at > i.shown_at AND d.created_at <= i.shown_at + interval '3 hours'))::int AS dismiss
+       FROM steering_impressions i
+      WHERE i.event_id = $1 AND i.surface = 'feed' AND i.steered = $2 AND NOT i.shadow
+      GROUP BY 1, 2`, [event.id, steered]);
+  return rows;
+}
+
 export async function loadReport(pool, event, { now = new Date() } = {}) {
   const S = settingsFor(event);
   const [catalog, goals, engagement, issued, caps, people] = await Promise.all([
@@ -390,6 +417,9 @@ export async function loadReport(pool, event, { now = new Date() } = {}) {
       treated_shown: eng.treated.shown, holdout_shown: eng.holdout.shown,
       difference_per_100: ec && round3(100 * ec.lift), lo_per_100: ec && round3(100 * ec.lo), hi_per_100: ec && round3(100 * ec.hi) },
     over_cap: overCap,
+    // How far down the feed people act: CTR at each position over CTR at 1.
+    positions: positionBias((await feedActions(pool, event, { steered: true })).map(r => ({ position: r.position, shown: r.shown,
+      acted: r.attend + r.save + r.book }))),
   };
 }
 const round3 = (x) => Math.round(x * 1000) / 1000;

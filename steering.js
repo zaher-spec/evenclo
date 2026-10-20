@@ -51,6 +51,11 @@ export const DEFAULTS = {
   // Decision 1 (plan §1): steered items carry no label. This hidden switch
   // marks a PAID pick "Featured"; DSA Art. 26(1) likely requires it in the EU.
   labelPaid: 0,
+  // P5: order the organic feed by one multi-action value instead of the fixed
+  // 2:1 session/stand interleave. Off: the stand-in world cannot judge it (it
+  // models saves of organic sessions only), so it waits for a live event.
+  multiAction: 0,
+  actionPrior: [1, 20],   // Beta prior on each organic action rate (~5%)
   // Share of the people a boosted stand suits who ever get a steered card for
   // it over the event (A13: 0.05 on the stand-in with organizer goals on,
   // 0.08 with none). Only sizes the "can reach" estimate.
@@ -320,6 +325,58 @@ export function roomForNudges({ expected, capacity, issued = 0, adoption, target
   if (!(Number(capacity) > 0)) return Infinity;
   const a = Math.max(Number(adoption) || 0, 1e-6);
   return Math.max(0, Math.floor((target * capacity - (Number(expected) || 0) - (Number(issued) || 0) * a) / a));
+}
+
+// ── P5: learning from the logs ───────────────────────────────
+// Position bias: how much less a card is acted on just for being lower,
+// b(s) = CTR(s) / CTR(top), the top being the highest position with enough
+// impressions. Fed with STEERED cards, whose position is drawn uniformly from
+// steeredPositions — randomised, so position is not confounded with relevance
+// (Joachims et al. 2017); organic logs would mostly measure that the first
+// card is the best match. Thin positions keep b = 1 rather than a noisy guess.
+// Not used to correct the follow rate: randomised positions already leave it
+// unbiased across items. It tells the organizer how far down people read.
+// rows: [{ position, shown, acted }]
+export function positionBias(rows, minShown = 200) {
+  const by = new Map();
+  for (const r of rows || []) {
+    const k = Number(r.position), a = by.get(k) || { shown: 0, acted: 0 };
+    by.set(k, { shown: a.shown + (Number(r.shown) || 0), acted: a.acted + (Number(r.acted) || 0) });
+  }
+  const top = [...by.keys()].sort((a, b) => a - b).find(k => by.get(k).shown >= minShown);
+  const p1 = top != null ? by.get(top) : null;
+  const ctr1 = p1 ? p1.acted / p1.shown : null;
+  const out = {};
+  for (const [pos, r] of [...by].sort((a, b) => a[0] - b[0])) {
+    out[pos] = ctr1 > 0 && r.shown >= minShown ? Math.max(0.05, (r.acted / r.shown) / ctr1) : 1;
+  }
+  return out;
+}
+
+// Per-kind action rates from organic impressions, each a Beta mean so a new
+// event reads the prior. rows: [{ kind, shown, attend, save, book, dismiss }].
+const ACTION_KEYS = ['attend', 'save', 'book', 'dismiss'];
+export function kindRates(rows, prior = DEFAULTS.actionPrior) {
+  const sum = (f) => { const t = { shown: 0 }; for (const k of ACTION_KEYS) t[k] = 0;
+    for (const r of (rows || []).filter(f)) { t.shown += Number(r.shown) || 0; for (const k of ACTION_KEYS) t[k] += Number(r[k]) || 0; } return t; };
+  const rate = (t) => Object.fromEntries(ACTION_KEYS.map(k => [k, betaMean(prior, t[k], t.shown)]));
+  return { session: rate(sum(r => r.kind === 'session')), exhibitor: rate(sum(r => r.kind === 'exhibitor')), mean: rate(sum(() => true)) };
+}
+// Multi-action value (X's heavy-ranker shape, without a model): r̂ times the
+// weighted chance a card is acted on, minus the weighted chance it is
+// dismissed. Weights are inverse mean rates, normalised, so a rare action (a
+// booking) counts as much in total as a common one (a save).
+export function actionWeights(meanRates) {
+  const w = {};
+  for (const k of ['attend', 'save', 'book']) w[k] = meanRates[k] > 0 ? 1 / meanRates[k] : 0;
+  const total = Object.values(w).reduce((a, b) => a + b, 0) || 1;
+  for (const k of Object.keys(w)) w[k] /= total;
+  w.dismiss = meanRates.dismiss > 0 ? 1 / meanRates.dismiss / total : 0;
+  return w;
+}
+export function multiActionValue(r, rates, w) {
+  return r * ((w.attend || 0) * (rates.attend || 0) + (w.save || 0) * (rates.save || 0) + (w.book || 0) * (rates.book || 0))
+    - (w.dismiss || 0) * (rates.dismiss || 0);
 }
 
 // ── P0: the forecast ──────────────────────────────────────────

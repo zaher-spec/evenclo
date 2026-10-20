@@ -29,9 +29,9 @@ next phase may be written).
 - [x] P2 Goals, feed engine, For You feed, Your day, holdout, impressions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); lift gate met only by the "n too small" branch
 - [x] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); budget gate not met as sold, see docs/STEERING_REPORTS.md
-- [ ] P5 Tuning from data, team points, multi-action score
+- [x] P5 Tuning from data, team points, multi-action score — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); multi-action off, share stays 6%; see docs/STEERING_REPORTS.md (final report at the end)
 - [x] CLAUDE.md section + test list entries added (do at end of P2, update after)
-- [ ] `graphify update .` after each phase
+- [x] `graphify update .` after each phase
 
 ## 1. Decisions already taken (do not re-litigate)
 
@@ -715,3 +715,9 @@ and the human docs' Status reflects it.
   (4) a boost is paced over the event's dates, so it serves nothing before doors;
   (5) the boost's window is read from the event, not from the 60-second cache.
   Recommended to the user (§9): price boosts per person shown, not per incremental visit — a single event cannot measure the latter (holdout arms 0–8 per boost).
+- **2026-10-20 — P5 done (PROVISIONAL).** Built, with these departures:
+  (1) position bias is measured on steered cards (randomised positions; Joachims et al.), anchored at the highest measured position, shown on the report and NOT used to correct follow: randomisation already leaves it unbiased, so `correctedFollow` was dropped;
+  (2) multi-action order built behind `multiAction`, off: the stand-in's world cannot judge it;
+  (3) team points = delegations only (§9 default), the mean of the listed members, three or more;
+  (4) re-fit: the share sweep keeps 6% (20% adds 0.6–1.6 key-panel points, nothing on day 2, organic saves fall at every step); τ, PI gains and fatigue were not re-fitted against the world, because that would fit its assumptions;
+  (5) AI-written reasons (optional) not built.

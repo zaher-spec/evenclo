@@ -486,6 +486,33 @@ try {
 }
 
 
+console.log('\nP5 learning, multi-action, teams');
+await seedEvent(pool, world);
+try {
+  await t('multi-action order: the same candidates, one value order; the report says how far down people act', async () => {
+    await pool.query(`UPDATE events SET steering_enabled = true, steering_settings = '{"multiAction":1}' WHERE id = $1`, [ev.id]);
+    clearFeedCache();
+    const p = world.people.find(x => !inHoldout(ev.id, x.id, 0.1) && x.interests.length);
+    const r = await api('GET', `/feed?t=${p.qr}`);
+    eq(r.status, 200); ok(r.data.items.length > 0);
+    ok(!/boost|steer|shadow/i.test(JSON.stringify(r.data)));
+    const rep = await call(bearer(viewer), 'GET', `/events/${ev.id}/steering/report`);
+    eq(rep.status, 200); ok(rep.data.positions && typeof rep.data.positions === 'object');
+  });
+  await t('teams: a delegation of three is ranked on its mean; members still rank alone', async () => {
+    const [lead, a, b] = world.people.slice(100, 103);
+    await pool.query(`UPDATE registrants SET group_leader_id = $1 WHERE id = ANY($2::uuid[])`, [lead.id, [a.id, b.id]]);
+    const { teams, ranked, teamOf } = await loadBoard(pool, ev);
+    const team = teams.find(x => x.id === String(lead.id));
+    ok(team, 'the delegation is ranked'); eq(team.size, 3);
+    const score = (id) => ranked.find(r => String(r.id) === String(id))?.score || 0;
+    eq(team.score, Math.round((score(lead.id) + score(a.id) + score(b.id)) / 3));
+    eq(teamOf.get(String(a.id)), String(lead.id));
+  });
+} finally {
+  await seedEvent(pool, world);
+}
+
 fsrv.close(); srv.close(); await pool.end();
 console.log(`\nsteering-routes: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

@@ -103,6 +103,28 @@ export function rank(rows) {
   });
 }
 
+// ── teams (steering P5) ─────────────────────────────────────
+// A team is a delegation: a coordinator and the people they registered
+// (registrants.group_leader_id). Company is not a team: it is free text, and
+// matching on free text is matching on spelling. The score is the listed
+// members' MEAN, so forty delegates do not win on headcount, and a team needs
+// TEAM_MIN listed members to be ranked at all (Sailer & Homner 2020: a
+// competitive-collaborative frame beats competition alone).
+// ranked: loadBoard's rows; members: [{ id, team }] where team is the leader's id.
+export const TEAM_MIN = 3;
+export function teamBoard(ranked, members) {
+  const byId = new Map(ranked.map(r => [String(r.id), r]));
+  const teams = new Map();
+  for (const m of members) {
+    const r = byId.get(String(m.id)), k = String(m.team);
+    if (r) (teams.get(k) || teams.set(k, []).get(k)).push(r);
+  }
+  return rank([...teams].filter(([, rs]) => rs.length >= TEAM_MIN).map(([id, rs]) => ({
+    id, name: byId.get(id)?.name || null, size: rs.length,
+    score: Math.round(rs.reduce((a, r) => a + r.score, 0) / rs.length),
+  })));
+}
+
 // ── the derivation ──────────────────────────────────────────
 // Session check-ins, each worth its session's own points (or the event's), times
 // a goal's bonus multiplier when the check-in fell inside a goal window that
@@ -140,7 +162,7 @@ const CARD_POINTS_SQL = (extra = '') => `
 export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const points = pointsFor(event);
 
-  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia, cards] = await Promise.all([
+  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia, cards, members] = await Promise.all([
     // Anyone hidden from the directory is hidden here too. A leaderboard is a
     // published list of names, and someone who opted out of being listed did
     // not opt into being listed in rank order.
@@ -202,6 +224,12 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
         WHERE a.event_id = $1 AND a.correct GROUP BY 1`,
       [event.id, points.trivia]),
     pool.query(CARD_POINTS_SQL(), [event.id, points.card]),
+    // Delegations: everyone with a leader, and every leader with a member.
+    pool.query(
+      `SELECT r.id, coalesce(r.group_leader_id, r.id) AS team FROM registrants r
+        WHERE r.event_id = $1 AND r.status = 'confirmed'
+          AND (r.group_leader_id IS NOT NULL
+            OR EXISTS (SELECT 1 FROM registrants m WHERE m.event_id = $1 AND m.group_leader_id = r.id))`, [event.id]),
   ]);
 
   const map = (rs, f = 'n') => { const m = {}; for (const r of rs.rows) m[r.id] = r[f]; return m; };
@@ -228,7 +256,9 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
   // Everyone is ranked, then the board is cut. Otherwise "my rank" would be
   // computed against the top 50 and everybody outside it would be 51st.
   const ranked = rank(rows);
-  return { points, board: ranked.slice(0, limit), total_players: ranked.filter(r => r.score > 0).length, ranked };
+  const teamOf = new Map(members.rows.map(m => [String(m.id), String(m.team)]));
+  return { points, board: ranked.slice(0, limit), total_players: ranked.filter(r => r.score > 0).length, ranked,
+    teams: teamBoard(ranked, members.rows), teamOf };
 }
 
 // ── one person's earned total ───────────────────────────────

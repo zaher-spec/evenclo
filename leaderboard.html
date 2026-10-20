@@ -195,6 +195,11 @@ function renderBoard(d){
       }).join('') + '</tbody></table>';
   $('r-note').textContent = d.board.length < d.total_ranked
     ? 'Showing the top ' + d.board.length + ' of ' + d.total_ranked + ' — the export has everyone.' : '';
+  // Delegations: ranked on their members' average, three or more listed.
+  if((d.teams || []).length) el.innerHTML += '<h3 style="margin:18px 0 6px">Delegations</h3>'
+    + '<table><thead><tr><th></th><th>Booked by</th><th style="text-align:right">People</th><th style="text-align:right">Average</th></tr></thead><tbody>'
+    + d.teams.map(function(x){ return '<tr><td class="place">' + x.place + '</td><td><b>' + esc(x.name || 'A delegation') + '</b></td>'
+      + '<td class="n">' + x.size + '</td><td class="n"><b>' + x.score + '</b></td></tr>'; }).join('') + '</tbody></table>';
 }
 
 function renderFlags(d){

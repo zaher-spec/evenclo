@@ -478,7 +478,47 @@ async function p4(pool, seeds, { levels }) {
   return out;
 }
 
-const PHASES = { p0, p1, p2, p3, p4 };
+// ── P5: re-fitting the one big constant, the feed share ─────
+// The full P3 system (feed, pushes, digest) at three shares against the same
+// seed with steering off: what the goals gain, what organic engagement costs,
+// whether any goal room passes 95%, and how far down the feed people act.
+async function p5(pool, seeds, { levels }) {
+  const shares = String(arg('shares', '0.06,0.12,0.2')).split(',').map(Number);
+  const out = { label: PROVISIONAL, seeds: seeds.length, shares, levels: {} };
+  const off = {};
+  for (const seed of seeds) off[seed] = goalOutcomes(await steeredRun(pool, { seed, steering: false }));
+  for (const [level, adoption] of levels) {
+    const lv = (out.levels[level] = { adoption });
+    for (const share of shares) {
+      const acc = { key: [], d2: [], eng: { t: 0, tn: 0, h: 0, hn: 0 }, peak: [], over95: [], positions: [], arms: [] };
+      for (const seed of seeds) {
+        const run = await steeredRun(pool, { seed, adoption, settings: { share }, cron: liveCron({ seed, adoption, rescue: RESCUE[level], series: {} }) });
+        const rep = await loadReport(pool, run.event);
+        const o = goalOutcomes(run);
+        acc.key.push(o['key-panel'] - off[seed]['key-panel']);
+        acc.d2.push(o['day2-am'] - off[seed]['day2-am']);
+        acc.peak.push(r3(o.peak_goal_session_fill)); acc.over95.push(o.rooms_over_95);
+        const e = rep.engagement;
+        acc.eng.t += Math.round((e.treated_saves_per_100 || 0) * e.treated_shown / 100); acc.eng.tn += e.treated_shown;
+        acc.eng.h += Math.round((e.holdout_saves_per_100 || 0) * e.holdout_shown / 100); acc.eng.hn += e.holdout_shown;
+        acc.positions.push(rep.positions);
+        acc.arms.push(rep.goals.map(g => [g.treated.n, g.control.n]));
+        console.error(`  ${level} share ${share} seed ${seed}: key ${r3(o['key-panel'])} (off ${r3(off[seed]['key-panel'])}), d2 ${r3(o['day2-am'])}, peak ${r3(o.peak_goal_session_fill)}, positions ${JSON.stringify(rep.positions)} (${run.ms} ms)`);
+      }
+      const ec = liftCI(acc.eng.t, acc.eng.tn, acc.eng.h, acc.eng.hn);
+      lv[share] = {
+        key_panel_vs_off: ci95(acc.key.map(r3)), day2_am_vs_off: ci95(acc.d2.map(r3)),
+        organic_saves_per_100: { treated: acc.eng.tn ? r3(100 * acc.eng.t / acc.eng.tn) : null, holdout: acc.eng.hn ? r3(100 * acc.eng.h / acc.eng.hn) : null,
+          diff: ec && r3(100 * ec.lift), lo: ec && r3(100 * ec.lo), hi: ec && r3(100 * ec.hi) },
+        peak_goal_fill: acc.peak, goal_rooms_over_95: acc.over95, goal_arms: acc.arms, positions: acc.positions,
+      };
+    }
+  }
+  await seedEvent(pool, buildWorld(2026));
+  return out;
+}
+
+const PHASES = { p0, p1, p2, p3, p4, p5 };
 export function registerPhase(name, fn) { PHASES[name] = fn; }
 
 async function main() {

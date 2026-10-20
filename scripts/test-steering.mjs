@@ -9,6 +9,7 @@ import {
   DEFAULTS, settingsFor, inHoldout, fnv1a, normRel, fatigueMul, capacityPrice, goalGain, softmaxPick,
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
   streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, roomForNudges, roomTarget, boostPriority,
+  positionBias, kindRates, actionWeights, multiActionValue,
 } from '../steering.js';
 
 let pass = 0;
@@ -324,6 +325,35 @@ t('among boosts, the higher priority is chosen more often', () => {
   for (let k = 0; k < 1000; k++) if (chooseSteered({ goals: [], boosts: [boost('boost:x', ['exhibitor:x'], { priority: 3 }), boost('boost:y', ['exhibitor:y'], { priority: 1 })],
     candidates: c, limits: {}, rand: rnd }).goalKey === 'boost:x') x++;
   assert.ok(x > 650 && x < 850, x);
+});
+
+console.log('\nlearning from the logs (P5)');
+t('position bias is CTR(s) / CTR(top); thin positions stay 1', () => {
+  const b = positionBias([{ position: 1, shown: 1000, acted: 100 }, { position: 2, shown: 1000, acted: 50 },
+    { position: 3, shown: 500, acted: 20 }, { position: 4, shown: 100, acted: 50 }]);
+  assert.equal(b[1], 1); assert.ok(Math.abs(b[2] - 0.5) < 1e-12); assert.ok(Math.abs(b[3] - 0.4) < 1e-12); assert.equal(b[4], 1);
+  // anchored at the highest position with enough data (steered cards start at 2)
+  assert.deepEqual(positionBias([{ position: 2, shown: 1000, acted: 50 }, { position: 3, shown: 1000, acted: 25 }]), { 2: 1, 3: 0.5 });
+  assert.deepEqual(positionBias([{ position: 2, shown: 10, acted: 5 }]), { 2: 1 });   // too thin to claim anything
+  // rows split by kind are summed per position
+  assert.ok(Math.abs(positionBias([{ position: 1, shown: 150, acted: 15 }, { position: 1, shown: 150, acted: 15 },
+    { position: 2, shown: 300, acted: 15 }])[2] - 0.5) < 1e-12);
+});
+t('kind rates are Beta means: a new event reads the prior', () => {
+  const r = kindRates([], [1, 20]);
+  assert.ok(Math.abs(r.session.attend - 1 / 21) < 1e-12 && Math.abs(r.exhibitor.book - 1 / 21) < 1e-12);
+  const r2 = kindRates([{ kind: 'session', shown: 979, attend: 99, save: 0, book: 0, dismiss: 0 }], [1, 20]);
+  assert.ok(Math.abs(r2.session.attend - 0.1) < 1e-12);
+  assert.ok(r2.mean.attend === r2.session.attend, 'one kind logged: the mean is that kind');
+});
+t('action weights: each action contributes equally on average; dismissal subtracts', () => {
+  const mean = { attend: 0.1, save: 0.05, book: 0.01, dismiss: 0.02 };
+  const w = actionWeights(mean);
+  const parts = ['attend', 'save', 'book'].map(k => w[k] * mean[k]);
+  assert.ok(parts.every(x => Math.abs(x - parts[0]) < 1e-12));
+  assert.ok(Math.abs(w.dismiss * mean.dismiss - parts[0]) < 1e-12);
+  assert.ok(multiActionValue(1, mean, w) > multiActionValue(0.5, mean, w));
+  assert.ok(multiActionValue(0.9, { ...mean, dismiss: 0.5 }, w) < multiActionValue(0.9, mean, w));
 });
 
 console.log(`\nsteering: ${pass} passed${process.exitCode ? ', SOME FAILED' : ''}`);

@@ -456,7 +456,7 @@ export default function networkingRoutes(pool) {
       }
       const viewer = await attendeeViewer(pool, req.event, req);
       if (!viewer) return res.status(401).json({ error: t(req.lang, 'That link is not valid for this event.') });
-      const { board, total_players, ranked, points } = await loadBoard(pool, req.event, { limit: 25 });
+      const { board, total_players, ranked, points, teams, teamOf } = await loadBoard(pool, req.event, { limit: 25 });
       // "Where am I" is the only question most people open this to answer, and
       // it is computed against the whole field rather than the visible board.
       const me = ranked.find(r => String(r.id) === String(viewer.id)) || null;
@@ -467,6 +467,9 @@ export default function networkingRoutes(pool) {
         // own copy — a copy is how "3 × " with a blank after it ships.
         actions: ACTIONS.map(a => ({ key: a.key, label: t(req.lang, a.label) })),
         me: me ? { place: me.place, score: me.score, counts: me.counts, breakdown: me.breakdown } : null,
+        // Delegations (steering P5): the top ten, and your own wherever it is.
+        teams: teams.slice(0, 10), teams_total: teams.length,
+        my_team: teams.find(x => x.id === teamOf.get(String(viewer.id))) || null,
       });
     } catch (e) { next(e); }
   });

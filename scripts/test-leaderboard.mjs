@@ -9,7 +9,7 @@
 //
 //   node scripts/test-leaderboard.mjs
 import assert from 'assert';
-import { scoreOf, pointsFor, rank, DEFAULT_POINTS, ACTIONS } from '../leaderboard.js';
+import { scoreOf, pointsFor, rank, DEFAULT_POINTS, ACTIONS, teamBoard, TEAM_MIN } from '../leaderboard.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -123,6 +123,22 @@ t('everyone is ranked before the board is cut', () => {
   const all = rank([...Array(10)].map((_, i) => ({ name: 'P' + i, score: 100 - i })));
   assert.equal(all.length, 10);
   assert.equal(all[9].place, 10);
+});
+
+t('teams: a delegation scores its listed members\' mean, and needs TEAM_MIN of them', () => {
+  const ranked = [{ id: 'L', name: 'Lead', score: 30 }, { id: 'a', score: 10 }, { id: 'b', score: 20 },
+    { id: 'M', name: 'Big', score: 5 }, ...Array.from({ length: 9 }, (_, k) => ({ id: 'm' + k, score: 5 })),
+    { id: 'S', name: 'Small', score: 100 }, { id: 's', score: 100 }];
+  const members = [['L', 'L'], ['a', 'L'], ['b', 'L'], ['M', 'M'], ...Array.from({ length: 9 }, (_, k) => ['m' + k, 'M']),
+    ['S', 'S'], ['s', 'S'], ['hidden', 'S']].map(([id, team]) => ({ id, team }));
+  const tb = teamBoard(ranked, members);
+  assert.equal(TEAM_MIN, 3);
+  assert.deepEqual(tb.map(x => [x.name, x.size, x.score, x.place]), [['Lead', 3, 20, 1], ['Big', 10, 5, 2]]);
+});
+t('teams: a leader off the board leaves the team unnamed, never named from elsewhere', () => {
+  const tb = teamBoard([{ id: 'a', score: 1 }, { id: 'b', score: 1 }, { id: 'c', score: 1 }],
+    [{ id: 'a', team: 'X' }, { id: 'b', team: 'X' }, { id: 'c', team: 'X' }]);
+  assert.equal(tb[0].name, null);
 });
 
 console.log(`\n${pass} passed\n`);
