@@ -254,3 +254,39 @@ I built each on its reversible default rather than stop. Each is one setting or 
 2. **"Why am I seeing this" line.** Default built: every card shows its organic reasons ("About Digital health"), which are true for steered cards too, and nothing says steered. Tell me if you want an explicit line.
 3. **Your day for everyone or app users only.** Default built: anyone with the app session or their personal `?t=` link.
 4. **Impression retention.** Default built: 90 days after the event ends (the plan's proposal).
+
+---
+
+## P3 — Live loop, pushes, digest, bonus points, progress, streaks (2026-10-20, INTERIM)
+
+**Status: built and tested; simulation run; full write-up, research and plan edits still to do.**
+
+- **Built:**
+  - `steering-pace.js` (PI pacing on goals);
+  - `steering-push.js` (session pushes 10–15 min ahead, an evening digest, claim-before-send, shadows for the holdout, nothing claimed without FCM);
+  - `/internal/cron/steering-pace` and its line in the opportunistic sweep;
+  - bonus multiplier in `leaderboard.js` (the board and `earnedFor` share one SQL fragment);
+  - progress cards (CRUD, `GET /api/progress`, completions, `card` points);
+  - `GET /api/me/days`;
+  - stand saturation price and an honest `wait_minutes`;
+  - the Live and Progress tabs;
+  - in the app: the progress card and every-day line on Me, and the after-check-in bonus line on a session.
+- **Tests:**
+  - `test-steering-routes.mjs` 35/35 (P3: push claim idempotent, holdout never sent, digest once in its hour, pacing writes state, bonus only inside the window, cards counted from real rows and finished once, days attended);
+  - `test-steering-push.mjs` 10/10 (no missed-day, pressure or count wording; plain standard Arabic);
+  - PI step-change test in `test-steering.mjs`.
+- **Simulation (PROVISIONAL — simulated on public-data-grounded seed, needs a live event):**
+
+| Adoption / digest rescue | Pushes per run | Key panel, shown vs holdout | Digest: day-2 return, sent vs holdout | Extra day-2 attendees vs steering off |
+|---|---|---|---|---|
+| low 0.014 / 0.06 | ~2,350 | ~15% vs 0–10% | +0.045 (CI −0.04, +0.15) | +15 |
+| mid 0.059 / 0.33 | ~2,350 | 79/507 vs 4/65 (one seed) | **+0.11 to +0.13, CI above 0** | +57 to +67 |
+| high 0.087 / 0.55 | ~2,420 | ~18% vs 0–17% | **+0.18 to +0.20, CI above 0** | +112 to +113 |
+
+- **What drives these numbers.** The day-2 effect comes entirely from A10, the transfer of the Cochrane reminder effect from clinics to conference days. It is the first thing the live event must test (holdout shadow digests are already logged for that).
+- **A suspected bug that was not one.** A holdout of 0/65 on the key panel in two seeds was checked against the raw rows; the report counts correctly (4/65 in the rerun), so it was seed variance.
+- **Still to do for P3:**
+  - read the urgency series (does it settle?) and peak room fill from `p3a.json` into this report;
+  - the challenge and research steps;
+  - plan Status and changelog;
+  - P3 commit message.

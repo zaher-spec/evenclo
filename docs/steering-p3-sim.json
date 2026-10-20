@@ -1,0 +1,441 @@
+{
+ "label": "PROVISIONAL — simulated on public-data-grounded seed, needs a live event",
+ "seeds": 3,
+ "levels": {
+  "low": {
+   "adoption": 0.014,
+   "rescue": 0.06,
+   "goals": {
+    "key-panel": {
+     "treated": "217/1527",
+     "holdout": "14/189",
+     "lift": 0.068,
+     "lo": 0.019,
+     "hi": 0.103,
+     "excludes_zero": true,
+     "whole_event_effect_vs_off": {
+      "mean": 0.013999999999999999,
+      "lo": -0.008753461275155479,
+      "hi": 0.036753461275155476,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      }
+     ]
+    },
+    "day2-am": {
+     "treated": "642/2041",
+     "holdout": "71/241",
+     "lift": 0.02,
+     "lo": -0.044,
+     "hi": 0.078,
+     "excludes_zero": false,
+     "whole_event_effect_vs_off": {
+      "mean": 0.006333333333333333,
+      "lo": -0.0036999999999999984,
+      "hi": 0.016366666666666665,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      }
+     ]
+    },
+    "bronze": {
+     "treated": "10/76",
+     "holdout": "2/10",
+     "lift": -0.068,
+     "lo": -0.384,
+     "hi": 0.103,
+     "excludes_zero": false,
+     "whole_event_effect_vs_off": {
+      "mean": -0.3333333333333333,
+      "lo": -12.065672306350512,
+      "hi": 11.399005639683844,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 0.1,
+       "tail_range": 1.2108977077585696
+      },
+      {
+       "min": 0.1,
+       "max": 1,
+       "last": 0.1,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 0.1,
+       "tail_range": 0
+      }
+     ]
+    }
+   },
+   "digest_day2_return": {
+    "sent": "1835/2388",
+    "holdout": "204/286",
+    "lift": 0.055,
+    "lo": 0.003,
+    "hi": 0.113,
+    "excludes_zero": true
+   },
+   "day2_attendance_vs_off": {
+    "mean": 11.333333333333334,
+    "lo": 3.352871079943636,
+    "hi": 19.31379558672303,
+    "n": 3
+   },
+   "peak_goal_session_fill": {
+    "mean": 0.8123333333333335,
+    "lo": 0.6690000000000002,
+    "hi": 0.9556666666666668,
+    "n": 3
+   },
+   "over_cap_items": [
+    0,
+    0,
+    0
+   ],
+   "pushes": {
+    "mean": 2400,
+    "lo": 2289.0855584996557,
+    "hi": 2510.9144415003443,
+    "n": 3
+   },
+   "rescued": {
+    "mean": 11.333333333333334,
+    "lo": 3.352871079943636,
+    "hi": 19.31379558672303,
+    "n": 3
+   }
+  },
+  "mid": {
+   "adoption": 0.059,
+   "rescue": 0.33,
+   "goals": {
+    "key-panel": {
+     "treated": "246/1527",
+     "holdout": "14/189",
+     "lift": 0.087,
+     "lo": 0.037,
+     "hi": 0.122,
+     "excludes_zero": true,
+     "whole_event_effect_vs_off": {
+      "mean": 0.035666666666666666,
+      "lo": 0.02941891151425837,
+      "hi": 0.04191442181907496,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      }
+     ]
+    },
+    "day2-am": {
+     "treated": "684/1988",
+     "holdout": "68/235",
+     "lift": 0.055,
+     "lo": -0.01,
+     "hi": 0.113,
+     "excludes_zero": false,
+     "whole_event_effect_vs_off": {
+      "mean": 0.025333333333333333,
+      "lo": 0.007373718143196945,
+      "hi": 0.043292948523469724,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      }
+     ]
+    },
+    "bronze": {
+     "treated": "12/77",
+     "holdout": "2/10",
+     "lift": -0.044,
+     "lo": -0.361,
+     "hi": 0.129,
+     "excludes_zero": false,
+     "whole_event_effect_vs_off": {
+      "mean": 6,
+      "lo": -4.821429357221408,
+      "hi": 16.821429357221408,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 0.1,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 1,
+       "last": 0.1,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 0.1,
+       "tail_range": 0
+      }
+     ]
+    }
+   },
+   "digest_day2_return": {
+    "sent": "1970/2368",
+    "holdout": "202/284",
+    "lift": 0.121,
+    "lo": 0.069,
+    "hi": 0.178,
+    "excludes_zero": true
+   },
+   "day2_attendance_vs_off": {
+    "mean": 63,
+    "lo": 49.86328300779326,
+    "hi": 76.13671699220674,
+    "n": 3
+   },
+   "peak_goal_session_fill": {
+    "mean": 0.862,
+    "lo": 0.6868574580520198,
+    "hi": 1.03714254194798,
+    "n": 3
+   },
+   "over_cap_items": [
+    0,
+    0,
+    0
+   ],
+   "pushes": {
+    "mean": 2360.6666666666665,
+    "lo": 2316.9323805998083,
+    "hi": 2404.4009527335247,
+    "n": 3
+   },
+   "rescued": {
+    "mean": 63,
+    "lo": 49.86328300779326,
+    "hi": 76.13671699220674,
+    "n": 3
+   }
+  },
+  "high": {
+   "adoption": 0.087,
+   "rescue": 0.55,
+   "goals": {
+    "key-panel": {
+     "treated": "272/1527",
+     "holdout": "14/189",
+     "lift": 0.104,
+     "lo": 0.054,
+     "hi": 0.14,
+     "excludes_zero": true,
+     "whole_event_effect_vs_off": {
+      "mean": 0.05466666666666666,
+      "lo": 0.03173333333333332,
+      "hi": 0.0776,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 1.2671403201956448,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      }
+     ]
+    },
+    "day2-am": {
+     "treated": "784/2041",
+     "holdout": "71/242",
+     "lift": 0.091,
+     "lo": 0.027,
+     "hi": 0.149,
+     "excludes_zero": true,
+     "whole_event_effect_vs_off": {
+      "mean": 0.04533333333333334,
+      "lo": 0.011627135419926105,
+      "hi": 0.07903953124674057,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 10,
+       "tail_range": 0
+      }
+     ]
+    },
+    "bronze": {
+     "treated": "11/83",
+     "holdout": "2/10",
+     "lift": -0.067,
+     "lo": -0.382,
+     "hi": 0.101,
+     "excludes_zero": false,
+     "whole_event_effect_vs_off": {
+      "mean": 7.666666666666667,
+      "lo": -1.0519596267607811,
+      "hi": 16.385292960094116,
+      "n": 3
+     },
+     "urgency": [
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 0.1,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 1,
+       "last": 0.1,
+       "tail_range": 0
+      },
+      {
+       "min": 0.1,
+       "max": 10,
+       "last": 0.1,
+       "tail_range": 0
+      }
+     ]
+    }
+   },
+   "digest_day2_return": {
+    "sent": "2128/2388",
+    "holdout": "204/286",
+    "lift": 0.178,
+    "lo": 0.127,
+    "hi": 0.234,
+    "excludes_zero": true
+   },
+   "day2_attendance_vs_off": {
+    "mean": 109,
+    "lo": 93.89889628757774,
+    "hi": 124.10110371242226,
+    "n": 3
+   },
+   "peak_goal_session_fill": {
+    "mean": 0.9073333333333333,
+    "lo": 0.7521290772347614,
+    "hi": 1.0625375894319053,
+    "n": 3
+   },
+   "over_cap_items": [
+    0,
+    0,
+    0
+   ],
+   "pushes": {
+    "mean": 2399.3333333333335,
+    "lo": 2289.8075322127247,
+    "hi": 2508.8591344539423,
+    "n": 3
+   },
+   "rescued": {
+    "mean": 109,
+    "lo": 93.89889628757774,
+    "hi": 124.10110371242226,
+    "n": 3
+   }
+  }
+ }
+}

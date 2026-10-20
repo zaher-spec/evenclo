@@ -27,7 +27,7 @@ next phase may be written).
 - [x] P0 Forecast, conflict report, protected sessions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P1 Simulator and nudge caps — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P2 Goals, feed engine, For You feed, Your day, holdout, impressions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); lift gate met only by the "n too small" branch
-- [ ] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points
+- [~] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points — built and tested; simulation run (PROVISIONAL); write-up unfinished, see docs/STEERING_REPORTS.md
 - [ ] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard
 - [ ] P5 Tuning from data, team points, multi-action score
 - [x] CLAUDE.md section + test list entries added (do at end of P2, update after)
