@@ -32,6 +32,8 @@ next phase may be written).
 - [x] P5 Tuning from data, team points, multi-action score — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); multi-action off, share stays 6%; see docs/STEERING_REPORTS.md (final report at the end)
 - [x] CLAUDE.md section + test list entries added (do at end of P2, update after)
 - [x] `graphify update .` after each phase
+- [x] Released: **v3.24.0** (P0–P5, 2026-10-20) and **v3.25.0** (Home rails and People for you, same-day refinements, migration 103, 2026-10-20). Steering is off on every event until an organizer switches it on. App: evenclo-attendee `master` 2e4f688, preview APK built 2026-10-20.
+- [ ] First live event (see the recommended setup at the end of docs/STEERING_REPORTS.md)
 
 ## 1. Decisions already taken (do not re-litigate)
 

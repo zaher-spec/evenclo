@@ -531,7 +531,12 @@ The full P3 system (feed, pushes, digest), two seeds per cell, against the same 
 Everything in this section that comes from the simulator is **PROVISIONAL — simulated on public-data-grounded seed, needs a live event**.
 
 ### What shipped
-Branch `steering` in evenclo (commits per phase, not pushed, not tagged) and in evenclo-attendee.
+Built on branch `steering`, one commit per phase, in evenclo and evenclo-attendee. **Released 2026-10-20:**
+- **`v3.24.0`:** P0–P5.
+- **`v3.25.0`:** steering on the Home rails and People for you, the same-day refinements, and migration 103.
+- **The app:** `master` 2e4f688, as a preview APK. On top of steering, it fixes the badge leaving the screen at full brightness and gives coloured Home tiles a lit finish.
+
+Steering is off on every event until an organizer switches it on.
 
 | Phase | Shipped | Exit gate on the stand-in |
 |---|---|---|
@@ -652,3 +657,19 @@ The P3 system with these refinements, mid adoption (a 0.059, digest rescue 0.33)
 
 ### Open questions for you
 Both answered: ties are shown without a shared interest, and people not at the event get no same-day session pushes. You also asked for no cap on the people lifted, which is now built.
+
+---
+
+## After release (2026-10-20)
+
+**Decided by you after release:**
+- **People for you** shows what named attendees are doing, in the present tense ("In X now", "Attending X at 14:00", "At X now", "Meeting X at 15:00"). It is on by default, with an opt-out in My profile (`activity_visible`).
+- **Who is lifted:** everyone doing the goal action, with no cap, once at least two are. Connections and delegation-mates come first and need no shared interest.
+- **Pushes:** people not at the event get no same-day session pushes; the digest is their plan.
+
+**Also changed in the app:**
+- The badge hands brightness back to the phone on close and has a dimmer button.
+- The progress card moved from Settings to the top of For you on Home.
+- Coloured Home tiles have a gradient, a corner glow, a sheen and a shadow taken from their own colour.
+
+**Not yet seen on a device:** all of the above. Everything simulated stays PROVISIONAL.
