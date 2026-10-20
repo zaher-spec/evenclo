@@ -29,6 +29,8 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
 | V20 | P5 | Position bias: untestable on the stand-in (the world's follow does not depend on position) | `positions` on the Report tab, from randomised steered cards |
 | V21 | P5 | Multi-action order: untested (off) | Organic action rates per kind; then an A/B of `multiAction` |
 | V22 | P5 | Delegation team points: effect untested | Delegations' members' points vs individuals' |
+| V23 | Same day | People for you with ties first and a threshold of two: untested by the simulator (it does not model people) | Follow rate of steered People highlights, shown vs holdout, and whether ties beat strangers |
+| V24 | Same day | Pushes only to people here today and free | Push follow rate on site vs the P3 baseline; complaints about pushes during a session |
 | V3 | P0 | Protecting the key session: people who saved it and had a clashing meeting went from 25 to 0; its audience +15.2 (95% CI +8.1 to +22.3, paired over 5 seeds) | Protect one session whose saved-by list overlaps a busy stand's meetings; compare its scanned audience with the forecast and with a comparable unprotected session |
 
 ---
@@ -591,3 +593,63 @@ The table at the top of this file (V1–V22) is the full list. Each row's last c
 | Team points | Delegations only (`group_leader_id`) | Keep; company needs a structured field first |
 | Unscanned rooms | Not steered (`steerUnscanned` off) | Keep |
 | Multi-action order | Off (`multiAction`) | Turn on only after a live event has logged rates |
+
+---
+
+## Same-day steering: research and refinements (2026-10-20)
+
+### The question
+Social-media and marketing algorithms take weeks to move behaviour: they learn from many exposures across many days. An event has hours. Which mechanisms move people within the same day, and what should steering change because of them?
+
+### What moves people within hours
+| Lever | Evidence | Size | Time to effect | What steering does now |
+|---|---|---|---|---|
+| **Seeing people you know doing it** | Bond et al. 2012 (S19), full text | Faces of friends who had voted: +0.39 points real turnout; the same message without faces did nothing | Same day | People for you lifts the viewer's **connections and delegation first** |
+| **More than one person doing it** | Centola 2010 (S20), full text | The second signal is the big jump; a third adds less; more did nothing measurable | Days, but per-signal | Threshold lowered **from 3 to 2**, and at most **4** people are lifted |
+| **Near in time, when nearby** | Luo et al. 2014 (S21) | For people close by, the shorter the lead the better; for people far away, a day ahead | Hours | Goal sessions starting soon **outweigh** later ones (`soonness`); same-day pushes **only to people here today**; the digest covers the day before |
+| **When the person can act** | HeartSteps (S23), JITAI (S24) | +14% steps within 30 minutes of a suggestion, sent only when "available" | 30 minutes | No push to someone in a session that **runs past** the target's start |
+| **A plan with a time** | Milkman et al. 2011 (S22) | +4.2 points; largest when the chance is one day only | Same day | Already there: Your day and the session push name the time; People shows "Attending X at 14:00" |
+| **What is popular right now** | Salganik et al. 2006 (S25); time-decayed ranking (Reddit, Lemmy) | Herding: raises inequality and unpredictability | Minutes | A card may say **"N people saved this in the last two hours"** (≥ 10, only while the room is under 80%) |
+| **Learning within hours** | Li et al. 2010 (S26) | +12.5% clicks from online learning on an hourly pool | Hours | Not built: see below |
+| **Guidance that moves the crowd it describes** | Ben-Akiva (S27); theme-park simulation (Cheng et al. 2013) | Information ignoring its own effect shifts the queue elsewhere | Minutes | Already there: caps and `roomForNudges` count the followers before they move |
+
+The pattern across all of them: a same-day nudge works when it reaches the right person **at the moment they can act**, **close to the place**, and shows **people they know** doing it. Optimisation over weeks is what feeds and ad systems do; it is not available in one day, so steering leans on these instead.
+
+### What changed
+1. **People for you: relaxed criteria** (your request). Before, a goal action was highlighted only when 3 of the 20 already suggested people were doing it. Now the pool is:
+   - the viewer's ties (accepted connections, their delegation), even with no shared interest, because S19's effect ran through people they knew;
+   - anyone the recommender gives a reason for, across the whole directory, not only its top 20.
+
+   Two of them doing it is enough (S20). At most four are lifted, ties first, with "Your connection" or "In your delegation" under the activity. Everything else holds: only directory-listed people with `activity_visible` on, the same decision path, the holdout gets a shadow.
+2. **Time pull.** Within a goal, a session starting within the next hour or two outweighs one later today or tomorrow: weight e^(−minutes/90), never below 0.3 (A14).
+3. **Pushes at the moment of opportunity.**
+   - Session pushes go only to people scanned in at the door or into a session today, and never to someone in a room that runs past the goal session's start.
+   - An event that scans nobody at the door is not filtered.
+4. **"In the last two hours."** A card that has no type-based count can show the two-hour save count instead, under the same ≥ 10 and fill rules.
+
+### What was not done, and why
+- **Scarcity, countdowns, "only N seats left".** They work fast (Luguri & Strahilevitz), but plan §1 rules them out, and S25 says visible popularity also herds people into the room that is already full.
+- **Per-surface online learning** (S26). Choosing between feed, push, rail and People by what has worked in the last hours needs real follow data per surface. It is the next step once a live event logs it, not something to tune on the stand-in.
+- **Crowdedness as a trigger** (S21, +16–47% on crowded trains). Halls between sessions are crowded, but the app cannot tell a crowded hall from an empty one without positions, which the location fence keeps off by default.
+
+### Simulation (PROVISIONAL — simulated on public-data-grounded seed, needs a live event)
+The P3 system with these refinements, mid adoption (a 0.059, digest rescue 0.33), two seeds, against the same seeds with steering off. P3's own mid-adoption result (three seeds) is beside it.
+
+| Mid adoption | P3 | Same-day refinement |
+|---|---|---|
+| Pushes per run | ~2,190 | **~1,585** (−28%: none to people not here, none into a running session) |
+| Key panel, whole event vs steering off | +3.6 points (2.9, 4.2) | **+4.0 points** (both seeds +4.0) |
+| Day-2 morning, whole event | +2.5 points (0.6, 4.4) | **+3.0 points** (2.3, 3.6) |
+| Day-2 attendees vs steering off | +63 (50, 76) | +62 (two seeds: 57 and 67) |
+| Key panel, shown vs holdout | +0.087 (0.037, 0.122) | +0.055 (−0.03, 0.12): fewer people shown, so a wider interval |
+| Goal rooms over 95% / items over cap | 0 / 0 | 0 / 0 (peak 0.80–0.81) |
+
+**Reading it:**
+- With about a quarter fewer pushes, the goals moved slightly more. That is consistent with pushes reaching people who can act, though two seeds cannot separate +3.6 from +4.0.
+- The per-person lift is less readable because fewer people were shown.
+- The simulated attendees do not react to the People for you line, the rails or the "last two hours" line. A follow in the world does not depend on how soon the session starts. So the simulator measures only the push and feed parts of this change. Ties, the threshold of two and the time pull on behaviour are all **untested** here (V23).
+
+
+### Open questions for you
+1. **Ties shown regardless of interests.** A connection or delegation-mate doing the goal action is shown even without a shared interest. That is S19's mechanism; say if you would rather require a shared interest.
+2. **Pushes need a door scan to count as "here".** Where a client does not scan at the door, all pushes go as before; where it does, people who skipped the door scan get none that day.

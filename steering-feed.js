@@ -16,7 +16,7 @@ import { BUSY_STATUSES } from './meetings.js';
 import { safeTz } from './tz.js';
 import {
   settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
-  chooseSteered, itemKey, roomTarget, boostPriority, lookalikeScore, kindRates, actionWeights, multiActionValue,
+  chooseSteered, itemKey, roomTarget, soonness, boostPriority, lookalikeScore, kindRates, actionWeights, multiActionValue,
 } from './steering.js';
 import { loadCatalog, goalItemKeys, loadProgress, feedActions } from './steering-load.js';
 import { activeBoosts, lookalikeTokens, lookalikeSeeds } from './steering-boosts.js';
@@ -114,7 +114,7 @@ async function boostContext(pool, event, ttl) {
 export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
   const tz = safeTz(event.timezone);
   const today = venueDate(now, tz);
-  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, actions, standShown] = await Promise.all([
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown] = await Promise.all([
     eventWide(pool, event, ttl),
     pool.query(
       `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
@@ -172,6 +172,12 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
          FROM exhibitor_activities a WHERE a.event_id = $1 AND a.status = 'active' AND a.round_seconds IS NOT NULL`, [event.id]),
     loadProgress(pool, event, viewer.id, { now, record: false }),
     boostContext(pool, event, ttl),
+    // Saves in the last two hours, per session: the fast signal ("trending"),
+    // counts only. Shown like social proof, under the same fill limit.
+    cached(`trend:${event.id}`, ttl, async () => new Map((await pool.query(
+      `SELECT session_id::text AS sid, count(DISTINCT registrant_id)::int AS n FROM session_bookmarks
+        WHERE event_id = $1 AND created_at > $2::timestamptz - interval '2 hours' AND created_at <= $2::timestamptz
+        GROUP BY 1`, [event.id, now])).rows.map(r => [r.sid, r.n]))),
     // P5: organic action rates, read only when the multi-action order is on.
     settingsFor(event).multiAction ? cached(`actions:${event.id}`, ttl, () => feedActions(pool, event)) : null,
     // Stand impressions today, for the exposure floor.
@@ -183,7 +189,7 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
     state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
-    boostCtx, actions, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at] };
+    boostCtx, trend, actions, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at] };
 }
 
 // The organic list for one person: sessions from session-recommendations.js,
@@ -207,7 +213,7 @@ function organicFor(ctx, event, viewer, S, now) {
     catalog.sessions, { limit: 50, now })
     .filter(s => !dismissed.has(`session:${s.id}`))
     .map(s => ({ ...s, kind: 'session', r: normRel(s.score, S.rhoSession) * fatigueMul(shownToday.get(`session:${s.id}`) || 0, S.fatigue),
-      slot: new Date(s.starts_at).toISOString() }));
+      slot: new Date(s.starts_at).toISOString(), soon: soonness(s.starts_at, now, S) }));
 
   const party = {
     kind: 'attendee', id: viewer.id, interestLabels: catalog.interestLabels,
@@ -390,8 +396,12 @@ function shapeItem(o, ctx, viewer, S) {
   if (o.kind === 'session') {
     const n = viewer.attendee_type_id ? ctx.ew.proof.get(`${o.id}:${viewer.attendee_type_id}`) || 0 : 0;
     const crowd = 0.9 * (ctx.ew.saves.get(o.id) || 0);
-    if (n >= S.socialProofMin && o.capacity && crowd / o.capacity < S.socialProofMaxFill) {
+    const recent = (ctx.trend && ctx.trend.get(o.id)) || 0;
+    const roomy = o.capacity && crowd / o.capacity < S.socialProofMaxFill;
+    if (n >= S.socialProofMin && roomy) {
       reasons.push(`${n} people registered as ${ctx.ew.typeName.get(String(viewer.attendee_type_id)) || 'attendees'} saved this`);
+    } else if (recent >= S.socialProofMin && roomy) {
+      reasons.push(`${recent} people saved this in the last two hours`);
     }
     return { kind: 'session', id: o.id, title: o.title, starts_at: o.starts_at, ends_at: o.ends_at, room: o.room,
       image_url: o.image_url || null, reasons };
@@ -431,17 +441,28 @@ async function keptToday(pool, event, viewer, surface, ctx) {
   return r || null;
 }
 
-// People for you, steered: when at least `peopleProofMin` of the people already
-// suggested to this viewer are in a goal session right now, are going to one
-// later today, or are at a goal stand now, one of those items is chosen through
-// the same decision (so the fence, caps, rooms and holdout all hold) and those
-// people move to the top with that activity. The list itself is the
-// recommender's: re-ordered, never added to. Only people who are listed in
-// the directory and left `activity_visible` on are counted or shown.
+// People for you, steered. The people who may be shown doing something are
+// wider than the suggestion list: the viewer's TIES (accepted connections,
+// their delegation) and anyone the recommender gives a reason for (`similar`,
+// the whole ranked directory, not just its top 20). Bond et al. 2012: seeing
+// close friends who had voted moved real voting the same day, the message
+// alone did not. Centola 2010: the second person doing it is the big jump, a
+// third adds less. So when at least `peopleProofMin` of them are in a goal
+// session now, attending one later today, at a goal stand now or meeting it
+// today, one item is chosen through the same decision as the feed (fence,
+// caps, rooms, holdout) and up to `peopleShow` of them — ties first — go to
+// the top with that activity. Only people listed in the directory with
+// `activity_visible` on are counted or shown.
 const AT_STAND_MINUTES = 20;   // a scan says nothing about leaving; this long counts as "at the stand now"
-export async function steerPeople(pool, event, viewer, suggestions, { now = new Date(), rand = Math.random, ttl = 60000 } = {}) {
+export async function steerPeople(pool, event, viewer, suggestions,
+  { similar = suggestions, ties = [], now = new Date(), rand = Math.random, ttl = 60000 } = {}) {
   if (!event.steering_enabled) return suggestions;
-  const rids = suggestions.filter(s => s.kind === 'attendee').map(s => String(s.id));
+  // ties: [{ row, tie: 'connection' | 'delegation' }]; similar: ranked rows with reasons.
+  const people = new Map();
+  for (const t of ties) people.set(String(t.row.id), { row: t.row, tie: t.tie });
+  for (const r of similar) if (r.kind === 'attendee' && !people.has(String(r.id))) people.set(String(r.id), { row: r, tie: null });
+  people.delete(String(viewer.id));
+  const rids = [...people.keys()];
   if (!rids.length) return suggestions;
   const S = settingsFor(event);
   const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
@@ -523,12 +544,17 @@ export async function steerPeople(pool, event, viewer, suggestions, { now = new 
   const activity = (rid, state) => ({ kind: decision.item.kind, id: decision.item.id, state,
     name: isSession ? it?.title : it?.name,
     at: state === 'later' ? (isSession ? it?.starts_at : meetAt.get(rid)) || null : null });
-  const doing = [], rest = [];
-  for (const s of suggestions) {
-    const st = s.kind === 'attendee' ? who.get(String(s.id)) : null;
-    (st ? doing : rest).push(st ? { ...s, activity: activity(String(s.id), st) } : s);
-  }
-  return [...doing, ...rest];
+  // Ties first, then the recommender's order; at most peopleShow of them.
+  const order = new Map(similar.map((r, k) => [String(r.id), k]));
+  const shown = [...who.keys()].filter(rid => people.has(rid))
+    .sort((a, b) => (people.get(a).tie ? 0 : 1) - (people.get(b).tie ? 0 : 1) || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
+    .slice(0, S.peopleShow);
+  const top = shown.map(rid => {
+    const { row, tie } = people.get(rid);
+    return { ...row, kind: 'attendee', ...(tie ? { tie } : {}), activity: activity(rid, who.get(rid)) };
+  });
+  const lifted = new Set(shown);
+  return [...top, ...suggestions.filter(s => !(s.kind === 'attendee' && lifted.has(String(s.id))))];
 }
 
 export async function logImpressions(pool, event, viewer, rows, surface, now = new Date()) {

@@ -9,7 +9,7 @@ import {
   DEFAULTS, settingsFor, inHoldout, fnv1a, normRel, fatigueMul, capacityPrice, goalGain, softmaxPick,
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
   streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, roomForNudges, roomTarget, boostPriority,
-  positionBias, kindRates, actionWeights, multiActionValue,
+  positionBias, kindRates, actionWeights, multiActionValue, soonness,
 } from '../steering.js';
 
 let pass = 0;
@@ -354,6 +354,21 @@ t('action weights: each action contributes equally on average; dismissal subtrac
   assert.ok(Math.abs(w.dismiss * mean.dismiss - parts[0]) < 1e-12);
   assert.ok(multiActionValue(1, mean, w) > multiActionValue(0.5, mean, w));
   assert.ok(multiActionValue(0.9, { ...mean, dismiss: 0.5 }, w) < multiActionValue(0.9, mean, w));
+});
+
+t('soonness: 1 at the start, e^(-1) one e-folding ahead, never below the floor; stands untouched', () => {
+  const now = new Date('2026-11-17T10:00:00Z');
+  assert.equal(soonness('2026-11-17T10:00:00Z', now), 1);
+  assert.ok(Math.abs(soonness('2026-11-17T11:30:00Z', now) - Math.exp(-1)) < 1e-12);
+  assert.equal(soonness('2026-11-18T09:00:00Z', now), DEFAULTS.soonFloor);
+  assert.equal(soonness('2026-11-17T09:00:00Z', now), 1);   // already running
+  assert.equal(soonness(null, now), 1);
+});
+t('a goal session about to start is chosen over one hours away, other things equal', () => {
+  const c = new Map([['session:a', { kind: 'session', id: 'a', r: 0.9, soon: 1 }], ['session:b', { kind: 'session', id: 'b', r: 0.9, soon: 0.3 }]]);
+  let a = 0; const rnd = lcg(7);
+  for (let k = 0; k < 400; k++) if (chooseSteered({ goals: [goal('goal:g', ['session:a', 'session:b'])], candidates: c, limits: {}, rand: rnd }).item.id === 'a') a++;
+  assert.ok(a > 340, a);
 });
 
 console.log(`\nsteering: ${pass} passed${process.exitCode ? ', SOME FAILED' : ''}`);

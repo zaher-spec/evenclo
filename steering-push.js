@@ -124,11 +124,35 @@ async function eventPushes(pool, event, { now, send }) {
     }
   }
   if (soon.length) {
+    // Who can act on a push right now (JITAI "availability", HeartSteps):
+    // people here today — for people far away a day ahead works better (Luo
+    // et al. 2014), which is the digest's job — and not in a session that runs
+    // past this one's start. An event that scans nobody at the door today is
+    // not filtered: "here" cannot be known there.
+    const [here_, inRoom] = await Promise.all([
+      pool.query(
+        `SELECT registrant_id::text AS id FROM checkin_scans
+          WHERE event_id = $1 AND action IN ('in', 'reentry') AND (scanned_at AT TIME ZONE $2)::date = $3::date
+         UNION
+         SELECT registrant_id::text FROM session_check_ins
+          WHERE event_id = $1 AND checked_in_at IS NOT NULL AND (checked_in_at AT TIME ZONE $2)::date = $3::date`,
+        [event.id, tz, here.date]),
+      pool.query(
+        `SELECT c.registrant_id::text AS id, max(s.ends_at) AS until FROM session_check_ins c
+           JOIN sessions s ON s.id = c.session_id AND s.event_id = $1
+          WHERE c.event_id = $1 AND c.checked_in_at IS NOT NULL AND c.checked_out_at IS NULL
+            AND s.starts_at <= $2::timestamptz AND s.ends_at > $2::timestamptz
+          GROUP BY 1`, [event.id, now]),
+    ]);
+    const onSite = new Set(here_.rows.map(r => r.id));
+    const busyUntil = new Map(inRoom.rows.map(r => [r.id, +new Date(r.until)]));
     const offers = [];
     for (const p of people) {
       if ((pushedToday.get(p.id) || 0) >= S.pushesPerDay) continue;
+      if (onSite.size && !onSite.has(p.id)) continue;
       const free = (s) => ![...p.bookmarks].some(b => { const x = byKey.get(b); return x && +new Date(x.starts_at) < +new Date(s.ends_at) && +new Date(s.starts_at) < +new Date(x.ends_at); })
-        && !p.busy.some(([a, b]) => a < +new Date(s.ends_at) && +new Date(s.starts_at) < b);
+        && !p.busy.some(([a, b]) => a < +new Date(s.ends_at) && +new Date(s.starts_at) < b)
+        && !((busyUntil.get(p.id) || 0) > +new Date(s.starts_at));
       // Their best fitting goal session in this window, if it is relevant enough.
       const best = soon.filter(o => (p.rel[o.key] || 0) >= S.thetaMin && free(o.s))
         .sort((a, b) => p.rel[b.key] - p.rel[a.key])[0];

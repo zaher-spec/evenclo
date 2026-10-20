@@ -355,6 +355,32 @@ try {
     const none = await dispatchSteeringPushes(pool, { now });   // FCM not configured, not forced
     eq(none.sent, 0); ok(/not configured/.test(none.skipped), 'nothing claimed when a push cannot be delivered');
   });
+  await t('session pushes go only to people here today, and not to someone in a session that runs past it', async () => {
+    await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+    const now = new Date(keyStart - 12 * 60000);
+    const sentTo = async () => { const ids = []; await dispatchSteeringPushes(pool, { now, force: true, send: async (_p, { registrantIds }) => { ids.push(...registrantIds); return {}; } }); return ids; };
+    const all = await sentTo();
+    ok(all.length >= 2, 'with no door scans today nobody is filtered out');
+    await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+    const [here1, here2] = all;
+    for (const id of [here1, here2]) {
+      await pool.query(`INSERT INTO checkin_scans (event_id, registrant_id, action, scanned_at) VALUES ($1,$2,'in',$3)`, [ev.id, id, new Date(+now - 3600e3)]);
+    }
+    // here2 is in a session that runs past the panel's start.
+    const { rows: [busy] } = await pool.query(
+      `INSERT INTO sessions (event_id, title, starts_at, ends_at, capacity) VALUES ($1, 'Long workshop', $2, $3, 50) RETURNING id`,
+      [ev.id, new Date(+now - 1800e3), new Date(keyStart + 1800e3)]);
+    await pool.query(`INSERT INTO session_check_ins (event_id, session_id, registrant_id, checked_in_at) VALUES ($1,$2,$3,$4)`, [ev.id, busy.id, here2, new Date(+now - 1700e3)]);
+    try {
+      eq(JSON.stringify(await sentTo()), JSON.stringify([here1]));
+    } finally {
+      await pool.query(`DELETE FROM session_check_ins WHERE session_id = $1`, [busy.id]);
+      await pool.query(`DELETE FROM sessions WHERE id = $1`, [busy.id]);
+      await pool.query(`DELETE FROM checkin_scans WHERE event_id = $1 AND registrant_id = ANY($2::uuid[])`, [ev.id, [here1, here2]]);
+      await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+      clearSimCache();
+    }
+  });
   await t('the evening digest goes once, in the digest hour, about tomorrow', async () => {
     const sent = [];
     const send = async (_p, { registrantIds }, payload) => { sent.push(payload); return {}; };
@@ -541,20 +567,18 @@ try {
   const others = world.people.filter(p => p.id !== viewerP.id && !has.has(p.id)).slice(0, 6);
   const sugg = others.map(p => ({ kind: 'attendee', id: p.id, reasons: ['x'] }));
   const going = others.slice(3);
-  await t('fewer than three people doing it: the list is untouched', async () => {
-    for (const p of going.slice(0, 2)) {
-      await pool.query(`INSERT INTO session_bookmarks (event_id, registrant_id, session_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [ev.id, p.id, key.id]);
-    }
+  const book = (p) => pool.query(`INSERT INTO session_bookmarks (event_id, registrant_id, session_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [ev.id, p.id, key.id]);
+  await t('one person doing it is not enough: the list is untouched', async () => {
+    await book(going[0]);
     const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
     eq(JSON.stringify(out), JSON.stringify(sugg));
   });
-  await t('three people attending the goal session later today move to the top, with what they are doing', async () => {
-    await pool.query(`INSERT INTO session_bookmarks (event_id, registrant_id, session_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [ev.id, going[2].id, key.id]);
+  await t('two people attending the goal session later today (Centola) move to the top, with what they are doing', async () => {
+    await book(going[1]);
     const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
     eq(out.length, sugg.length);
-    eq(new Set(out.slice(0, 3).map(s => s.id)).size, 3);
-    ok(out.slice(0, 3).every(s => going.some(g => g.id === s.id) && s.activity.state === 'later' && s.activity.id === key.id && s.activity.at));
-    ok(out.slice(3).every(s => !s.activity));
+    ok(out.slice(0, 2).every(s => going.slice(0, 2).some(g => g.id === s.id) && s.activity.state === 'later' && s.activity.id === key.id && s.activity.at));
+    ok(out.slice(2).every(s => !s.activity));
   });
   await t('the highlight is kept for the day and logged once, however often People is opened', async () => {
     for (let k = 0; k < 4; k++) await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
@@ -568,6 +592,18 @@ try {
     eq(JSON.stringify(out), JSON.stringify(sugg));
     await pool.query(`UPDATE registrants SET activity_visible = true WHERE id = $1`, [going[0].id]);
   });
+  await t('relaxed: people beyond the suggestion list, with a reason, are lifted too, and a tie comes first', async () => {
+    const extra = world.people.filter(p => p.id !== viewerP.id && !has.has(p.id) && !others.includes(p)).slice(0, 2);
+    for (const p of extra) await book(p);
+    const similar = [...sugg, ...extra.map(p => ({ kind: 'attendee', id: p.id, reasons: ['Both interested in x'] }))];
+    const tie = { row: { kind: 'attendee', id: extra[1].id, reasons: [] }, tie: 'connection' };
+    const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now, similar, ties: [tie] });
+    eq(out[0].id, extra[1].id); eq(out[0].tie, 'connection');
+    ok(out.slice(0, 4).every(s => s.activity), JSON.stringify(out.slice(0, 4)));
+    ok(out.some(s => s.id === extra[0].id && s.activity), 'a similar person who was not suggested is lifted');
+    eq(out.filter(s => s.activity).length, 4);   // peopleShow
+    eq(new Set(out.map(s => s.id)).size, out.length);
+  });
   await t('a meeting at a goal stand later today counts as "meeting the stand"', async () => {
     const stand = world.exhibitors[40];
     await pool.query(
@@ -579,9 +615,9 @@ try {
          VALUES ($1,$2,$3,$4,$5,'confirmed')`, [ev.id, p.id, stand.id, new Date(+now + 30 * 60e3), new Date(+now + 45 * 60e3)]);
     }
     clearFeedCache();
-    // Whichever goal the decision picks, the people shown are the three doing it.
+    // Whichever goal the decision picks, the people shown first are doing it.
     const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
-    ok(out.slice(0, 3).every(s => s.activity && s.activity.state === 'later' && s.activity.at), JSON.stringify(out.slice(0, 3)));
+    ok(out.slice(0, 2).every(s => s.activity && s.activity.state === 'later' && s.activity.at), JSON.stringify(out.slice(0, 2)));
   });
   await t('holdout members see the list as the recommender made it; their would-be highlight is a shadow', async () => {
     const h = world.people.find(p => inHoldout(ev.id, p.id, 0.1));

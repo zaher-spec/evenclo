@@ -43,9 +43,16 @@ export const DEFAULTS = {
   pushLeadMinutes: [10, 15],
   pi: { beta: 0.95, kP: 0.5, kI: 0.5, uMin: 0.1, uMax: 10 },
   socialProofMin: 10,
-  // People for you: a goal item is highlighted through the people suggested to
-  // a viewer only when at least this many of them are doing it.
-  peopleProofMin: 3,
+  // People for you: a goal item is highlighted through people the viewer is tied
+  // to or has a reason to meet only when at least this many of them are doing it.
+  // Same-day pull (Luo et al. 2014: for people nearby, same-day offers beat
+  // ones sent days ahead; Milkman et al. 2011: a plan works best when the
+  // chance lasts one day). A goal session starting within the next hours
+  // outweighs one later; anything later today or another day sits at the floor.
+  soonMinutes: 90,        // e-folding time of the pull, in minutes
+  soonFloor: 0.3,         // weight of a session far ahead, never zero
+  peopleProofMin: 2,      // Centola 2010: the second signal is the big jump in adoption
+  peopleShow: 4,          // at most this many people lifted to the top with what they are doing
   socialProofMaxFill: 0.80,
   lookalikeMin: 0.30,
   // Ma et al. 2016: with few seeds "noise is stronger than signal"; below this
@@ -287,7 +294,7 @@ function chooseAmong(goals, kind, { candidates, limits, S, adoption, rand }) {
     const items = [...g.items].filter(key => ok(key, g)).map(key => {
       const c = candidates.get(key);
       const gain = goalGain({ delivered: g.delivered, target: g.target, follow: adoption * c.r,
-        urgency: g.urgency, price: limits.price?.[key] || 0 });
+        urgency: g.urgency, price: limits.price?.[key] || 0 }) * (c.soon ?? 1);
       return { ...c, key, gain };
     }).filter(i => i.gain > 0);
     if (items.length) scored.push({ ...g, eligible: items.length, list: items });
@@ -302,6 +309,16 @@ function chooseAmong(goals, kind, { candidates, limits, S, adoption, rand }) {
   for (const i of g.list) i.rel = i.gain / best - 1;
   const pick = softmaxPick(g.list, 'rel', S.tau, rand);
   return pick ? { item: pick, goalKey: g.key, ...(kind ? { kind } : {}) } : null;
+}
+
+// How much a session's nearness in time adds to steering toward it: 1 when it
+// is about to start, falling to `soonFloor` hours ahead or on another day.
+// Stands (open all day) are not discounted.
+export function soonness(startsAt, now, S = DEFAULTS) {
+  if (startsAt == null) return 1;
+  const mins = (+new Date(startsAt) - +new Date(now)) / 60000;
+  if (!Number.isFinite(mins)) return 1;
+  return Math.max(S.soonFloor, Math.exp(-Math.max(0, mins) / S.soonMinutes));
 }
 
 // A boost's priority: what was paid per visit, how often this stand's steered

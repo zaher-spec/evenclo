@@ -201,7 +201,7 @@ export default function networkingRoutes(pool) {
         if (m.from_registrant_id && String(m.from_registrant_id) !== String(viewer.id)) exclude.add(`attendee:${m.from_registrant_id}`);
       }
       const conns = (await pool.query(
-        `SELECT from_registrant_id, to_registrant_id FROM connections
+        `SELECT from_registrant_id, to_registrant_id, status FROM connections
           WHERE event_id = $1 AND status <> 'declined'
             AND (from_registrant_id = $2 OR to_registrant_id = $2)`, [req.event.id, viewer.id])).rows;
       for (const c of conns) {
@@ -229,10 +229,24 @@ export default function networkingRoutes(pool) {
         .filter(c => !(c.kind === 'attendee' && hidden.has(String(c.id))))
         .map(c => ({ ...c, ...signals.forParty(c.kind, c.id) }));
 
-      const ranked = rankCandidates(me, candidates, {
-        weights: weightsFor(req.event), exclude,
-        limit: Math.min(50, Math.max(1, Number(req.query.limit) || 20)),
-      });
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
+      const ranked = rankCandidates(me, candidates, { weights: weightsFor(req.event), exclude, limit });
+      // Steering may lift people from beyond the top `limit` (anyone with a
+      // reason), and the viewer's own ties, whom suggestions leave out.
+      const steerWith = async (list) => {
+        if (!req.event.steering_enabled) return list;
+        const similar = rankCandidates(me, candidates, { weights: weightsFor(req.event), exclude, limit: 2000 });
+        const connected = new Set(conns.filter(c => c.status === 'accepted')
+          .map(c => String(String(c.from_registrant_id) === String(viewer.id) ? c.to_registrant_id : c.from_registrant_id)));
+        const { rows: party } = await pool.query(
+          `SELECT r.id::text AS id FROM registrants r JOIN registrants me ON me.id = $2 AND me.event_id = $1
+            WHERE r.event_id = $1 AND r.id <> me.id AND coalesce(r.group_leader_id, r.id) = coalesce(me.group_leader_id, me.id)`,
+          [req.event.id, viewer.id]);
+        const delegation = new Set(party.map(r => r.id));
+        const ties = candidates.filter(c => c.kind === 'attendee' && (connected.has(String(c.id)) || delegation.has(String(c.id))))
+          .map(c => ({ row: { ...c, reasons: [] }, tie: connected.has(String(c.id)) ? 'connection' : 'delegation' }));
+        return steerPeople(pool, req.event, viewer, list, { similar, ties });
+      };
 
       // ?ai=1 is the SECOND call the page makes: it has already painted the
       // rule order and is asking whether the model would put them in a better
@@ -251,14 +265,14 @@ export default function networkingRoutes(pool) {
             interests: (me.interests || []).map(i => signals.labels[i]).filter(Boolean),
           }),
           top);
-        return res.json({ suggestions: await steerPeople(pool, req.event, viewer, [...ordered, ...ranked.slice(MAX_RERANK)]), slot_minutes: s.slot_minutes, ai: true });
+        return res.json({ suggestions: await steerWith([...ordered, ...ranked.slice(MAX_RERANK)]), slot_minutes: s.slot_minutes, ai: true });
       }
 
       // `ai` tells the page whether asking again is worth a round trip, so a
       // switched-off event makes exactly one call instead of two.
       // Steering only re-orders this list and adds what a person is doing
       // (steering-feed.js#steerPeople); who is in it is decided above.
-      res.json({ suggestions: await steerPeople(pool, req.event, viewer, ranked), slot_minutes: s.slot_minutes, ai: rerankEnabled(req.event) ? false : null });
+      res.json({ suggestions: await steerWith(ranked), slot_minutes: s.slot_minutes, ai: rerankEnabled(req.event) ? false : null });
     } catch (e) { next(e); }
   });
 
