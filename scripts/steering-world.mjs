@@ -159,7 +159,7 @@ const minOf = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h *
 // ── the world ───────────────────────────────────────────────
 // `protect`: session keys whose window no meeting is booked into — what the
 // diary looks like when the organizer protects them BEFORE bookings open.
-export function buildWorld(edition = 2026, { protect = [] } = {}) {
+export function buildWorld(edition = 2026, { protect = [], bookmarkers = RATES.bookmarkers } = {}) {
   const cfg = worldConfig(edition);
   const S = (k) => uid('steering-demo', edition, k);
   const R = rng('steering-world', edition);
@@ -277,7 +277,7 @@ export function buildWorld(edition = 2026, { protect = [] } = {}) {
   // relevance and popularity, at most one per slot (a few people double-book).
   for (const person of people) {
     const r = rng('bookmarks', edition, person.i);
-    if (r() >= RATES.bookmarkers) continue;
+    if (r() >= bookmarkers) continue;
     const want = 5 + Math.floor(r() * 9);   // A6: 5–13 saves per bookmarker
     const slotsTaken = new Set();
     const pool = sessions.slice();

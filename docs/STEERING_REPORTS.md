@@ -8,8 +8,11 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
 
 | # | Phase | Result (provisional) | What the live event must measure |
 |---|---|---|---|
-| V1 | P0 | Forecast error: 13.5 fill points MAE (95% CI 13.3–13.7) over scanned sessions, after adding day/hour factors (it was 15.1 without them) | Projected fill before doors vs scanned fill afterwards (`accuracy.mae_fill` on the Forecast tab). Needs a past edition with scanning on |
+| V1 | P0→P1 | Forecast error: 11.4 fill points MAE (CI 10.8–12.0) since P1 put the forecast on the simulator's baseline (13.5 with P0's formula plus day/hour factors, 15.1 with the plan's formula) | Projected fill before doors vs scanned fill afterwards (`accuracy.mae_fill` on the Forecast tab). Needs a past edition with scanning on |
 | V2 | P0 | Learned show-up 0.36 and walk-in 1.57 per bookmarker, far from the 0.6 / 0.5 priors | The same two numbers from a real past event's rows. The split in the stand-in is an assumption (A4) |
+| V4 | P1 | The simulator's no-steering baseline reproduces fill at MAE 0.10–0.13 (≤0.15 gate), at 60% and at 12% of attendees saving sessions | Run Simulate before doors, then compare with scanned fill (the Forecast tab's `accuracy.mae_fill` now measures exactly this) |
+| V5 | P1 | `walkRate` (P(enter a session \| present, nothing saved)) ≈ 0.26 and stable whatever the share of savers | Learned from a real past event's rows |
+| V6 | P1 | Caps for 1,500 attendees and 3 goals compute in ~1.3 s | Time `POST /steering/caps` on the real event; the shortcut threshold is 20 s |
 | V3 | P0 | Protecting the key session: people who saved it and had a clashing meeting went from 25 to 0; its audience +15.2 (95% CI +8.1 to +22.3, paired over 5 seeds) | Protect one session whose saved-by list overlaps a busy stand's meetings; compare its scanned audience with the forecast and with a comparable unprotected session |
 
 ---
@@ -84,3 +87,63 @@ The protected key session ("Panel: buying technology clinicians actually use", d
 
 ### Open questions for you
 - None that block. One worth knowing now: the forecast reads **0.36 show-up per saved session** on the stand-in. If your past events have scanning on, run the Forecast on one of them; the real number will tell us whether the world model's split (A4) is right.
+
+---
+
+## P1 — Simulator and nudge caps (2026-10-20)
+
+### What was built
+- **`steering-sim.js`** (pure): `baseline`, `expectations`, `eligiblePairs`, `allocate` (round by round, fewest options first), `computeCaps` (binary search per capacitated goal item, ≤10 rounds, baselines cached), `goalReached`.
+- **`steering-load.js`**:
+  - `loadCatalog`, the event-wide sessions and stands with their topics; the P2 feed shares it.
+  - `relevanceFor`, normalised relevance from the existing `scoreSession` and `scoreCandidate`, so steering's notion of "relevant" is the organic recommenders' own.
+  - `goalItemKeys` and `loadSimInput`.
+  - `learnFromHistory` now also learns `arrive`, `walkRate` and `boothRate`.
+- **Endpoints**, both owner/admin only:
+  - `POST /dashboard/api/events/:eventId/steering/caps` replaces `steering_caps` in one transaction and returns caps, infeasible goals and `took_ms`.
+  - `POST …/steering/simulate` takes draft goals and writes nothing.
+- **Forecast tab:** the projection is now the simulator's baseline. The tiles show: share who come at all, share who come to what they saved, share who walk into a session.
+
+### Tests
+- `scripts/test-steering-sim.mjs` (new): **14 passed**. It covers all five cases in the plan (sums, adoption 0 = baseline, caps never push past target, one each before two, scarce options first, determinism), plus walk-in spread, stand slots, eligibility, infeasible goals, and cap 0 when a room is already over target.
+- `scripts/test-steering.mjs`: **27 passed**. A `learnRates` test for the new rates was added; `projectSession` and its tests were deleted with the function.
+- `scripts/test-steering-routes.mjs`: **15 passed**, with 4 new: simulate writes nothing and never exceeds target; a bad draft is a 400 naming it; a viewer cannot simulate or write caps; caps replace the last run.
+- Fixed on the way: two wrong expectations in my own tests, and a bash heredoc quoting failure (edits now go through script files).
+
+### Simulation against the exit gate (PROVISIONAL — simulated on public-data-grounded seed, needs a live event)
+Gate: simulated no-steering fill vs actual fill, MAE ≤ 0.15 over sessions with ≥20 check-ins. 3 seeds per row.
+
+| Model | Savers | Cold (2025, priors only) | Warm (2026, learned from 2025) | Gate |
+|---|---|---|---|---|
+| Plan's draft | 60% | 0.109 | 0.174 (CI 0.165–0.183) | **fail** |
+| Plan's draft | 12% | 0.178 | 0.468 (CI 0.457–0.479) | **fail** |
+| Revised (per-person rates) | 60% | 0.098 | **0.105 (CI 0.092–0.117)** | pass |
+| Revised (per-person rates) | 12% | 0.134 | **0.100 (CI 0.080–0.120)** | pass |
+
+How the revision was chosen. On one replay, prototype A (learned per-person walk-in rate only) scored 0.153 / 0.223. B (spread over every room) scored 0.122 / 0.149. C (B weighted by how often each room was saved) scored 0.108 / 0.108. C shipped.
+
+- **Caps:** 3 demo goals (the key panel at 55% fill, the day-2 morning at 35%, six Bronze stands at 240 visits) on 1,500 attendees took **1.27–1.33 s**. 10 capacitated items were capped, and no goal was infeasible at the default adoption (0.10).
+- **Sensitivity sweep and holdout:** not applicable in P1, which is the no-steering baseline. They start in P2.
+
+### Assumptions checked
+| Assumption | Result | Evidence or only the simulator? |
+|---|---|---|
+| §5 walk-in mass `walkIn × showUp` over relevant items only | **Contradicted** (gate failed) | The failure is structural: a ratio used as a probability. That conclusion does not depend on the simulator; the size of the error does |
+| Per-person walk-in rate is a stable quantity | **Supported** (0.259 vs 0.267 across a fivefold change in savers) | Depends on the simulator: the world model's walk-in behaviour does not depend on bookmarks by construction. A live event must confirm it (V5) |
+| Greedy round-robin allocation is fair | **Supported** by the tests (one each before two, scarce first) | Pure logic, no simulator dependency |
+| Caps keep expected fill ≤ 90% | **Supported** in expectation | Whether it holds for *realised* fill is P2's gate ("no steered item over its cap", "no steered session > 95%") |
+| `adoptionPrior` mean 0.10 | **Kept**, on purpose: it sits above every field figure (0.014–0.087), so caps err toward protecting rooms, as NYC's did at 40% | S5/S6. The engine replaces it with the event's own follow rate after ~50 steered impressions |
+| A6, 60% of attendees save sessions | **Untestable**, but no longer load-bearing: the gate passes at 12% too | S8 |
+
+### Research
+- **Alibaba traffic shaping** ([arXiv 2112.14941](https://arxiv.org/abs/2112.14941), read in full). Deployed A/B test: −0.89% purchase rate (−2.53% for the PID baseline) for a large gain in target delivery. It sets the expectation for P2's 1% engagement gate: a full-feed shaping system paid about 1%, and ours touches one slot in ~6% of requests. Added as S9.
+- **DellaVigna & Linos** and **Chiang et al.** (already S5/S6) reread for the adoption prior: kept at 0.10 as a conservative cap input.
+- **Conference Navigator / TalkExplorer** (Brusilovsky group): only abstracts and a student report were reachable; no uptake figures. Not used.
+
+### What changed for the next phase
+- P2's feed engine uses `relevanceFor` and `loadCatalog`, the same relevance the simulator uses, so caps and the feed agree on who is eligible.
+- P2 builds the Simulate button and the "Not reachable by steering" badge on the Goals tab.
+- The demo goals are fixed in `simulate-steering-event.mjs#demoGoals`. P2's gate is measured on them.
+
+### Open questions for you
+- None blocking.

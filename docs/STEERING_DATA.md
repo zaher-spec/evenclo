@@ -22,7 +22,9 @@ invented.
 
 | S8 | Bhardwaj, Kim, Dow, Karger, Madden, Miller, Zhang, [Attendee-Sourcing: Exploring the Design Space of Community-Informed Conference Scheduling](https://arxiv.org/abs/1409.6680) (HCOMP 2014) | arXiv, cited | CHI 2014: 347 of 3,000+ attendees (~12%) marked papers in Confer four months ahead; median 14 marks per participant (mean 20.8); a paper was marked by a median of 10 people | Academic conference; marking was months before the schedule existed. It is a **lower bound** on how many people save, so A6 (60%) is now tested against 12% |
 
-Sources looked at and **not** used: the 2024 JORS paper "Scheduling conferences using data on attendees' preferences" (paywalled, 403); the SocioPatterns "Infectious" exhibition data (CC BY-NC-SA, and evenclo is commercial); vendor B2B meeting no-show figures (6.5%–25%, methods unclear); the Isle of Man government conference (one anecdote: 75% of registrants attended day 2).
+| S9 | Alibaba, [A General Traffic Shaping Protocol in E-Commerce](https://arxiv.org/abs/2112.14941) (2021), online A/B test | arXiv, cited | Steering exposure toward target items cost **−0.89%** purchase rate and −0.70% GMV, against −2.53% / −2.51% for the PID + bandit baseline. Constraint satisfaction rose from 66.1% to 82.7% | E-commerce feed at huge scale. It is the field anchor for P2's "organic engagement within 1% of holdout" gate |
+
+Sources looked at and **not** used: a Pitt independent-study report on Conference Navigator (no uptake figures); the 2024 JORS paper "Scheduling conferences using data on attendees' preferences" (paywalled, 403); the SocioPatterns "Infectious" exhibition data (CC BY-NC-SA, and evenclo is commercial); vendor B2B meeting no-show figures (6.5%–25%, methods unclear); the Isle of Man government conference (one anecdote: 75% of registrants attended day 2).
 
 ## Parameters the seed and simulator will use
 
@@ -79,3 +81,15 @@ Knobs tuned to hit those targets. All of them are assumptions, not sources:
 ## Adjustments after P0
 
 - **S8 vs A6.** A6 (60% of attendees save something) has no source. S8 shows ~12% at an academic conference months ahead. P1 runs the forecast at both.
+
+## Simulator priors (added in P1)
+
+The simulator learns per-person rates from the tenant's history. With no history, it uses these priors:
+
+| Prior | Value | From |
+|---|---|---|
+| `arrivePrior`, P(a confirmed attendee comes at all) | 0.82 | S1 (paid, 500+: 18% no-show) |
+| `walkRatePrior`, P(present, with nothing saved in that slot, enters a session) | 0.25 | Derived from S2: reach 0.75 × ~6 sessions over ~13 slots ≈ 0.33 attendance per present person-slot, minus the share that comes from saved sessions. **Derived assumption** |
+| `boothRatePrior`, stand scans per arrival per day | 3.5 | S7 (26 stands per show) × A1 (0.4 scanned) ÷ an assumed 3-day show. **Assumption** |
+
+On the stand-in, the learned `walkRate` was **0.259 at 60% savers and 0.267 at 12% savers**: nearly invariant to how many people save. The plan's walk-in ratio is not; it grows roughly fivefold when savers drop to 12%. That invariance is why the simulator now uses `walkRate`.

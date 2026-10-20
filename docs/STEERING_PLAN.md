@@ -25,7 +25,7 @@ attendee-visible work until the previous gate is met on real data (code for the
 next phase may be written).
 
 - [x] P0 Forecast, conflict report, protected sessions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
-- [ ] P1 Simulator and nudge caps
+- [x] P1 Simulator and nudge caps — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [ ] P2 Goals, feed engine, For You feed, Your day, holdout, impressions
 - [ ] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points
 - [ ] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard
@@ -299,10 +299,11 @@ Inputs: `people[{id, typeId, bookmarks:Set, rel:{[itemKey]: r̂}}]`,
 `items[{key, kind, slot, capacity}]` (sessions have a slot = time window;
 exhibitors use per-day slots), `params {showUp, walkIn, adoption, target}`.
 
-Model per person u and time slot σ:
+Model per person u and time slot σ (revised in P1; the draft's walk-in term failed the gate, see changelog):
 - Baseline attendance probability for item i in σ:
-  - bookmarked i: `P_b(u,i) = showUp`
-  - not bookmarked: share of walk-in mass `walkIn * showUp` spread by softmax of r̂ over relevant unbookmarked items in σ (r̂ > 0): `P_w(u,i) = walkIn*showUp * e^{r̂_i/τ0} / Σ_j e^{r̂_j/τ0}`, τ0 = 0.3; zero if u has a bookmark in σ.
+  - bookmarked i: `P_b(u,i) = showUp × slotFactor_i`
+  - not bookmarked (session slot): walk-in mass `arrive × walkRate × slotFactor` spread over EVERY session in σ by `e^{r̂_i/τ0} × (1 + saves_i)`, τ0 = 0.3; zero if u has a bookmark in σ. `arrive` = P(confirmed person comes), `walkRate` = P(enters a session | present, nothing saved in σ), both learned from history (`learnRates`) with priors 0.82 / 0.25.
+  - stands: one slot per venue day; mass `arrive × boothRate` (scans per arrival per day, prior 3.5) spread by `e^{r̂/τ0}`.
 - Nudge to item n in σ adopted with prob `a`: `P(u,n) = a + (1 - a) * P_base(u,n)`, and every other item j in σ scaled by `(1 - a)`.
 - Expected fill `E_i = Σ_u P(u,i)`.
 
@@ -383,7 +384,8 @@ Exit gate: on one real event the Forecast is opened before doors and ≥1 sessio
 3. Endpoints:
    - `POST /dashboard/api/events/:eventId/steering/caps` → runs sim, upserts `steering_caps`, returns `{caps, infeasible:[goal ids], took_ms}`. Button-triggered only; never on a request path. shortcut: synchronous in the request; move to a Cloud Run Job if an event > 20k attendees takes > 20 s.
    - `POST /dashboard/api/events/:eventId/steering/simulate` with draft goals → projected fill per item with/without steering; writes nothing.
-4. Page: **Simulate** button on Goals tab; per goal "Not reachable by steering" badge when infeasible, with the suggested fix in words ("move it, or give it a bigger room").
+4. Page: **Simulate** button on Goals tab; per goal "Not reachable by steering" badge when infeasible, with the suggested fix in words ("move it, or give it a bigger room"). (Built with P2's Goals tab: it needs saved goals, and a draft-only version would be built twice.)
+5. (Added in P1.) The P0 Forecast tab's projection IS this simulator's no-steering baseline (`expectations(…, {})`), so the forecast and the caps cannot disagree about a room.
 5. Tests `scripts/test-steering-sim.mjs`: expectations sum correctly; adoption 0 ⇒ fills equal baseline; caps never let E_i exceed target; allocation gives everyone 1 nudge before anyone gets 2; a person whose only eligible item is X is served before a person with 3 options; fixed seed → identical caps.
 
 Exit gate: on a past event's data, simulated baseline fill vs actual fill MAE ≤ 15 percentage points across sessions with ≥ 20 check-ins. (Added after P0: report it at two bookmark-participation levels, 60% and 12% of attendees saving anything — docs/STEERING_DATA.md S8 vs A6. Fills above 100% compare at 100%, because a full room cannot scan more than its seats in the stand-in.)
@@ -659,3 +661,9 @@ and the human docs' Status reflects it.
   - `respondToMeeting`'s counter-proposal also respects protected sessions, because a proposal into one is the same leak.
   - The forecast returns `actual`, `actual_fill` and `accuracy.mae_fill` once sessions have run, so the "compare afterwards" step of the exit gate lives on the page rather than in a script.
   - The stand-in event (seed, world model, simulator) is in `scripts/`; its sources are in `docs/STEERING_DATA.md`.
+- **2026-10-20 — P1 done (PROVISIONAL).**
+  - The plan's draft baseline failed the P1 gate: warm MAE 0.174 at 60% savers and 0.468 at 12%. Its `walkIn × showUp` treats an event-wide ratio (walk-ins per checked-in bookmarker) as a per-person probability, and it drops anyone with no stated interest.
+  - Replaced with per-person rates (`arrive`, `walkRate`, `boothRate`, learned with priors), spread over every session weighted by relevance × (1 + saves). Gate now passes: warm MAE 0.105 / 0.100, cold (priors only) 0.098 / 0.134.
+  - The Forecast tab now uses the same baseline (MAE 0.114 vs 0.135).
+  - `projectSession` was deleted. `computeCaps` caches baselines, so caps for 1,500 people take ~1.3 s.
+  - The Simulate button moves to P2's Goals tab.

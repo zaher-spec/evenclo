@@ -52,7 +52,7 @@ td input[type=checkbox] { width:auto; }
   <div class="panel" id="p-forecast">
     <div class="card">
       <h3>Which sessions will be thin</h3>
-      <p class="sub">Projected from the sessions people saved, and from how often people who saved a session at your past events actually came. The emptiest sessions are listed first.</p>
+      <p class="sub">Projected from the sessions people saved, what each person is interested in, and what happened at your past events: who came, who came to what they saved, and who walked in. The emptiest sessions are listed first.</p>
       <div class="tiles" id="rates"></div>
       <p class="hint" id="learned"></p>
     </div>
@@ -100,8 +100,9 @@ function conflictLine(s){
 function render(d){
   TZ = d.timezone || TZ;
   $('rates').innerHTML =
+    '<div class="tile"><b>' + pct(d.arrive) + '</b><span>of registered people come to the event</span></div>' +
     '<div class="tile"><b>' + pct(d.show_up) + '</b><span>of people who save a session come to it</span></div>' +
-    '<div class="tile"><b>' + (d.walk_in == null ? '—' : d.walk_in.toFixed(2)) + '</b><span>walk-ins for every person who saved and came</span></div>' +
+    '<div class="tile"><b>' + pct(d.walk_rate) + '</b><span>of people with nothing saved at that time walk into a session anyway</span></div>' +
     (d.accuracy && d.accuracy.sessions_compared ? '<div class="tile"><b>' + Math.round(d.accuracy.mae_fill * 100) + ' pts</b><span>average forecast error over ' + d.accuracy.sessions_compared + ' sessions that have run</span></div>' : '');
   $('learned').textContent = d.learned_from.events
     ? 'Learned from ' + d.learned_from.events + ' past event' + (d.learned_from.events === 1 ? '' : 's') + ' (' + d.learned_from.bookmarks + ' saved sessions), blended with typical rates.'

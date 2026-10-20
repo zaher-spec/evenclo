@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULTS, settingsFor, inHoldout, fnv1a, normRel, fatigueMul, capacityPrice, goalGain, softmaxPick,
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
-  streakDays, composeFeed, learnRates, projectSession, slotFactors, slotKey,
+  streakDays, composeFeed, learnRates, slotFactors, slotKey,
 } from '../steering.js';
 
 let pass = 0;
@@ -47,15 +47,18 @@ t('a long history outweighs the priors', () => {
   assert.ok(Math.abs(r.showUp - 0.4) < 0.01, r.showUp);
   assert.ok(Math.abs(r.walkIn - 1.5) < 0.02, r.walkIn);
 });
+t('per-person rates: priors with no history, history once there is plenty', () => {
+  const r0 = learnRates({});
+  assert.equal(r0.arrive, 0.82); assert.equal(r0.walkRate, 0.25); assert.equal(r0.boothRate, 3.5);
+  const r = learnRates({ confirmed: 1000, arrived: 700, walk: 2600, opportunities: 10000, scans: 4000, scanPersonDays: 2000 });
+  assert.ok(Math.abs(r.arrive - (0.82 * 50 + 700) / 1050) < 1e-12);
+  assert.ok(Math.abs(r.walkRate - 0.26) < 0.002, r.walkRate);
+  assert.ok(Math.abs(r.boothRate - 2) < 0.1, r.boothRate);
+});
 t('the prior is worth at most priorWeight pseudo-counts', () => {
   const s = { ...DEFAULTS, showUpPrior: [600, 400], priorWeight: 50 };
   const r = learnRates({ hits: 0, n: 50 }, s);
   assert.equal(r.showUp, 30 / 100);     // 0.6 × 50 pseudo-counts over 100
-});
-t('projected = showUp × bookmarks × (1 + walkIn); no capacity, no fill', () => {
-  assert.deepEqual(projectSession(100, 200, { showUp: 0.6, walkIn: 0.5 }), { projected: 90, fill: 0.45 });
-  assert.equal(projectSession(100, null, { showUp: 0.6, walkIn: 0.5 }).fill, null);
-  assert.equal(projectSession(0, 50, { showUp: 0.6, walkIn: 0.5 }).projected, 0);
 });
 
 t('slot factors: actual over predicted per (day, hour), shrunk toward 1', () => {
@@ -66,8 +69,6 @@ t('slot factors: actual over predicted per (day, hour), shrunk toward 1', () => 
   ], rates, 50);
   assert.equal(f[slotKey(1, 9)], 300 / 1050);
   assert.equal(f[slotKey(0, 10)], 1);
-  assert.ok(Math.abs(projectSession(100, 200, rates, f[slotKey(1, 9)]).projected - 100 * 300 / 1050) < 1e-9);
-  assert.equal(projectSession(100, 200, rates, undefined).projected, 100);
   assert.deepEqual(slotFactors([], rates), {});
 });
 

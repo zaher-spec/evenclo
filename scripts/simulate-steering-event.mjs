@@ -16,8 +16,9 @@
 import pg from 'pg';
 import { pathToFileURL } from 'node:url';
 import { buildWorld, replay, ADOPTION, rng } from './steering-world.mjs';
-import { seedEvent, liveWriter } from './seed-steering-demo.mjs';
-import { loadForecast } from '../steering-load.js';
+import { seedEvent, liveWriter, playPast } from './seed-steering-demo.mjs';
+import { loadForecast, loadSimInput } from '../steering-load.js';
+import { computeCaps } from '../steering-sim.js';
 
 export const PROVISIONAL = 'PROVISIONAL — simulated on public-data-grounded seed, needs a live event';
 
@@ -38,8 +39,8 @@ const r3 = (x) => x == null ? null : Math.round(x * 1000) / 1000;
 // One full event. `prepare(world)` runs after the reseed (goals, settings);
 // `hook` is the attendee's phone asking the feed; `cron(now)` runs every 5
 // simulated minutes, as Cloud Scheduler would.
-export async function runEvent(pool, { seed, adoption = 0, protect = [], prepare = null, hook = null, cron = null }) {
-  const world = buildWorld(2026, { protect });
+export async function runEvent(pool, { seed, adoption = 0, protect = [], bookmarkers, prepare = null, hook = null, cron = null }) {
+  const world = buildWorld(2026, { protect, ...(bookmarkers != null ? { bookmarkers } : {}) });
   await seedEvent(pool, world);
   const { rows: [event] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [world.eventId]);
   const ctx = { world, event, pool };
@@ -110,7 +111,78 @@ async function p0(pool, seeds) {
   };
 }
 
-const PHASES = { p0 };
+// The organizer's plan for the stand-in, used from P1 on. Each is one of the
+// two problems steering exists for:
+//   key-panel  — a session losing its audience to a busy stand's meetings;
+//   day2-am    — the thin second morning ("busy for two hours, then empty");
+//   bronze     — small stands nobody walks to.
+export function demoGoals(world) {
+  const key = world.keySession;
+  const day2 = world.cfg.days[1];
+  const d2am = world.sessions.filter(s => s.day === 1 && s.start < 12 * 60 + 30);
+  const bronze = world.exhibitors.filter(x => x.tier === 'Bronze').slice(0, 6);
+  const before = new Date(+world.starts_at - 7 * 864e5);
+  return [
+    { id: 'key-panel', label: 'Fill the procurement panel', target_kind: 'session', target_ids: [key.id], metric: 'fill_pct',
+      target_value: 0.55, starts_at: before, ends_at: key.ends_at },
+    { id: 'day2-am', label: 'Hold the second morning', target_kind: 'day', target_ids: [], metric: 'fill_pct',
+      target_value: 0.35, starts_at: new Date(`${day2}T09:00:00+02:00`), ends_at: new Date(`${day2}T12:30:00+02:00`), sessions: d2am.map(s => s.id) },
+    { id: 'bronze', label: 'Bring visits to six small stands', target_kind: 'exhibitor', target_ids: bronze.map(x => x.id), metric: 'visits',
+      target_value: 240, starts_at: world.starts_at, ends_at: world.ends_at },
+  ];
+}
+
+// ── P1: does the expected-value simulator reproduce what happened? ──
+// Baseline (no nudges) expected fill vs the fill the replay produced, across
+// sessions with ≥ 20 check-ins, fills compared at most at 100% (a full room
+// scans no more than its seats). Cold = an edition with no history (priors);
+// warm = the next edition, learning from it.
+async function p1(pool, seeds) {
+  const out = {};
+  for (const [label, bookmarkers] of [['savers_60pct', 0.60], ['savers_12pct', 0.12]]) {
+    const past = buildWorld(2025, { bookmarkers });
+    await seedEvent(pool, past);
+    await playPast(pool, past);
+    const { rows: [pastEv] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [past.eventId]);
+    const cold = await simVsActual(pool, pastEv);
+    const warm = [], timings = [];
+    for (const seed of seeds) {
+      const run = await runEvent(pool, { seed, bookmarkers });
+      warm.push((await simVsActual(pool, run.event)).mae);
+      const f = await loadForecast(pool, run.event, { now: new Date(+run.world.ends_at + 36e5) });
+      (out[label + '_forecast_mae'] ||= []).push(f.accuracy.mae_fill);
+      // Caps for the demo goals, on the pre-doors event (reseeded), timed.
+      await seedEvent(pool, buildWorld(2026, { bookmarkers }));
+      const t0 = Date.now();
+      const input = await loadSimInput(pool, run.event, { goals: demoGoals(run.world) });
+      const caps = computeCaps(input.people, input.items, { ...input.rates, adoption: 0.1, target: 0.9, thetaMin: 0.25 }, { goals: input.goals });
+      timings.push(Date.now() - t0);
+      out[label + '_caps'] = { infeasible: caps.infeasible, capped: Object.entries(caps.caps).filter(([k]) => input.items.find(i => i.key === k)?.goal && input.items.find(i => i.key === k)?.capacity).length };
+      console.error(`  ${label} seed ${seed}: warm MAE ${r3(warm.at(-1))}, caps ${timings.at(-1)} ms`);
+    }
+    out[label] = { cold_mae_priors_only: r3(cold.mae), cold_sessions: cold.n, warm_mae: ci95(warm.map(r3)), caps_ms: ci95(timings),
+      p0_forecast_mae: ci95(out[label + '_forecast_mae']) };
+    delete out[label + '_forecast_mae'];
+  }
+  // Leave the default stand-in behind for the next run.
+  const past = buildWorld(2025); await seedEvent(pool, past); await playPast(pool, past);
+  await seedEvent(pool, buildWorld(2026));
+  return { label: PROVISIONAL, seeds: seeds.length, gate: 'MAE <= 0.15 on sessions with >= 20 check-ins', ...out };
+}
+
+async function simVsActual(pool, ev) {
+  const input = await loadSimInput(pool, ev);
+  const base = computeCaps(input.people, input.items.map(i => ({ ...i, goal: false })), { ...input.rates, adoption: 0 }).base;
+  const { rows } = await pool.query(
+    `SELECT c.session_id::text AS id, count(*)::int AS n FROM session_check_ins c
+      WHERE c.event_id = $1 AND c.checked_in_at IS NOT NULL GROUP BY 1`, [ev.id]);
+  const act = new Map(rows.map(r => [r.id, r.n]));
+  const cmp = input.items.filter(i => i.kind === 'session' && i.capacity && (act.get(i.id) || 0) >= 20);
+  const err = cmp.map(i => Math.abs(Math.min(1, base[i.key] / i.capacity) - Math.min(1, act.get(i.id) / i.capacity)));
+  return { mae: mean(err), n: cmp.length };
+}
+
+const PHASES = { p0, p1 };
 export function registerPhase(name, fn) { PHASES[name] = fn; }
 
 async function main() {
@@ -119,11 +191,6 @@ async function main() {
   const seeds = Array.from({ length: n }, (_, i) => i + 1);
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres://postgres@localhost:5433/evenclo', max: 6 });
   try {
-    if (!PHASES[phase]) {
-      // later phases live in their own module so this file stays readable
-      const mod = await import('./simulate-steering-phases.mjs').catch(() => null);
-      if (mod) mod.register(registerPhase);
-    }
     if (!PHASES[phase]) throw new Error(`unknown phase ${phase}`);
     const level = arg('adoption', 'all');
     const levels = level === 'all' ? Object.entries(ADOPTION) : [[level, ADOPTION[level]]];

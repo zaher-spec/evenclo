@@ -186,6 +186,15 @@ export function liveWriter(pool, world) {
   };
 }
 
+// The past edition, played out with no steering at all.
+export async function playPast(pool, world) {
+  const out = liveWriter(pool, world);
+  const all = { door: [], session_in: [], session_out: [], scan: [], save: [] };
+  await replay(world, { seed: 'past', emit: (k, r) => { out.push(k, r); all[k].push(r); } });
+  await out.flush();
+  return calibrate(world, all);
+}
+
 async function main() {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres://postgres@localhost:5433/evenclo', max: 4 });
   const which = process.argv[2] ? [Number(process.argv[2])] : [2025, 2026];
@@ -197,12 +206,7 @@ async function main() {
       await seedEvent(pool, world);
       let cal = null;
       if (ed === 2025) {
-        // The past edition is played out with no steering at all.
-        const out = liveWriter(pool, world);
-        const all = { door: [], session_in: [], session_out: [], scan: [], save: [] };
-        await replay(world, { seed: 'past', emit: (k, r) => { out.push(k, r); all[k].push(r); } });
-        await out.flush();
-        cal = calibrate(world, all);
+        cal = await playPast(pool, world);
       }
       console.log(`${world.cfg.slug}: ${world.eventId}  ${world.people.length} attendees, ${world.sessions.length} sessions, ${world.exhibitors.length} stands, ${world.meetings.length} meetings  (${Date.now() - t0} ms)`);
       if (cal) console.log('  played out (PROVISIONAL):', JSON.stringify(cal));

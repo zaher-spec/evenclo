@@ -25,7 +25,11 @@ export const DEFAULTS = {
   fatigue: 0.7,           // per ignored impression today
   adoptionPrior: [1, 9],  // Beta(alpha, beta) for follow probability
   showUpPrior: [6, 4],    // Beta for P(check-in | bookmark)
-  walkInPrior: 0.5,       // walk-ins per checked-in bookmarker
+  walkInPrior: 0.5,       // walk-ins per checked-in bookmarker (the P0 forecast's ratio)
+  // The simulator's per-person rates (P1, docs/STEERING_DATA.md):
+  arrivePrior: 0.82,      // P(a confirmed attendee comes at all): S1, paid event of 500+
+  walkRatePrior: 0.25,    // P(enters some session | present, nothing saved in that slot): S2-derived
+  boothRatePrior: 3.5,    // stand scans per arrived attendee per day: S7 (26 stands/show) x A1 (0.4) over 3 days
   priorWeight: 50,        // pseudo-count when blending event data with priors
   pushesPerDay: 2,
   digestHour: 19,         // venue local time
@@ -212,12 +216,23 @@ export function composeFeed({ organic, steeredPick = null, position = 1, size = 
 // Rates learned from this tenant's past events, blended with the priors so a
 // first event (no history) gets the priors and a long history gets its own
 // numbers. The prior is worth at most `priorWeight` pseudo-counts.
-export function learnRates({ hits = 0, n = 0, walk = 0, withBookmark = 0 } = {}, s = DEFAULTS) {
+//
+// The simulator needs per-PERSON rates rather than the forecast's ratio: walkIn
+// is "walk-ins per checked-in bookmarker", which explodes when few people save
+// anything (P1 found MAE 0.47 at 12% savers). walkRate is "P(enters a session |
+// present with nothing saved in that slot)" and stayed at ~0.26 whether 60% or
+// 12% of people saved (STEERING_PLAN changelog, P1).
+export function learnRates({ hits = 0, n = 0, walk = 0, withBookmark = 0, confirmed = 0, arrived = 0,
+  opportunities = 0, scans = 0, scanPersonDays = 0 } = {}, s = DEFAULTS) {
   const [a, b] = s.showUpPrior;
   const k = Math.min(a + b, s.priorWeight) / (a + b);
+  const W = s.priorWeight;
   const showUp = betaMean([a * k, b * k], hits, n);
-  const walkIn = (s.walkInPrior * s.priorWeight + walk) / (s.priorWeight + withBookmark);
-  return { showUp, walkIn };
+  const walkIn = (s.walkInPrior * W + walk) / (W + withBookmark);
+  const arrive = (s.arrivePrior * W + arrived) / (W + confirmed);
+  const walkRate = (s.walkRatePrior * W + walk) / (W + opportunities);
+  const boothRate = (s.boothRatePrior * W + scans) / (W + scanPersonDays);
+  return { showUp, walkIn, arrive, walkRate, boothRate };
 }
 // Day-of-event and hour-of-day correction, learned from past editions: a
 // thin day-2 morning is the people who saved it but had not arrived yet, which
@@ -240,7 +255,3 @@ export function slotFactors(pastSessions, { showUp, walkIn }, k = DEFAULTS.prior
   return out;
 }
 
-export function projectSession(bookmarks, capacity, { showUp, walkIn }, factor = 1) {
-  const projected = showUp * (Number(bookmarks) || 0) * (1 + walkIn) * (num(factor) && factor > 0 ? factor : 1);
-  return { projected, fill: num(capacity) && capacity > 0 ? projected / capacity : null };
-}

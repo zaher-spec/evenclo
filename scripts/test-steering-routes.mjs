@@ -147,6 +147,47 @@ try {
   await pool.query(`UPDATE sessions SET meetings_protected = false WHERE id = $1`, [key.id]);
 }
 
+console.log('\nP1 simulate and caps');
+const bronzes = world.exhibitors.filter(x => x.tier === 'Bronze').slice(0, 3).map(x => x.id);
+const drafts = [
+  { label: 'Fill the panel', target_kind: 'session', target_ids: [key.id], metric: 'fill_pct', target_value: 0.55 },
+  { label: 'Small stands', target_kind: 'exhibitor', target_ids: bronzes, metric: 'visits', target_value: 100 },
+];
+await t('simulate: draft goals in, fill with and without steering out, nothing written', async () => {
+  const before = (await pool.query(`SELECT count(*)::int n FROM steering_caps WHERE event_id = $1`, [ev.id])).rows[0].n;
+  const r = await call(bearer(owner), 'POST', `/events/${ev.id}/steering/simulate`, { goals: drafts });
+  eq(r.status, 200);
+  eq(r.data.goals.length, 2);
+  const g = r.data.goals[0];
+  ok(g.steered >= g.baseline, 'steering never lowers a goal');
+  for (const it of r.data.items.filter(i => i.capacity)) ok(it.steered <= Math.max(0.9 * it.capacity, it.baseline) + 1e-6, `${it.title} over target`);
+  eq((await pool.query(`SELECT count(*)::int n FROM steering_caps WHERE event_id = $1`, [ev.id])).rows[0].n, before);
+});
+await t('simulate: a malformed draft is a 400 naming it', async () => {
+  const r = await call(bearer(owner), 'POST', `/events/${ev.id}/steering/simulate`, { goals: [drafts[0], { metric: 'nope' }] });
+  eq(r.status, 400); ok(/Goal 2/.test(r.data.error));
+});
+await t('a viewer may not run the simulator or write caps', async () => {
+  eq((await call(bearer(viewer), 'POST', `/events/${ev.id}/steering/simulate`, { goals: drafts })).status, 403);
+  eq((await call(bearer(viewer), 'POST', `/events/${ev.id}/steering/caps`, {})).status, 403);
+});
+await t('caps: one row per goal item, replacing the last run', async () => {
+  await pool.query(`DELETE FROM steering_goals WHERE event_id = $1`, [ev.id]);
+  await pool.query(
+    `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
+     VALUES ($1,'Panel','session',$2,'fill_pct',0.55,$3,$4), ($1,'Stands','exhibitor',$5,'visits',100,$3,$4)`,
+    [ev.id, [key.id], world.starts_at, world.ends_at, bronzes]);
+  await pool.query(`INSERT INTO steering_caps (event_id, item_kind, item_id, cap) VALUES ($1,'session',$2,999)`, [ev.id, world.sessions[0].id]);
+  const r = await call(bearer(owner), 'POST', `/events/${ev.id}/steering/caps`, {});
+  eq(r.status, 200);
+  const { rows } = await pool.query(`SELECT item_kind, item_id::text AS id, cap, inputs FROM steering_caps WHERE event_id = $1`, [ev.id]);
+  eq(rows.length, 1 + bronzes.length, 'the panel and three stands, the stale row gone');
+  ok(rows.every(x => x.cap >= 0 && x.inputs && x.inputs.adoption > 0));
+  ok(r.data.took_ms < 20000, 'well inside the synchronous budget: ' + r.data.took_ms);
+  await pool.query(`DELETE FROM steering_goals WHERE event_id = $1`, [ev.id]);
+  await pool.query(`DELETE FROM steering_caps WHERE event_id = $1`, [ev.id]);
+});
+
 srv.close(); await pool.end();
 console.log(`\nsteering-routes: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
