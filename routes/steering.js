@@ -9,7 +9,7 @@ import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
-import { buildFeed, buildDay, venueDate } from '../steering-feed.js';
+import { buildFeed, buildDay, venueDate, promoteFor } from '../steering-feed.js';
 import { loadProgress, loadBonuses, loadDaysAttended } from '../steering-load.js';
 import { streakDays } from '../steering.js';
 
@@ -38,6 +38,19 @@ export default function steeringRoutes(pool) {
       const viewer = await gate(req, res); if (!viewer) return;
       const { items } = await buildFeed(pool, req.event, viewer);
       res.json({ items });
+    } catch (e) { next(e); }
+  });
+
+  // A Home rail (Highlighted sessions, Exhibitors) sends the ids it holds and
+  // gets back the one to show first, or null. Only one of its own ids can come
+  // back, so the rail is re-ordered, never added to.
+  router.post('/feed/promote', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await gate(req, res); if (!viewer) return;
+      const kind = req.body?.kind;
+      if (kind !== 'session' && kind !== 'exhibitor') return res.status(400).json({ error: 'kind must be session or exhibitor' });
+      const ids = (Array.isArray(req.body?.ids) ? req.body.ids : []).filter(x => UUID_RE.test(String(x))).slice(0, 300);
+      res.json({ id: ids.length ? await promoteFor(pool, req.event, viewer, { kind, ids }) : null });
     } catch (e) { next(e); }
   });
 

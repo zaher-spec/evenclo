@@ -340,20 +340,30 @@ function limitsFor(ctx, candidates, S) {
 // One feed request. `rand` is injected so the simulator and the tests are
 // deterministic. Returns the items to show and, for server-side callers only,
 // what steering did (the route never sends `meta`).
-export async function buildFeed(pool, event, viewer, { now = new Date(), rand = Math.random, ttl = 60000, log = true } = {}) {
+// The one steering decision, for every surface: the feed, the Home rails and
+// People for you. The share draw (skipped by surfaces that are not a feed
+// slot), the per-day cap, the fence (organic candidates only, narrowed to
+// `only` when a surface can show just some of them), caps, rooms, holdout.
+async function decide(pool, event, viewer, { now, rand, ttl, ctx = null, only = null, share = true }) {
   const S = settingsFor(event);
-  const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
+  ctx = ctx || await loadFeedContext(pool, event, viewer, { now, ttl });
   const { organic, candidates } = organicFor(ctx, event, viewer, S, now);
 
   const holdout = inHoldout(event.id, viewer.id, S.holdout);
   const steeredToday = ctx.shown.reduce((a, r) => a + r.steered, 0);
   // The share draw happens for everyone, so a holdout member's would-have-been
   // pick is drawn exactly as a treated member's is.
-  const wouldSteer = !!event.steering_enabled && rand() < S.share && steeredToday < S.pushesPerDay + 3;
+  const wouldSteer = !!event.steering_enabled && (!share || rand() < S.share) && steeredToday < S.pushesPerDay + 3;
   const adoption = betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n);
+  const pickFrom = only ? new Map([...candidates].filter(([k]) => only.has(k))) : candidates;
   const decision = wouldSteer
-    ? chooseSteered({ goals: liveGoals(ctx, now), boosts: liveBoosts(ctx, viewer, S, now), candidates, limits: limitsFor(ctx, candidates, S), S, adoption, rand })
+    ? chooseSteered({ goals: liveGoals(ctx, now), boosts: liveBoosts(ctx, viewer, S, now), candidates: pickFrom, limits: limitsFor(ctx, candidates, S), S, adoption, rand })
     : null;
+  return { S, ctx, organic, candidates, holdout, decision };
+}
+
+export async function buildFeed(pool, event, viewer, { now = new Date(), rand = Math.random, ttl = 60000, log = true } = {}) {
+  const { S, ctx, organic, candidates, holdout, decision } = await decide(pool, event, viewer, { now, rand, ttl });
   const position = S.steeredPositions[Math.floor(rand() * S.steeredPositions.length)];
   const pick = decision && !holdout ? decision.item : null;
   const feed = composeFeed({ organic, steeredPick: pick, position, size: S.feedSize, candidates: [...candidates.keys()] });
@@ -391,6 +401,134 @@ function shapeItem(o, ctx, viewer, S) {
   const wait = standWait(ctx, o.id);
   return { kind: 'exhibitor', id: o.id, name: o.name, logo_url: o.logo_url || null, booth: o.booth || null, reasons,
     ...(wait != null ? { wait_minutes: Math.ceil(wait / 60) } : {}) };
+}
+
+// A Home rail (Highlighted sessions, Exhibitors) asks which of the items it
+// already holds should go first. Only those ids can come back, so the rail is
+// re-ordered, never added to. Logged like a feed card, surface 'rail'.
+export async function promoteFor(pool, event, viewer, { kind, ids, now = new Date(), rand = Math.random, ttl = 60000 } = {}) {
+  const only = new Set(ids.map(id => `${kind}:${id}`));
+  const surface = `rail-${kind}`;
+  const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
+  const kept = await keptToday(pool, event, viewer, surface, ctx);
+  if (kept && only.has(`${kept.kind}:${kept.id}`)) return kept.shadow ? null : kept.id;
+  const { holdout, decision } = await decide(pool, event, viewer, { now, rand, ttl, ctx, only, share: false });
+  if (!decision) return null;
+  await logImpressions(pool, event, viewer, [{ kind: decision.item.kind, id: decision.item.id, position: 1,
+    steered: !holdout, goal_key: decision.goalKey, shadow: holdout }], surface, now);
+  return holdout ? null : decision.item.id;
+}
+
+// A rail or People for you keeps one highlight per person per day, logged once:
+// Home is opened many times a day, and an impression per open would use up the
+// per-day steering cap the feed and pushes share.
+async function keptToday(pool, event, viewer, surface, ctx) {
+  const { rows: [r] } = await pool.query(
+    `SELECT item_kind AS kind, item_id::text AS id, shadow FROM steering_impressions
+      WHERE event_id = $1 AND registrant_id = $2 AND surface = $3
+        AND (shown_at AT TIME ZONE $4)::date = $5::date
+      ORDER BY shown_at DESC LIMIT 1`, [event.id, viewer.id, surface, ctx.tz, ctx.today]);
+  return r || null;
+}
+
+// People for you, steered: when at least `peopleProofMin` of the people already
+// suggested to this viewer are in a goal session right now, are going to one
+// later today, or are at a goal stand now, one of those items is chosen through
+// the same decision (so the fence, caps, rooms and holdout all hold) and those
+// people move to the top with that activity. The list itself is the
+// recommender's: re-ordered, never added to. Only people who are listed in
+// the directory and left `activity_visible` on are counted or shown.
+const AT_STAND_MINUTES = 20;   // a scan says nothing about leaving; this long counts as "at the stand now"
+export async function steerPeople(pool, event, viewer, suggestions, { now = new Date(), rand = Math.random, ttl = 60000 } = {}) {
+  if (!event.steering_enabled) return suggestions;
+  const rids = suggestions.filter(s => s.kind === 'attendee').map(s => String(s.id));
+  if (!rids.length) return suggestions;
+  const S = settingsFor(event);
+  const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
+  const keys = new Set([...liveGoals(ctx, now), ...liveBoosts(ctx, viewer, S, now)].flatMap(g => [...g.items]));
+  const ids = (kind) => [...keys].filter(k => k.startsWith(kind + ':')).map(k => k.slice(kind.length + 1));
+  if (!keys.size) return suggestions;
+  const { rows } = await pool.query(
+    `SELECT c.registrant_id::text AS rid, 'session' AS kind, c.session_id::text AS id, 'now' AS state
+       FROM session_check_ins c
+       JOIN sessions s ON s.id = c.session_id AND s.event_id = $1
+       JOIN registrants r ON r.id = c.registrant_id AND r.event_id = $1 AND r.activity_visible AND NOT r.networking_opt_out
+      WHERE c.event_id = $1 AND c.registrant_id = ANY($2::uuid[]) AND c.session_id = ANY($3::uuid[])
+        AND c.checked_in_at IS NOT NULL AND c.checked_out_at IS NULL AND s.starts_at <= $5::timestamptz AND s.ends_at > $5::timestamptz
+     UNION ALL
+     SELECT b.registrant_id::text, 'session', b.session_id::text, 'later'
+       FROM session_bookmarks b
+       JOIN sessions s ON s.id = b.session_id AND s.event_id = $1
+       JOIN registrants r ON r.id = b.registrant_id AND r.event_id = $1 AND r.activity_visible AND NOT r.networking_opt_out
+      WHERE b.event_id = $1 AND b.registrant_id = ANY($2::uuid[]) AND b.session_id = ANY($3::uuid[])
+        AND s.starts_at > $5::timestamptz AND (s.starts_at AT TIME ZONE $6)::date = ($5::timestamptz AT TIME ZONE $6)::date
+     UNION ALL
+     SELECT DISTINCT l.registrant_id::text, 'exhibitor', l.exhibitor_id::text, 'now'
+       FROM leads l
+       JOIN registrants r ON r.id = l.registrant_id AND r.event_id = $1 AND r.activity_visible AND NOT r.networking_opt_out
+      WHERE l.event_id = $1 AND l.registrant_id = ANY($2::uuid[]) AND l.exhibitor_id = ANY($4::uuid[]) AND l.deleted_at IS NULL
+        AND l.captured_at > $5::timestamptz - make_interval(mins => $7::int) AND l.captured_at <= $5::timestamptz
+     UNION ALL
+     -- A confirmed meeting with the stand today: in it now, or later today.
+     SELECT r.id::text, 'exhibitor', x.id::text,
+            CASE WHEN m.starts_at <= $5::timestamptz THEN 'now' ELSE 'later' END
+       FROM meetings m
+       JOIN registrants r ON r.id IN (m.from_registrant_id, m.to_registrant_id) AND r.event_id = $1
+                         AND r.activity_visible AND NOT r.networking_opt_out
+       JOIN exhibitors x ON x.id IN (m.from_exhibitor_id, m.to_exhibitor_id) AND x.event_id = $1
+      WHERE m.event_id = $1 AND m.status = 'confirmed' AND r.id = ANY($2::uuid[]) AND x.id = ANY($4::uuid[])
+        AND m.ends_at > $5::timestamptz
+        AND (m.starts_at AT TIME ZONE $6)::date = ($5::timestamptz AT TIME ZONE $6)::date`,
+    [event.id, rids, ids('session'), ids('exhibitor'), now, ctx.tz, AT_STAND_MINUTES]);
+  const byItem = new Map();
+  for (const r of rows) {
+    const k = `${r.kind}:${r.id}`;
+    const m = byItem.get(k) || byItem.set(k, new Map()).get(k);
+    if (!m.has(r.rid) || r.state === 'now') m.set(r.rid, r.state);   // in the room beats "going later"
+  }
+  const only = new Set([...byItem].filter(([, m]) => m.size >= S.peopleProofMin).map(([k]) => k));
+  if (!only.size) return suggestions;
+  let decision;
+  const kept = await keptToday(pool, event, viewer, 'people', ctx);
+  if (kept && only.has(`${kept.kind}:${kept.id}`)) {
+    if (kept.shadow) return suggestions;
+    decision = { item: { kind: kept.kind, id: kept.id } };
+  } else {
+    const d = await decide(pool, event, viewer, { now, rand, ttl, ctx, only, share: false });
+    if (!d.decision) return suggestions;
+    await logImpressions(pool, event, viewer, [{ kind: d.decision.item.kind, id: d.decision.item.id, position: 1,
+      steered: !d.holdout, goal_key: d.decision.goalKey, shadow: d.holdout }], 'people', now);
+    if (d.holdout) return suggestions;
+    decision = d.decision;
+  }
+  const who = byItem.get(itemKey(decision.item));
+  const { catalog } = ctx.ew;
+  const it = decision.item.kind === 'session'
+    ? catalog.sessions.find(s => s.id === decision.item.id) : catalog.exhibitors.find(x => x.id === decision.item.id);
+  const isSession = decision.item.kind === 'session';
+  // A stand's "later" is a meeting: its time comes from that person's meeting.
+  let meetAt = new Map();
+  const later = isSession ? [] : [...who].filter(([, st]) => st === 'later').map(([rid]) => rid);
+  if (later.length) {
+    const { rows: ms } = await pool.query(
+      `SELECT r.id::text AS rid, min(m.starts_at) AS at FROM meetings m
+         JOIN registrants r ON r.id IN (m.from_registrant_id, m.to_registrant_id) AND r.event_id = $1
+        WHERE m.event_id = $1 AND m.status = 'confirmed' AND r.id = ANY($2::uuid[])
+          AND $3::uuid IN (m.from_exhibitor_id, m.to_exhibitor_id) AND m.starts_at > $4::timestamptz
+        GROUP BY 1`, [event.id, later, decision.item.id, now]);
+    meetAt = new Map(ms.map(m => [m.rid, m.at]));
+  }
+  // state 'now' = in the session / at the stand or in a meeting there now;
+  // 'later' = attending the session later today / meeting the stand later today.
+  const activity = (rid, state) => ({ kind: decision.item.kind, id: decision.item.id, state,
+    name: isSession ? it?.title : it?.name,
+    at: state === 'later' ? (isSession ? it?.starts_at : meetAt.get(rid)) || null : null });
+  const doing = [], rest = [];
+  for (const s of suggestions) {
+    const st = s.kind === 'attendee' ? who.get(String(s.id)) : null;
+    (st ? doing : rest).push(st ? { ...s, activity: activity(String(s.id), st) } : s);
+  }
+  return [...doing, ...rest];
 }
 
 export async function logImpressions(pool, event, viewer, rows, surface, now = new Date()) {

@@ -43,6 +43,9 @@ export const DEFAULTS = {
   pushLeadMinutes: [10, 15],
   pi: { beta: 0.95, kP: 0.5, kI: 0.5, uMin: 0.1, uMax: 10 },
   socialProofMin: 10,
+  // People for you: a goal item is highlighted through the people suggested to
+  // a viewer only when at least this many of them are doing it.
+  peopleProofMin: 3,
   socialProofMaxFill: 0.80,
   lookalikeMin: 0.30,
   // Ma et al. 2016: with few seeds "noise is stronger than signal"; below this

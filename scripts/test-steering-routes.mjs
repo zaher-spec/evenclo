@@ -17,7 +17,7 @@ import steeringRoutes from '../routes/steering.js';
 import { inHoldout } from '../steering.js';
 import { dispatchSteeringPushes } from '../steering-push.js';
 import { clearSimCache } from '../steering-load.js';
-import { clearFeedCache } from '../steering-feed.js';
+import { clearFeedCache, promoteFor, steerPeople } from '../steering-feed.js';
 import { runSteeringPace } from '../steering-pace.js';
 import { activeBoosts, lookalikeTokens, boostReport } from '../steering-boosts.js';
 import { earnedFor, loadBoard, DEFAULT_POINTS } from '../leaderboard.js';
@@ -508,6 +508,87 @@ try {
     const score = (id) => ranked.find(r => String(r.id) === String(id))?.score || 0;
     eq(team.score, Math.round((score(lead.id) + score(a.id) + score(b.id)) / 3));
     eq(teamOf.get(String(a.id)), String(lead.id));
+  });
+} finally {
+  await seedEvent(pool, world);
+}
+
+console.log('\nSteering on Home rails and People for you');
+await seedEvent(pool, world);
+try {
+  const key = world.keySession;
+  const { rows: [ks] } = await pool.query(`SELECT starts_at FROM sessions WHERE id = $1`, [key.id]);
+  const now = new Date(+new Date(ks.starts_at) - 60 * 60e3);   // an hour before the key panel, same day
+  await pool.query(`UPDATE events SET steering_enabled = true, steering_settings = NULL WHERE id = $1`, [ev.id]);
+  await pool.query(
+    `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
+     VALUES ($1, 'Fill the panel', 'session', $2, 'fill_pct', 0.6, $3, $4)`,
+    [ev.id, [key.id], new Date(+now - 864e5), ks.starts_at]);
+  const evRow = (await pool.query(`SELECT * FROM events WHERE id = $1`, [ev.id])).rows[0];
+  clearFeedCache();
+  // A viewer the panel suits: the rail's promote says so.
+  let viewerP = null;
+  for (const p of world.people.filter(p => !inHoldout(ev.id, p.id, 0.1)).slice(0, 200)) {
+    if (await promoteFor(pool, evRow, { id: p.id }, { kind: 'session', ids: [key.id, world.sessions[0].id], now }) === key.id) { viewerP = p; break; }
+  }
+  await t('a rail gets back one of its own ids, the goal session, and nothing it did not send', async () => {
+    ok(viewerP, 'some attendee the panel suits');
+    const other = world.sessions.find(s => s.id !== key.id);
+    eq(await promoteFor(pool, evRow, { id: viewerP.id }, { kind: 'session', ids: [other.id], now }), null);
+  });
+  const { rows: saved } = await pool.query(`SELECT registrant_id::text AS id FROM session_bookmarks WHERE session_id = $1`, [key.id]);
+  const has = new Set(saved.map(r => r.id));
+  const others = world.people.filter(p => p.id !== viewerP.id && !has.has(p.id)).slice(0, 6);
+  const sugg = others.map(p => ({ kind: 'attendee', id: p.id, reasons: ['x'] }));
+  const going = others.slice(3);
+  await t('fewer than three people doing it: the list is untouched', async () => {
+    for (const p of going.slice(0, 2)) {
+      await pool.query(`INSERT INTO session_bookmarks (event_id, registrant_id, session_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [ev.id, p.id, key.id]);
+    }
+    const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
+    eq(JSON.stringify(out), JSON.stringify(sugg));
+  });
+  await t('three people attending the goal session later today move to the top, with what they are doing', async () => {
+    await pool.query(`INSERT INTO session_bookmarks (event_id, registrant_id, session_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, [ev.id, going[2].id, key.id]);
+    const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
+    eq(out.length, sugg.length);
+    eq(new Set(out.slice(0, 3).map(s => s.id)).size, 3);
+    ok(out.slice(0, 3).every(s => going.some(g => g.id === s.id) && s.activity.state === 'later' && s.activity.id === key.id && s.activity.at));
+    ok(out.slice(3).every(s => !s.activity));
+  });
+  await t('the highlight is kept for the day and logged once, however often People is opened', async () => {
+    for (let k = 0; k < 4; k++) await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
+    const { rows: [r] } = await pool.query(
+      `SELECT count(*)::int AS n FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2 AND surface = 'people'`, [ev.id, viewerP.id]);
+    eq(r.n, 1);
+  });
+  await t('someone who turned activity off is neither shown nor counted', async () => {
+    await pool.query(`UPDATE registrants SET activity_visible = false WHERE id = $1`, [going[0].id]);
+    const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
+    eq(JSON.stringify(out), JSON.stringify(sugg));
+    await pool.query(`UPDATE registrants SET activity_visible = true WHERE id = $1`, [going[0].id]);
+  });
+  await t('a meeting at a goal stand later today counts as "meeting the stand"', async () => {
+    const stand = world.exhibitors[40];
+    await pool.query(
+      `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
+       VALUES ($1, 'Stand', 'exhibitor', $2, 'visits', 100, $3, $4)`, [ev.id, [stand.id], new Date(+now - 864e5), new Date(+now + 864e5)]);
+    for (const p of going) {
+      await pool.query(
+        `INSERT INTO meetings (event_id, from_registrant_id, to_exhibitor_id, starts_at, ends_at, status)
+         VALUES ($1,$2,$3,$4,$5,'confirmed')`, [ev.id, p.id, stand.id, new Date(+now + 30 * 60e3), new Date(+now + 45 * 60e3)]);
+    }
+    clearFeedCache();
+    // Whichever goal the decision picks, the people shown are the three doing it.
+    const out = await steerPeople(pool, evRow, { id: viewerP.id }, sugg, { now });
+    ok(out.slice(0, 3).every(s => s.activity && s.activity.state === 'later' && s.activity.at), JSON.stringify(out.slice(0, 3)));
+  });
+  await t('holdout members see the list as the recommender made it; their would-be highlight is a shadow', async () => {
+    const h = world.people.find(p => inHoldout(ev.id, p.id, 0.1));
+    const out = await steerPeople(pool, evRow, { id: h.id }, sugg, { now });
+    ok(out.every(s => !s.activity));
+    const { rows } = await pool.query(`SELECT shadow, steered FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2 AND surface = 'people'`, [ev.id, h.id]);
+    ok(rows.every(r => r.shadow && !r.steered));
   });
 } finally {
   await seedEvent(pool, world);

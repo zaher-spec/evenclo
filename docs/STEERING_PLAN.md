@@ -721,3 +721,7 @@ and the human docs' Status reflects it.
   (3) team points = delegations only (§9 default), the mean of the listed members, three or more;
   (4) re-fit: the share sweep keeps 6% (20% adds 0.6–1.6 key-panel points, nothing on day 2, organic saves fall at every step); τ, PI gains and fatigue were not re-fitted against the world, because that would fit its assumptions;
   (5) AI-written reasons (optional) not built.
+- **2026-10-20 — After release (user request).** Steering reaches two more surfaces, both through the same decision as the feed (`steering-feed.js#decide`: fence, caps, rooms, holdout, per-day cap; no share draw):
+  (1) the Home rails Highlighted sessions and Exhibitors (`POST /api/feed/promote`): the rail sends its ids and gets back at most one of them to show first, never a new item; Partners is not steered, because a sponsor has no link to a stand;
+  (2) People for you (`steerPeople`, in `/networking/suggestions`): when at least `peopleProofMin` (3) of the people already suggested are in a goal session now, attending one later today, at a goal stand now (scanned in the last 20 minutes) or meeting it today, those people move to the top with that activity in the present tense. User decision: shown by default with an opt-out (`registrants.activity_visible`, migration 103, a switch in the app's profile); only people in the directory; the holdout gets a shadow.
+  Each of these surfaces keeps one highlight per person per day and logs it once, so Home opens do not use up the per-day steering cap shared with the feed and pushes.

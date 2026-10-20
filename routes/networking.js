@@ -24,6 +24,7 @@ import { loadDirectory, meetingSettings } from '../meetings.js';
 import { weightsFor, rankCandidates, loadSignals } from '../matchmaking.js';
 import { rerank, rerankEnabled, withProfiles, viewerProfileText, MAX_RERANK } from '../match-ranker.js';
 import { loadBoard, ACTIONS } from '../leaderboard.js';
+import { steerPeople } from '../steering-feed.js';
 import { pushToParty } from '../push.js';
 import { sendConnectionRequest } from '../networking-emails.js';
 
@@ -106,7 +107,7 @@ export default function networkingRoutes(pool) {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const me = (await pool.query(
-        `SELECT id, full_name, headline, photo_url, networking_opt_out FROM registrants WHERE id = $1`,
+        `SELECT id, full_name, headline, photo_url, networking_opt_out, activity_visible FROM registrants WHERE id = $1`,
         [viewer.id])).rows[0];
       const mine = (await pool.query(
         `SELECT interest_id FROM registrant_interests WHERE registrant_id = $1`, [viewer.id])).rows;
@@ -115,7 +116,7 @@ export default function networkingRoutes(pool) {
         [req.event.id])).rows;
       res.json({
         me: { id: me.id, name: me.full_name, headline: me.headline, photo_url: me.photo_url,
-              opted_out: me.networking_opt_out },
+              opted_out: me.networking_opt_out, activity_visible: me.activity_visible },
         interests: mine.map(r => r.interest_id),
         catalogue,
       });
@@ -126,10 +127,13 @@ export default function networkingRoutes(pool) {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const b = req.body || {};
-      if ('headline' in b || 'opted_out' in b) {
+      if ('headline' in b || 'opted_out' in b || 'activity_visible' in b) {
         const sets = [], vals = [];
         if ('headline' in b) { vals.push(String(b.headline || '').trim().slice(0, 140) || null); sets.push(`headline = $${vals.length}`); }
         if ('opted_out' in b) { vals.push(!!b.opted_out); sets.push(`networking_opt_out = $${vals.length}`); }
+        // Whether people suggested to others show what this person is attending
+        // or which stand they are at (steering, People for you). On by default.
+        if ('activity_visible' in b) { vals.push(!!b.activity_visible); sets.push(`activity_visible = $${vals.length}`); }
         vals.push(viewer.id);
         await pool.query(`UPDATE registrants SET ${sets.join(', ')} WHERE id = $${vals.length}`, vals);
       }
@@ -247,12 +251,14 @@ export default function networkingRoutes(pool) {
             interests: (me.interests || []).map(i => signals.labels[i]).filter(Boolean),
           }),
           top);
-        return res.json({ suggestions: [...ordered, ...ranked.slice(MAX_RERANK)], slot_minutes: s.slot_minutes, ai: true });
+        return res.json({ suggestions: await steerPeople(pool, req.event, viewer, [...ordered, ...ranked.slice(MAX_RERANK)]), slot_minutes: s.slot_minutes, ai: true });
       }
 
       // `ai` tells the page whether asking again is worth a round trip, so a
       // switched-off event makes exactly one call instead of two.
-      res.json({ suggestions: ranked, slot_minutes: s.slot_minutes, ai: rerankEnabled(req.event) ? false : null });
+      // Steering only re-orders this list and adds what a person is doing
+      // (steering-feed.js#steerPeople); who is in it is decided above.
+      res.json({ suggestions: await steerPeople(pool, req.event, viewer, ranked), slot_minutes: s.slot_minutes, ai: rerankEnabled(req.event) ? false : null });
     } catch (e) { next(e); }
   });
 
