@@ -17,6 +17,10 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
 | V8 | P2 | No steered item over its cap; busiest goal room peaked at 80% | Report tab `over_cap`, and scanned fill of goal rooms |
 | V9 | P2 | Whole-event effect of the feed alone at 6% share: about +1 point of fill on the key panel (CI includes 0); nothing measurable on day-2 morning or the small stands | Goal fill on a steered event vs its own forecast (the holdout cannot measure an effect this size at 1,500 people) |
 | V10 | P2 | Per-goal holdout arms of 8–50 people: no goal lift is detectable at one 1,500-person event | Arm sizes in the report; decide holdout size and pooling (see open questions) |
+| V11 | P3 | Evening digest raises next-day return: +0.055 / +0.120 / +0.179 (CIs above 0); +11 / +63 / +109 day-2 attendees | Report "digests" row: came on day 2, sent vs holdout. **Rests on A10** |
+| V12 | P3 | With pushes, key-panel lift is readable: +0.07 to +0.10 (CIs above 0), whole-event +1.4 to +5.5 fill points | Goal row in the report, and scanned fill vs forecast |
+| V13 | P3 | No goal room above 95% once unscanned rooms are excluded and pushes check the room | Scanned peak fill of every goal room, and that unscanned rooms got no steered impressions |
+| V14 | P3 | Push opt-out no higher than for announcements: untested | Opt-out rate per push type on the live event |
 | V3 | P0 | Protecting the key session: people who saved it and had a clashing meeting went from 25 to 0; its audience +15.2 (95% CI +8.1 to +22.3, paired over 5 seeds) | Protect one session whose saved-by list overlaps a busy stand's meetings; compare its scanned audience with the forecast and with a comparable unprotected session |
 
 ---
@@ -257,36 +261,96 @@ I built each on its reversible default rather than stop. Each is one setting or 
 
 ---
 
-## P3 — Live loop, pushes, digest, bonus points, progress, streaks (2026-10-20, INTERIM)
+## P3 — Live loop, pushes, digest, bonus points, progress, streaks (2026-10-20)
 
-**Status: built and tested; simulation run; full write-up, research and plan edits still to do.**
+### What was built
+- **`steering-pace.js#runSteeringPace`**: a multiplicative PI controller per goal on cumulative progress.
+  - Delivered is measured in the goal's own units: check-ins once a session has started and the simulator's projection before; distinct visitors for a stand goal; distinct people seen that day for a day goal.
+  - Wired to `/internal/cron/steering-pace` and the opportunistic sweep.
+- **`steering-push.js#dispatchSteeringPushes`**:
+  - Session pushes go 10–15 minutes ahead of a goal session, at most two per person per day, to people with nothing saved then.
+  - An evening digest goes out in the digest hour about tomorrow.
+  - Each push is claimed by its impression row before it is sent, so a retried cron sends nothing twice. Holdout members get shadows, never a push. Nothing is claimed without FCM.
+  - The wording is pure, tested, and never mentions a missed day.
+- **Room safety**, all added from this phase's simulation (below):
+  - `steering.js#roomForNudges` and `roomTarget`;
+  - unscanned rooms are never steered (`steerUnscanned` defaults to off);
+  - the digest is never counted as a nudge.
+- **Points:** a bonus multiplier on goal sessions inside the goal window (`leaderboard.js`; the board and `earnedFor` share one SQL fragment); `card` points for completed progress cards.
+- **Progress cards:** CRUD with halls and tracks checked against the event, `GET /api/progress` (counted from real rows, recorded once, next card offered), and a goal-gradient lift in the feed.
+- **Days and waits:** `GET /api/me/days`; a stand saturation price; an honest `wait_minutes` only where a queue has a clock.
+- **Pages:** the Live tab (urgency, due-by-now; "No data", never "Empty") and the Progress tab.
+- **App:** the progress card and the every-day line on Me; the after-check-in bonus line on a session.
+- **Retention:** impressions are deleted 90 days after the event (venue-retention sweep).
 
-- **Built:**
-  - `steering-pace.js` (PI pacing on goals);
-  - `steering-push.js` (session pushes 10–15 min ahead, an evening digest, claim-before-send, shadows for the holdout, nothing claimed without FCM);
-  - `/internal/cron/steering-pace` and its line in the opportunistic sweep;
-  - bonus multiplier in `leaderboard.js` (the board and `earnedFor` share one SQL fragment);
-  - progress cards (CRUD, `GET /api/progress`, completions, `card` points);
-  - `GET /api/me/days`;
-  - stand saturation price and an honest `wait_minutes`;
-  - the Live and Progress tabs;
-  - in the app: the progress card and every-day line on Me, and the after-check-in bonus line on a session.
-- **Tests:**
-  - `test-steering-routes.mjs` 35/35 (P3: push claim idempotent, holdout never sent, digest once in its hour, pacing writes state, bonus only inside the window, cards counted from real rows and finished once, days attended);
-  - `test-steering-push.mjs` 10/10 (no missed-day, pressure or count wording; plain standard Arabic);
-  - PI step-change test in `test-steering.mjs`.
-- **Simulation (PROVISIONAL — simulated on public-data-grounded seed, needs a live event):**
+### Tests
+- `test-steering.mjs` **35**: adds the PI step change, `roomForNudges` and `roomTarget`.
+- `test-steering-sim.mjs` **16**: adds an item target, and target 0 giving cap 0.
+- `test-steering-push.mjs` **10**: no missed-day, pressure or count wording; plain standard Arabic.
+- `test-steering-fence.mjs` **131 checks**: adds a cron tag that covers the events table alone, and registration answers only with the protected keys excluded.
+- `test-steering-routes.mjs` **36**:
+  - the room guard stops pushes toward a room already expected to fill;
+  - a claim is idempotent, the holdout is never sent anything, nothing is claimed without FCM;
+  - the digest goes once, in its hour, about tomorrow;
+  - pacing writes state;
+  - the bonus applies only inside the window, and the board agrees with the wallet;
+  - cards are validated and counted from real rows;
+  - days attended;
+  - Live.
+- **Existing suites:** green for `test-leaderboard` 14, `test-earn-swap`, `test-gate-scope` 159, `test-skin` 13, `test-inline-js` 24, `test-registrants-columns` (92), `test-migrate`, `test-session-recommendations` and `test-app-home-layout` 14. App: parses (87 files) and the Arabic ratchet (672 entries). Unchanged pre-existing failures: `test-public-files`, `test-shell-search`, `test-meetings`.
+- **Bugs found and fixed:**
+  - a 30-second cache made a test read a stale capacity; the test now clears the cache;
+  - P4 tests had been committed before the P4 engine existed; they are parked in `docs/steering-p4-pending-tests.md`;
+  - the three room-safety faults below.
 
-| Adoption / digest rescue | Pushes per run | Key panel, shown vs holdout | Digest: day-2 return, sent vs holdout | Extra day-2 attendees vs steering off |
-|---|---|---|---|---|
-| low 0.014 / 0.06 | ~2,350 | ~15% vs 0–10% | +0.045 (CI −0.04, +0.15) | +15 |
-| mid 0.059 / 0.33 | ~2,350 | 79/507 vs 4/65 (one seed) | **+0.11 to +0.13, CI above 0** | +57 to +67 |
-| high 0.087 / 0.55 | ~2,420 | ~18% vs 0–17% | **+0.18 to +0.20, CI above 0** | +112 to +113 |
+### Simulation against the exit gate (PROVISIONAL — simulated on public-data-grounded seed, needs a live event)
+Three seeds per level, each with its own holdout. A session push is followed at the sweep's adoption (A11). A digest brings back a day-2 non-returner at S10's no-show reduction (A10: 6% / 33% / 55%).
 
-- **What drives these numbers.** The day-2 effect comes entirely from A10, the transfer of the Cochrane reminder effect from clinics to conference days. It is the first thing the live event must test (holdout shadow digests are already logged for that).
-- **A suspected bug that was not one.** A holdout of 0/65 on the key panel in two seeds was checked against the raw rows; the report counts correctly (4/65 in the rerun), so it was seed variance.
-- **Still to do for P3:**
-  - read the urgency series (does it settle?) and peak room fill from `p3a.json` into this report;
-  - the challenge and research steps;
-  - plan Status and changelog;
-  - P3 commit message.
+| | low (a 0.014, rescue 0.06) | mid (a 0.059, rescue 0.33) | high (a 0.087, rescue 0.55) |
+|---|---|---|---|
+| Pushes per run | ~2,180 | ~2,190 | ~2,160 |
+| **Key panel**, shown vs holdout | 217/1527 vs 14/189: **+0.068 (0.019, 0.103)** | 246/1527 vs 14/189: **+0.087 (0.037, 0.122)** | 272/1527 vs 14/189: **+0.104 (0.054, 0.140)** |
+| Key panel, whole event vs steering off | +1.4 points (−0.9, +3.7) | **+3.6 points (+2.9, +4.2)** | **+5.5 points (+3.2, +7.8)** |
+| **Day-2 morning**, shown vs holdout | +0.009 (−0.06, +0.07) | +0.052 (−0.02, +0.11) | **+0.077 (0.008, 0.14)** |
+| Day-2 morning, whole event | +0.5 points (ns) | **+2.5 points (+0.6, +4.4)** | **+4.3 points (+1.6, +7.1)** |
+| **Digest**, came next day, sent vs holdout | 1835/2388 vs 204/286: **+0.055 (0.003, 0.113)** | 1990/2388 vs 204/286: **+0.120 (0.068, 0.177)** | 2108/2368 vs 202/284: **+0.179 (0.128, 0.235)** |
+| Day-2 attendees vs steering off | **+11 (3, 19)** | **+63 (50, 76)** | **+109 (94, 124)** |
+| Bronze stands (no stand pushes in P3) | arms 76 vs 10: too few to tell | same | same |
+| Highest goal-room fill, per seed | 0.77 / 0.76 / 0.81 | 0.80 / 0.81 / 0.86 | 0.85 / 0.82 / 0.89 |
+| Goal rooms over 95% | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Items over their cap | 0 | 0 | 0 |
+
+**Before the room-safety fixes**, one seed at high adoption reached **0.98 in Room C on day 2**: an unscanned room where the simulator expected ~55 people and 122 came. Also, 167 digest recipients had been counted as nudges toward that room.
+
+**Exit gate (PROVISIONAL):**
+1. **No steered session over 95%: met**, after the fixes.
+2. **Urgency settles: met, but at the clamps.** The two fill goals sit at 10 because 55% and 35% are above what steering can deliver; the stand goal sits at 0.1 because it was met early. That is correct for an infeasible or met goal, and the step-change test shows it settles in between on a reachable one. The organizer's signal is the Simulate badge, "Not reachable by steering".
+3. **Push opt-out not higher than for announcements: untestable** in simulation (there is no opt-out model). It stays on the provisional list for the first live event.
+
+### Assumptions checked
+| Assumption | Result | Evidence or only the simulator? |
+|---|---|---|
+| A nudge cap is enough to protect a room | **Contradicted.** Pushes and bonuses need a live room check (`roomForNudges`) | The mechanism is arithmetic; its size depends on the simulator |
+| A margin protects an unscanned room | **Contradicted.** Its forecast was half the real crowd, because it has no scanned history | Depends on the simulator (the world's Room C is popular and unscanned), but the logic stands on its own: no observation, no calibration |
+| The digest holds day 2 | **Supported if A10 holds**: +11 to +109 day-2 attendees | **Simulator-only.** A10 transfers clinic reminders (S10) to conference days. The most important thing a live event must measure |
+| Pushes make the holdout readable | **Supported**: arms of ~190 on the key panel | Depends on the simulator's app-install rate (A3b) and the per-day cap |
+| PI urgency, β 0.95, kP 0.5, kI 0.5 | Settles on a reachable goal (test); pins at the clamps on infeasible or met ones | The test is arithmetic; the pinning follows from the demo goal targets |
+| Bonus points do no harm when unannounced (Deci et al.) | **Untestable**: the world does not model points | — |
+| Progress cards and the goal gradient (Kivetz et al.) | **Untestable**: no card behaviour in the world model | — |
+| Streak line shown only when intact (Silverman & Barasch) | Wording tested; effect **untestable** | — |
+
+### Research
+- **Gurol-Urganci et al. 2013 (Cochrane, S10)**, read: text reminders raise attendance from 67.8% to 78.6%, RR 1.14 (1.03–1.26). It became A10. The transfer to conferences is the weakest link in P3's results, so the first live event should hold out digests.
+- **Bell et al. 2023 (Drink Less MRT, S12)**, read: a notification makes opening the app within the hour 3.5× as likely, with no effect on disengagement. This supports short-lead session pushes over long-range ones, which is the plan's 10–15 minute design.
+- **Johnson, Lewis & Nubbemeyer (Ghost Ads, S11)**: the same-decision-path rule extends to pushes. Holdout members are chosen by the same ranking and get shadow rows; shadows count toward the per-person daily limit, never toward a room's cap.
+- **Free et al. 2013 (PLoS Medicine)**: SMS reminders RR 1.06 (1.05–1.07). This is lower than S10, and it is why the sweep's low end sits near zero.
+
+### What changed for the next phase
+- P4's boosts must use the same room and digest rules. Stands have no seat capacity; their guard is the saturation price.
+- The plan's P3 steps now name the room guard, the unscanned rule and digest exclusion (changelog).
+- CLAUDE.md (local) gained the "A room steering cannot see is not steered" paragraph.
+
+### Open questions for you
+1. **Unscanned rooms.** Built: they are never steered (`steerUnscanned` off). If clients usually leave some rooms unscanned, those rooms will get no steering. Say if you would rather allow it at a lowered target (the setting is there).
+2. **First progress cards** (§9): nothing is created by default. Organizers add cards on the Progress tab, and the form defaults to "visit five stands" with a head start of one.
+3. **The digest is the biggest lever and the least proven.** I recommend the first live event runs it with the holdout and reads "came next day" before anything else.

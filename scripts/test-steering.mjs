@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULTS, settingsFor, inHoldout, fnv1a, normRel, fatigueMul, capacityPrice, goalGain, softmaxPick,
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
-  streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, boostPriority,
+  streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, roomForNudges, roomTarget,
 } from '../steering.js';
 
 let pass = 0;
@@ -161,6 +161,22 @@ t('a step change: urgency rises while behind, then settles once caught up — ne
   assert.ok(Math.max(...tail) - Math.min(...tail) < 0.01, 'and urgency settled: ' + (Math.max(...tail) - Math.min(...tail)));
 });
 
+t('roomTarget: an unscanned room is not steered (or, if allowed, only to a lower fill)', () => {
+  assert.equal(roomTarget({ check_in_enabled: true }), 0.9);
+  assert.equal(roomTarget({ check_in_enabled: false }), 0, 'not steered at all by default');
+  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 1 }) - 0.75) < 1e-12);
+  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 1, unscannedMargin: 0.3 }) - 0.6) < 1e-12);
+  assert.equal(roomTarget(null), 0.9);
+});
+t('roomForNudges: the expected crowd plus followers stays under target fill', () => {
+  // 90% of 200 = 180; 150 expected; 10 already nudged at a = 0.1 add 1 → room for (180 − 151) / 0.1 = 290.
+  assert.equal(roomForNudges({ expected: 150, capacity: 200, issued: 10, adoption: 0.1 }), 290);
+  assert.equal(roomForNudges({ expected: 185, capacity: 200, issued: 0, adoption: 0.1 }), 0, 'already over target: nobody');
+  assert.equal(roomForNudges({ expected: 10, capacity: null, adoption: 0.1 }), Infinity, 'no capacity, no room limit');
+  const a = 0.1, cap = 300, exp = 200; const n = roomForNudges({ expected: exp, capacity: cap, adoption: a });
+  assert.ok(exp + n * a <= 0.9 * cap + 1e-9 && exp + (n + 1) * a > 0.9 * cap, 'the largest n that fits');
+});
+
 console.log('\npaid share (invariant 5)');
 t('psi(0) = 1 - 1/e, psi(1) = 0, decreasing', () => {
   assert.ok(Math.abs(psi(0) - (1 - 1 / Math.E)) < 1e-12); assert.equal(psi(1), 0);
@@ -244,41 +260,6 @@ t('a price eats into the gain: an expensive item loses to a free one', () => {
     if (d.item.key === 'session:a') a++;
   }
   assert.ok(a < 30, a);
-});
-
-console.log('\npaid boosts (P4)');
-const boost = (key, items, extra = {}) => ({ key, items: new Set(items), urgency: 1, delivered: 0, target: 100, priority: 1, lookalike: false, ...extra });
-t('an organizer goal with anything eligible always beats a paid boost', () => {
-  const c = cand([['session:a', 0.9], ['exhibitor:x', 0.95]]);
-  for (let k = 0; k < 200; k++) {
-    const d = chooseSteered({ goals: [goal('goal:g', ['session:a'])], boosts: [boost('boost:b', ['exhibitor:x'], { priority: 1000 })],
-      candidates: c, limits: {}, rand: lcg(k + 3) });
-    assert.equal(d.goalKey, 'goal:g');
-  }
-});
-t('a boost is served when no organizer goal has anything eligible', () => {
-  const c = cand([['session:a', 0.1], ['exhibitor:x', 0.9]]);
-  const d = chooseSteered({ goals: [goal('goal:g', ['session:a'])], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(5) });
-  assert.equal(d.goalKey, 'boost:b'); assert.equal(d.kind, 'boost');
-});
-t('a lookalike relaxes the relevance floor for its stand — and never adds a stand that is not a candidate', () => {
-  const c = cand([['exhibitor:x', 0.05]]);
-  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(1) }), null);
-  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }).item.key, 'exhibitor:x');
-  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:y'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }), null);
-});
-t('boost priority is bid × follow × psi(spent/budget): a spent budget has no priority', () => {
-  assert.ok(Math.abs(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 100 }) - 10 * 0.1 * psi(0)) < 1e-12);
-  assert.equal(boostPriority({ bid: 10, follow: 0.1, spent: 100, budget: 100 }), 0);
-  assert.ok(boostPriority({ bid: 10, follow: 0.1, spent: 20, budget: 100 }) > boostPriority({ bid: 10, follow: 0.1, spent: 80, budget: 100 }));
-  assert.equal(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 0 }), 0);
-});
-t('among boosts, the higher priority is chosen more often', () => {
-  const c = cand([['exhibitor:x', 0.9], ['exhibitor:y', 0.9]]);
-  let x = 0;
-  for (let k = 0; k < 1000; k++) if (chooseSteered({ goals: [], boosts: [boost('boost:x', ['exhibitor:x'], { priority: 3 }), boost('boost:y', ['exhibitor:y'], { priority: 1 })],
-    candidates: c, limits: {}, rand: lcg(k + 11) }).goalKey === 'boost:x') x++;
-  assert.ok(x > 650 && x < 850, x);
 });
 
 console.log('\nlookalikes, lift, progress, streaks');

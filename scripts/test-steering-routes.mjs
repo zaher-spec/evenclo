@@ -16,9 +16,9 @@ import programRoutes from '../routes/program.js';
 import steeringRoutes from '../routes/steering.js';
 import { inHoldout } from '../steering.js';
 import { dispatchSteeringPushes } from '../steering-push.js';
+import { clearSimCache } from '../steering-load.js';
 import { runSteeringPace } from '../steering-pace.js';
 import { earnedFor, loadBoard, DEFAULT_POINTS } from '../leaderboard.js';
-import { activeBoosts, lookalikeTokens, boostReport } from '../steering-boosts.js';
 import { openSlots, bookMeeting, loadParty, inProtected, respondToMeeting } from '../meetings.js';
 import { buildWorld, uid } from './steering-world.mjs';
 import { seedEvent } from './seed-steering-demo.mjs';
@@ -326,6 +326,18 @@ const { rows: [g3] } = await pool.query(
   `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at, bonus_multiplier)
    VALUES ($1,'Panel','session',$2,'fill_pct',0.6,$3,$4,2) RETURNING *`, [ev.id, [key.id], new Date(keyStart - 7 * 864e5), key.ends_at]);
 try {
+  await t('no pushes toward a room already expected to fill: the room guard, not just the cap', async () => {
+    await pool.query(`UPDATE sessions SET capacity = 150 WHERE id = $1`, [key.id]);   // ~190 expected anyway
+    try {
+      const sent = [];
+      const r = await dispatchSteeringPushes(pool, { now: new Date(keyStart - 12 * 60000), force: true, send: async (_p, { registrantIds }) => { sent.push(...registrantIds); return {}; } });
+      eq(r.sent, 0); eq(r.shadow, 0);
+    } finally {
+      await pool.query(`UPDATE sessions SET capacity = $2 WHERE id = $1`, [key.id, key.capacity]);
+      await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+      clearSimCache();   // the live loop caches the event for 30 s; this test just changed a room
+    }
+  });
   await t('session pushes: claimed once, holdout gets shadows and is never sent anything', async () => {
     const sent = [];
     const send = async (_p, { registrantIds }, payload) => { sent.push(...registrantIds.map(id => [id, payload])); return {}; };
@@ -409,49 +421,6 @@ try {
     const r = await call(bearer(viewer), 'GET', `/events/${ev.id}/steering/live`);
     eq(r.status, 200); ok(Array.isArray(r.data.goals) && Array.isArray(r.data.rooms));
     ok(r.data.goals.some(g => g.id === g3.id && g.total === Math.round(0.6 * key.capacity)));
-  });
-} finally {
-  await seedEvent(pool, world);
-}
-
-console.log('\nP4 paid boosts');
-await seedEvent(pool, world);
-const stand = world.exhibitors[30];
-try {
-  await t('a boost is derived from a package entitlement; cancelling the package ends it', async () => {
-    await pool.query(`INSERT INTO exhibitor_entitlements (exhibitor_package_id, kind, quantity, config, status) VALUES ($1,'steering_boost',2,'{"visits":40}','pending')`, [stand.packageId]);
-    const b = await activeBoosts(pool, ev);
-    eq(b.length, 1); eq(b[0].budget, 80); eq(b[0].exhibitor_id, stand.id);
-    ok(b[0].bid > 0, 'bid = price per budgeted visit');
-    await pool.query(`UPDATE exhibitor_packages SET status = 'cancelled' WHERE id = $1`, [stand.packageId]);
-    eq((await activeBoosts(pool, ev)).length, 0);
-    await pool.query(`UPDATE exhibitor_packages SET status = 'confirmed' WHERE id = $1`, [stand.packageId]);
-  });
-  await t('lookalike tokens use interests, type and choice answers — never gender or governorate', async () => {
-    const tok = await lookalikeTokens(pool, ev);
-    const all = [...tok.values()].flatMap(s => [...s]);
-    const F = (k) => uid('steering-demo', 2026, 'field', k);
-    ok(all.some(x => x.startsWith(`a:${F('role')}=`)), 'the role question is a token');
-    ok(!all.some(x => x.startsWith(`a:${F('gender')}=`) || x.startsWith(`a:${F('governorate')}=`)), 'protected answers never are');
-    ok(all.some(x => x.startsWith('i:')) && all.some(x => x.startsWith('t:')));
-  });
-  await t('with no organizer goal, a boosted stand is served to people it is relevant to — and the feed never says so', async () => {
-    await pool.query(`UPDATE events SET steering_enabled = true, steering_settings = '{"share":1}' WHERE id = $1`, [ev.id]);
-    const fans = world.people.filter(p => !inHoldout(ev.id, p.id, 0.1) && p.interests.some(i => stand.interests.includes(i.i))).slice(0, 25);
-    for (const p of fans) {
-      const r = await api('GET', `/feed?t=${p.qr}`);
-      ok(!/boost|steer|shadow/i.test(JSON.stringify(r.data)));
-    }
-    const { rows } = await pool.query(
-      `SELECT DISTINCT goal_key, item_id::text AS id FROM steering_impressions WHERE event_id = $1 AND steered`, [ev.id]);
-    ok(rows.length > 0 && rows.every(r => r.goal_key.startsWith('boost:') && r.id === stand.id), JSON.stringify(rows));
-  });
-  await t('the boost report: too few to tell, audience folded below ten, no people', async () => {
-    const [b] = await boostReport(pool, ev, stand.id);
-    eq(b.budget, 80); ok(b.shown > 0);
-    eq(b.incremental, null); ok(/Too few people/.test(b.note));
-    ok(!JSON.stringify(b).match(/@example\.com|registrant_id/), 'aggregates only');
-    for (const x of [...b.audience.by_type, ...b.audience.by_interest]) ok(x.label === 'Other' || x.n >= 10);
   });
 } finally {
   await seedEvent(pool, world);

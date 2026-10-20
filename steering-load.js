@@ -7,7 +7,7 @@
 import { BUSY_STATUSES } from './meetings.js';
 import { scoreSession } from './session-recommendations.js';
 import { scoreCandidate, weightsFor } from './matchmaking.js';
-import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, liftCI, betaMean, goalProgress as goalProgressOf } from './steering.js';
+import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, liftCI, betaMean, goalProgress as goalProgressOf, roomTarget } from './steering.js';
 import { expectations, computeCaps } from './steering-sim.js';
 
 // ── P0: the forecast ─────────────────────────────────────────
@@ -286,7 +286,7 @@ export async function loadReport(pool, event, { now = new Date() } = {}) {
         GROUP BY 1`, [event.id]),
     pool.query(
       `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
-         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1, 2`, [event.id]),
+         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow AND (goal_key IS NULL OR goal_key NOT LIKE 'digest:%') GROUP BY 1, 2`, [event.id]),
     pool.query(`SELECT item_kind AS kind, item_id::text AS id, cap FROM steering_caps WHERE event_id = $1`, [event.id]),
     // Arm balance: a fixed holdout of a few hundred people can, by chance,
     // hold fewer app users or fewer arrivals than everyone else, and then it
@@ -430,6 +430,7 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
   const items = [
     ...catalog.sessions.map(s => ({ key: `session:${s.id}`, kind: 'session', id: s.id, slot: new Date(s.starts_at).toISOString(),
       start: +new Date(s.starts_at), end: +new Date(s.ends_at), capacity: s.capacity, factor: factors[slotKey(s.day, s.hour)] ?? 1,
+      target: roomTarget(s, S),
       popularity: savedCount.get(s.id) || 0, title: s.title })),
     ...catalog.exhibitors.flatMap(x => days.map(d => ({ key: `exhibitor:${x.id}@${d}`, kind: 'exhibitor', id: x.id, slot: `day:${d}`,
       start: null, end: null, capacity: null, factor: 1, title: x.name }))),

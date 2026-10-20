@@ -16,7 +16,7 @@ import { BUSY_STATUSES } from './meetings.js';
 import { safeTz } from './tz.js';
 import {
   settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
-  chooseSteered, itemKey,
+  chooseSteered, itemKey, roomTarget,
 } from './steering.js';
 import { loadCatalog, goalItemKeys, loadProgress } from './steering-load.js';
 import { waitEstimate } from './activity-queue.js';
@@ -57,7 +57,8 @@ export async function followRate(pool, event) {
                           AND m.from_registrant_id = i.registrant_id AND m.created_at > i.shown_at AND m.created_at <= i.shown_at + interval '3 hours')))
             )::int AS hits
        FROM steering_impressions i
-      WHERE i.event_id = $1 AND i.steered AND NOT i.shadow`, [event.id]);
+      WHERE i.event_id = $1 AND i.steered AND NOT i.shadow
+        AND (i.goal_key IS NULL OR i.goal_key NOT LIKE 'digest:%')`, [event.id]);
   return r;
 }
 
@@ -123,7 +124,7 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
     // Nudges already issued per item: distinct people, the unit caps count.
     pool.query(
       `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
-         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1, 2`, [event.id]),
+         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow AND (goal_key IS NULL OR goal_key NOT LIKE 'digest:%') GROUP BY 1, 2`, [event.id]),
     // Who is in each room right now.
     pool.query(
       `SELECT c.session_id::text AS id, count(*)::int AS n FROM session_check_ins c
@@ -250,7 +251,11 @@ function limitsFor(ctx, candidates, S) {
     // shortcut: saves × 0.9 before a session starts; swap for the simulator's
     // baseline if the price ever needs to be sharper than a guard.
     const occ = live.has(s.id) ? live.get(s.id) : 0.9 * (saves.get(s.id) || 0);
-    price[key] = capacityPrice(occ, Number(s.capacity) || null, S);
+    // A room steering may not fill (unscanned) is out of bounds; one with a
+    // lowered target is priced against it.
+    const tgt = roomTarget(s, S);
+    price[key] = tgt <= 0 ? Infinity
+      : capacityPrice(occ, Number(s.capacity) || null, { ...S, capacityTarget: tgt, hardStop: S.hardStop - (S.capacityTarget - tgt) });
     const slot = new Date(s.starts_at).toISOString();
     slotSteered[slot] = (slotSteered[slot] || 0) + (issued[key] || 0);
   }
@@ -341,8 +346,10 @@ export async function buildDay(pool, event, viewer, { date, exclude = [], now = 
   const goals = event.steering_enabled ? liveGoals(ctx, now) : [];
   const limits = limitsFor(ctx, candidates, S);
   const goalOf = (key) => goals.find(g => g.items.has(key));
+  // The bonus only goes to a room still under its target (price exactly 0):
+  // a room the forecast already fills gets no extra help from Your day.
   const bonusOk = (o) => o.r >= S.thetaMin && (limits.issued[itemKey(o)] || 0) < (limits.caps[itemKey(o)] ?? Infinity)
-    && limits.price[itemKey(o)] !== Infinity;
+    && limits.price[itemKey(o)] === 0;
 
   const byId = new Map(ctx.ew.catalog.sessions.map(s => [s.id, s]));
   const savedToday = ctx.saved.map(id => byId.get(id)).filter(s => s && s.date === date)

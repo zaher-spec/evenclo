@@ -92,6 +92,17 @@ t('nudges never push a capacitated goal item past target × capacity (or past it
     if (adoption === 0.3) assert.ok(r.caps.a < r.eligible.a && r.caps.a > 0, 'a cap that binds: ' + r.caps.a);
   }
 });
+t('an item with its own (lower) target is capped to it', () => {
+  const items = [I('a', 1, 20, true, { target: 0.6 }), I('b', 1, 400, false)];
+  const people = Array.from({ length: 200 }, (_, k) => P('u' + k, { a: 0.3 + (k % 5) / 20, b: 2 }));
+  const r = computeCaps(people, items, { ...params, adoption: 0.3 });
+  assert.ok(r.steered.a <= Math.max(0.6 * 20, r.base.a) + 1e-9, `${r.steered.a}`);
+});
+t('an item with target 0 (an unscanned room) gets cap 0, however empty', () => {
+  const items = [I('a', 1, 500, true, { target: 0 }), I('b', 1, 500, false)];
+  const r = computeCaps([P('u', { a: 0.9, b: 0.1 })], items, params);
+  assert.equal(r.caps.a, 0);
+});
 t('an item already over target with no nudges gets cap 0', () => {
   const items = [I('a', 1, 10, true)];
   const people = Array.from({ length: 50 }, (_, k) => P('u' + k, { a: 0.9 }, k < 30 ? ['a'] : []));

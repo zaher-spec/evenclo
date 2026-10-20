@@ -15,7 +15,8 @@
 // The words follow docs/STEERING_PLAN.md §1: no scarcity, no countdown, no
 // counts, no guilt — and a missed day is never mentioned.
 
-import { settingsFor, inHoldout, streakDays } from './steering.js';
+import { settingsFor, inHoldout, streakDays, roomForNudges, roomTarget, betaMean } from './steering.js';
+import { expectations } from './steering-sim.js';
 import { simInputFor, servedGoals, goalItemKeys } from './steering-load.js';
 import { pushToParty, pushConfigured } from './push.js';
 import { safeTz } from './tz.js';
@@ -98,7 +99,7 @@ async function eventPushes(pool, event, { now, send }) {
     pool.query(`SELECT item_kind AS kind, item_id::text AS id, cap FROM steering_caps WHERE event_id = $1`, [event.id]),
     pool.query(
       `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
-         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow GROUP BY 1, 2`, [event.id]),
+         FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow AND (goal_key IS NULL OR goal_key NOT LIKE 'digest:%') GROUP BY 1, 2`, [event.id]),
   ]);
   const reachable = new Set(tokens.rows.map(r => r.id));
   if (!reachable.size) return { sent: 0, shadow: 0 };
@@ -135,7 +136,15 @@ async function eventPushes(pool, event, { now, send }) {
     }
     // Most relevant first, up to what each session's cap still allows.
     offers.sort((a, b) => b.r - a.r || a.p.id.localeCompare(b.p.id));
-    const left = new Map(soon.map(o => [o.key, (capOf.get(o.key) ?? Infinity) - (issuedOf.get(o.key) || 0)]));
+    // Two limits per session: its nudge cap, and the room itself — the crowd it
+    // will get anyway (the simulator's baseline, which counts what people have
+    // saved by now) plus followers already nudged must stay under target fill.
+    const a = betaMean(S.adoptionPrior, 0, 0);
+    const slotItems = input.items.filter(i => soon.some(o => o.key === i.key || (o.s && new Date(o.s.starts_at).toISOString() === i.slot)));
+    const base = expectations(input.people, slotItems, {}, { ...input.rates, adoption: 0 });
+    const left = new Map(soon.map(o => [o.key, Math.min(
+      (capOf.get(o.key) ?? Infinity) - (issuedOf.get(o.key) || 0),
+      roomForNudges({ expected: base[o.key], capacity: Number(o.s.capacity), issued: issuedOf.get(o.key) || 0, adoption: a, target: roomTarget(o.s, S) }))]));
     const rows = [];
     for (const { p, o } of offers) {
       if (!(left.get(o.key) > 0)) continue;
@@ -156,6 +165,11 @@ async function eventPushes(pool, event, { now, send }) {
   const days = [...new Set(input.catalog.sessions.map(s => s.date))].sort();
   const tomorrow = days.find(d => d > here.date);
   if (here.hour === S.digestHour && tomorrow) {
+    // A goal session earns the digest's +0.2 only while its room is expected
+    // to stay under target — the same guard the session pushes use.
+    const tomorrowItems = input.items.filter(i => i.kind === 'session' && byKey.get(i.key)?.date === tomorrow);
+    const expectedTomorrow = expectations(input.people, tomorrowItems, {}, { ...input.rates, adoption: 0 });
+    const hasRoom = (s) => roomForNudges({ expected: expectedTomorrow[`session:${s.id}`], capacity: Number(s.capacity), adoption: betaMean(S.adoptionPrior, 0, 0), target: roomTarget(s, S) }) > 0;
     const goalKeys = new Set(goals.flatMap(g => goalItemKeys(g, input.catalog, tz)));
     const { rows: seen } = await pool.query(
       `SELECT x.rid, array_agg(DISTINCT x.d) AS days FROM (
@@ -169,7 +183,7 @@ async function eventPushes(pool, event, { now, send }) {
     for (const p of people) {
       const hold = inHoldout(event.id, p.id, S.holdout);
       const picks = input.catalog.sessions.filter(s => s.date === tomorrow && !p.bookmarks.has(`session:${s.id}`) && (p.rel[`session:${s.id}`] || 0) > 0)
-        .map(s => ({ s, score: p.rel[`session:${s.id}`] + (!hold && goalKeys.has(`session:${s.id}`) && p.rel[`session:${s.id}`] >= S.thetaMin ? 0.2 : 0) }))
+        .map(s => ({ s, score: p.rel[`session:${s.id}`] + (!hold && goalKeys.has(`session:${s.id}`) && p.rel[`session:${s.id}`] >= S.thetaMin && hasRoom(s) ? 0.2 : 0) }))
         .sort((a, b) => b.score - a.score).slice(0, 3);
       if (!picks.length) continue;
       const streak = streakDays(attended.get(p.id) || new Set(), soFar).every(d => d.attended) && soFar.length > 0;

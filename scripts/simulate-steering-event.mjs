@@ -250,6 +250,7 @@ export function goalOutcomes(run) {
     'day2-am': d2.reduce((a, id) => a + att.get(id), 0) / d2cap,
     bronze: visitors.size,
     peak_goal_session_fill: Math.max(att.get(key.id) / key.capacity, ...d2.map(id => att.get(id) / world.sessions.find(s => s.id === id).capacity)),
+    rooms_over_95: [key.id, ...d2].filter(id => att.get(id) / world.sessions.find(s => s.id === id).capacity > 0.95).length,
   };
 }
 
@@ -364,6 +365,7 @@ async function p3(pool, seeds, { levels }) {
       for (const d of rep.digests || []) { acc.digest.t1 += d.sent.came; acc.digest.n1 += d.sent.n; acc.digest.t0 += d.holdout.came; acc.digest.n0 += d.holdout.n; }
       acc.day2eff.push(day2 - off[seed].day2);
       acc.peak.push(outc.peak_goal_session_fill);
+      (acc.over95 ||= []).push(outc.rooms_over_95);
       acc.over.push(rep.over_cap.length);
       acc.pushes.push(run.pushes || 0);
       acc.rescued.push(run.rescued || 0);
@@ -381,7 +383,7 @@ async function p3(pool, seeds, { levels }) {
       adoption, rescue: RESCUE[level], goals,
       digest_day2_return: { sent: `${acc.digest.t1}/${acc.digest.n1}`, holdout: `${acc.digest.t0}/${acc.digest.n0}`,
         lift: r3(dg?.lift), lo: r3(dg?.lo), hi: r3(dg?.hi), excludes_zero: !!dg && acc.digest.n0 >= 30 && (dg.lo > 0 || dg.hi < 0) },
-      day2_attendance_vs_off: ci95(acc.day2eff), peak_goal_session_fill: ci95(acc.peak.map(r3)), over_cap_items: acc.over,
+      day2_attendance_vs_off: ci95(acc.day2eff), peak_goal_session_fill_per_seed: acc.peak.map(r3), goal_rooms_over_95_per_seed: acc.over95, over_cap_items: acc.over,
       pushes: ci95(acc.pushes), rescued: ci95(acc.rescued),
     };
   }

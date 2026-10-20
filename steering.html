@@ -200,7 +200,7 @@ function render(d){
     const fillW = s.fill == null ? 0 : Math.min(100, Math.round(s.fill * 100));
     const thin = s.fill != null && s.fill < 0.4;
     const after = s.actual != null ? '<div class="why">Came: ' + s.actual + (s.actual_fill != null ? ' (' + pct(s.actual_fill) + ')' : '') + '</div>'
-      : (!s.check_in_enabled ? '<div class="why">Session scanning is off, so this room will show no data on the day.</div>' : '');
+      : (!s.check_in_enabled ? '<div class="why">Session scanning is off, so this room will show no data on the day, and steering will not send anyone to it.</div>' : '');
     const why = conflictLine(s);
     return '<tr><td><b>' + esc(s.title) + '</b><div class="why">' + esc(when) + (s.room ? ' · ' + esc(s.room) : '') + (s.capacity ? ' · ' + s.capacity + ' seats' : '') + '</div>'
       + (why ? '<div class="why">' + esc(why) + '</div>' : '') + after + '</td>'

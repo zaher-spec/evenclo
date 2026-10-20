@@ -155,7 +155,8 @@ export function computeCaps(people, items, params = SIM_DEFAULTS, { goals = [] }
   for (let round = 0; round < 10; round++) {
     let changed = false;
     for (const it of capped) {
-      const limit = p.target * it.capacity;
+      if (it.target === 0) { if (caps[it.key] !== 0) { caps[it.key] = 0; changed = true; } continue; }   // not steered at all
+      const limit = (it.target ?? p.target) * it.capacity;   // a room may carry its own, lower target
       let lo = 0, hi = eligible[it.key];
       if (E1(it, { ...caps, [it.key]: hi }) <= limit) { lo = hi; }
       else {

@@ -27,7 +27,7 @@ next phase may be written).
 - [x] P0 Forecast, conflict report, protected sessions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P1 Simulator and nudge caps — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [x] P2 Goals, feed engine, For You feed, Your day, holdout, impressions — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); lift gate met only by the "n too small" branch
-- [~] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points — built and tested; simulation run (PROVISIONAL); write-up unfinished, see docs/STEERING_REPORTS.md
+- [x] P3 Live pacing, capacity price, pushes, progress cards, streaks, bonus points — PROVISIONAL (simulated on public-data-grounded seed, needs a live event); see docs/STEERING_REPORTS.md
 - [ ] P4 Paid boosts, lookalikes, exposure floor, delivery-skew guard
 - [ ] P5 Tuning from data, team points, multi-action score
 - [x] CLAUDE.md section + test list entries added (do at end of P2, update after)
@@ -495,6 +495,13 @@ saves/100 impressions within 1% of holdout; no steered item over its cap.
    line in the opportunistic fallback.
 2. Capacity price live: occupancy for running sessions from `session_check_ins`
    (in, not out); items ≥ `hardStop` leave the candidate set immediately.
+   (Added in P3.) **Rooms that do not scan people in are not steered at all**
+   (`roomTarget` = 0; `steerUnscanned: 1` allows them at `capacityTarget −
+   unscannedMargin`): they cannot be watched live and have no scanned history
+   to calibrate their forecast. **Every push and bonus also checks the room**:
+   `roomForNudges` = how many more may be nudged so that the simulator's
+   expected crowd plus followers stays under target; the digest's and Your
+   day's +0.2 only go to rooms still under target.
    Coverage per room on the Live tab: rooms with `check_in_enabled=false` or
    zero scans show "No data", never "Empty".
 3. Booth saturation: saturated now when all `meeting_capacity` tables have a
@@ -504,7 +511,9 @@ saves/100 impressions within 1% of holdout; no steered item over its cap.
    cron): for each non-holdout attendee with a device token: at most
    `pushesPerDay` steering pushes per venue day; a push goes 10–15 min before a
    goal session starts if the attendee's top steered pick is that session and
-   they have nothing saved in that slot. Evening digest at `digestHour`:
+   they have nothing saved in that slot. (P3: a digest's impression row names
+   its first session only as a reference; it is never counted as a nudge —
+   excluded from issued counts, caps and follow rates.) Evening digest at `digestHour`:
    "Tomorrow, for you: 3 sessions" (+ streak line if intact). Claim with a row
    in `steering_impressions(surface='push')` before sending, so a retried cron
    never double-sends (`WHERE NOT EXISTS` on registrant + item + day).
@@ -538,6 +547,17 @@ Exit gate: on a live event no steered session > 95%; urgency settles; push
 opt-out not higher than for announcements.
 
 ### P4 — Paid boosts, lookalikes, floor, skew guard
+
+(Notes from P3 for whoever builds P4.) Already committed: migration 102, the
+`steering_boost` entitlement and its wording, `steering-boosts.js`
+(activeBoosts, lookalikeTokens with the protected-key fence, boostReport with
+k-floor folding and the doubling tripwire), the portal Boost card and
+`/api/exhibitor/boost`, the boosts table in the organizer report. Prepared,
+not applied: the engine (boosts in `chooseSteered` after organizer goals,
+lookalike relaxing the floor, exposure floor, boost pacing) and the P4 sim
+phase. Parked tests: `docs/steering-p4-pending-tests.md`. Stands have no seat
+capacity: their guard is the saturation price (P3 step 3). Boosts must
+exclude digest rows like every other nudge count.
 
 1. `102_steering_boosts.sql`; `packages/spec.js` add
    `steering_boost: { label: 'Visit boost', fields: ['visits'] }` and validate
@@ -678,3 +698,8 @@ and the human docs' Status reflects it.
   - The report shows arm balance.
   - Impression retention is 90 days (the §9 proposal, as a default).
   - Finding: at a 1,500-person event, 6% share and a 10% holdout give per-goal arms of 8–50, so no single-event per-goal lift is readable. The simulated whole-event effect of the feed alone is about +1 fill point on the target session. P3's pushes and digest are the next lever. Holdout size is put to the user (§9).
+- **2026-10-20 — P3 done (PROVISIONAL).** Built as planned. Three fixes came out of the simulation:
+  (1) pushes respected each item's nudge cap but not the room → `roomForNudges` guard on pushes and on the digest/Your-day bonus;
+  (2) an unscanned day-2 room went 0.87 → 0.98: the simulator had expected ~55 people there and 122 came, because a room that never scans has no history to learn from → unscanned rooms are not steered by default (`steerUnscanned`);
+  (3) digest impressions were counted as nudges toward their first session → excluded from issued counts, caps and follow rates.
+  Finding: urgency settles at its clamps — 10 for the two fill goals (55% and 35% are above what steering can deliver), 0.1 for the stand goal (met early). Correct behaviour for an infeasible or met goal; the Simulate button's "Not reachable by steering" badge is the organizer's signal. The evening digest (A10) is the largest lever in the simulation and the least evidenced.

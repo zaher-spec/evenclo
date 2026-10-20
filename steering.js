@@ -18,6 +18,13 @@ export const DEFAULTS = {
   thetaMin: 0.25,         // min normalised relevance for a steered item
   tau: 0.15,              // softmax temperature on gain
   capacityTarget: 0.90,   // sessions: the capacity price starts here
+  // A room that does not scan people in cannot be watched, and has no scanned
+  // history to calibrate its forecast either: on the stand-in the simulator
+  // expected ~55 in one and 122 came. So it is NOT steered at all, unless the
+  // organizer turns steerUnscanned on, and then only to capacityTarget −
+  // unscannedMargin. Added in P3: an unscanned day-2 room went 0.87 → 0.98.
+  steerUnscanned: 0,      // 0 = never steer toward an unscanned room; 1 = allow, with the margin
+  unscannedMargin: 0.15,
   hardStop: 0.95,         // removed from candidates at/above
   lambdaCap: 2,           // capacity price scale (gain units)
   rhoSession: 3,          // relevance normaliser, sessions (scoreSession units)
@@ -265,6 +272,26 @@ export function chooseSteered({ goals, candidates, limits, S = DEFAULTS, adoptio
   for (const i of g.list) i.rel = i.gain / best - 1;
   const pick = softmaxPick(g.list, 'rel', S.tau, rand);
   return pick ? { item: pick, goalKey: g.key } : null;
+}
+
+// How many MORE people may be nudged toward a room right now: the crowd it is
+// expected to get anyway, plus the followers already nudged, must stay at or
+// under target × capacity. Uses the conservative follow rate (the prior, above
+// every field figure), so the guard errs toward an emptier room. Found in P3:
+// pushes respected each item's nudge cap but not the crowd itself, and goal
+// rooms reached 100%. Infinity when the room has no capacity.
+// The fill a room may be steered up to: the target; 0 for a room that does
+// not scan people in (or the target less the margin when the organizer allows
+// steering there).
+export const roomTarget = (session, s = DEFAULTS) =>
+  session && session.check_in_enabled === false
+    ? (s.steerUnscanned ? s.capacityTarget - s.unscannedMargin : 0)
+    : s.capacityTarget;
+
+export function roomForNudges({ expected, capacity, issued = 0, adoption, target = DEFAULTS.capacityTarget }) {
+  if (!(Number(capacity) > 0)) return Infinity;
+  const a = Math.max(Number(adoption) || 0, 1e-6);
+  return Math.max(0, Math.floor((target * capacity - (Number(expected) || 0) - (Number(issued) || 0) * a) / a));
 }
 
 // ── P0: the forecast ──────────────────────────────────────────
