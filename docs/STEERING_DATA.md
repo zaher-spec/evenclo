@@ -1,0 +1,81 @@
+# Steering: public data behind the seed and the simulator
+
+Everything the steering seed (`scripts/seed-steering-demo.mjs`) and time
+simulator (`scripts/simulate-steering-event.mjs`) take from outside comes from
+this page. Only aggregate shapes and rates are used here. No row, name or ID
+from any source goes into the seed, and every person and company in it is
+invented.
+
+**Status (2026-10-20):** seed (`scripts/seed-steering-demo.mjs`), world model (`scripts/steering-world.mjs`) and simulator (`scripts/simulate-steering-event.mjs`) written and calibrated; see "Calibration" below.
+
+## Sources
+
+| # | Source | Licence | Taken | Limits |
+|---|---|---|---|---|
+| S1 | Pheedloop Event Data Lab #05, [One in five registered attendees won't show up](https://pheedloop.com/blog/event-data-lab-report-5) | Vendor blog; only factual figures are used | No-show median 20% (1,070+ events); paid 17%, free 28%; 500–999 attendees 18%, 1,000+ 19%; large paid (500+) 18% | Vendor dataset. Cancellations are not separated from no-shows |
+| S2 | Pheedloop Event Data Lab #08, [Attendees attend 5.5 sessions, one in four attend none](https://pheedloop.com/blog/event-data-lab-report-08-attendees-attend-5-5-sessions-and-one-in-four-attend-none) | Same as S1 | Session reach median 75%. Sessions per person: 7.2 when 31–60 sessions are offered, 5.4–5.9 at 2–4 day events. Attendance÷agenda-adds per session: p10 37%, p25 58%, median 90%, p75 134%, p90 220%; 40% of sessions draw more than their bookmark count. Top 20% of sessions hold 38% of attendance. Time-of-day index 8am 1.05 → 4pm 0.91; single-track slot 1.12; day index day2 1.03, day3 0.88 | Vendor data. Rooms with no check-in are excluded, which is the "No data ≠ empty" rule |
+| S3 | SocioPatterns, [SFHH conference data set](https://www.sociopatterns.org/datasets/sfhh-conference-data-set/) (Génois & Barrat, EPJ Data Science 7, 11, 2018), file `SFHH_tij.dat.gz` | **CC Public Domain Dedication** | 403 badge-wearers over 2 days. 360 of 402 day-1 people returned on day 2 (**89.6%**). Day 2 ramps up slowly: hourly active counts 60, 134, 183, then a peak of 333 in hour 4. Last-day afternoon falls to 148 (44% of peak) and then 30. Contacts: median 20 s, p90 100 s; 33.8% of pairs meet more than once, 2.72 episodes per pair | One medical conference in 2009. Only people wearing a badge are counted |
+| S4 | SocioPatterns, [Hypertext 2009 dynamic contact network](https://www.sociopatterns.org/datasets/hypertext-2009-dynamic-contact-network/) | Licence line not confirmed on the page, so it is a cross-check only and **not an input** | 3-day shape: the day-3 peak is close to day 1, but day 3 ends about 6 h earlier. 52.8% of pairs repeat | Small (113 people) |
+| S5 | DellaVigna & Linos, [RCTs to Scale](https://eml.berkeley.edu/~sdellavi/wp/NudgeToScale2020-07-06.pdf) (Econometrica 2022) | Working paper, cited | Nudge-unit trials (126 RCTs, 23M people) average +1.4 pp take-up; academic-journal nudges +8.7 pp, which publication bias explains | Mostly letters and email, not in-app feeds |
+| S6 | Chiang et al., [Personalized Recommendations Without Inducing Congestion](https://arxiv.org/abs/2610.08275) (NYC HS match RCT, 2026) | arXiv, cited | 16.4% of treated applicants applied to a recommended programme vs 10.5% of control (+5.9 pp, 57% relative). Caps were computed for ≥95% acceptance at up to 40% assumed adoption | One deployment, sent by email, high-stakes choice |
+| S7 | CEIR via ATS 2022 exhibitor guide, [Discover and deliver](https://conference.thoracic.org/exhibitors/resources/2022/discover-and-deliver.pdf) | Cited figure | An attendee visits about 26 exhibits per show; half of the stops are pre-planned | Second-hand and undated |
+
+| S8 | Bhardwaj, Kim, Dow, Karger, Madden, Miller, Zhang, [Attendee-Sourcing: Exploring the Design Space of Community-Informed Conference Scheduling](https://arxiv.org/abs/1409.6680) (HCOMP 2014) | arXiv, cited | CHI 2014: 347 of 3,000+ attendees (~12%) marked papers in Confer four months ahead; median 14 marks per participant (mean 20.8); a paper was marked by a median of 10 people | Academic conference; marking was months before the schedule existed. It is a **lower bound** on how many people save, so A6 (60%) is now tested against 12% |
+
+Sources looked at and **not** used: the 2024 JORS paper "Scheduling conferences using data on attendees' preferences" (paywalled, 403); the SocioPatterns "Infectious" exhibition data (CC BY-NC-SA, and evenclo is commercial); vendor B2B meeting no-show figures (6.5%–25%, methods unclear); the Isle of Man government conference (one anecdote: 75% of registrants attended day 2).
+
+## Parameters the seed and simulator will use
+
+| Parameter | Value | From |
+|---|---|---|
+| Door no-show, paid event of 1,500 | 18% (82% arrive day 1) | S1 |
+| Day-2 return among day-1 arrivals | 0.90 | S3 (Pheedloop's day-2 session index of 1.03 is a session measure, so it is not used for doors) |
+| Day-2 morning ramp | hourly presence 0.18 / 0.40 / 0.55 / 1.0 of peak | S3 |
+| Last-day afternoon | 0.45 of peak by mid-afternoon | S3 |
+| Session reach (attended ≥1 session) | 0.75 | S2 |
+| Sessions per reached attendee (40 sessions, 2 days) | ≈6 | S2 |
+| Attendance ÷ bookmarks per session | lognormal, median 0.9, p10 0.37, p90 2.2 | S2 |
+| showUp × (1 + walkIn) | = 0.9 at the median, so the prior 0.6 × 1.5 is consistent | S2 (the split between the two is an **assumption**) |
+| Time-of-day multiplier | 1.05 at 8am, falling linearly to 0.91 at 4pm | S2 |
+| Plenary (single-track) multiplier | 1.12 | S2 |
+| Concentration | top 20% of sessions ≈ 38% of attendance (seed popularity calibrated to this) | S2 |
+| Exhibits visited per attendee per show | 26 | S7 |
+| Adoption sweep (follow a steered card, beyond baseline) | **low 0.014, mid 0.059, high 0.087** | S5 low, S6 mid, S5 academic high |
+
+## Assumptions (no public figure found)
+
+- A1: share of exhibit visits that produce a badge scan: 0.4.
+- A2: share of confirmed meetings that are missed: 0.15 (vendor figures run 6.5%–25%).
+- A3: share of present attendees who open the app in a given slot: 0.5.
+- A4: how showUp and walkIn split (0.6 and 0.5), beyond their product, which S2 supports.
+- A5: whether in-feed adoption behaves like email adoption. S5 and S6 are both email/letter, so the sweep brackets this rather than settling it.
+
+## What this already says about the plan
+
+The plan's `adoptionPrior` Beta(1,9) has a mean of 0.10. That is above every field figure here (0.014–0.087). It is still a usable prior, because event data replaces it after about 50 impressions, but the cap simulation should be run at the sweep values, not at 0.10. NYC sized its caps at up to 40% adoption; that is conservative for capacity safety and pessimistic for reach.
+
+## Calibration (no steering, PROVISIONAL)
+
+A no-steering replay of each edition, against the targets above:
+
+| Measure | Target | 2026 | 2025 (played out in the seed) |
+|---|---|---|---|
+| Door no-show | 0.18 (S1) | 0.174 | 0.185 |
+| Day-2 return | 0.90 (S3) | 0.903 | 0.904 |
+| Session reach | 0.75 (S2) | 0.80 | 0.80 |
+| Sessions per reached attendee | ~6 (S2: 5.4–7.2) | 6.07 | 6.16 |
+| Attendance ÷ bookmarks, median | 0.90 (S2) | 0.91 | 0.90 |
+| … p10 / p90 | 0.37 / 2.20 (S2) | 0.32 / 1.31 | 0.34 / 1.34 |
+| Top 20% of sessions' share of attendance | 0.38 (S2) | 0.40 | 0.37 |
+| Day-2 first slot ÷ day-1 second slot | thin (S3: 0.18 of peak at opening) | 0.26 | 0.21 |
+
+**Known miss:** the top of the attendance-per-bookmark spread is too narrow (p90 1.3 against 2.2). In the world, real sessions that draw twice their bookmarks (walk-in magnets) are rarer than in Pheedloop's data. So the forecast's error in the simulation is probably **optimistic**: a live event will have more surprise sessions than the stand-in.
+
+Knobs tuned to hit those targets. All of them are assumptions, not sources:
+- A6 changed to "5–13 saves per bookmarker". Before that, attendance per bookmark came out at 1.36.
+- 25% of people almost never enter a session (S2's reach) and almost never bookmark.
+- Session popularity is log-normal with σ 0.45, which sets the top-20% share.
+
+## Adjustments after P0
+
+- **S8 vs A6.** A6 (60% of attendees save something) has no source. S8 shows ~12% at an academic conference months ahead. P1 runs the forecast at both.

@@ -23,6 +23,7 @@ import { loadBootstrap, loadSpeakers, loadExhibitorDirectory } from './attendee.
 import { loadSponsors } from './sponsors.js';
 import { loadAgenda } from './agenda.js';
 import { rebuildEventPackage } from '../venue-build.js';
+import { DEFAULTS as STEERING_DEFAULTS } from '../steering.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
 // (file.buffer), which is what uploadEventImage() expects to hand off
@@ -535,6 +536,10 @@ export default function tenantRoutes(pool) {
         // Points and the leaderboard (migration 065). Its own switch: a
         // directory is not a competition, and an organizer may want either.
         'gamification_enabled', 'point_values',
+        // Attendee steering (migration 101). OFF by default: turning it on lets
+        // a capped share of the For You feed serve the organizer's goals.
+        // steering_settings NULL = the defaults in steering.js.
+        'steering_enabled', 'steering_settings',
         // Career fair (migration 094): booths get hiring stages and, where the
         // organizer shares the field, the candidate's CV.
         'career_fair',
@@ -597,6 +602,14 @@ export default function tenantRoutes(pool) {
       if (Object.prototype.hasOwnProperty.call(req.body, 'app_home')) {
         const clean = sanitizeHome(req.body.app_home);
         req.body.app_home = clean ? JSON.stringify(clean) : null;
+      }
+      // Steering knobs: only keys steering.js knows survive, so a stale page
+      // cannot park junk in the column. settingsFor() re-checks every value.
+      if (Object.prototype.hasOwnProperty.call(req.body, 'steering_settings')) {
+        const v = req.body.steering_settings;
+        const keep = v && typeof v === 'object' && !Array.isArray(v)
+          ? Object.fromEntries(Object.entries(v).filter(([k]) => k in STEERING_DEFAULTS)) : null;
+        req.body.steering_settings = keep && Object.keys(keep).length ? JSON.stringify(keep) : null;
       }
       if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_signin_mode')
           && !['password', 'otp'].includes(req.body.exhibitor_signin_mode)) {

@@ -61,6 +61,7 @@ import { renderAgendaHtml } from './agenda-renderer.js';
 import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
 import matchmakingAdminRoutes from './routes/matchmaking.js';
 import leaderboardAdminRoutes from './routes/leaderboard.js';
+import steeringAdminRoutes from './routes/steering-admin.js';
 import announcementsRoutes, { announcementsAdminRoutes } from './routes/announcements.js';
 import triviaRoutes, { triviaAdminRoutes, dispatchDueTrivia } from './routes/trivia.js';
 import photoHubRoutes from './routes/photo-hub.js';
@@ -281,6 +282,7 @@ app.use('/dashboard/api', whatsappConnectRoutes(pool));
 app.use('/dashboard/api', meetingsAdminRoutes(pool));
 app.use('/dashboard/api', matchmakingAdminRoutes(pool));
 app.use('/dashboard/api', leaderboardAdminRoutes(pool));
+app.use('/dashboard/api', steeringAdminRoutes(pool));   // attendee steering: forecast, goals, report
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
 app.use('/dashboard/api', triviaAdminRoutes(pool));
 app.use('/dashboard/api', photoHubAdminRoutes(pool));

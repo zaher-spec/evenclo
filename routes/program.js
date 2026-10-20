@@ -265,7 +265,9 @@ export default function programRoutes(pool) {
         check_in_enabled: 'check_in_enabled', capacity: 'capacity', i18n: 'i18n',
         // What checking into THIS session is worth on the leaderboard. NULL is
         // "whatever the event says", which is why '' clears it below.
-        highlighted: 'highlighted', points: 'points', image_url: 'image_url' };
+        highlighted: 'highlighted', points: 'points', image_url: 'image_url',
+        // Steering (101): no meeting slots are offered while this session runs.
+        meetings_protected: 'meetings_protected' };
       const sets = [], vals = [];
       for (const k in map) if (k in b) { vals.push(k === 'i18n' ? i18nOf(b[k]) : (b[k] === '' ? null : b[k])); sets.push(`${map[k]} = $${vals.length}`); }
       sets.push(`updated_at = now()`);

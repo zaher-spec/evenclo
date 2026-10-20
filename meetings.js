@@ -215,6 +215,20 @@ async function busyFor(pool, event, party, client = pool, excludeId = null) {
   ]);
 }
 
+// Sessions the organizer protected from meetings (101). Loaded once per call:
+// a slot overlapping any of them is not offered, and a booking into one is
+// refused unless the organizer makes it — they decided the session matters
+// more than the diary. Touching ends do not clash, as everywhere else here.
+export async function protectedWindows(pool, event) {
+  const { rows } = await pool.query(
+    `SELECT starts_at, ends_at FROM sessions
+      WHERE event_id = $1 AND meetings_protected AND NOT hidden
+        AND starts_at IS NOT NULL AND ends_at IS NOT NULL`, [event.id]);
+  return rows.map(r => [new Date(r.starts_at).getTime(), new Date(r.ends_at).getTime()]);
+}
+export const inProtected = (windows, a, b) => windows.some(([ws, we]) => a < we && ws < b);
+const PROTECTED_ERROR = 'This time is reserved for a session the organizer has protected';
+
 // The bookable grid for `target`, optionally minus whatever `viewer` is already
 // doing — you cannot be in two rooms at once, so showing a clashing slot as
 // open only produces a rejected booking one tap later.
@@ -226,6 +240,7 @@ export async function openSlots(pool, event, target, viewer = null) {
   const { windows } = await loadAvailability(pool, event, target);
   const targetBusy = await busyFor(pool, event, target);
   const viewerBusy = viewer && !isSame(viewer, target) ? await busyFor(pool, event, viewer) : [];
+  const guarded = await protectedWindows(pool, event);
   const now = Date.now();
 
   const slots = [];
@@ -234,6 +249,7 @@ export async function openSlots(pool, event, target, viewer = null) {
     for (let a = new Date(w.starts_at).getTime(); a + step <= end; a += step) {
       const b = a + step;
       if (b <= now) continue;                       // a slot that has already run
+      if (inProtected(guarded, a, b)) continue;     // a session the organizer protected
       // A multi-table stand stays open until every table is taken.
       if (isFull(targetBusy, a, b, capacityOf(target))) continue;
       if (isFull(viewerBusy, a, b, capacityOf(viewer))) continue;
@@ -432,6 +448,9 @@ export async function bookMeeting(pool, event, {
   const len = Number(minutes) > 0 && !s.force_slot_minutes ? Number(minutes) : intervalFor(s, target);
   if (len < MIN_MINUTES || len > MAX_MINUTES) return { ok: false, code: 400, error: 'That meeting length is not allowed' };
   const b = new Date(a.getTime() + len * 60000);
+  if (!organizer && inProtected(await protectedWindows(pool, event), a.getTime(), b.getTime())) {
+    return { ok: false, code: 409, error: PROTECTED_ERROR };
+  }
 
   // An exhibitor who is not allowed to decline is not asked: the meeting lands
   // confirmed. That is the whole point of the switch.
@@ -547,6 +566,10 @@ export async function respondToMeeting(pool, event, meetingId, party, action, {
     const a = new Date(proposed_starts_at);
     if (isNaN(a)) return { ok: false, code: 400, error: 'Pick a time to suggest' };
     if (a.getTime() < Date.now()) return { ok: false, code: 400, error: 'That time has already passed' };
+    const plen = (new Date(m.ends_at) - new Date(m.starts_at)) || intervalFor(s, party) * 60000;
+    if (inProtected(await protectedWindows(pool, event), a.getTime(), a.getTime() + plen)) {
+      return { ok: false, code: 409, error: PROTECTED_ERROR };
+    }
     sets.status = 'proposed';
   } else {
     return { ok: false, code: 400, error: 'Unknown action' };

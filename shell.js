@@ -53,6 +53,7 @@
     { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'store',       label: 'Rewards',     href: ev => `/store.html?event=${ev.id}`,                          roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'activities',  label: 'Activity queues', href: ev => `/activities.html?event=${ev.id}`,              roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'steering',    label: 'Steering',    href: ev => `/steering.html?event=${ev.id}`,                       roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'trivia',      label: 'Trivia',      href: ev => `/trivia.html?event=${ev.id}`,                         roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'photo_hub', label: 'Photo hub',   href: ev => `/photo-hub.html?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Engagement' },
     { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Networking' },
@@ -106,6 +107,7 @@
     if (/meetings\.html/.test(p)) return 'meetings';
     if (/chat\.html/.test(p)) return 'chat';
     if (/leaderboard\.html/.test(p)) return 'leaderboard';
+    if (/steering\.html/.test(p)) return 'steering';
     if (/store\.html/.test(p)) return 'store';
     if (/activities\.html/.test(p)) return 'activities';
     if (/trivia\.html/.test(p)) return 'trivia';
@@ -159,6 +161,8 @@
     { s: 'meetings', find: 'Attendees can book exhibitors', t: 'Meetings with exhibitors', k: 'meetings booth booking b2b hosted buyer' },
     { s: 'meetings', find: 'Force my slot length on everyone', t: 'Meeting slot length', k: 'slot duration length minutes interval meetings' },
     { s: 'meetings', find: 'Schedule meetings', t: 'Schedule meetings in bulk', k: 'bulk organizer schedule hosted buyer meetings' },
+    { s: 'steering', find: 'Which sessions will be thin', t: 'Session forecast', k: 'forecast attendance thin empty room fill steering' },
+    { s: 'steering', find: 'Protect from meetings', t: 'Protect a session from meetings', k: 'meetings clash conflict protect session steering' },
     { s: 'leaderboard', find: 'Score attendees and show a leaderboard', t: 'Leaderboard', k: 'gamification points game competition score' },
     { s: 'leaderboard', find: 'What earns points', t: 'Point values', k: 'points weights gamification' },
     { s: 'leaderboard', find: 'Sessions worth more', t: 'Points per session', k: 'points session keynote gamification' },

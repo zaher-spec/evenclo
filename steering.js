@@ -1,0 +1,246 @@
+// steering.js
+// Attendee steering: the pure rules. No imports, no pool, no DOM — the same
+// split matchmaking.js and leaderboard.js use, so scripts/test-steering.mjs can
+// assert every invariant with no database. docs/STEERING_PLAN.md is the spec;
+// §7 there names where each formula comes from.
+//
+// The whole design rests on one fence, the one match-ranker.js keeps: steering
+// only ever chooses AMONG items the organic rules already approved for this
+// attendee. It re-orders and picks; it never adds a candidate the person had no
+// reason to see.
+
+export const DEFAULTS = {
+  share: 0.06,            // P(a feed request carries a steered slot), all goals together
+  maxSteeredShare: 0.30,  // never steer more than 30% of attendees in one time slot
+  holdout: 0.10,          // fraction never steered
+  feedSize: 10,
+  steeredPositions: [2, 3, 4], // 1-based; one chosen uniformly per request
+  thetaMin: 0.25,         // min normalised relevance for a steered item
+  tau: 0.15,              // softmax temperature on gain
+  capacityTarget: 0.90,   // sessions: the capacity price starts here
+  hardStop: 0.95,         // removed from candidates at/above
+  lambdaCap: 2,           // capacity price scale (gain units)
+  rhoSession: 3,          // relevance normaliser, sessions (scoreSession units)
+  rhoExhibitor: 15,       // relevance normaliser, exhibitors (scoreCandidate units)
+  fatigue: 0.7,           // per ignored impression today
+  adoptionPrior: [1, 9],  // Beta(alpha, beta) for follow probability
+  showUpPrior: [6, 4],    // Beta for P(check-in | bookmark)
+  walkInPrior: 0.5,       // walk-ins per checked-in bookmarker
+  priorWeight: 50,        // pseudo-count when blending event data with priors
+  pushesPerDay: 2,
+  digestHour: 19,         // venue local time
+  pushLeadMinutes: [10, 15],
+  pi: { beta: 0.95, kP: 0.5, kI: 0.5, uMin: 0.1, uMax: 10 },
+  socialProofMin: 10,
+  socialProofMaxFill: 0.80,
+  lookalikeMin: 0.30,
+  floorShare: 0.5,
+  doublingTripwire: 2,
+};
+
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// events.steering_settings over DEFAULTS. Only finite numbers (and arrays of
+// them, and the pi block) are taken, so a typo in the jsonb cannot poison the
+// engine — the rule weightsFor() keeps for match_weights.
+export function settingsFor(event) {
+  const s = event && event.steering_settings;
+  const out = { ...DEFAULTS, pi: { ...DEFAULTS.pi } };
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return out;
+  for (const k of Object.keys(DEFAULTS)) {
+    const d = DEFAULTS[k], v = s[k];
+    if (k === 'pi') {
+      if (v && typeof v === 'object') for (const p of Object.keys(d)) if (num(v[p])) out.pi[p] = v[p];
+    } else if (Array.isArray(d)) {
+      if (Array.isArray(v) && v.length === d.length && v.every(num)) out[k] = [...v];
+      else if (k === 'steeredPositions' && Array.isArray(v) && v.length && v.every(x => Number.isInteger(x) && x >= 1)) out[k] = [...v];
+    } else if (num(v)) out[k] = v;
+  }
+  return out;
+}
+
+// FNV-1a 32-bit. Stable across calls, processes and deploys, so a person is in
+// or out of the holdout for the whole event and the comparison means something.
+export function fnv1a(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h >>> 0;
+}
+export function inHoldout(eventId, registrantId, share) {
+  return fnv1a(`${eventId}:${registrantId}`) / 4294967296 < share;
+}
+
+export const normRel = (score, rho) => (num(score) && score > 0 && rho > 0 ? 1 - Math.exp(-score / rho) : 0);
+export const fatigueMul = (ignoredToday, phi) => Math.pow(phi, Math.max(0, ignoredToday | 0));
+
+// 0 below the target fill, a hinge above it, and Infinity at the hard stop —
+// an item at 95% leaves the candidate set rather than becoming expensive.
+export function capacityPrice(occ, cap, s = DEFAULTS) {
+  if (!num(cap) || cap <= 0) return 0;
+  const r = (Number(occ) || 0) / cap;
+  if (r >= s.hardStop) return Infinity;
+  if (r <= s.capacityTarget) return 0;
+  return s.lambdaCap * (r - s.capacityTarget) / (1 - s.capacityTarget);
+}
+
+// Expected progress a follow buys toward a goal, never past its target: a goal
+// already met earns nothing more, which is what stops one room being overfilled.
+export function goalGain({ delivered, target, follow, urgency, price }) {
+  const d = Number(delivered) || 0, T = Number(target) || 0, f = Number(follow) || 0;
+  return (Math.min(d + f, T) - Math.min(d, T)) * (Number(urgency) || 0) - (Number(price) || 0);
+}
+
+// Entropy-regularised choice (Balseiro et al.): the best item is likeliest, not
+// certain, so two goals with similar gain both get traffic.
+export function softmaxPick(items, key, tau, rand) {
+  const xs = (items || []).filter(i => num(i[key]));
+  if (!xs.length) return null;
+  const m = Math.max(...xs.map(i => i[key]));
+  const w = xs.map(i => Math.exp((i[key] - m) / Math.max(tau, 1e-6)));
+  let r = rand() * w.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < xs.length; k++) { r -= w[k]; if (r <= 0) return xs[k]; }
+  return xs[xs.length - 1];
+}
+
+// P(goal) proportional to its urgency, among goals with something to serve.
+export function pickGoal(goals, rand) {
+  const xs = (goals || []).filter(g => (g.eligible ?? 1) > 0 && num(g.urgency) && g.urgency > 0);
+  if (!xs.length) return null;
+  let r = rand() * xs.reduce((a, g) => a + g.urgency, 0);
+  for (const g of xs) { r -= g.urgency; if (r <= 0) return g; }
+  return xs[xs.length - 1];
+}
+
+// Multiplicative PI with a decaying integral and no D term (Balseiro et al.:
+// PI best, D never helped). The error is clamped to [-1, 1], which also bounds
+// the integral at 1/(1-beta) — the anti-windup that lets urgency come back down
+// promptly after sitting at its clamp.
+export function piUpdate(state, error, pi = DEFAULTS.pi) {
+  const e = Math.max(-1, Math.min(1, Number(error) || 0));
+  const I = pi.beta * (Number(state?.integral) || 0) + e;
+  const u0 = num(state?.urgency) && state.urgency > 0 ? state.urgency : 1;
+  const u = Math.max(pi.uMin, Math.min(pi.uMax, u0 * Math.exp(pi.kP * e + pi.kI * I)));
+  return { urgency: u, integral: I };
+}
+
+// Cumulative fraction of a goal due by `now`. A curve is [{at, frac}]
+// (piecewise linear between points); without one it is linear over the window.
+// shortcut: linear over the whole window, not over open hours — a multi-day goal
+// expects progress overnight; give it a curve until venue hours are modelled.
+export function curveFrac(curve, startsAt, endsAt, now) {
+  const t = +new Date(now), a = +new Date(startsAt), b = +new Date(endsAt);
+  if (!(b > a)) return 1;
+  if (Array.isArray(curve) && curve.length) {
+    const pts = curve.map(p => [+new Date(p.at), Math.max(0, Math.min(1, Number(p.frac) || 0))])
+      .filter(p => Number.isFinite(p[0])).sort((x, y) => x[0] - y[0]);
+    if (pts.length) {
+      if (pts[0][0] > a) pts.unshift([a, 0]);      // nothing is due before the window opens
+      if (t <= pts[0][0]) return t < a ? 0 : pts[0][1];
+      for (let k = 1; k < pts.length; k++) {
+        if (t <= pts[k][0]) {
+          const [x0, y0] = pts[k - 1], [x1, y1] = pts[k];
+          return y0 + (y1 - y0) * (t - x0) / (x1 - x0 || 1);
+        }
+      }
+      return pts[pts.length - 1][1];
+    }
+  }
+  return Math.max(0, Math.min(1, (t - a) / (b - a)));
+}
+export const targetNow = (goal, now) =>
+  Number(goal.target_value) * curveFrac(goal.curve, goal.starts_at, goal.ends_at, now);
+
+// Mehta et al.: trade value against budget spent; psi(0) = 1 - 1/e, psi(1) = 0.
+export const psi = (x) => 1 - Math.exp(Math.max(0, Math.min(1, Number(x) || 0)) - 1);
+
+export function jaccard(a, b) {
+  const A = a instanceof Set ? a : new Set(a || []), B = b instanceof Set ? b : new Set(b || []);
+  if (!A.size && !B.size) return 0;
+  let both = 0;
+  for (const x of A) if (B.has(x)) both++;
+  return both / (A.size + B.size - both);
+}
+export const lookalikeScore = (tokens, seeds) =>
+  (seeds || []).reduce((m, s) => Math.max(m, jaccard(tokens, s)), 0);
+
+export const betaMean = ([a, b], hits, n) => (a + (Number(hits) || 0)) / (a + b + (Number(n) || 0));
+
+// Treated minus control with a 95% normal interval. null when either arm is
+// empty — a lift with no comparison is not a number worth printing.
+export function liftCI(t1, n1, t0, n0) {
+  if (!(n1 > 0) || !(n0 > 0)) return null;
+  const p1 = t1 / n1, p0 = t0 / n0;
+  const se = Math.sqrt(p1 * (1 - p1) / n1 + p0 * (1 - p0) / n0);
+  const lift = p1 - p0;
+  return { lift, lo: lift - 1.96 * se, hi: lift + 1.96 * se, p1, p0 };
+}
+
+// A head start (Kivetz et al.) is a longer card with h already done, never a
+// shorter one. `d` is the share still to go, which the feed's lift reads.
+export function goalProgress(card, done) {
+  const h = Math.max(0, card.head_start | 0), T = Math.max(1, card.target | 0);
+  const of = T + h, shown = Math.min((Number(done) || 0) + h, of);
+  return { done: shown, of, d: (of - shown) / of, complete: shown >= of };
+}
+
+// Which event days the person was there. Only ever the days attended; there is
+// deliberately no "broken" flag, so no caller can word a missed day.
+export function streakDays(dateSet, eventDays) {
+  const have = dateSet instanceof Set ? dateSet : new Set(dateSet || []);
+  return (eventDays || []).map(date => ({ date, attended: have.has(date) }));
+}
+
+export const itemKey = (it) => `${it.kind}:${it.id}`;
+
+// The organic list, with at most one steered item placed at `position`. The
+// pick must be one of the organic CANDIDATES (the permutation fence); anything
+// else is dropped, so a bug upstream cannot inject an item.
+export function composeFeed({ organic, steeredPick = null, position = 1, size = 10, candidates = null }) {
+  const list = (organic || []).slice();
+  const allowed = candidates ? new Set([...candidates].map(c => typeof c === 'string' ? c : itemKey(c))) : null;
+  const pick = steeredPick && (!allowed || allowed.has(itemKey(steeredPick))) ? steeredPick : null;
+  const out = pick ? list.filter(i => itemKey(i) !== itemKey(pick)) : list;
+  if (pick) out.splice(Math.max(0, Math.min(out.length, position - 1)), 0, pick);
+  const seen = new Set();
+  return out.filter(i => { const k = itemKey(i); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, size);
+}
+
+// ── P0: the forecast ──────────────────────────────────────────
+// Rates learned from this tenant's past events, blended with the priors so a
+// first event (no history) gets the priors and a long history gets its own
+// numbers. The prior is worth at most `priorWeight` pseudo-counts.
+export function learnRates({ hits = 0, n = 0, walk = 0, withBookmark = 0 } = {}, s = DEFAULTS) {
+  const [a, b] = s.showUpPrior;
+  const k = Math.min(a + b, s.priorWeight) / (a + b);
+  const showUp = betaMean([a * k, b * k], hits, n);
+  const walkIn = (s.walkInPrior * s.priorWeight + walk) / (s.priorWeight + withBookmark);
+  return { showUp, walkIn };
+}
+// Day-of-event and hour-of-day correction, learned from past editions: a
+// thin day-2 morning is the people who saved it but had not arrived yet, which
+// one global show-up rate cannot see. Per (day index, start hour) bucket,
+// actual ÷ predicted, shrunk toward 1 by `k` pseudo-attendees so a bucket of
+// one small session cannot swing the forecast. Added after P0's simulation
+// (STEERING_PLAN changelog, 2026-10-20).
+export const slotKey = (day, hour) => `${day | 0}:${hour | 0}`;
+export function slotFactors(pastSessions, { showUp, walkIn }, k = DEFAULTS.priorWeight) {
+  const agg = new Map();
+  for (const r of pastSessions || []) {
+    const key = slotKey(r.day, r.hour);
+    const a = agg.get(key) || { pred: 0, act: 0 };
+    a.pred += showUp * (Number(r.bookmarks) || 0) * (1 + walkIn);
+    a.act += Number(r.checkins) || 0;
+    agg.set(key, a);
+  }
+  const out = {};
+  for (const [key, a] of agg) out[key] = (a.act + k) / (a.pred + k);
+  return out;
+}
+
+export function projectSession(bookmarks, capacity, { showUp, walkIn }, factor = 1) {
+  const projected = showUp * (Number(bookmarks) || 0) * (1 + walkIn) * (num(factor) && factor > 0 ? factor : 1);
+  return { projected, fill: num(capacity) && capacity > 0 ? projected / capacity : null };
+}

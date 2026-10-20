@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Steering — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+.tabs { display:flex; gap:4px; border-bottom:1px solid var(--border); margin-bottom:16px; }
+.tab { background:none; border:0; border-bottom:2px solid transparent; padding:9px 12px; font-size:12.5px; cursor:pointer; color:var(--muted); }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.tiles { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
+.tile { flex:1; min-width:130px; background:var(--surface2); border-radius:10px; padding:12px 14px; }
+.tile b { display:block; font-size:22px; font-variant-numeric:tabular-nums; line-height:1.15; }
+.tile span { font-size:11px; color:var(--muted); }
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); padding:0 8px 7px; font-weight:700; }
+td { padding:8px; border-top:1px solid var(--border); font-size:12.5px; vertical-align:top; }
+td.n { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+td input[type=checkbox] { width:auto; }
+.scroll { overflow-x:auto; }
+.why { color:var(--muted); font-size:11.5px; margin-top:3px; line-height:1.45; }
+.bar { height:6px; border-radius:3px; background:var(--border); margin-top:5px; min-width:80px; }
+.bar i { display:block; height:100%; border-radius:3px; background:var(--purple2); }
+.bar.thin i { background:var(--accent); }
+.empty { color:var(--dim); font-size:12px; padding:10px 0; }
+.panel[hidden] { display:none; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Steering</h1><p class="tx-sub">See which sessions will be thin before the doors open, and why. Keep the sessions that matter free of meetings.</p></div></div>
+<div class="wrap">
+  <div class="tabs" id="tabs">
+    <button class="tab active" data-tab="forecast">Forecast</button>
+  </div>
+
+  <div class="panel" id="p-forecast">
+    <div class="card">
+      <h3>Which sessions will be thin</h3>
+      <p class="sub">Projected from the sessions people saved, and from how often people who saved a session at your past events actually came. The emptiest sessions are listed first.</p>
+      <div class="tiles" id="rates"></div>
+      <p class="hint" id="learned"></p>
+    </div>
+    <div class="card">
+      <div class="scroll"><table>
+        <thead><tr><th>Session</th><th style="text-align:right">Saved</th><th style="text-align:right">Projected</th><th>Fill</th><th>Protect from meetings</th></tr></thead>
+        <tbody id="rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+      </table></div>
+      <p class="hint" style="margin-top:10px">A protected session is never offered as a meeting slot, and nobody can book or propose a meeting that overlaps it. Meetings already booked stay as they are, and you can still schedule meetings yourself.</p>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/tz-browser.js"></script>
+<script src="/shell.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC', toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3600); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+const pct = x => x == null ? '—' : Math.round(x * 100) + '%';
+
+// The conflict, in a sentence an organizer can act on. Numbers only when they
+// are real counts from booked meetings.
+function conflictLine(s){
+  const c = s.conflicts || {};
+  if (!c.meetings) return '';
+  const parts = [];
+  if (c.bookmarkers_in_meetings) parts.push(c.bookmarkers_in_meetings + (c.bookmarkers_in_meetings === 1 ? ' person who saved this has' : ' people who saved this have') + ' a meeting at the same time.');
+  else parts.push(c.meetings + (c.meetings === 1 ? ' meeting is' : ' meetings are') + ' booked at the same time.');
+  if (c.top_exhibitors && c.top_exhibitors.length) parts.push('Most are at ' + c.top_exhibitors.map(x => x.company_name + ' (' + x.meetings + ')').join(', ') + '.');
+  return parts.join(' ');
+}
+
+function render(d){
+  TZ = d.timezone || TZ;
+  $('rates').innerHTML =
+    '<div class="tile"><b>' + pct(d.show_up) + '</b><span>of people who save a session come to it</span></div>' +
+    '<div class="tile"><b>' + (d.walk_in == null ? '—' : d.walk_in.toFixed(2)) + '</b><span>walk-ins for every person who saved and came</span></div>' +
+    (d.accuracy && d.accuracy.sessions_compared ? '<div class="tile"><b>' + Math.round(d.accuracy.mae_fill * 100) + ' pts</b><span>average forecast error over ' + d.accuracy.sessions_compared + ' sessions that have run</span></div>' : '');
+  $('learned').textContent = d.learned_from.events
+    ? 'Learned from ' + d.learned_from.events + ' past event' + (d.learned_from.events === 1 ? '' : 's') + ' (' + d.learned_from.bookmarks + ' saved sessions), blended with typical rates.'
+    : 'No past event with session scanning yet, so these are typical rates. They will be replaced by your own once an event has run with scanning on.';
+  if (!d.sessions.length) { $('rows').innerHTML = '<tr><td colspan="5" class="empty">No sessions in the programme yet.</td></tr>'; return; }
+  $('rows').innerHTML = d.sessions.map(s => {
+    const when = s.starts_at ? EvenTz.fmt(s.starts_at, TZ, {weekday:'short', hour:'2-digit', minute:'2-digit'}) : '';
+    const fillW = s.fill == null ? 0 : Math.min(100, Math.round(s.fill * 100));
+    const thin = s.fill != null && s.fill < 0.4;
+    const after = s.actual != null ? '<div class="why">Came: ' + s.actual + (s.actual_fill != null ? ' (' + pct(s.actual_fill) + ')' : '') + '</div>'
+      : (!s.check_in_enabled ? '<div class="why">Session scanning is off, so this room will show no data on the day.</div>' : '');
+    const why = conflictLine(s);
+    return '<tr><td><b>' + esc(s.title) + '</b><div class="why">' + esc(when) + (s.room ? ' · ' + esc(s.room) : '') + (s.capacity ? ' · ' + s.capacity + ' seats' : '') + '</div>'
+      + (why ? '<div class="why">' + esc(why) + '</div>' : '') + after + '</td>'
+      + '<td class="n">' + s.bookmarks + '</td><td class="n">' + Math.round(s.projected) + '</td>'
+      + '<td>' + (s.fill == null ? '<span class="hint">No capacity set</span>' : pct(s.fill) + '<div class="bar' + (thin ? ' thin' : '') + '"><i style="width:' + fillW + '%"></i></div>') + '</td>'
+      + '<td><input type="checkbox" data-protect="' + esc(s.id) + '"' + (s.meetings_protected ? ' checked' : '') + ' aria-label="Protect from meetings" /></td></tr>';
+  }).join('');
+}
+
+// Saves through the session PATCH in routes/program.js, the one place a
+// session is written.
+document.addEventListener('change', async ev => {
+  const id = ev.target.getAttribute && ev.target.getAttribute('data-protect');
+  if (!id) return;
+  try {
+    await api('/sessions/' + id, { method:'PATCH', body:{ meetings_protected: ev.target.checked } });
+    toast(ev.target.checked ? 'No meetings will be offered during this session' : 'Meetings can be booked during this session again');
+  } catch (err) { ev.target.checked = !ev.target.checked; toast(err.message, true); }
+});
+
+async function refresh(){
+  try { render(await api('/events/' + eventId + '/steering/forecast')); }
+  catch (err) { $('rows').innerHTML = '<tr><td colspan="5" class="empty">' + esc(err.message) + '</td></tr>'; }
+}
+if (!eventId) $('rows').innerHTML = '<tr><td colspan="5" class="empty">Open this page from an event.</td></tr>';
+else refresh();
+</script>
+</body>
+</html>
