@@ -87,6 +87,8 @@ import networkingRoutes from './routes/networking.js';
 import steeringRoutes from './routes/steering.js';
 import { runSteeringPace } from './steering-pace.js';
 import { dispatchSteeringPushes } from './steering-push.js';
+import huntRoutes, { huntAdminRoutes } from './routes/hunts.js';
+import { advanceHunts } from './hunt-load.js';
 import exhibitorProductsRoutes from './routes/exhibitor-products.js';
 import vacanciesRoutes, { loadJobBoard, loadInterests, appliedKeys } from './routes/vacancies.js';
 import { renderJobsHtml } from './jobs-renderer.js';
@@ -286,6 +288,7 @@ app.use('/dashboard/api', meetingsAdminRoutes(pool));
 app.use('/dashboard/api', matchmakingAdminRoutes(pool));
 app.use('/dashboard/api', leaderboardAdminRoutes(pool));
 app.use('/dashboard/api', steeringAdminRoutes(pool));   // attendee steering: forecast, goals, report
+app.use('/dashboard/api', huntAdminRoutes(pool));       // treasure hunts (steering v2)
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
 app.use('/dashboard/api', triviaAdminRoutes(pool));
 app.use('/dashboard/api', photoHubAdminRoutes(pool));
@@ -421,7 +424,9 @@ app.post('/internal/cron/steering-pace', async (req, res) => {
   const secret = process.env.CRON_KEY;
   if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
   __lastCronCheck = Date.now();
-  try { res.json({ paced: await runSteeringPace(pool), pushes: await dispatchSteeringPushes(pool) }); }
+  // Treasure hunts ride the same loop: every open run brought up to date, so a
+  // finisher who never opens the app is still ranked by when they finished.
+  try { res.json({ paced: await runSteeringPace(pool), pushes: await dispatchSteeringPushes(pool), hunts: await advanceHunts(pool) }); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -460,7 +465,7 @@ app.use((req, res, next) => {
     dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
     sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
     dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
-    runSteeringPace(pool).then(() => dispatchSteeringPushes(pool)).catch(err => console.error('steering:', err.message));
+    runSteeringPace(pool).then(() => dispatchSteeringPushes(pool)).then(() => advanceHunts(pool)).catch(err => console.error('steering:', err.message));
     runVenueRetention(pool).catch(err => console.error('venue-retention:', err.message));
   }
   next();
@@ -548,6 +553,7 @@ app.use('/api', exhibitorLeadsRoutes(pool));
 app.use('/api', speakerPortalRoutes(pool));
 app.use('/api', networkingRoutes(pool));
 app.use('/api', steeringRoutes(pool));       // attendee steering: For You feed, Your day
+app.use('/api', huntRoutes(pool));           // treasure hunts: only the next task is ever sent
 app.use('/api', exhibitorProductsRoutes(pool));
 app.use('/api', vacanciesRoutes(pool));   // career fairs: jobs, the board, applying
 

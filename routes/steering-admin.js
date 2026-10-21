@@ -330,6 +330,60 @@ export default function steeringAdminRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // ── v2: high-value people ───────────────────────────────
+  // The organizer's mark is the whole decision (user, Q1). The person is not
+  // asked; their own opt-outs win, and the list says so per person.
+  const VIP_TABLE = { registrant: 'registrants', speaker: 'speakers', exhibitor: 'exhibitors' };
+  router.get('/events/:eventId/steering/vips', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      const q = String(req.query.q || '').trim().slice(0, 80);
+      const [marks, people, speakers, stands] = await Promise.all([
+        pool.query(
+          `SELECT v.party_kind, v.party_id, v.weight::float AS weight, v.marked_at,
+                  coalesce(r.full_name, sp.full_name, x.company_name) AS name,
+                  CASE WHEN v.party_kind = 'registrant' THEN (r.activity_visible AND NOT r.networking_opt_out) END AS visible
+             FROM steering_vips v
+             LEFT JOIN registrants r ON v.party_kind = 'registrant' AND r.id = v.party_id AND r.event_id = $1
+             LEFT JOIN speakers sp   ON v.party_kind = 'speaker' AND sp.id = v.party_id AND sp.event_id = $1
+             LEFT JOIN exhibitors x  ON v.party_kind = 'exhibitor' AND x.id = v.party_id AND x.event_id = $1
+            WHERE v.event_id = $1 ORDER BY v.marked_at`, [ev.id]),
+        q ? pool.query(
+          `SELECT id, full_name AS name, email FROM registrants
+            WHERE event_id = $1 AND status = 'confirmed' AND (full_name ILIKE $2 OR email ILIKE $2)
+            ORDER BY full_name LIMIT 20`, [ev.id, `%${q}%`]) : { rows: [] },
+        pool.query(`SELECT id, full_name AS name, email IS NOT NULL AS has_email FROM speakers WHERE event_id = $1 AND NOT hidden ORDER BY full_name`, [ev.id]),
+        pool.query(`SELECT id, company_name AS name FROM exhibitors WHERE event_id = $1 AND status = 'active' ORDER BY company_name`, [ev.id]),
+      ]);
+      res.json({ vips: marks.rows, options: { registrant: people.rows, speaker: speakers.rows, exhibitor: stands.rows } });
+    } catch (e) { next(e); }
+  });
+  router.put('/events/:eventId/steering/vips', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      const kind = req.body?.party_kind, id = String(req.body?.party_id || '');
+      const weight = req.body?.weight == null ? 1 : Number(req.body.weight);
+      if (!VIP_TABLE[kind] || !UUID_RE.test(id)) return res.status(400).json({ error: 'Pick an attendee, a speaker or an exhibitor' });
+      if (!(weight >= 0.5 && weight <= 3)) return res.status(400).json({ error: 'Weight is between 0.5 and 3' });
+      const { rows } = await pool.query(`SELECT 1 FROM ${VIP_TABLE[kind]} WHERE id = $1 AND event_id = $2`, [id, ev.id]);
+      if (!rows.length) return res.status(400).json({ error: 'That person is not part of this event' });
+      const { rows: [v] } = await pool.query(
+        `INSERT INTO steering_vips (event_id, party_kind, party_id, weight) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (event_id, party_kind, party_id) DO UPDATE SET weight = EXCLUDED.weight RETURNING *`, [ev.id, kind, id, weight]);
+      res.json({ vip: v });
+    } catch (e) { next(e); }
+  });
+  router.delete('/events/:eventId/steering/vips/:kind/:id', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req, res); if (!ev) return;
+      if (!VIP_TABLE[req.params.kind] || !UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Not marked' });
+      const { rowCount } = await pool.query(`DELETE FROM steering_vips WHERE event_id = $1 AND party_kind = $2 AND party_id = $3`,
+        [ev.id, req.params.kind, req.params.id]);
+      if (!rowCount) return res.status(404).json({ error: 'Not marked' });
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
   // ── P2: the report ──────────────────────────────────────
   router.get('/events/:eventId/steering/report', requireTenantUser, async (req, res, next) => {
     try {

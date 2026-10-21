@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Treasure hunts — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 9px; width:100%; }
+label { display:block; font-size:11px; font-weight:600; color:var(--muted); margin:12px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:8px 14px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple2); border-color:var(--purple2); color:#fff; }
+.btn-sm { padding:5px 9px; font-size:11.5px; }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:1000px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.card .sub { color:var(--muted); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.hint { font-size:11px; color:var(--dim); line-height:1.5; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:0 12px; }
+table { width:100%; border-collapse:collapse; }
+th { text-align:left; font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--dim); padding:0 8px 7px; font-weight:700; }
+td { padding:8px; border-top:1px solid var(--border); font-size:12.5px; vertical-align:top; }
+td.n { font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+tr.pick { cursor:pointer; } tr.pick:hover td { background:var(--surface2); } tr.sel td { background:var(--surface2); }
+.scroll { overflow-x:auto; }
+.why { color:var(--muted); font-size:11.5px; margin-top:3px; line-height:1.45; }
+.empty { color:var(--dim); font-size:12px; padding:10px 0; }
+.task { border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:8px; }
+.task-head { display:flex; gap:8px; align-items:center; }
+.task-head b { min-width:22px; }
+.task-head select { width:auto; }
+.task-head .sp { flex:1; }
+.task .grid label { margin-top:8px; }
+.chk { display:flex; gap:8px; align-items:center; font-size:12px; color:var(--text); margin-top:10px; }
+.chk input { width:auto; }
+.bar { height:6px; border-radius:3px; background:var(--border); margin-top:5px; min-width:80px; }
+.bar i { display:block; height:100%; border-radius:3px; background:var(--purple2); }
+.swap { color:var(--purple2); font-weight:600; }
+#detail[hidden] { display:none; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:#fff; padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Treasure hunts</h1><p class="tx-sub">A sequence of tasks around the venue. Attendees see one task at a time, and the reward is only paid for finishing every one in order.</p></div></div>
+<div class="wrap">
+  <div class="card">
+    <h3>Hunts</h3>
+    <p class="sub" id="lead">Each task is confirmed by a scan that already happens: a session check-in, a stand scanning the badge, a stand starting an activity, a meeting held, a door scan. Nothing an attendee can tap for themselves counts.</p>
+    <div id="list"><p class="empty">Loading…</p></div>
+  </div>
+
+  <div class="card" id="detail" hidden>
+    <h3 id="d-title">Hunt</h3>
+    <div class="grid">
+      <div><label for="h-title">Name</label><input id="h-title" maxlength="120" /></div>
+      <div><label for="h-title-ar">Name in Arabic</label><input id="h-title-ar" dir="rtl" maxlength="120" /></div>
+      <div><label for="h-from">Opens</label><input id="h-from" type="datetime-local" /></div>
+      <div><label for="h-to">Closes</label><input id="h-to" type="datetime-local" /></div>
+      <div><label for="h-points">Points for finishing</label><input id="h-points" type="number" min="0" max="1000" placeholder="Leaderboard default" /></div>
+      <div><label for="h-prize">Prize</label><input id="h-prize" maxlength="200" placeholder="Optional" /></div>
+      <div><label for="h-cap">Prizes for the first</label><input id="h-cap" type="number" min="1" placeholder="Everyone who finishes" /></div>
+      <div><label for="h-swaps">Tasks steering may swap per person</label><select id="h-swaps"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
+    </div>
+    <p class="hint" id="h-swaps-note" style="margin-top:8px"></p>
+    <label class="chk"><input type="checkbox" id="h-active" /> Open to attendees</label>
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn btn-primary" id="h-save">Save</button>
+      <button class="btn" id="h-del">Delete</button>
+    </div>
+
+    <h3 style="margin-top:22px">Tasks</h3>
+    <p class="sub">In the order attendees will do them. A task can point at one place, several ("any of these"), or none ("any stand"); the more choice a task leaves, the more the hunt can be fitted to each person's position and to your steering goals. Locked tasks never move.</p>
+    <div id="tasks"></div>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+      <button class="btn" id="t-add">Add a task</button>
+      <button class="btn btn-primary" id="t-save">Save tasks</button>
+      <span class="hint" id="t-note" style="align-self:center"></span>
+    </div>
+
+    <h3 style="margin-top:22px">How it is going</h3>
+    <div id="live"></div>
+
+    <h3 style="margin-top:22px">Preview a plan for an attendee</h3>
+    <p class="sub">The plan this attendee would be given if they started now: every step, including the ones steering would swap in. Nothing is saved.</p>
+    <div class="grid">
+      <div><label for="p-q">Search attendees</label><input id="p-q" placeholder="Name or email" /></div>
+      <div><label for="p-pick">Attendee</label><select id="p-pick"><option value="">Type a name</option></select></div>
+    </div>
+    <div style="margin-top:10px"><button class="btn" id="p-run">Preview</button></div>
+    <div id="preview" style="margin-top:10px"></div>
+  </div>
+
+  <div class="card">
+    <h3>New hunt</h3>
+    <div class="grid">
+      <div><label for="n-title">Name</label><input id="n-title" placeholder="The innovation trail" maxlength="120" /></div>
+      <div><label for="n-points">Points for finishing</label><input id="n-points" type="number" min="0" max="1000" placeholder="Leaderboard default" /></div>
+      <div><label for="n-cap">Prizes for the first</label><input id="n-cap" type="number" min="1" placeholder="Everyone who finishes" /></div>
+    </div>
+    <div style="margin-top:12px"><button class="btn btn-primary" id="n-save">Create</button></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/tz-browser.js"></script>
+<script src="/shell.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let TZ = 'UTC', toastT, L = null, D = null, TASKS = [], qT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3600); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+const when = d => d ? EvenTz.fmt(d, TZ, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'}) : '—';
+const KINDS = { session: 'Attend a session', stand: 'Visit a stand', activity: 'Take part in a stand activity', meeting: 'Hold a meeting', gate: 'Scan in at the door' };
+
+async function loadList(selectId){
+  try {
+    L = await api('/events/' + eventId + '/hunts'); TZ = L.timezone || TZ;
+    if (!L.enabled) $('lead').textContent += ' The leaderboard is off for this event, so finishing earns no points until it is switched on.';
+    $('list').innerHTML = L.hunts.length ? '<div class="scroll"><table><thead><tr><th>Hunt</th><th>Open</th><th style="text-align:right">Tasks</th><th style="text-align:right">Started</th><th style="text-align:right">Finished</th><th style="text-align:right">Prizes</th></tr></thead><tbody>'
+      + L.hunts.map(h => '<tr class="pick' + (D && D.hunt.id === h.id ? ' sel' : '') + '" data-id="' + esc(h.id) + '"><td><b>' + esc(h.title) + '</b>' + (h.active ? '' : ' <span class="hint">(off)</span>') + '</td><td class="why">' + esc(when(h.starts_at)) + ' – ' + esc(when(h.ends_at)) + '</td>'
+        + '<td class="n">' + h.tasks + '</td><td class="n">' + h.started + '</td><td class="n">' + h.finished + '</td><td class="n">' + (h.winners_cap ? h.prizes_claimed + ' of ' + h.winners_cap : '—') + '</td></tr>').join('')
+      + '</tbody></table></div>' : '<p class="empty">No hunts yet. Create one below.</p>';
+    if (selectId) await open(selectId);
+  } catch (err) { $('list').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
+}
+$('list').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) open(tr.dataset.id); });
+
+async function open(id){
+  D = await api('/events/' + eventId + '/hunts/' + id);
+  const h = D.hunt;
+  $('detail').hidden = false;
+  $('d-title').textContent = h.title;
+  $('h-title').value = h.title; $('h-title-ar').value = (h.i18n && h.i18n.ar && h.i18n.ar.title) || '';
+  $('h-from').value = EvenTz.toInput(h.starts_at, TZ); $('h-to').value = EvenTz.toInput(h.ends_at, TZ);
+  $('h-points').value = h.reward_points || ''; $('h-prize').value = h.prize || ''; $('h-cap').value = h.winners_cap || '';
+  $('h-swaps').value = String(h.steering_swaps); $('h-active').checked = h.active;
+  $('h-swaps-note').textContent = L.steering
+    ? 'Steering may replace up to this many tasks for each person with a session or stand it is trying to fill, ordered to fit its time and to walk the person toward it. The hunt length stays the same. One attendee in ten keeps your tasks, so the Steering report can show what it changed.'
+    : 'Steering is off for this event, so every attendee gets your tasks, ordered to fit their position and the session times.';
+  TASKS = D.tasks.map(t => ({ ...t, target_ids: (t.target_ids || []).map(String) }));
+  renderTasks(); renderLive();
+  document.querySelectorAll('#list tr[data-id]').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === id));
+}
+
+function optionsFor(kind){
+  const o = (D && D.options[kind]) || [];
+  return o.map(x => ({ id: String(x.id), name: kind === 'session' ? x.title + (x.starts_at ? ' · ' + when(x.starts_at) : '') + (x.room ? ' · ' + x.room : '')
+    : kind === 'activity' ? x.name + ' · ' + x.company_name : x.name }));
+}
+function renderTasks(){
+  const started = D.live.started > 0;
+  $('t-note').textContent = started ? 'People have started this hunt, so only the wording of its tasks can change.' : '';
+  $('t-add').disabled = started || TASKS.length >= 12;
+  $('tasks').innerHTML = TASKS.length ? TASKS.map((t, k) => {
+    const opts = optionsFor(t.kind);
+    const sel = new Set(t.target_ids);
+    const dis = started ? ' disabled' : '';
+    return '<div class="task" data-k="' + k + '"><div class="task-head"><b>' + (k + 1) + '</b>'
+      + '<select data-f="kind"' + dis + '>' + Object.entries(KINDS).map(([v, l]) => '<option value="' + v + '"' + (v === t.kind ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>'
+      + '<span class="sp"></span>'
+      + '<button class="btn btn-sm" data-a="up"' + (k === 0 || started ? ' disabled' : '') + ' aria-label="Move up">↑</button>'
+      + '<button class="btn btn-sm" data-a="down"' + (k === TASKS.length - 1 || started ? ' disabled' : '') + ' aria-label="Move down">↓</button>'
+      + '<button class="btn btn-sm" data-a="del"' + dis + '>Remove</button></div>'
+      + '<div class="grid">'
+      + (t.kind === 'gate' ? '' : '<div><label>Where (none picked = any)</label><select data-f="target_ids" multiple size="4"' + dis + '>'
+        + opts.map(o => '<option value="' + esc(o.id) + '"' + (sel.has(o.id) ? ' selected' : '') + '>' + esc(o.name) + '</option>').join('') + '</select></div>')
+      + (t.kind === 'session' ? '<div><label>Minutes in the session</label><input type="number" min="1" max="240" data-f="min_minutes" value="' + esc(t.min_minutes || '') + '" placeholder="A check-in is enough"' + dis + ' /></div>' : '')
+      + '<div><label>What the attendee reads</label><input data-f="hint" maxlength="200" value="' + esc(t.hint || '') + '" placeholder="Written for you if left empty" /></div>'
+      + '<div><label>In Arabic</label><input data-f="hint_ar" dir="rtl" maxlength="200" value="' + esc((t.i18n && t.i18n.ar && t.i18n.ar.hint) || '') + '" /></div>'
+      + '</div><label class="chk"><input type="checkbox" data-f="locked"' + (t.locked ? ' checked' : '') + dis + ' /> Locked: always step ' + (k + 1) + ', never swapped</label></div>';
+  }).join('') : '<p class="empty">No tasks yet.</p>';
+}
+$('tasks').addEventListener('input', ev => {
+  const box = ev.target.closest('.task'); if (!box) return;
+  const t = TASKS[Number(box.dataset.k)], f = ev.target.dataset.f;
+  if (f === 'target_ids') t.target_ids = [...ev.target.selectedOptions].map(o => o.value);
+  else if (f === 'locked') t.locked = ev.target.checked;
+  else if (f === 'hint_ar') t.i18n = ev.target.value.trim() ? { ar: { hint: ev.target.value.trim() } } : null;
+  else if (f === 'min_minutes') t.min_minutes = ev.target.value === '' ? null : Number(ev.target.value);
+  else if (f === 'kind') { t.kind = ev.target.value; t.target_ids = []; t.min_minutes = null; renderTasks(); }
+  else if (f) t[f] = ev.target.value;
+});
+$('tasks').addEventListener('click', ev => {
+  const a = ev.target.dataset && ev.target.dataset.a; if (!a) return;
+  const k = Number(ev.target.closest('.task').dataset.k);
+  if (a === 'del') TASKS.splice(k, 1);
+  if (a === 'up') [TASKS[k - 1], TASKS[k]] = [TASKS[k], TASKS[k - 1]];
+  if (a === 'down') [TASKS[k + 1], TASKS[k]] = [TASKS[k], TASKS[k + 1]];
+  renderTasks();
+});
+$('t-add').addEventListener('click', () => { TASKS.push({ kind: 'stand', target_ids: [], locked: false }); renderTasks(); });
+$('t-save').addEventListener('click', async () => {
+  try {
+    const r = await api('/events/' + eventId + '/hunts/' + D.hunt.id + '/tasks', { method:'PUT', body:{ tasks: TASKS } });
+    TASKS = r.tasks.map(t => ({ ...t, target_ids: (t.target_ids || []).map(String) })); D.tasks = r.tasks;
+    renderTasks(); toast('Tasks saved'); loadList();
+  } catch (err) { toast(err.message, true); }
+});
+
+function renderLive(){
+  const v = D.live, n = TASKS.length || 1;
+  const steps = new Map((v.steps || []).map(s => [s.idx, s.n]));
+  const rows = Array.from({ length: TASKS.length }, (_, i) => {
+    const done = steps.get(i) || 0, w = v.started ? Math.round(100 * done / v.started) : 0;
+    return '<tr><td>Step ' + (i + 1) + '</td><td class="n">' + done + '</td><td><div class="bar"><i style="width:' + w + '%"></i></div></td></tr>';
+  }).join('');
+  $('live').innerHTML = !v.started ? '<p class="empty">Nobody has started yet.</p>'
+    : '<p class="sub">' + v.started + ' started, ' + v.finished + ' finished' + (D.hunt.winners_cap ? ', ' + v.prizes_claimed + ' of ' + D.hunt.winners_cap + ' prizes claimed' : '') + '.'
+      + (v.with_swaps ? ' ' + v.with_swaps + ' had tasks swapped in by steering.' : '')
+      + (v.eta_first ? ' People still going are expected to finish between ' + esc(when(v.eta_first)) + ' and ' + esc(when(v.eta_last)) + (D.hunt.winners_cap ? ': plans differ per person, so a race for prizes is not equal for everyone.' : '.') : '') + '</p>'
+      + '<div class="scroll"><table><thead><tr><th>Step</th><th style="text-align:right">Done by</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+  void n;
+}
+
+$('h-save').addEventListener('click', async () => {
+  const body = { title: $('h-title').value, starts_at_local: $('h-from').value || null, ends_at_local: $('h-to').value || null,
+    reward_points: $('h-points').value === '' ? 0 : Number($('h-points').value), prize: $('h-prize').value || null,
+    winners_cap: $('h-cap').value === '' ? null : Number($('h-cap').value), steering_swaps: Number($('h-swaps').value), active: $('h-active').checked,
+    i18n: $('h-title-ar').value.trim() ? { ar: { title: $('h-title-ar').value.trim() } } : null };
+  try { await api('/events/' + eventId + '/hunts/' + D.hunt.id, { method:'PATCH', body }); toast('Saved'); await loadList(D.hunt.id); }
+  catch (err) { toast(err.message, true); }
+});
+$('h-del').addEventListener('click', async () => {
+  if (!confirm('Delete this hunt?')) return;
+  try { await api('/events/' + eventId + '/hunts/' + D.hunt.id, { method:'DELETE' }); toast('Deleted'); $('detail').hidden = true; D = null; await loadList(); }
+  catch (err) { toast(err.message, true); }
+});
+$('n-save').addEventListener('click', async () => {
+  const body = { title: $('n-title').value };
+  if ($('n-points').value !== '') body.reward_points = Number($('n-points').value);
+  if ($('n-cap').value !== '') body.winners_cap = Number($('n-cap').value);
+  try { const r = await api('/events/' + eventId + '/hunts', { method:'POST', body }); toast('Hunt created'); $('n-title').value = ''; await loadList(r.hunt.id); }
+  catch (err) { toast(err.message, true); }
+});
+
+// Attendee search for the preview: the same people search the Steering page uses.
+$('p-q').addEventListener('input', () => {
+  clearTimeout(qT);
+  qT = setTimeout(async () => {
+    const q = $('p-q').value.trim(); if (!q) return;
+    try { const r = await api('/events/' + eventId + '/steering/vips?q=' + encodeURIComponent(q));
+      $('p-pick').innerHTML = r.options.registrant.length ? r.options.registrant.map(o => '<option value="' + esc(o.id) + '">' + esc(o.name) + ' · ' + esc(o.email || '') + '</option>').join('') : '<option value="">Nobody found</option>'; }
+    catch (err) { toast(err.message, true); }
+  }, 250);
+});
+$('p-run').addEventListener('click', async () => {
+  const id = $('p-pick').value; if (!id) return toast('Pick an attendee', true);
+  try {
+    const r = await api('/events/' + eventId + '/hunts/' + D.hunt.id + '/preview', { method:'POST', body:{ registrant_id: id } });
+    $('preview').innerHTML = (r.steps.length ? '<div class="scroll"><table><thead><tr><th>Step</th><th>Task</th><th>Where</th><th>Arrives</th></tr></thead><tbody>'
+      + r.steps.map(s => '<tr><td>' + s.n + '</td><td>' + esc(KINDS[s.kind]) + (s.swapped_in ? ' <span class="swap">· swapped in by steering</span>' : '') + '</td><td>'
+        + esc(s.name || (s.accept.length ? '' : 'Any')) + '</td><td class="why">' + esc(when(s.eta)) + '</td></tr>').join('') + '</tbody></table></div>' : '<p class="empty">No step can be planned right now.</p>')
+      + '<p class="hint" style="margin-top:6px">' + esc(r.attendee) + ' would finish around ' + esc(when(r.eta)) + '.' + (r.skipped_goals.length ? ' ' + r.skipped_goals.length + ' goal(s) could not be fitted in time.' : '') + '</p>';
+  } catch (err) { toast(err.message, true); }
+});
+
+if (!eventId) $('list').innerHTML = '<p class="empty">Open this page from an event.</p>';
+else loadList();
+</script>
+</body>
+</html>

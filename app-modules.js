@@ -59,6 +59,8 @@ export const APP_MODULES = [
     blurb: 'The points store. Appears once the leaderboard is on and at least one perk is live — adding a perk is what opens it.' },
   { key: 'trivia',      flag: 'trivia',       label: 'Trivia',
     blurb: 'Pop-up questions you push during the event, and the points for getting one right. Appears once you have sent one. Hiding the tab does not stop a notification you send.' },
+  { key: 'hunts',       flag: 'hunts',        label: 'Treasure hunts',
+    blurb: 'Hunts you set up on the Treasure hunts page: one task at a time, a reward for finishing them all. Appears while a hunt with tasks is open.' },
   { key: 'photo_hub',   flag: 'photo_hub',    label: 'Photo hub',
     blurb: 'The attendee photo wall. Needs the photo hub switched on for the event. Hiding the tab does not delete anything that was already posted.' },
 ];

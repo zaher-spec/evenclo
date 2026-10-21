@@ -55,6 +55,7 @@
     { key: 'activities',  label: 'Activity queues', href: ev => `/activities.html?event=${ev.id}`,              roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'steering',    label: 'Steering',    href: ev => `/steering.html?event=${ev.id}`,                       roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'trivia',      label: 'Trivia',      href: ev => `/trivia.html?event=${ev.id}`,                         roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'hunts',       label: 'Treasure hunts', href: ev => `/hunts.html?event=${ev.id}`,                     roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'photo_hub', label: 'Photo hub',   href: ev => `/photo-hub.html?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Engagement' },
     { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking.html?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Networking' },
     { key: 'meetings',    label: 'Meetings',    href: ev => `/meetings.html?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Networking' },
@@ -111,6 +112,7 @@
     if (/store\.html/.test(p)) return 'store';
     if (/activities\.html/.test(p)) return 'activities';
     if (/trivia\.html/.test(p)) return 'trivia';
+    if (/hunts\.html/.test(p)) return 'hunts';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
     if (/photo-hub\.html/.test(p)) return 'photo_hub';
@@ -165,6 +167,9 @@
     { s: 'steering', find: 'Protect from meetings', t: 'Protect a session from meetings', k: 'meetings clash conflict protect session steering' },
     { s: 'steering', find: 'Steer attendees toward your goals', t: 'Steering goals', k: 'steering goals fill room nudge holdout feed for you' },
     { s: 'steering', find: 'Progress cards', t: 'Progress cards', k: 'progress card stands sessions meetings head start reward steering' },
+    { s: 'steering', find: 'High-value people', t: 'High-value people', k: 'vip featured guest speaker influencer steering social proof' },
+    { s: 'steering', find: 'Bonus points for steered attendees', t: 'Bonus points for steered attendees', k: 'bonus points steering nudge reward extra' },
+    { s: 'hunts', find: 'Treasure hunts', t: 'Treasure hunts', k: 'treasure hunt scavenger passport quest trail game prize' },
     { s: 'leaderboard', find: 'Score attendees and show a leaderboard', t: 'Leaderboard', k: 'gamification points game competition score' },
     { s: 'leaderboard', find: 'What earns points', t: 'Point values', k: 'points weights gamification' },
     { s: 'leaderboard', find: 'Sessions worth more', t: 'Points per session', k: 'points session keynote gamification' },

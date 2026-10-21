@@ -17,8 +17,10 @@ import { safeTz } from './tz.js';
 import {
   settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
   chooseSteered, itemKey, roomTarget, soonness, boostPriority, lookalikeScore, kindRates, actionWeights, multiActionValue,
+  vipRelevance, vipOn, coin, bonusFor,
 } from './steering.js';
-import { loadCatalog, goalItemKeys, loadProgress, feedActions } from './steering-load.js';
+import { loadCatalog, goalItemKeys, loadProgress, feedActions, loadVips } from './steering-load.js';
+import { pointsFor } from './leaderboard.js';
 import { activeBoosts, lookalikeTokens, lookalikeSeeds } from './steering-boosts.js';
 import { waitEstimate } from './activity-queue.js';
 
@@ -114,7 +116,7 @@ async function boostContext(pool, event, ttl) {
 export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
   const tz = safeTz(event.timezone);
   const today = venueDate(now, tz);
-  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown] = await Promise.all([
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown, vipCtx, ties, offered] = await Promise.all([
     eventWide(pool, event, ttl),
     pool.query(
       `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
@@ -145,8 +147,12 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
           AND (shown_at AT TIME ZONE $3)::date = $4::date
         GROUP BY 1, 2`, [event.id, viewer.id, tz, today]),
     // Nudges already issued per item: distinct people, the unit caps count.
+    // A hunt step is counted apart (`h`): a hunter must do it to go on, so it
+    // weighs as several feed nudges (limitsFor).
     pool.query(
-      `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
+      `SELECT item_kind AS kind, item_id::text AS id,
+              count(DISTINCT registrant_id) FILTER (WHERE surface <> 'hunt')::int AS n,
+              count(DISTINCT registrant_id) FILTER (WHERE surface = 'hunt')::int AS h
          FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow AND (goal_key IS NULL OR goal_key NOT LIKE 'digest:%') GROUP BY 1, 2`, [event.id]),
     // Who is in each room right now.
     pool.query(
@@ -185,11 +191,30 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
       `SELECT item_id::text AS id, count(*)::int AS n FROM steering_impressions
         WHERE event_id = $1 AND item_kind = 'exhibitor' AND NOT shadow
           AND (shown_at AT TIME ZONE $2)::date = $3::date GROUP BY 1`, [event.id, tz, today]),
+    // v2: the organizer's high-value people and what they are doing (60 s,
+    // like the rest of the event-wide reads).
+    cached(`vips:${event.id}`, ttl, () => loadVips(pool, event, { now, atStandMinutes: AT_STAND_MINUTES })),
+    // The viewer's ties, the strongest reason to care about a marked person.
+    pool.query(
+      `SELECT CASE WHEN c.from_registrant_id = $2 THEN c.to_registrant_id ELSE c.from_registrant_id END::text AS id
+         FROM connections c WHERE c.event_id = $1 AND c.status = 'accepted' AND $2 IN (c.from_registrant_id, c.to_registrant_id)
+       UNION
+       SELECT m.id::text FROM registrants me JOIN registrants m ON m.event_id = $1 AND m.id <> me.id
+          AND coalesce(m.group_leader_id, m.id) = coalesce(me.group_leader_id, me.id)
+        WHERE me.id = $2 AND me.event_id = $1 AND (me.group_leader_id IS NOT NULL
+          OR EXISTS (SELECT 1 FROM registrants x WHERE x.event_id = $1 AND x.group_leader_id = me.id))`, [event.id, viewer.id]),
+    // Bonus points already offered today: the per-day cap counts offers, so
+    // what can be earned is capped too. Shadows count, so both arms decide alike.
+    pool.query(
+      `SELECT coalesce(sum(bonus_points), 0)::int AS n FROM steering_impressions
+        WHERE event_id = $1 AND registrant_id = $2 AND bonus_points > 0
+          AND (shown_at AT TIME ZONE $3)::date = $4::date`, [event.id, viewer.id, tz, today]),
   ]);
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
     state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
-    boostCtx, trend, actions, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at] };
+    boostCtx, trend, actions, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at],
+    vipCtx, ties: new Set(ties.rows.map(r => r.id)), offeredToday: offered.rows[0].n };
 }
 
 // The organic list for one person: sessions from session-recommendations.js,
@@ -244,6 +269,7 @@ function organicFor(ctx, event, viewer, S, now) {
   const shownStand = new Map((ctx.standShown || []).map(r => [r.id, r.n]));
   const meanShown = catalog.exhibitors.length ? [...shownStand.values()].reduce((a, b) => a + b, 0) / catalog.exhibitors.length : 0;
   if (meanShown > 0) for (const x of booths) if ((shownStand.get(x.id) || 0) < S.floorShare * meanShown) x.r = Math.min(1, x.r + 0.1);
+  markVips(ctx, viewer, interests, saved, sessions, booths);
   sessions.sort((a, b) => b.r - a.r || +new Date(a.starts_at) - +new Date(b.starts_at));
   booths.sort((a, b) => b.r - a.r || String(a.name).localeCompare(String(b.name)));
   // A fixed 2:1 interleave of sessions and stands, unless the organizer turns
@@ -261,6 +287,29 @@ function organicFor(ctx, event, viewer, S, now) {
     }
   }
   return { organic, candidates: new Map(organic.map(o => [itemKey(o), o])) };
+}
+
+// v2 §3: each marked person scored for THIS viewer, then the best one doing
+// each candidate item is attached as `vip`. Only items already in the organic
+// list can carry one, so a marked person never adds a card; steering.js lets a
+// carried item be steered a little below the floor (vipFloorRelax).
+function markVips(ctx, viewer, interests, saved, sessions, booths) {
+  const vc = ctx.vipCtx;
+  if (!vc || !vc.vips.length) return;
+  const mine = new Set(Object.keys(interests));
+  const rOf = new Map([...sessions, ...booths].map(o => [itemKey(o), o.r]));
+  const scored = vc.vips.map(p => {
+    const shared = (p.interests || []).filter(i => mine.has(i)).length;
+    const connected = p.rids.some(r => ctx.ties.has(r));
+    const organic = p.kind === 'speaker'
+      ? Math.max(0, ...p.sessions.map(id => (saved.has(id) ? 1 : rOf.get(`session:${id}`) || 0)))
+      : p.kind === 'exhibitor' ? rOf.get(`exhibitor:${p.id}`) || 0 : 0;
+    return { ...p, v: vipRelevance({ weight: p.weight, shared, connected, organic }) };
+  });
+  for (const o of [...sessions, ...booths]) {
+    const hit = vipOn(itemKey(o), scored, vc.activity, viewer.id);
+    if (hit) o.vip = hit;
+  }
 }
 
 // The goals that may be served now, in the units goalGain compares: a fill
@@ -314,7 +363,11 @@ function liveBoosts(ctx, viewer, S, now) {
 function limitsFor(ctx, candidates, S) {
   const { catalog, population, saves } = ctx.ew;
   const caps = Object.fromEntries(ctx.caps.map(c => [`${c.kind}:${c.id}`, c.cap]));
-  const issued = Object.fromEntries(ctx.issued.map(c => [`${c.kind}:${c.id}`, c.n]));
+  // Caps are in feed nudges (the simulator's adoption). A hunt step is
+  // followed at the hunt rate, so it uses up huntFollow / adoption of them.
+  const adoption = betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n);
+  const huntWeight = betaMean(S.huntFollowPrior, 0, 0) / Math.max(adoption, 1e-3);
+  const issued = Object.fromEntries(ctx.issued.map(c => [`${c.kind}:${c.id}`, c.n + (c.h || 0) * huntWeight]));
   const live = new Map(ctx.live.map(r => [r.id, r.n]));
   const price = {}, slotSteered = {};
   for (const s of catalog.sessions) {
@@ -340,7 +393,7 @@ function limitsFor(ctx, candidates, S) {
     const wait = standWait(ctx, x.id);
     if ((busy.get(x.id) || 0) >= (Number(x.meeting_capacity) || 1) || (wait != null && wait > 20 * 60)) price[`exhibitor:${x.id}`] = S.lambdaCap;
   }
-  return { caps, issued, price, slotSteered, slotLimit: S.maxSteeredShare * population };
+  return { caps, issued, price, slotSteered, slotLimit: S.maxSteeredShare * population, huntWeight };
 }
 
 // One feed request. `rand` is injected so the simulator and the tests are
@@ -350,7 +403,7 @@ function limitsFor(ctx, candidates, S) {
 // People for you. The share draw (skipped by surfaces that are not a feed
 // slot), the per-day cap, the fence (organic candidates only, narrowed to
 // `only` when a surface can show just some of them), caps, rooms, holdout.
-async function decide(pool, event, viewer, { now, rand, ttl, ctx = null, only = null, share = true }) {
+async function decide(pool, event, viewer, { now, rand, ttl, ctx = null, only = null, share = true, hunt = false }) {
   const S = settingsFor(event);
   ctx = ctx || await loadFeedContext(pool, event, viewer, { now, ttl });
   const { organic, candidates } = organicFor(ctx, event, viewer, S, now);
@@ -359,14 +412,46 @@ async function decide(pool, event, viewer, { now, rand, ttl, ctx = null, only = 
   const steeredToday = ctx.shown.reduce((a, r) => a + r.steered, 0);
   // The share draw happens for everyone, so a holdout member's would-have-been
   // pick is drawn exactly as a treated member's is.
-  const wouldSteer = !!event.steering_enabled && (!share || rand() < S.share) && steeredToday < S.pushesPerDay + 3;
+  // A hunt is opted into and its swaps are capped by the hunt itself, so the
+  // per-day steering cap (feed, rails, pushes) does not apply to it.
+  const wouldSteer = !!event.steering_enabled && (!share || rand() < S.share) && (hunt || steeredToday < S.pushesPerDay + 3);
   const adoption = betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n);
   const pickFrom = only ? new Map([...candidates].filter(([k]) => only.has(k))) : candidates;
+  const limits = limitsFor(ctx, candidates, S);
+  // A hunt step must leave room for its own weight under the cap.
+  if (hunt) limits.issued = Object.fromEntries(Object.keys(limits.caps).map(k => [k, (limits.issued[k] || 0) + limits.huntWeight - 1]));
   const decision = wouldSteer
-    ? chooseSteered({ goals: liveGoals(ctx, now), boosts: liveBoosts(ctx, viewer, S, now), candidates: pickFrom, limits: limitsFor(ctx, candidates, S), S, adoption, rand })
+    ? chooseSteered({ goals: liveGoals(ctx, now), boosts: hunt ? [] : liveBoosts(ctx, viewer, S, now), candidates: pickFrom, limits, S, adoption, rand })
     : null;
+  if (decision && !hunt) Object.assign(decision, bonusOffer(event, ctx, viewer, decision, S, now));
   return { S, ctx, organic, candidates, holdout, decision };
 }
+
+// v2 §4: the personal bonus for one organizer-goal decision, frozen here and
+// written on its impression row. A paid boost never mints points: points are
+// the organizer's to give. Only when the event keeps score at all.
+function bonusOffer(event, ctx, viewer, decision, S, now) {
+  if (!event.gamification_enabled || decision.kind === 'boost' || !String(decision.goalKey || '').startsWith('goal:')) return {};
+  const pts = pointsFor(event);
+  const it = decision.item;
+  const base = it.kind === 'session'
+    ? (ctx.ew.catalog.sessions.find(s => s.id === it.id)?.points ?? pts.session_checkin)
+    : pts.booth_visit;
+  const g = liveGoals(ctx, now).find(x => x.key === decision.goalKey);
+  const x = bonusFor({ base, urgency: g ? g.urgency : 1, offeredToday: ctx.offeredToday }, S);
+  if (!x) return {};
+  return { bonus: x, bonusShown: coin(`bonus:${viewer.id}:${itemKey(it)}:${ctx.today}`, S.bonusShowShare) };
+}
+
+// The variant a row carries, for §8's comparisons. vip: whether the line was
+// shown on this card; bonus: whether "+x for you" was.
+function variantOf(o, viewer, ctx, S, decision = null) {
+  const v = {};
+  if (o.vip) v.vip = vipShown(o, viewer, ctx, S) ? 'shown' : 'hidden';
+  if (decision?.bonus && itemKey(decision.item) === itemKey(o)) v.bonus = decision.bonusShown ? 'shown' : 'surprise';
+  return Object.keys(v).length ? v : null;
+}
+const vipShown = (o, viewer, ctx, S) => !!o.vip && coin(`vip:${viewer.id}:${itemKey(o)}:${ctx.today}`, S.vipShowShare);
 
 export async function buildFeed(pool, event, viewer, { now = new Date(), rand = Math.random, ttl = 60000, log = true } = {}) {
   const { S, ctx, organic, candidates, holdout, decision } = await decide(pool, event, viewer, { now, rand, ttl });
@@ -374,15 +459,19 @@ export async function buildFeed(pool, event, viewer, { now = new Date(), rand = 
   const pick = decision && !holdout ? decision.item : null;
   const feed = composeFeed({ organic, steeredPick: pick, position, size: S.feedSize, candidates: [...candidates.keys()] });
 
-  const items = feed.map(o => shapeItem(o, ctx, viewer, S));
+  const shownDecision = pick ? decision : null;
+  const items = feed.map(o => shapeItem(o, ctx, viewer, S, shownDecision));
   if (pick && decision.kind === 'boost' && S.labelPaid) {
     const it = items.find(i => itemKey(i) === itemKey(pick));
     if (it) it.featured = true;
   }
   if (log && (feed.length || (holdout && decision))) {
+    const isPick = (o) => !!pick && itemKey(o) === itemKey(pick);
     const rows = feed.map((o, k) => ({ kind: o.kind, id: o.id, position: k + 1,
-      steered: !!pick && itemKey(o) === itemKey(pick), goal_key: pick && itemKey(o) === itemKey(pick) ? decision.goalKey : null, shadow: false }));
-    if (holdout && decision) rows.push({ kind: decision.item.kind, id: decision.item.id, position, steered: false, goal_key: decision.goalKey, shadow: true });
+      steered: isPick(o), goal_key: isPick(o) ? decision.goalKey : null, shadow: false,
+      bonus_points: isPick(o) ? decision.bonus || null : null, variant: variantOf(o, viewer, ctx, S, shownDecision) }));
+    if (holdout && decision) rows.push({ kind: decision.item.kind, id: decision.item.id, position, steered: false, goal_key: decision.goalKey, shadow: true,
+      bonus_points: decision.bonus || null, variant: null });
     await logImpressions(pool, event, viewer, rows, 'feed', now);
   }
   return { items, meta: { holdout, steered: pick ? itemKey(pick) : null, shadow: holdout && decision ? itemKey(decision.item) : null,
@@ -391,8 +480,28 @@ export async function buildFeed(pool, event, viewer, { now = new Date(), rand = 
 
 // What a phone renders. No steering flag, ever: a steered item carries its own
 // organic reasons, plus social proof when it is true for this person's type.
-function shapeItem(o, ctx, viewer, S) {
+function shapeItem(o, ctx, viewer, S, decision = null) {
   const reasons = [...(o.reasons || [])];
+  // v2: a named high-value person doing it, on the half of cards where the
+  // line is shown (§8); and "+x for you" where that arm says so. The app words
+  // `proof` itself (Arabic too); the English sentence rides in `reasons`.
+  const extra = {};
+  if (vipShown(o, viewer, ctx, S)) {
+    extra.proof = { kind: 'vip', name: o.vip.name, party: o.vip.kind, state: o.vip.state, at: o.vip.at };
+    reasons.unshift(vipSentence(o, ctx.tz));
+  }
+  if (decision?.bonus && decision.bonusShown && itemKey(decision.item) === itemKey(o)) extra.bonus_points = decision.bonus;
+  return { ...shapeBase(o, ctx, viewer, S, reasons), ...extra };
+}
+// "Dr X is in this session now", "Acme's team is attending at 14:00", ...
+function vipSentence(o, tz) {
+  const v = o.vip, who = v.kind === 'exhibitor' ? `${v.name}'s team` : v.name;
+  const are = v.kind === 'exhibitor' ? 'are' : 'is';
+  const hhmm = v.at ? new Intl.DateTimeFormat('en-GB', { timeZone: safeTz(tz), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(v.at)) : null;
+  if (o.kind === 'session') return v.state === 'now' ? `${who} ${are} in this session now` : `${who} ${are} attending`;
+  return v.state === 'now' ? `${who} ${are} at this stand now` : `${who} ${are} meeting this stand${hhmm ? ` at ${hhmm}` : ' today'}`;
+}
+function shapeBase(o, ctx, viewer, S, reasons) {
   if (o.kind === 'session') {
     const n = viewer.attendee_type_id ? ctx.ew.proof.get(`${o.id}:${viewer.attendee_type_id}`) || 0 : 0;
     const crowd = 0.9 * (ctx.ew.saves.get(o.id) || 0);
@@ -425,9 +534,13 @@ export async function promoteFor(pool, event, viewer, { kind, ids, now = new Dat
   const { holdout, decision } = await decide(pool, event, viewer, { now, rand, ttl, ctx, only, share: false });
   if (!decision) return null;
   await logImpressions(pool, event, viewer, [{ kind: decision.item.kind, id: decision.item.id, position: 1,
-    steered: !holdout, goal_key: decision.goalKey, shadow: holdout }], surface, now);
+    steered: !holdout, goal_key: decision.goalKey, shadow: holdout, ...surpriseBonus(decision) }], surface, now);
   return holdout ? null : decision.item.id;
 }
+
+// A rail and People for you cannot say "+x for you", so their bonus is paid as
+// a surprise and logged as one: a row claiming it was shown would bias §8.
+const surpriseBonus = (d) => (d.bonus ? { bonus_points: d.bonus, variant: { bonus: 'surprise' } } : {});
 
 // A rail or People for you keeps one highlight per person per day, logged once:
 // Home is opened many times a day, and an impression per open would use up the
@@ -507,7 +620,10 @@ export async function steerPeople(pool, event, viewer, suggestions,
     const m = byItem.get(k) || byItem.set(k, new Map()).get(k);
     if (!m.has(r.rid) || r.state === 'now') m.set(r.rid, r.state);   // in the room beats "going later"
   }
-  const only = new Set([...byItem].filter(([, m]) => m.size >= S.peopleProofMin).map(([k]) => k));
+  // v2: one marked high-value person in the pool is proof enough on their own.
+  const vipRids = new Set((ctx.vipCtx?.vips || []).flatMap(v => v.rids));
+  const only = new Set([...byItem].filter(([, m]) => m.size >= S.peopleProofMin || [...m.keys()].some(r => vipRids.has(r)))
+    .map(([k]) => k));
   if (!only.size) return suggestions;
   let decision;
   const kept = await keptToday(pool, event, viewer, 'people', ctx);
@@ -518,7 +634,7 @@ export async function steerPeople(pool, event, viewer, suggestions,
     const d = await decide(pool, event, viewer, { now, rand, ttl, ctx, only, share: false });
     if (!d.decision) return suggestions;
     await logImpressions(pool, event, viewer, [{ kind: d.decision.item.kind, id: d.decision.item.id, position: 1,
-      steered: !d.holdout, goal_key: d.decision.goalKey, shadow: d.holdout }], 'people', now);
+      steered: !d.holdout, goal_key: d.decision.goalKey, shadow: d.holdout, ...surpriseBonus(d.decision) }], 'people', now);
     if (d.holdout) return suggestions;
     decision = d.decision;
   }
@@ -544,10 +660,11 @@ export async function steerPeople(pool, event, viewer, suggestions,
   const activity = (rid, state) => ({ kind: decision.item.kind, id: decision.item.id, state,
     name: isSession ? it?.title : it?.name,
     at: state === 'later' ? (isSession ? it?.starts_at : meetAt.get(rid)) || null : null });
-  // Ties first, then the recommender's order. Everyone doing it is shown.
   const order = new Map(similar.map((r, k) => [String(r.id), k]));
+  // Ties first, then marked high-value people, then the recommender's order.
   const shown = [...who.keys()].filter(rid => people.has(rid))
-    .sort((a, b) => (people.get(a).tie ? 0 : 1) - (people.get(b).tie ? 0 : 1) || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
+    .sort((a, b) => (people.get(a).tie ? 0 : 1) - (people.get(b).tie ? 0 : 1)
+      || (vipRids.has(a) ? 0 : 1) - (vipRids.has(b) ? 0 : 1) || (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9));
   const top = shown.map(rid => {
     const { row, tie } = people.get(rid);
     return { ...row, kind: 'attendee', ...(tie ? { tie } : {}), activity: activity(rid, who.get(rid)) };
@@ -556,12 +673,43 @@ export async function steerPeople(pool, event, viewer, suggestions,
   return [...top, ...suggestions.filter(s => !(s.kind === 'attendee' && lifted.has(String(s.id))))];
 }
 
+// v2 §5.4: goals to swap into one hunter's plan, at most `n`. Each pick goes
+// through the feed's decision (the fence, caps at the hunt weight, rooms, the
+// holdout) and is logged as a 'hunt' impression — a shadow for a holdout
+// member, whose plan keeps its base tasks. A paid boost never enters a hunt.
+// Returns { picks: [{ goal_key, kind: 'session'|'stand', id }], rows }: the
+// caller logs `rows` once it knows which picks the planner could actually fit,
+// so a pick that never reached a plan is not counted as a nudge.
+export async function huntGoals(pool, event, viewer, { n = 0, exclude = [], kinds = ['session', 'exhibitor'],
+  now = new Date(), rand = Math.random, ttl = 60000 } = {}) {
+  if (!event.steering_enabled || !(n > 0)) return { picks: [], rows: [] };
+  const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
+  const goalItems = new Set(liveGoals(ctx, now).flatMap(g => [...g.items]).filter(k => kinds.includes(k.split(':')[0])));
+  const skip = new Set(exclude);
+  const picks = [], rows = [];
+  for (let k = 0; k < n; k++) {
+    const only = new Set([...goalItems].filter(x => !skip.has(x)));
+    if (!only.size) break;
+    const d = await decide(pool, event, viewer, { now, rand, ttl, ctx, only, share: false, hunt: true });
+    if (!d.decision) break;
+    const it = d.decision.item;
+    skip.add(itemKey(it));
+    const pick = { goal_key: d.decision.goalKey, kind: it.kind === 'exhibitor' ? 'stand' : 'session', id: it.id };
+    rows.push({ kind: it.kind, id: it.id, position: rows.length + 1, steered: !d.holdout, goal_key: d.decision.goalKey, shadow: d.holdout, pick });
+    if (!d.holdout) picks.push(pick);
+    // The next pick sees this one as issued.
+    const row = ctx.issued.find(r => r.kind === it.kind && r.id === it.id);
+    if (row) row.h = (row.h || 0) + 1; else ctx.issued.push({ kind: it.kind, id: it.id, n: 0, h: 1 });
+  }
+  return { picks, rows };
+}
+
 export async function logImpressions(pool, event, viewer, rows, surface, now = new Date()) {
   if (!rows.length) return;
   await pool.query(
-    `INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, goal_key, position, steered, shadow, surface, shown_at)
-     SELECT $1, $2, x.kind, x.id, x.goal_key, x.position, x.steered, x.shadow, $3, $4
-       FROM json_to_recordset($5) AS x(kind text, id uuid, goal_key text, position smallint, steered boolean, shadow boolean)`,
+    `INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, goal_key, position, steered, shadow, surface, shown_at, bonus_points, variant)
+     SELECT $1, $2, x.kind, x.id, x.goal_key, x.position, x.steered, x.shadow, $3, $4, x.bonus_points, x.variant
+       FROM json_to_recordset($5) AS x(kind text, id uuid, goal_key text, position smallint, steered boolean, shadow boolean, bonus_points int, variant jsonb)`,
     [event.id, viewer.id, surface, now, JSON.stringify(rows)]);
 }
 

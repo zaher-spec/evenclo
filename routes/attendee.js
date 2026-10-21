@@ -337,6 +337,13 @@ export async function loadBootstrap(pool, event) {
                      WHERE event_id = $1 AND sent_at IS NOT NULL) AS on`,
     [event.id]).then(r => r.rows[0].on).catch(() => false);
 
+  // Treasure hunts (104). Derived the same way: the tab exists while a hunt
+  // with tasks is open or about to be, never because one was created empty.
+  const hunts = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM hunts h WHERE h.event_id = $1 AND h.active AND h.ends_at > now()
+                       AND EXISTS (SELECT 1 FROM hunt_tasks k WHERE k.hunt_id = h.id)) AS on`,
+    [event.id]).then(r => r.rows[0].on).catch(() => false);
+
 
   // The DERIVED answer, before the organizer has been asked. `networking` and
   // `gamification` join it here: the app's launcher has always drawn those two
@@ -353,6 +360,7 @@ export async function loadBootstrap(pool, event) {
     store: !!event.gamification_enabled && storePerks,
     activities,
     trivia,
+    hunts,
     announcements: true,
   };
 

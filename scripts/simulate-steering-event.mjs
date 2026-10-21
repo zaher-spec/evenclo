@@ -195,9 +195,19 @@ async function simVsActual(pool, ev) {
 const A8_DAY_OPEN = 0.25, A9_DAY_KEEP = 0.35;
 
 // Each seed gets its own event id, so its holdout is drawn afresh.
-export async function steeredRun(pool, { seed, adoption = 0, steering = true, settings = null, cron = null, goals = demoGoals, prepareMore = null }) {
+// wrapHook(ctx, person, now, base): runs instead of the feed hook and calls
+// `base` itself — how scripts/simulate-hunts.mjs puts a hunt on top of the feed.
+export async function steeredRun(pool, { seed, adoption = 0, steering = true, settings = null, cron = null, goals = demoGoals, prepareMore = null, wrapHook = null }) {
   clearFeedCache(); clearSimCache();
   const feedStats = { calls: 0 };
+  const feedHook = async (ctx, person, now) => {
+    feedStats.calls++;
+    const rand = rng('feed', seed, person.i, +now);
+    const res = await buildFeed(pool, ctx.event, { id: person.id, attendee_type_id: person.type.id }, { now, rand, ttl: 30000 });
+    const rOf = new Map(res.meta.organic.map(o => [`${o.kind}:${o.id}`, o.r]));
+    const [kind, id] = res.meta.steered ? res.meta.steered.split(':') : [];
+    return { steered: kind ? { kind, id } : null, organic: res.items.map(i => ({ kind: i.kind, id: i.id, r: rOf.get(`${i.kind}:${i.id}`) || 0 })) };
+  };
   return runEvent(pool, {
     seed, adoption, cron, salt: seed,
     prepare: async (ctx) => {
@@ -217,14 +227,7 @@ export async function steeredRun(pool, { seed, adoption = 0, steering = true, se
       ctx.feedStats = feedStats;
       if (prepareMore) await prepareMore(ctx);
     },
-    hook: async (ctx, person, now) => {
-      feedStats.calls++;
-      const rand = rng('feed', seed, person.i, +now);
-      const res = await buildFeed(pool, ctx.event, { id: person.id, attendee_type_id: person.type.id }, { now, rand, ttl: 30000 });
-      const rOf = new Map(res.meta.organic.map(o => [`${o.kind}:${o.id}`, o.r]));
-      const [kind, id] = res.meta.steered ? res.meta.steered.split(':') : [];
-      return { steered: kind ? { kind, id } : null, organic: res.items.map(i => ({ kind: i.kind, id: i.id, r: rOf.get(`${i.kind}:${i.id}`) || 0 })) };
-    },
+    hook: wrapHook ? (ctx, person, now) => wrapHook(ctx, person, now, feedHook) : feedHook,
     dayHook: async (ctx, person, now, d) => {
       const rand = rng('day', seed, person.i, d);
       if (rand() >= A8_DAY_OPEN) return [];

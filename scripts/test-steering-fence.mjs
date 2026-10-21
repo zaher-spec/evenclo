@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 
 const FILES = ['steering-load.js', 'steering-feed.js', 'routes/steering.js', 'routes/steering-admin.js',
-  'steering-pace.js', 'steering-push.js', 'steering-boosts.js'].filter(f => fs.existsSync(f));
+  'steering-pace.js', 'steering-push.js', 'steering-boosts.js', 'hunt-load.js', 'routes/hunts.js'].filter(f => fs.existsSync(f));
 let pass = 0, fail = 0;
 const ok = (name, cond, why = '') => {
   if (cond) { pass++; return; }

@@ -39,6 +39,9 @@ export const DEFAULT_POINTS = {
   // own reward_points; this is the fallback, the way session_checkin is the
   // fallback for a session with no `points`.
   card: 20,
+  // A finished treasure hunt (steering v2, migration 104): every step done in
+  // order. A hunt may carry its own reward_points; this is the fallback.
+  hunt: 50,
 };
 
 // The organizer's screen needs a name and a sentence for each of these, and the
@@ -57,6 +60,7 @@ export const ACTIONS = [
   { key: 'bookmark',        label: 'Saved a session',         earned: 'Added a session to their personal agenda. One tap, so keep it cheap or it is the easiest thing to farm.' },
   { key: 'activity',        label: 'Played at a stand',       earned: 'Took part in an exhibitor\u2019s game or demo, started by that stand scanning their badge. Counts distinct activities, so playing the same game twice is still one.' },
   { key: 'card',            label: 'Finished a progress card', earned: 'Completed one of the progress cards set on the Steering page, such as visiting five stands in a hall. A card can be worth its own number; this is what a card without one is worth.' },
+  { key: 'hunt',            label: 'Finished a treasure hunt', earned: 'Did every task of a treasure hunt, in order, each one confirmed by a scan. A hunt can be worth its own number; this is what a hunt without one is worth.' },
   { key: 'trivia',          label: 'Answered trivia',         earned: 'Got a pushed trivia question right before its countdown ran out. A wrong answer scores nothing, and individual questions can be worth more or less than this — set that on the Trivia page.' },
 ];
 
@@ -149,6 +153,32 @@ const SESSION_POINTS_SQL = (extra = '') => `
                                        = (g.ends_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date))) gm ON true
    WHERE s.event_id = $1 AND c.checked_in_at IS NOT NULL ${extra}
    GROUP BY 1`;
+// Steering v2 §4: a personal bonus, paid when the thing it was offered for is
+// done after the offer — a session checked into, or a stand that scanned the
+// badge within four hours. Frozen on the impression row when it was offered,
+// so changing a goal later cannot take back what was promised. max per item,
+// not sum: three cards for one session are one offer. A holdout (shadow) row
+// never pays. Added to the session and booth totals ($1 = event id).
+const BONUS_SQL = (extra = '') => `
+  SELECT b.id, b.kind, sum(b.x)::int AS pts FROM (
+    SELECT i.registrant_id AS id, i.item_kind AS kind, i.item_id, max(i.bonus_points) AS x
+      FROM steering_impressions i
+     WHERE i.event_id = $1 AND i.steered AND NOT i.shadow AND i.bonus_points > 0 ${extra}
+       AND ((i.item_kind = 'session' AND EXISTS (SELECT 1 FROM session_check_ins c
+               WHERE c.event_id = $1 AND c.session_id = i.item_id AND c.registrant_id = i.registrant_id
+                 AND c.checked_in_at >= i.shown_at))
+         OR (i.item_kind = 'exhibitor' AND EXISTS (SELECT 1 FROM leads l
+               WHERE l.event_id = $1 AND l.exhibitor_id = i.item_id AND l.registrant_id = i.registrant_id AND l.deleted_at IS NULL
+                 AND l.captured_at >= i.shown_at AND l.captured_at < i.shown_at + interval '4 hours')))
+     GROUP BY 1, 2, 3) b
+   GROUP BY 1, 2`;
+// Finished treasure hunts: each worth its own reward, else the event's weight.
+const HUNT_POINTS_SQL = (extra = '') => `
+  SELECT hr.registrant_id AS id, count(*)::int AS n,
+         coalesce(sum(CASE WHEN h.reward_points > 0 THEN h.reward_points ELSE $2 END), 0)::int AS pts
+    FROM hunt_runs hr JOIN hunts h ON h.id = hr.hunt_id
+   WHERE h.event_id = $1 AND hr.completed_at IS NOT NULL ${extra}
+   GROUP BY 1`;
 // Completed progress cards: each worth its own reward, else the event's weight.
 const CARD_POINTS_SQL = (extra = '') => `
   SELECT pc.registrant_id AS id, count(*)::int AS n,
@@ -162,7 +192,7 @@ const CARD_POINTS_SQL = (extra = '') => `
 export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const points = pointsFor(event);
 
-  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia, cards, members] = await Promise.all([
+  const [people, checkins, visits, connections, meetings, answers, questions, bookmarks, plays, trivia, cards, members, bonuses, hunts] = await Promise.all([
     // Anyone hidden from the directory is hidden here too. A leaderboard is a
     // published list of names, and someone who opted out of being listed did
     // not opt into being listed in rank order.
@@ -230,6 +260,8 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
         WHERE r.event_id = $1 AND r.status = 'confirmed'
           AND (r.group_leader_id IS NOT NULL
             OR EXISTS (SELECT 1 FROM registrants m WHERE m.event_id = $1 AND m.group_leader_id = r.id))`, [event.id]),
+    pool.query(BONUS_SQL(), [event.id]),
+    pool.query(HUNT_POINTS_SQL(), [event.id, points.hunt]),
   ]);
 
   const map = (rs, f = 'n') => { const m = {}; for (const r of rs.rows) m[r.id] = r[f]; return m; };
@@ -237,6 +269,9 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
   const n = map(connections), mt = map(meetings), q = map(questions), bm = map(bookmarks);
   const ac = map(plays), tv = map(trivia), tvp = map(trivia, 'pts');
   const cd = map(cards), cdp = map(cards, 'pts');
+  const hn = map(hunts), hnp = map(hunts, 'pts');
+  const bonus = { session: {}, exhibitor: {} };
+  for (const r of bonuses.rows) bonus[r.kind][r.id] = r.pts;
   const sv = {}, pl = {};
   for (const r of answers.rows) (r.kind === 'poll' ? pl : sv)[r.id] = r.n;
 
@@ -246,10 +281,11 @@ export async function loadBoard(pool, event, { limit = 50 } = {}) {
       session_checkin: c[p.id] || 0, booth_visit: v[p.id] || 0,
       connection: n[p.id] || 0, meeting: mt[p.id] || 0, survey: sv[p.id] || 0,
       poll: pl[p.id] || 0, question: q[p.id] || 0, bookmark: bm[p.id] || 0,
-      activity: ac[p.id] || 0, trivia: tv[p.id] || 0, card: cd[p.id] || 0,
+      activity: ac[p.id] || 0, trivia: tv[p.id] || 0, card: cd[p.id] || 0, hunt: hn[p.id] || 0,
     };
     const { total, breakdown } = scoreOf(counts, points,
-      { session_checkin: cp[p.id] || 0, trivia: tvp[p.id] || 0, card: cdp[p.id] || 0 });
+      { session_checkin: (cp[p.id] || 0) + (bonus.session[p.id] || 0), trivia: tvp[p.id] || 0, card: cdp[p.id] || 0,
+        booth_visit: counts.booth_visit * points.booth_visit + (bonus.exhibitor[p.id] || 0), hunt: hnp[p.id] || 0 });
     return { id: p.id, name: p.full_name, photo_url: p.photo_url, score: total, counts, breakdown };
   });
 
@@ -287,7 +323,7 @@ export async function earnedFor(pool, event, registrantId) {
   const points = pointsFor(event);
   const one = (sql, params) => pool.query(sql, params).then(r => r.rows[0] || {});
 
-  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays, tv, cards] = await Promise.all([
+  const [me, sess, visits, conns, mtgs, answers, qs, bms, plays, tv, cards, bonuses, hunt] = await Promise.all([
     one(`SELECT (checked_in_at IS NOT NULL) AS arrived FROM registrants
           WHERE id = $2 AND event_id = $1`, [event.id, registrantId]),
     // Same per-row weighting as the board: a session may carry its own points,
@@ -326,7 +362,11 @@ export async function earnedFor(pool, event, registrantId) {
       [event.id, registrantId, points.trivia]),
     // Completed progress cards, worth what the board counts them at.
     one(CARD_POINTS_SQL('AND pc.registrant_id = $3'), [event.id, points.card, registrantId]),
+    // Personal steering bonuses and finished hunts, exactly as the board counts them.
+    pool.query(BONUS_SQL('AND i.registrant_id = $2'), [event.id, registrantId]),
+    one(HUNT_POINTS_SQL('AND hr.registrant_id = $3'), [event.id, points.hunt, registrantId]),
   ]);
+  const bonusOf = (kind) => bonuses.rows.find(r => r.kind === kind)?.pts || 0;
 
   let survey = 0, poll = 0;
   for (const r of answers.rows) { if (r.kind === 'poll') poll = r.n; else survey = r.n; }
@@ -343,8 +383,10 @@ export async function earnedFor(pool, event, registrantId) {
     activity: plays.n || 0,
     trivia: tv.n || 0,
     card: cards.n || 0,
+    hunt: hunt.n || 0,
   };
   const { total, breakdown } = scoreOf(counts, points,
-    { session_checkin: sess.pts || 0, trivia: tv.pts || 0, card: cards.pts || 0 });
+    { session_checkin: (sess.pts || 0) + bonusOf('session'), trivia: tv.pts || 0, card: cards.pts || 0,
+      booth_visit: counts.booth_visit * points.booth_visit + bonusOf('exhibitor'), hunt: hunt.pts || 0 });
   return { earned: total, counts, breakdown, points };
 }

@@ -162,7 +162,7 @@ export async function loadCatalog(pool, event) {
   const [sessions, tags, stands, standTags, labels] = await Promise.all([
     pool.query(
       `SELECT s.id::text AS id, s.title, s.starts_at, s.ends_at, s.highlighted, s.room, s.capacity,
-              s.track_id::text AS track_id, s.check_in_enabled, s.image_url,
+              s.track_id::text AS track_id, s.check_in_enabled, s.image_url, s.points,
               ((s.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date
                - (e.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date) AS day,
               extract(hour FROM s.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::int AS hour,
@@ -411,8 +411,41 @@ export async function loadReport(pool, event, { now = new Date() } = {}) {
   const overCap = issued.rows.filter(r => capOf.has(`${r.kind}:${r.id}`) && r.n > capOf.get(`${r.kind}:${r.id}`))
     .map(r => ({ kind: r.kind, id: r.id, issued: r.n, cap: capOf.get(`${r.kind}:${r.id}`) }));
 
+  // v2 §8: the per-impression coin flips. Each card that could carry a VIP
+  // line, or a "+x for you", was shown one way or the other at random, so the
+  // two arms are comparable at one event (units are cards, not people).
+  // Outcome: what the card asked for, done within three hours.
+  const { rows: arms } = await pool.query(
+    `SELECT k.exp, k.arm, count(*)::int AS n,
+            count(*) FILTER (WHERE
+              (i.item_kind = 'session' AND (
+                 EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.event_id = $1 AND b.session_id = i.item_id
+                          AND b.registrant_id = i.registrant_id AND b.created_at > i.shown_at AND b.created_at <= i.shown_at + interval '3 hours')
+              OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.session_id = i.item_id
+                          AND c.registrant_id = i.registrant_id AND c.checked_in_at > i.shown_at AND c.checked_in_at <= i.shown_at + interval '3 hours')))
+              OR (i.item_kind = 'exhibitor' AND (
+                 EXISTS (SELECT 1 FROM leads l WHERE l.event_id = $1 AND l.exhibitor_id = i.item_id AND l.deleted_at IS NULL
+                          AND l.registrant_id = i.registrant_id AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours')
+              OR EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = $1 AND m.to_exhibitor_id = i.item_id
+                          AND m.from_registrant_id = i.registrant_id AND m.created_at > i.shown_at AND m.created_at <= i.shown_at + interval '3 hours'))))::int AS hits
+       FROM steering_impressions i
+       CROSS JOIN LATERAL (VALUES ('vip', i.variant->>'vip'), ('bonus', i.variant->>'bonus')) AS k(exp, arm)
+      WHERE i.event_id = $1 AND NOT i.shadow AND k.arm IS NOT NULL
+      GROUP BY 1, 2`, [event.id]);
+  const experiment = (exp, on, off) => {
+    const a = arms.find(r => r.exp === exp && r.arm === on) || { n: 0, hits: 0 };
+    const b = arms.find(r => r.exp === exp && r.arm === off) || { n: 0, hits: 0 };
+    const ci = liftCI(a.hits, a.n, b.hits, b.n);
+    const enough = a.n >= MIN_ARM && b.n >= MIN_ARM;
+    return { [on]: { n: a.n, followed: a.hits }, [off]: { n: b.n, followed: b.hits },
+      lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
+      significant: !!ci && enough && (ci.lo > 0 || ci.hi < 0),
+      note: enough ? null : `Too few cards to tell yet: ${a.n} and ${b.n}; each needs at least ${MIN_ARM}.` };
+  };
+
   return {
     holdout: S.holdout, balance: { treated: share(bal.treated), holdout: share(bal.holdout) }, goals: out, digests: digestDays,
+    experiments: { vip_line: experiment('vip', 'shown', 'hidden'), bonus_shown: experiment('bonus', 'shown', 'surprise') },
     engagement: { treated_saves_per_100: per100(eng.treated), holdout_saves_per_100: per100(eng.holdout),
       treated_shown: eng.treated.shown, holdout_shown: eng.holdout.shown,
       difference_per_100: ec && round3(100 * ec.lift), lo_per_100: ec && round3(100 * ec.lo), hi_per_100: ec && round3(100 * ec.hi) },
@@ -489,6 +522,71 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
   return { people: out, items, goals: goalsOut, rates, catalog, days, hist };
 }
 
+// ── v2: high-value people ────────────────────────────────────
+// The organizer's marks, resolved to the registrants whose scans say what the
+// person is doing (a speaker through the registrant with their address, a
+// stand through its staff), and what each of them is doing today. Event-wide,
+// the same for every viewer. The person's own opt-outs win over the mark
+// (user decision Q1): networking_opt_out or activity_visible off and they are
+// never named. `now` = scanned in the last `atStandMinutes`, or in a session
+// not yet left; `later` = saved a session or a confirmed meeting later today.
+export async function loadVips(pool, event, { now = new Date(), atStandMinutes = 20 } = {}) {
+  const tz = event.timezone || 'UTC';
+  const { rows: marks } = await pool.query(
+    `SELECT v.party_kind AS kind, v.party_id::text AS id, v.weight::float AS weight,
+            CASE v.party_kind WHEN 'registrant' THEN (SELECT r.full_name FROM registrants r WHERE r.id = v.party_id AND r.event_id = $1)
+                              WHEN 'speaker' THEN (SELECT sp.full_name FROM speakers sp WHERE sp.id = v.party_id AND sp.event_id = $1)
+                              ELSE (SELECT x.company_name FROM exhibitors x WHERE x.id = v.party_id AND x.event_id = $1) END AS name,
+            ARRAY(SELECT r.id::text FROM registrants r
+                   WHERE r.event_id = $1 AND r.status = 'confirmed' AND r.activity_visible AND NOT r.networking_opt_out
+                     AND ((v.party_kind = 'registrant' AND r.id = v.party_id)
+                       OR (v.party_kind = 'exhibitor' AND r.exhibitor_id = v.party_id)
+                       OR (v.party_kind = 'speaker' AND lower(r.email) = (SELECT lower(sp.email) FROM speakers sp
+                                                                          WHERE sp.id = v.party_id AND sp.event_id = $1)))) AS rids,
+            ARRAY(SELECT ri.interest_id::text FROM registrant_interests ri JOIN event_interests ei ON ei.id = ri.interest_id
+                   WHERE ei.event_id = $1 AND v.party_kind = 'registrant' AND ri.registrant_id = v.party_id) AS interests,
+            ARRAY(SELECT ss.session_id::text FROM session_speakers ss JOIN sessions s ON s.id = ss.session_id AND s.event_id = $1
+                   WHERE v.party_kind = 'speaker' AND ss.speaker_id = v.party_id) AS sessions
+       FROM steering_vips v WHERE v.event_id = $1`, [event.id]);
+  const vips = marks.filter(m => m.name && m.rids.length).map(m => ({ ...m, key: `${m.kind}:${m.id}` }));
+  const rids = [...new Set(vips.flatMap(v => v.rids))];
+  const activity = new Map();
+  if (!rids.length) return { vips, activity };
+  const { rows } = await pool.query(
+    `SELECT c.registrant_id::text AS rid, 'session' AS kind, c.session_id::text AS id, 'now' AS state, NULL::timestamptz AS at
+       FROM session_check_ins c JOIN sessions s ON s.id = c.session_id AND s.event_id = $1
+      WHERE c.event_id = $1 AND c.registrant_id = ANY($2::uuid[]) AND c.checked_in_at IS NOT NULL AND c.checked_out_at IS NULL
+        AND s.starts_at <= $3::timestamptz AND s.ends_at > $3::timestamptz
+     UNION ALL
+     SELECT b.registrant_id::text, 'session', b.session_id::text, 'later', s.starts_at
+       FROM session_bookmarks b JOIN sessions s ON s.id = b.session_id AND s.event_id = $1
+      WHERE b.event_id = $1 AND b.registrant_id = ANY($2::uuid[]) AND s.starts_at > $3::timestamptz
+        AND (s.starts_at AT TIME ZONE $4)::date = ($3::timestamptz AT TIME ZONE $4)::date
+     UNION ALL
+     SELECT DISTINCT l.registrant_id::text, 'exhibitor', l.exhibitor_id::text, 'now', NULL::timestamptz
+       FROM leads l
+      WHERE l.event_id = $1 AND l.registrant_id = ANY($2::uuid[]) AND l.deleted_at IS NULL
+        AND l.captured_at > $3::timestamptz - make_interval(mins => $5::int) AND l.captured_at <= $3::timestamptz
+     UNION ALL
+     SELECT r.id::text, 'exhibitor', x.id::text,
+            CASE WHEN m.starts_at <= $3::timestamptz THEN 'now' ELSE 'later' END, m.starts_at
+       FROM meetings m
+       JOIN registrants r ON r.id IN (m.from_registrant_id, m.to_registrant_id) AND r.event_id = $1
+       JOIN exhibitors x ON x.id IN (m.from_exhibitor_id, m.to_exhibitor_id) AND x.event_id = $1
+      WHERE m.event_id = $1 AND m.status = 'confirmed' AND r.id = ANY($2::uuid[]) AND m.ends_at > $3::timestamptz
+        AND (m.starts_at AT TIME ZONE $4)::date = ($3::timestamptz AT TIME ZONE $4)::date`,
+    [event.id, rids, now, tz, atStandMinutes]);
+  for (const r of rows) {
+    // A stand's own staff are at their stand all day; that is not news.
+    if (r.kind === 'exhibitor' && vips.some(v => v.kind === 'exhibitor' && v.id === r.id && v.rids.includes(r.rid))) continue;
+    const k = `${r.kind}:${r.id}`;
+    const m = activity.get(k) || activity.set(k, new Map()).get(k);
+    const cur = m.get(r.rid);
+    if (!cur || (r.state === 'now' && cur.state !== 'now')) m.set(r.rid, { state: r.state, at: r.at });
+  }
+  return { vips, activity };
+}
+
 // ── P3: progress cards ───────────────────────────────────────
 // Each live card with how far this person is along it. `done` is counted from
 // rows that already exist — distinct stands scanned in the card's halls,
@@ -562,6 +660,23 @@ export async function loadBonuses(pool, event, viewerId) {
                                       = (g.ends_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date))
       WHERE c.event_id = $1 AND c.registrant_id = $2 AND c.checked_in_at IS NOT NULL
       GROUP BY 1`, [event.id, viewerId]);
+  return rows;
+}
+
+// v2 §4: personal bonuses this person has EARNED, for the app to say "+5
+// bonus" after the fact — whichever arm of §8 the offer was in. The same rule
+// leaderboard.js's BONUS_SQL pays: done after the offer, a stand within 4 h.
+export async function loadPersonalBonuses(pool, event, viewerId) {
+  const { rows } = await pool.query(
+    `SELECT i.item_kind AS kind, i.item_id::text AS id, max(i.bonus_points)::int AS points
+       FROM steering_impressions i
+      WHERE i.event_id = $1 AND i.registrant_id = $2 AND i.steered AND NOT i.shadow AND i.bonus_points > 0
+        AND ((i.item_kind = 'session' AND EXISTS (SELECT 1 FROM session_check_ins c
+                WHERE c.event_id = $1 AND c.session_id = i.item_id AND c.registrant_id = $2 AND c.checked_in_at >= i.shown_at))
+          OR (i.item_kind = 'exhibitor' AND EXISTS (SELECT 1 FROM leads l
+                WHERE l.event_id = $1 AND l.exhibitor_id = i.item_id AND l.registrant_id = $2 AND l.deleted_at IS NULL
+                  AND l.captured_at >= i.shown_at AND l.captured_at < i.shown_at + interval '4 hours')))
+      GROUP BY 1, 2`, [event.id, viewerId]);
   return rows;
 }
 

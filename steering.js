@@ -71,6 +71,23 @@ export const DEFAULTS = {
   boostExposure: 0.05,
   floorShare: 0.5,
   doublingTripwire: 2,
+  // v2 (docs/STEERING_V2_PLAN.md §3): a high-value person doing an item lets it
+  // be steered this far below thetaMin. Like the lookalike rule it relaxes the
+  // floor, never the candidate set: the item still needs an organic reason.
+  vipFloorRelax: 0.1,
+  vipShowShare: 0.5,      // §8: P(the VIP line is shown | it could be), per card per day
+  // v2 §4: personal bonus points. x = base × bonusRate × min(urgency, cap),
+  // never above base, and never more than bonusDayCap offered per person per
+  // day. 0 = off: switching steering on for an event must not start paying
+  // points nobody chose to pay.
+  bonusRate: 0,
+  bonusUrgencyCap: 2,
+  bonusDayCap: 30,
+  bonusShowShare: 0.5,    // §8: P("+x for you" is shown | x > 0); otherwise a surprise
+  // v2 §5: treasure hunts. A hunter must do the task to go on, so a hunt task
+  // is followed far more often than a feed card; this prior sizes the room
+  // guard for hunt swaps until the event has its own number.
+  huntFollowPrior: [6, 4],
 };
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -240,6 +257,46 @@ export function streakDays(dateSet, eventDays) {
 
 export const itemKey = (it) => `${it.kind}:${it.id}`;
 
+// ── v2: high-value people and personal bonuses ───────────────
+// A stable coin for the per-impression experiments (§8): the same person sees
+// the same card the same way all day, so a refresh does not flip the line on
+// and off, and it costs no draw from `rand` (the simulator stays reproducible).
+export const coin = (salt, share) => fnv1a(String(salt)) / 4294967296 < share;
+
+// How much a marked person matters to THIS viewer: the organizer's weight
+// times the strongest reason the viewer has to care. No reason, no line — the
+// rule the recommenders keep. shared: interests in common; connected: an
+// accepted connection or the same delegation; organic: r̂ of a session they
+// speak at or the stand they work for, in the viewer's own organic list.
+export function vipRelevance({ weight = 1, shared = 0, connected = false, organic = 0 }) {
+  const r = Math.max(connected ? 1 : 0, shared > 0 ? 1 - Math.exp(-shared) : 0, Number(organic) || 0);
+  return r > 0 ? Math.max(0, Number(weight) || 0) * r : 0;
+}
+
+// The best marked person doing an item, for one viewer. vips: [{ key, v, state,
+// at, name, rids }] already scored; activity: Map<itemKey, Map<rid, {state, at}>>.
+export function vipOn(itemKeyStr, vips, activity, viewerId) {
+  const doing = activity.get(itemKeyStr);
+  if (!doing) return null;
+  let best = null;
+  for (const p of vips) {
+    if (!(p.v > 0) || p.rids.includes(String(viewerId))) continue;
+    const hit = p.rids.map(r => doing.get(r)).filter(Boolean)
+      .sort((a, b) => (a.state === 'now' ? 0 : 1) - (b.state === 'now' ? 0 : 1))[0];
+    if (hit && (!best || p.v > best.v)) best = { key: p.key, kind: p.kind, name: p.name, v: p.v, state: hit.state, at: hit.at || null };
+  }
+  return best;
+}
+
+// x for one offer, frozen when it is made. Never above the base (10 + 10 at
+// most), never past what is left of today's cap, 0 when bonuses are off.
+export function bonusFor({ base, urgency = 1, offeredToday = 0 }, S = DEFAULTS) {
+  const b = Math.max(0, Number(base) || 0);
+  if (!(S.bonusRate > 0) || !b) return 0;
+  const x = Math.round(b * S.bonusRate * Math.min(Math.max(0, Number(urgency) || 0), S.bonusUrgencyCap));
+  return Math.max(0, Math.min(x, b, S.bonusDayCap - (Number(offeredToday) || 0)));
+}
+
 // The organic list, with at most one steered item placed at `position`. The
 // pick must be one of the organic CANDIDATES (the permutation fence); anything
 // else is dropped, so a bug upstream cannot inject an item.
@@ -282,7 +339,8 @@ export function chooseSteered({ goals, boosts = [], candidates, limits, S = DEFA
 function chooseAmong(goals, kind, { candidates, limits, S, adoption, rand }) {
   const ok = (key, g) => {
     const c = candidates.get(key);
-    if (!c || !(c.r >= S.thetaMin || (kind === 'boost' && g.lookalike && c.r > 0))) return false;
+    if (!c || !(c.r >= S.thetaMin || (kind === 'boost' && g.lookalike && c.r > 0)
+      || (c.vip && c.r > 0 && c.r >= S.thetaMin - S.vipFloorRelax))) return false;
     if ((limits.issued?.[key] || 0) >= (limits.caps?.[key] ?? Infinity)) return false;
     if ((limits.price?.[key] || 0) === Infinity) return false;
     if (c.slot != null && (limits.slotSteered?.[c.slot] || 0) >= (limits.slotLimit ?? Infinity)) return false;

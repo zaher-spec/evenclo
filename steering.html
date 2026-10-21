@@ -50,6 +50,7 @@ td input[type=checkbox] { width:auto; }
     <button class="tab" data-tab="goals">Goals</button>
     <button class="tab" data-tab="live">Live</button>
     <button class="tab" data-tab="progress">Progress</button>
+    <button class="tab" data-tab="people">People and points</button>
     <button class="tab" data-tab="report">Report</button>
   </div>
 
@@ -85,6 +86,33 @@ td input[type=checkbox] { width:auto; }
       <div id="c-scope-wrap"><label for="c-scope">Only in</label><select id="c-scope" multiple size="4"></select>
         <p class="hint">Leave empty for every hall or track. A head start counts as already done, so a card of five with a head start of one shows 1 of 6 on day one.</p></div>
       <div style="margin-top:12px"><button class="btn btn-primary" id="c-save">Add card</button></div>
+    </div>
+  </div>
+
+  <div class="panel" id="p-people" hidden>
+    <div class="card">
+      <h3>High-value people</h3>
+      <p class="sub">Mark the attendees, speakers and exhibitors whose presence draws others. When one of them is at a session or a stand, or has saved one for later today, steered cards for it can say so ("Dr Hana Adel is attending"), and People for you lifts them. A marked person is only named to attendees who already have a reason to care about them: a shared interest, a connection, or a session they would be recommended anyway. Half the cards that could carry the line are shown without it, so the Report can tell you whether it works.</p>
+      <p class="hint">Marked people are not asked. Anyone who hides their activity in the app's profile, or hides from the attendee list, is never named.</p>
+      <div id="vip-list" style="margin-top:12px"><p class="empty">Loading…</p></div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 12px">
+        <div><label for="v-kind">Who</label><select id="v-kind"><option value="registrant">An attendee</option><option value="speaker">A speaker</option><option value="exhibitor">An exhibitor's team</option></select></div>
+        <div id="v-q-wrap"><label for="v-q">Search attendees</label><input id="v-q" placeholder="Name or email" /></div>
+        <div><label for="v-pick">Person</label><select id="v-pick"></select></div>
+        <div><label for="v-weight">Weight</label><select id="v-weight"><option value="1">Normal</option><option value="2">High</option><option value="3">Highest</option></select></div>
+      </div>
+      <p class="hint" id="v-speaker-note"></p>
+      <div style="margin-top:12px"><button class="btn btn-primary" id="v-save">Mark</button></div>
+    </div>
+    <div class="card">
+      <h3>Bonus points for steered attendees</h3>
+      <p class="sub">When steering sends someone toward a goal session or stand, it can offer them extra points for going: a session worth 10 becomes 10 + 5 for that person. The bonus is set when the card is shown and paid when the scan happens. Half the cards say "+5 for you"; the other half pay it as a surprise, so the Report can compare the two. Paid boosts never carry points, and the holdout earns none.</p>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:0 12px">
+        <div><label for="b-rate">Bonus, as a share of the item's points</label><select id="b-rate"><option value="0">Off</option><option value="0.25">25%</option><option value="0.5">50%</option><option value="1">100%</option></select></div>
+        <div><label for="b-cap">Most bonus points one person can be offered a day</label><input id="b-cap" type="number" min="0" max="1000" /></div>
+      </div>
+      <p class="hint">A goal that is behind offers up to twice the share, never more than the item itself is worth. Bonuses only count when the leaderboard is on.</p>
+      <div style="margin-top:12px"><button class="btn btn-primary" id="b-save">Save</button></div>
     </div>
   </div>
 
@@ -132,6 +160,7 @@ td input[type=checkbox] { width:auto; }
       </table></div>
       <p class="hint" id="rep-eng" style="margin-top:10px"></p>
       <p class="hint" id="rep-pos"></p>
+      <div id="rep-exp"></div>
       <div id="rep-boosts"></div>
       <p style="margin-top:10px"><a class="btn" id="rep-csv" href="#">Download CSV</a></p>
     </div>
@@ -237,6 +266,59 @@ document.getElementById('tabs').addEventListener('click', ev => {
   if (b.dataset.tab === 'report') loadReport();
   if (b.dataset.tab === 'live') loadLive();
   if (b.dataset.tab === 'progress') loadCards();
+  if (b.dataset.tab === 'people') loadPeople();
+});
+
+// ── people and points ───────────────────────────────────────
+let V = null, F = null, vSearchT;
+const KIND_LABEL = { registrant: 'Attendee', speaker: 'Speaker', exhibitor: 'Exhibitor team' };
+function syncVipForm(){
+  const k = $('v-kind').value;
+  $('v-q-wrap').hidden = k !== 'registrant';
+  const opts = (V && V.options[k]) || [];
+  $('v-pick').innerHTML = opts.length ? opts.map(o => '<option value="' + esc(o.id) + '">' + esc(o.name) + (o.email ? ' · ' + esc(o.email) : '') + '</option>').join('')
+    : '<option value="">' + (k === 'registrant' ? 'Type a name above' : 'None in this event') + '</option>';
+  const noEmail = k === 'speaker' ? opts.filter(o => !o.has_email).length : 0;
+  $('v-speaker-note').textContent = k === 'speaker' ? 'A speaker is followed through the attendee registered with their email address' + (noEmail ? '; ' + noEmail + ' speaker(s) have no email yet, so steering cannot see where they are.' : '.') : '';
+}
+async function loadPeople(q){
+  try {
+    V = await api('/events/' + eventId + '/steering/vips' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    syncVipForm();
+    $('vip-list').innerHTML = V.vips.length ? '<div class="scroll"><table><thead><tr><th>Person</th><th>As</th><th>Weight</th><th></th></tr></thead><tbody>'
+      + V.vips.map(v => '<tr><td><b>' + esc(v.name || '—') + '</b>' + (v.visible === false ? '<div class="why">Hidden by their own setting, so never named.</div>' : '') + '</td><td>' + KIND_LABEL[v.party_kind]
+        + '</td><td>' + ({ 1: 'Normal', 2: 'High', 3: 'Highest' }[Math.round(v.weight)] || v.weight) + '</td><td><button class="btn" data-vip-del="' + esc(v.party_kind + '/' + v.party_id) + '">Remove</button></td></tr>').join('')
+      + '</tbody></table></div>' : '<p class="empty">Nobody marked yet.</p>';
+    if (!F) F = await api('/events/' + eventId + '/steering/forecast');
+    $('b-rate').value = String(F.settings.bonusRate);
+    if (![...$('b-rate').options].some(o => o.value === String(F.settings.bonusRate))) $('b-rate').value = '0.5';
+    $('b-cap').value = F.settings.bonusDayCap;
+  } catch (err) { $('vip-list').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
+}
+$('v-kind').addEventListener('change', syncVipForm);
+$('v-q').addEventListener('input', () => { clearTimeout(vSearchT); vSearchT = setTimeout(() => loadPeople($('v-q').value.trim()), 250); });
+$('v-save').addEventListener('click', async () => {
+  const id = $('v-pick').value; if (!id) return toast('Pick someone first', true);
+  try { await api('/events/' + eventId + '/steering/vips', { method:'PUT', body:{ party_kind: $('v-kind').value, party_id: id, weight: Number($('v-weight').value) } });
+    toast('Marked'); await loadPeople($('v-q').value.trim()); }
+  catch (err) { toast(err.message, true); }
+});
+$('vip-list').addEventListener('click', async ev => {
+  const k = ev.target.getAttribute && ev.target.getAttribute('data-vip-del'); if (!k) return;
+  try { await api('/events/' + eventId + '/steering/vips/' + k, { method:'DELETE' }); toast('Removed'); await loadPeople($('v-q').value.trim()); }
+  catch (err) { toast(err.message, true); }
+});
+// Only the settings that differ from the defaults are stored, so a later
+// change to a default still reaches this event.
+$('b-save').addEventListener('click', async () => {
+  try {
+    F = F || await api('/events/' + eventId + '/steering/forecast');
+    const next = { ...F.settings, bonusRate: Number($('b-rate').value), bonusDayCap: Number($('b-cap').value) };
+    const diff = {};
+    for (const k of Object.keys(next)) if (JSON.stringify(next[k]) !== JSON.stringify(F.defaults[k])) diff[k] = next[k];
+    await api('/events/' + eventId, { method:'PATCH', body:{ steering_settings: Object.keys(diff).length ? diff : null } });
+    F.settings = next; toast('Saved');
+  } catch (err) { toast(err.message, true); }
 });
 
 // ── live ────────────────────────────────────────────────────
@@ -369,6 +451,13 @@ async function loadReport(){
         + (b.tripwire ? '<div class="why" style="color:var(--danger)">Shown attendees visited more than twice as often as the holdout: check what the boost is doing.</div>' : '') + '</td>'
         + '<td class="n">' + b.budget + (b.budget > b.reach ? '<div class="why">More than steering can deliver here</div>' : '') + '</td><td class="n">' + b.reach + '</td><td class="n">' + b.shown + '</td><td class="n">' + (b.incremental == null ? '—' : b.incremental + '<div class="why">' + b.incremental_lo + ' to ' + b.incremental_hi + '</div>') + '</td></tr>').join('')
       + '</tbody></table></div>' : '';
+    const x = r.experiments || {};
+    const expRow = (label, e, on, off, onL, offL) => !e ? '' : '<tr><td><b>' + label + '</b>' + (e.note ? '<div class="why">' + esc(e.note) + '</div>' : '') + '</td>'
+      + '<td class="n">' + e[on].followed + ' of ' + e[on].n + '<div class="why">' + onL + '</div></td><td class="n">' + e[off].followed + ' of ' + e[off].n + '<div class="why">' + offL + '</div></td>'
+      + '<td class="n">' + (e.lift == null ? '—' : (e.lift >= 0 ? '+' : '') + Math.round(e.lift * 1000) / 10 + ' pts<div class="why">' + Math.round(e.lo * 1000) / 10 + ' to ' + Math.round(e.hi * 1000) / 10 + '</div>') + '</td></tr>';
+    const er = expRow('Naming a high-value person', x.vip_line, 'shown', 'hidden', 'line shown', 'line withheld')
+      + expRow('Saying "+x for you"', x.bonus_shown, 'shown', 'surprise', 'said on the card', 'paid as a surprise');
+    $('rep-exp').innerHTML = er ? '<h3 style="margin-top:16px">What the card says</h3><p class="sub">Cards acted on within three hours, each arm picked at random per card.</p><div class="scroll"><table><thead><tr><th>Test</th><th style="text-align:right">With</th><th style="text-align:right">Without</th><th style="text-align:right">Difference</th></tr></thead><tbody>' + er + '</tbody></table></div>' : '';
     const e = r.engagement;
     const pos = Object.entries(r.positions || {}).filter(([, v]) => v !== 1);
     $('rep-pos').textContent = pos.length ? 'Cards lower in the feed are acted on less: ' + pos.map(([k, v]) => 'position ' + k + ' ' + Math.round(100 * v) + '%').join(', ') + ' of the highest steered position.' : '';

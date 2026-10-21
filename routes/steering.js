@@ -10,7 +10,7 @@ import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { t } from '../i18n.js';
 import { buildFeed, buildDay, venueDate, promoteFor } from '../steering-feed.js';
-import { loadProgress, loadBonuses, loadDaysAttended } from '../steering-load.js';
+import { loadProgress, loadBonuses, loadDaysAttended, loadPersonalBonuses } from '../steering-load.js';
 import { streakDays } from '../steering.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -123,11 +123,12 @@ export default function steeringRoutes(pool) {
   router.get('/progress', withEvent, async (req, res, next) => {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
-      const [cards, bonuses] = await Promise.all([
+      const [cards, bonuses, personal] = await Promise.all([
         loadProgress(pool, req.event, viewer.id),
         loadBonuses(pool, req.event, viewer.id),
+        loadPersonalBonuses(pool, req.event, viewer.id),
       ]);
-      res.json({ cards, bonuses });
+      res.json({ cards, bonuses, personal_bonuses: personal });
     } catch (e) { next(e); }
   });
 
