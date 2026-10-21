@@ -8,6 +8,7 @@ import { planHunt, HUNT_DEFAULTS } from './hunt-plan.js';
 import { walkSteps, stepExpired, stepText, milestonesFor, milestoneText, winnerText, shapeRun } from './hunt.js';
 import { huntGoals, logImpressions } from './steering-feed.js';
 import { pushToParty, pushConfigured } from './push.js';
+import { pointsFor } from './leaderboard.js';
 import { safeTz } from './tz.js';
 
 // ── what a hunt can point at, and where it is ────────────────
@@ -161,6 +162,11 @@ async function paceFor(pool, event, hunt) {
 }
 
 // ── a run ────────────────────────────────────────────────────
+// What finishing is worth: the hunt's own number, else the event's default
+// for hunts, which the organizer sets (hunts.html, the leaderboard weights).
+// The same rule HUNT_POINTS_SQL pays by.
+export const huntPoints = (hunt, event) => (hunt.reward_points > 0 ? hunt.reward_points : pointsFor(event).hunt);
+
 export async function loadHunt(pool, event, huntId) {
   const { rows: [h] } = await pool.query(`SELECT * FROM hunts WHERE id = $1 AND event_id = $2`, [huntId, event.id]);
   return h || null;
@@ -301,7 +307,7 @@ async function notifyRace(pool, event, hunt, won) {
     for (const lg of ['en', 'ar']) {
       const ids = open.filter(o => (o.lang === 'ar' ? 'ar' : 'en') === lg).map(o => o.rid);
       if (!ids.length) continue;
-      await pushToParty(pool, { registrantIds: ids }, { ...milestoneText(lg, m, { title: hunt.title, claimed: c.n, cap: hunt.winners_cap, points: hunt.reward_points }),
+      await pushToParty(pool, { registrantIds: ids }, { ...milestoneText(lg, m, { title: hunt.title, claimed: c.n, cap: hunt.winners_cap, points: huntPoints(hunt, event) }),
         data: { type: 'hunt', hunt_id: hunt.id }, collapse: `hunt-${hunt.id}` });
     }
   }
@@ -324,7 +330,7 @@ export async function huntView(pool, event, hunt, run, { lang = 'en', now = new 
     return { text: hint || stepText(lang, s, target, tz), any: !s.goal_key && s.accept.length !== 1,
       ...(target ? { target } : {}) };
   };
-  return shapeRun({ hunt, run, steps, claimed: claimed.rows[0].n, describe });
+  return shapeRun({ hunt: { ...hunt, reward_points: huntPoints(hunt, event) }, run, steps, claimed: claimed.rows[0].n, describe });
 }
 // The place a step points at, for the route button. Only ever called for
 // done steps and the current one.

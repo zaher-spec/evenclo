@@ -269,6 +269,24 @@ try {
     ok(after - before >= 50, `${after - before}`);
     eq((await api('GET', `/hunts/${hunt.id}?t=${P[0].qr}`)).data.prize_rank, 1, 'a re-read changes nothing');
   });
+  await t('a hunt with no points of its own is worth the organizer default for hunts', async () => {
+    const r = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Default trail', starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
+    eq(r.status, 201, JSON.stringify(r.data));
+    const h2 = r.data.hunt;
+    const { rows: [e] } = await pool.query(`SELECT point_values FROM events WHERE id = $1`, [ev0.id]);
+    try {
+      eq((await call(owner, 'PUT', `/events/${ev0.id}/hunts/${h2.id}/tasks`, { tasks: [{ kind: 'stand', target_ids: [ex[1].id] }] })).status, 200);
+      await pool.query(`UPDATE events SET point_values = coalesce(point_values, '{}'::jsonb) || '{"hunt":70}' WHERE id = $1`, [ev0.id]);
+      eq((await call(owner, 'GET', `/events/${ev0.id}/hunts`)).data.default_points, 70);
+      const mine = (await api('GET', `/hunts?t=${P[0].qr}`)).data.hunts;
+      eq(mine.find(x => x.id === h2.id).reward_points, 70);
+      eq(mine.find(x => x.id === hunt.id).reward_points, 50, 'its own number wins');
+      eq((await api('GET', `/hunts/${h2.id}?t=${P[0].qr}`)).data.reward_points, 70);
+    } finally {
+      await pool.query(`UPDATE events SET point_values = $2 WHERE id = $1`, [ev0.id, e.point_values]);
+      await pool.query(`DELETE FROM hunts WHERE id = $1 AND event_id = $2`, [h2.id, ev0.id]);
+    }
+  });
   await t('once anyone has started, the tasks are frozen; the wording is not', async () => {
     const cur = (await call(owner, 'GET', `/events/${ev0.id}/hunts/${hunt.id}`)).data.tasks;
     eq((await call(owner, 'PUT', `/events/${ev0.id}/hunts/${hunt.id}/tasks`, { tasks: cur.map(x => ({ ...x })).reverse() })).status, 409);

@@ -49,6 +49,18 @@ t('Arabic is plain standard Arabic, not colloquial', () => {
     assert.ok(!DIALECT.test(x.title + ' ' + x.body), x.title + ' ' + x.body);
   }
 });
+for (const lang of ['en', 'ar']) {
+  t(`session push (${lang}): a high-value person is named, never counted, and is the only addition`, () => {
+    const base = sessionPushText(lang, { title: 'x', time: '09:00', room: 'Hall A' }).body;
+    for (const vip of [{ name: 'Dr Salma Fawzy', party: 'speaker', state: 'later' }, { name: 'Nilecare', party: 'exhibitor', state: 'now' },
+      { name: 'Omar Sherif', party: 'registrant', state: 'now' }]) {
+      const { body } = sessionPushText(lang, { title: 'x', time: '09:00', room: 'Hall A', vip });
+      assert.ok(body.startsWith(base) && body.includes(vip.name), body);
+      assert.ok(!PRESSURE.test(body) && !PRESSURE_AR.test(body) && !DIALECT.test(body), body);
+      assert.equal((body.match(/\d+/g) || []).join(','), '09,00', 'no count: ' + body);
+    }
+  });
+}
 t('one session reads as one', () => {
   assert.ok(/^1 session:/.test(digestText('en', { titles: [titles[0]], streak: false }).body));
   assert.ok(digestText('ar', { titles: [titles[0]], streak: false }).body.startsWith('جلسة واحدة'));

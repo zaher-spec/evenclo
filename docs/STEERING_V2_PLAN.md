@@ -17,7 +17,7 @@ not on people.
 - [x] V3 Hunts without steering — `hunt.js`, `routes/hunts.js`, `hunts.html`, the `hunt` action, milestone pushes, app screen.
 - [x] V4 Planner — `hunt-plan.js`, organizer "Preview a plan for…".
 - [x] V5 Steering in hunts — swaps through `decide()` at the hunt weight, holdout shadows, `scripts/simulate-hunts.mjs` — PROVISIONAL (see changelog).
-- [ ] Released. Nothing committed yet; migration 104 not applied to staging or production.
+- [x] Released: **v3.26.0** (2026-10-21, main 0977fa8; app master 96372c2). Migration 104 applied by the build. Bonuses are off and hunts do not exist until an organizer creates them.
 - [ ] First live event.
 
 ---
@@ -426,7 +426,8 @@ v1 suites green, CLAUDE.md section updated, `graphify update .`.
   - A goal swapped into the hidden tail is kept on the next re-plan rather than asked again, and dropped if the organizer switches that goal or steering off.
   - Found in the first simulation run: steering picks the planner could not fit were logged as nudges (308 impressions for 204 placed steps). Now only placed picks, plus holdout shadows, are logged. The planner also learns the hunt's real step pace (median gap between steps, after 20 of them). It had assumed 5 minutes per stand while simulated hunters took far longer, so session goals came due before anyone reached them. That fix did not change the session result, below.
   - **Finding:** hunts move stands, not timed sessions. In the stand-in a hunter advances only when they open the app and get scanned. A session goal at a fixed time is rarely their current step when its slot starts, so it expires and is replaced. A session goal is better served by the feed and pushes (v1). For hunts, steer toward stands, or toward sessions that run long or repeat. Not built: a "go now" push when a hunter's goal session is about to start.
-  - Not built: the VIP line in session pushes; the app showing earned personal bonuses (`/api/progress` returns `personal_bonuses`); hunts in the organizer app.
+  - Not built: hunts in the organizer app.
+- **2026-10-21, after release (user decisions):** the VIP line is on session pushes (same scoring and coin as the card, arm recorded on the push row); the app shows earned personal bonuses on the session and stand screens and as a line under the leaderboard breakdown; `multiAction` is on by default once 500 organic cards are logged; unscanned rooms are steered to 0.75 by default; a hunt with no points of its own uses the event default for hunts, which the organizer sets on the hunts page.
 
 ## 12. Open decisions
 

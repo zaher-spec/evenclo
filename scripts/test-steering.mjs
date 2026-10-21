@@ -162,10 +162,10 @@ t('a step change: urgency rises while behind, then settles once caught up — ne
   assert.ok(Math.max(...tail) - Math.min(...tail) < 0.01, 'and urgency settled: ' + (Math.max(...tail) - Math.min(...tail)));
 });
 
-t('roomTarget: an unscanned room is not steered (or, if allowed, only to a lower fill)', () => {
+t('roomTarget: an unscanned room is steered only to a lower fill (or not at all when switched off)', () => {
   assert.equal(roomTarget({ check_in_enabled: true }), 0.9);
-  assert.equal(roomTarget({ check_in_enabled: false }), 0, 'not steered at all by default');
-  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 1 }) - 0.75) < 1e-12);
+  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }) - 0.75) < 1e-12, 'steered by default, with the margin');
+  assert.equal(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 0 }), 0);
   assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 1, unscannedMargin: 0.3 }) - 0.6) < 1e-12);
   assert.equal(roomTarget(null), 0.9);
 });

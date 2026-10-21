@@ -517,7 +517,8 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
       const k = it.kind === 'session' ? `session:${it.id}` : `exhibitor:${it.id}`;
       if (rel[k]) r[it.key] = rel[k].r;
     }
-    return { id: p.id, rel: r, bookmarks: new Set([...sv].map(s => `session:${s}`)), busy: meet.get(p.id) || [] };
+    return { id: p.id, rel: r, bookmarks: new Set([...sv].map(s => `session:${s}`)), busy: meet.get(p.id) || [],
+      interests: new Set(Object.keys(mine)) };
   });
   return { people: out, items, goals: goalsOut, rates, catalog, days, hist };
 }

@@ -17,7 +17,7 @@ import steeringRoutes from '../routes/steering.js';
 import { inHoldout } from '../steering.js';
 import { dispatchSteeringPushes } from '../steering-push.js';
 import { clearSimCache } from '../steering-load.js';
-import { clearFeedCache, promoteFor, steerPeople } from '../steering-feed.js';
+import { clearFeedCache, promoteFor, steerPeople, buildFeed } from '../steering-feed.js';
 import { runSteeringPace } from '../steering-pace.js';
 import { activeBoosts, lookalikeTokens, boostReport } from '../steering-boosts.js';
 import { earnedFor, loadBoard, DEFAULT_POINTS } from '../leaderboard.js';
@@ -355,6 +355,31 @@ try {
     const none = await dispatchSteeringPushes(pool, { now });   // FCM not configured, not forced
     eq(none.sent, 0); ok(/not configured/.test(none.skipped), 'nothing claimed when a push cannot be delivered');
   });
+  await t('session pushes: a high-value person attending is named on the shown arm only, and the arm is recorded', async () => {
+    await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+    const vip = world.people.find(x => x.interests.length >= 2);
+    const { rows: [who] } = await pool.query(`SELECT full_name FROM registrants WHERE id = $1`, [vip.id]);
+    await pool.query(`INSERT INTO steering_vips (event_id, party_kind, party_id, weight) VALUES ($1, 'registrant', $2, 3)`, [ev.id, vip.id]);
+    await pool.query(`INSERT INTO session_bookmarks (event_id, session_id, registrant_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [ev.id, key.id, vip.id]);
+    clearSimCache();
+    try {
+      const sent = new Map();
+      await dispatchSteeringPushes(pool, { now: new Date(keyStart - 12 * 60000), force: true,
+        send: async (_p, { registrantIds }, payload) => { for (const id of registrantIds) sent.set(id, payload.body); return {}; } });
+      const { rows } = await pool.query(
+        `SELECT registrant_id::text AS id, variant->>'vip' AS arm FROM steering_impressions
+          WHERE event_id = $1 AND surface = 'push' AND NOT shadow AND variant ? 'vip'`, [ev.id]);
+      ok(rows.some(r => r.arm === 'shown') && rows.some(r => r.arm === 'hidden'), 'both arms drawn: ' + rows.length);
+      ok(!sent.has(String(vip.id)), 'the marked person is not told about themselves');
+      for (const r of rows) eq(sent.get(r.id).includes(who.full_name), r.arm === 'shown', sent.get(r.id));
+      for (const [id, body] of sent) if (!rows.some(r => r.id === id)) ok(!body.includes(who.full_name), 'no reason, no line');
+    } finally {
+      await pool.query(`DELETE FROM steering_vips WHERE event_id = $1`, [ev.id]);
+      await pool.query(`DELETE FROM session_bookmarks WHERE event_id = $1 AND session_id = $2 AND registrant_id = $3`, [ev.id, key.id, vip.id]);
+      await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+      clearSimCache();
+    }
+  });
   await t('session pushes go only to people here today, and not to someone in a session that runs past it', async () => {
     await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
     const now = new Date(keyStart - 12 * 60000);
@@ -524,6 +549,13 @@ try {
     ok(!/boost|steer|shadow/i.test(JSON.stringify(r.data)));
     const rep = await call(bearer(viewer), 'GET', `/events/${ev.id}/steering/report`);
     eq(rep.status, 200); ok(rep.data.positions && typeof rep.data.positions === 'object');
+  });
+  await t('multi-action waits for data: below actionMinShown organic cards the order is the 2:1 interleave', async () => {
+    const p = world.people.find(x => x.interests.length);
+    const { rows: [e] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [ev.id]);
+    const order = async (settings) => (await buildFeed(pool, { ...e, steering_settings: settings }, { id: p.id },
+      { rand: () => 0.999, log: false, ttl: 0 })).meta.organic.map(o => `${o.kind}:${o.id}`).join();
+    eq(await order({ multiAction: 1, actionMinShown: 1e9 }), await order({ multiAction: 0 }));
   });
   await t('teams: a delegation of three is ranked on its mean; members still rank alone', async () => {
     const [lead, a, b] = world.people.slice(100, 103);

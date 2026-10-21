@@ -53,6 +53,11 @@ tr.pick { cursor:pointer; } tr.pick:hover td { background:var(--surface2); } tr.
     <h3>Hunts</h3>
     <p class="sub" id="lead">Each task is confirmed by a scan that already happens: a session check-in, a stand scanning the badge, a stand starting an activity, a meeting held, a door scan. Nothing an attendee can tap for themselves counts.</p>
     <div id="list"><p class="empty">Loading…</p></div>
+    <div class="grid" style="margin-top:12px">
+      <div><label for="d-points">Default points for finishing a hunt</label><input id="d-points" type="number" min="0" max="1000" /></div>
+      <div style="align-self:end"><button class="btn" id="d-save">Save default</button></div>
+    </div>
+    <p class="hint">Used by every hunt that leaves its own points empty. It is the same number as Treasure hunt on the leaderboard page.</p>
   </div>
 
   <div class="card" id="detail" hidden>
@@ -130,15 +135,18 @@ const KINDS = { session: 'Attend a session', stand: 'Visit a stand', activity: '
 async function loadList(selectId){
   try {
     L = await api('/events/' + eventId + '/hunts'); TZ = L.timezone || TZ;
-    if (!L.enabled) $('lead').textContent += ' The leaderboard is off for this event, so finishing earns no points until it is switched on.';
+    $('d-points').value = L.default_points;
+    $('h-points').placeholder = $('n-points').placeholder = 'Default (' + L.default_points + ')';
+    if (!L.enabled && !$('lead').dataset.off) { $('lead').dataset.off = '1'; $('lead').textContent += ' The leaderboard is off for this event, so finishing earns no points until it is switched on.'; }
     $('list').innerHTML = L.hunts.length ? '<div class="scroll"><table><thead><tr><th>Hunt</th><th>Open</th><th style="text-align:right">Tasks</th><th style="text-align:right">Started</th><th style="text-align:right">Finished</th><th style="text-align:right">Prizes</th></tr></thead><tbody>'
-      + L.hunts.map(h => '<tr class="pick' + (D && D.hunt.id === h.id ? ' sel' : '') + '" data-id="' + esc(h.id) + '"><td><b>' + esc(h.title) + '</b>' + (h.active ? '' : ' <span class="hint">(off)</span>') + '</td><td class="why">' + esc(when(h.starts_at)) + ' – ' + esc(when(h.ends_at)) + '</td>'
+      + L.hunts.map(h => '<tr class="pick' + (D && D.hunt.id === h.id ? ' sel' : '') + '" data-id="' + esc(h.id) + '" tabindex="0"><td><b>' + esc(h.title) + '</b>' + (h.active ? '' : ' <span class="hint">(off)</span>') + '</td><td class="why">' + esc(when(h.starts_at)) + ' – ' + esc(when(h.ends_at)) + '</td>'
         + '<td class="n">' + h.tasks + '</td><td class="n">' + h.started + '</td><td class="n">' + h.finished + '</td><td class="n">' + (h.winners_cap ? h.prizes_claimed + ' of ' + h.winners_cap : '—') + '</td></tr>').join('')
       + '</tbody></table></div>' : '<p class="empty">No hunts yet. Create one below.</p>';
     if (selectId) await open(selectId);
   } catch (err) { $('list').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
 }
 $('list').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) open(tr.dataset.id); });
+$('list').addEventListener('keydown', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); open(tr.dataset.id); } });
 
 async function open(id){
   D = await api('/events/' + eventId + '/hunts/' + id);
@@ -213,7 +221,7 @@ $('t-save').addEventListener('click', async () => {
 });
 
 function renderLive(){
-  const v = D.live, n = TASKS.length || 1;
+  const v = D.live;
   const steps = new Map((v.steps || []).map(s => [s.idx, s.n]));
   const rows = Array.from({ length: TASKS.length }, (_, i) => {
     const done = steps.get(i) || 0, w = v.started ? Math.round(100 * done / v.started) : 0;
@@ -224,7 +232,6 @@ function renderLive(){
       + (v.with_swaps ? ' ' + v.with_swaps + ' had tasks swapped in by steering.' : '')
       + (v.eta_first ? ' People still going are expected to finish between ' + esc(when(v.eta_first)) + ' and ' + esc(when(v.eta_last)) + (D.hunt.winners_cap ? ': plans differ per person, so a race for prizes is not equal for everyone.' : '.') : '') + '</p>'
       + '<div class="scroll"><table><thead><tr><th>Step</th><th style="text-align:right">Done by</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
-  void n;
 }
 
 $('h-save').addEventListener('click', async () => {
@@ -238,6 +245,12 @@ $('h-save').addEventListener('click', async () => {
 $('h-del').addEventListener('click', async () => {
   if (!confirm('Delete this hunt?')) return;
   try { await api('/events/' + eventId + '/hunts/' + D.hunt.id, { method:'DELETE' }); toast('Deleted'); $('detail').hidden = true; D = null; await loadList(); }
+  catch (err) { toast(err.message, true); }
+});
+$('d-save').addEventListener('click', async () => {
+  const n = Number($('d-points').value);
+  if ($('d-points').value === '' || !(n >= 0 && n <= 1000)) return toast('Enter points from 0 to 1000', true);
+  try { await api('/events/' + eventId + '/leaderboard/points', { method:'PATCH', body:{ points: { ...L.points, hunt: Math.round(n) } } }); toast('Default saved'); await loadList(D && D.hunt.id); }
   catch (err) { toast(err.message, true); }
 });
 $('n-save').addEventListener('click', async () => {

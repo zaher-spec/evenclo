@@ -15,9 +15,9 @@
 // The words follow docs/STEERING_PLAN.md §1: no scarcity, no countdown, no
 // counts, no guilt — and a missed day is never mentioned.
 
-import { settingsFor, inHoldout, streakDays, roomForNudges, roomTarget, betaMean } from './steering.js';
+import { settingsFor, inHoldout, streakDays, roomForNudges, roomTarget, betaMean, scoreVips, vipOn, coin } from './steering.js';
 import { expectations } from './steering-sim.js';
-import { simInputFor, servedGoals, goalItemKeys } from './steering-load.js';
+import { simInputFor, servedGoals, goalItemKeys, loadVips } from './steering-load.js';
 import { pushToParty, pushConfigured } from './push.js';
 import { safeTz } from './tz.js';
 
@@ -29,9 +29,51 @@ const localParts = (d, tz) => {
 };
 
 // ── the words (pure; scripts/test-steering-push.mjs reads them) ──
-export function sessionPushText(lang, { title, time, room }) {
-  if (lang === 'ar') return { title, body: room ? `تبدأ الساعة ${time} في ${room}.` : `تبدأ الساعة ${time}.` };
-  return { title, body: room ? `Starts at ${time} in ${room}.` : `Starts at ${time}.` };
+// `vip` (v2 §3): a high-value person this viewer has a reason to care about
+// who is attending, { name, party, state }. A fact about one named person,
+// never a count.
+export function sessionPushText(lang, { title, time, room, vip = null }) {
+  const team = vip && vip.party === 'exhibitor';
+  if (lang === 'ar') {
+    const who = vip && (team ? `فريق ${vip.name}` : vip.name);
+    // فريق is grammatically singular, as the app's card line words it.
+    const line = vip ? (vip.state === 'now' ? ` ${who} في القاعة الآن.` : ` ${who} سيحضرها.`) : '';
+    return { title, body: (room ? `تبدأ الساعة ${time} في ${room}.` : `تبدأ الساعة ${time}.`) + line };
+  }
+  const who = vip && (team ? `${vip.name}'s team` : vip.name), are = team ? 'are' : 'is';
+  const line = vip ? (vip.state === 'now' ? ` ${who} ${are} already there.` : ` ${who} ${are} attending.`) : '';
+  return { title, body: (room ? `Starts at ${time} in ${room}.` : `Starts at ${time}.`) + line };
+}
+
+// The marked person to name on one person's session push, or null. Same
+// scoring as a feed card (scoreVips) and the same coin, so the person sees the
+// line on a push exactly when they would on that day's card for it.
+async function pushVipsFor(pool, event, now) {
+  const vc = await loadVips(pool, event, { now });
+  if (!vc.vips.length) return null;
+  const { rows } = await pool.query(
+    `SELECT 'c' AS k, from_registrant_id::text AS a, to_registrant_id::text AS b FROM connections WHERE event_id = $1 AND status = 'accepted'
+     UNION ALL
+     SELECT 'g', m.id::text, coalesce(m.group_leader_id, m.id)::text FROM registrants m
+      WHERE m.event_id = $1 AND (m.group_leader_id IS NOT NULL
+        OR EXISTS (SELECT 1 FROM registrants x WHERE x.event_id = $1 AND x.group_leader_id = m.id))`, [event.id]);
+  // The feed's ties for everyone at once: connections both ways, and a
+  // delegation (rows grouped by their leader) ties everyone in it.
+  const ties = new Map(), add = (x, y) => (ties.get(x) || ties.set(x, new Set()).get(x)).add(y);
+  const parties = new Map();
+  for (const r of rows) {
+    if (r.k === 'c') { add(r.a, r.b); add(r.b, r.a); }
+    else (parties.get(r.b) || parties.set(r.b, []).get(r.b)).push(r.a);
+  }
+  for (const m of parties.values()) for (const x of m) for (const y of m) if (x !== y) add(x, y);
+  return (p, sessionId, today) => {
+    const scored = scoreVips(vc.vips, { interests: p.interests, ties: ties.get(p.id),
+      organicOf: (v) => v.kind === 'speaker'
+        ? Math.max(0, ...v.sessions.map(id => (p.bookmarks.has(`session:${id}`) ? 1 : p.rel[`session:${id}`] || 0)))
+        : v.kind === 'exhibitor' ? Math.max(0, ...Object.entries(p.rel).filter(([k]) => k.startsWith(`exhibitor:${v.id}@`)).map(([, r]) => r)) : 0 });
+    const vip = vipOn(`session:${sessionId}`, scored, vc.activity, p.id);
+    return vip ? { vip, shown: coin(`vip:${p.id}:session:${sessionId}:${today}`, settingsFor(event).vipShowShare) } : null;
+  };
 }
 // `streak` is true only when the person has been there every day so far; a
 // broken streak has no wording at all, so it cannot be worded badly.
@@ -46,9 +88,9 @@ export function digestText(lang, { titles, streak }) {
 async function claim(pool, event, rows, now, tz) {
   if (!rows.length) return [];
   const { rows: got } = await pool.query(
-    `INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, goal_key, position, steered, shadow, surface, shown_at)
-     SELECT $1, x.rid, x.kind, x.id, x.goal_key, 1, x.steered, x.shadow, 'push', $2
-       FROM json_to_recordset($3) AS x(rid uuid, kind text, id uuid, goal_key text, steered boolean, shadow boolean)
+    `INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, goal_key, position, steered, shadow, surface, shown_at, variant)
+     SELECT $1, x.rid, x.kind, x.id, x.goal_key, 1, x.steered, x.shadow, 'push', $2, x.variant
+       FROM json_to_recordset($3) AS x(rid uuid, kind text, id uuid, goal_key text, steered boolean, shadow boolean, variant jsonb)
       WHERE NOT EXISTS (SELECT 1 FROM steering_impressions i
                          WHERE i.event_id = $1 AND i.registrant_id = x.rid AND i.surface = 'push'
                            AND ((x.goal_key LIKE 'digest:%' AND i.goal_key = x.goal_key)
@@ -169,17 +211,23 @@ async function eventPushes(pool, event, { now, send }) {
     const left = new Map(soon.map(o => [o.key, Math.min(
       (capOf.get(o.key) ?? Infinity) - (issuedOf.get(o.key) || 0),
       roomForNudges({ expected: base[o.key], capacity: Number(o.s.capacity), issued: issuedOf.get(o.key) || 0, adoption: a, target: roomTarget(o.s, S) }))]));
-    const rows = [];
+    const rows = [], vips = new Map();
+    const vipFor = offers.length ? await pushVipsFor(pool, event, now) : null;
     for (const { p, o } of offers) {
       if (!(left.get(o.key) > 0)) continue;
       left.set(o.key, left.get(o.key) - 1);
       const hold = inHoldout(event.id, p.id, S.holdout);
-      rows.push({ rid: p.id, kind: 'session', id: o.s.id, goal_key: o.goal_key, steered: !hold, shadow: hold });
+      const v = !hold && vipFor ? vipFor(p, o.s.id, here.date) : null;
+      if (v?.shown) vips.set(p.id, v.vip);
+      rows.push({ rid: p.id, kind: 'session', id: o.s.id, goal_key: o.goal_key, steered: !hold, shadow: hold,
+        variant: v ? { vip: v.shown ? 'shown' : 'hidden' } : null });
     }
     for (const c of await claim(pool, event, rows, now, tz)) {
       if (c.shadow) { shadow++; continue; }
       const s = byKey.get(`session:${c.id}`);
-      const text = sessionPushText(lang.get(c.rid), { title: s.title, time: localParts(s.starts_at, tz).time, room: s.room });
+      const v = vips.get(c.rid);
+      const text = sessionPushText(lang.get(c.rid), { title: s.title, time: localParts(s.starts_at, tz).time, room: s.room,
+        vip: v ? { name: v.name, party: v.kind, state: v.state } : null });
       await send(pool, { registrantIds: [c.rid] }, { ...text, data: { type: 'session', session_id: c.id }, collapse: `steer-${c.id}` });
       sent++;
     }

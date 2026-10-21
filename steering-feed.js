@@ -17,7 +17,7 @@ import { safeTz } from './tz.js';
 import {
   settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
   chooseSteered, itemKey, roomTarget, soonness, boostPriority, lookalikeScore, kindRates, actionWeights, multiActionValue,
-  vipRelevance, vipOn, coin, bonusFor,
+  scoreVips, vipOn, coin, bonusFor,
 } from './steering.js';
 import { loadCatalog, goalItemKeys, loadProgress, feedActions, loadVips } from './steering-load.js';
 import { pointsFor } from './leaderboard.js';
@@ -272,11 +272,11 @@ function organicFor(ctx, event, viewer, S, now) {
   markVips(ctx, viewer, interests, saved, sessions, booths);
   sessions.sort((a, b) => b.r - a.r || +new Date(a.starts_at) - +new Date(b.starts_at));
   booths.sort((a, b) => b.r - a.r || String(a.name).localeCompare(String(b.name)));
-  // A fixed 2:1 interleave of sessions and stands, unless the organizer turns
-  // on P5's multi-action order (one value per card from this event's own
-  // organic action rates). Off by default: the stand-in cannot judge it.
+  // P5's multi-action order (one value per card from this event's own organic
+  // action rates) once there is enough of them; a fixed 2:1 interleave of
+  // sessions and stands until then, or when the organizer turns it off.
   let organic = [];
-  if (S.multiAction && ctx.actions) {
+  if (S.multiAction && ctx.actions && ctx.actions.reduce((a, r) => a + (Number(r.shown) || 0), 0) >= S.actionMinShown) {
     const rates = kindRates(ctx.actions, S.actionPrior), w = actionWeights(rates.mean);
     organic = [...sessions, ...booths].map(o => ({ o, v: multiActionValue(o.r, rates[o.kind], w) }))
       .sort((a, b) => b.v - a.v).map(x => x.o);
@@ -296,16 +296,11 @@ function organicFor(ctx, event, viewer, S, now) {
 function markVips(ctx, viewer, interests, saved, sessions, booths) {
   const vc = ctx.vipCtx;
   if (!vc || !vc.vips.length) return;
-  const mine = new Set(Object.keys(interests));
   const rOf = new Map([...sessions, ...booths].map(o => [itemKey(o), o.r]));
-  const scored = vc.vips.map(p => {
-    const shared = (p.interests || []).filter(i => mine.has(i)).length;
-    const connected = p.rids.some(r => ctx.ties.has(r));
-    const organic = p.kind === 'speaker'
+  const scored = scoreVips(vc.vips, { interests: new Set(Object.keys(interests)), ties: ctx.ties,
+    organicOf: (p) => p.kind === 'speaker'
       ? Math.max(0, ...p.sessions.map(id => (saved.has(id) ? 1 : rOf.get(`session:${id}`) || 0)))
-      : p.kind === 'exhibitor' ? rOf.get(`exhibitor:${p.id}`) || 0 : 0;
-    return { ...p, v: vipRelevance({ weight: p.weight, shared, connected, organic }) };
-  });
+      : p.kind === 'exhibitor' ? rOf.get(`exhibitor:${p.id}`) || 0 : 0 });
   for (const o of [...sessions, ...booths]) {
     const hit = vipOn(itemKey(o), scored, vc.activity, viewer.id);
     if (hit) o.vip = hit;

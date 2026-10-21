@@ -20,10 +20,10 @@ export const DEFAULTS = {
   capacityTarget: 0.90,   // sessions: the capacity price starts here
   // A room that does not scan people in cannot be watched, and has no scanned
   // history to calibrate its forecast either: on the stand-in the simulator
-  // expected ~55 in one and 122 came. So it is NOT steered at all, unless the
-  // organizer turns steerUnscanned on, and then only to capacityTarget −
-  // unscannedMargin. Added in P3: an unscanned day-2 room went 0.87 → 0.98.
-  steerUnscanned: 0,      // 0 = never steer toward an unscanned room; 1 = allow, with the margin
+  // expected ~55 in one and 122 came. So it is steered only to capacityTarget −
+  // unscannedMargin (P3: an unscanned day-2 room went 0.87 → 0.98 uncapped).
+  // On by default since 2026-10-21 (user decision); 0 keeps such rooms out.
+  steerUnscanned: 1,      // 0 = never steer toward an unscanned room; 1 = allow, with the margin
   unscannedMargin: 0.15,
   hardStop: 0.95,         // removed from candidates at/above
   lambdaCap: 2,           // capacity price scale (gain units)
@@ -61,9 +61,12 @@ export const DEFAULTS = {
   // marks a PAID pick "Featured"; DSA Art. 26(1) likely requires it in the EU.
   labelPaid: 0,
   // P5: order the organic feed by one multi-action value instead of the fixed
-  // 2:1 session/stand interleave. Off: the stand-in world cannot judge it (it
-  // models saves of organic sessions only), so it waits for a live event.
-  multiAction: 0,
+  // 2:1 session/stand interleave. On by default since 2026-10-21 (user
+  // decision), but only once the event has logged actionMinShown organic
+  // cards: on priors alone every kind has the same rates, the value is r̂
+  // alone, and session and stand r̂ are on different scales.
+  multiAction: 1,
+  actionMinShown: 500,
   actionPrior: [1, 20],   // Beta prior on each organic action rate (~5%)
   // Share of the people a boosted stand suits who ever get a steered card for
   // it over the event (A13: 0.05 on the stand-in with organizer goals on,
@@ -271,6 +274,16 @@ export const coin = (salt, share) => fnv1a(String(salt)) / 4294967296 < share;
 export function vipRelevance({ weight = 1, shared = 0, connected = false, organic = 0 }) {
   const r = Math.max(connected ? 1 : 0, shared > 0 ? 1 - Math.exp(-shared) : 0, Number(organic) || 0);
   return r > 0 ? Math.max(0, Number(weight) || 0) * r : 0;
+}
+
+// Every marked person scored for one viewer: a shared interest, a tie, or how
+// relevant their session or stand already is to them (organicOf(vip) → 0..1).
+// The feed and the session pushes both call it, so a push and a card cannot
+// disagree about who matters to this person.
+export function scoreVips(vips, { interests = new Set(), ties = new Set(), organicOf = () => 0 } = {}) {
+  return (vips || []).map(p => ({ ...p, v: vipRelevance({ weight: p.weight,
+    shared: (p.interests || []).filter(i => interests.has(i)).length,
+    connected: p.rids.some(r => ties.has(r)), organic: organicOf(p) }) }));
 }
 
 // The best marked person doing an item, for one viewer. vips: [{ key, v, state,

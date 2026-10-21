@@ -12,7 +12,8 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { applyLocalFields } from '../tz.js';
 import { t } from '../i18n.js';
 import { TASK_KINDS } from '../hunt.js';
-import { loadHunt, startRun, advanceRun, huntView, planTail, loadHuntCatalog } from '../hunt-load.js';
+import { loadHunt, startRun, advanceRun, huntView, planTail, loadHuntCatalog, huntPoints } from '../hunt-load.js';
+import { pointsFor } from '../leaderboard.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_TASKS = 12;
@@ -49,7 +50,7 @@ export default function huntRoutes(pool) {
           WHERE h.event_id = $1 AND h.active AND h.ends_at > now()
             AND EXISTS (SELECT 1 FROM hunt_tasks k WHERE k.hunt_id = h.id)
           ORDER BY h.starts_at`, [req.event.id, viewer.id]);
-      res.json({ hunts: rows.map(h => ({ ...h, total: h.total ?? h.tasks, prizes_claimed: h.winners_cap ? h.prizes_claimed : null,
+      res.json({ hunts: rows.map(h => ({ ...h, reward_points: huntPoints(h, req.event), total: h.total ?? h.tasks, prizes_claimed: h.winners_cap ? h.prizes_claimed : null,
         open: +new Date(h.starts_at) <= Date.now() })) });
     } catch (e) { next(e); }
   });
@@ -63,7 +64,7 @@ export default function huntRoutes(pool) {
       if (!hunt || !hunt.active) return res.status(404).json({ error: 'Hunt not found' });
       const { rows: [run] } = await pool.query(
         `SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, viewer.id, req.event.id]);
-      if (!run) return res.json({ id: hunt.id, title: hunt.title, i18n: hunt.i18n, prize: hunt.prize, reward_points: hunt.reward_points,
+      if (!run) return res.json({ id: hunt.id, title: hunt.title, i18n: hunt.i18n, prize: hunt.prize, reward_points: huntPoints(hunt, req.event),
         winners_cap: hunt.winners_cap, starts_at: hunt.starts_at, ends_at: hunt.ends_at, started: false });
       const fresh = await advanceRun(pool, req.event, hunt, run);
       res.json({ started: true, ...(await huntView(pool, req.event, hunt, fresh, { lang: lang(req) })) });
@@ -140,6 +141,7 @@ export function huntAdminRoutes(pool) {
                 (SELECT count(*) FROM hunt_runs r WHERE r.hunt_id = h.id AND r.prize_rank IS NOT NULL)::int AS prizes_claimed
            FROM hunts h WHERE h.event_id = $1 ORDER BY h.starts_at, h.created_at`, [ev.id]);
       res.json({ hunts: rows, enabled: !!ev.gamification_enabled, steering: !!ev.steering_enabled, timezone: ev.timezone,
+        default_points: pointsFor(ev).hunt, points: pointsFor(ev),
         starts_at: ev.starts_at, ends_at: ev.ends_at });
     } catch (e) { next(e); }
   });
