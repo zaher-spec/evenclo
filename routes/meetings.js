@@ -18,6 +18,7 @@ import express from 'express';
 import { resolveEvent, requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { readExhibitorToken } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { capacityOf, MAX_TABLES } from '../meeting-tables.js';
 import {
@@ -66,7 +67,7 @@ export default function meetingsRoutes(pool) {
     return v;
   };
 
-  const bookLimiter = rateLimitMiddleware(pool, { name: 'meeting_book', limit: 60, windowSec: 600 });
+  const bookLimiter = rateLimitMiddleware(pool, { name: 'meeting_book', limit: 60, windowSec: 600, keyFn: perPerson });
 
   // ── my meetings, my diary, my settings — one call, it's a whole screen ──
   router.get('/meetings', withEvent, gateEnabled, async (req, res, next) => {

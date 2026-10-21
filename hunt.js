@@ -39,24 +39,29 @@ export function evidenceTime(step, ev, now) {
 // The steps newly done, in order, from the steps already recorded and every
 // scan since the run started. Pure; the caller writes what comes back.
 // done: [{ idx, done_at, evidence }] (idx 0-based); evidence: rows as above.
+// A step with no place (a door scan, a meeting with another attendee) uses up
+// only its own scan, never every later one of its kind.
 export function walkSteps({ plan, done = [], startedAt, evidence, now = new Date() }) {
   const out = [];
   const usedRefs = new Set(done.map(d => d.evidence));
   const usedTargets = new Set();
-  for (const d of done) { const s = plan[d.idx]; if (s && s.target != null) usedTargets.add(`${s.kind}:${s.target}`); }
+  const placed = (t) => t != null && t !== 'null';
+  for (const d of done) { const s = plan[d.idx]; if (s && placed(s.target)) usedTargets.add(`${s.kind}:${s.target}`); }
   let prev = done.length ? Math.max(...done.map(d => ms(d.done_at))) : ms(startedAt);
   for (let idx = done.length; idx < plan.length; idx++) {
     const step = plan[idx];
     let best = null;
     for (const ev of evidence) {
-      if (usedRefs.has(ev.ref) || usedTargets.has(`${ev.kind}:${ev.target}`)) continue;
+      if (usedRefs.has(ev.ref) || (placed(ev.target) && usedTargets.has(`${ev.kind}:${ev.target}`))) continue;
       const t = evidenceTime(step, ev, now);
       if (t == null || !(t > prev) || t > ms(now)) continue;
       if (!best || t < best.t) best = { t, ev };
     }
     if (!best) break;
-    out.push({ idx, done_at: new Date(best.t), evidence: best.ev.ref, target: String(best.ev.target) });
-    usedRefs.add(best.ev.ref); usedTargets.add(`${best.ev.kind}:${best.ev.target}`);
+    const target = best.ev.target == null ? null : String(best.ev.target);
+    out.push({ idx, done_at: new Date(best.t), evidence: best.ev.ref, target });
+    usedRefs.add(best.ev.ref);
+    if (placed(target)) usedTargets.add(`${best.ev.kind}:${target}`);
     prev = best.t;
   }
   return out;

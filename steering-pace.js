@@ -12,6 +12,8 @@ import { settingsFor, piUpdate, curveFrac } from './steering.js';
 import { simInputFor, goalItemKeys } from './steering-load.js';
 import { activeBoosts } from './steering-boosts.js';
 import { expectations } from './steering-sim.js';
+import { dispatchSteeringPushes } from './steering-push.js';
+import { advanceHunts } from './hunt-load.js';
 import { safeTz } from './tz.js';
 
 // What a goal has actually got by `now`, in its own units: people in seats for
@@ -68,6 +70,25 @@ export async function goalActuals(pool, event, goals, { now = new Date(), input 
   return out;
 }
 
+const STEP_MS = 4.5 * 60000;
+
+// The whole steering sweep (pace, pushes, hunts), run by at most one caller at
+// a time across every instance. A push claim is check-then-insert and a hunt
+// re-plan logs nudges, so two overlapping sweeps would double both. A caller
+// that finds the lock taken skips: the other sweep is doing the same work.
+export async function runSteeringSweep(pool, { now = new Date() } = {}) {
+  const client = await pool.connect();
+  try {
+    const { rows: [l] } = await client.query(`SELECT pg_try_advisory_lock(hashtext('evenclo:steering-sweep')) AS ok`);
+    if (!l.ok) return { skipped: 'another sweep is running' };
+    try {
+      return { paced: await runSteeringPace(pool, { now }), pushes: await dispatchSteeringPushes(pool, { now }), hunts: await advanceHunts(pool, { now }) };
+    } finally {
+      await client.query(`SELECT pg_advisory_unlock(hashtext('evenclo:steering-sweep'))`).catch(() => {});
+    }
+  } finally { client.release(); }
+}
+
 // One pass over every live steering event. Returns how many goals moved.
 export async function runSteeringPace(pool, { now = new Date() } = {}) {
   const { rows: events } = await pool.query(
@@ -81,9 +102,13 @@ export async function runSteeringPace(pool, { now = new Date() } = {}) {
       `SELECT * FROM steering_goals WHERE event_id = $1 AND active AND NOT held_out`, [event.id]);
     const boosts = await activeBoosts(pool, event);
     if (!goals.length && !boosts.length) continue;
-    const { rows: states } = await pool.query(`SELECT key, urgency, integral FROM steering_state WHERE event_id = $1`, [event.id]);
+    const { rows: states } = await pool.query(`SELECT key, urgency, integral, updated_at FROM steering_state WHERE event_id = $1`, [event.id]);
     const state = new Map(states.map(s => [s.key, s]));
-    const actuals = await goalActuals(pool, event, goals, { now });
+    // The controller was tuned at one step per five minutes. Every instance's
+    // fallback sweep and Scheduler all call this, so a key stepped less than
+    // STEP_MS ago is left alone, or the gain would grow with the instance count.
+    const fresh = (key) => { const s = state.get(key); return s && +now - +new Date(s.updated_at) < STEP_MS; };
+    const actuals = await goalActuals(pool, event, goals.filter(g => !fresh(`goal:${g.id}`)), { now });
     for (const g of goals) {
       const a = actuals[g.id];
       if (!a || !(a.total > 0)) continue;
@@ -104,6 +129,7 @@ export async function runSteeringPace(pool, { now = new Date() } = {}) {
     // hours of being shown it by the boost — the attributed count the budget is
     // paced against (the report's incremental count is the honest one).
     for (const b of boosts) {
+      if (fresh(b.key)) continue;
       const { rows: [r] } = await pool.query(
         `SELECT count(DISTINCT i.registrant_id)::int AS n FROM steering_impressions i
            JOIN leads l ON l.event_id = $1 AND l.exhibitor_id = $3 AND l.registrant_id = i.registrant_id AND l.deleted_at IS NULL

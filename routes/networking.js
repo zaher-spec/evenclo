@@ -19,6 +19,7 @@ import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { loadDirectory, meetingSettings } from '../meetings.js';
 import { weightsFor, rankCandidates, loadSignals } from '../matchmaking.js';
@@ -35,8 +36,8 @@ export default function networkingRoutes(pool) {
   const withEvent = resolveEvent(pool);
   // Sending is the abuse vector — it puts text in a stranger's inbox — so it is
   // the tight one. Requesting is rarer still.
-  const msgLimiter = rateLimitMiddleware(pool, { name: 'net_msg', limit: 120, windowSec: 600 });
-  const reqLimiter = rateLimitMiddleware(pool, { name: 'net_connect', limit: 40, windowSec: 600 });
+  const msgLimiter = rateLimitMiddleware(pool, { name: 'net_msg', limit: 120, windowSec: 600, keyFn: perPerson });
+  const reqLimiter = rateLimitMiddleware(pool, { name: 'net_connect', limit: 40, windowSec: 600, keyFn: perPerson });
 
   // Every route starts here. Returns null for "not signed in", and 404s the
   // whole feature when the organizer has not switched it on — a disabled
@@ -168,7 +169,7 @@ export default function networkingRoutes(pool) {
   // Only the ?ai=1 pass costs money, so only it is limited. Everything here is
   // already behind a real registrant of this event; this stops one of them
   // holding the button down.
-  const aiLimiter = rateLimitMiddleware(pool, { name: 'match_rerank', limit: 40, windowSec: 3600 });
+  const aiLimiter = rateLimitMiddleware(pool, { name: 'match_rerank', limit: 40, windowSec: 3600, keyFn: perPerson });
   const limitAiOnly = (req, res, next) => (req.query.ai === '1' ? aiLimiter(req, res, next) : next());
 
   router.get('/networking/suggestions', withEvent, limitAiOnly, async (req, res, next) => {

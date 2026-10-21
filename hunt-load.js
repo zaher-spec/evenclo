@@ -101,10 +101,12 @@ const baseTasks = (tasks) => tasks.map((t, k) => ({ id: t.id, kind: t.kind, acce
 // shown (done ones and the current one, unless that can no longer be done);
 // the rest is planned from the person's last place, with the goals already in
 // the tail kept and, while the hunt has swaps to spare, new ones asked of
-// steering. preview: true writes nothing and logs nothing.
+// steering. Logs nothing: `nudges` are the impression rows, which the caller
+// logs only once its own write of the plan has won (two re-plans at once
+// would otherwise log every nudge twice).
 // keep: goal steps of the previous tail, kept rather than asked for again (the
 // person was already offered them; asking again would log a second nudge).
-export async function planTail(pool, event, hunt, rid, { fixed = [], keep = [], total, tasks, evidence, now = new Date(), preview = false } = {}) {
+export async function planTail(pool, event, hunt, rid, { fixed = [], keep = [], total, tasks, evidence, now = new Date() } = {}) {
   const cat = await loadHuntCatalog(pool, event, { now });
   tasks = tasks || await loadTasks(pool, hunt);
   const base = baseTasks(tasks);
@@ -136,10 +138,12 @@ export async function planTail(pool, event, hunt, rid, { fixed = [], keep = [], 
   // Only a pick the planner fitted is a nudge; a holdout's would-be pick is
   // logged as its shadow either way (the same decision, not shown).
   const placed = new Set(plan.steps.map(s => s.goal_key).filter(Boolean));
-  const rows = asked.rows.filter(r => r.shadow || placed.has(r.goal_key)).map(({ pick, ...r }) => r);
-  if (!preview && rows.length) await logImpressions(pool, event, { id: rid }, rows, 'hunt', now);
-  return { steps: [...fixed, ...plan.steps], eta: plan.eta, skipped_goals: plan.skipped_goals, dropped: plan.dropped };
+  const nudges = asked.rows.filter(r => r.shadow || placed.has(r.goal_key)).map(({ pick, ...r }) => r);
+  return { steps: [...fixed, ...plan.steps], eta: plan.eta, skipped_goals: plan.skipped_goals, dropped: plan.dropped, nudges };
 }
+const logNudges = async (pool, event, rid, p, now) => {
+  if (p.nudges.length) await logImpressions(pool, event, { id: rid }, p.nudges, 'hunt', now);
+};
 
 // How long a step really takes at THIS hunt: the median gap between one step
 // done and the next, once 20 have been seen (5–90 minutes). Until then the
@@ -183,6 +187,7 @@ export async function startRun(pool, event, hunt, rid, { now = new Date() } = {}
      SELECT $1, $2, $3, $4, $5, 1, $6 FROM hunts WHERE id = $1 AND event_id = $3
      ON CONFLICT (hunt_id, registrant_id) DO NOTHING RETURNING *`,
     [hunt.id, rid, event.id, now, JSON.stringify(p.steps), p.eta]);
+  if (run) await logNudges(pool, event, rid, p, now);
   return run || (await pool.query(`SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, rid, event.id])).rows[0];
 }
 
@@ -198,6 +203,9 @@ const loadSteps = async (pool, event, hunt, rid) => (await pool.query(
 // normal look re-plans, because the shown step is then behind what is done.
 export async function advanceRun(pool, event, hunt, run, { now = new Date(), claim = true, replan = true } = {}) {
   if (run.completed_at) return run;
+  // Nothing done after the hunt ends counts: that is what its end means. An
+  // ended hunt is only recorded, never re-planned (that would log nudges).
+  if (+now >= +new Date(hunt.ends_at)) { now = new Date(hunt.ends_at); replan = false; }
   const rid = run.registrant_id;
   const [steps, evidence] = await Promise.all([loadSteps(pool, event, hunt, rid), loadEvidence(pool, event, rid, run.started_at, now)]);
   const fresh = walkSteps({ plan: run.plan, done: steps, startedAt: run.started_at, evidence, now });
@@ -234,10 +242,15 @@ export async function advanceRun(pool, event, hunt, run, { now = new Date(), cla
   const fixed = plan.slice(0, expired ? done.length : done.length + 1);
   const keep = plan.slice(fixed.length).filter(s => s.goal_key);
   const p = await planTail(pool, event, hunt, rid, { fixed, keep, total: plan.length, evidence, now });
-  plan = p.steps;
+  // Written only over the plan this pass read: a second re-plan running at
+  // the same moment (the app and the sweep) loses, and logs nothing.
   const { rows: [r] } = await pool.query(
-    `UPDATE hunt_runs SET plan = $4, revealed = $5, plan_eta = $6 WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3 RETURNING *`,
-    [hunt.id, rid, event.id, JSON.stringify(plan), Math.min(plan.length, done.length + 1), p.eta]);
+    `UPDATE hunt_runs SET plan = $4, revealed = $5, plan_eta = $6
+      WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3 AND plan = $7::jsonb AND revealed = $8 RETURNING *`,
+    [hunt.id, rid, event.id, JSON.stringify(p.steps), Math.min(p.steps.length, done.length + 1), p.eta,
+      JSON.stringify(run.plan), run.revealed]);
+  if (!r) return (await pool.query(`SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, rid, event.id])).rows[0];
+  await logNudges(pool, event, rid, p, now);
   return r;
 }
 
@@ -247,15 +260,18 @@ export async function advanceRun(pool, event, hunt, run, { now = new Date(), cla
 // rank, every run one step from the end is brought up to date; then, under a
 // lock on the hunt, ranks go to finished runs in completed_at order. The
 // unique index on (hunt_id, prize_rank) is the backstop.
-export async function claimPrizes(pool, event, hunt, { now = new Date() } = {}) {
+// upToDate: the caller has just advanced every open run (the sweep).
+export async function claimPrizes(pool, event, hunt, { now = new Date(), upToDate = false } = {}) {
   if (!hunt.winners_cap) return [];
   // Every open run, recorded but not re-planned (that is the slow part): a
   // runner who never opened the app has no steps recorded at all yet.
   // shortcut: one pass over every open run per finish; fine for hundreds of
   // hunters, batch the evidence read if a hunt ever has thousands.
-  const { rows: open } = await pool.query(
-    `SELECT * FROM hunt_runs WHERE hunt_id = $1 AND event_id = $2 AND completed_at IS NULL`, [hunt.id, event.id]);
-  for (const r of open) await advanceRun(pool, event, hunt, r, { now, claim: false, replan: false });
+  if (!upToDate) {
+    const { rows: open } = await pool.query(
+      `SELECT * FROM hunt_runs WHERE hunt_id = $1 AND event_id = $2 AND completed_at IS NULL`, [hunt.id, event.id]);
+    for (const r of open) await advanceRun(pool, event, hunt, r, { now, claim: false, replan: false });
+  }
   const client = await pool.connect();
   let won = [];
   try {
@@ -364,7 +380,7 @@ export async function advanceHunts(pool, { now = new Date() } = {}) {
       n++;
       const { rows: runs } = await pool.query(`SELECT * FROM hunt_runs WHERE hunt_id = $1 AND event_id = $2 AND completed_at IS NULL`, [hunt.id, event.id]);
       for (const r of runs) { await advanceRun(pool, event, hunt, r, { now, claim: false }); advanced++; }
-      if (hunt.winners_cap) await claimPrizes(pool, event, hunt, { now });
+      if (hunt.winners_cap) await claimPrizes(pool, event, hunt, { now, upToDate: true });
     }
   }
   return { hunts: n, advanced };

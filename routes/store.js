@@ -34,6 +34,7 @@ import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { earnedFor } from '../leaderboard.js';
 import { pushToParty } from '../push.js';
@@ -64,8 +65,8 @@ export default function storeRoutes(pool) {
 
   // Swapping is cheap to serve and irreversible for the attendee, so the limit
   // is about a stuck finger rather than about load.
-  const swapLimiter = rateLimitMiddleware(pool, { name: 'perk_swap', limit: 30, windowSec: 3600 });
-  const burnLimiter = rateLimitMiddleware(pool, { name: 'perk_burn', limit: 300, windowSec: 600 });
+  const swapLimiter = rateLimitMiddleware(pool, { name: 'perk_swap', limit: 30, windowSec: 3600, keyFn: perPerson });
+  const burnLimiter = rateLimitMiddleware(pool, { name: 'perk_burn', limit: 300, windowSec: 600, keyFn: perPerson });
 
   // The store exists only where the leaderboard does — it spends the points that
   // screen earns. A 404 rather than a 403 for the reason routes/networking.js

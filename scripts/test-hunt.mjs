@@ -49,6 +49,16 @@ t('steps already recorded are kept and the walk continues after them', () => {
   const r = walkSteps({ plan, done: [{ idx: 0, done_at: T(1), evidence: 'lead:A1' }], startedAt: T(0), evidence: [lead('A', 1), lead('B', 3)], now: T(5) });
   eq(r.length, 1); eq(r[0].idx, 1);
 });
+t('two door-scan steps: the second door scan counts, the first one is not reused', () => {
+  const gates = [{ kind: 'gate', accept: [] }, { kind: 'stand', accept: ['A'], target: 'A' }, { kind: 'gate', accept: [] }];
+  const gate = (m) => ({ kind: 'gate', target: null, at: T(m), ref: `gate:${m}` });
+  const r = walkSteps({ plan: gates, startedAt: T(0), evidence: [gate(1), lead('A', 5), gate(9)], now: T(30) });
+  eq(r.length, 3); eq(r[2].evidence, 'gate:9'); eq(r[0].target, null, 'no place is stored as null, not "null"');
+  // A run recorded before this fix stored the text "null"; it must not block either.
+  const old = walkSteps({ plan: gates.map((s, k) => (k === 0 ? { ...s, target: 'null' } : s)), done: [{ idx: 0, done_at: T(1), evidence: 'gate:1' }],
+    startedAt: T(0), evidence: [gate(1), lead('A', 5), gate(9)], now: T(30) });
+  eq(old.length, 2); eq(old[1].evidence, 'gate:9');
+});
 t('milestones: four moments, never one per finisher', () => {
   eq(milestonesFor(0, 10).join(), '');
   eq(milestonesFor(1, 10).join(), 'first');

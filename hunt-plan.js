@@ -33,11 +33,23 @@ export const HUNT_DEFAULTS = {
   towardWeight: 0.5,      // seconds of cost per metre walked away from a pending goal
   orderEpsilon: 1,        // seconds per place a base task moves from its organizer position
   poolScan: 5,            // for "any of these", only the nearest few are tried per step
-  beam: 400,              // partial plans kept per step
+  beam: 100,              // partial plans kept per step
 };
 
 const MIN = 60000;
 const placeKey = (kind, id) => (kind === 'stand' || kind === 'meeting' ? `exhibitor:${id}` : `${kind}:${id}`);
+// cat.places looked up without building a key string per expansion (the
+// planner's hottest line before this).
+const placeIdx = new WeakMap();
+function placeOf(cat, kind, id) {
+  let byKind = placeIdx.get(cat);
+  if (!byKind) placeIdx.set(cat, byKind = new Map());
+  let m = byKind.get(kind);
+  if (!m) byKind.set(kind, m = new Map());
+  let p = m.get(id);
+  if (p === undefined) m.set(id, p = cat.places.get(placeKey(kind, id)) || null);
+  return p;
+}
 
 // Straight-line metres between two places on the venue's level frame (x/y in
 // metres), with a fixed cost for changing level. null when either is unknown.
@@ -52,15 +64,20 @@ export function walkSeconds(a, b, o = HUNT_DEFAULTS) {
 const metres = (a, b, o) => (!a || !b || !Number.isFinite(a.x) || !Number.isFinite(b.x) ? null
   : Math.hypot(a.x - b.x, a.y - b.y) * o.detour + (a.level_id !== b.level_id ? o.levelChangeSeconds * o.walkMps : 0));
 
+// Parsed session times: Date parsing was the planner's single biggest cost.
+const spans = new WeakMap();
+
 // One step from a place at time t to a target. Returns arrival, departure and
 // the place, or null when a session's window cannot be met.
 function visit(kind, id, from, t, minMinutes, cat, o) {
-  const place = id != null ? cat.places.get(placeKey(kind, id)) || null : null;
+  const place = id != null ? placeOf(cat, kind, id) : null;
   const arrive = t + walkSeconds(from, place, o) * 1000;
   if (kind === 'session') {
     const s = cat.sessions.get(String(id));
     if (!s) return null;
-    const start = +new Date(s.starts_at), end = +new Date(s.ends_at);
+    let w = spans.get(s);
+    if (!w) spans.set(s, w = [+new Date(s.starts_at), +new Date(s.ends_at)]);
+    const [start, end] = w;
     if (arrive > start + o.lateMinutes * MIN) return null;
     // Early is fine: they wait for it to start (the wait is part of the cost).
     const stay = minMinutes ? minMinutes * MIN : Math.max(0, end - start);
@@ -83,7 +100,7 @@ function targetsFor(item, isUsed, from, cat, o, memo) {
   let list = byPlace.get(from);
   if (!list) {
     const ids = item.accept && item.accept.length ? item.accept : (cat.targets[item.kind] || []);
-    list = ids.map(String).map(id => ({ id, d: walkSeconds(from, cat.places.get(placeKey(item.kind, id)), o) }))
+    list = ids.map(String).map(id => ({ id, d: walkSeconds(from, placeOf(cat, item.kind, id), o) }))
       .sort((a, b) => a.d - b.d).map(x => x.id);
     byPlace.set(from, list);
   }
@@ -165,6 +182,7 @@ function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks
     const freeAhead = len - pos - 1 - [...lockedAt.keys()].filter(p => p > pos).length;
     for (const st of layer) {
       const isUsed = usedBy(st);
+      const before = goalIdx.map(j => metres(st.place, goalPlaces[j], o));
       const choices = lockedAt.has(pos) ? [lockedAt.get(pos)] : free.filter(i => !(st.mask & (1 << i)));
       for (const i of choices) {
         const mask = st.mask | (1 << i);
@@ -179,10 +197,11 @@ function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks
           // Walking away from a goal still ahead costs extra: the steps before a
           // far goal should bring the person closer to it.
           let away = 0;
-          for (const j of goalIdx) {
+          for (let g = 0; g < goalIdx.length; g++) {
+            const j = goalIdx[g];
             if (mask & (1 << j)) continue;
-            const before = metres(st.place, goalPlaces[j], o), after = metres(v.place, goalPlaces[j], o);
-            if (before != null && after != null && after > before) away += after - before;
+            const after = metres(v.place, goalPlaces[j], o);
+            if (before[g] != null && after != null && after > before[g]) away += after - before[g];
           }
           const moved = it.base ? Math.abs(pos - it.order) : 0;
           const cost = st.cost + (v.leave - st.t) / 1000 + away * o.towardWeight + moved * o.orderEpsilon;

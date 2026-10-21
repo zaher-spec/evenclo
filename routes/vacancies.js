@@ -16,6 +16,7 @@ import { resolveEvent } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { snapshotToPairs, postLeadWebhook } from '../lead-retrieval.js';
 import { fireWebhooks } from '../webhooks.js';
@@ -76,7 +77,7 @@ export default function vacanciesRoutes(pool) {
   const gate = requireExhibitor(pool);
   // Applying hands a CV to a company and emails nobody, but it writes a lead
   // and fires two webhooks, so it gets the enquiry's fuse.
-  const applyLimiter = rateLimitMiddleware(pool, { name: 'job_apply', limit: 40, windowSec: 600 });
+  const applyLimiter = rateLimitMiddleware(pool, { name: 'job_apply', limit: 40, windowSec: 600, keyFn: perPerson });
 
   const careerOnly = (req, res, next) =>
     (req.event && req.event.career_fair ? next() : res.status(404).json({ error: 'Not a career fair' }));

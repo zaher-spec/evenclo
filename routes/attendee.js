@@ -26,6 +26,7 @@ import multer from 'multer';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer, readAttendeeToken } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson, perSession } from '../rate-keys.js';   // per person, not per hall wifi
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { safeTz } from '../tz.js';
 import { t } from '../i18n.js';
@@ -463,7 +464,7 @@ export default function attendeeRoutes(pool) {
   // because it is the whole exhibitor list — logos, links and booth codes — and
   // an unlimited public endpoint that returns a list is a scrape waiting to
   // happen. Loose enough that a phone paging through the hall never sees it.
-  const directoryLimiter = rateLimitMiddleware(pool, { name: 'directory', limit: 120, windowSec: 600 });
+  const directoryLimiter = rateLimitMiddleware(pool, { name: 'directory', limit: 120, windowSec: 600, keyFn: perSession });
 
   // ── app telemetry (migration 075) ───────────────────────────────────────
   // What the app is actually used for, so the organizer's analytics screen can
@@ -477,7 +478,7 @@ export default function attendeeRoutes(pool) {
   // countable dimension rather than an open write channel into the database —
   // and it is what stops a future screen quietly logging a title, an email or a
   // search query into a table the organizer exports.
-  const telemetryLimiter = rateLimitMiddleware(pool, { name: 'app_telemetry', limit: 60, windowSec: 600 });
+  const telemetryLimiter = rateLimitMiddleware(pool, { name: 'app_telemetry', limit: 60, windowSec: 600, keyFn: perPerson });
   const MAX_BATCH = 50;
   const SLUG = /^[a-z][a-z0-9_.]{0,39}$/;
 

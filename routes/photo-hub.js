@@ -27,6 +27,7 @@ import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer, readAttendeeToken } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { pushToParty } from '../push.js';
 import { t } from '../i18n.js';
 import {
@@ -86,8 +87,8 @@ export default function photoHubRoutes(pool) {
   // bucket. The read limiter is loose because scrolling a wall is the whole
   // point of it; the like limiter sits between them because a double-tap is
   // idempotent anyway (the primary key sees to that).
-  const postLimiter = rateLimitMiddleware(pool, { name: 'photohub_post', limit: 20, windowSec: 3600 });
-  const writeLimiter = rateLimitMiddleware(pool, { name: 'photohub_write', limit: 200, windowSec: 600 });
+  const postLimiter = rateLimitMiddleware(pool, { name: 'photohub_post', limit: 20, windowSec: 3600, keyFn: perPerson });
+  const writeLimiter = rateLimitMiddleware(pool, { name: 'photohub_write', limit: 200, windowSec: 600, keyFn: perPerson });
 
   // ── the gate ─────────────────────────────────────────────────────────────
   //

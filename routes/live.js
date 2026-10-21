@@ -23,6 +23,7 @@ import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { respondentKey, aggregateQuestion, surveyClosedReason } from '../survey-model.js';
 import { t } from '../i18n.js';
 
@@ -146,8 +147,8 @@ export default function liveRoutes(pool) {
   const withEvent = resolveEvent(pool);
   // Asking is the abuse vector — it puts text on a projector — so it is the
   // tight one. Voting is a tap people repeat while making up their mind.
-  const askLimiter  = rateLimitMiddleware(pool, { name: 'live_ask',  limit: 20,  windowSec: 600 });
-  const voteLimiter = rateLimitMiddleware(pool, { name: 'live_vote', limit: 300, windowSec: 600 });
+  const askLimiter  = rateLimitMiddleware(pool, { name: 'live_ask',  limit: 20,  windowSec: 600, keyFn: perPerson });
+  const voteLimiter = rateLimitMiddleware(pool, { name: 'live_vote', limit: 300, windowSec: 600, keyFn: perPerson });
 
   router.get('/live/:sessionId', withEvent, async (req, res, next) => {
     try {

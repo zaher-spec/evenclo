@@ -8,6 +8,7 @@ import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';
 import { t } from '../i18n.js';
 import { buildFeed, buildDay, venueDate, promoteFor } from '../steering-feed.js';
 import { loadProgress, loadBonuses, loadDaysAttended, loadPersonalBonuses } from '../steering-load.js';
@@ -20,8 +21,11 @@ export default function steeringRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
   // A save or a dismissal is one tap; loose enough for someone planning a day,
-  // tight enough to stop a loop.
-  const tapLimiter = rateLimitMiddleware(pool, { name: 'feed_tap', limit: 300, windowSec: 600 });
+  // tight enough to stop a loop. Per attendee, never per IP: a hall on one
+  // wifi is one address. Reads get their own, looser limit — a feed open is
+  // two dozen queries and a write, and a loop on it should not be free.
+  const tapLimiter = rateLimitMiddleware(pool, { name: 'feed_tap', limit: 300, windowSec: 600, keyFn: perPerson });
+  const readLimiter = rateLimitMiddleware(pool, { name: 'feed_read', limit: 600, windowSec: 600, keyFn: perPerson });
 
   // attendeeViewer resolves who; the attendee type is what social proof
   // counts against ("people registered as Delegate saved this").
@@ -33,7 +37,7 @@ export default function steeringRoutes(pool) {
     return { ...viewer, attendee_type_id: r?.attendee_type_id || null };
   }
 
-  router.get('/feed', withEvent, async (req, res, next) => {
+  router.get('/feed', withEvent, readLimiter, async (req, res, next) => {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const { items } = await buildFeed(pool, req.event, viewer);
@@ -44,7 +48,7 @@ export default function steeringRoutes(pool) {
   // A Home rail (Highlighted sessions, Exhibitors) sends the ids it holds and
   // gets back the one to show first, or null. Only one of its own ids can come
   // back, so the rail is re-ordered, never added to.
-  router.post('/feed/promote', withEvent, async (req, res, next) => {
+  router.post('/feed/promote', withEvent, readLimiter, async (req, res, next) => {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const kind = req.body?.kind;
@@ -56,7 +60,7 @@ export default function steeringRoutes(pool) {
 
   // A draft of one venue day. Defaults to today on the venue's clock, or the
   // first day before the event starts.
-  router.get('/feed/day', withEvent, async (req, res, next) => {
+  router.get('/feed/day', withEvent, readLimiter, async (req, res, next) => {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const ev = req.event;

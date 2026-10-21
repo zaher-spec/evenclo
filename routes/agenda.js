@@ -27,6 +27,7 @@ import { resolveEvent } from '../auth.js';
 import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { appLink } from '../app-links.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { recommendSessions, coverage } from '../session-recommendations.js';
 
@@ -155,7 +156,7 @@ export default function agendaRoutes(pool) {
   const withEvent = resolveEvent(pool);
   // A save is one row by a link-holder, so this is loose enough never to be hit
   // by someone building their day and tight enough to stop a loop.
-  const saveLimiter = rateLimitMiddleware(pool, { name: 'agenda_save', limit: 300, windowSec: 600 });
+  const saveLimiter = rateLimitMiddleware(pool, { name: 'agenda_save', limit: 300, windowSec: 600, keyFn: perPerson });
 
   router.get('/agenda', withEvent, async (req, res, next) => {
     try {

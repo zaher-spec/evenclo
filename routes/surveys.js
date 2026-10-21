@@ -17,6 +17,7 @@ import { resolveEvent } from '../auth.js';
 import { attendeeViewer, personalLinkToken } from '../attendee-auth.js';
 import { localize, t } from '../i18n.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { respondentKey, surveyClosedReason, validateAnswers } from '../survey-model.js';
 import { fireWebhooks } from '../webhooks.js';
 
@@ -79,7 +80,7 @@ export async function loadSurvey(pool, event, { id, req = null, lang = 'en' } = 
 
 export default function surveysRoutes(pool) {
   const router = express.Router();
-  const submitLimiter = rateLimitMiddleware(pool, { name: 'survey_submit', limit: 30, windowSec: 600 });
+  const submitLimiter = rateLimitMiddleware(pool, { name: 'survey_submit', limit: 30, windowSec: 600, keyFn: perPerson });
   // Resolved per route rather than relying on the ambient middleware, so this
   // router is self-contained wherever it is mounted — the same call
   // routes/seating.js and routes/exhibit.js make.

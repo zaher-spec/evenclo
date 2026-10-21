@@ -27,6 +27,7 @@ import { resolveEvent } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { boostReport } from '../steering-boosts.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
@@ -103,9 +104,9 @@ export default function exhibitorProductsRoutes(pool) {
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
   // Enquiring emails a stand and writes a lead, so it is the one that needs a
   // fuse. Reading a catalogue does not.
-  const askLimiter = rateLimitMiddleware(pool, { name: 'product_enquiry', limit: 30, windowSec: 600 });
+  const askLimiter = rateLimitMiddleware(pool, { name: 'product_enquiry', limit: 30, windowSec: 600, keyFn: perPerson });
   // Checkout reaches a third party's gateway, so it gets its own, tighter fuse.
-  const checkoutLimiter = rateLimitMiddleware(pool, { name: 'exhibitor_checkout', limit: 15, windowSec: 600 });
+  const checkoutLimiter = rateLimitMiddleware(pool, { name: 'exhibitor_checkout', limit: 15, windowSec: 600, keyFn: perPerson });
 
   const shape = (p) => ({
     id: p.id, exhibitor_id: p.exhibitor_id, name: p.name, sku: p.sku || null,

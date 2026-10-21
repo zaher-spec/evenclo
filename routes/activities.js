@@ -27,6 +27,7 @@ import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { pushToParty } from '../push.js';
 import { t } from '../i18n.js';
 import { generateQrCodePng } from '../email.js';
@@ -55,8 +56,8 @@ export default function activityRoutes(pool) {
   const withEvent = resolveEvent(pool);
   const exhibitorGate = requireExhibitor(pool);
 
-  const joinLimiter = rateLimitMiddleware(pool, { name: 'activity_join', limit: 60, windowSec: 3600 });
-  const staffLimiter = rateLimitMiddleware(pool, { name: 'activity_staff', limit: 600, windowSec: 600 });
+  const joinLimiter = rateLimitMiddleware(pool, { name: 'activity_join', limit: 60, windowSec: 3600, keyFn: perPerson });
+  const staffLimiter = rateLimitMiddleware(pool, { name: 'activity_staff', limit: 600, windowSec: 600, keyFn: perPerson });
 
   async function shopper(req, res) {
     const viewer = await attendeeViewer(pool, req.event, req);

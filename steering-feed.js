@@ -186,11 +186,13 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
         GROUP BY 1`, [event.id, now])).rows.map(r => [r.sid, r.n]))),
     // P5: organic action rates, read only when the multi-action order is on.
     settingsFor(event).multiAction ? cached(`actions:${event.id}`, ttl, () => feedActions(pool, event)) : null,
-    // Stand impressions today, for the exposure floor.
-    pool.query(
+    // Stand impressions today, for the exposure floor. Every stand card shown
+    // today is a row, so this is event-wide and cached like the other
+    // event-wide reads: a soft floor does not need to-the-second counts.
+    cached(`standShown:${event.id}`, ttl, async () => (await pool.query(
       `SELECT item_id::text AS id, count(*)::int AS n FROM steering_impressions
         WHERE event_id = $1 AND item_kind = 'exhibitor' AND NOT shadow
-          AND (shown_at AT TIME ZONE $2)::date = $3::date GROUP BY 1`, [event.id, tz, today]),
+          AND (shown_at AT TIME ZONE $2)::date = $3::date GROUP BY 1`, [event.id, tz, today])).rows),
     // v2: the organizer's high-value people and what they are doing (60 s,
     // like the rest of the event-wide reads).
     cached(`vips:${event.id}`, ttl, () => loadVips(pool, event, { now, atStandMinutes: AT_STAND_MINUTES })),
@@ -205,15 +207,19 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
           OR EXISTS (SELECT 1 FROM registrants x WHERE x.event_id = $1 AND x.group_leader_id = me.id))`, [event.id, viewer.id]),
     // Bonus points already offered today: the per-day cap counts offers, so
     // what can be earned is capped too. Shadows count, so both arms decide alike.
+    // One item offered on every refresh is one offer, at its largest — the
+    // `max` per item BONUS_SQL pays by; a plain sum spent the cap on reloads.
     pool.query(
-      `SELECT coalesce(sum(bonus_points), 0)::int AS n FROM steering_impressions
-        WHERE event_id = $1 AND registrant_id = $2 AND bonus_points > 0
-          AND (shown_at AT TIME ZONE $3)::date = $4::date`, [event.id, viewer.id, tz, today]),
+      `SELECT coalesce(sum(x), 0)::int AS n FROM (
+         SELECT max(bonus_points) AS x FROM steering_impressions
+          WHERE event_id = $1 AND registrant_id = $2 AND bonus_points > 0
+            AND (shown_at AT TIME ZONE $3)::date = $4::date
+          GROUP BY item_kind, item_id) o`, [event.id, viewer.id, tz, today]),
   ]);
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
     state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
-    boostCtx, trend, actions, standShown: standShown.rows, window: [event.starts_at, event.ends_at || event.starts_at],
+    boostCtx, trend, actions, standShown, window: [event.starts_at, event.ends_at || event.starts_at],
     vipCtx, ties: new Set(ties.rows.map(r => r.id)), offeredToday: offered.rows[0].n };
 }
 
@@ -357,7 +363,12 @@ function liveBoosts(ctx, viewer, S, now) {
 
 function limitsFor(ctx, candidates, S) {
   const { catalog, population, saves } = ctx.ew;
-  const caps = Object.fromEntries(ctx.caps.map(c => [`${c.kind}:${c.id}`, c.cap]));
+  // A goal item with no stored cap has not been capped yet (the recompute after
+  // a goal write is still running, or failed): it gets none, never Infinity —
+  // a goal is never served uncapped. Boost items carry no caps; their budget is.
+  const caps = {};
+  for (const g of ctx.goals) for (const k of goalItemKeys(g, catalog, ctx.tz)) caps[k] = 0;
+  for (const c of ctx.caps) caps[`${c.kind}:${c.id}`] = c.cap;
   // Caps are in feed nudges (the simulator's adoption). A hunt step is
   // followed at the hunt rate, so it uses up huntFollow / adoption of them.
   const adoption = betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n);

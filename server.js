@@ -85,10 +85,8 @@ import exhibitorMobileAuthRoutes from './routes/exhibitor-mobile.js';
 import speakerPortalRoutes from './routes/speaker-portal.js';
 import networkingRoutes from './routes/networking.js';
 import steeringRoutes from './routes/steering.js';
-import { runSteeringPace } from './steering-pace.js';
-import { dispatchSteeringPushes } from './steering-push.js';
+import { runSteeringSweep } from './steering-pace.js';
 import huntRoutes, { huntAdminRoutes } from './routes/hunts.js';
-import { advanceHunts } from './hunt-load.js';
 import exhibitorProductsRoutes from './routes/exhibitor-products.js';
 import vacanciesRoutes, { loadJobBoard, loadInterests, appliedKeys } from './routes/vacancies.js';
 import { renderJobsHtml } from './jobs-renderer.js';
@@ -426,7 +424,7 @@ app.post('/internal/cron/steering-pace', async (req, res) => {
   __lastCronCheck = Date.now();
   // Treasure hunts ride the same loop: every open run brought up to date, so a
   // finisher who never opens the app is still ranked by when they finished.
-  try { res.json({ paced: await runSteeringPace(pool), pushes: await dispatchSteeringPushes(pool), hunts: await advanceHunts(pool) }); }
+  try { res.json(await runSteeringSweep(pool)); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
@@ -465,7 +463,7 @@ app.use((req, res, next) => {
     dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
     sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
     dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
-    runSteeringPace(pool).then(() => dispatchSteeringPushes(pool)).then(() => advanceHunts(pool)).catch(err => console.error('steering:', err.message));
+    runSteeringSweep(pool).catch(err => console.error('steering:', err.message));
     runVenueRetention(pool).catch(err => console.error('venue-retention:', err.message));
   }
   next();

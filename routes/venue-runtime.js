@@ -19,6 +19,7 @@ import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { fixesFrom } from '../venue-fixes.js';
 
 const CONSENT_SCOPES = new Set(['navigation_local', 'analytics', 'share', 'proximity_marketing']);
@@ -84,9 +85,9 @@ export default function venueRuntimeRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
 
-  const radioLimiter = rateLimitMiddleware(pool, { name: 'venue_radio', limit: 60, windowSec: 600 });
-  const samplesLimiter = rateLimitMiddleware(pool, { name: 'venue_samples', limit: 60, windowSec: 600 });
-  const shareLimiter = rateLimitMiddleware(pool, { name: 'venue_share', limit: 20, windowSec: 600 });
+  const radioLimiter = rateLimitMiddleware(pool, { name: 'venue_radio', limit: 60, windowSec: 600, keyFn: perPerson });
+  const samplesLimiter = rateLimitMiddleware(pool, { name: 'venue_samples', limit: 60, windowSec: 600, keyFn: perPerson });
+  const shareLimiter = rateLimitMiddleware(pool, { name: 'venue_share', limit: 20, windowSec: 600, keyFn: perPerson });
 
   async function loadEventVenue(eventId) {
     const { rows } = await pool.query(`SELECT * FROM event_venues WHERE event_id = $1`, [eventId]);

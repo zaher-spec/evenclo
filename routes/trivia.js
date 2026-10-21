@@ -17,6 +17,7 @@ import { resolveEvent, requireTenantUser, adminOrReadOnly, ownRoutes } from '../
 import { attendeeViewer } from '../attendee-auth.js';
 import { readExhibitorToken } from '../exhibitor-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { pushToEvent } from '../push.js';
 import { pointsFor } from '../leaderboard.js';
 import { applyLocalFields } from '../tz.js';
@@ -183,7 +184,7 @@ export async function dispatchDueTrivia(pool) {
 export default function triviaRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
-  const answerLimiter = rateLimitMiddleware(pool, { name: 'trivia_answer', limit: 120, windowSec: 3600 });
+  const answerLimiter = rateLimitMiddleware(pool, { name: 'trivia_answer', limit: 120, windowSec: 3600, keyFn: perPerson });
 
   // Signed in, either app — the same rule announcements follow, and for the
   // same reason: this is addressed to the people at the event.

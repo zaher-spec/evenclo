@@ -209,7 +209,7 @@ async function eventPushes(pool, event, { now, send }) {
     const slotItems = input.items.filter(i => soon.some(o => o.key === i.key || (o.s && new Date(o.s.starts_at).toISOString() === i.slot)));
     const base = expectations(input.people, slotItems, {}, { ...input.rates, adoption: 0 });
     const left = new Map(soon.map(o => [o.key, Math.min(
-      (capOf.get(o.key) ?? Infinity) - (issuedOf.get(o.key) || 0),
+      (capOf.get(o.key) ?? 0) - (issuedOf.get(o.key) || 0),   // no stored cap yet: none, never Infinity
       roomForNudges({ expected: base[o.key], capacity: Number(o.s.capacity), issued: issuedOf.get(o.key) || 0, adoption: a, target: roomTarget(o.s, S) }))]));
     const rows = [], vips = new Map();
     const vipFor = offers.length ? await pushVipsFor(pool, event, now) : null;

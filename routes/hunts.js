@@ -9,6 +9,7 @@ import express from 'express';
 import { resolveEvent, requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
+import { perPerson } from '../rate-keys.js';
 import { applyLocalFields } from '../tz.js';
 import { t } from '../i18n.js';
 import { TASK_KINDS } from '../hunt.js';
@@ -23,7 +24,8 @@ const TARGET_TABLE = { session: 'sessions', stand: 'exhibitors', meeting: 'exhib
 export default function huntRoutes(pool) {
   const router = express.Router();
   const withEvent = resolveEvent(pool);
-  const tap = rateLimitMiddleware(pool, { name: 'hunt_tap', limit: 120, windowSec: 600 });
+  // Per attendee, never per IP: a hall on one wifi would share 120 starts.
+  const tap = rateLimitMiddleware(pool, { name: 'hunt_tap', limit: 120, windowSec: 600, keyFn: perPerson });
 
   // Only a confirmed attendee plays; stand staff do not.
   async function gate(req, res) {
@@ -282,7 +284,7 @@ export function huntAdminRoutes(pool) {
       if (!UUID_RE.test(rid)) return res.status(400).json({ error: 'Pick an attendee' });
       const { rows: [r] } = await pool.query(`SELECT id, full_name FROM registrants WHERE id = $1 AND event_id = $2`, [rid, ev.id]);
       if (!r) return res.status(400).json({ error: 'That attendee is not part of this event' });
-      const p = await planTail(pool, ev, h, rid, { preview: true });
+      const p = await planTail(pool, ev, h, rid);   // planTail never logs; only a run's own write does
       const cat = await loadHuntCatalog(pool, ev);
       const name = (s) => s.kind === 'session' ? cat.sessions.get(String(s.target))?.title
         : s.kind === 'activity' ? cat.activities.get(String(s.target))?.title : cat.stands.get(String(s.target))?.name;

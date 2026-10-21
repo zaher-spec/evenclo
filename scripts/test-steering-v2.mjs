@@ -21,6 +21,13 @@ import { seedEvent } from './seed-steering-demo.mjs';
 process.env.JWT_SECRET = 'test-secret';
 process.env.ALLOW_EVENT_ID_HEADER = '1';
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres://postgres@localhost:5433/evenclo' });
+
+// A goal inserted straight into SQL has no stored caps, and an uncapped goal is
+// served nothing (steering-feed.js#limitsFor). Fixtures that want steering to
+// run give its items a cap nothing here reaches.
+const uncap = (eventId, kind, ids) => pool.query(
+  `INSERT INTO steering_caps (event_id, item_kind, item_id, cap) SELECT $1, $2, unnest($3::uuid[]), 99999
+   ON CONFLICT (event_id, item_kind, item_id) DO UPDATE SET cap = 99999`, [eventId, kind, ids]);
 const app = express();
 app.use(express.json());
 app.use(cookieParser());
@@ -89,6 +96,7 @@ try {
   const { rows: [goal] } = await pool.query(
     `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
      VALUES ($1,'Fill the panel','session',$2,'fill_pct',0.6,$3,$4) RETURNING id`, [ev0.id, [key.id], new Date(+now - 864e5), ks.ends_at]);
+  await uncap(ev0.id, 'session', [key.id]);
   let ev = await setSettings({ share: 1, vipShowShare: 1, bonusRate: 0.5 });
   // A treated viewer whose organic list holds the key panel, and who has not saved it.
   const { rows: savedKey } = await pool.query(`SELECT registrant_id::text AS id FROM session_bookmarks WHERE session_id = $1`, [key.id]);
@@ -197,6 +205,20 @@ try {
     for (let k = 0; k < 6; k++) await buildFeed(pool, ev, { id: p.id }, { now, rand: () => 0.5 });
     const { rows } = await pool.query(`SELECT count(*)::int AS n FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2 AND bonus_points > 0`, [ev.id, p.id]);
     eq(rows[0].n, 1, 'only the one already offered');
+  });
+  await t('one card offered on every refresh spends the day cap once, not once per refresh', async () => {
+    ev = await setSettings({ share: 1, bonusRate: 0.5, bonusDayCap: 10, bonusShowShare: 1 });
+    const q = world.people.filter(x => x.id !== viewer.id && !inHoldout(ev.id, x.id, 0.1) && !saved.has(x.id)
+      && x.interests.some(i => [3, 0].includes(i.i)))[1];
+    // Three earlier refreshes of one 5-point card: 15 if summed, 5 as offers.
+    for (let k = 0; k < 3; k++) {
+      await pool.query(`INSERT INTO steering_impressions (event_id, registrant_id, item_kind, item_id, position, steered, surface, shown_at, bonus_points)
+                        VALUES ($1,$2,'session',$3,1,true,'feed',$4,5)`, [ev.id, q.id, world.sessions[0].id, now]);
+    }
+    for (let k = 0; k < 6; k++) await buildFeed(pool, ev, { id: q.id }, { now, rand: () => 0.5 });
+    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2
+                                        AND bonus_points > 0 AND item_id <> $3`, [ev.id, q.id, world.sessions[0].id]);
+    ok(rows[0].n >= 1, 'the 5 left of the cap is still offered on another card');
   });
   await t('the report carries both experiments, with small arms flagged', async () => {
     const r = await call(owner, 'GET', `/events/${ev.id}/steering/report`);
@@ -322,6 +344,20 @@ try {
     eq(n.n, 1);
   });
 
+  await t('a hunt that has ended counts nothing done after its end', async () => {
+    const r = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Short trail', reward_points: 40,
+      starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
+    const h3 = r.data.hunt;
+    eq((await call(owner, 'PUT', `/events/${ev0.id}/hunts/${h3.id}/tasks`, { tasks: [{ kind: 'stand', target_ids: [ex[6].id] }] })).status, 200);
+    const p = P[9];
+    eq((await api('POST', `/hunts/${h3.id}/start?t=${p.qr}`)).status, 200);
+    await backdate(p, h3);
+    await pool.query(`UPDATE hunts SET ends_at = $2 WHERE id = $1`, [h3.id, mins(-5)]);
+    await scan(p, ex[6], mins(-1));                      // after the end
+    eq((await api('GET', `/hunts/${h3.id}?t=${p.qr}`)).data.completed_at, null, 'a scan after the end does not finish it');
+    await scan(p, ex[6], mins(-10));                     // before the end
+    ok((await api('GET', `/hunts/${h3.id}?t=${p.qr}`)).data.completed_at, 'a scan before the end does');
+  });
   await t('a shown session step whose start has passed is replaced, never failed', async () => {
     const p = P[8];
     eq((await api('POST', `/hunts/${hunt.id}/start?t=${p.qr}`)).status, 200);
@@ -341,6 +377,7 @@ try {
   await pool.query(
     `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
      VALUES ($1,'Stand','exhibitor',$2,'visits',100,$3,$4)`, [ev0.id, [goalStand.id], mins(-600), mins(600)]);
+  await uncap(ev0.id, 'exhibitor', [goalStand.id]);
   clearFeedCache();
   const r2 = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Steered trail', steering_swaps: 1,
     starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
@@ -365,6 +402,18 @@ try {
     eq(run.plan.filter(s => s.goal_key).length, 1); eq(run.plan.find(s => s.goal_key).target, goalStand.id);
     const { rows } = await pool.query(`SELECT steered, shadow FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2 AND surface = 'hunt'`, [ev0.id, treated.id]);
     eq(rows.length, 1); eq(rows[0].steered, true);
+  });
+  await t('two starts at once (a double tap, a retry): one plan, its swap logged once', async () => {
+    let q = null;
+    for (const p of world.people.filter(p => !inHoldout(ev0.id, p.id, 0.1) && p.id !== treated.id && p.interests.length).slice(0, 120)) {
+      const pv = await call(owner, 'POST', `/events/${ev0.id}/hunts/${h2.id}/preview`, { registrant_id: p.id });
+      if (pv.data.steps?.some(s => s.swapped_in)) { q = p; break; }
+    }
+    ok(q, 'a second attendee the goal stand suits');
+    const rs = await Promise.all([api('POST', `/hunts/${h2.id}/start?t=${q.qr}`), api('POST', `/hunts/${h2.id}/start?t=${q.qr}`)]);
+    ok(rs.every(r => r.status === 200), JSON.stringify(rs.map(r => r.status)));
+    const { rows } = await pool.query(`SELECT count(*)::int AS n FROM steering_impressions WHERE event_id = $1 AND registrant_id = $2 AND surface = 'hunt'`, [ev0.id, q.id]);
+    eq(rows[0].n, 1);
   });
   await t('a holdout hunter keeps the base tasks; the swap they would have had is a shadow', async () => {
     let shadowSeen = false;

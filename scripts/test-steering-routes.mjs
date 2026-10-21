@@ -18,7 +18,7 @@ import { inHoldout } from '../steering.js';
 import { dispatchSteeringPushes } from '../steering-push.js';
 import { clearSimCache } from '../steering-load.js';
 import { clearFeedCache, promoteFor, steerPeople, buildFeed } from '../steering-feed.js';
-import { runSteeringPace } from '../steering-pace.js';
+import { runSteeringPace, runSteeringSweep } from '../steering-pace.js';
 import { activeBoosts, lookalikeTokens, boostReport } from '../steering-boosts.js';
 import { earnedFor, loadBoard, DEFAULT_POINTS } from '../leaderboard.js';
 import { openSlots, bookMeeting, loadParty, inProtected, respondToMeeting } from '../meetings.js';
@@ -28,6 +28,13 @@ import { seedEvent } from './seed-steering-demo.mjs';
 process.env.JWT_SECRET = 'test-secret';
 process.env.ALLOW_EVENT_ID_HEADER = '1';   // the public routers resolve the event from X-Event-ID in tests
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL || 'postgres://postgres@localhost:5433/evenclo' });
+
+// A goal inserted straight into SQL has no stored caps, and an uncapped goal is
+// served nothing (steering-feed.js#limitsFor). Fixtures that want steering to
+// run give its items a cap nothing here reaches.
+const uncap = (eventId, kind, ids) => pool.query(
+  `INSERT INTO steering_caps (event_id, item_kind, item_id, cap) SELECT $1, $2, unnest($3::uuid[]), 99999
+   ON CONFLICT (event_id, item_kind, item_id) DO UPDATE SET cap = 99999`, [eventId, kind, ids]);
 const app = express();
 app.use(express.json());
 app.use(cookieParser());
@@ -327,6 +334,7 @@ const keyStart = +key.starts_at;
 const { rows: [g3] } = await pool.query(
   `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at, bonus_multiplier)
    VALUES ($1,'Panel','session',$2,'fill_pct',0.6,$3,$4,2) RETURNING *`, [ev.id, [key.id], new Date(keyStart - 7 * 864e5), key.ends_at]);
+await uncap(ev.id, 'session', [key.id]);
 try {
   await t('no pushes toward a room already expected to fill: the room guard, not just the cap', async () => {
     await pool.query(`UPDATE sessions SET capacity = 150 WHERE id = $1`, [key.id]);   // ~190 expected anyway
@@ -420,6 +428,26 @@ try {
     ok(moved >= 1);
     const { rows: [s] } = await pool.query(`SELECT urgency, delivered FROM steering_state WHERE event_id = $1 AND key = $2`, [ev.id, `goal:${g3.id}`]);
     ok(s && s.urgency >= 0.1 && s.urgency <= 10 && s.delivered > 0, JSON.stringify(s));
+  });
+  await t('pacing steps once per five minutes, however many sweeps call it', async () => {
+    const at = keyStart - 3600e3;
+    const read = async () => (await pool.query(`SELECT urgency::float, integral::float FROM steering_state WHERE event_id = $1 AND key = $2`,
+      [ev.id, `goal:${g3.id}`])).rows[0];
+    const s0 = await read();
+    await runSteeringPace(pool, { now: new Date(at + 60e3) });
+    await runSteeringPace(pool, { now: new Date(at + 2 * 60e3) });
+    eq(JSON.stringify(await read()), JSON.stringify(s0), 'two more sweeps within the step: unchanged');
+    await runSteeringPace(pool, { now: new Date(at + 5 * 60e3) });
+    ok((await read()).integral !== s0.integral, 'five minutes on: one step');
+  });
+  await t('the steering sweep runs in one place at a time: a second caller skips', async () => {
+    const holder = await pool.connect();
+    try {
+      await holder.query(`SELECT pg_advisory_lock(hashtext('evenclo:steering-sweep'))`);
+      eq((await runSteeringSweep(pool)).skipped, 'another sweep is running');
+      await holder.query(`SELECT pg_advisory_unlock(hashtext('evenclo:steering-sweep'))`);
+      ok(!(await runSteeringSweep(pool)).skipped, 'free again once released');
+    } finally { holder.release(); }
   });
   await t('bonus points: 2× for a goal session checked into inside the window, not outside it', async () => {
     const [a, b] = world.people.slice(10, 12);
@@ -582,6 +610,7 @@ try {
     `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
      VALUES ($1, 'Fill the panel', 'session', $2, 'fill_pct', 0.6, $3, $4)`,
     [ev.id, [key.id], new Date(+now - 864e5), ks.starts_at]);
+  await uncap(ev.id, 'session', [key.id]);
   const evRow = (await pool.query(`SELECT * FROM events WHERE id = $1`, [ev.id])).rows[0];
   clearFeedCache();
   // A viewer the panel suits: the rail's promote says so.
@@ -641,6 +670,7 @@ try {
     await pool.query(
       `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
        VALUES ($1, 'Stand', 'exhibitor', $2, 'visits', 100, $3, $4)`, [ev.id, [stand.id], new Date(+now - 864e5), new Date(+now + 864e5)]);
+    await uncap(ev.id, 'exhibitor', [stand.id]);
     for (const p of going) {
       await pool.query(
         `INSERT INTO meetings (event_id, from_registrant_id, to_exhibitor_id, starts_at, ends_at, status)
