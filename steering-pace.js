@@ -116,7 +116,10 @@ export async function runSteeringPace(pool, { now = new Date() } = {}) {
       const due = a.total * curveFrac(g.curve, g.starts_at, g.ends_at, now);
       const error = (due - a.actual) / Math.max(a.total, 1);
       const prev = state.get(`goal:${g.id}`) || { urgency: 1, integral: 0 };
-      const next = piUpdate({ urgency: Number(prev.urgency), integral: Number(prev.integral) }, error, S.pi);
+      // A goal Simulate found out of reach would otherwise sit at uMax and take
+      // nearly every steered slot from the goals that can be met (audit W6).
+      const pi = g.infeasible ? { ...S.pi, uMax: Math.min(S.pi.uMax, S.uMaxInfeasible) } : S.pi;
+      const next = piUpdate({ urgency: Number(prev.urgency), integral: Number(prev.integral) }, error, pi);
       await pool.query(
         `INSERT INTO steering_state (event_id, key, urgency, integral, delivered, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6)

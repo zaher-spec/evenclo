@@ -7,8 +7,23 @@
 import { BUSY_STATUSES } from './meetings.js';
 import { scoreSession } from './session-recommendations.js';
 import { scoreCandidate, weightsFor } from './matchmaking.js';
-import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, liftCI, betaMean, goalProgress as goalProgressOf, roomTarget, positionBias } from './steering.js';
+import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, holdoutKey, clusterLiftCI, fnv1a, betaMean, goalProgress as goalProgressOf, roomTarget, positionBias } from './steering.js';
 import { expectations, computeCaps } from './steering-sim.js';
+
+// What a card asked for, done within three hours of `i.shown_at`: the session
+// saved or attended, the stand scanned or a meeting with it requested. $1 is
+// the event. One definition for every experiment in the report.
+const FOLLOWED = (i) => `(
+  (${i}.item_kind = 'session' AND (
+     EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.event_id = $1 AND b.session_id = ${i}.item_id
+              AND b.registrant_id = ${i}.registrant_id AND b.created_at > ${i}.shown_at AND b.created_at <= ${i}.shown_at + interval '3 hours')
+  OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.session_id = ${i}.item_id
+              AND c.registrant_id = ${i}.registrant_id AND c.checked_in_at > ${i}.shown_at AND c.checked_in_at <= ${i}.shown_at + interval '3 hours')))
+  OR (${i}.item_kind = 'exhibitor' AND (
+     EXISTS (SELECT 1 FROM leads l WHERE l.event_id = $1 AND l.exhibitor_id = ${i}.item_id AND l.deleted_at IS NULL
+              AND l.registrant_id = ${i}.registrant_id AND l.captured_at > ${i}.shown_at AND l.captured_at <= ${i}.shown_at + interval '3 hours')
+  OR EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = $1 AND m.to_exhibitor_id = ${i}.item_id
+              AND m.from_registrant_id = ${i}.registrant_id AND m.created_at > ${i}.shown_at AND m.created_at <= ${i}.shown_at + interval '3 hours'))))`;
 
 // ── P0: the forecast ─────────────────────────────────────────
 // Rates come from this tenant's PAST events, only from sessions that scanned
@@ -162,7 +177,7 @@ export async function loadCatalog(pool, event) {
   const [sessions, tags, stands, standTags, labels] = await Promise.all([
     pool.query(
       `SELECT s.id::text AS id, s.title, s.starts_at, s.ends_at, s.highlighted, s.room, s.capacity,
-              s.track_id::text AS track_id, s.check_in_enabled, s.image_url, s.points,
+              s.track_id::text AS track_id, s.check_in_enabled, s.room_full, s.image_url, s.points,
               ((s.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date
                - (e.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::date) AS day,
               extract(hour FROM s.starts_at AT TIME ZONE COALESCE(e.timezone, 'UTC'))::int AS hour,
@@ -298,19 +313,23 @@ export async function feedActions(pool, event, { steered = false } = {}) {
 
 export async function loadReport(pool, event, { now = new Date() } = {}) {
   const S = settingsFor(event);
+  const tz = event.timezone || 'UTC';
   const [catalog, goals, engagement, issued, caps, people] = await Promise.all([
     loadCatalog(pool, event),
     pool.query(`SELECT * FROM steering_goals WHERE event_id = $1 ORDER BY created_at`, [event.id]),
-    // Feed engagement per person: session cards shown, and how many of them
-    // that person saved within three hours.
+    // Feed engagement: one unit per person, session and venue day — the
+    // first time it was shown that day, and whether they saved it within
+    // three hours. A card seen on ten refreshes is one unit, not ten (W2).
     pool.query(
-      `SELECT i.registrant_id::text AS rid, count(*)::int AS shown,
-              count(*) FILTER (WHERE EXISTS (SELECT 1 FROM session_bookmarks b
-                 WHERE b.event_id = i.event_id AND b.session_id = i.item_id AND b.registrant_id = i.registrant_id
-                   AND b.created_at > i.shown_at AND b.created_at <= i.shown_at + interval '3 hours'))::int AS saved
-         FROM steering_impressions i
-        WHERE i.event_id = $1 AND NOT i.shadow AND i.surface = 'feed' AND i.item_kind = 'session'
-        GROUP BY 1`, [event.id]),
+      `WITH u AS (
+         SELECT DISTINCT ON (i.registrant_id, i.item_id, (i.shown_at AT TIME ZONE $2)::date) i.registrant_id, i.item_id, i.shown_at
+           FROM steering_impressions i
+          WHERE i.event_id = $1 AND NOT i.shadow AND i.surface = 'feed' AND i.item_kind = 'session'
+          ORDER BY i.registrant_id, i.item_id, (i.shown_at AT TIME ZONE $2)::date, i.shown_at)
+       SELECT u.registrant_id::text AS rid,
+              EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.event_id = $1 AND b.session_id = u.item_id AND b.registrant_id = u.registrant_id
+                       AND b.created_at > u.shown_at AND b.created_at <= u.shown_at + interval '3 hours') AS hit
+         FROM u`, [event.id, tz]),
     pool.query(
       `SELECT item_kind AS kind, item_id::text AS id, count(DISTINCT registrant_id)::int AS n
          FROM steering_impressions WHERE event_id = $1 AND steered AND NOT shadow AND (goal_key IS NULL OR goal_key NOT LIKE 'digest:%') GROUP BY 1, 2`, [event.id]),
@@ -320,16 +339,26 @@ export async function loadReport(pool, event, { now = new Date() } = {}) {
     // generates fewer would-be impressions. Shown so nobody reads a lift
     // without seeing whether the two groups were alike.
     pool.query(
-      `SELECT r.id::text AS id, (r.checked_in_at IS NOT NULL) AS arrived,
+      `SELECT r.id::text AS id, r.group_leader_id::text AS group_leader_id, (r.checked_in_at IS NOT NULL) AS arrived,
               EXISTS (SELECT 1 FROM device_tokens d WHERE d.event_id = $1 AND d.registrant_id = r.id) AS app
          FROM registrants r WHERE r.event_id = $1 AND r.status = 'confirmed' AND r.exhibitor_id IS NULL`, [event.id]),
   ]);
-  const bal = { treated: { people: 0, app: 0, arrived: 0 }, holdout: { people: 0, app: 0, arrived: 0 } };
+  // Every interval resamples whole delegations (the holdout's own unit, W5);
+  // anyone not in the list (a former attendee) is their own cluster.
+  const keyOf = new Map(people.rows.map(r => [r.id, holdoutKey(r)]));
+  const cluster = (rid) => keyOf.get(rid) || rid;
+  const bal = { treated: { people: 0, app: 0, arrived: 0, delegations: new Set() }, holdout: { people: 0, app: 0, arrived: 0, delegations: new Set() } };
   for (const r of people.rows) {
-    const b = bal[inHoldout(event.id, r.id, S.holdout) ? 'holdout' : 'treated'];
+    const b = bal[inHoldout(event.id, holdoutKey(r), S.holdout) ? 'holdout' : 'treated'];
     b.people++; if (r.app) b.app++; if (r.arrived) b.arrived++;
+    if (r.group_leader_id) b.delegations.add(r.group_leader_id);
   }
-  const share = (b) => ({ people: b.people, app_share: b.people ? round3(b.app / b.people) : null, arrived_share: b.people ? round3(b.arrived / b.people) : null });
+  const share = (b) => ({ people: b.people, delegations: b.delegations.size, app_share: b.people ? round3(b.app / b.people) : null, arrived_share: b.people ? round3(b.arrived / b.people) : null });
+  let intervals = 0;
+  const interval = (ci, enough) => {
+    if (ci) intervals++;
+    return { lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi), significant: !!ci && enough && (ci.lo > 0 || ci.hi < 0) };
+  };
 
   const out = [];
   for (const g of goals.rows) {
@@ -343,113 +372,118 @@ export async function loadReport(pool, event, { now = new Date() } = {}) {
            FROM steering_impressions
           WHERE event_id = $1 AND goal_key = $2 AND (steered OR shadow)
           GROUP BY registrant_id)
-       SELECT f.control, count(*)::int AS n,
-              count(*) FILTER (WHERE
-                EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.registrant_id = f.registrant_id
+       SELECT f.registrant_id::text AS rid, f.control,
+              (EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.registrant_id = f.registrant_id
                          AND c.session_id = ANY($3::uuid[]) AND c.checked_in_at >= f.at AND c.checked_in_at <= $5)
              OR EXISTS (SELECT 1 FROM leads l WHERE l.event_id = $1 AND l.registrant_id = f.registrant_id AND l.deleted_at IS NULL
                          AND l.exhibitor_id = ANY($4::uuid[]) AND l.captured_at >= f.at AND l.captured_at <= $5)
              OR EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = $1 AND m.status = 'confirmed'
                          AND f.registrant_id IN (m.from_registrant_id, m.to_registrant_id)
                          AND (m.to_exhibitor_id = ANY($4::uuid[]) OR m.from_exhibitor_id = ANY($4::uuid[]))
-                         AND m.starts_at >= f.at AND m.starts_at <= $5)
-              )::int AS hits
-         FROM first f GROUP BY f.control`,
+                         AND m.starts_at >= f.at AND m.starts_at <= $5)) AS hit
+         FROM first f`,
       [event.id, `goal:${g.id}`, sessions, stands, g.ends_at]);
-    const arm = (c) => rows.find(r => r.control === c) || { n: 0, hits: 0 };
-    const t1 = arm(false), t0 = arm(true);
-    const ci = liftCI(t1.hits, t1.n, t0.hits, t0.n);
+    const t1 = { n: rows.filter(r => !r.control).length, hits: rows.filter(r => !r.control && r.hit).length };
+    const t0 = { n: rows.filter(r => r.control).length, hits: rows.filter(r => r.control && r.hit).length };
+    const ci = clusterLiftCI(rows.map(r => ({ cluster: cluster(r.rid), arm: r.control ? 0 : 1, hit: r.hit })), { seed: fnv1a(g.id) });
+    const enough = t0.n >= MIN_ARM && t1.n >= MIN_ARM;
     const notes = [];
-    if (t0.n < MIN_ARM || t1.n < MIN_ARM) notes.push(`Too few people to tell yet: ${t1.n} shown, ${t0.n} in the holdout; each needs at least ${MIN_ARM}.`);
+    if (!enough) notes.push(`Too few people to tell yet: ${t1.n} shown, ${t0.n} in the holdout; each needs at least ${MIN_ARM}.`);
     if (unscanned) notes.push(`${unscanned} of ${sessions.length} rooms in this goal do not scan people in, so attendance there cannot be counted.`);
     if (g.held_out) notes.push('Held out: measured, never served.');
+    if (g.infeasible) notes.push('Simulate found this goal out of reach; its urgency is held down so it does not take every steered slot.');
     out.push({
       id: g.id, label: g.label, metric: g.metric, target_value: Number(g.target_value), held_out: g.held_out, active: g.active,
+      is_primary: g.is_primary, infeasible: g.infeasible,
       treated: { n: t1.n, outcome: t1.hits }, control: { n: t0.n, outcome: t0.hits },
-      lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
+      ...interval(ci, enough),
       incremental: ci ? Math.round(ci.lift * t1.n) : null,
-      significant: !!ci && t0.n >= MIN_ARM && t1.n >= MIN_ARM && (ci.lo > 0 || ci.hi < 0),
       notes,
     });
   }
 
-  // The evening digest: people sent "Tomorrow, for you" against holdout
-  // members who would have been sent it. Outcome: they came that day (a door
-  // scan or a session check-in on that venue date).
-  const tz = event.timezone || 'UTC';
+  // The evening digest: people sent "Tomorrow, for you" against people its
+  // own coin withheld it from. Outcome: they came that day (a door scan or a
+  // session check-in on that venue date).
   const { rows: digests } = await pool.query(
     `WITH d AS (
        SELECT registrant_id, bool_or(shadow) AS control, substr(goal_key, 8) AS day
          FROM steering_impressions WHERE event_id = $1 AND surface = 'push' AND goal_key LIKE 'digest:%'
         GROUP BY registrant_id, substr(goal_key, 8))
-     SELECT d.day, d.control, count(*)::int AS n,
-            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM checkin_scans s WHERE s.event_id = $1 AND s.registrant_id = d.registrant_id
-                                            AND s.action IN ('in','reentry') AND to_char(s.scanned_at AT TIME ZONE $2, 'YYYY-MM-DD') = d.day)
-                                OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.registrant_id = d.registrant_id
-                                            AND c.checked_in_at IS NOT NULL AND to_char(c.checked_in_at AT TIME ZONE $2, 'YYYY-MM-DD') = d.day))::int AS came
-       FROM d GROUP BY 1, 2 ORDER BY 1`, [event.id, tz]);
+     SELECT d.day, d.control, d.registrant_id::text AS rid,
+            (EXISTS (SELECT 1 FROM checkin_scans s WHERE s.event_id = $1 AND s.registrant_id = d.registrant_id
+                      AND s.action IN ('in','reentry') AND to_char(s.scanned_at AT TIME ZONE $2, 'YYYY-MM-DD') = d.day)
+          OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.registrant_id = d.registrant_id
+                      AND c.checked_in_at IS NOT NULL AND to_char(c.checked_in_at AT TIME ZONE $2, 'YYYY-MM-DD') = d.day)) AS came
+       FROM d ORDER BY 1`, [event.id, tz]);
   const digestDays = [...new Set(digests.map(r => r.day))].map(day => {
-    const t = digests.find(r => r.day === day && !r.control) || { n: 0, came: 0 };
-    const c = digests.find(r => r.day === day && r.control) || { n: 0, came: 0 };
-    const ci = liftCI(t.came, t.n, c.came, c.n);
-    return { day, sent: { n: t.n, came: t.came }, holdout: { n: c.n, came: c.came },
-      lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
-      significant: !!ci && t.n >= MIN_ARM && c.n >= MIN_ARM && (ci.lo > 0 || ci.hi < 0) };
+    const xs = digests.filter(r => r.day === day);
+    const t = { n: xs.filter(r => !r.control).length, came: xs.filter(r => !r.control && r.came).length };
+    const c = { n: xs.filter(r => r.control).length, came: xs.filter(r => r.control && r.came).length };
+    const ci = clusterLiftCI(xs.map(r => ({ cluster: cluster(r.rid), arm: r.control ? 0 : 1, hit: r.came })), { seed: fnv1a(day) });
+    return { day, sent: t, holdout: c, ...interval(ci, t.n >= MIN_ARM && c.n >= MIN_ARM) };
   });
 
   // Organic engagement, treated vs holdout: the feed must not get worse for
   // the people it steers.
-  const eng = { treated: { shown: 0, saved: 0 }, holdout: { shown: 0, saved: 0 } };
-  for (const r of engagement.rows) {
-    const k = inHoldout(event.id, r.rid, S.holdout) ? 'holdout' : 'treated';
-    eng[k].shown += r.shown; eng[k].saved += r.saved;
-  }
-  const per100 = (a) => a.shown ? round3(100 * a.saved / a.shown) : null;
-  const ec = liftCI(eng.treated.saved, eng.treated.shown, eng.holdout.saved, eng.holdout.shown);
+  const engUnits = engagement.rows.map(r => ({ cluster: cluster(r.rid), arm: inHoldout(event.id, cluster(r.rid), S.holdout) ? 0 : 1, hit: r.hit }));
+  const ec = clusterLiftCI(engUnits, { seed: 7 });
+  const engN = (a) => engUnits.filter(u => u.arm === a);
+  const per100 = (us) => us.length ? round3(100 * us.filter(u => u.hit).length / us.length) : null;
+  if (ec) intervals++;
 
   const capOf = new Map(caps.rows.map(c => [`${c.kind}:${c.id}`, c.cap]));
   const overCap = issued.rows.filter(r => capOf.has(`${r.kind}:${r.id}`) && r.n > capOf.get(`${r.kind}:${r.id}`))
     .map(r => ({ kind: r.kind, id: r.id, issued: r.n, cap: capOf.get(`${r.kind}:${r.id}`) }));
 
-  // v2 §8: the per-impression coin flips. Each card that could carry a VIP
-  // line, or a "+x for you", was shown one way or the other at random, so the
-  // two arms are comparable at one event (units are cards, not people).
-  // Outcome: what the card asked for, done within three hours.
+  // The per-card coin flips (v2 §8, and the audit's label and feed-order
+  // tests). The coin is per person, item and day, so the unit is that: the
+  // first time the card was shown that day on that surface, and whether it
+  // was followed within three hours. Intervals resample whole people.
   const { rows: arms } = await pool.query(
-    `SELECT k.exp, k.arm, count(*)::int AS n,
-            count(*) FILTER (WHERE
-              (i.item_kind = 'session' AND (
-                 EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.event_id = $1 AND b.session_id = i.item_id
-                          AND b.registrant_id = i.registrant_id AND b.created_at > i.shown_at AND b.created_at <= i.shown_at + interval '3 hours')
-              OR EXISTS (SELECT 1 FROM session_check_ins c WHERE c.event_id = $1 AND c.session_id = i.item_id
-                          AND c.registrant_id = i.registrant_id AND c.checked_in_at > i.shown_at AND c.checked_in_at <= i.shown_at + interval '3 hours')))
-              OR (i.item_kind = 'exhibitor' AND (
-                 EXISTS (SELECT 1 FROM leads l WHERE l.event_id = $1 AND l.exhibitor_id = i.item_id AND l.deleted_at IS NULL
-                          AND l.registrant_id = i.registrant_id AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours')
-              OR EXISTS (SELECT 1 FROM meetings m WHERE m.event_id = $1 AND m.to_exhibitor_id = i.item_id
-                          AND m.from_registrant_id = i.registrant_id AND m.created_at > i.shown_at AND m.created_at <= i.shown_at + interval '3 hours'))))::int AS hits
-       FROM steering_impressions i
-       CROSS JOIN LATERAL (VALUES ('vip', i.variant->>'vip'), ('bonus', i.variant->>'bonus')) AS k(exp, arm)
-      WHERE i.event_id = $1 AND NOT i.shadow AND k.arm IS NOT NULL
-      GROUP BY 1, 2`, [event.id]);
-  const experiment = (exp, on, off) => {
-    const a = arms.find(r => r.exp === exp && r.arm === on) || { n: 0, hits: 0 };
-    const b = arms.find(r => r.exp === exp && r.arm === off) || { n: 0, hits: 0 };
-    const ci = liftCI(a.hits, a.n, b.hits, b.n);
-    const enough = a.n >= MIN_ARM && b.n >= MIN_ARM;
-    return { [on]: { n: a.n, followed: a.hits }, [off]: { n: b.n, followed: b.hits },
-      lift: ci && round3(ci.lift), lo: ci && round3(ci.lo), hi: ci && round3(ci.hi),
-      significant: !!ci && enough && (ci.lo > 0 || ci.hi < 0),
-      note: enough ? null : `Too few cards to tell yet: ${a.n} and ${b.n}; each needs at least ${MIN_ARM}.` };
+    `WITH u AS (
+       SELECT DISTINCT ON (i.registrant_id, i.item_kind, i.item_id, (i.shown_at AT TIME ZONE $2)::date, i.surface, k.exp)
+              k.exp, k.arm, i.registrant_id, i.item_kind, i.item_id, i.shown_at
+         FROM steering_impressions i
+         CROSS JOIN LATERAL (VALUES ('vip', i.variant->>'vip'), ('bonus', i.variant->>'bonus'),
+                                    ('label', i.variant->>'label'), ('order', i.variant->>'order')) AS k(exp, arm)
+        WHERE i.event_id = $1 AND NOT i.shadow AND k.arm IS NOT NULL
+        ORDER BY i.registrant_id, i.item_kind, i.item_id, (i.shown_at AT TIME ZONE $2)::date, i.surface, k.exp, i.shown_at)
+     SELECT u.exp, u.arm, u.registrant_id::text AS rid, ${FOLLOWED('u')} AS hit FROM u`, [event.id, tz]);
+  const { rows: runs } = await pool.query(
+    `SELECT r.registrant_id::text AS rid, CASE WHEN r.head_start THEN 'head' ELSE 'none' END AS arm, (r.completed_at IS NOT NULL) AS hit
+       FROM hunt_runs r WHERE r.event_id = $1 AND r.head_start IS NOT NULL`, [event.id]);
+  const experiment = (rows, on, off, seed, unit = 'cards') => {
+    const xs = rows.filter(r => r.arm === on || r.arm === off);
+    const a = { n: xs.filter(r => r.arm === on).length, followed: xs.filter(r => r.arm === on && r.hit).length };
+    const b = { n: xs.filter(r => r.arm === off).length, followed: xs.filter(r => r.arm === off && r.hit).length };
+    const ci = clusterLiftCI(xs.map(r => ({ cluster: r.rid, arm: r.arm === on ? 1 : 0, hit: r.hit })), { seed });
+    const enough = (ci?.clusters1 || 0) >= MIN_ARM && (ci?.clusters0 || 0) >= MIN_ARM;
+    return { [on]: a, [off]: b, people: { [on]: ci?.clusters1 || 0, [off]: ci?.clusters0 || 0 }, ...interval(ci, enough),
+      note: enough ? null : `Too few people to tell yet: ${ci?.clusters1 || 0} and ${ci?.clusters0 || 0} saw these ${unit}; each side needs at least ${MIN_ARM}.` };
+  };
+  const exp = (name) => arms.filter(r => r.exp === name);
+  const experiments = {
+    vip_line: experiment(exp('vip'), 'shown', 'hidden', 11),
+    bonus_shown: experiment(exp('bonus'), 'shown', 'surprise', 12),
+    paid_label: experiment(exp('label'), 'shown', 'hidden', 13),
+    feed_order: experiment(exp('order'), 'ma', 'il', 14),
+    hunt_head_start: experiment(runs, 'head', 'none', 15, 'hunts'),
   };
 
+  const primary = goals.rows.find(g => g.is_primary) || null;
   return {
     holdout: S.holdout, balance: { treated: share(bal.treated), holdout: share(bal.holdout) }, goals: out, digests: digestDays,
-    experiments: { vip_line: experiment('vip', 'shown', 'hidden'), bonus_shown: experiment('bonus', 'shown', 'surprise') },
-    engagement: { treated_saves_per_100: per100(eng.treated), holdout_saves_per_100: per100(eng.holdout),
-      treated_shown: eng.treated.shown, holdout_shown: eng.holdout.shown,
+    experiments,
+    engagement: { treated_saves_per_100: per100(engN(1)), holdout_saves_per_100: per100(engN(0)),
+      treated_shown: engN(1).length, holdout_shown: engN(0).length,
       difference_per_100: ec && round3(100 * ec.lift), lo_per_100: ec && round3(100 * ec.lo), hi_per_100: ec && round3(100 * ec.hi) },
     over_cap: overCap,
+    // One interval in twenty excludes zero by chance. Only the comparison the
+    // organizer named before doors is the event's result (I12).
+    intervals, primary_goal: primary ? primary.id : null,
+    multiple_note: `This report shows ${intervals} comparisons. About 1 in 20 will look significant by chance; `
+      + (primary ? `only "${primary.label}", named before doors, is the event's result.` : 'none was named before doors, so read every one as a lead to test again.'),
     // How far down the feed people act: CTR at each position over CTR at 1.
     positions: positionBias((await feedActions(pool, event, { steered: true })).map(r => ({ position: r.position, shown: r.shown,
       acted: r.attend + r.save + r.book }))),
@@ -463,7 +497,7 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
   const S = settingsFor(event);
   const [catalog, people, regInt, saves, busy, scans, hist] = await Promise.all([
     loadCatalog(pool, event),
-    pool.query(`SELECT id::text AS id FROM registrants WHERE event_id = $1 AND status = 'confirmed' AND exhibitor_id IS NULL`, [event.id]),
+    pool.query(`SELECT id::text AS id, group_leader_id::text AS group_leader_id FROM registrants WHERE event_id = $1 AND status = 'confirmed' AND exhibitor_id IS NULL`, [event.id]),
     pool.query(
       `SELECT ri.registrant_id::text AS rid, ri.interest_id::text AS iid, ri.source
          FROM registrant_interests ri JOIN event_interests ei ON ei.id = ri.interest_id WHERE ei.event_id = $1`, [event.id]),
@@ -517,7 +551,7 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
       const k = it.kind === 'session' ? `session:${it.id}` : `exhibitor:${it.id}`;
       if (rel[k]) r[it.key] = rel[k].r;
     }
-    return { id: p.id, rel: r, bookmarks: new Set([...sv].map(s => `session:${s}`)), busy: meet.get(p.id) || [],
+    return { id: p.id, group_leader_id: p.group_leader_id, rel: r, bookmarks: new Set([...sv].map(s => `session:${s}`)), busy: meet.get(p.id) || [],
       interests: new Set(Object.keys(mine)) };
   });
   return { people: out, items, goals: goalsOut, rates, catalog, days, hist };
@@ -750,6 +784,10 @@ export async function storeCaps(pool, event, adoptionIn) {
         `INSERT INTO steering_caps (event_id, item_kind, item_id, cap, inputs) VALUES ($1,$2,$3,$4,$5)`,
         [event.id, c.kind, c.id, c.cap, inputs]);
     }
+    // Simulate's verdict travels with the caps, so the pacing loop can hold an
+    // unreachable goal's urgency down (W6).
+    await client.query(`UPDATE steering_goals SET infeasible = (id = ANY($2::uuid[])) WHERE event_id = $1`,
+      [event.id, run.res.infeasible.filter(Boolean)]);
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
   finally { client.release(); }

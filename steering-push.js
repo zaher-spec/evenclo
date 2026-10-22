@@ -5,7 +5,8 @@
 // tomorrow. Same fences as the feed: relevance first (r̂ >= thetaMin), the
 // item's cap, the holdout. Holdout members are selected by exactly the same
 // rule and get a SHADOW row instead of a push, so the report can compare like
-// with like.
+// with like. The digest's shadow is its own 50/50 coin (digestHoldout), not
+// the steering holdout.
 //
 // A push is claimed by its steering_impressions row BEFORE it is sent (WHERE
 // NOT EXISTS on person + item + venue day), so a retried or overlapping cron
@@ -15,7 +16,7 @@
 // The words follow docs/STEERING_PLAN.md §1: no scarcity, no countdown, no
 // counts, no guilt — and a missed day is never mentioned.
 
-import { settingsFor, inHoldout, streakDays, roomForNudges, roomTarget, betaMean, scoreVips, vipOn, coin } from './steering.js';
+import { settingsFor, inHoldout, holdoutKey, streakDays, roomForNudges, roomTarget, betaMean, scoreVips, vipOn, coin } from './steering.js';
 import { expectations } from './steering-sim.js';
 import { simInputFor, servedGoals, goalItemKeys, loadVips } from './steering-load.js';
 import { pushToParty, pushConfigured } from './push.js';
@@ -216,7 +217,7 @@ async function eventPushes(pool, event, { now, send }) {
     for (const { p, o } of offers) {
       if (!(left.get(o.key) > 0)) continue;
       left.set(o.key, left.get(o.key) - 1);
-      const hold = inHoldout(event.id, p.id, S.holdout);
+      const hold = inHoldout(event.id, holdoutKey(p), S.holdout);
       const v = !hold && vipFor ? vipFor(p, o.s.id, here.date) : null;
       if (v?.shown) vips.set(p.id, v.vip);
       rows.push({ rid: p.id, kind: 'session', id: o.s.id, goal_key: o.goal_key, steered: !hold, shadow: hold,
@@ -253,14 +254,19 @@ async function eventPushes(pool, event, { now, send }) {
     const soFar = days.filter(d => d <= here.date);
     const rows = [], texts = new Map();
     for (const p of people) {
-      const hold = inHoldout(event.id, p.id, S.holdout);
+      // Two coins: the steering holdout decides whether a goal session gets
+      // its +0.2 (never for a held-out person), and the digest's own 50/50
+      // coin decides whether the digest is sent at all (audit W4). Both by
+      // delegation, the holdout's unit.
+      const hold = inHoldout(event.id, holdoutKey(p), S.holdout);
+      const withheld = coin(`digest:${event.id}:${holdoutKey(p)}`, S.digestHoldout);
       const picks = input.catalog.sessions.filter(s => s.date === tomorrow && !p.bookmarks.has(`session:${s.id}`) && (p.rel[`session:${s.id}`] || 0) > 0)
         .map(s => ({ s, score: p.rel[`session:${s.id}`] + (!hold && goalKeys.has(`session:${s.id}`) && p.rel[`session:${s.id}`] >= S.thetaMin && hasRoom(s) ? 0.2 : 0) }))
         .sort((a, b) => b.score - a.score).slice(0, 3);
       if (!picks.length) continue;
       const streak = streakDays(attended.get(p.id) || new Set(), soFar).every(d => d.attended) && soFar.length > 0;
       texts.set(p.id, digestText(lang.get(p.id), { titles: picks.map(x => x.s.title), streak }));
-      rows.push({ rid: p.id, kind: 'session', id: picks[0].s.id, goal_key: `digest:${tomorrow}`, steered: !hold, shadow: hold });
+      rows.push({ rid: p.id, kind: 'session', id: picks[0].s.id, goal_key: `digest:${tomorrow}`, steered: !withheld, shadow: withheld });
     }
     for (const c of await claim(pool, event, rows, now, tz)) {
       if (c.shadow) { shadow++; continue; }

@@ -117,7 +117,7 @@ On the stand-in, the learned `walkRate` was **0.259 at 60% savers and 0.267 at 1
 
 - A7: save probability of a shown organic session card = 0.06 × r̂ (first three cards only).
 - A8: share of app users who open Your day before doors = 0.25; A9: share who keep its suggestions = 0.35.
-- A10: a received evening digest brings back a person who was not coming the next day with probability 0.06 / 0.33 / 0.55 — S10's no-show reduction at its low bound, point estimate and high bound. Transfers clinic reminders to conference days: **assumption**.
+- A10: a received evening digest brings back a person who was not coming the next day with probability 0.02 / 0.05 / 0.10. Until 2026-10-22 this was 0.06 / 0.33 / 0.55, S10's whole clinic no-show reduction; the audit (`docs/behavior/STEERING_AUDIT.md` W4) found that 3–10× too high for conference day 2, where staying away is mostly a decision, organizers already send a day-2 email, and nudge-unit reminders average +1.4 points (DellaVigna & Linos 2022). **Assumption.**
 - A11: a session push is followed like a steered card, at the adoption sweep's value. S12 supports a near-term effect on opening the app, not on walking into a room: **assumption**.
 - A14 (same-day refinement): `soonMinutes` 90 and `soonFloor` 0.3 shape the time pull (S21, S22). The shape is from the literature; the numbers are ours.
 - A12 (P4 simulator): a boosted stand rates 30% of its scanned leads 4 stars, once an hour, which is what seeds its lookalikes. **Assumption.**

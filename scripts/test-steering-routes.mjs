@@ -310,6 +310,28 @@ try {
       eq(c.status, 200); eq(c.data.saved, fresh.length, 'a foreign id saves nothing');
     }
   });
+  await t('the two-hour line counts only people of the viewer type: 30 saves by others say nothing (audit W3)', async () => {
+    const { rows: [me] } = await pool.query(`SELECT attendee_type_id FROM registrants WHERE id = $1`, [treatedP.id]);
+    const card = (await api('GET', `/feed?t=${treatedP.qr}`)).data.items.find(i => i.kind === 'session');
+    ok(card, 'a session card to count against');
+    const { rows: others } = await pool.query(
+      `SELECT r.id FROM registrants r WHERE r.event_id = $1 AND r.status = 'confirmed' AND r.exhibitor_id IS NULL
+          AND r.attendee_type_id IS DISTINCT FROM $2
+          AND NOT EXISTS (SELECT 1 FROM session_bookmarks b WHERE b.session_id = $3 AND b.registrant_id = r.id) LIMIT 30`,
+      [ev.id, me.attendee_type_id, card.id]);
+    ok(others.length >= 10, 'enough people of other types');
+    await pool.query(`INSERT INTO session_bookmarks (event_id, session_id, registrant_id) SELECT $1, $2, unnest($3::uuid[])`,
+      [ev.id, card.id, others.map(r => r.id)]);
+    try {
+      clearFeedCache();
+      const again = (await api('GET', `/feed?t=${treatedP.qr}`)).data.items.find(i => i.id === card.id);
+      ok(!again || !again.reasons.some(x => /last two hours/.test(x)), JSON.stringify(again && again.reasons));
+      ok(!again || !again.reasons.some(x => / saved this$/.test(x)), 'the type line says "saved or attended"');
+    } finally {
+      await pool.query(`DELETE FROM session_bookmarks WHERE session_id = $1 AND registrant_id = ANY($2::uuid[])`, [card.id, others.map(r => r.id)]);
+      clearFeedCache();
+    }
+  });
   await t('the report counts shown vs holdout per goal, and flags small arms', async () => {
     const r = await call(bearer(owner), 'GET', `/events/${ev.id}/steering/report`);
     eq(r.status, 200);
@@ -317,6 +339,10 @@ try {
     ok(g.treated.n >= 1 && g.control.n >= 1);
     ok(g.notes.some(n => /Too few people/.test(n)));
     eq(r.data.over_cap.length, 0);
+    // Per-card tests and the multiple-comparisons line (audit W2, I12).
+    for (const k of ['vip_line', 'bonus_shown', 'paid_label', 'feed_order', 'hunt_head_start']) ok(r.data.experiments[k], k);
+    ok(Number.isInteger(r.data.intervals) && /comparisons/.test(r.data.multiple_note));
+    ok(r.data.balance.holdout.delegations >= 0);
     const csv = await fetch(`http://localhost:${PORT}/dashboard/api/events/${ev.id}/steering/report.csv`, { headers: { Authorization: `Bearer ${bearer(owner)}` } });
     eq(csv.status, 200); ok((await csv.text()).startsWith('goal,'));
   });
@@ -422,6 +448,45 @@ try {
     ok(a.sent > 0 && sent.every(p => p.data.type === 'digest' && p.data.date === world.cfg.days[1]));
     eq((await dispatchSteeringPushes(pool, { now: new Date(at19.getTime() + 5 * 60000), force: true, send })).sent, 0);
     eq((await dispatchSteeringPushes(pool, { now: new Date(`${world.cfg.days[0]}T17:02:00+02:00`), force: true, send })).sent, 0, 'not outside the hour');
+  });
+  await t('the digest is withheld by its own coin, about half, apart from the steering holdout (audit W4)', async () => {
+    const { rows } = await pool.query(
+      `SELECT registrant_id::text AS rid, shadow FROM steering_impressions WHERE event_id = $1 AND surface = 'push' AND goal_key LIKE 'digest:%'`, [ev.id]);
+    ok(rows.length >= 100, 'digest rows: ' + rows.length);
+    const share = rows.filter(r => r.shadow).length / rows.length;
+    ok(share > 0.4 && share < 0.6, 'withheld share ' + share);
+    ok(rows.some(r => r.shadow && !inHoldout(ev.id, r.rid, 0.1)), 'withheld from people the steering holdout does not hold');
+  });
+  await t('a room a steward marks full gets no session pushes, and the checkin role may mark it (audit W1)', async () => {
+    await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+    const r = await call(bearer(checkin), 'POST', `/sessions/${key.id}/room-full`, { full: true });
+    eq(r.status, 200); eq(r.data.room_full, true);
+    eq((await call(bearer(stranger || viewer), 'POST', `/sessions/${key.id}/room-full`, { full: false })).status >= 403, true, 'another tenant or a viewer cannot');
+    clearSimCache();
+    try {
+      const sent = [];
+      const a = await dispatchSteeringPushes(pool, { now: new Date(keyStart - 12 * 60000), force: true, send: async (_p, { registrantIds }) => { sent.push(...registrantIds); return {}; } });
+      eq(a.sent, 0); eq(a.shadow, 0);
+      const all = await call(bearer(checkin), 'GET', `/events/${ev.id}/checkin/sessions?all=1`);
+      ok(all.data.some(x => x.id === key.id && x.room_full), 'the staff list shows it');
+    } finally {
+      eq((await call(bearer(checkin), 'POST', `/sessions/${key.id}/room-full`, { full: false })).data.room_full, false);
+      await pool.query(`DELETE FROM steering_impressions WHERE event_id = $1 AND surface = 'push'`, [ev.id]);
+      clearSimCache();
+    }
+  });
+  await t('infeasible goals: urgency is held at uMaxInfeasible (audit W6)', async () => {
+    await pool.query(`UPDATE steering_goals SET infeasible = true WHERE id = $1`, [g3.id]);
+    await pool.query(`INSERT INTO steering_state (event_id, key, urgency, integral, delivered, updated_at) VALUES ($1, $2, 10, 15, 0, now() - interval '1 hour')
+                      ON CONFLICT (event_id, key) DO UPDATE SET urgency = 10, integral = 15, updated_at = now() - interval '1 hour'`, [ev.id, `goal:${g3.id}`]);
+    try {
+      await runSteeringPace(pool, { now: new Date(keyStart - 3600e3) });
+      const { rows: [s] } = await pool.query(`SELECT urgency FROM steering_state WHERE event_id = $1 AND key = $2`, [ev.id, `goal:${g3.id}`]);
+      ok(Number(s.urgency) <= 2 + 1e-9, 'urgency ' + s.urgency);
+    } finally {
+      await pool.query(`UPDATE steering_goals SET infeasible = false WHERE id = $1`, [g3.id]);
+      await pool.query(`DELETE FROM steering_state WHERE event_id = $1 AND key = $2`, [ev.id, `goal:${g3.id}`]);
+    }
   });
   await t('pacing writes urgency and delivered for a live goal', async () => {
     const moved = await runSteeringPace(pool, { now: new Date(keyStart - 3600e3) });

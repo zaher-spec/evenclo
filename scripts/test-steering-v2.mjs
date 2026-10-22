@@ -291,6 +291,31 @@ try {
     ok(after - before >= 50, `${after - before}`);
     eq((await api('GET', `/hunts/${hunt.id}?t=${P[0].qr}`)).data.prize_rank, 1, 'a re-read changes nothing');
   });
+  await t('head start: a hunter scanned in at the door today may start with that scan as step 1 of a longer hunt (audit I11)', async () => {
+    const r = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Head start trail', starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
+    const h3 = r.data.hunt;
+    try {
+      eq((await call(owner, 'PUT', `/events/${ev0.id}/hunts/${h3.id}/tasks`, { tasks: [{ kind: 'stand', target_ids: [ex[1].id] }, { kind: 'stand', target_ids: [ex[2].id] }] })).status, 200);
+      const pool3 = world.people.slice(40, 80);
+      const head = pool3.find(p => coin(`hunthead:${h3.id}:${p.id}`, DEFAULTS.huntHeadStart));
+      const none = pool3.find(p => !coin(`hunthead:${h3.id}:${p.id}`, DEFAULTS.huntHeadStart));
+      const noScan = pool3.find(p => p !== head && p !== none);
+      for (const p of [head, none]) {
+        await pool.query(`INSERT INTO checkin_scans (event_id, registrant_id, action, scanned_at) VALUES ($1,$2,'in',now() - interval '5 minutes')`, [ev0.id, p.id]);
+      }
+      await pool.query(`DELETE FROM checkin_scans WHERE event_id = $1 AND registrant_id = $2`, [ev0.id, noScan.id]);
+      const a = (await api('POST', `/hunts/${h3.id}/start?t=${head.qr}`)).data;
+      eq(a.total, 3, JSON.stringify(a)); eq(a.done.length, 1); eq(a.current.n, 2);
+      const b = (await api('POST', `/hunts/${h3.id}/start?t=${none.qr}`)).data;
+      eq(b.total, 2); eq(b.done.length, 0);
+      await api('POST', `/hunts/${h3.id}/start?t=${noScan.qr}`);
+      const { rows } = await pool.query(`SELECT registrant_id::text AS id, head_start FROM hunt_runs WHERE hunt_id = $1`, [h3.id]);
+      const arm = (p) => rows.find(x => x.id === p.id).head_start;
+      eq(arm(head), true); eq(arm(none), false); eq(arm(noScan), null, 'no door scan: in neither arm');
+    } finally {
+      await pool.query(`DELETE FROM hunts WHERE id = $1 AND event_id = $2`, [h3.id, ev0.id]);
+    }
+  });
   await t('a hunt with no points of its own is worth the organizer default for hunts', async () => {
     const r = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Default trail', starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
     eq(r.status, 201, JSON.stringify(r.data));

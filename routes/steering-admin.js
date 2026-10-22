@@ -11,7 +11,7 @@ import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { loadForecast, loadReport, simulateGoals, storeCaps, servedGoals } from '../steering-load.js';
 import { goalActuals } from '../steering-pace.js';
 import { boostReport } from '../steering-boosts.js';
-import { curveFrac } from '../steering.js';
+import { curveFrac, minDetectable } from '../steering.js';
 import { applyLocalFields } from '../tz.js';
 import { toCsv } from '../csv-util.js';
 import { settingsFor, DEFAULTS } from '../steering.js';
@@ -64,15 +64,28 @@ export default function steeringAdminRoutes(pool) {
   // P1: the simulator and the caps live in steering-load.js, so the
   // simulator script exercises exactly what this router runs.
   const simulate = (ev, goals, adoptionIn) => simulateGoals(pool, ev, goals, adoptionIn);
-  function shapeResult({ input, res, adoption, took_ms }) {
+  function shapeResult({ S, input, res, adoption, took_ms }) {
     const goalItems = input.items.filter(i => i.goal);
+    // Before doors: how big each goal's two arms will be and the smallest
+    // lift they can show (I12), so nobody waits on a result one event cannot
+    // give. Treated = everyone the goal can reach, at most the caps; the
+    // holdout is its share of the same. p0 = their chance of doing it anyway.
+    // shortcut: p0 from the simulator's no-steering total over the people in
+    // reach; swap for a per-person baseline if the number ever drives a decision.
+    const plan = (g) => {
+      const reach = input.people.filter(p => g.items.some(k => (p.rel[k] || 0) >= S.thetaMin)).length;
+      const capSum = g.items.reduce((a, k) => a + (res.caps[k] || 0), 0);
+      const n1 = Math.min(Math.round(reach * (1 - S.holdout)), capSum), n0 = Math.round(n1 * S.holdout / (1 - S.holdout));
+      const p0 = reach ? Math.min(0.9, Math.max(0.01, g.items.reduce((a, k) => a + (res.base[k] || 0), 0) / reach)) : null;
+      return { treated: n1, holdout: n0, base_rate: r3(p0), min_detectable: r3(p0 == null ? null : minDetectable(n1, n0, p0)) };
+    };
     return {
       adoption: r3(adoption), show_up: r3(input.rates.showUp), walk_in: r3(input.rates.walkIn), took_ms,
       infeasible: res.infeasible,
       goals: input.goals.map(g => ({
         id: g.id || null, label: g.label, metric: g.metric, target_value: Number(g.target_value), items: g.items.length,
         baseline: r3(goalValue(g, res.base, input.items)), steered: r3(goalValue(g, res.steered, input.items)),
-        reachable: !res.infeasible.includes(g.id),
+        reachable: !res.infeasible.includes(g.id), arms: plan(g),
       })),
       items: goalItems.map(i => ({ key: i.key, kind: i.kind, id: i.id, title: i.title, capacity: i.capacity,
         baseline: r3(res.base[i.key]), steered: r3(res.steered[i.key]), cap: res.caps[i.key], eligible: res.eligible[i.key] })),
@@ -140,10 +153,14 @@ export default function steeringAdminRoutes(pool) {
       if (m != null && !(m >= 1 && m <= 5)) return { error: 'A bonus multiplier is between 1 and 5' };
       g.bonus_multiplier = m;
     }
-    for (const k of ['held_out', 'active']) if (k in body) g[k] = !!body[k];
+    for (const k of ['held_out', 'active', 'is_primary']) if (k in body) g[k] = !!body[k];
     return { goal: g };
   }
-  const GOAL_COLS = ['label', 'target_kind', 'target_ids', 'metric', 'target_value', 'starts_at', 'ends_at', 'curve', 'bonus_multiplier', 'held_out', 'active'];
+  const GOAL_COLS = ['label', 'target_kind', 'target_ids', 'metric', 'target_value', 'starts_at', 'ends_at', 'curve', 'bonus_multiplier', 'held_out', 'active', 'is_primary'];
+  // One primary comparison per event (the unique index says so): naming a new
+  // one un-names the old one, rather than answering a 23505.
+  const clearPrimary = (ev, keep = null) => pool.query(
+    `UPDATE steering_goals SET is_primary = false WHERE event_id = $1 AND is_primary AND id IS DISTINCT FROM $2::uuid`, [ev.id, keep]);
 
   router.get('/events/:eventId/steering/goals', requireTenantUser, async (req, res, next) => {
     try {
@@ -168,6 +185,7 @@ export default function steeringAdminRoutes(pool) {
       const c = await cleanGoal(ev, req.body || {});
       if (c.error) return res.status(400).json({ error: c.error });
       const cols = GOAL_COLS.filter(k => c.goal[k] !== undefined);
+      if (c.goal.is_primary) await clearPrimary(ev);
       const { rows } = await pool.query(
         `INSERT INTO steering_goals (event_id, ${cols.join(', ')}) VALUES ($1, ${cols.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING *`,
         [ev.id, ...cols.map(k => c.goal[k])]);
@@ -185,6 +203,7 @@ export default function steeringAdminRoutes(pool) {
       if (c.error) return res.status(400).json({ error: c.error });
       const curve = typeof c.goal.curve === 'string' || c.goal.curve == null ? c.goal.curve : JSON.stringify(c.goal.curve);
       const vals = GOAL_COLS.map(k => (k === 'curve' ? curve : c.goal[k]));
+      if (c.goal.is_primary) await clearPrimary(ev, cur.id);
       const { rows } = await pool.query(
         `UPDATE steering_goals SET ${GOAL_COLS.map((k, i) => `${k} = $${i + 3}`).join(', ')}
           WHERE id = $1 AND event_id = $2 RETURNING *`, [cur.id, ev.id, ...vals]);
@@ -217,7 +236,7 @@ export default function steeringAdminRoutes(pool) {
         goalActuals(pool, ev, goals, { now }),
         pool.query(`SELECT key, urgency, delivered, updated_at FROM steering_state WHERE event_id = $1`, [ev.id]),
         pool.query(
-          `SELECT s.id, s.title, s.room, s.capacity, s.check_in_enabled, s.starts_at, s.ends_at,
+          `SELECT s.id, s.title, s.room, s.capacity, s.check_in_enabled, s.room_full, s.starts_at, s.ends_at,
                   (SELECT count(*) FROM session_check_ins c WHERE c.event_id = $1 AND c.session_id = s.id
                       AND c.checked_in_at IS NOT NULL AND c.checked_out_at IS NULL)::int AS inside,
                   (SELECT count(*) FROM session_check_ins c WHERE c.event_id = $1 AND c.session_id = s.id
@@ -239,7 +258,8 @@ export default function steeringAdminRoutes(pool) {
           id: r.id, title: r.title, room: r.room, capacity: r.capacity,
           coverage: !r.check_in_enabled || r.scanned === 0 ? 'no_data' : 'scanning',
           inside: r.check_in_enabled && r.scanned ? r.inside : null,
-          full_now: !!(r.check_in_enabled && r.capacity && r.inside / r.capacity >= 0.95),
+          full_now: !!(r.room_full || (r.check_in_enabled && r.capacity && r.inside / r.capacity >= 0.95)),
+          marked_full: !!r.room_full,
         })),
       });
     } catch (e) { next(e); }

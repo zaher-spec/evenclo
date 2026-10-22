@@ -10,6 +10,7 @@ import { huntGoals, logImpressions } from './steering-feed.js';
 import { pushToParty, pushConfigured } from './push.js';
 import { pointsFor } from './leaderboard.js';
 import { safeTz } from './tz.js';
+import { settingsFor, coin } from './steering.js';
 
 // ── what a hunt can point at, and where it is ────────────────
 // Places come from the event's venue package (booths by stand, rooms by the
@@ -182,11 +183,32 @@ export async function startRun(pool, event, hunt, rid, { now = new Date() } = {}
   const tasks = await loadTasks(pool, hunt);
   if (!tasks.length) return null;
   const p = await planTail(pool, event, hunt, rid, { tasks, now });
+  // Endowed progress (Nunes & Drèze 2006): someone already scanned in at the
+  // door today starts with that scan as step 1 of a hunt one step longer —
+  // a head start that is true, never a shorter hunt. Per-hunter coin
+  // (huntHeadStart); head_start stays NULL for anyone with no door scan,
+  // who is in neither arm.
+  const S = settingsFor(event);
+  const tz = safeTz(event.timezone);
+  const { rows: [door] } = S.huntHeadStart > 0 ? await pool.query(
+    `SELECT id, scanned_at FROM checkin_scans
+      WHERE event_id = $1 AND registrant_id = $2 AND action IN ('in','reentry') AND scanned_at <= $3
+        AND (scanned_at AT TIME ZONE $4)::date = ($3::timestamptz AT TIME ZONE $4)::date
+      ORDER BY scanned_at DESC LIMIT 1`, [event.id, rid, now, tz]) : { rows: [] };
+  const head = door ? coin(`hunthead:${hunt.id}:${rid}`, S.huntHeadStart) : null;
+  const steps = head ? [{ kind: 'gate', accept: [], target: null, head_start: true }, ...p.steps] : p.steps;
   const { rows: [run] } = await pool.query(
-    `INSERT INTO hunt_runs (hunt_id, registrant_id, event_id, started_at, plan, revealed, plan_eta)
-     SELECT $1, $2, $3, $4, $5, 1, $6 FROM hunts WHERE id = $1 AND event_id = $3
+    `INSERT INTO hunt_runs (hunt_id, registrant_id, event_id, started_at, plan, revealed, plan_eta, head_start)
+     SELECT $1, $2, $3, $4, $5, $7, $6, $8 FROM hunts WHERE id = $1 AND event_id = $3
      ON CONFLICT (hunt_id, registrant_id) DO NOTHING RETURNING *`,
-    [hunt.id, rid, event.id, now, JSON.stringify(p.steps), p.eta]);
+    [hunt.id, rid, event.id, now, JSON.stringify(steps), p.eta, head ? 2 : 1, head]);
+  if (run && head) {
+    await pool.query(
+      `INSERT INTO hunt_steps (hunt_id, registrant_id, idx, done_at, evidence)
+       SELECT $1, $2, 0, $3, $4 FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $5
+       ON CONFLICT DO NOTHING`,
+      [hunt.id, rid, door.scanned_at, `gate:${door.id}`, event.id]);
+  }
   if (run) await logNudges(pool, event, rid, p, now);
   return run || (await pool.query(`SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, rid, event.id])).rows[0];
 }

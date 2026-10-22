@@ -29,6 +29,8 @@ export const PROVISIONAL = 'PROVISIONAL — simulated on public-data-grounded se
 
 const args = process.argv.slice(2);
 const arg = (k, d) => { const i = args.indexOf(`--${k}`); return i >= 0 ? args[i + 1] : d; };
+// --settings '{"forecastErrHigh":1}' runs P3 under other steering_settings.
+const SETTINGS = arg('settings', null) ? JSON.parse(arg('settings')) : null;
 
 export const mean = (xs) => xs.reduce((a, b) => a + b, 0) / (xs.length || 1);
 export function ci95(xs) {
@@ -255,6 +257,10 @@ export function goalOutcomes(run) {
     bronze: visitors.size,
     peak_goal_session_fill: Math.max(att.get(key.id) / key.capacity, ...d2.map(id => att.get(id) / world.sessions.find(s => s.id === id).capacity)),
     rooms_over_95: [key.id, ...d2].filter(id => att.get(id) / world.sessions.find(s => s.id === id).capacity > 0.95).length,
+    // Rooms that do not scan people in: steering cannot see them, so their
+    // peak is the audit's W1 gate (none above 95%, whatever the forecast said).
+    peak_unscanned_fill: Math.max(0, ...world.sessions.filter(s => !s.check_in_enabled && s.capacity).map(s => (att.get(s.id) || 0) / s.capacity)),
+    unscanned_fill: Object.fromEntries(world.sessions.filter(s => !s.check_in_enabled && s.capacity).map(s => [s.id, (att.get(s.id) || 0) / s.capacity])),
   };
 }
 
@@ -310,10 +316,13 @@ async function p2(pool, seeds, { levels }) {
 // ── P3: pacing, pushes, the digest ──────────────────────────
 // What a push does in the simulated world (docs/STEERING_DATA.md):
 //   A11 a session push is followed like a steered card, at the sweep's adoption;
-//   A10 a digest brings back someone who was NOT coming tomorrow with the
-//       no-show reduction S10 (Cochrane, text reminders) implies: 6% at the
-//       interval's low end, 33% at its point estimate, 55% at its high end.
-export const RESCUE = { low: 0.06, mid: 0.33, high: 0.55 };
+//   A10 a digest brings back someone who was NOT coming tomorrow with
+//       probability 2% / 5% / 10%. It used S10's whole clinic-reminder effect
+//       (6 / 33 / 55%), but people who skip day 2 mostly decided to rather
+//       than forgot, organizers already send their own day-2 email, and nudge
+//       units' reminders average +1.4 points (DellaVigna & Linos 2022): the
+//       old prior inflated the digest 3-10x (docs/behavior/STEERING_AUDIT.md W4).
+export const RESCUE = { low: 0.02, mid: 0.05, high: 0.10 };
 
 export function liveCron({ seed, adoption, rescue, series }) {
   return async (ctx, now) => {
@@ -351,7 +360,7 @@ async function p3(pool, seeds, { levels }) {
     const acc = { goals: {}, digest: { t1: 0, n1: 0, t0: 0, n0: 0 }, eff: {}, day2eff: [], peak: [], over: [], pushes: [], rescued: [], settle: {} };
     for (const seed of seeds) {
       const series = {};
-      const run = await steeredRun(pool, { seed, adoption, cron: liveCron({ seed, adoption, rescue: RESCUE[level], series }) });
+      const run = await steeredRun(pool, { seed, adoption, settings: SETTINGS, cron: liveCron({ seed, adoption, rescue: RESCUE[level], series }) });
       const rep = await loadReport(pool, run.event);
       const outc = goalOutcomes(run);
       const day2 = new Set(run.rows.door.filter(x => new Date(x.at).toISOString().slice(0, 10) >= run.world.cfg.days[1]).map(x => x.registrant_id)).size;
@@ -370,6 +379,17 @@ async function p3(pool, seeds, { levels }) {
       acc.day2eff.push(day2 - off[seed].day2);
       acc.peak.push(outc.peak_goal_session_fill);
       (acc.over95 ||= []).push(outc.rooms_over_95);
+      (acc.unscanned ||= []).push(r3(outc.peak_unscanned_fill));
+      (acc.unscannedOff ||= []).push(r3(off[seed].peak_unscanned_fill));
+      // Nudges toward rooms steering cannot see: what it adds to them.
+      const { rows: nu } = await pool.query(
+        `SELECT i.item_id::text AS id, count(DISTINCT i.registrant_id)::int AS n FROM steering_impressions i
+           JOIN sessions s ON s.id = i.item_id AND s.event_id = $1 AND NOT s.check_in_enabled
+          WHERE i.event_id = $1 AND i.steered AND NOT i.shadow AND i.item_kind = 'session' GROUP BY 1`, [run.event.id]);
+      (acc.unscannedNudged ||= []).push(nu.reduce((a, r) => a + r.n, 0));
+      // Per room: nudged people, fill with steering, fill without.
+      (acc.unscannedRooms ||= []).push(nu.map(r => ({ room: run.world.sessions.find(x => x.id === r.id)?.title, nudged: r.n,
+        fill: r3(outc.unscanned_fill[r.id] ?? 0), fill_off: r3(off[seed].unscanned_fill[r.id] ?? 0) })));
       acc.over.push(rep.over_cap.length);
       acc.pushes.push(run.pushes || 0);
       acc.rescued.push(run.rescued || 0);
@@ -387,7 +407,7 @@ async function p3(pool, seeds, { levels }) {
       adoption, rescue: RESCUE[level], goals,
       digest_day2_return: { sent: `${acc.digest.t1}/${acc.digest.n1}`, holdout: `${acc.digest.t0}/${acc.digest.n0}`,
         lift: r3(dg?.lift), lo: r3(dg?.lo), hi: r3(dg?.hi), excludes_zero: !!dg && acc.digest.n0 >= 30 && (dg.lo > 0 || dg.hi < 0) },
-      day2_attendance_vs_off: ci95(acc.day2eff), peak_goal_session_fill_per_seed: acc.peak.map(r3), goal_rooms_over_95_per_seed: acc.over95, over_cap_items: acc.over,
+      day2_attendance_vs_off: ci95(acc.day2eff), peak_goal_session_fill_per_seed: acc.peak.map(r3), goal_rooms_over_95_per_seed: acc.over95, peak_unscanned_fill_per_seed: acc.unscanned, peak_unscanned_fill_off_per_seed: acc.unscannedOff, nudged_to_unscanned_per_seed: acc.unscannedNudged, unscanned_rooms_nudged: acc.unscannedRooms, over_cap_items: acc.over,
       pushes: ci95(acc.pushes), rescued: ci95(acc.rescued),
     };
   }

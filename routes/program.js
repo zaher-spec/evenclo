@@ -31,6 +31,7 @@ export default function programRoutes(pool) {
     { m: 'POST', re: /^\/sessions\/[^/]+\/checkin\/sync$/ },
     { m: 'GET',  re: /^\/sessions\/[^/]+\/checkin\/stats$/ },
     { m: 'GET',  re: /^\/sessions\/[^/]+\/checkin\/attendees$/ },
+    { m: 'POST', re: /^\/sessions\/[^/]+\/room-full$/ },
   ];
   router.use(ownRoutes(router, roleGate(pool, (req, role) => {
     if (role === 'owner' || role === 'admin') return true;
@@ -810,12 +811,15 @@ export default function programRoutes(pool) {
   // ════════════════════════════════════════════════════════════════════════
 
   // List sessions that have check-in switched on (scan targets for the app).
+  // ?all=1 lists every session: the staff app's "Room full" screen needs the
+  // rooms that do NOT scan most of all.
   router.get('/events/:eventId/checkin/sessions', requireTenantUser, async (req, res, next) => {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const all = req.query.all === '1';
       const { rows } = await pool.query(
-        `SELECT s.id, s.title, s.starts_at, s.ends_at, s.room, s.capacity, t.name AS track_name,
+        `SELECT s.id, s.title, s.starts_at, s.ends_at, s.room, s.capacity, s.check_in_enabled, s.room_full, t.name AS track_name,
                 COALESCE(ci.checked_in,0) AS checked_in_count,
                 COALESCE(ci.currently_in,0) AS currently_in
          FROM sessions s LEFT JOIN tracks t ON t.id = s.track_id
@@ -823,9 +827,24 @@ export default function programRoutes(pool) {
            SELECT COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS checked_in,
                   COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL AND checked_out_at IS NULL) AS currently_in
            FROM session_check_ins c WHERE c.session_id = s.id) ci ON true
-         WHERE s.event_id = $1 AND s.check_in_enabled = true AND s.hidden = false
-         ORDER BY s.starts_at NULLS LAST, s.sort_order`, [ev.id]);
+         WHERE s.event_id = $1 AND (s.check_in_enabled = true OR $2) AND s.hidden = false
+         ORDER BY s.starts_at NULLS LAST, s.sort_order`, [ev.id, all]);
       res.json(rows);
+    } catch (e) { next(e); }
+  });
+
+  // POST /sessions/:id/room-full { full } — a steward says the room is full.
+  // Attendee steering then treats it as at its hard stop: no card, push or
+  // plan sends anyone there. A room with no scanner has no other way to say
+  // so (docs/behavior/STEERING_AUDIT.md W1).
+  router.post('/sessions/:id/room-full', requireTenantUser, async (req, res, next) => {
+    try {
+      const s = await ownSession(req.params.id, req.user.tenant_id);
+      if (!s) return res.status(404).json({ error: 'Session not found' });
+      const { rows: [r] } = await pool.query(
+        `UPDATE sessions SET room_full = $3 WHERE id = $1 AND event_id = $2 RETURNING id, room_full`,
+        [s.id, s.event_id, req.body?.full !== false]);
+      res.json(r);
     } catch (e) { next(e); }
   });
 

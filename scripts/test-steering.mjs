@@ -10,6 +10,7 @@ import {
   pickGoal, piUpdate, curveFrac, targetNow, psi, jaccard, lookalikeScore, betaMean, liftCI, goalProgress,
   streakDays, composeFeed, learnRates, slotFactors, slotKey, chooseSteered, roomForNudges, roomTarget, boostPriority,
   positionBias, kindRates, actionWeights, multiActionValue, soonness,
+  holdoutKey, clusterLiftCI, minDetectable, debiasActions, coin,
 } from '../steering.js';
 
 let pass = 0;
@@ -164,10 +165,22 @@ t('a step change: urgency rises while behind, then settles once caught up — ne
 
 t('roomTarget: an unscanned room is steered only to a lower fill (or not at all when switched off)', () => {
   assert.equal(roomTarget({ check_in_enabled: true }), 0.9);
-  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }) - 0.75) < 1e-12, 'steered by default, with the margin');
+  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, forecastErrHigh: 1 }) - 0.75) < 1e-12, 'steered by default, with the margin');
   assert.equal(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 0 }), 0);
-  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 1, unscannedMargin: 0.3 }) - 0.6) < 1e-12);
+  assert.ok(Math.abs(roomTarget({ check_in_enabled: false }, { ...DEFAULTS, steerUnscanned: 1, unscannedMargin: 0.3, forecastErrHigh: 1 }) - 0.6) < 1e-12);
   assert.equal(roomTarget(null), 0.9);
+});
+t('roomTarget: an unscanned room is also divided by the forecast error, and a room marked full is never steered (audit W1)', () => {
+  const t0 = roomTarget({ check_in_enabled: false });
+  assert.ok(Math.abs(t0 - 0.75 / 2.2) < 1e-12, String(t0));
+  // A forecast of 55 in a 200-seat unscanned room: however many nudges the
+  // guard allows, a 2.2x miss on the whole crowd still stays under 75%.
+  const n = roomForNudges({ expected: 55, capacity: 200, adoption: 0.1, target: t0 });
+  assert.ok(n > 0 && (55 + n * 0.1) * 2.2 <= 0.75 * 200 + 1e-9, String(n));
+  assert.equal(roomForNudges({ expected: 70, capacity: 200, adoption: 0.1, target: t0 }), 0, 'a forecast already past 34% gets no nudges');
+  assert.equal(roomTarget({ check_in_enabled: true, room_full: true }), 0);
+  assert.equal(roomTarget({ check_in_enabled: false, room_full: true }), 0);
+  assert.equal(roomForNudges({ expected: 0, capacity: 200, adoption: 0.1, target: 0 }), 0);
 });
 t('roomForNudges: the expected crowd plus followers stays under target fill', () => {
   // 90% of 200 = 180; 150 expected; 10 already nudged at a = 0.1 add 1 → room for (180 − 151) / 0.1 = 290.
@@ -185,6 +198,15 @@ t('psi(0) = 1 - 1/e, psi(1) = 0, decreasing', () => {
 });
 
 console.log('\nholdout (invariants 2 and 6)');
+t('a delegation shares one holdout arm (audit W5)', () => {
+  assert.equal(holdoutKey({ id: 'm1', group_leader_id: 'L' }), 'L');
+  assert.equal(holdoutKey({ id: 'L', group_leader_id: null }), 'L');
+  for (let k = 0; k < 50; k++) {
+    const lead = 'lead-' + k;
+    const arms = [{ id: lead }, { id: 'a' + k, group_leader_id: lead }, { id: 'b' + k, group_leader_id: lead }].map(p => inHoldout('ev', holdoutKey(p), 0.3));
+    assert.ok(arms.every(x => x === arms[0]), 'one arm for the whole delegation');
+  }
+});
 t('inHoldout is stable and about `share` of people', () => {
   const R = lcg(42), hex = () => Math.floor(R() * 2 ** 32).toString(16).padStart(8, '0');
   let n = 0;
@@ -280,6 +302,48 @@ t('a tiny holdout with zero outcomes is NOT significant (the normal interval sai
   const r = liftCI(15, 135, 0, 10);
   assert.ok(r.lo < 0, r.lo);
 });
+t('clusterLiftCI: a clear effect is found, and an empty arm gives null', () => {
+  const units = [];
+  for (let i = 0; i < 400; i++) units.push({ cluster: 'p' + i, arm: i % 2, hit: (i % 2) ? (i % 10 < 6 ? 1 : 0) : (i % 10 < 2 ? 1 : 0) });
+  const r = clusterLiftCI(units);
+  assert.ok(r.lo > 0 && r.lift > 0.3, JSON.stringify(r));
+  assert.equal(clusterLiftCI(units.filter(u => u.arm === 1)), null);
+  assert.deepEqual(clusterLiftCI(units, { seed: 9 }), clusterLiftCI(units, { seed: 9 }), 'seeded: the same report on every load');
+});
+t('A/A: with cards counted once per person per day and people resampled, "significant" fires about 5% of the time (audit W2)', () => {
+  // A person sees several cards; each person has their own follow rate, so
+  // their cards share an outcome. A coin per card assigns a fake arm: there
+  // is no effect. Counting cards as independent overstates certainty.
+  const rnd = lcg(42);
+  const people = Array.from({ length: 300 }, (_, i) => ({ id: 'p' + i, rate: rnd() < 0.2 ? 0.5 : 0.03 }));
+  const cards = [];
+  for (const p of people) for (let k = 0; k < 8; k++) cards.push({ person: p.id, item: 'i' + k, hit: rnd() < p.rate ? 1 : 0 });
+  let byPerson = 0, byRow = 0;
+  const runs = 200;
+  for (let s = 0; s < runs; s++) {
+    // A per-PERSON coin (the vip coin is keyed per person, item and day; a
+    // person's cards share most of their arm draws through what they like).
+    const units = cards.map(c => ({ cluster: c.person, arm: coin(`aa:${s}:${c.person}`, 0.5) ? 1 : 0, hit: c.hit }));
+    const ci = clusterLiftCI(units, { B: 300, seed: s + 1 });
+    if (ci.lo > 0 || ci.hi < 0) byPerson++;
+    const n1 = units.filter(u => u.arm), n0 = units.filter(u => !u.arm);
+    const row = liftCI(n1.filter(u => u.hit).length, n1.length, n0.filter(u => u.hit).length, n0.length);
+    if (row.lo > 0 || row.hi < 0) byRow++;
+  }
+  assert.ok(byPerson / runs <= 0.09, `clustered false positives ${byPerson}/${runs}`);
+  assert.ok(byRow > byPerson * 2, `row-level false positives ${byRow}/${runs} should be far above ${byPerson}`);
+});
+t('minDetectable: 80% power, 5% two-sided; a 10% holdout of 1,700 cannot see a 5-point lift on a 10% base', () => {
+  assert.ok(Math.abs(minDetectable(1527, 189, 0.10) - 0.065) < 0.002, String(minDetectable(1527, 189, 0.10)));
+  assert.ok(minDetectable(1020, 680, 0.10) < minDetectable(1527, 189, 0.10));
+  assert.equal(minDetectable(0, 10, 0.1), null);
+});
+t('debiasActions scales each position by how far down people read', () => {
+  const rows = debiasActions([{ kind: 'session', position: 1, shown: 100, save: 10 }, { kind: 'exhibitor', position: 3, shown: 100, save: 5 }], { 1: 1, 3: 0.5 });
+  assert.equal(rows[0].shown, 100); assert.equal(rows[1].shown, 50);
+  const r = kindRates(rows, [0, 1e-9]);
+  assert.ok(Math.abs(r.session.save - r.exhibitor.save) < 1e-6, 'equal per card actually looked at');
+});
 t('goalProgress: a head start is a longer card, never a shorter one', () => {
   assert.deepEqual(goalProgress({ target: 5, head_start: 2 }, 0), { done: 2, of: 7, d: 5 / 7, complete: false });
   assert.equal(goalProgress({ target: 5, head_start: 2 }, 9).done, 7);
@@ -307,10 +371,14 @@ t('a boost is served when no organizer goal has anything eligible', () => {
   assert.equal(d.goalKey, 'boost:b'); assert.equal(d.kind, 'boost');
 });
 t('a lookalike relaxes the relevance floor for its stand — and never adds a stand that is not a candidate', () => {
-  const c = cand([['exhibitor:x', 0.05]]);
+  const c = cand([['exhibitor:x', 0.2]]);
   assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'])], candidates: c, limits: {}, rand: lcg(1) }), null);
   assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }).item.key, 'exhibitor:x');
   assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:y'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }), null);
+});
+t('a lookalike lowers the floor by lookalikeFloorRelax only: a barely relevant person is never reached (audit W9)', () => {
+  const c = cand([['exhibitor:x', 0.05]]);
+  assert.equal(chooseSteered({ goals: [], boosts: [boost('boost:b', ['exhibitor:x'], { lookalike: true })], candidates: c, limits: {}, rand: lcg(1) }), null);
 });
 t('boost priority is bid × follow × psi(spent/budget): a spent budget has no priority', () => {
   assert.ok(Math.abs(boostPriority({ bid: 10, follow: 0.1, spent: 0, budget: 100 }) - 10 * 0.1 * psi(0)) < 1e-12);

@@ -729,3 +729,16 @@ and the human docs' Status reflects it.
   Each of these surfaces keeps one highlight per person per day and logs it once, so Home opens do not use up the per-day steering cap shared with the feed and pushes.
 - **2026-10-20 — Same-day refinement (user request + research, docs/STEERING_REPORTS.md).** People for you: the pool is the viewer's ties (connections, delegation) plus anyone with a reason across the directory, threshold 2, ties first (Bond 2012, Centola 2010); everyone doing it is lifted, no cap (user decision, after a first build that capped it at 4). `soonness` weights goal sessions starting soon (Luo 2014, Milkman 2011). Session pushes only to people here today and not in a room running past the target's start (HeartSteps, JITAI; door scans required to filter). Cards may show saves in the last two hours (≥ 10, under the fill limit).
 - **2026-10-20 — User decisions on the same-day refinement.** No cap on the people lifted; ties without shared interests confirmed; people not at the event get no same-day session pushes (they get the digest).
+- **2026-10-22 — Behaviour audit fixes (docs/behavior/STEERING_AUDIT.md, migration 106).**
+  (W1) An unscanned room's target is also divided by `forecastErrHigh` (2.2, S2's p90 miss), so it is steered only while the high end of its forecast stays under 75%; a steward can mark any room full from the staff app (`POST /sessions/:id/room-full`, `sessions.room_full`), which sets its target to 0 everywhere.
+  (W2) The per-card tests are analysed one unit per person, item, day and surface, with intervals that resample people (`clusterLiftCI`); the engagement guard likewise. An A/A check in `test-steering.mjs` holds it.
+  (W3) Both social-proof lines count the viewer's own type; the type line says "saved or attended"; a running room is judged on who is inside.
+  (W4) The digest has its own 50/50 coin (`digestHoldout`); A10 is 0.02 / 0.05 / 0.10.
+  (W5) The holdout is keyed on the delegation (`holdoutKey`): a delegation shares one arm, and intervals resample delegations.
+  (W6) A goal Simulate calls unreachable (`steering_goals.infeasible`, written with the caps) is held at `uMaxInfeasible` (2).
+  (W7) Multi-action rates are debiased by position, and the order is a per-person coin (`multiActionShare`), reported as `feed_order`.
+  (W8) Boost priority uses the event-wide follow rate, not the stand's own.
+  (W9) A lookalike lowers a paid stand's floor by `lookalikeFloorRelax` (0.1), not to any r̂ > 0; `labelPaidTest` (off) can label a share of paid cards to measure the label's cost.
+  (W10) "X is at this stand now" is not offered at a saturated stand. Telling a marked person they are featured is still open (v2 §12).
+  (I11) A hunter scanned in at the door starts with that scan as step 1 of a one-longer hunt, by a per-hunter coin (`huntHeadStart`, `hunt_runs.head_start`).
+  (I12) The Goals tab shows each goal's expected arms and smallest detectable effect after Simulate; one goal may be named the main result (`is_primary`), and the report states how many comparisons it shows.

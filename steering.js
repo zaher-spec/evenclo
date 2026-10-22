@@ -25,6 +25,12 @@ export const DEFAULTS = {
   // On by default since 2026-10-21 (user decision); 0 keeps such rooms out.
   steerUnscanned: 1,      // 0 = never steer toward an unscanned room; 1 = allow, with the margin
   unscannedMargin: 0.15,
+  // The margin alone covers a ~1.2x forecast miss, and an unscanned room's
+  // forecast misses by up to 2.2x (S2's p90 of attendance over saves; the
+  // stand-in's 55 vs 122). So it is steered only while the forecast's HIGH end
+  // stays under target: expected × forecastErrHigh ≤ target × capacity
+  // (docs/behavior/STEERING_AUDIT.md W1).
+  forecastErrHigh: 2.2,
   hardStop: 0.95,         // removed from candidates at/above
   lambdaCap: 2,           // capacity price scale (gain units)
   rhoSession: 3,          // relevance normaliser, sessions (scoreSession units)
@@ -42,6 +48,14 @@ export const DEFAULTS = {
   digestHour: 19,         // venue local time
   pushLeadMinutes: [10, 15],
   pi: { beta: 0.95, kP: 0.5, kI: 0.5, uMin: 0.1, uMax: 10 },
+  // A goal Simulate calls unreachable sat at uMax all event and took ~10 of
+  // every 11 steered slots from goals that could be met (audit W6). Its
+  // urgency is clamped here instead; its gain still counts at the margin.
+  uMaxInfeasible: 2,
+  // The evening digest gets its own 50/50 coin, apart from the steering
+  // holdout: at a 10% holdout its effect (+0.5 to +2 points) is unreadable,
+  // and a withheld digest costs little (audit W4).
+  digestHoldout: 0.5,
   socialProofMin: 10,
   // People for you: a goal item is highlighted through people the viewer is tied
   // to or has a reason to meet only when at least this many of them are doing it.
@@ -57,15 +71,26 @@ export const DEFAULTS = {
   // Ma et al. 2016: with few seeds "noise is stronger than signal"; below this
   // many rated leads a stand gets no lookalike relaxation at all.
   lookalikeSeedsMin: 5,
+  // A lookalike lowers a paid stand's floor by this much, as a VIP does — it
+  // used to drop it to any r̂ > 0, an unlabelled paid card on a barely
+  // relevant person (audit W9).
+  lookalikeFloorRelax: 0.1,
   // Decision 1 (plan §1): steered items carry no label. This hidden switch
   // marks a PAID pick "Featured"; DSA Art. 26(1) likely requires it in the EU.
   labelPaid: 0,
+  // With labelPaid off: the share of paid cards that carry the label anyway,
+  // by a per-card coin, to learn what the honest label costs. 0 = off.
+  labelPaidTest: 0,
   // P5: order the organic feed by one multi-action value instead of the fixed
   // 2:1 session/stand interleave. On by default since 2026-10-21 (user
   // decision), but only once the event has logged actionMinShown organic
   // cards: on priors alone every kind has the same rates, the value is r̂
   // alone, and session and stand r̂ are on different scales.
   multiAction: 1,
+  // Once on, the order is decided per PERSON by a coin (this share get it,
+  // the rest keep the interleave), so the report can tell whether it helped
+  // (audit W7). 1 = everyone.
+  multiActionShare: 0.5,
   actionMinShown: 500,
   actionPrior: [1, 20],   // Beta prior on each organic action rate (~5%)
   // Share of the people a boosted stand suits who ever get a steered card for
@@ -91,6 +116,10 @@ export const DEFAULTS = {
   // is followed far more often than a feed card; this prior sizes the room
   // guard for hunt swaps until the event has its own number.
   huntFollowPrior: [6, 4],
+  // Endowed progress (Nunes & Drèze 2006): a hunter already scanned in at the
+  // door starts with that scan as step 1 of a one-longer hunt. A per-hunter
+  // coin, so the report can read it pooled across events. 0 = off.
+  huntHeadStart: 0.5,
 };
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -124,9 +153,13 @@ export function fnv1a(str) {
   }
   return h >>> 0;
 }
-export function inHoldout(eventId, registrantId, share) {
-  return fnv1a(`${eventId}:${registrantId}`) / 4294967296 < share;
+// `key` is holdoutKey(person): a delegation shares one arm. Its members travel
+// together, so hashing each on their own put most delegations in both arms and
+// let a treated member carry a held-out colleague along (audit W5).
+export function inHoldout(eventId, key, share) {
+  return fnv1a(`${eventId}:${key}`) / 4294967296 < share;
 }
+export const holdoutKey = (p) => String(p.group_leader_id || p.id);
 
 export const normRel = (score, rho) => (num(score) && score > 0 && rho > 0 ? 1 - Math.exp(-score / rho) : 0);
 export const fatigueMul = (ignoredToday, phi) => Math.pow(phi, Math.max(0, ignoredToday | 0));
@@ -243,6 +276,49 @@ export function liftCI(t1, n1, t0, n0, z = 1.96) {
   return { lift, lo: lift - Math.sqrt((p1 - l1) ** 2 + (u0 - p0) ** 2), hi: lift + Math.sqrt((u1 - p1) ** 2 + (p0 - l0) ** 2), p1, p0 };
 }
 
+// Treated minus control when units are NOT independent: a card seen by one
+// person on many days, a delegation that came together. The interval
+// resamples whole clusters (people, delegations), so units that share a coin
+// and an outcome are not counted as separate evidence — counting rows made
+// the interval 20–70% too narrow (audit W2; Deng, Lu & Litz 2017).
+// units: [{ cluster, arm: 1 | 0, hit: 0 | 1 }]. Seeded, so a report reads
+// the same on every load. Below 2 clusters in an arm: Newcombe on the units.
+export function clusterLiftCI(units, { B = 1000, seed = 1 } = {}) {
+  const by = new Map();
+  for (const u of units || []) {
+    const c = by.get(u.cluster) || by.set(u.cluster, [0, 0, 0, 0]).get(u.cluster);  // n1 h1 n0 h0
+    if (u.arm) { c[0]++; c[1] += u.hit ? 1 : 0; } else { c[2]++; c[3] += u.hit ? 1 : 0; }
+  }
+  const cl = [...by.values()];
+  const sum = (xs) => xs.reduce((a, c) => [a[0] + c[0], a[1] + c[1], a[2] + c[2], a[3] + c[3]], [0, 0, 0, 0]);
+  const [n1, h1, n0, h0] = sum(cl);
+  if (!(n1 > 0) || !(n0 > 0)) return null;
+  const p1 = h1 / n1, p0 = h0 / n0, lift = p1 - p0;
+  const people1 = cl.filter(c => c[0]).length, people0 = cl.filter(c => c[2]).length;
+  const base = { lift, p1, p0, n1, n0, clusters1: people1, clusters0: people0 };
+  if (people1 < 2 || people0 < 2) { const ci = liftCI(h1, n1, h0, n0); return { ...base, lo: ci.lo, hi: ci.hi }; }
+  let s = (seed >>> 0) || 1;
+  const rand = () => { s = Math.imul(s ^ (s >>> 15), 0x2c1b3c6d) + 0x6d2b79f5 >>> 0; return s / 4294967296; };
+  const draws = [];
+  for (let b = 0; b < B; b++) {
+    let a1 = 0, a2 = 0, a3 = 0, a4 = 0;
+    for (let k = 0; k < cl.length; k++) { const c = cl[(rand() * cl.length) | 0]; a1 += c[0]; a2 += c[1]; a3 += c[2]; a4 += c[3]; }
+    if (a1 > 0 && a3 > 0) draws.push(a2 / a1 - a4 / a3);
+  }
+  draws.sort((x, y) => x - y);
+  const q = (f) => draws[Math.min(draws.length - 1, Math.max(0, Math.floor(f * draws.length)))];
+  return { ...base, lo: q(0.025), hi: q(0.975) };
+}
+
+// The smallest difference two arms can detect (80% power, 5% two-sided) for
+// a base rate p0 — shown before doors so nobody waits for a lift one event
+// cannot see. Normal approximation; it is a planning number, not a result.
+export function minDetectable(n1, n0, p0) {
+  if (!(n1 > 0) || !(n0 > 0)) return null;
+  const p = Math.min(Math.max(Number(p0) || 0.1, 0.001), 0.999);
+  return (1.96 + 0.8416) * Math.sqrt(p * (1 - p) * (1 / n1 + 1 / n0));
+}
+
 // A head start (Kivetz et al.) is a longer card with h already done, never a
 // shorter one. `d` is the share still to go, which the feed's lift reads.
 export function goalProgress(card, done) {
@@ -352,7 +428,7 @@ export function chooseSteered({ goals, boosts = [], candidates, limits, S = DEFA
 function chooseAmong(goals, kind, { candidates, limits, S, adoption, rand }) {
   const ok = (key, g) => {
     const c = candidates.get(key);
-    if (!c || !(c.r >= S.thetaMin || (kind === 'boost' && g.lookalike && c.r > 0)
+    if (!c || !(c.r >= S.thetaMin || (kind === 'boost' && g.lookalike && c.r > 0 && c.r >= S.thetaMin - S.lookalikeFloorRelax)
       || (c.vip && c.r > 0 && c.r >= S.thetaMin - S.vipFloorRelax))) return false;
     if ((limits.issued?.[key] || 0) >= (limits.caps?.[key] ?? Infinity)) return false;
     if ((limits.price?.[key] || 0) === Infinity) return false;
@@ -406,10 +482,16 @@ export const boostPriority = ({ bid, follow, spent, budget }) =>
 // The fill a room may be steered up to: the target; 0 for a room that does
 // not scan people in (or the target less the margin when the organizer allows
 // steering there).
+// An unscanned room's target is also divided by forecastErrHigh: every
+// "expected + nudged ≤ target × capacity" test is then
+// "(expected + nudged) × errHigh ≤ (capacityTarget − margin) × capacity".
+// A room a steward has marked full gets 0.
 export const roomTarget = (session, s = DEFAULTS) =>
-  session && session.check_in_enabled === false
-    ? (s.steerUnscanned ? s.capacityTarget - s.unscannedMargin : 0)
-    : s.capacityTarget;
+  !session ? s.capacityTarget
+    : session.room_full ? 0
+      : session.check_in_enabled === false
+        ? (s.steerUnscanned ? (s.capacityTarget - s.unscannedMargin) / Math.max(1, s.forecastErrHigh) : 0)
+        : s.capacityTarget;
 
 export function roomForNudges({ expected, capacity, issued = 0, adoption, target = DEFAULTS.capacityTarget }) {
   if (!(Number(capacity) > 0)) return Infinity;
@@ -452,6 +534,15 @@ export function kindRates(rows, prior = DEFAULTS.actionPrior) {
   const rate = (t) => Object.fromEntries(ACTION_KEYS.map(k => [k, betaMean(prior, t[k], t.shown)]));
   return { session: rate(sum(r => r.kind === 'session')), exhibitor: rate(sum(r => r.kind === 'exhibitor')), mean: rate(sum(() => true)) };
 }
+// Organic action rates are confounded with position: the 2:1 interleave puts
+// sessions at the top, so they are acted on more partly for being there, and
+// ranking by those rates lifts them further (audit W7; Chaney et al. 2018).
+// Each row's impressions are scaled by how far down people read at its
+// position (positionBias, measured on randomised steered cards), so a rate is
+// per card actually looked at. Positions positionBias never saw count as 1.
+export const debiasActions = (rows, bias = {}) =>
+  (rows || []).map(r => ({ ...r, shown: (Number(r.shown) || 0) * (bias[r.position] ?? 1) }));
+
 // Multi-action value (X's heavy-ranker shape, without a model): r̂ times the
 // weighted chance a card is acted on, minus the weighted chance it is
 // dismissed. Weights are inverse mean rates, normalised, so a rare action (a

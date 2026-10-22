@@ -374,9 +374,23 @@ each eligible steered impression flips a coin, stored in
 * `vip`: VIP line shown / withheld (the item and position are the same).
 * `bonus`: x shown / x surprise / x = 0.
 
-A thousand impressions give arms of about 500, enough for a Newcombe interval
-on follow rate at one event. The hunt's lift uses the holdout (§5.4), and the
-report says "too few to tell" under 30, as v1 does.
+~~A thousand impressions give arms of about 500, enough for a Newcombe interval
+on follow rate at one event.~~ Wrong (docs/behavior/STEERING_AUDIT.md W2, fixed
+2026-10-22). The unit is the card as randomised, one per person, item and day,
+not each logged row, and the interval resamples people. Even then 500 cards
+per arm detect only about ×1.7 on a 6% follow rate; ×1.2 needs about 6,700 per
+arm before clustering. What one 1,500-person event can show (80% power, 5%
+two-sided):
+
+| Comparison | Arms | Smallest effect |
+|---|---|---|
+| Goal, 10% holdout | 1,527 vs 189, base 10% | 6.5 points |
+| Digest, 50/50 coin | 1,350 vs 1,350, base 75% | 4.7 points |
+| Per-card coin | 500 vs 500 cards, base 6% | 4.2 points (×1.7) |
+
+So per-card results are pooled across events. The hunt's lift uses the
+holdout (§5.4), and the report says "too few to tell" under 30 people per
+side, as v1 does.
 
 ## 9. Research basis (one line each)
 

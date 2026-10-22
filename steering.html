@@ -146,6 +146,7 @@ td input[type=checkbox] { width:auto; }
       <div id="g-items-wrap"><label for="g-items">Items</label><select id="g-items" multiple size="6"></select>
         <p class="hint">Hold Ctrl (or Cmd) to pick more than one.</p></div>
       <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="g-held" style="width:auto" /> Measure only: never steer toward this goal</label>
+      <label class="hint" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="g-primary" style="width:auto" /> The event's main result: name one goal before doors open, and the report reads the others as leads, not results</label>
       <div style="margin-top:12px"><button class="btn btn-primary" id="g-save">Add goal</button></div>
     </div>
   </div>
@@ -159,6 +160,7 @@ td input[type=checkbox] { width:auto; }
         <tbody id="rep-rows"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
       </table></div>
       <p class="hint" id="rep-eng" style="margin-top:10px"></p>
+      <p class="hint" id="rep-multi"></p>
       <p class="hint" id="rep-pos"></p>
       <div id="rep-exp"></div>
       <div id="rep-boosts"></div>
@@ -330,7 +332,7 @@ async function loadLive(){
       + '</tbody></table></div>' : '<p class="empty">No goals are being steered right now.</p>';
     $('live-rooms').innerHTML = d.rooms.length ? '<div class="scroll"><table><thead><tr><th>Room</th><th>Session</th><th style="text-align:right">Inside</th></tr></thead><tbody>'
       + d.rooms.map(r => '<tr><td>' + esc(r.room || '—') + '</td><td>' + esc(r.title) + '</td><td class="n">'
-        + (r.coverage === 'no_data' ? '<span class="hint">No data</span>' : r.inside + (r.capacity ? ' of ' + r.capacity : '') + (r.full_now ? ' <b>· Full now</b>' : '')) + '</td></tr>').join('')
+        + (r.coverage === 'no_data' ? '<span class="hint">No data</span>' + (r.marked_full ? ' <b>· Marked full by staff</b>' : '') : r.inside + (r.capacity ? ' of ' + r.capacity : '') + (r.full_now ? ' <b>· Full now</b>' : '')) + '</td></tr>').join('')
       + '</tbody></table></div>' : '<p class="empty">Nothing is on right now.</p>';
   } catch (err) { $('live-goals').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
 }
@@ -391,12 +393,16 @@ function renderGoals(sim){
       const items = g.target_kind === 'day' ? 'Every session on the day the goal ends, up to its end. Steering starts when the goal does.' : g.target_ids.map(id => nameOf(g.target_kind, id)).join(', ');
       const v = x => x == null ? '—' : (g.metric === 'fill_pct' ? Math.round(x * 100) + '%' : Math.round(x));
       const fix = g.metric === 'fill_pct' ? 'Move it to a busier time, or give it a smaller room.' : 'Lower the target, or give it a longer window.';
-      const badge = s && !s.reachable ? '<div class="why" style="color:var(--danger)">Not reachable by steering. ' + fix + '</div>' : '';
-      return '<tr><td><b>' + esc(g.label) + '</b>' + (g.held_out ? ' <span class="hint">(measure only)</span>' : '') + '<div class="why">' + esc(items) + '</div>' + badge + '</td>'
+      const badge = (s ? !s.reachable : g.infeasible) ? '<div class="why" style="color:var(--danger)">Not reachable by steering. ' + fix + '</div>' : '';
+      // The smallest difference this goal's two arms can show, before doors.
+      const arms = s && s.arms && s.arms.min_detectable != null
+        ? '<div class="why">About ' + s.arms.treated + ' people shown and ' + s.arms.holdout + ' held out: the report can only show a difference of '
+          + Math.round(s.arms.min_detectable * 1000) / 10 + ' points or more.</div>' : '';
+      return '<tr><td><b>' + esc(g.label) + '</b>' + (g.is_primary ? ' <span class="hint">· main result</span>' : '') + (g.held_out ? ' <span class="hint">(measure only)</span>' : '') + '<div class="why">' + esc(items) + '</div>' + badge + arms + '</td>'
         + '<td>' + esc(targetText(g)) + '</td>'
         + '<td class="why">' + esc(EvenTz.fmt(g.starts_at, TZ, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})) + ' – ' + esc(EvenTz.fmt(g.ends_at, TZ, {month:'short', day:'numeric', hour:'2-digit', minute:'2-digit'})) + '</td>'
         + (sim ? '<td class="n">' + v(s && s.baseline) + '</td><td class="n">' + v(s && s.steered) + '</td>' : '')
-        + '<td><button class="btn" data-del="' + esc(g.id) + '">Delete</button></td></tr>';
+        + '<td style="white-space:nowrap">' + (g.is_primary ? '' : '<button class="btn" data-primary="' + esc(g.id) + '">Make main result</button> ') + '<button class="btn" data-del="' + esc(g.id) + '">Delete</button></td></tr>';
     }).join('') + '</tbody></table></div>';
 }
 async function loadGoals(){
@@ -416,12 +422,18 @@ $('st-on').addEventListener('change', async () => {
 $('g-save').addEventListener('click', async () => {
   const body = { label: $('g-label').value, target_kind: $('g-kind').value, metric: $('g-metric').value,
     target_value: Number($('g-value').value), target_ids: [...$('g-items').selectedOptions].map(o => o.value),
-    starts_at_local: $('g-from').value || null, ends_at_local: $('g-to').value || null, held_out: $('g-held').checked };
+    starts_at_local: $('g-from').value || null, ends_at_local: $('g-to').value || null, held_out: $('g-held').checked, is_primary: $('g-primary').checked };
   try { await api('/events/' + eventId + '/steering/goals', { method:'POST', body }); toast('Goal added, caps updated');
     $('g-label').value = ''; $('g-value').value = ''; await loadGoals(); }
   catch (err) { toast(err.message, true); }
 });
 $('goal-list').addEventListener('click', async ev => {
+  const main = ev.target.getAttribute && ev.target.getAttribute('data-primary');
+  if (main) {
+    try { await api('/events/' + eventId + '/steering/goals/' + main, { method:'PATCH', body:{ is_primary: true } }); toast('Main result set'); await loadGoals(); }
+    catch (err) { toast(err.message, true); }
+    return;
+  }
   const id = ev.target.getAttribute && ev.target.getAttribute('data-del'); if (!id) return;
   try { await api('/events/' + eventId + '/steering/goals/' + id, { method:'DELETE' }); toast('Goal deleted'); await loadGoals(); }
   catch (err) { toast(err.message, true); }
@@ -442,7 +454,7 @@ async function loadReport(){
     $('rep-rows').innerHTML = r.goals.length ? r.goals.map(g => {
       const diff = g.lift == null ? '—' : (g.lift >= 0 ? '+' : '') + Math.round(g.lift * 1000) / 10 + ' pts'
         + '<div class="why">' + Math.round(g.lo * 1000) / 10 + ' to ' + Math.round(g.hi * 1000) / 10 + '</div>';
-      return '<tr><td><b>' + esc(g.label) + '</b>' + g.notes.map(n => '<div class="why">' + esc(n) + '</div>').join('') + '</td>'
+      return '<tr><td><b>' + esc(g.label) + '</b>' + (g.is_primary ? ' <span class="hint">· main result</span>' : '') + g.notes.map(n => '<div class="why">' + esc(n) + '</div>').join('') + '</td>'
         + '<td class="n">' + g.treated.outcome + ' of ' + g.treated.n + '</td><td class="n">' + g.control.outcome + ' of ' + g.control.n + '</td>'
         + '<td class="n">' + diff + '</td><td class="n">' + (g.significant && g.incremental != null ? g.incremental : '—') + '</td></tr>';
     }).join('') : '<tr><td colspan="5" class="empty">No goals yet.</td></tr>';
@@ -452,12 +464,16 @@ async function loadReport(){
         + '<td class="n">' + b.budget + (b.budget > b.reach ? '<div class="why">More than steering can deliver here</div>' : '') + '</td><td class="n">' + b.reach + '</td><td class="n">' + b.shown + '</td><td class="n">' + (b.incremental == null ? '—' : b.incremental + '<div class="why">' + b.incremental_lo + ' to ' + b.incremental_hi + '</div>') + '</td></tr>').join('')
       + '</tbody></table></div>' : '';
     const x = r.experiments || {};
-    const expRow = (label, e, on, off, onL, offL) => !e ? '' : '<tr><td><b>' + label + '</b>' + (e.note ? '<div class="why">' + esc(e.note) + '</div>' : '') + '</td>'
+    const expRow = (label, e, on, off, onL, offL) => !e || !(e[on].n + e[off].n) ? '' : '<tr><td><b>' + label + '</b>' + (e.note ? '<div class="why">' + esc(e.note) + '</div>' : '') + '</td>'
       + '<td class="n">' + e[on].followed + ' of ' + e[on].n + '<div class="why">' + onL + '</div></td><td class="n">' + e[off].followed + ' of ' + e[off].n + '<div class="why">' + offL + '</div></td>'
       + '<td class="n">' + (e.lift == null ? '—' : (e.lift >= 0 ? '+' : '') + Math.round(e.lift * 1000) / 10 + ' pts<div class="why">' + Math.round(e.lo * 1000) / 10 + ' to ' + Math.round(e.hi * 1000) / 10 + '</div>') + '</td></tr>';
     const er = expRow('Naming a high-value person', x.vip_line, 'shown', 'hidden', 'line shown', 'line withheld')
-      + expRow('Saying "+x for you"', x.bonus_shown, 'shown', 'surprise', 'said on the card', 'paid as a surprise');
-    $('rep-exp').innerHTML = er ? '<h3 style="margin-top:16px">What the card says</h3><p class="sub">Cards acted on within three hours, each arm picked at random per card.</p><div class="scroll"><table><thead><tr><th>Test</th><th style="text-align:right">With</th><th style="text-align:right">Without</th><th style="text-align:right">Difference</th></tr></thead><tbody>' + er + '</tbody></table></div>' : '';
+      + expRow('Saying "+x for you"', x.bonus_shown, 'shown', 'surprise', 'said on the card', 'paid as a surprise')
+      + expRow('Labelling a paid card "Featured"', x.paid_label, 'shown', 'hidden', 'labelled', 'not labelled')
+      + expRow('Ordering the feed by the event’s own action rates', x.feed_order, 'ma', 'il', 'by action rates', 'sessions and stands in turn')
+      + expRow('Starting a hunt with the door scan done', x.hunt_head_start, 'head', 'none', 'hunts finished, head start', 'hunts finished, none');
+    $('rep-exp').innerHTML = er ? '<h3 style="margin-top:16px">Tests</h3><p class="sub">Acted on within three hours, each card counted once per person per day; each arm picked at random. The range allows for one person seeing many cards.</p><div class="scroll"><table><thead><tr><th>Test</th><th style="text-align:right">With</th><th style="text-align:right">Without</th><th style="text-align:right">Difference</th></tr></thead><tbody>' + er + '</tbody></table></div>' : '';
+    $('rep-multi').textContent = r.multiple_note || '';
     const e = r.engagement;
     const pos = Object.entries(r.positions || {}).filter(([, v]) => v !== 1);
     $('rep-pos').textContent = pos.length ? 'Cards lower in the feed are acted on less: ' + pos.map(([k, v]) => 'position ' + k + ' ' + Math.round(100 * v) + '%').join(', ') + ' of the highest steered position.' : '';

@@ -15,8 +15,9 @@ import { rankCandidates, weightsFor } from './matchmaking.js';
 import { BUSY_STATUSES } from './meetings.js';
 import { safeTz } from './tz.js';
 import {
-  settingsFor, inHoldout, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
+  settingsFor, inHoldout, holdoutKey, normRel, fatigueMul, capacityPrice, curveFrac, betaMean, composeFeed,
   chooseSteered, itemKey, roomTarget, soonness, boostPriority, lookalikeScore, kindRates, actionWeights, multiActionValue,
+  debiasActions, positionBias,
   scoreVips, vipOn, coin, bonusFor,
 } from './steering.js';
 import { loadCatalog, goalItemKeys, loadProgress, feedActions, loadVips } from './steering-load.js';
@@ -90,24 +91,16 @@ async function eventWide(pool, event, ttl) {
 }
 
 // Paid boosts and what they need, the same for every attendee: the boosts,
-// each stand's follow rate, lookalike tokens and each boosted stand's seeds.
+// lookalike tokens and each boosted stand's seeds.
 async function boostContext(pool, event, ttl) {
   return cached(`boosts:${event.id}`, ttl, async () => {
     const boosts = await activeBoosts(pool, event);
     if (!boosts.length) return { boosts: [] };
-    const [tokens, rates, seeds] = await Promise.all([
+    const [tokens, seeds] = await Promise.all([
       lookalikeTokens(pool, event),
-      pool.query(
-        `SELECT i.item_id::text AS id, count(*)::int AS n,
-                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM leads l WHERE l.event_id = i.event_id AND l.exhibitor_id = i.item_id
-                   AND l.registrant_id = i.registrant_id AND l.deleted_at IS NULL
-                   AND l.captured_at > i.shown_at AND l.captured_at <= i.shown_at + interval '3 hours'))::int AS hits
-           FROM steering_impressions i WHERE i.event_id = $1 AND i.item_kind = 'exhibitor' AND i.steered AND NOT i.shadow
-          GROUP BY 1`, [event.id]),
       Promise.all(boosts.map(b => lookalikeSeeds(pool, event, b.exhibitor_id))),
     ]);
-    const follow = new Map(rates.rows.map(r => [r.id, r]));
-    return { boosts, tokens, follow, seeds: boosts.map((b, k) => seeds[k].map(rid => tokens.get(rid)).filter(Boolean)) };
+    return { boosts, tokens, seeds: boosts.map((b, k) => seeds[k].map(rid => tokens.get(rid)).filter(Boolean)) };
   });
 }
 
@@ -116,7 +109,7 @@ async function boostContext(pool, event, ttl) {
 export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
   const tz = safeTz(event.timezone);
   const today = venueDate(now, tz);
-  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown, vipCtx, ties, offered] = await Promise.all([
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown, vipCtx, ties, offered, me] = await Promise.all([
     eventWide(pool, event, ttl),
     pool.query(
       `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
@@ -178,14 +171,21 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
          FROM exhibitor_activities a WHERE a.event_id = $1 AND a.status = 'active' AND a.round_seconds IS NOT NULL`, [event.id]),
     loadProgress(pool, event, viewer.id, { now, record: false }),
     boostContext(pool, event, ttl),
-    // Saves in the last two hours, per session: the fast signal ("trending"),
-    // counts only. Shown like social proof, under the same fill limit.
+    // Saves in the last two hours, per session and attendee type: the fast
+    // signal ("trending"), counts only, and of the viewer's own type like the
+    // other social-proof line (audit W3). Same fill limit.
     cached(`trend:${event.id}`, ttl, async () => new Map((await pool.query(
-      `SELECT session_id::text AS sid, count(DISTINCT registrant_id)::int AS n FROM session_bookmarks
-        WHERE event_id = $1 AND created_at > $2::timestamptz - interval '2 hours' AND created_at <= $2::timestamptz
-        GROUP BY 1`, [event.id, now])).rows.map(r => [r.sid, r.n]))),
-    // P5: organic action rates, read only when the multi-action order is on.
-    settingsFor(event).multiAction ? cached(`actions:${event.id}`, ttl, () => feedActions(pool, event)) : null,
+      `SELECT b.session_id::text AS sid, r.attendee_type_id::text AS tid, count(DISTINCT b.registrant_id)::int AS n
+         FROM session_bookmarks b JOIN registrants r ON r.id = b.registrant_id AND r.event_id = $1
+        WHERE b.event_id = $1 AND b.created_at > $2::timestamptz - interval '2 hours' AND b.created_at <= $2::timestamptz
+          AND r.attendee_type_id IS NOT NULL
+        GROUP BY 1, 2`, [event.id, now])).rows.map(r => [`${r.sid}:${r.tid}`, r.n]))),
+    // P5: organic action rates, read only when the multi-action order is on,
+    // debiased by the steered cards' position bias (audit W7).
+    settingsFor(event).multiAction ? cached(`actions:${event.id}`, ttl, async () => {
+      const [organic, steered] = await Promise.all([feedActions(pool, event), feedActions(pool, event, { steered: true })]);
+      return debiasActions(organic, positionBias(steered.map(r => ({ position: r.position, shown: r.shown, acted: r.attend + r.save + r.book }))));
+    }) : null,
     // Stand impressions today, for the exposure floor. Every stand card shown
     // today is a row, so this is event-wide and cached like the other
     // event-wide reads: a soft floor does not need to-the-second counts.
@@ -215,12 +215,15 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
           WHERE event_id = $1 AND registrant_id = $2 AND bonus_points > 0
             AND (shown_at AT TIME ZONE $3)::date = $4::date
           GROUP BY item_kind, item_id) o`, [event.id, viewer.id, tz, today]),
+    // The viewer's delegation: a delegation shares one holdout arm (audit W5).
+    pool.query(`SELECT group_leader_id::text AS group_leader_id FROM registrants WHERE event_id = $1 AND id = $2`, [event.id, viewer.id]),
   ]);
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
     state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
     boostCtx, trend, actions, standShown, window: [event.starts_at, event.ends_at || event.starts_at],
-    vipCtx, ties: new Set(ties.rows.map(r => r.id)), offeredToday: offered.rows[0].n };
+    vipCtx, ties: new Set(ties.rows.map(r => r.id)), offeredToday: offered.rows[0].n,
+    holdoutKey: holdoutKey({ id: viewer.id, group_leader_id: me.rows[0]?.group_leader_id }) };
 }
 
 // The organic list for one person: sessions from session-recommendations.js,
@@ -280,9 +283,14 @@ function organicFor(ctx, event, viewer, S, now) {
   booths.sort((a, b) => b.r - a.r || String(a.name).localeCompare(String(b.name)));
   // P5's multi-action order (one value per card from this event's own organic
   // action rates) once there is enough of them; a fixed 2:1 interleave of
-  // sessions and stands until then, or when the organizer turns it off.
-  let organic = [];
+  // sessions and stands until then, or when the organizer turns it off. Once
+  // it could apply, a per-person coin decides which order this person gets,
+  // and `order` names the arm for the report (audit W7).
+  let organic = [], order = null;
   if (S.multiAction && ctx.actions && ctx.actions.reduce((a, r) => a + (Number(r.shown) || 0), 0) >= S.actionMinShown) {
+    order = coin(`order:${event.id}:${viewer.id}`, S.multiActionShare) ? 'ma' : 'il';
+  }
+  if (order === 'ma') {
     const rates = kindRates(ctx.actions, S.actionPrior), w = actionWeights(rates.mean);
     organic = [...sessions, ...booths].map(o => ({ o, v: multiActionValue(o.r, rates[o.kind], w) }))
       .sort((a, b) => b.v - a.v).map(x => x.o);
@@ -292,7 +300,7 @@ function organicFor(ctx, event, viewer, S, now) {
       if (j < booths.length) organic.push(booths[j++]);
     }
   }
-  return { organic, candidates: new Map(organic.map(o => [itemKey(o), o])) };
+  return { organic, order, candidates: new Map(organic.map(o => [itemKey(o), o])) };
 }
 
 // v2 §3: each marked person scored for THIS viewer, then the best one doing
@@ -339,6 +347,15 @@ function standWait(ctx, exhibitorId) {
   return w.length ? Math.min(...w) : null;
 }
 
+// A stand is saturated when every meeting table is taken right now, or its
+// queue is over 20 minutes long.
+function standSaturated(ctx, exhibitorId) {
+  const x = ctx.ew.catalog.exhibitors.find(e => e.id === exhibitorId);
+  const busy = (ctx.standBusy.find(r => r.id === exhibitorId) || {}).n || 0;
+  const wait = standWait(ctx, exhibitorId);
+  return busy >= (Number(x?.meeting_capacity) || 1) || (wait != null && wait > 20 * 60);
+}
+
 // Boosts as goals the chooser understands: the stand is the one item, the
 // target is the budget along the event's own window, delivered is what pacing
 // last measured, and priority is bid × follow rate × psi(spent / budget).
@@ -349,13 +366,15 @@ function liveBoosts(ctx, viewer, S, now) {
   const mine = b.tokens.get(String(viewer.id)) || new Set();
   return b.boosts.map((x, k) => {
     const st = state.get(x.key);
-    const f = b.follow.get(x.exhibitor_id) || { hits: 0, n: 0 };
     const delivered = st ? Number(st.delivered) : 0;
     return {
       key: x.key, items: new Set([`exhibitor:${x.exhibitor_id}`]),
       urgency: st ? Number(st.urgency) : 1, delivered,
       target: x.budget * curveFrac(null, ctx.window[0], ctx.window[1], now),
-      priority: boostPriority({ bid: x.bid, follow: betaMean(S.adoptionPrior, f.hits, f.n), spent: delivered, budget: x.budget }) * (st ? Number(st.urgency) : 1),
+      // The event-wide follow rate, not the stand's own: a stand's raw rate is
+      // mostly people who would have visited anyway, and ranking by it sold the
+      // most-visited stands the most paid slots (audit W8; Blake et al. 2015).
+      priority: boostPriority({ bid: x.bid, follow: betaMean(S.adoptionPrior, ctx.follow.hits, ctx.follow.n), spent: delivered, budget: x.budget }) * (st ? Number(st.urgency) : 1),
       lookalike: b.seeds[k].length >= S.lookalikeSeedsMin && lookalikeScore(mine, b.seeds[k]) >= S.lookalikeMin,
     };
   });
@@ -391,14 +410,9 @@ function limitsFor(ctx, candidates, S) {
     const slot = new Date(s.starts_at).toISOString();
     slotSteered[slot] = (slotSteered[slot] || 0) + (issued[key] || 0);
   }
-  // A stand is saturated when every meeting table is taken right now, or its
-  // queue is over 20 minutes long: it costs the full lambda, not Infinity —
-  // busy is not the same as full.
-  const busy = new Map(ctx.standBusy.map(r => [r.id, r.n]));
-  for (const x of catalog.exhibitors) {
-    const wait = standWait(ctx, x.id);
-    if ((busy.get(x.id) || 0) >= (Number(x.meeting_capacity) || 1) || (wait != null && wait > 20 * 60)) price[`exhibitor:${x.id}`] = S.lambdaCap;
-  }
+  // A saturated stand costs the full lambda, not Infinity — busy is not the
+  // same as full.
+  for (const x of catalog.exhibitors) if (standSaturated(ctx, x.id)) price[`exhibitor:${x.id}`] = S.lambdaCap;
   return { caps, issued, price, slotSteered, slotLimit: S.maxSteeredShare * population, huntWeight };
 }
 
@@ -412,9 +426,9 @@ function limitsFor(ctx, candidates, S) {
 async function decide(pool, event, viewer, { now, rand, ttl, ctx = null, only = null, share = true, hunt = false }) {
   const S = settingsFor(event);
   ctx = ctx || await loadFeedContext(pool, event, viewer, { now, ttl });
-  const { organic, candidates } = organicFor(ctx, event, viewer, S, now);
+  const { organic, order, candidates } = organicFor(ctx, event, viewer, S, now);
 
-  const holdout = inHoldout(event.id, viewer.id, S.holdout);
+  const holdout = inHoldout(event.id, ctx.holdoutKey, S.holdout);
   const steeredToday = ctx.shown.reduce((a, r) => a + r.steered, 0);
   // The share draw happens for everyone, so a holdout member's would-have-been
   // pick is drawn exactly as a treated member's is.
@@ -430,7 +444,7 @@ async function decide(pool, event, viewer, { now, rand, ttl, ctx = null, only = 
     ? chooseSteered({ goals: liveGoals(ctx, now), boosts: hunt ? [] : liveBoosts(ctx, viewer, S, now), candidates: pickFrom, limits, S, adoption, rand })
     : null;
   if (decision && !hunt) Object.assign(decision, bonusOffer(event, ctx, viewer, decision, S, now));
-  return { S, ctx, organic, candidates, holdout, decision };
+  return { S, ctx, organic, order, candidates, holdout, decision };
 }
 
 // v2 §4: the personal bonus for one organizer-goal decision, frozen here and
@@ -451,31 +465,45 @@ function bonusOffer(event, ctx, viewer, decision, S, now) {
 
 // The variant a row carries, for §8's comparisons. vip: whether the line was
 // shown on this card; bonus: whether "+x for you" was.
-function variantOf(o, viewer, ctx, S, decision = null) {
+// label: whether a paid card carried "Featured" under labelPaidTest; order:
+// which organic order this person's feed was in (multi-action or interleave).
+function variantOf(o, viewer, ctx, S, decision = null, { label = null, order = null } = {}) {
   const v = {};
-  if (o.vip) v.vip = vipShown(o, viewer, ctx, S) ? 'shown' : 'hidden';
+  if (vipEligible(o, ctx)) v.vip = vipShown(o, viewer, ctx, S) ? 'shown' : 'hidden';
   if (decision?.bonus && itemKey(decision.item) === itemKey(o)) v.bonus = decision.bonusShown ? 'shown' : 'surprise';
+  if (label && decision && itemKey(decision.item) === itemKey(o)) v.label = label;
+  if (order && !(decision && itemKey(decision.item) === itemKey(o))) v.order = order;
   return Object.keys(v).length ? v : null;
 }
-const vipShown = (o, viewer, ctx, S) => !!o.vip && coin(`vip:${viewer.id}:${itemKey(o)}:${ctx.today}`, S.vipShowShare);
+// "X is at this stand now" sends people to where the person is. At a stand
+// already saturated that is a crowd steering would never send, so the line
+// is not offered there at all — and not counted as either arm (audit W10).
+const vipEligible = (o, ctx) => !!o.vip && !(o.kind === 'exhibitor' && o.vip.state === 'now' && standSaturated(ctx, o.id));
+const vipShown = (o, viewer, ctx, S) => vipEligible(o, ctx) && coin(`vip:${viewer.id}:${itemKey(o)}:${ctx.today}`, S.vipShowShare);
 
 export async function buildFeed(pool, event, viewer, { now = new Date(), rand = Math.random, ttl = 60000, log = true } = {}) {
-  const { S, ctx, organic, candidates, holdout, decision } = await decide(pool, event, viewer, { now, rand, ttl });
+  const { S, ctx, organic, order, candidates, holdout, decision } = await decide(pool, event, viewer, { now, rand, ttl });
   const position = S.steeredPositions[Math.floor(rand() * S.steeredPositions.length)];
   const pick = decision && !holdout ? decision.item : null;
   const feed = composeFeed({ organic, steeredPick: pick, position, size: S.feedSize, candidates: [...candidates.keys()] });
 
   const shownDecision = pick ? decision : null;
   const items = feed.map(o => shapeItem(o, ctx, viewer, S, shownDecision));
-  if (pick && decision.kind === 'boost' && S.labelPaid) {
-    const it = items.find(i => itemKey(i) === itemKey(pick));
+  // A paid pick says "Featured" when labelPaid is on; with it off, the share
+  // labelPaidTest of paid cards say it anyway, by a per-card coin, so the
+  // report can read what the honest label costs (audit W9).
+  let label = null;
+  if (pick && decision.kind === 'boost') {
+    const on = !!S.labelPaid || (S.labelPaidTest > 0 && coin(`label:${viewer.id}:${itemKey(pick)}:${ctx.today}`, S.labelPaidTest));
+    if (!S.labelPaid && S.labelPaidTest > 0) label = on ? 'shown' : 'hidden';
+    const it = on && items.find(i => itemKey(i) === itemKey(pick));
     if (it) it.featured = true;
   }
   if (log && (feed.length || (holdout && decision))) {
     const isPick = (o) => !!pick && itemKey(o) === itemKey(pick);
     const rows = feed.map((o, k) => ({ kind: o.kind, id: o.id, position: k + 1,
       steered: isPick(o), goal_key: isPick(o) ? decision.goalKey : null, shadow: false,
-      bonus_points: isPick(o) ? decision.bonus || null : null, variant: variantOf(o, viewer, ctx, S, shownDecision) }));
+      bonus_points: isPick(o) ? decision.bonus || null : null, variant: variantOf(o, viewer, ctx, S, shownDecision, { label, order }) }));
     if (holdout && decision) rows.push({ kind: decision.item.kind, id: decision.item.id, position, steered: false, goal_key: decision.goalKey, shadow: true,
       bonus_points: decision.bonus || null, variant: null });
     await logImpressions(pool, event, viewer, rows, 'feed', now);
@@ -509,14 +537,21 @@ function vipSentence(o, tz) {
 }
 function shapeBase(o, ctx, viewer, S, reasons) {
   if (o.kind === 'session') {
-    const n = viewer.attendee_type_id ? ctx.ew.proof.get(`${o.id}:${viewer.attendee_type_id}`) || 0 : 0;
-    const crowd = 0.9 * (ctx.ew.saves.get(o.id) || 0);
-    const recent = (ctx.trend && ctx.trend.get(o.id)) || 0;
+    // Both lines count people of the viewer's own type (plan §1), and the
+    // first counts saves AND check-ins, so it says both (audit W3).
+    const tid = viewer.attendee_type_id ? String(viewer.attendee_type_id) : null;
+    const n = tid ? ctx.ew.proof.get(`${o.id}:${tid}`) || 0 : 0;
+    const recent = tid ? (ctx.trend && ctx.trend.get(`${o.id}:${tid}`)) || 0 : 0;
+    // Running now: who is in the room, not what was saved — a count on a room
+    // that is full right now draws more people into it.
+    const inRoom = ctx.live.find(r => r.id === o.id);
+    const crowd = inRoom ? inRoom.n : 0.9 * (ctx.ew.saves.get(o.id) || 0);
     const roomy = o.capacity && crowd / o.capacity < S.socialProofMaxFill;
+    const type = ctx.ew.typeName.get(tid) || 'attendees';
     if (n >= S.socialProofMin && roomy) {
-      reasons.push(`${n} people registered as ${ctx.ew.typeName.get(String(viewer.attendee_type_id)) || 'attendees'} saved this`);
+      reasons.push(`${n} people registered as ${type} saved or attended this`);
     } else if (recent >= S.socialProofMin && roomy) {
-      reasons.push(`${recent} people saved this in the last two hours`);
+      reasons.push(`${recent} people registered as ${type} saved this in the last two hours`);
     }
     return { kind: 'session', id: o.id, title: o.title, starts_at: o.starts_at, ends_at: o.ends_at, room: o.room,
       image_url: o.image_url || null, reasons };
@@ -730,7 +765,7 @@ export async function buildDay(pool, event, viewer, { date, exclude = [], now = 
   const S = settingsFor(event);
   const ctx = await loadFeedContext(pool, event, viewer, { now, ttl });
   const { organic, candidates } = organicFor(ctx, event, viewer, S, now);
-  const holdout = inHoldout(event.id, viewer.id, S.holdout);
+  const holdout = inHoldout(event.id, ctx.holdoutKey, S.holdout);
   const goals = event.steering_enabled ? liveGoals(ctx, now) : [];
   const limits = limitsFor(ctx, candidates, S);
   const goalOf = (key) => goals.find(g => g.items.has(key));
