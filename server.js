@@ -172,7 +172,14 @@ const FALLBACK_EVENT_ID = process.env.EVENT_ID;
 // Cloud Run sits behind a load balancer that terminates TLS. Without this,
 // req.protocol is always 'http' and req.ip is the LB's address rather than the
 // visitor's — which was silently writing the wrong IP onto every registrant.
-app.set('trust proxy', true);
+//
+// 2 hops, not `true`: the global LB writes X-Forwarded-For as
+// `<whatever the client sent>, <client ip>, <LB ip>`, and `true` took the
+// LEFTMOST entry — the one the client types — so a forged header gave every
+// request a fresh rate-limit bucket. Trusting the socket and the LB's own entry
+// lands on the address the LB actually saw. The run.app URL is not reachable
+// (ingress is LB-only), so there is no second path with a different hop count.
+app.set('trust proxy', 2);
 
 // CORS was `origin: true`, which reflects whatever Origin the caller sends and,
 // with credentials:true, lets ANY website read authenticated responses from our

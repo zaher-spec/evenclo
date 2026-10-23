@@ -122,24 +122,36 @@ export async function issueLoginCode(pool, kind, id, code = null) {
   const expires = new Date(Date.now() + CODE_TTL_MIN * 60000);
   await pool.query(
     `UPDATE ${p.table}
-        SET login_code_hash = $2, login_code_expires_at = $3, login_code_sent_at = now()
+        SET login_code_hash = $2, login_code_expires_at = $3, login_code_sent_at = now(),
+            login_code_attempts = 0
       WHERE id = $1`, [id, hashToken(code), expires]);
   return { code, expires_at: expires, ttl_minutes: CODE_TTL_MIN };
 }
 
-// True exactly once per issued code. The UPDATE ... RETURNING is the claim:
-// two concurrent submissions of the same code cannot both win it, and clearing
-// the hash in the same statement is what makes a guessed code worth one attempt
-// rather than an open window.
+// Five tries per code, right or wrong. None of the four verify endpoints is
+// rate-limited by address, so this is the fence: without it a script walks all
+// 1,000,000 codes inside a few re-requests.
+export const LOGIN_CODE_MAX_ATTEMPTS = 5;
+
+// True exactly once per issued code. Every attempt is counted first, under the
+// row lock the UPDATE takes, so a thousand parallel guesses still get five
+// looks between them. The second UPDATE ... RETURNING is the claim: two
+// concurrent submissions of the right code cannot both win it.
 export async function verifyLoginCode(pool, kind, id, code) {
   const p = principal(kind);
   if (!/^\d{6}$/.test(String(code || '').trim())) return null;
+  const hash = hashToken(String(code).trim());
+  const { rows: [tried] } = await pool.query(
+    `UPDATE ${p.table} SET login_code_attempts = login_code_attempts + 1
+      WHERE id = $1 AND login_code_hash IS NOT NULL AND login_code_expires_at > now()
+      RETURNING login_code_attempts AS n, login_code_hash = $2 AS hit`, [id, hash]);
+  if (!tried || !tried.hit || tried.n > LOGIN_CODE_MAX_ATTEMPTS) return null;
   const { rows } = await pool.query(
     `UPDATE ${p.table}
         SET login_code_hash = NULL, login_code_expires_at = NULL, last_seen_at = now()
       WHERE id = $1 AND login_code_hash = $2 AND login_code_expires_at > now()
       RETURNING *`,
-    [id, hashToken(String(code).trim())]);
+    [id, hash]);
   return rows[0] || null;
 }
 

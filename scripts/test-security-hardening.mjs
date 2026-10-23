@@ -71,6 +71,29 @@ t('CORS_ALLOWED_ORIGINS adds exact origins only', () => {
   assert.equal(allowedOrigin('https://other.partner.com', extra), false);
 });
 
+// ── the client IP every rate limit is keyed on ───────────────────────────
+// The LB writes `<what the client sent>, <client ip>, <LB ip>`. Reading the
+// leftmost entry let a forged header buy a fresh bucket per request.
+console.log('\nclient IP behind the load balancer\n');
+{
+  const { readFileSync } = await import('node:fs');
+  const { clientIp } = await import('../bot-protection.js');
+  const m = readFileSync(new URL('../server.js', import.meta.url), 'utf8').match(/app\.set\('trust proxy',\s*([^)]+)\)/);
+  const ipApp = express();
+  ipApp.set('trust proxy', JSON.parse(m[1]));
+  ipApp.get('/ip', (req, res) => res.json({ ip: clientIp(req) }));
+  const s = ipApp.listen(0);
+  const ip = async (xff) => (await (await fetch(`http://127.0.0.1:${s.address().port}/ip`, { headers: { 'X-Forwarded-For': xff } })).json()).ip;
+  await ta('a forged X-Forwarded-For entry is not the client', async () => {
+    assert.equal(await ip('6.6.6.6, 203.0.113.9, 8.232.80.28'), '203.0.113.9');
+    assert.equal(await ip('1.1.1.1, 2.2.2.2, 203.0.113.9, 8.232.80.28'), '203.0.113.9');
+  });
+  await ta('without a forged entry it is still the client', async () => {
+    assert.equal(await ip('203.0.113.9, 8.232.80.28'), '203.0.113.9');
+  });
+  s.close();
+}
+
 // ── HTTP-level guards ─────────────────────────────────────────────────────
 const pool = process.env.DATABASE_URL
   ? new pg.Pool({ connectionString: process.env.DATABASE_URL })
@@ -92,9 +115,9 @@ const { resolveEvent } = await import('../auth.js');
 
 const tag = 'sectest-' + crypto.randomBytes(4).toString('hex');
 const { rows: [tenantA] } = await pool.query(
-  `INSERT INTO tenants (name, slug) VALUES ($1,$2) RETURNING *`, [`${tag} A`, `${tag}-a`]);
+  `INSERT INTO tenants (name, slug, country) VALUES ($1,$2,'EG') RETURNING *`, [`${tag} A`, `${tag}-a`]);
 const { rows: [tenantB] } = await pool.query(
-  `INSERT INTO tenants (name, slug) VALUES ($1,$2) RETURNING *`, [`${tag} B`, `${tag}-b`]);
+  `INSERT INTO tenants (name, slug, country) VALUES ($1,$2,'EG') RETURNING *`, [`${tag} B`, `${tag}-b`]);
 const { rows: [evA] } = await pool.query(
   `INSERT INTO events (tenant_id, title, slug) VALUES ($1,$2,$3) RETURNING *`,
   [tenantA.id, `${tag} A`, `${tag}-a`]);
@@ -134,36 +157,50 @@ try {
 
   await ta('the old x-admin-password master key no longer opens attendee data', async () => {
     for (const guess of ['evenclo-demo', process.env.ADMIN_PASSWORD || 'anything']) {
-      const r = await GET('/api/registrants', { 'x-admin-password': guess });
+      const r = await GET('/api/event', { 'x-admin-password': guess });
       assert.equal(r.status, 401, `header "${guess}" must not authenticate`);
     }
   });
 
   await ta('anonymous callers cannot read attendee data', async () => {
-    assert.equal((await GET('/api/registrants')).status, 401);
     assert.equal((await GET('/api/event')).status, 401);
+  });
+
+  // GET/PATCH/DELETE /api/registrants were the pre-dashboard attendee API. Their
+  // guard read the JWT only — no role, no is_active — so a deactivated or
+  // checkin-only user could dump or delete the list, unaudited. Nothing called
+  // them; they are gone and must stay gone.
+  await ta('the legacy attendee-list routes do not exist, even for an employee', async () => {
+    const h = { 'X-Event-ID': evA.id, Cookie: `evenclo_session=${employeeTok}` };
+    const id = crypto.randomUUID();
+    assert.equal((await GET('/api/registrants', h)).status, 404);
+    for (const method of ['PATCH', 'DELETE']) {
+      const r = await fetch(`http://127.0.0.1:${port}/api/registrants/${id}`, {
+        method, headers: { ...h, 'Content-Type': 'application/json' }, body: '{"status":"cancelled"}' });
+      assert.equal(r.status, 404, `${method} must not exist`);
+    }
   });
 
   await ta('a tenant token cannot read another tenant\'s event', async () => {
     // Tenant B's token against tenant A's event (the fallback) => forbidden.
-    const r = await GET('/api/registrants', { Cookie: `evenclo_session=${tenantBTok}` });
+    const r = await GET('/api/event', { Cookie: `evenclo_session=${tenantBTok}` });
     assert.equal(r.status, 403, 'cross-tenant read must be refused');
   });
 
   await ta('X-Event-ID is ignored for anonymous callers', async () => {
-    const r = await GET('/api/registrants', { 'X-Event-ID': evA.id });
+    const r = await GET('/api/event', { 'X-Event-ID': evA.id });
     assert.equal(r.status, 401, 'the header must not confer any access on its own');
   });
 
   await ta('X-Event-ID cannot be used to cross tenants', async () => {
-    const r = await GET('/api/registrants', {
+    const r = await GET('/api/event', {
       'X-Event-ID': evA.id, Cookie: `evenclo_session=${tenantBTok}`,
     });
     assert.equal(r.status, 403, 'tenant B naming tenant A\'s event must still be refused');
   });
 
   await ta('an employee may still use X-Event-ID (support path preserved)', async () => {
-    const r = await GET('/api/registrants', {
+    const r = await GET('/api/event', {
       'X-Event-ID': evA.id, Cookie: `evenclo_session=${employeeTok}`,
     });
     assert.equal(r.status, 200);
@@ -171,7 +208,7 @@ try {
 
   await ta('ALLOW_EVENT_ID_HEADER resolves the event but grants no access', async () => {
     process.env.ALLOW_EVENT_ID_HEADER = '1';
-    const r = await GET('/api/registrants', { 'X-Event-ID': evA.id });
+    const r = await GET('/api/event', { 'X-Event-ID': evA.id });
     delete process.env.ALLOW_EVENT_ID_HEADER;
     assert.equal(r.status, 401, 'the dev flag is for event resolution, not authentication');
   });

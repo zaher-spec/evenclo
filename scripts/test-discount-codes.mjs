@@ -27,7 +27,7 @@ const t = (n, c) => { if (c) { console.log('  ok  ' + n); ok++; } else { console
 await pool.query(`DELETE FROM discount_codes WHERE event_id=$1`, [ev.id]);
 await pool.query(`INSERT INTO event_payment_settings (event_id,currency) VALUES ($1,'EGP') ON CONFLICT (event_id) DO NOTHING`, [ev.id]);
 await pool.query(`DELETE FROM tickets WHERE event_id=$1`, [ev.id]);
-const { rows: [tk] } = await pool.query(`INSERT INTO tickets (event_id,name,kind,price,visible) VALUES ($1,'General','paid',1000,true) RETURNING *`, [ev.id]);
+const { rows: [tk] } = await pool.query(`INSERT INTO tickets (event_id,public_id,name,kind,base_price,visible) VALUES ($1,'general-'||substr(md5(random()::text),1,4),'General','paid',1000,true) RETURNING *`, [ev.id]);
 
 console.log('\nadmin CRUD');
 let r = await A('POST', `/dashboard/api/events/${ev.id}/discount-codes`, { code: 'SAVE25', kind: 'percent', value: 25 });
@@ -53,6 +53,13 @@ await pool.query(`INSERT INTO discount_codes (event_id,code,kind,value,active) V
 t('inactive rejected', (await resolveDiscount(pool, ev.id, 'OFF', 1000)).ok === false);
 await pool.query(`INSERT INTO discount_codes (event_id,code,kind,value,max_redemptions,redeemed_count) VALUES ($1,'ONCE','percent',10,1,1)`, [ev.id]);
 t('fully redeemed rejected', (await resolveDiscount(pool, ev.id, 'ONCE', 1000)).ok === false);
+// Redemption is recorded at payment, so a live unpaid hold must take the slot.
+const { rows: [held] } = await pool.query(`INSERT INTO discount_codes (event_id,code,kind,value,max_redemptions) VALUES ($1,'HELD','percent',10,1) RETURNING id`, [ev.id]);
+t('single-use code free before any hold', (await resolveDiscount(pool, ev.id, 'HELD', 1000)).ok === true);
+await pool.query(`INSERT INTO orders (event_id,currency,status,total,discount_code_id,discount_amount,hold_expires_at) VALUES ($1,'EGP','pending',900,$2,100, now()+interval '10 minutes')`, [ev.id, held.id]);
+t('a live hold takes the last redemption', (await resolveDiscount(pool, ev.id, 'HELD', 1000)).ok === false);
+await pool.query(`UPDATE orders SET hold_expires_at = now()-interval '1 minute' WHERE discount_code_id=$1`, [held.id]);
+t('an expired hold gives it back', (await resolveDiscount(pool, ev.id, 'HELD', 1000)).ok === true);
 
 console.log('\npublic apply-code (server-computed totals)');
 r = await P('/api/apply-code', { code: 'SAVE25', items: [{ ticket_id: tk.id, quantity: 2 }] });
@@ -60,7 +67,7 @@ t('20% of 2000 = 400, total_after 1600', r.data.valid && r.data.discount_amount 
 t('invalid code → valid:false', (await P('/api/apply-code', { code: 'NOPE', items: [{ ticket_id: tk.id, quantity: 1 }] })).data.valid === false);
 
 console.log('\nredemption accounting');
-const { rows: [ord] } = await pool.query(`INSERT INTO orders (event_id,status,total,discount_code_id,discount_amount) VALUES ($1,'paid',1600,$2,400) RETURNING *`, [ev.id, id]);
+const { rows: [ord] } = await pool.query(`INSERT INTO orders (event_id,currency,status,total,discount_code_id,discount_amount) VALUES ($1,'EGP','paid',1600,$2,400) RETURNING *`, [ev.id, id]);
 const before = (await pool.query(`SELECT redeemed_count FROM discount_codes WHERE id=$1`, [id])).rows[0].redeemed_count;
 const c = await pool.connect(); await recordRedemption(c, ord); await recordRedemption(c, ord); c.release();
 const after = (await pool.query(`SELECT redeemed_count FROM discount_codes WHERE id=$1`, [id])).rows[0].redeemed_count;

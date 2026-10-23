@@ -23,7 +23,16 @@ export async function resolveDiscount(db, eventId, code, subtotal, now = new Dat
   if (!dc.active) return { ok: false, error: 'This code is no longer active.' };
   if (dc.starts_at && new Date(dc.starts_at) > now) return { ok: false, error: 'This code isn’t active yet.' };
   if (dc.ends_at && new Date(dc.ends_at) < now) return { ok: false, error: 'This code has expired.' };
-  if (dc.max_redemptions != null && dc.redeemed_count >= dc.max_redemptions) return { ok: false, error: 'This code has been fully redeemed.' };
+  if (dc.max_redemptions != null) {
+    // Redemptions are recorded at payment, so unpaid checkouts still inside
+    // their hold count too — or a single-use code works for everyone who
+    // reaches the gateway before the first of them pays.
+    const { rows: [h] } = await db.query(
+      `SELECT count(*)::int AS n FROM orders
+        WHERE discount_code_id = $1 AND discount_amount > 0
+          AND status = 'pending' AND hold_expires_at > now()`, [dc.id]);
+    if (dc.redeemed_count + h.n >= dc.max_redemptions) return { ok: false, error: 'This code has been fully redeemed.' };
+  }
   const sub = Number(subtotal) || 0;
   if (dc.min_subtotal != null && sub < Number(dc.min_subtotal)) {
     return { ok: false, error: `This code needs a minimum of ${Number(dc.min_subtotal).toFixed(2)}.` };

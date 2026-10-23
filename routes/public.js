@@ -27,7 +27,9 @@ import { saveRegistrationAnswers } from '../registration-answers.js';
 // anyone test guesses at it for free.
 //
 // The only ways in now: an evenclo employee, or a tenant user whose tenant owns
-// the event actually in scope.
+// the event actually in scope. It reads the JWT only (no role, no is_active),
+// which is why it now guards nothing but /event's id/title/slug: the attendee
+// list and its edits live in /dashboard/api behind roleGate and the audit trail.
 function requireEventAccess() {
   return (req, res, next) => {
     const payload = readToken(req);
@@ -102,31 +104,6 @@ export default function publicRoutes(pool) {
         form_mode: req.event.form_mode || 'single',
         submit_label: req.event.form_submit_label || 'Register',
       });
-    } catch (err) { next(err); }
-  });
-
-  // ── registrant list (admin/tenant) ──
-  router.get('/registrants', eventAccessGuard, async (req, res, next) => {
-    try {
-      const { rows } = await pool.query(
-        `SELECT r.*,
-           at.name AS attendee_type_name,
-           COALESCE(
-             json_agg(
-               json_build_object('field_id',rr.field_id,'label',f.label,'value',rr.value)
-               ORDER BY f.sort_order
-             ) FILTER (WHERE rr.id IS NOT NULL), '[]'
-           ) AS responses
-         FROM registrants r
-         LEFT JOIN event_attendee_types at ON at.id = r.attendee_type_id
-         LEFT JOIN registration_responses rr ON rr.registrant_id = r.id
-         LEFT JOIN event_registration_fields f ON f.id = rr.field_id
-         WHERE r.event_id = $1
-         GROUP BY r.id, at.name
-         ORDER BY r.registered_at DESC`,
-        [req.event.id]
-      );
-      res.json(rows);
     } catch (err) { next(err); }
   });
 
@@ -255,7 +232,9 @@ export default function publicRoutes(pool) {
         const { rows: typeRows } = await client.query(
           // NOT is_exhibitor: exhibitor staff badges are issued from the
           // exhibitor portal, never by posting that type id at this endpoint.
-          `SELECT * FROM event_attendee_types WHERE id=$1 AND event_id=$2 AND NOT is_exhibitor`,
+          // FOR UPDATE: the capacity count below must not run concurrently
+          // with another registration for the same type, or both fit the last seat.
+          `SELECT * FROM event_attendee_types WHERE id=$1 AND event_id=$2 AND NOT is_exhibitor FOR UPDATE`,
           [attendee_type_id, req.event.id]
         );
         if (!typeRows.length) {
@@ -374,47 +353,6 @@ export default function publicRoutes(pool) {
       if (err.code === '23505') return res.status(409).json({ error: t(req.lang, 'This email is already registered') });
       next(err);
     } finally { client.release(); }
-  });
-
-  // ── update registrant (admin) ──
-  router.patch('/registrants/:id', eventAccessGuard, async (req, res, next) => {
-    const { full_name, email, status, attendee_type_id, responses } = req.body;
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const sets = []; const vals = []; let i = 1;
-      if (full_name        !== undefined) { sets.push(`full_name=$${i++}`);        vals.push(full_name); }
-      if (email            !== undefined) { sets.push(`email=$${i++}`);            vals.push(email); }
-      if (status           !== undefined) { sets.push(`status=$${i++}`);           vals.push(status); }
-      if (attendee_type_id !== undefined) { sets.push(`attendee_type_id=$${i++}`); vals.push(attendee_type_id); }
-      if (!sets.length) { await client.query('ROLLBACK'); return res.status(400).json({ error: 'Nothing to update' }); }
-      vals.push(req.params.id, req.event.id);
-      const { rows } = await client.query(
-        `UPDATE registrants SET ${sets.join(',')} WHERE id=$${i++} AND event_id=$${i} RETURNING *`,
-        vals
-      );
-      if (!rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Not found' }); }
-      if (responses?.length) {
-        for (const { field_id, value } of responses) {
-          await client.query(
-            `INSERT INTO registration_responses (registrant_id, field_id, value) VALUES ($1,$2,$3)
-             ON CONFLICT (registrant_id, field_id) DO UPDATE SET value=EXCLUDED.value`,
-            [req.params.id, field_id, value]
-          );
-        }
-      }
-      await client.query('COMMIT');
-      res.json(rows[0]);
-    } catch (err) { await client.query('ROLLBACK'); next(err); }
-    finally { client.release(); }
-  });
-
-  // ── delete registrant (admin) ──
-  router.delete('/registrants/:id', eventAccessGuard, async (req, res, next) => {
-    try {
-      await pool.query(`DELETE FROM registrants WHERE id=$1 AND event_id=$2`, [req.params.id, req.event.id]);
-      res.status(204).end();
-    } catch (err) { next(err); }
   });
 
   return router;

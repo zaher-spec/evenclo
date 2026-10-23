@@ -116,21 +116,7 @@ export function readToken(req) {
 // exactly as roleGate does for tenant users — the JWT alone would keep a
 // deactivated or deleted employee working until it expired, which with a 30-day
 // TTL is a month of full platform access after someone leaves.
-//
-// Called with (pool) it returns middleware. Called directly as middleware
-// (legacy 3-arg form) it still verifies the token but cannot check the DB, so
-// it warns rather than silently degrading.
-export function requireEmployee(poolOrReq, res, next) {
-  if (res !== undefined && next !== undefined) {
-    console.warn('requireEmployee used without a pool — no deactivation check on this route');
-    const payload = readToken(poolOrReq);
-    if (!payload || payload.type !== 'employee') {
-      return res.status(401).json({ error: 'Unauthorized' });
-    }
-    poolOrReq.employee = payload;
-    return next();
-  }
-  const pool = poolOrReq;
+export function requireEmployee(pool) {
   return async (req, res2, next2) => {
     const payload = readToken(req);
     if (!payload || payload.type !== 'employee') {

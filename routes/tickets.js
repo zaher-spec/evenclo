@@ -653,6 +653,7 @@ export function paymentsPublicRoutes(pool) {
   // Create a pending order + reserved registrant, then hand off to the gateway.
   router.post('/checkout', checkoutLimiter, withEvent, async (req, res, next) => {
     const client = await pool.connect();
+    let released = false;
     try {
       const ev = req.event;
       const { attendee_type_id, provider_id, buyer = {}, items = [], responses = [], party } = req.body;
@@ -677,6 +678,7 @@ export function paymentsPublicRoutes(pool) {
 
       const now = new Date();
       const lineItems = [];
+      const limited = new Map(); // ticket_id -> { name, limit, qty }, checked under lock below
       for (const sel of items) {
         const t = (await client.query(`SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [sel.ticket_id, ev.id])).rows[0];
         if (!t) return res.status(400).json({ error: 'Invalid ticket' });
@@ -687,12 +689,10 @@ export function paymentsPublicRoutes(pool) {
         const qty = Math.max(1, parseInt(sel.quantity, 10) || 1);
         const maxq = t.group_enabled ? t.per_order_max : 1;
         if (qty < t.per_order_min || qty > maxq) return res.status(400).json({ error: `“${t.name}”: quantity must be between ${t.per_order_min} and ${maxq}` });
-        // availability (paid + live holds)
         if (t.quantity_limit != null) {
-          const taken = (await client.query(
-            `SELECT COALESCE(SUM(oi.quantity),0)::int n FROM order_items oi JOIN orders o ON o.id = oi.order_id
-             WHERE oi.ticket_id = $1 AND (o.status = 'paid' OR (o.status = 'pending' AND o.hold_expires_at > now()))`, [t.id])).rows[0].n;
-          if (taken + qty > t.quantity_limit) return res.status(409).json({ error: `“${t.name}” is sold out` });
+          const l = limited.get(t.id) || { name: t.name, limit: t.quantity_limit, qty: 0 };
+          l.qty += qty;
+          limited.set(t.id, l);
         }
         const phases = (await client.query(`SELECT * FROM ticket_price_phases WHERE ticket_id = $1`, [t.id])).rows;
         const unit = t.kind === 'free' ? 0 : activePrice(t, phases, now);
@@ -739,6 +739,28 @@ export function paymentsPublicRoutes(pool) {
       }
 
       await client.query('BEGIN');
+      // Availability (paid + live holds), counted under a lock on the ticket
+      // row. As a plain read before BEGIN, two buyers of the last seat both saw
+      // it free and both got a hold. Locked in id order so two multi-ticket
+      // orders cannot deadlock on each other.
+      for (const [ticketId, l] of [...limited].sort(([a], [b]) => String(a).localeCompare(String(b)))) {
+        await client.query(`SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE`, [ticketId]);
+        const taken = (await client.query(
+          `SELECT COALESCE(SUM(oi.quantity),0)::int n FROM order_items oi JOIN orders o ON o.id = oi.order_id
+           WHERE oi.ticket_id = $1 AND (o.status = 'paid' OR (o.status = 'pending' AND o.hold_expires_at > now()))`, [ticketId])).rows[0].n;
+        if (taken + l.qty > l.limit) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: `“${l.name}” is sold out` });
+        }
+      }
+      // The code's redemption cap, re-checked under the code's row lock for the
+      // same reason: it counts live holds now, and two holds made at once must
+      // not both count the other as absent.
+      if (discountCodeId) {
+        await client.query(`SELECT 1 FROM discount_codes WHERE id = $1 FOR UPDATE`, [discountCodeId]);
+        const d = await resolveDiscount(client, ev.id, req.body.discount_code, totals.total, now);
+        if (!d.ok) { await client.query('ROLLBACK'); return res.status(409).json({ error: d.error }); }
+      }
       // reserved registrant (not confirmed until paid)
       const reg = (await client.query(
         `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
@@ -772,6 +794,10 @@ export function paymentsPublicRoutes(pool) {
           { status: 'pending', paymentStatus: 'pending', orderId: order.id });
       }
       await client.query('COMMIT');
+      // Give the connection back before the gateway call. Held across a slow
+      // Paymob, ten buyers at once emptied the pool and stalled every other
+      // request, the door's check-ins included. Everything below uses `pool`.
+      client.release(); released = true;
 
       // Fully discounted → nothing to charge. Settle now and skip the gateway.
       if (finalTotal <= 0) {
@@ -798,7 +824,10 @@ export function paymentsPublicRoutes(pool) {
         await pool.query(`UPDATE orders SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1`, [order.id, String(gwErr.message).slice(0, 500)]);
         res.status(502).json({ error: 'Could not start payment. Please try again.', detail: gwErr.message });
       }
-    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); } finally { client.release(); }
+    } catch (e) {
+      if (!released) await client.query('ROLLBACK').catch(() => {});
+      next(e);
+    } finally { if (!released) client.release(); }
   });
 
   // Poll order status (for the return page).

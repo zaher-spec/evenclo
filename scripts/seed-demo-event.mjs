@@ -21,9 +21,12 @@
 //
 // Addresses are @example.com (RFC 2606, reserved so they can never reach a real
 // person) apart from the single real address passed in DEMO_MY_EMAIL. No phone
-// numbers are invented. Names, companies and products are fictional; images are
-// Picsum photographs and DiceBear drawings — no real person's face stands in
-// for a fictional delegate.
+// numbers are invented. Names, companies and products are fictional. Faces are
+// randomuser.me's stock portraits (a placeholder library published for exactly
+// this), logos are DiceBear monograms, and every other picture is a Picsum
+// photograph.
+//
+// With --live it also turns attendee steering on (seed-demo-steering.mjs).
 
 import pg from 'pg';
 import crypto from 'node:crypto';
@@ -125,9 +128,15 @@ const photo = (s, w = 1200, h = 800) => `https://picsum.photos/seed/${encodeURIC
 // PNG, not SVG. React Native's <Image> cannot render SVG at all, so an .svg
 // avatar is a network round trip that ends in an empty box on every phone —
 // the web pages would have been fine, the app is what decides this.
-const face = (s) => `https://api.dicebear.com/9.x/notionists/png?size=256&seed=${encodeURIComponent(s)}&backgroundColor=ede9fe,ffe4c4,d1fae5`;
-const mark = (s) => `https://api.dicebear.com/9.x/shapes/png?size=256&seed=${encodeURIComponent(s)}&backgroundColor=624185,ffa345,0ea5e9,10b981`;
-const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const FEMALE = new Set(['Nour', 'Yasmin', 'Laila', 'Hana', 'Salma', 'Mariam', 'Dalia', 'Rania', 'Farida', 'Injy',
+  'Nadia', 'Heba', 'Sara', 'Menna', 'Reem', 'Aya', 'Elena', 'Priya', 'Aisha', 'Chiara', 'Sofia']);
+const hash = (s) => crypto.createHash('md5').update(String(s)).digest().readUInt32BE(0);
+// A stock portrait matched to the first name, the same one on every re-seed.
+const face = (name) => {
+  const first = String(name).replace(/^Dr\.?\s+/, '').split(' ')[0];
+  return `https://randomuser.me/api/portraits/${FEMALE.has(first) ? 'women' : 'men'}/${hash(name) % 100}.jpg`;
+};
+const mark = (s) => `https://api.dicebear.com/9.x/initials/png?size=256&radius=18&fontWeight=600&seed=${encodeURIComponent(s)}&backgroundColor=624185,e8722c,0e7490,047857,1e293b,9f1239`;const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const qr = () => crypto.randomBytes(9).toString('base64url').toUpperCase();
 
 const DAY1 = new Date(Date.now() + (LIVE ? 0 : 42) * 864e5);
@@ -207,6 +216,11 @@ async function main() {
   await seedActivity(eventId, attendees, exhibitors);
   await seedAppExtras(eventId, attendees, exhibitors);
   await seedPlaces(eventId, attendees, exhibitors);
+  // Steering needs a day that is happening, so only a --live event gets it.
+  if (LIVE) {
+    const { seedDemoSteering, checkDemoSteering } = await import('./seed-demo-steering.mjs');
+    await checkDemoSteering(pool, await seedDemoSteering(pool, { eventId, meEmail: MY_EMAIL }));
+  }
 
   console.log('\nseeded:');
   for (const [k, v] of Object.entries(counts)) console.log(`  ${String(v).padStart(5)}  ${k}`);
@@ -451,6 +465,7 @@ async function seedAttendees(eventId, interests) {
       amount_paid: i < 94 ? [3200, 1200, 900, 0][['Delegate', 'Resident / Trainee', 'Nurse / Allied Health', 'Presenter'].indexOf(typeName)] : 0,
       qr_code: qr(),
       headline: `${title} at ${org}`,
+      photo_url: mine ? null : face(name),
       lang: 'en',
       tags: [typeName === 'Presenter' ? 'presenter' : 'delegate', i < 40 ? 'checked-in' : 'expected'],
       notes: null,

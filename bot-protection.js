@@ -7,11 +7,11 @@
 //   2. honeypot / timing — a hidden field bots fill in, and a "too fast to be
 //      human" check. Caught submissions are dropped.
 
-// Best-effort client IP. Cloud Run sits behind a proxy, so trust the first
-// X-Forwarded-For hop when present.
+// The client IP as the load balancer saw it. Express resolves it from
+// X-Forwarded-For under server.js's `trust proxy` hop count; reading the
+// header's first entry here would trust the part the client writes itself.
 export function clientIp(req) {
-  const xff = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  return xff || req.ip || req.socket?.remoteAddress || 'unknown';
+  return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
 // Returns { allowed, remaining, retryAfter }. Fails OPEN (allowed) on a DB error
