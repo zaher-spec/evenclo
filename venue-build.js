@@ -13,6 +13,12 @@
 import { buildEventPackage, sha256Of } from './venue-package.js';
 import { pushToEvent } from './push.js';
 
+// The iBeacon UUID every staff phone broadcasts under (migration 107). One
+// platform-wide value: staff_beacons.major/minor tell the phones apart, and the
+// package lists only this event's, so a phone at another event is not heard as
+// one of ours. Desk-height mount (1.2 m) in the package for the same reason.
+export const STAFF_BEACON_UUID = 'e7c1a0b2-5f3d-4c8e-9a61-2b7d4e0c9f15';
+
 export async function loadOverlayRows(pool, eventId) {
   const [booths, groups, rooms, seatPl, feats, anchors, beacons] = await Promise.all([
     pool.query(
@@ -40,9 +46,15 @@ export async function loadOverlayRows(pool, eventId) {
                  ORDER BY sort_order, created_at`, [eventId]),
     pool.query(`SELECT id, code, kind, level_id, x, y, heading_deg, name, name_ar
                   FROM venue_anchors WHERE event_id = $1 ORDER BY created_at`, [eventId]),
+    // Fleet beacons and staff phones (107) are one list: a phone positions
+    // itself off either the same way.
     pool.query(`SELECT d.id, f.ibeacon_uuid, f.major, f.minor, d.level_id, d.x, d.y, f.tx_power, d.mount_height_m
                   FROM beacon_deployments d JOIN beacon_fleet f ON f.id = d.beacon_id
-                 WHERE d.event_id = $1 AND d.removed_at IS NULL AND f.status = 'active'`, [eventId]),
+                 WHERE d.event_id = $1 AND d.removed_at IS NULL AND f.status = 'active'
+                UNION ALL
+                SELECT s.id, $2::text, s.major, s.minor, s.level_id, s.x, s.y, s.tx_power, 1.2
+                  FROM staff_beacons s
+                 WHERE s.event_id = $1 AND s.removed_at IS NULL`, [eventId, STAFF_BEACON_UUID]),
   ]);
   return {
     booths: booths.rows, groups: groups.rows, seatingRooms: rooms.rows,

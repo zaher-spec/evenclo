@@ -21,7 +21,7 @@ import { Storage } from '@google-cloud/storage';
 import { roleGate, ownRoutes } from '../auth.js';
 import { assetBucketName, assetUrl } from '../lib/deployment.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
-import { buildForEvent, rebuildEventPackage } from '../venue-build.js';
+import { buildForEvent, rebuildEventPackage, STAFF_BEACON_UUID } from '../venue-build.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -68,7 +68,7 @@ export default function venueStaffRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
 
-      const [pkg, anchors, reports, beacons] = await Promise.all([
+      const [pkg, anchors, reports, beacons, staffBeacons] = await Promise.all([
         buildForEvent(pool, ev, { fenced: false }),
         pool.query(`SELECT * FROM venue_anchors WHERE event_id = $1 ORDER BY created_at`, [ev.id]),
         pool.query(
@@ -79,8 +79,13 @@ export default function venueStaffRoutes(pool) {
              FROM beacon_deployments d JOIN beacon_fleet f ON f.id = d.beacon_id
             WHERE d.event_id = $1 AND d.removed_at IS NULL
             ORDER BY d.installed_at DESC`, [ev.id]),
+        pool.query(
+          `SELECT * FROM staff_beacons WHERE event_id = $1 AND removed_at IS NULL ORDER BY created_at`, [ev.id]),
       ]);
-      res.json({ package: pkg, anchors: anchors.rows, reports: reports.rows, beacons: beacons.rows });
+      res.json({
+        package: pkg, anchors: anchors.rows, reports: reports.rows, beacons: beacons.rows,
+        staff_beacons: staffBeacons.rows, staff_beacon_uuid: STAFF_BEACON_UUID,
+      });
     } catch (e) { next(e); }
   });
 
@@ -242,5 +247,134 @@ export default function venueStaffRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // ── staff phones as beacons (migration 107) ─────────────────────────────
+  // A staff phone left at a desk broadcasts an iBeacon; this is where it is
+  // placed on the map and given its id. The level must be one the event's
+  // package carries: a position only means something in the pinned version.
+  async function packageLevels(eventId) {
+    const { rows } = await pool.query(`SELECT package FROM event_venues WHERE event_id = $1`, [eventId]);
+    const pkg = rows[0] && rows[0].package;
+    return new Set(((pkg && pkg.levels) || []).map((l) => l.id));
+  }
+  async function ownStaffBeacon(id, tenantId) {
+    const { rows } = await pool.query(
+      `SELECT s.* FROM staff_beacons s JOIN events e ON e.id = s.event_id
+        WHERE s.id = $1 AND e.tenant_id = $2 AND s.removed_at IS NULL`, [id, tenantId]);
+    return rows[0] || null;
+  }
+
+  router.post('/events/:eventId/staff-beacons', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const b = req.body || {};
+      const x = num(b.x), y = num(b.y);
+      const label = String(b.label || '').trim().slice(0, 80);
+      if (!label || !b.level_id || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return res.status(400).json({ error: 'label, level_id, x and y are required' });
+      }
+      if (!(await packageLevels(ev.id)).has(b.level_id)) {
+        return res.status(400).json({ error: 'That level is not in the venue published for this event' });
+      }
+      const major = staffMajor(ev.id);
+      // Next free minor. Two phones registering at once can pick the same one;
+      // the live unique index refuses the second and it retries once.
+      let row = null;
+      for (let attempt = 0; attempt < 2 && !row; attempt++) {
+        try {
+          const { rows } = await pool.query(
+            `INSERT INTO staff_beacons (event_id, label, major, minor, level_id, x, y, registered_by, last_seen_at)
+             SELECT $1, $2, $3, coalesce(max(minor), 0) + 1, $4, $5, $6, $7, now()
+               FROM staff_beacons WHERE event_id = $1 AND major = $3 AND removed_at IS NULL
+             RETURNING *`, [ev.id, label, major, b.level_id, x, y, req.user.id]);
+          row = rows[0];
+        } catch (e) { if (e.code !== '23505' || attempt) throw e; }
+      }
+      try { await rebuildEventPackage(pool, ev.id); }
+      catch (e) { console.error('venue-staff staff beacon rebuild:', e.message); }
+      res.status(201).json({ ...row, ibeacon_uuid: STAFF_BEACON_UUID });
+    } catch (e) { next(e); }
+  });
+
+  // Heartbeat while the phone sits at its desk, so the staff app can say which
+  // ones have gone quiet. No rebuild: a silent phone is simply not heard.
+  router.post('/staff-beacons/:id/seen', async (req, res, next) => {
+    try {
+      const sb = await ownStaffBeacon(req.params.id, req.user.tenant_id);
+      if (!sb) return res.status(404).json({ error: 'Beacon not found' });
+      const battery = num(req.body && req.body.battery_pct);
+      const clamped = Number.isFinite(battery) ? Math.max(0, Math.min(100, Math.round(battery))) : null;
+      const { rows } = await pool.query(
+        `UPDATE staff_beacons SET last_seen_at = now(), battery_pct = COALESCE($2, battery_pct)
+          WHERE id = $1 RETURNING id, last_seen_at, battery_pct`, [sb.id, clamped]);
+      res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/staff-beacons/:id', async (req, res, next) => {
+    try {
+      const sb = await ownStaffBeacon(req.params.id, req.user.tenant_id);
+      if (!sb) return res.status(404).json({ error: 'Beacon not found' });
+      await pool.query(`UPDATE staff_beacons SET removed_at = now() WHERE id = $1`, [sb.id]);
+      try { await rebuildEventPackage(pool, sb.event_id); }
+      catch (e) { console.error('venue-staff staff beacon remove rebuild:', e.message); }
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // A place's fingerprint: standing at a stand, a staff phone records what it
+  // hears from the staff beacons, one observation per second. They land in
+  // the SAME venue_radio_observations the Wi-Fi self-calibration writes, keyed
+  // 'ble:<major>:<minor>', so /venue/radio-map and locate.js#wifi match them
+  // with no new code. A cell needs three observations (RADIO_MIN_OBS).
+  router.post('/events/:eventId/fingerprints', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const b = req.body || {};
+      const x = num(b.x), y = num(b.y);
+      if (!b.level_id || !Number.isFinite(x) || !Number.isFinite(y)) {
+        return res.status(400).json({ error: 'level_id, x and y are required' });
+      }
+      if (!(await packageLevels(ev.id)).has(b.level_id)) {
+        return res.status(400).json({ error: 'That level is not in the venue published for this event' });
+      }
+      const rows = [];
+      for (const o of (Array.isArray(b.observations) ? b.observations : []).slice(0, 30)) {
+        const heard = (Array.isArray(o && o.heard) ? o.heard : [])
+          .filter((h) => h && /^ble:\d{1,5}:\d{1,5}$/.test(String(h.key)) && finite(h.rssi))
+          .slice(0, 64)
+          .map((h) => ({ bssid: String(h.key), rssi: Math.round(num(h.rssi)) }));
+        if (!heard.length) continue;
+        const at = o.at && !Number.isNaN(Date.parse(o.at)) ? new Date(o.at) : new Date();
+        rows.push([ev.id, b.level_id, x, y, at, JSON.stringify(heard)]);
+      }
+      if (!rows.length) return res.status(400).json({ error: 'No staff phone was heard here' });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const r of rows) {
+          await client.query(
+            `INSERT INTO venue_radio_observations (event_id, level_id, x, y, observed_at, wifi, device_hash)
+             VALUES ($1,$2,$3,$4,$5,$6,'staff-survey')`, r);
+        }
+        await client.query(`UPDATE event_venues SET radio_rev = radio_rev + 1 WHERE event_id = $1`, [ev.id]);
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally { client.release(); }
+      res.status(201).json({ stored: rows.length });
+    } catch (e) { next(e); }
+  });
+
   return router;
+}
+
+// One major per event, stable, so a re-registered phone keeps the same
+// family of ids. FNV-1a over the event id, folded into 1..65534.
+export function staffMajor(eventId) {
+  let h = 0x811c9dc5;
+  for (const c of String(eventId)) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return 1 + (h % 65534);
 }

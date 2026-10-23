@@ -268,6 +268,143 @@ await t("someone else's tenant cannot see this event's venue-staff surface", asy
   await pool.query(`DELETE FROM tenants WHERE id = $1`, [otherTenant.id]);
 });
 
+console.log('\nstaff phones as beacons (107): ids, the package, heartbeat, removal');
+
+const { STAFF_BEACON_UUID } = await import('../venue-build.js');
+let phoneA, phoneB;
+await t('a staff phone is given an id under the staff UUID and lands in the package', async () => {
+  const r = await api('POST', `/dashboard/api/events/${ev0.id}/staff-beacons`,
+    { label: 'Gate A', level_id: level.id, x: 5, y: 5 }, staffAuth);
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  phoneA = r.data;
+  assert.equal(phoneA.ibeacon_uuid, STAFF_BEACON_UUID);
+  assert.equal(phoneA.minor, 1);
+  const { rows: [ev] } = await pool.query(`SELECT package FROM event_venues WHERE event_id = $1`, [ev0.id]);
+  const b = ev.package.beacons.find((x) => x.id === phoneA.id);
+  assert.ok(b, 'the staff phone is not in the rebuilt package');
+  assert.equal(b.ibeacon_uuid, STAFF_BEACON_UUID);
+});
+
+await t('a second phone gets the next minor under the same major', async () => {
+  const r = await api('POST', `/dashboard/api/events/${ev0.id}/staff-beacons`,
+    { label: 'Info desk', level_id: level.id, x: 60, y: 30 }, staffAuth);
+  assert.equal(r.status, 201);
+  phoneB = r.data;
+  assert.equal(phoneB.major, phoneA.major);
+  assert.equal(phoneB.minor, 2);
+});
+
+await t('a level that is not in the event package is refused', async () => {
+  const r = await api('POST', `/dashboard/api/events/${ev0.id}/staff-beacons`,
+    { label: 'Nowhere', level_id: randomUUID(), x: 1, y: 1 }, staffAuth);
+  assert.equal(r.status, 400);
+});
+
+await t('the heartbeat stamps last_seen_at, and the staff surface lists the phones', async () => {
+  const r = await api('POST', `/dashboard/api/staff-beacons/${phoneA.id}/seen`, { battery_pct: 140 }, staffAuth);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.battery_pct, 100);
+  const s2 = await api('GET', `/dashboard/api/events/${ev0.id}/venue-staff`, null, staffAuth);
+  assert.equal(s2.data.staff_beacons.length, 2);
+  assert.equal(s2.data.staff_beacon_uuid, STAFF_BEACON_UUID);
+});
+
+console.log('\nfingerprints: a staff survey and a scan-time sample feed the same radio map');
+
+await t('a survey of three seconds at a stand becomes one radio-map cell keyed ble:<major>:<minor>', async () => {
+  const heard = [{ key: `ble:${phoneA.major}:1`, rssi: -61 }, { key: `ble:${phoneA.major}:2`, rssi: -78 }, { key: 'nonsense', rssi: -50 }];
+  const r = await api('POST', `/dashboard/api/events/${ev0.id}/fingerprints`, {
+    level_id: level.id, x: 45, y: 45,
+    observations: [0, 1, 2].map((i) => ({ at: new Date(Date.now() + i * 1000).toISOString(), heard })),
+  }, staffAuth);
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.stored, 3);
+  const m = await api('GET', '/api/venue/radio-map');
+  const cell = m.data.points.find((p) => p.aps && p.aps[`ble:${phoneA.major}:1`] != null);
+  assert.ok(cell, 'no cell carries the staff phone');
+  assert.equal(cell.aps.nonsense, undefined, 'a malformed key was stored');
+});
+
+await t('an attendee phone may add BLE readings to a radio observation', async () => {
+  const r = await api('POST', `/api/venue/radio?t=${visitor.qr_code}`, {
+    device_hash: 'dev-1',
+    observations: [{ level_id: level.id, x: 45, y: 45, ble: [{ key: `ble:${phoneA.major}:1`, rssi: -60 }] }],
+  });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.stored, 1);
+});
+
+await t('removing a phone takes it out of the package', async () => {
+  const r = await api('DELETE', `/dashboard/api/staff-beacons/${phoneB.id}`, null, staffAuth);
+  assert.equal(r.status, 200);
+  const { rows: [ev] } = await pool.query(`SELECT package FROM event_venues WHERE event_id = $1`, [ev0.id]);
+  assert.equal(ev.package.beacons.some((x) => x.id === phoneB.id), false);
+});
+
+console.log('\nvisits (107): the switch, both consents, one row per segment, the person only');
+
+const boothZone = `booth:${booth.id}`;
+const seg = { id: 'seg-1', zone: boothZone, level_id: level.id, entered_at: new Date(Date.now() - 600000).toISOString(), left_at: null, confidence: 'approx' };
+const consent = (who, scope, granted) => api('POST', `/api/venue/consent?t=${who.qr_code}`, { scope, granted, text_version: 'test' });
+
+await t('refused while the organizer switch is off', async () => {
+  const r = await api('POST', `/api/me/visits?t=${visitor.qr_code}`, { visits: [seg] });
+  assert.equal(r.status, 403);
+});
+await pool.query(`UPDATE events SET venue_trails_enabled = true WHERE id = $1`, [ev0.id]);
+
+await t('refused with event mode consented but not the record', async () => {
+  await consent(visitor, 'event_mode', true);
+  const r = await api('POST', `/api/me/visits?t=${visitor.qr_code}`, { visits: [seg] });
+  assert.equal(r.status, 403);
+});
+
+await t('with both: opening then closing a visit is ONE row, and a made-up zone is dropped', async () => {
+  await consent(visitor, 'trail', true);
+  let r = await api('POST', `/api/me/visits?t=${visitor.qr_code}`, {
+    visits: [seg, { ...seg, id: 'seg-x', zone: 'booth:not-a-booth' }],
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.stored, 1);
+  r = await api('POST', `/api/me/visits?t=${visitor.qr_code}`, { visits: [{ ...seg, left_at: new Date().toISOString(), confidence: 'locked' }] });
+  assert.equal(r.status, 200);
+  const { rows } = await pool.query(`SELECT * FROM venue_visits WHERE event_id = $1`, [ev0.id]);
+  assert.equal(rows.length, 1);
+  assert.ok(rows[0].left_at);
+  assert.equal(rows[0].confidence, 'locked');
+});
+
+await t('/me/trail is the viewer\'s own visits, and nobody else\'s', async () => {
+  const mine = await api('GET', `/api/me/trail?t=${visitor.qr_code}`);
+  assert.equal(mine.data.visits.length, 1);
+  assert.equal(mine.data.visits[0].zone, boothZone);
+  const theirs = await api('GET', `/api/me/trail?t=${other.qr_code}`);
+  assert.equal(theirs.data.visits.length, 0);
+  const anon = await api('GET', '/api/me/trail');
+  assert.equal(anon.status, 401);
+});
+
+await t('withdrawing the record deletes it, and the next write is refused', async () => {
+  await consent(visitor, 'trail', false);
+  const { rows } = await pool.query(`SELECT 1 FROM venue_visits WHERE event_id = $1 AND registrant_id = $2`, [ev0.id, visitor.id]);
+  assert.equal(rows.length, 0);
+  const r = await api('POST', `/api/me/visits?t=${visitor.qr_code}`, { visits: [{ ...seg, id: 'seg-2' }] });
+  assert.equal(r.status, 403);
+});
+
+await t('retention de-links the trail and the key 30 days after the event ends', async () => {
+  await consent(visitor, 'trail', true);
+  await api('POST', `/api/me/visits?t=${visitor.qr_code}`, { visits: [{ ...seg, id: 'seg-3' }] });
+  await pool.query(`UPDATE events SET ends_at = now() - interval '31 days' WHERE id = $1`, [ev0.id]);
+  const { runVenueRetention } = await import('../routes/venue-runtime.js');
+  await runVenueRetention(pool);
+  const { rows } = await pool.query(`SELECT registrant_id, trail_key FROM venue_visits WHERE event_id = $1`, [ev0.id]);
+  assert.ok(rows.length >= 1, 'the sequence itself must survive');
+  assert.ok(rows.every((r) => r.registrant_id === null && r.trail_key));
+  const { rows: [reg] } = await pool.query(`SELECT trail_key FROM registrants WHERE id = $1`, [visitor.id]);
+  assert.equal(reg.trail_key, null);
+});
+
 // ── cleanup ──────────────────────────────────────────────────────────────
 
 srv.close();

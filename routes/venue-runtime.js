@@ -15,14 +15,19 @@
 //   - a location share needs an accepted connections row or a confirmed
 //     meeting between the two people, the same authorisation
 //     routes/networking.js already requires for a chat thread.
+//   - venue_visits (107, the linked trail) is written only with the viewer's
+//     own 'event_mode' AND 'trail' consent, and read back here only as the
+//     viewer's own rows (/me/trail); nothing takes a registrant id from the
+//     request.
 import express from 'express';
+import { randomUUID } from 'crypto';
 import { resolveEvent } from '../auth.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { fixesFrom } from '../venue-fixes.js';
 
-const CONSENT_SCOPES = new Set(['navigation_local', 'analytics', 'share', 'proximity_marketing']);
+const CONSENT_SCOPES = new Set(['navigation_local', 'analytics', 'share', 'proximity_marketing', 'event_mode', 'trail']);
 const SAMPLE_CELL_M = 5;
 const RADIO_CELL_M = 3;
 const RADIO_MIN_OBS = 3;
@@ -78,7 +83,22 @@ export async function runVenueRetention(pool) {
         USING events e
        WHERE e.id = i.event_id AND e.ends_at IS NOT NULL AND e.ends_at < now() - interval '90 days'`),
   ]);
-  return { samples: samples.rowCount, radio: radio.rowCount, shares: shares.rowCount, steering_impressions: steering.rowCount };
+  // The linked trail keeps its sequence but loses the person: registrant_id
+  // and the registrant's trail_key go together, or the key would re-link it.
+  const delinked = await pool.query(
+    `UPDATE venue_visits v SET registrant_id = NULL
+       FROM events e
+      WHERE e.id = v.event_id AND v.registrant_id IS NOT NULL
+        AND e.ends_at IS NOT NULL AND e.ends_at < now() - interval '30 days'`);
+  await pool.query(
+    `UPDATE registrants r SET trail_key = NULL
+       FROM events e
+      WHERE e.id = r.event_id AND r.trail_key IS NOT NULL
+        AND e.ends_at IS NOT NULL AND e.ends_at < now() - interval '30 days'`);
+  return {
+    samples: samples.rowCount, radio: radio.rowCount, shares: shares.rowCount,
+    steering_impressions: steering.rowCount, visits_delinked: delinked.rowCount,
+  };
 }
 
 export default function venueRuntimeRoutes(pool) {
@@ -88,6 +108,7 @@ export default function venueRuntimeRoutes(pool) {
   const radioLimiter = rateLimitMiddleware(pool, { name: 'venue_radio', limit: 60, windowSec: 600, keyFn: perPerson });
   const samplesLimiter = rateLimitMiddleware(pool, { name: 'venue_samples', limit: 60, windowSec: 600, keyFn: perPerson });
   const shareLimiter = rateLimitMiddleware(pool, { name: 'venue_share', limit: 20, windowSec: 600, keyFn: perPerson });
+  const visitsLimiter = rateLimitMiddleware(pool, { name: 'venue_visits', limit: 60, windowSec: 600, keyFn: perPerson });
 
   async function loadEventVenue(eventId) {
     const { rows } = await pool.query(`SELECT * FROM event_venues WHERE event_id = $1`, [eventId]);
@@ -195,10 +216,16 @@ export default function venueRuntimeRoutes(pool) {
         if (!o || !levelIds.has(o.level_id)) continue; // level must be in the package
         const x = num(o.x), y = num(o.y);
         if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        // BLE readings of staff phones ride in the same column, keyed
+        // 'ble:<major>:<minor>' (routes/venue-staff.js#fingerprints).
+        const ble = (Array.isArray(o.ble) ? o.ble : [])
+          .filter((h) => h && /^ble:\d{1,5}:\d{1,5}$/.test(String(h.key)) && finite(h.rssi))
+          .map((h) => ({ bssid: String(h.key), rssi: Math.round(num(h.rssi)) }));
         const wifi = (Array.isArray(o.wifi) ? o.wifi : [])
-          .filter((w) => w && typeof w.bssid === 'string' && finite(w.rssi))
-          .slice(0, 64)
-          .map((w) => ({ bssid: String(w.bssid).slice(0, 64), rssi: Math.round(num(w.rssi)) }));
+          .filter((w) => w && typeof w.bssid === 'string' && !w.bssid.startsWith('ble:') && finite(w.rssi))
+          .map((w) => ({ bssid: String(w.bssid).slice(0, 64), rssi: Math.round(num(w.rssi)) }))
+          .concat(ble)
+          .slice(0, 64);
         if (!wifi.length) continue;
         const at = o.at && !Number.isNaN(Date.parse(o.at)) ? new Date(o.at) : new Date();
         rows.push([req.event.id, o.level_id, x, y, at, JSON.stringify(wifi), deviceHash]);
@@ -360,6 +387,10 @@ export default function venueRuntimeRoutes(pool) {
         `UPDATE registrants SET consent_log = COALESCE(consent_log, '[]'::jsonb) || $3::jsonb
           WHERE id = $1 AND event_id = $2`,
         [viewer.id, req.event.id, JSON.stringify([entry])]);
+      // Withdrawing the trail deletes it, not just stops it.
+      if (scope === 'trail' && !entry.granted) {
+        await pool.query(`DELETE FROM venue_visits WHERE event_id = $1 AND registrant_id = $2`, [req.event.id, viewer.id]);
+      }
       res.json({ ok: true });
     } catch (e) { next(e); }
   });
@@ -473,6 +504,86 @@ export default function venueRuntimeRoutes(pool) {
         RETURNING id`, [req.params.id, req.event.id, viewer.id]);
       if (!rows.length) return res.status(404).json({ error: 'Share not found' });
       res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
+  // ── the linked trail (107) ───────────────────────────────────────────────
+  // Dwell segments the phone cut from its own position (src/venue/trail.js in
+  // the attendee app): opened when a place is entered, closed when it is left.
+  // Both the event switch and BOTH of the person's consents, every request,
+  // because a withdrawal must stop the next write rather than the next build.
+
+  router.post('/me/visits', withEvent, visitsLimiter, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: 'Sign in required' });
+      if (!req.event.venue_trails_enabled) return res.status(403).json({ error: 'Visit records are off for this event' });
+      const { rows: regRows } = await pool.query(
+        `SELECT consent_log FROM registrants WHERE id = $1 AND event_id = $2`, [viewer.id, req.event.id]);
+      const log = regRows.length ? regRows[0].consent_log : null;
+      if (!consentGranted(log, 'event_mode') || !consentGranted(log, 'trail')) {
+        return res.status(403).json({ error: 'You have not agreed to keep a record of your visits' });
+      }
+      const ev = await loadEventVenue(req.event.id);
+      if (!ev || !ev.package) return res.status(404).json({ error: 'No venue map is published for this event' });
+      const levelIds = new Set((ev.package.levels || []).map((l) => l.id));
+      const zones = new Set(((ev.package.features && ev.package.features.features) || [])
+        .map((f) => f && f.properties && f.properties.id).filter(Boolean).map(String));
+
+      const latest = Date.now() + 5 * 60 * 1000;   // a phone clock a little ahead is fine; a day ahead is not
+      const rows = [];
+      for (const v of (Array.isArray(req.body && req.body.visits) ? req.body.visits : []).slice(0, 50)) {
+        if (!v || !levelIds.has(v.level_id) || !zones.has(String(v.zone))) continue;
+        const clientId = String(v.id || '').slice(0, 64);
+        const entered = Date.parse(v.entered_at);
+        const left = v.left_at == null ? null : Date.parse(v.left_at);
+        if (!clientId || !Number.isFinite(entered) || entered > latest) continue;
+        if (left != null && (!Number.isFinite(left) || left < entered || left > latest)) continue;
+        const confidence = v.confidence === 'locked' ? 'locked' : 'approx';
+        rows.push({ clientId, zone: String(v.zone), level: v.level_id, entered: new Date(entered), left: left == null ? null : new Date(left), confidence });
+      }
+      if (!rows.length) return res.json({ stored: 0 });
+
+      // One key per person, set atomically on the first segment.
+      const { rows: keyRows } = await pool.query(
+        `UPDATE registrants SET trail_key = coalesce(trail_key, $3)
+          WHERE id = $1 AND event_id = $2 RETURNING trail_key`, [viewer.id, req.event.id, randomUUID()]);
+      const trailKey = keyRows[0].trail_key;
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        for (const r of rows) {
+          // Closing a segment is the same row as opening it. The registrant
+          // check keeps a key from another person's phone out of this row.
+          await client.query(
+            `INSERT INTO venue_visits (event_id, registrant_id, trail_key, client_id, zone, level_id, entered_at, left_at, confidence)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+             ON CONFLICT (event_id, trail_key, client_id) DO UPDATE
+               SET left_at = EXCLUDED.left_at, confidence = EXCLUDED.confidence
+             WHERE venue_visits.registrant_id = EXCLUDED.registrant_id`,
+            [req.event.id, viewer.id, trailKey, r.clientId, r.zone, r.level, r.entered, r.left, r.confidence]);
+        }
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally { client.release(); }
+      res.json({ stored: rows.length });
+    } catch (e) { next(e); }
+  });
+
+  // The person's own visits, for their "Your visits" screen. Keyed on the
+  // session alone, like /me/fixes.
+  router.get('/me/trail', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: 'Sign in required' });
+      const { rows } = await pool.query(
+        `SELECT client_id AS id, zone, level_id, entered_at, left_at, confidence
+           FROM venue_visits WHERE event_id = $1 AND registrant_id = $2
+          ORDER BY entered_at`, [req.event.id, viewer.id]);
+      res.json({ visits: rows });
     } catch (e) { next(e); }
   });
 

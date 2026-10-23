@@ -1737,7 +1737,14 @@ const P_RENDER = {
       ${b.sha256 ? `<div class="hint">Built ${esc(fmtT(b.built_at))} · <span class="mono">${esc(String(b.sha256).slice(0, 12))}</span></div>` : '<div class="hint">Not built yet.</div>'}
       <button class="btn btn-primary" data-act="publish-event" style="margin-top:8px"${b.venue_version_id ? '' : ' disabled'}>Publish event package</button>
       <label style="display:flex;align-items:center;gap:8px;margin-top:14px"><input type="checkbox" id="pk-public"${ev.venue_map_public ? ' checked' : ''}> Show the venue map to attendees</label>
-      <div class="hint">Booths and seats inside it still follow the floor plan's and the seating plan's own publish switches.</div></section>`;
+      <div class="hint">Booths and seats inside it still follow the floor plan's and the seating plan's own publish switches.</div></section>
+    <section class="blk"><h3>What the app may collect</h3>
+      <div class="hint">Each one is off until you switch it on, and each still asks the attendee first. Attendees turn on event mode themselves.</div>
+      ${[['venue_analytics_enabled', 'Busy areas', 'Counts of phones per area, with no names. You only ever see groups of 10 or more.'],
+         ['venue_trails_enabled', 'Visit records', 'Which stands and rooms each attendee visited, for their own map and for suggestions. Kept with the name for 30 days. You only ever see groups of 10 or more.'],
+         ['venue_proximity_enabled', 'Offers nearby', 'A quiet note in the app when an attendee passes a stand with an offer.'],
+         ['venue_sharing_enabled', 'Location sharing', 'Attendees share where they are with a connection, for up to an hour.'],
+        ].map(([k, t, h]) => `<label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" data-evflag="${k}"${ev[k] ? ' checked' : ''}> ${t}</label><div class="hint">${h}</div>`).join('')}</section>`;
   },
   closures() {
     const rows = levelFeats().filter(f => f.scope === 'event');
@@ -2051,6 +2058,12 @@ $('insp-body').addEventListener('change', async e => {
   if (el.id === 'rt-from' || el.id === 'rt-to') { const p = el.value ? placeById(el.value) : null; if (el.id === 'rt-from') S.routeFrom = p; else S.routeTo = p; runRoute(); return; }
   if (el.id === 'pk-venue') { switchVenue(el.value); return; }
   if (el.id === 'rt-acc') { S.accessible = el.checked; runRoute(); return; }
+  if (el.dataset.evflag) {
+    const k = el.dataset.evflag;
+    try { const ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ [k]:el.checked } }); S.ev = ev && ev.id ? ev : { ...S.ev, [k]:el.checked }; toast('Saved'); }
+    catch (err) { toast(err.message, true); el.checked = !el.checked; }
+    return;
+  }
   if (el.id === 'pk-public') {
     try { const ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ venue_map_public:el.checked } }); S.ev = ev && ev.id ? ev : { ...S.ev, venue_map_public:el.checked }; toast('Saved'); }
     catch (err) { toast(err.message, true); el.checked = !el.checked; }

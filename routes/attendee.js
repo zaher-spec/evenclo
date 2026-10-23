@@ -422,6 +422,10 @@ export async function loadBootstrap(pool, event) {
       analytics: !!event.venue_analytics_enabled,
       proximity: !!event.venue_proximity_enabled,
       sharing: !!event.venue_sharing_enabled,
+      // Event mode's linked visit record (107). Event mode itself needs no
+      // switch: it is the attendee's own, and positions never leave the phone
+      // unless this or analytics is on.
+      trails: !!event.venue_trails_enabled,
     },
     // Which nodes the app draws, and what each is called at THIS event. `label`
     // is null unless the organizer renamed it, so the app keeps its own

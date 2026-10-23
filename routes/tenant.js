@@ -519,6 +519,9 @@ export default function tenantRoutes(pool) {
         // two above have theirs: publishing the building's layout and walking
         // routes is a separate decision from publishing a seating chart.
         'venue_map_public',
+        // What the attendee app may collect or share there (091, 107). Each is
+        // off by default and still needs the attendee's own consent.
+        'venue_analytics_enabled', 'venue_proximity_enabled', 'venue_sharing_enabled', 'venue_trails_enabled',
         // 1:1 meetings (migrations/038_meetings.sql). The three allow_* flags
         // only ever narrow the default of everyone-books-everyone.
         'meetings_enabled', 'meetings_allow_a2a', 'meetings_allow_a2x', 'meetings_allow_x2x',

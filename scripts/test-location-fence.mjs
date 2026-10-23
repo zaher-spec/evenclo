@@ -8,7 +8,7 @@
 // it is written rather than at a live event.
 //
 //   node scripts/test-location-fence.mjs
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 let pass = 0;
@@ -113,6 +113,70 @@ ok('POST /venue/shares checks a connection or a confirmed meeting before inserti
   // authorised by only one of the two is the exact gap this fence exists for.
   assert.match(RUNTIME, /FROM connections[\s\S]{0,200}status\s*=\s*'accepted'/);
   assert.match(RUNTIME, /FROM meetings[\s\S]{0,200}status\s*=\s*'confirmed'/);
+});
+
+// ── venue_visits (107): the linked trail ────────────────────────────────────
+// The one location table that names a person. Written only by POST /me/visits
+// behind BOTH consents, read raw only by /me/trail as the viewer's own rows,
+// and anywhere else only through a k >= 10 aggregate on people.
+
+function handlerOf(code, method, path) {
+  const start = code.search(new RegExp(`router\\.${method}\\(\\s*['"]${path.replace(/\//g, '\\/')}['"]`));
+  if (start < 0) return null;
+  const rest = code.slice(start);
+  const nextRoute = rest.slice(1).search(/router\.(get|post|put|patch|delete)\(/);
+  return nextRoute === -1 ? rest : rest.slice(0, nextRoute + 1);
+}
+
+const ROUTE_FILES = readdirSync(new URL('../routes/', import.meta.url))
+  .filter((f) => f.endsWith('.js'))
+  .map((f) => [`routes/${f}`, load(`routes/${f}`)]);
+const ROOT_FILES = readdirSync(new URL('../', import.meta.url))
+  .filter((f) => /^steering.*\.js$|^hunt.*\.js$|^leaderboard\.js$/.test(f))
+  .map((f) => [f, load(f)]);
+
+ok('venue_visits is written only by POST /me/visits, behind both consents and the event switch', () => {
+  for (const [name, code] of [...ROUTE_FILES, ...ROOT_FILES]) {
+    if (!/INSERT INTO venue_visits/.test(code)) continue;
+    assert.equal(name, 'routes/venue-runtime.js', `${name} writes venue_visits`);
+  }
+  const h = handlerOf(RUNTIME, 'post', '/me/visits');
+  assert.ok(h, 'POST /me/visits is missing');
+  assert.match(h, /INSERT INTO venue_visits/);
+  assert.match(h, /consentGranted\([^)]*'event_mode'\)/, 'no event_mode consent check');
+  assert.match(h, /consentGranted\([^)]*'trail'\)/, 'no trail consent check');
+  assert.match(h, /venue_trails_enabled/, 'no event switch check');
+  assert.equal(/req\.(query|body|params)\.\w*registrant/i.test(h), false, 'reads a registrant id from the request');
+});
+
+ok('/me/trail is keyed on the viewer only', () => {
+  const h = handlerOf(RUNTIME, 'get', '/me/trail');
+  assert.ok(h, 'GET /me/trail is missing');
+  assert.equal(/req\.(query|body|params)/.test(h), false, '/me/trail reads something off the request');
+  assert.match(h, /\[req\.event\.id,\s*viewer\.id\]/);
+});
+
+ok('every other read of venue_visits is a k >= 10 aggregate on people', () => {
+  const K = /HAVING\s+count\(\s*DISTINCT\s+(?:\w+\.)?(?:registrant_id|trail_key)\s*\)\s*>=\s*(\$\d+|\d+|\$\{[^}]+\})/i;
+  const own = handlerOf(RUNTIME, 'get', '/me/trail');
+  for (const [name, code] of [...ROUTE_FILES, ...ROOT_FILES]) {
+    const reads = [...code.matchAll(/SELECT[\s\S]{0,600}?FROM\s+venue_visits\b[\s\S]{0,600}?`/g)].map((m) => m[0]);
+    for (const q of reads) {
+      if (name === 'routes/venue-runtime.js' && own && own.includes(q)) continue;
+      assert.match(q, K, `${name}: a venue_visits read with no k-anon floor:\n${q}`);
+    }
+  }
+});
+
+ok('withdrawing the trail consent deletes the trail', () => {
+  const h = handlerOf(RUNTIME, 'post', '/venue/consent');
+  assert.ok(h, 'POST /venue/consent is missing');
+  assert.match(h, /scope === 'trail'[\s\S]{0,120}DELETE FROM venue_visits/);
+});
+
+ok('retention de-links the trail and its key together', () => {
+  assert.match(RUNTIME, /UPDATE venue_visits[\s\S]{0,40}SET registrant_id = NULL/);
+  assert.match(RUNTIME, /UPDATE registrants[\s\S]{0,40}SET trail_key = NULL/);
 });
 
 console.log(`location-fence: ${pass} checks passed${STUDIO ? '' : ' (routes/venue-studio.js not present yet — skipped)'}`);
