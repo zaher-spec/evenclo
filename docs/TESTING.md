@@ -1,0 +1,155 @@
+# Tests
+
+Moved from CLAUDE.md. How to run each standalone test script and what it guards.
+
+```bash
+npm install         # or: npm ci
+npm start            # node server.js — serves on $PORT (default 3000)
+```
+
+There is no lint script and no test runner configured in `package.json`. Tests are standalone scripts:
+
+```bash
+node scripts/test-<name>.mjs     # run a single test file
+```
+
+The builder suites need **no database** and are the ones to run after touching
+the page or form builder — they take about a second each:
+
+```bash
+node scripts/test-registry.mjs       # section catalogue ↔ renderers ↔ router
+node scripts/test-knobs.mjs          # settings → CSS, and "no knobs = byte-identical"
+node scripts/test-variants.mjs       # every layout variant × empty/typical/overlong × en/ar
+node scripts/test-classnames.mjs     # public class names may be ADDED, never removed
+node scripts/test-editor-bridge.mjs  # every data-evc-field points at real content
+node scripts/test-templates.mjs      # the six site templates
+node scripts/test-form-logic.mjs     # server evaluator == the copy inlined in the page
+node scripts/test-form-model.mjs     # field registry, layout, form tokens
+node scripts/test-fonts.mjs          # every requested font weight really is served (network)
+node scripts/test-webhooks.mjs       # URL fence, HMAC signature, topic routing
+node scripts/test-email-args.mjs      # every exhibitor-email sender that needs
+                                     # `pool` is GIVEN one — a missing destructured
+                                     # argument is invisible to every linter
+node scripts/test-registrants-columns.mjs  # no query reads a column `registrants`
+                                     # does not have (it is registered_at, never
+                                     # created_at)
+node scripts/test-user-insert.mjs    # every INSERT INTO users names what the REAL
+                                     # schema demands — `users` predates migrations/,
+                                     # so docs/baseline_schema.sql is the only
+                                     # statement of its shape
+node scripts/test-seating-vision.mjs # plan reader: THE fence, absolute seat
+                                     # numbers, the chair geometry
+node scripts/test-wayfind.mjs        # the pathfinder: near-misses weld, a real
+                                     # gap is reported, one-way is respected —
+                                     # AND both mobile apps' vendored copies are
+                                     # byte-identical to this repo's
+node scripts/test-venue-map.mjs      # venue pins: where a link goes, and the
+                                     # hidden-but-clickable rule
+node scripts/test-georef.mjs         # Venue Maps 2.0: fits, RMSE, frame round trips
+node scripts/test-navmesh.mjs        # walkable area, mesh adjacency, publish checks
+node scripts/test-venue-package.mjs  # placed booths, the publish fence, stable sha
+node scripts/test-locate.mjs         # particle filter; replay a walk with
+                                     # scripts/replay-locate.mjs <pkg> <log.jsonl>
+node scripts/test-scan-fixes.mjs     # which existing scans become "you are here"
+node scripts/test-location-fence.mjs # THE location fence: k>=10, viewer-only fixes
+node scripts/test-venue-viewer.mjs   # public viewer: no domain literals, RTL, kiosk
+node scripts/test-venue-studio.mjs   # authoring routes (DATABASE_URL)
+node scripts/test-venue-runtime.mjs  # public/staff routes (DATABASE_URL)
+node scripts/test-skin.mjs           # dashboard skin: the sheet parses, the pages load it
+node scripts/test-app-home-layout.mjs # the app's home layout and dock: cleaning,
+                                     # the link fence, NULL = the old rails, tile
+                                     # placement — AND the attendee app's vendored
+                                     # src/app-home.js is byte-identical
+node scripts/test-shell-search.mjs   # Ctrl+K settings search: every label it lands on
+                                     # is still on its page, and the ranking
+node scripts/test-deployment.mjs     # prod/staging split: unset env == production,
+                                     # and the host test is a domain test
+node scripts/test-submission-model.mjs      # call schema, Arabic-aware counting, presets
+node scripts/test-submission-scoring.mjs    # weighted totals, normalisation, prize ranking
+node scripts/test-submission-deident.mjs    # the de-identification scanner, both scripts
+node scripts/test-submission-allocation.mjs # reviewer allocation and conflict detection
+node scripts/test-review-fence.mjs          # THE blinding ratchet — walks routes/review.js
+node scripts/test-program-bridge.mjs        # presenter enforcement states, talk length
+node scripts/test-abstract-book.mjs         # the book: affiliations, by-line, print rules
+node scripts/test-match-tagger.mjs   # AI matchmaking: THE hallucination fence, profile text
+node scripts/test-match-ranker.mjs   # AI ranking: THE permutation fence — same set in, same
+                                     # set out, whatever the model answers
+node scripts/test-trivia.mjs         # trivia: THE answer fence, the Arabic
+                                     # index rule, the per-question weight
+node scripts/test-group-registration.mjs  # delegations: one address per person,
+                                     # tickets == people
+node scripts/test-site-copy.mjs      # the copy desk: the markup allowlist, and
+                                     # the public read never touching a draft
+node scripts/test-share-card.mjs     # "I'm attending" posts: the card, X's count,
+                                     # LinkedIn escaping; with DATABASE_URL the whole
+                                     # sign-in → post path against stubbed platforms
+node scripts/test-national-id.mjs    # Egyptian national ID: digits read, Arabic
+                                     # keypad digits, no guessed checksum
+node scripts/test-meeting-tables.mjs # interview tables: capacity 1 == the old rule
+node scripts/test-career-report.mjs  # the funnel is cumulative; the ID beats the dropdown
+node scripts/test-vacancies.mjs       # jobs: one level vocabulary, cleaning, when
+                                     # applications are open
+node scripts/test-cv-fence.mjs       # THE CV fence: who may name
+                                     # registration_uploads, and CV_VISIBLE's clauses
+node scripts/test-chat.mjs           # site chatbot: the gates, the lead, the prompt
+                                     # (live smoke only when ANTHROPIC_API_KEY is set)
+node scripts/test-rate-keys.mjs      # attendee-facing limits key on the PERSON:
+                                     # a hall's wifi is one IP; a forged ?t= on a
+                                     # public route is still the IP's bucket
+node scripts/test-gate-scope.mjs     # a router's role gate judges only its own
+                                     # routes (auth.js#ownRoutes): the real routers
+                                     # in server.js order, per role, no database
+node scripts/test-public-files.mjs   # the root static handler serves only
+                                     # lib/public-files.js's allowlist: everything
+                                     # the browser loads is on it, the server is not
+node scripts/test-virtual-venue.mjs  # virtual venue: room limits, the access rule,
+                                     # every door/seat/stand reachable, the move
+                                     # fence, who you hear, ticket + LiveKit token
+node scripts/test-checkout-race.mjs  # the last seat and a single-use code under
+                                     # six simultaneous checkouts: one wins
+node scripts/test-login-code-attempts.mjs  # a submission sign-in code is worth
+                                     # five guesses, parallel ones included
+node scripts/test-inline-js.mjs      # parses the client JS that actually reaches
+                                     # the browser — node --check only reads the
+                                     # outer file and cannot see a stray backtick
+                                     # inside a client-script template literal
+node scripts/test-steering.mjs       # attendee steering: every §5 invariant — the
+                                     # feed fence, holdout, caps, PI, Newcombe lift
+node scripts/test-steering-sim.mjs   # nudge caps: expectations, allocation order,
+                                     # nudges never push a room past its target
+node scripts/test-steering-fence.mjs # THE steering fence: every query event- or
+                                     # tenant-scoped, no protected profile field
+node scripts/test-steering-push.mjs  # the words on a lock screen: no pressure, no
+                                     # count, a missed day never worded
+node scripts/test-steering-routes.mjs # (DATABASE_URL) forecast, protected sessions,
+                                     # goals, feed, holdout, pushes, cards, bonus,
+                                     # paid boosts, labelPaid, multi-action, teams,
+                                     # Home rails and People for you
+node scripts/test-hunt.mjs           # treasure hunts: strict order, the payload
+                                     # never holds a later step, milestones
+node scripts/test-hunt-plan.mjs      # the hunt planner: walks toward a far goal,
+                                     # locked tasks stay, a goal swaps, never adds
+node scripts/test-steering-v2.mjs    # (DATABASE_URL) high-value people, personal
+                                     # bonuses, hunts: the prize race, swaps, holdout
+node scripts/simulate-hunts.mjs --seeds 2   # the stand-in with and without a
+                                     # hunt; every number it prints is PROVISIONAL
+node scripts/seed-steering-demo.mjs  # (DATABASE_URL) the stand-in event, grounded
+                                     # in docs/STEERING_DATA.md; 2025 is played out
+node scripts/simulate-steering-event.mjs p2 --seeds 3   # replay it minute by
+                                     # minute with the real engine; p0…p5. Every
+                                     # number it prints is PROVISIONAL
+node scripts/preview-template.mjs --all   # eyeball the templates as HTML
+```
+
+`test-classnames` and `test-knobs` keep a checked-in snapshot; when a markup
+change is *intended*, re-record with `--update` and read the diff. Everything
+else asserts directly.
+
+The older `scripts/test-*.mjs` spin up an in-process Express app (mounting only the router(s) they're testing), talk to it over `fetch(http://localhost:<port>)`, and assert against real Postgres — there are no mocks. Most connect with the hardcoded local convention:
+
+```js
+new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' })
+```
+
+so a local Postgres reachable via that unix socket/port, seeded with the expected fixture rows (e.g. an event with `slug='payment-test'`), is required to run them. A few scripts instead honor `DATABASE_URL` if set. There's no single "run all tests" entrypoint — run the files relevant to what you changed.
+
