@@ -2,7 +2,7 @@
 // Treasure hunts: the pure rules in hunt.js, no database.
 //   node scripts/test-hunt.mjs
 
-import { walkSteps, evidenceTime, milestonesFor, shapeRun, stepExpired, milestoneText, stepText } from '../hunt.js';
+import { walkSteps, evidenceTime, milestonesFor, shapeRun, stepExpired, milestoneText, stepText, midwayAt } from '../hunt.js';
 
 let pass = 0, fail = 0;
 const t = (name, fn) => {
@@ -76,6 +76,16 @@ t('the payload never carries a step after the current one', () => {
   const s = JSON.stringify(out);
   ok(!s.includes('step-3') && !s.includes('step-4'), s);
   eq(out.prizes_claimed, 1);
+});
+t('the halfway prize unlocks at the halfway step, and says no more than when', () => {
+  eq(midwayAt(10), 5); eq(midwayAt(7), 4); eq(midwayAt(1), 1);
+  const describe = (s) => ({ text: 'step-' + (plan.indexOf(s) + 1) });
+  const hunt = { id: 'h', title: 'H', midway_prize: 'A coffee', step_points: 10 };
+  const one = shapeRun({ hunt, run: { plan }, steps: [{ idx: 0, done_at: T(1) }], claimed: 0, describe });
+  eq(one.midway.at, 2); eq(one.midway.unlocked, false); eq(one.step_points, 10);
+  const two = shapeRun({ hunt, run: { plan, midway_claimed_at: T(5) }, steps: [{ idx: 0, done_at: T(1) }, { idx: 1, done_at: T(2) }], claimed: 0, describe });
+  ok(two.midway.unlocked); eq(+new Date(two.midway.claimed_at), +T(5));
+  eq(shapeRun({ hunt: { id: 'h', title: 'H' }, run: { plan }, steps: [], claimed: 0, describe }).midway, null);
 });
 t('a finished run has no current step', () => {
   const run = { plan, completed_at: T(9), prize_rank: 2 };

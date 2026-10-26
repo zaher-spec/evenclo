@@ -16,6 +16,7 @@ Compiled 2026-10-22.
 | `07_LOSS_AVERSION.md` | Prospect theory, framing, defaults, endowment, scarcity |
 | `08_REWARD_MOTIVATION.md` | Dopamine, reinforcement, intrinsic motivation, gamification |
 | `09_EVENT_CROWD_PSYCHOLOGY.md` | Social identity in crowds, herding, social proof, collective joy |
+| `HUNT_PASS_RESEARCH.md` | Game passes (battle passes) and goal pursuit: when people finish, where rewards go, applied to hunts |
 
 Evidence labels:
 - **[meta]** a meta-analysis or a replication across many labs or countries

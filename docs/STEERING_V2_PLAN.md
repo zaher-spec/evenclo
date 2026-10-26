@@ -443,6 +443,8 @@ v1 suites green, CLAUDE.md section updated, `graphify update .`.
   - Not built: hunts in the organizer app.
 - **2026-10-21, after release (user decisions):** the VIP line is on session pushes (same scoring and coin as the card, arm recorded on the push row); the app shows earned personal bonuses on the session and stand screens and as a line under the leaderboard breakdown; `multiAction` is on by default once 500 organic cards are logged; unscanned rooms are steered to 0.75 by default; a hunt with no points of its own uses the event default for hunts, which the organizer sets on the hunts page.
 
+- **2026-10-24 (user decisions, migration 108):** the organizer sets the hunt's length (its tasks) and the points for each step (`step_points`, paid per scan); a halfway prize every hunter can claim once after `midwayAt(total)` steps; steering's goals are spread over the hunt from the halfway step on (`hunt-plan.js` aim positions, soft). Research: `docs/behavior/HUNT_PASS_RESEARCH.md`. Found while testing: the beam pruned every plan that placed a goal session early (a session costs its whole length), so such goals were dropped; the beam now keeps the best 20 per set of goals placed. Re-simulated (`simulate-hunts.mjs --seeds 2`, PROVISIONAL): goal stands +66 visits (2–130), key panel +0.6 fill points (−12 to +13), no goal room over 95% (peaks 0.69–0.79), 14–17% finished; 242–250 goal steps placed (was 185–244), 43–56 done, the same ~20% follow. The simulated hunter quits regardless of position, so it cannot show the back-half or halfway-prize effect: that needs the live per-step funnel.
+
 ## 12. Open decisions
 
 Decided 2026-10-21: Q1 organizer mark is enough; Q2 shown, randomised,

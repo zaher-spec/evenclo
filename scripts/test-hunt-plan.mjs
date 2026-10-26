@@ -24,10 +24,12 @@ function venue() {
   places.set('session:goal', { level_id: L, x: 500, y: 0 });
   places.set('session:soon', { level_id: L, x: 500, y: 0 });
   places.set('session:early', { level_id: L, x: 0, y: 10 });
+  places.set('session:quick', { level_id: L, x: 25, y: 0 });
   const sessions = new Map([
     ['goal', { starts_at: min(60), ends_at: min(90) }],
     ['soon', { starts_at: min(2), ends_at: min(30) }],
     ['early', { starts_at: min(-60), ends_at: min(-30) }],
+    ['quick', { starts_at: min(12), ends_at: min(20) }],
   ]);
   return { places, sessions, targets: { stand: stands, session: [...sessions.keys()], activity: [] } };
 }
@@ -63,6 +65,27 @@ t('a goal replaces a base task: the length stays the organizer\'s', () => {
   eq(r.steps.length, 9); eq(r.dropped.length, 1);
 });
 
+t('goals land from the halfway step on, and never two in a row', () => {
+  const goals = ['s100', 's200', 's300'].map(id => ({ goal_key: 'goal:' + id, kind: 'stand', id }));
+  const r = planHunt({ tasks: anyStand(10), goals, start, cat: venue() });
+  const at = r.steps.map((s, k) => (s.goal_key ? k : -1)).filter(k => k >= 0);
+  eq(at.length, 3, JSON.stringify(r.steps.map(s => s.goal_key)));
+  ok(at.every(k => k >= 4), 'before halfway: ' + at);
+  ok(at.every((k, i) => i === 0 || k - at[i - 1] > 1), 'adjacent: ' + at);
+  eq(r.steps.length, 10);
+});
+
+t('a timed goal that only fits early still goes early', () => {
+  const r = planHunt({ tasks: anyStand(10), goals: [{ goal_key: 'goal:q', kind: 'session', id: 'quick' }], start, cat: venue() });
+  const k = r.steps.findIndex(s => s.goal_key);
+  ok(k >= 0 && k < 4, 'placed at ' + k + ' ' + JSON.stringify(r.skipped_goals));
+});
+
+t('a goal session at halfway time is placed, not pruned by the beam', () => {
+  const cat = venue(); cat.sessions.set('mid', { starts_at: min(25), ends_at: min(55) }); cat.places.set('session:mid', { level_id: L, x: 100, y: 0 });
+  const r = planHunt({ tasks: anyStand(10), goals: [{ goal_key: 'goal:m', kind: 'session', id: 'mid' }], start, cat });
+  eq(r.skipped_goals.length, 0); eq(r.steps.findIndex(s => s.goal_key), 4);
+});
 t('a goal whose window cannot be met is left out, not forced in', () => {
   const r = planHunt({ tasks: anyStand(4), goals: [{ goal_key: 'goal:soon', kind: 'session', id: 'soon' }], start, cat: venue() });
   ok(!r.steps.some(s => s.goal_key), JSON.stringify(r.steps));

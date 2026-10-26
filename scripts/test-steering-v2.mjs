@@ -316,6 +316,35 @@ try {
       await pool.query(`DELETE FROM hunts WHERE id = $1 AND event_id = $2`, [h3.id, ev0.id]);
     }
   });
+  await t('each step pays its points as it is scanned; the halfway prize opens at the halfway step, once', async () => {
+    const r = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Paid steps', step_points: 10, midway_prize: 'A coffee',
+      starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
+    eq(r.status, 201, JSON.stringify(r.data)); const h4 = r.data.hunt;
+    try {
+      eq((await call(owner, 'PUT', `/events/${ev0.id}/hunts/${h4.id}/tasks`, { tasks: [ex[1], ex[2], ex[3], ex[4]].map(x => ({ kind: 'stand', target_ids: [x.id] })) })).status, 200);
+      const p = world.people[30];
+      await pool.query(`DELETE FROM checkin_scans WHERE event_id = $1 AND registrant_id = $2`, [ev0.id, p.id]);
+      const s0 = (await api('POST', `/hunts/${h4.id}/start?t=${p.qr}`)).data;
+      eq(s0.step_points, 10); eq(s0.midway.at, 2); eq(s0.midway.unlocked, false);
+      await backdate(p, h4);
+      const { rows: [run] } = await pool.query(`SELECT started_at FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2`, [h4.id, p.id]);
+      const huntPts = async () => (await earnedFor(pool, ev0, p.id)).breakdown.hunt || 0;
+      const before = await huntPts();
+      await scan(p, ex[1], new Date(+run.started_at + 1000));
+      eq((await api('GET', `/hunts/${h4.id}?t=${p.qr}`)).data.done.length, 1);
+      eq(await huntPts() - before, 10, 'one step, ten points, before finishing');
+      eq((await api('POST', `/hunts/${h4.id}/midway?t=${p.qr}`)).status, 409, 'not before halfway');
+      await scan(p, ex[2], new Date(+run.started_at + 2000));
+      const c = await api('POST', `/hunts/${h4.id}/midway?t=${p.qr}`);
+      eq(c.status, 200, JSON.stringify(c.data)); ok(c.data.midway.unlocked && c.data.midway.claimed_at);
+      const again = await api('POST', `/hunts/${h4.id}/midway?t=${p.qr}`);
+      eq(again.data.midway.claimed_at, c.data.midway.claimed_at, 'a second tap shows the first hand-over');
+      eq((await call(owner, 'GET', `/events/${ev0.id}/hunts/${h4.id}`)).data.live.midway_claimed, 1);
+      eq((await call(owner, 'PATCH', `/events/${ev0.id}/hunts/${h4.id}`, { step_points: 20 })).status, 409, 'a promise once started');
+    } finally {
+      await pool.query(`DELETE FROM hunts WHERE id = $1 AND event_id = $2`, [h4.id, ev0.id]);
+    }
+  });
   await t('a hunt with no points of its own is worth the organizer default for hunts', async () => {
     const r = await call(owner, 'POST', `/events/${ev0.id}/hunts`, { title: 'Default trail', starts_at: mins(-60).toISOString(), ends_at: mins(600).toISOString() });
     eq(r.status, 201, JSON.stringify(r.data));

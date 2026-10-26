@@ -72,6 +72,11 @@ export function walkSteps({ plan, done = [], startedAt, evidence, now = new Date
 export const stepExpired = (step, now, lateMinutes = 5) =>
   step && step.kind === 'session' && step.starts_at && ms(now) > ms(step.starts_at) + lateMinutes * 60000;
 
+// The halfway step: how many steps must be done before the halfway prize can
+// be claimed (5 of 10, 4 of 7). Steering's goals are aimed from here on
+// (hunt-plan.js#search), so the prize lands before the steps it asks most of.
+export const midwayAt = (total) => Math.max(1, Math.ceil(total / 2));
+
 // "3 of 10 prizes claimed" pushes: four moments, never one per finisher.
 export function milestonesFor(claimed, cap) {
   if (!(cap > 0) || !(claimed > 0)) return [];
@@ -127,8 +132,11 @@ export function shapeRun({ hunt, run, steps, claimed, describe }) {
     .map(({ s, idx }) => ({ n: idx + 1, ...describe(s, steps.find(d => d.idx === idx)), done_at: steps.find(d => d.idx === idx).done_at }));
   const curIdx = run.completed_at ? null : doneList.length;
   const current = curIdx != null && curIdx < total ? { n: curIdx + 1, kind: run.plan[curIdx].kind, ...describe(run.plan[curIdx]) } : null;
+  const at = midwayAt(total);
   return {
     id: hunt.id, title: hunt.title, i18n: hunt.i18n || null, prize: hunt.prize || null, reward_points: hunt.reward_points,
+    step_points: hunt.step_points || 0,
+    midway: hunt.midway_prize ? { prize: hunt.midway_prize, at, unlocked: doneList.length >= at, claimed_at: run.midway_claimed_at || null } : null,
     winners_cap: hunt.winners_cap, prizes_claimed: hunt.winners_cap ? claimed : null,
     ends_at: hunt.ends_at, total, done: doneList, current,
     completed_at: run.completed_at || null, prize_rank: run.prize_rank || null,

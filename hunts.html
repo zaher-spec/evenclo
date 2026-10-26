@@ -68,10 +68,13 @@ tr.pick { cursor:pointer; } tr.pick:hover td { background:var(--surface2); } tr.
       <div><label for="h-from">Opens</label><input id="h-from" type="datetime-local" /></div>
       <div><label for="h-to">Closes</label><input id="h-to" type="datetime-local" /></div>
       <div><label for="h-points">Points for finishing</label><input id="h-points" type="number" min="0" max="1000" placeholder="Leaderboard default" /></div>
+      <div><label for="h-step-points">Points for each step</label><input id="h-step-points" type="number" min="0" max="1000" placeholder="None" /></div>
+      <div><label for="h-midway">Halfway prize</label><input id="h-midway" maxlength="200" placeholder="Optional, e.g. A coffee at the lounge" /></div>
       <div><label for="h-prize">Prize</label><input id="h-prize" maxlength="200" placeholder="Optional" /></div>
       <div><label for="h-cap">Prizes for the first</label><input id="h-cap" type="number" min="1" placeholder="Everyone who finishes" /></div>
       <div><label for="h-swaps">Tasks steering may swap per person</label><select id="h-swaps"><option value="0">None</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
     </div>
+    <p class="hint" id="h-midway-note" style="margin-top:8px"></p>
     <p class="hint" id="h-swaps-note" style="margin-top:8px"></p>
     <label class="chk"><input type="checkbox" id="h-active" /> Open to attendees</label>
     <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
@@ -157,14 +160,22 @@ async function open(id){
   $('h-from').value = EvenTz.toInput(h.starts_at, TZ); $('h-to').value = EvenTz.toInput(h.ends_at, TZ);
   $('h-points').value = h.reward_points || ''; $('h-prize').value = h.prize || ''; $('h-cap').value = h.winners_cap || '';
   $('h-swaps').value = String(h.steering_swaps); $('h-active').checked = h.active;
+  $('h-step-points').value = h.step_points || ''; $('h-midway').value = h.midway_prize || '';
   $('h-swaps-note').textContent = L.steering
-    ? 'Steering may replace up to this many tasks for each person with a session or stand it is trying to fill, ordered to fit its time and to walk the person toward it. The hunt length stays the same. One attendee in ten keeps your tasks, so the Steering report can show what it changed.'
+    ? 'Steering may replace up to this many tasks for each person with a session or stand it is trying to fill, ordered to fit its time and to walk the person toward it. They are spread over the second half of the hunt, from the halfway step on, where people are least likely to give up; a session that can only be reached earlier goes earlier. The hunt length stays the same. One attendee in ten keeps your tasks, so the Steering report can show what it changed.'
     : 'Steering is off for this event, so every attendee gets your tasks, ordered to fit their position and the session times.';
   TASKS = D.tasks.map(t => ({ ...t, target_ids: (t.target_ids || []).map(String) }));
   renderTasks(); renderLive();
   document.querySelectorAll('#list tr[data-id]').forEach(tr => tr.classList.toggle('sel', tr.dataset.id === id));
 }
 
+// hunt.js#midwayAt: the step after which the halfway prize can be claimed.
+function midwayNote(){
+  const n = TASKS.length, at = Math.max(1, Math.ceil(n / 2));
+  $('h-midway-note').textContent = n
+    ? 'Every hunter who has done step ' + at + ' of ' + n + ' can claim the halfway prize, once. Staff tap "Given" on the hunter’s phone when they hand it over. Points for each step are paid as each scan happens, on top of the points for finishing.'
+    : 'Add tasks to see which step is halfway.';
+}
 function optionsFor(kind){
   const o = (D && D.options[kind]) || [];
   return o.map(x => ({ id: String(x.id), name: kind === 'session' ? x.title + (x.starts_at ? ' · ' + when(x.starts_at) : '') + (x.room ? ' · ' + x.room : '')
@@ -173,6 +184,7 @@ function optionsFor(kind){
 function renderTasks(){
   const started = D.live.started > 0;
   $('t-note').textContent = started ? 'People have started this hunt, so only the wording of its tasks can change.' : '';
+  midwayNote();
   $('t-add').disabled = started || TASKS.length >= 12;
   $('tasks').innerHTML = TASKS.length ? TASKS.map((t, k) => {
     const opts = optionsFor(t.kind);
@@ -228,7 +240,7 @@ function renderLive(){
     return '<tr><td>Step ' + (i + 1) + '</td><td class="n">' + done + '</td><td><div class="bar"><i style="width:' + w + '%"></i></div></td></tr>';
   }).join('');
   $('live').innerHTML = !v.started ? '<p class="empty">Nobody has started yet.</p>'
-    : '<p class="sub">' + v.started + ' started, ' + v.finished + ' finished' + (D.hunt.winners_cap ? ', ' + v.prizes_claimed + ' of ' + D.hunt.winners_cap + ' prizes claimed' : '') + '.'
+    : '<p class="sub">' + v.started + ' started, ' + v.finished + ' finished' + (D.hunt.winners_cap ? ', ' + v.prizes_claimed + ' of ' + D.hunt.winners_cap + ' prizes claimed' : '') + (D.hunt.midway_prize ? ', ' + v.midway_claimed + ' halfway prizes handed over' : '') + '.'
       + (v.with_swaps ? ' ' + v.with_swaps + ' had tasks swapped in by steering.' : '')
       + (v.eta_first ? ' People still going are expected to finish between ' + esc(when(v.eta_first)) + ' and ' + esc(when(v.eta_last)) + (D.hunt.winners_cap ? ': plans differ per person, so a race for prizes is not equal for everyone.' : '.') : '') + '</p>'
       + '<div class="scroll"><table><thead><tr><th>Step</th><th style="text-align:right">Done by</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>';
@@ -237,6 +249,7 @@ function renderLive(){
 $('h-save').addEventListener('click', async () => {
   const body = { title: $('h-title').value, starts_at_local: $('h-from').value || null, ends_at_local: $('h-to').value || null,
     reward_points: $('h-points').value === '' ? 0 : Number($('h-points').value), prize: $('h-prize').value || null,
+    step_points: $('h-step-points').value === '' ? 0 : Number($('h-step-points').value), midway_prize: $('h-midway').value || null,
     winners_cap: $('h-cap').value === '' ? null : Number($('h-cap').value), steering_swaps: Number($('h-swaps').value), active: $('h-active').checked,
     i18n: $('h-title-ar').value.trim() ? { ar: { title: $('h-title-ar').value.trim() } } : null };
   try { await api('/events/' + eventId + '/hunts/' + D.hunt.id, { method:'PATCH', body }); toast('Saved'); await loadList(D.hunt.id); }

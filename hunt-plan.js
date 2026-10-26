@@ -20,6 +20,13 @@
 //     forced into a plan it would make impossible;
 //   * before a goal, steps walk toward it: any step that moves away from a
 //     goal not yet reached costs `towardWeight` seconds per metre;
+//   * goals are spread evenly over the second half, from hunt.js#midwayAt's
+//     step on: goal j aims at half + j × (back half) / goals. Each step early
+//     costs `earlyGoalSeconds`, each step the next goal is overdue costs
+//     `lateGoalSeconds` as it passes (charged then, or the beam keeps the plans
+//     that put goals off and has to cram them at the end). Soft, so a session
+//     that only fits early still goes early. People quit least near the end
+//     (Kivetz et al. 2006), so that is where the steps that ask most belong;
 //   * with nothing to tell steps apart (no venue map), the organizer's order
 //     wins (`orderEpsilon`).
 
@@ -31,9 +38,12 @@ export const HUNT_DEFAULTS = {
   detour: 1.3,            // straight line × this ≈ walking distance through aisles
   levelChangeSeconds: 90, // stairs or a lift
   towardWeight: 0.5,      // seconds of cost per metre walked away from a pending goal
+  earlyGoalSeconds: 600,  // per step a goal sits before its aimed position
+  lateGoalSeconds: 300,   // per step the next goal is overdue
   orderEpsilon: 1,        // seconds per place a base task moves from its organizer position
   poolScan: 5,            // for "any of these", only the nearest few are tried per step
   beam: 100,              // partial plans kept per step
+  beamPerSet: 20,         // …plus the best this many for each set of goals placed so far
 };
 
 const MIN = 60000;
@@ -124,13 +134,14 @@ function targetsFor(item, isUsed, from, cat, o, memo) {
 // used:   targets already done in the fixed steps ('kind:id').
 // slots:  how many steps to plan (default: one per task). Fewer than the tasks
 //         when goals already in the fixed steps replaced some of them.
-export function planHunt({ tasks, offset = 0, goals = [], start, cat, used = [], slots = tasks.length, opts = {} }) {
+// total:  the whole hunt's length, which decides where halfway is.
+export function planHunt({ tasks, offset = 0, goals = [], start, cat, used = [], slots = tasks.length, total = offset + slots, opts = {} }) {
   const o = { ...HUNT_DEFAULTS, ...opts };
   const t0 = +new Date(start.at);
   let goalsIn = goals.slice();
   // Try with every goal; drop the last one until the plan is possible.
   for (;;) {
-    const r = search(tasks, goalsIn, slots, offset, start.place, t0, cat, new Set(used), o);
+    const r = search(tasks, goalsIn, slots, offset, start.place, t0, cat, new Set(used), o, false, total);
     if (r) return finish(r, tasks, goals, goalsIn, t0);
     if (!goalsIn.length) break;
     goalsIn = goalsIn.slice(0, -1);
@@ -138,13 +149,16 @@ export function planHunt({ tasks, offset = 0, goals = [], start, cat, used = [],
   // Nothing fits as written (a base session already over): plan what can still
   // be done, shorter. Nobody fails a hunt because a session ended.
   for (let len = slots - 1; len >= 0; len--) {
-    const r = search(tasks, [], len, offset, start.place, t0, cat, new Set(used), o, true);
+    const r = search(tasks, [], len, offset, start.place, t0, cat, new Set(used), o, true, total);
     if (r) return finish(r, tasks, goals, [], t0);
   }
   return { steps: [], eta: new Date(t0), dropped: tasks.map(t => t.id), skipped_goals: goals.map(g => g.goal_key) };
 }
 
-function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks = false) {
+function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks = false, total = offset + len) {
+  const half = Math.ceil(total / 2) - 1;   // 0-based: hunt.js#midwayAt's step
+  const nGoals = goals.length;
+  const aimAt = (j) => half + Math.floor(j * (total - half) / Math.max(1, nGoals));
   const items = [
     ...tasks.map((t, k) => ({ ...t, base: true, order: k })),
     ...goals.map(g => ({ kind: g.kind, accept: [String(g.id)], goal_key: g.goal_key, mandatory: true })),
@@ -163,6 +177,9 @@ function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks
   const mandatory = items.map((it, i) => (it.mandatory ? i : -1)).filter(i => i >= 0);
   const goalPlaces = items.map(it => (it.goal_key ? cat.places.get(placeKey(it.kind, it.accept[0])) || null : null));
 
+  let goalBits = 0;
+  items.forEach((it, i) => { if (it.goal_key) goalBits |= 1 << i; });
+  const placedGoals = (mask) => { let n = 0; for (let m = mask & goalBits; m; m &= m - 1) n++; return n; };
   const lockedIdx = new Set(lockedAt.values());
   const free = items.map((_, i) => i).filter(i => !lockedIdx.has(i));
   const pendingMandatory = mandatory.filter(j => !lockedIdx.has(j));
@@ -204,7 +221,10 @@ function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks
             if (before[g] != null && after != null && after > before[g]) away += after - before[g];
           }
           const moved = it.base ? Math.abs(pos - it.order) : 0;
-          const cost = st.cost + (v.leave - st.t) / 1000 + away * o.towardWeight + moved * o.orderEpsilon;
+          const a = offset + pos, gIn = placedGoals(st.mask), gOut = gIn + (it.goal_key ? 1 : 0);
+          const aim = (it.goal_key ? Math.max(0, aimAt(gIn) - a) * o.earlyGoalSeconds : 0)
+            + (gOut < nGoals && a >= aimAt(gOut) ? o.lateGoalSeconds : 0);
+          const cost = st.cost + (v.leave - st.t) / 1000 + away * o.towardWeight + moved * o.orderEpsilon + aim;
           const key = `${mask}:${i}:${id}`;
           const cur = next.get(key);
           if (cur && cur.cost <= cost) continue;
@@ -213,7 +233,21 @@ function search(tasks, goals, len, offset, place0, t0, cat, used0, o, relaxLocks
         }
       }
     }
-    layer = [...next.values()].sort((a, b) => a.cost - b.cost).slice(0, o.beam);
+    // The cheapest plans alone are the ones that have not placed a goal yet (a
+    // session costs its whole length), so a goal session that only fits early
+    // was pruned every time and dropped. Keep the best few per set of goals
+    // already placed as well.
+    const sorted = [...next.values()].sort((a, b) => a.cost - b.cost);
+    layer = sorted.slice(0, o.beam);
+    if (goalBits) {
+      const per = new Map();
+      for (const [k, st] of sorted.entries()) {
+        const g = st.mask & goalBits, n = per.get(g) || 0;
+        if (n >= o.beamPerSet) continue;
+        per.set(g, n + 1);
+        if (k >= o.beam) layer.push(st);
+      }
+    }
     if (!layer.length) return null;
   }
   const done = layer.filter(st => mandatory.every(j => st.mask & (1 << j)));

@@ -60,7 +60,7 @@ export const ACTIONS = [
   { key: 'bookmark',        label: 'Saved a session',         earned: 'Added a session to their personal agenda. One tap, so keep it cheap or it is the easiest thing to farm.' },
   { key: 'activity',        label: 'Played at a stand',       earned: 'Took part in an exhibitor\u2019s game or demo, started by that stand scanning their badge. Counts distinct activities, so playing the same game twice is still one.' },
   { key: 'card',            label: 'Finished a progress card', earned: 'Completed one of the progress cards set on the Steering page, such as visiting five stands in a hall. A card can be worth its own number; this is what a card without one is worth.' },
-  { key: 'hunt',            label: 'Finished a treasure hunt', earned: 'Did every task of a treasure hunt, in order, each one confirmed by a scan. A hunt can be worth its own number; this is what a hunt without one is worth.' },
+  { key: 'hunt',            label: 'Finished a treasure hunt', earned: 'Did every task of a treasure hunt, in order, each one confirmed by a scan. A hunt can be worth its own number; this is what a hunt without one is worth. A hunt can also pay for each step done.' },
   { key: 'trivia',          label: 'Answered trivia',         earned: 'Got a pushed trivia question right before its countdown ran out. A wrong answer scores nothing, and individual questions can be worth more or less than this — set that on the Trivia page.' },
 ];
 
@@ -172,12 +172,18 @@ const BONUS_SQL = (extra = '') => `
                  AND l.captured_at >= i.shown_at AND l.captured_at < i.shown_at + interval '4 hours')))
      GROUP BY 1, 2, 3) b
    GROUP BY 1, 2`;
-// Finished treasure hunts: each worth its own reward, else the event's weight.
+// Treasure hunts: a finished one is worth its own reward, else the event's
+// weight; every step done is worth the hunt's step_points (108), paid as the
+// step's scan happens, finished or not. A head-start step (the door scan given
+// to one arm of the huntHeadStart coin) earns nothing, or that arm would be
+// paid for being in the experiment. n counts finished hunts only.
 const HUNT_POINTS_SQL = (extra = '') => `
-  SELECT hr.registrant_id AS id, count(*)::int AS n,
-         coalesce(sum(CASE WHEN h.reward_points > 0 THEN h.reward_points ELSE $2 END), 0)::int AS pts
+  SELECT hr.registrant_id AS id, count(hr.completed_at)::int AS n,
+         coalesce(sum(CASE WHEN hr.completed_at IS NULL THEN 0 WHEN h.reward_points > 0 THEN h.reward_points ELSE $2 END
+           + h.step_points * (SELECT count(*) FROM hunt_steps hs WHERE hs.hunt_id = hr.hunt_id AND hs.registrant_id = hr.registrant_id
+                                 AND NOT (coalesce(hr.head_start, false) AND hs.idx = 0))), 0)::int AS pts
     FROM hunt_runs hr JOIN hunts h ON h.id = hr.hunt_id
-   WHERE h.event_id = $1 AND hr.completed_at IS NOT NULL ${extra}
+   WHERE h.event_id = $1 AND (hr.completed_at IS NOT NULL OR h.step_points > 0) ${extra}
    GROUP BY 1`;
 // Completed progress cards: each worth its own reward, else the event's weight.
 const CARD_POINTS_SQL = (extra = '') => `

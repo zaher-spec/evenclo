@@ -5,7 +5,7 @@
 // scripts/test-steering-fence.mjs walks this file with the steering ones.
 
 import { planHunt, HUNT_DEFAULTS } from './hunt-plan.js';
-import { walkSteps, stepExpired, stepText, milestonesFor, milestoneText, winnerText, shapeRun } from './hunt.js';
+import { walkSteps, stepExpired, stepText, milestonesFor, milestoneText, winnerText, shapeRun, midwayAt } from './hunt.js';
 import { huntGoals, logImpressions } from './steering-feed.js';
 import { pushToParty, pushConfigured } from './push.js';
 import { pointsFor } from './leaderboard.js';
@@ -182,7 +182,6 @@ export async function startRun(pool, event, hunt, rid, { now = new Date() } = {}
   if (have) return have;
   const tasks = await loadTasks(pool, hunt);
   if (!tasks.length) return null;
-  const p = await planTail(pool, event, hunt, rid, { tasks, now });
   // Endowed progress (Nunes & Drèze 2006): someone already scanned in at the
   // door today starts with that scan as step 1 of a hunt one step longer —
   // a head start that is true, never a shorter hunt. Per-hunter coin
@@ -196,7 +195,10 @@ export async function startRun(pool, event, hunt, rid, { now = new Date() } = {}
         AND (scanned_at AT TIME ZONE $4)::date = ($3::timestamptz AT TIME ZONE $4)::date
       ORDER BY scanned_at DESC LIMIT 1`, [event.id, rid, now, tz]) : { rows: [] };
   const head = door ? coin(`hunthead:${hunt.id}:${rid}`, S.huntHeadStart) : null;
-  const steps = head ? [{ kind: 'gate', accept: [], target: null, head_start: true }, ...p.steps] : p.steps;
+  // Planned as step 2 onward of the longer hunt, so halfway is where it really is.
+  const p = await planTail(pool, event, hunt, rid, { tasks, now,
+    ...(head ? { fixed: [{ kind: 'gate', accept: [], target: null, head_start: true }], total: tasks.length + 1 } : {}) });
+  const steps = p.steps;
   const { rows: [run] } = await pool.query(
     `INSERT INTO hunt_runs (hunt_id, registrant_id, event_id, started_at, plan, revealed, plan_eta, head_start)
      SELECT $1, $2, $3, $4, $5, $7, $6, $8 FROM hunts WHERE id = $1 AND event_id = $3
@@ -274,6 +276,24 @@ export async function advanceRun(pool, event, hunt, run, { now = new Date(), cla
   if (!r) return (await pool.query(`SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, rid, event.id])).rows[0];
   await logNudges(pool, event, rid, p, now);
   return r;
+}
+
+// The halfway prize, handed over at the desk: the staff member taps it on the
+// hunter's own phone. Every hunter can claim it once (no race, no cap); a
+// second tap answers with the first hand-over's time.
+// shortcut: the tap is on the attendee's phone, not a staff scan; upgrade to
+// the staff app scanning the badge if prizes worth more than a coffee go here.
+export async function claimMidway(pool, event, hunt, run, { now = new Date() } = {}) {
+  if (!hunt.midway_prize) return { error: 'This hunt has no halfway prize' };
+  if (run.midway_claimed_at) return { run };
+  const { rows: [n] } = await pool.query(
+    `SELECT count(*)::int AS n FROM hunt_steps s JOIN hunt_runs r ON r.hunt_id = s.hunt_id AND r.registrant_id = s.registrant_id
+      WHERE s.hunt_id = $1 AND s.registrant_id = $2 AND r.event_id = $3`, [hunt.id, run.registrant_id, event.id]);
+  if (n.n < midwayAt(run.plan.length)) return { error: 'The halfway prize opens once you reach the halfway step' };
+  const { rows: [r] } = await pool.query(
+    `UPDATE hunt_runs SET midway_claimed_at = coalesce(midway_claimed_at, $4)
+      WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3 RETURNING *`, [hunt.id, run.registrant_id, event.id, now]);
+  return { run: r };
 }
 
 // ── the prize race ───────────────────────────────────────────

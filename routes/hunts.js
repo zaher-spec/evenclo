@@ -13,7 +13,7 @@ import { perPerson } from '../rate-keys.js';
 import { applyLocalFields } from '../tz.js';
 import { t } from '../i18n.js';
 import { TASK_KINDS } from '../hunt.js';
-import { loadHunt, startRun, advanceRun, huntView, planTail, loadHuntCatalog, huntPoints } from '../hunt-load.js';
+import { loadHunt, startRun, advanceRun, huntView, planTail, loadHuntCatalog, huntPoints, claimMidway } from '../hunt-load.js';
 import { pointsFor } from '../leaderboard.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -43,7 +43,7 @@ export default function huntRoutes(pool) {
     try {
       const viewer = await gate(req, res); if (!viewer) return;
       const { rows } = await pool.query(
-        `SELECT h.id, h.title, h.i18n, h.starts_at, h.ends_at, h.reward_points, h.prize, h.winners_cap,
+        `SELECT h.id, h.title, h.i18n, h.starts_at, h.ends_at, h.reward_points, h.prize, h.winners_cap, h.step_points, h.midway_prize,
                 (SELECT count(*) FROM hunt_tasks k WHERE k.hunt_id = h.id)::int AS tasks,
                 (SELECT count(*) FROM hunt_runs r WHERE r.hunt_id = h.id AND r.prize_rank IS NOT NULL)::int AS prizes_claimed,
                 r.started_at, r.completed_at, r.prize_rank, jsonb_array_length(r.plan) AS total,
@@ -67,6 +67,7 @@ export default function huntRoutes(pool) {
       const { rows: [run] } = await pool.query(
         `SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, viewer.id, req.event.id]);
       if (!run) return res.json({ id: hunt.id, title: hunt.title, i18n: hunt.i18n, prize: hunt.prize, reward_points: huntPoints(hunt, req.event),
+        step_points: hunt.step_points || 0, midway_prize: hunt.midway_prize || null,
         winners_cap: hunt.winners_cap, starts_at: hunt.starts_at, ends_at: hunt.ends_at, started: false });
       const fresh = await advanceRun(pool, req.event, hunt, run);
       res.json({ started: true, ...(await huntView(pool, req.event, hunt, fresh, { lang: lang(req) })) });
@@ -86,6 +87,23 @@ export default function huntRoutes(pool) {
       const run = await startRun(pool, req.event, hunt, viewer.id, { now });
       if (!run) return res.status(409).json({ error: t(req.lang, 'This hunt has no tasks yet.') });
       res.json({ started: true, ...(await huntView(pool, req.event, hunt, run, { lang: lang(req) })) });
+    } catch (e) { next(e); }
+  });
+
+  // The halfway prize, tapped by the staff member handing it over.
+  router.post('/hunts/:id/midway', withEvent, tap, async (req, res, next) => {
+    try {
+      const viewer = await gate(req, res); if (!viewer) return;
+      if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Hunt not found' });
+      const hunt = await loadHunt(pool, req.event, req.params.id);
+      if (!hunt || !hunt.active) return res.status(404).json({ error: 'Hunt not found' });
+      const { rows: [run] } = await pool.query(
+        `SELECT * FROM hunt_runs WHERE hunt_id = $1 AND registrant_id = $2 AND event_id = $3`, [hunt.id, viewer.id, req.event.id]);
+      if (!run) return res.status(409).json({ error: t(req.lang, 'Start the hunt first.') });
+      const fresh = await advanceRun(pool, req.event, hunt, run);
+      const c = await claimMidway(pool, req.event, hunt, fresh);
+      if (c.error) return res.status(409).json({ error: t(req.lang, c.error) });
+      res.json({ started: true, ...(await huntView(pool, req.event, hunt, c.run, { lang: lang(req) })) });
     } catch (e) { next(e); }
   });
 
@@ -114,7 +132,8 @@ export function huntAdminRoutes(pool) {
     if ('title' in b || !cur) { h.title = String(b.title || '').trim().slice(0, 120); if (!h.title) return { error: 'Give the hunt a name' }; }
     if ('i18n' in b) h.i18n = b.i18n && typeof b.i18n.ar?.title === 'string' ? JSON.stringify({ ar: { title: b.i18n.ar.title.slice(0, 120) } }) : null;
     if ('prize' in b) h.prize = b.prize ? String(b.prize).trim().slice(0, 200) || null : null;
-    for (const [k, lo, hi] of [['reward_points', 0, 1000], ['steering_swaps', 0, 5]]) {
+    if ('midway_prize' in b) h.midway_prize = b.midway_prize ? String(b.midway_prize).trim().slice(0, 200) || null : null;
+    for (const [k, lo, hi] of [['reward_points', 0, 1000], ['step_points', 0, 1000], ['steering_swaps', 0, 5]]) {
       if (k in b) { const v = Number(b[k]); if (!Number.isInteger(v) || v < lo || v > hi) return { error: `${k.replace('_', ' ')} must be a whole number from ${lo} to ${hi}` }; h[k] = v; }
     }
     if ('winners_cap' in b) {
@@ -131,7 +150,7 @@ export function huntAdminRoutes(pool) {
     if ('active' in b) h.active = !!b.active;
     return { hunt: h };
   }
-  const COLS = ['title', 'i18n', 'prize', 'reward_points', 'steering_swaps', 'winners_cap', 'starts_at', 'ends_at', 'active'];
+  const COLS = ['title', 'i18n', 'prize', 'midway_prize', 'reward_points', 'step_points', 'steering_swaps', 'winners_cap', 'starts_at', 'ends_at', 'active'];
 
   router.get('/events/:eventId/hunts', requireTenantUser, async (req, res, next) => {
     try {
@@ -178,6 +197,7 @@ export function huntAdminRoutes(pool) {
                      WHERE s.hunt_id = $1 AND r.event_id = $2 GROUP BY 1 ORDER BY 1`, [h.id, ev.id]),
         pool.query(`SELECT count(*)::int AS started, count(*) FILTER (WHERE completed_at IS NOT NULL)::int AS finished,
                            count(*) FILTER (WHERE prize_rank IS NOT NULL)::int AS prizes_claimed,
+                           count(*) FILTER (WHERE midway_claimed_at IS NOT NULL)::int AS midway_claimed,
                            min(plan_eta) FILTER (WHERE completed_at IS NULL) AS eta_first, max(plan_eta) FILTER (WHERE completed_at IS NULL) AS eta_last,
                            count(*) FILTER (WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(plan) e WHERE e->>'goal_key' IS NOT NULL))::int AS with_swaps
                       FROM hunt_runs WHERE hunt_id = $1 AND event_id = $2`, [h.id, ev.id]),
@@ -195,7 +215,7 @@ export function huntAdminRoutes(pool) {
       if (c.error) return res.status(400).json({ error: c.error });
       // Once someone has started, the reward and the race are a promise.
       const { rows: [n] } = await pool.query(`SELECT count(*)::int AS n FROM hunt_runs WHERE hunt_id = $1 AND event_id = $2`, [cur.id, ev.id]);
-      if (n.n && ['reward_points', 'winners_cap', 'prize'].some(k => k in (req.body || {}) && String(c.hunt[k] ?? '') !== String(cur[k] ?? ''))) {
+      if (n.n && ['reward_points', 'step_points', 'winners_cap', 'prize', 'midway_prize'].some(k => k in (req.body || {}) && String(c.hunt[k] ?? '') !== String(cur[k] ?? ''))) {
         return res.status(409).json({ error: 'People have started this hunt, so its reward and its prizes can no longer change' });
       }
       const vals = COLS.map(k => (k === 'i18n' && c.hunt[k] && typeof c.hunt[k] === 'object' ? JSON.stringify(c.hunt[k]) : c.hunt[k]));
