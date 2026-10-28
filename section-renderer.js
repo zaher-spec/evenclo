@@ -7,6 +7,7 @@ import { t, fontFor, localeFor, mergeI18n, localize } from './i18n.js';
 import { scriptJson } from './script-json.js';
 import { SECTIONS } from './section-registry.js';
 import { matchVariant, applyVariant, editableFields } from './landing-variants.js';
+import { annotate, cleanDocument, scopeCss, scopeStyles } from './custom-code.js';
 
 // ---------- helpers ----------
 
@@ -1939,7 +1940,9 @@ const EDITOR_BRIDGE_SCRIPT = `
     '.evc-ed-bar button:hover { background: rgba(255,255,255,.14); }\\n' +
     '[data-evc-field] { cursor: text; transition: box-shadow .12s; border-radius: 3px; }\\n' +
     '[data-evc-field]:hover { box-shadow: 0 0 0 1.5px rgba(255,163,69,.7); }\\n' +
-    '[data-evc-field][contenteditable] { box-shadow: 0 0 0 2px #ffa345; outline: none; min-width: 1ch; }\\n';
+    '[data-evc-field][contenteditable] { box-shadow: 0 0 0 2px #ffa345; outline: none; min-width: 1ch; }\\n' +
+    '[data-evc-ctext] { cursor: text; } [data-evc-ctext]:hover, [data-evc-cimg]:hover { box-shadow: 0 0 0 1.5px rgba(255,163,69,.7); }\\n' +
+    '[data-evc-ctext][contenteditable] { box-shadow: 0 0 0 2px #ffa345; outline: none; min-width: 1ch; } [data-evc-cimg] { cursor: pointer; }\\n';
   document.head.appendChild(css);
 
   var hoverEl = null, selectedId = null, bar = null;
@@ -2002,6 +2005,14 @@ const EDITOR_BRIDGE_SCRIPT = `
     if (!editingEl) return;
     var wrap = editingEl.closest('.evc-sec-wrap');
     if (!wrap) return;
+    // Pasted code has no content paths: its slots are numbered (custom-code.js).
+    if (editingEl.hasAttribute('data-evc-ctext')) {
+      post({ evc: 'ctext', sectionId: wrap.getAttribute('data-evc-section-id'),
+             // textContent, not innerText: pasted code leans on text-transform, and
+             // innerText would write the uppercased rendering back into the source.
+             index: Number(editingEl.getAttribute('data-evc-ctext')), value: editingEl.textContent });
+      return;
+    }
     post({ evc: 'field', sectionId: wrap.getAttribute('data-evc-section-id'),
            path: editingEl.getAttribute('data-evc-field'), value: editingEl.innerText });
   }
@@ -2022,8 +2033,27 @@ const EDITOR_BRIDGE_SCRIPT = `
 
   document.addEventListener('click', function(e){
     if (e.target.closest('.evc-ed-bar')) return;
-    var field = e.target.closest('[data-evc-field]');
+    var field = e.target.closest('[data-evc-field],[data-evc-ctext]');
     var wrap = e.target.closest('.evc-sec-wrap');
+    var img = e.target.closest('[data-evc-cimg]');
+    // Pasted code stacks decorative layers over its own text and often sets
+    // pointer-events:none on it, so hit-test by box: the smallest slot under the click.
+    var cc = !field && !img && e.target.closest('.evc-cc');
+    if (cc) {
+      var best = null, bestArea = Infinity;
+      cc.querySelectorAll('[data-evc-ctext],[data-evc-cimg]').forEach(function(el){
+        var r = el.getBoundingClientRect();
+        if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+        if (r.width * r.height < bestArea) { best = el; bestArea = r.width * r.height; }
+      });
+      if (best && best.hasAttribute('data-evc-cimg')) img = best; else if (best) field = best;
+    }
+    if (img && wrap) {
+      stopEdit();
+      selectWrap(wrap, true);
+      post({ evc: 'cimg', sectionId: wrap.getAttribute('data-evc-section-id'), index: Number(img.getAttribute('data-evc-cimg')) });
+      return;
+    }
     if (field) {
       selectWrap(wrap, true);
       startEdit(field);
@@ -3760,7 +3790,7 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   const rootCss = themeVars(event, LANG);
   const fonts   = resolveFonts(event, LANG);
 
-  const rendered = sections.map(rawSection => {
+  const rendered = sections.map((rawSection, idx) => {
     // Old rows and old published snapshots are brought up to the current shape
     // here, once, before anything reads them — see normalizeSection.
     const section = normalizeSection(rawSection);
@@ -3768,8 +3798,13 @@ export function renderPageHtml(page, event, sections, opts = {}) {
     if (section.visible === false && !EDITOR_MODE) return { type: section.type, html: '' };
 
     let inner;
+    // Pasted code is a whole page: its stylesheets are scoped to this section so
+    // its body/:root/* rules stop restyling the rest of the site (custom-code.js).
+    const ccId = String(section.id || `s${idx}`);
+    const ccScope = `.evc-cc[data-cc="${ccId.replace(/["\\]/g, '')}"]`;
     if (section.override_html != null) {
-      inner = `${section.override_html}`;
+      const code = EDITOR_MODE ? annotate(section.override_html) : section.override_html;
+      inner = `<div class="evc-cc" data-cc="${escapeAttr(ccId)}">${scopeStyles(cleanDocument(code), ccScope)}</div>`;
     } else {
       const renderer = SECTION_RENDERERS[section.type];
       if (!renderer) return { type: section.type, html: `<!-- unknown section type: ${escapeHtml(section.type)} -->` };
@@ -3796,7 +3831,8 @@ export function renderPageHtml(page, event, sections, opts = {}) {
       inner = renderer(st.variant ? { ...content, layout: st.variant } : content, event);
     }
 
-    const sectionCss = section.override_css ? `<style>${section.override_css}</style>` : '';
+    const sectionCss = section.override_css
+      ? `<style>${section.override_html != null ? scopeCss(section.override_css, ccScope) : section.override_css}</style>` : '';
     const sectionJs  = section.override_js  ? `<script>${section.override_js}</script>` : '';
     return { type: section.type, html: `${sectionCss}${wrapSectionShell(section, inner)}${sectionJs}` };
   });

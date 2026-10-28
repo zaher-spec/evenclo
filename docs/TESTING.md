@@ -22,6 +22,7 @@ node scripts/test-knobs.mjs          # settings → CSS, and "no knobs = byte-id
 node scripts/test-variants.mjs       # every layout variant × empty/typical/overlong × en/ar
 node scripts/test-classnames.mjs     # public class names may be ADDED, never removed
 node scripts/test-editor-bridge.mjs  # every data-evc-field points at real content
+node scripts/test-custom-code.mjs    # pasted-code sections: slot numbering, tokens, CSS scoping
 node scripts/test-templates.mjs      # the six site templates
 node scripts/test-form-logic.mjs     # server evaluator == the copy inlined in the page
 node scripts/test-form-model.mjs     # field registry, layout, form tokens

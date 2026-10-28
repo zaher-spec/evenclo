@@ -82,6 +82,19 @@ Because all six site templates are built from those knobs, **no template carries
 needs something the vocabulary can't express, add the knob rather than the CSS,
 or every other event stays locked out of it.
 
+**Pasted code** (`override_html`, usually a whole page from Lovable or Claude
+Design) goes through `custom-code.js`, shared by the renderer and the editor. On
+render the page shell (`<html>`, `<head>`, metas) is dropped and every rule in
+its stylesheets, plus that section's `override_css`, is scoped to
+`.evc-cc[data-cc="<section id>"]`, so a pasted `body {}` or `:root {}` no longer
+restyles the site. `override_css` on a built-in section stays unscoped. In the
+editor the code's leaf text elements and `<img>` tags are **numbered slots**:
+the canvas tags slot N, and the editor rewrites slot N in the stored code. Edits
+only change a slot's inside, so the numbering holds; blank text is never written
+because an empty element would drop out and shift every slot after it. The
+Style tab lists the colour/font/size variables on the code's top-level `:root`
+(not the ones inside `@media`) and rewrites them in place.
+
 Old rows and old published snapshots are brought up to the current section shape
 on read by `normalizeSection()` (no JSONB migration — that's the one that could
 take every live site down at once). `event_pages.snapshot_version` marks what has

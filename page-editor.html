@@ -148,6 +148,11 @@ input[type="range"] { padding: 0; height: 24px; accent-color: var(--purple); }
 .anim-block label { margin-top: 8px; }
 .img-widget { border: 1px dashed var(--border-lt); border-radius: 9px; padding: 10px; background: var(--bg2); }
 .img-widget img { max-width: 100%; max-height: 110px; border-radius: 6px; display: block; margin-bottom: 8px; }
+.cc-slot { margin-top: 8px; border-radius: 9px; transition: box-shadow .3s; }
+.cc-slot.cc-flash { box-shadow: 0 0 0 2px #ffa345; }
+.cc-token { display: flex; gap: 6px; align-items: center; }
+.cc-token input[type=color] { flex: 0 0 38px; height: 34px; padding: 2px; }
+.cc-token input[type=text], .cc-token select { flex: 1; min-width: 0; }
 .img-widget .img-row { display: flex; gap: 6px; }
 .img-widget .img-row .btn { flex: 1; padding: 6px 8px; font-size: 11.5px; justify-content: center; }
 .rev-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; margin-top: 6px; background: var(--bg2); font-size: 11.5px; }
@@ -325,6 +330,8 @@ function deepSet(obj, path, value) {
 // Both catalogues are shared with the server (see /section-registry.js and
 // /fonts.js) and loaded by init() before the first render.
 let FONTS = [], FONT_WEIGHTS = {};
+// Slot/token rules for pasted-code sections, shared with the canvas renderer.
+let CC = null;
 
 // The section catalogue lives in /section-registry.js so the server (route
 // validation) and this editor cannot drift. Populated by init() before any
@@ -394,7 +401,9 @@ async function saveSection(sectionId, body, opts = {}) {
     if (cur && updated) {
       cur.visible = updated.visible;
       cur.sort_order = updated.sort_order;
-      if (body.override_html !== undefined || body.override_css !== undefined || body.override_js !== undefined) {
+      // Edits made on the canvas while this request was in flight live only in
+      // the local copy, so a canvas save never takes the server's code back.
+      if (!opts.keepLocalCode && (body.override_html !== undefined || body.override_css !== undefined || body.override_js !== undefined)) {
         cur.override_html = updated.override_html;
         cur.override_css = updated.override_css;
         cur.override_js = updated.override_js;
@@ -419,8 +428,8 @@ async function saveSection(sectionId, body, opts = {}) {
     if (!event_) throw new Error('Event not found');
     // Shared with the server — served straight off the repo root by
     // express.static, so there is nothing to build.
-    const [reg, fonts] = await Promise.all([import('/section-registry.js'), import('/fonts.js')]);
-    SEC = reg.SECTIONS; SEC_ORDER = reg.SECTION_ORDER;
+    const [reg, fonts, cc] = await Promise.all([import('/section-registry.js'), import('/fonts.js'), import('/custom-code.js')]);
+    SEC = reg.SECTIONS; SEC_ORDER = reg.SECTION_ORDER; CC = cc;
     FONTS = fonts.FONTS; FONT_WEIGHTS = fonts.FONT_WEIGHTS;
     $('event-name').textContent = event_.title;
     document.title = `${event_.title} — Page Editor`;
@@ -656,8 +665,40 @@ window.addEventListener('message', e => {
     sectionAction(d.action, d.sectionId);
   } else if (d.evc === 'field') {
     applyInlineEdit(d.sectionId, d.path, d.value);
+  } else if (d.evc === 'ctext') {
+    applyCustomText(d.sectionId, d.index, d.value);
+  } else if (d.evc === 'cimg') {
+    const s = sections.find(x => x.id === d.sectionId);
+    if (!s) return;
+    activeTab = 'content';
+    openSectionDrawer(s);
+    const w = $('drawer-body').querySelector(`[data-cimg="${Number(d.index)}"]`);
+    if (w) { w.scrollIntoView({ block: 'center', behavior: 'smooth' }); w.classList.add('cc-flash'); setTimeout(() => w.classList.remove('cc-flash'), 1200); }
   }
 });
+
+// ── pasted-code sections: text and images are numbered slots in override_html ──
+const codeSavers = {};
+function saveCode(s, reload) {
+  if (!codeSavers[s.id]) codeSavers[s.id] = {};
+  const key = reload ? 'r' : 'n';
+  if (!codeSavers[s.id][key]) codeSavers[s.id][key] = debounce(sec => {
+    saveSection(sec.id, { override_html: sec.override_html, override_css: sec.override_css }, { reload, keepLocalCode: true });
+  }, reload ? 500 : 700);
+  codeSavers[s.id][key](s);
+}
+function applyCustomText(sectionId, index, value) {
+  const s = sections.find(x => x.id === sectionId);
+  // An emptied element would drop out of the numbering and shift every slot
+  // after it, so blank text is not written.
+  if (!s || s.override_html == null || !String(value).trim()) return;
+  const next = CC.setText(s.override_html, index, value);
+  if (next == null) return;
+  s.override_html = next;
+  const input = $('drawer-body').querySelector(`[data-ctext="${index}"]`);
+  if (input && document.activeElement !== input) input.value = value;
+  saveCode(s, false);
+}
 
 const inlineSavers = {};
 function applyInlineEdit(sectionId, path, value) {
@@ -709,6 +750,7 @@ function openSectionDrawer(s) {
 
 // ═══════════════ CONTENT TAB — schema-driven forms ═══════════════
 function renderContentTab(body, s) {
+  if (s.override_html != null) return renderCustomContent(body, s);
   const schema = SEC[s.type];
   if (!schema) { body.innerHTML = '<p class="field-note">No editable content for this section type.</p>'; return; }
   body.innerHTML = (schema.note ? `<p class="field-note" style="margin-top:10px;">${escapeHtml(schema.note)}</p>` : '');
@@ -905,6 +947,118 @@ function buildFields(container, fields, data, prefix, s, src) {
   });
 }
 
+// The built-in fields don't render while code replaces the section, so this tab
+// edits the code's own text and pictures instead.
+function renderCustomContent(body, s) {
+  const decode = t => { const d = document.createElement('textarea'); d.innerHTML = t; return d.value.replace(/\s+/g, ' ').trim(); };
+  body.innerHTML = `<p class="field-note" style="margin-top:10px;">This section is custom code. Click text in the preview to type over it, or click a picture to replace it. Everything is also listed here. To change the code itself, use the Advanced tab.</p>`;
+
+  const images = CC.imageSlots(s.override_html);
+  if (images.length) {
+    const sec = el(body, 'div', 'style-section');
+    sec.innerHTML = '<h4>Images</h4>';
+    images.forEach((img, n) => {
+      const box = el(sec, 'div', 'cc-slot');
+      box.dataset.cimg = n;
+      box.appendChild(buildImageWidget(img.src, url => {
+        const next = CC.setImage(s.override_html, n, url);
+        if (next == null) return;
+        s.override_html = next;
+        saveCode(s, true);
+      }));
+    });
+  }
+
+  const texts = CC.textSlots(s.override_html);
+  if (texts.length) {
+    const sec = el(body, 'div', 'style-section');
+    sec.innerHTML = '<h4>Text</h4>';
+    texts.forEach((t, n) => {
+      const value = decode(t.text);
+      const input = document.createElement(value.length > 60 ? 'textarea' : 'input');
+      if (input.tagName === 'INPUT') input.type = 'text';
+      input.value = value;
+      input.dataset.ctext = n;
+      input.style.marginTop = '6px';
+      input.addEventListener('input', () => {
+        if (!input.value.trim()) return;
+        const next = CC.setText(s.override_html, n, input.value);
+        if (next == null) return;
+        s.override_html = next;
+        saveCode(s, true);
+      });
+      sec.appendChild(input);
+    });
+  }
+  if (!images.length && !texts.length) {
+    el(body, 'p', 'field-note').textContent = 'No plain text or images were found in this code. Edit it in the Advanced tab.';
+  }
+}
+
+// Colours, fonts and sizes the pasted code declares on :root. Rewriting the
+// value there restyles the whole section at once.
+function renderCustomTokens(body, s) {
+  const tokens = [
+    ...CC.readTokens(s.override_css, false).map(t => ({ ...t, inCss: true })),
+    ...CC.readTokens(s.override_html, true).map(t => ({ ...t, inCss: false })),
+  ].filter(t => t.kind !== 'other');
+  const sec = el(body, 'div', 'style-section');
+  sec.innerHTML = '<h4>Code design</h4>';
+  if (!tokens.length) {
+    el(sec, 'p', 'field-note').textContent = 'This code declares no colour or font variables on :root, so there is nothing to tune here. Edit it in the Advanced tab.';
+    return;
+  }
+  el(sec, 'p', 'field-note').textContent = 'The colours, fonts and sizes this code is built from. Changing one restyles the whole section.';
+  const label = name => name.replace(/^--/, '').replace(/[-_]+/g, ' ');
+  const write = (t, value) => {
+    if (t.inCss) s.override_css = CC.setToken(s.override_css, false, t.name, value);
+    else s.override_html = CC.setToken(s.override_html, true, t.name, value);
+    saveCode(s, true);
+  };
+  tokens.forEach(t => {
+    const l = el(sec, 'label'); l.textContent = label(t.name);
+    const row = el(sec, 'div', 'cc-token');
+    const text = document.createElement('input');
+    text.type = 'text'; text.value = t.value;
+    if (t.kind === 'color') {
+      const pick = document.createElement('input');
+      pick.type = 'color'; pick.value = toHex(t.value);
+      pick.addEventListener('input', () => { text.value = pick.value; write(t, pick.value); });
+      text.addEventListener('change', () => { pick.value = toHex(text.value); write(t, text.value); });
+      row.append(pick, text);
+    } else if (t.kind === 'font') {
+      const current = (t.value.match(/^\s*["']?([^"',]+)/) || [])[1] || '';
+      const generic = (t.value.match(/(sans-serif|serif|monospace|cursive|fantasy|system-ui)\s*$/i) || [])[1] || 'sans-serif';
+      const sel = document.createElement('select');
+      const list = current && !FONTS.includes(current) ? [current].concat(FONTS) : FONTS;
+      sel.innerHTML = list.map(f => `<option value="${escapeHtml(f)}"${f === current ? ' selected' : ''}>${escapeHtml(f)}</option>`).join('');
+      sel.addEventListener('change', () => {
+        const family = sel.value;
+        // The face has to be loaded too; the code's own <link> only covers the faces it shipped with.
+        const href = CC.googleFontHref(family, FONT_WEIGHTS[family]);
+        if (!s.override_html.includes(`family=${family.replace(/ /g, '+')}:`)) {
+          s.override_html = `<link href="${escapeHtml(href)}" rel="stylesheet">\n` + s.override_html;
+        }
+        text.value = `"${family}", ${generic}`;
+        write(t, text.value);
+      });
+      text.addEventListener('change', () => write(t, text.value));
+      row.append(sel);
+      row.append(text);
+    } else {
+      text.addEventListener('change', () => write(t, text.value));
+      row.append(text);
+    }
+  });
+}
+// <input type=color> only takes #rrggbb; let the browser resolve oklch() and friends.
+function toHex(value) {
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  c.fillStyle = '#000'; c.fillStyle = value; c.fillRect(0, 0, 1, 1);
+  const [r, g, b] = c.getImageData(0, 0, 1, 1).data;
+  return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
 const contentSavers = {};
 function scheduleContentSave(s) {
   // Send s.content itself (the object the drawer mutates), never a lookup —
@@ -968,6 +1122,7 @@ function renderStyleTab(body, s) {
   body.innerHTML = '';
 
   const save = debounce(() => saveSection(s.id, { settings: s.settings }, { reload: true, rerail: false }), 500);
+  if (s.override_html != null) renderCustomTokens(body, s);
 
   // ---- presets ----
   // A wall of individual knobs is not how anyone finds "the ruled stat band".
@@ -1367,13 +1522,21 @@ function renderAdvancedTab(body, s) {
       <div id="rev-list"><p class="field-note">Loading…</p></div>
     </div>`;
   $('adv-save').addEventListener('click', async () => {
-    const html = $('adv-html').value;
+    // A pasted file is usually a whole page; keep only what belongs in a section.
+    const html = CC.cleanDocument($('adv-html').value);
+    $('adv-html').value = html;
+    const size = new Blob([html, $('adv-css').value, $('adv-js').value]).size;
+    if (size > 1.8 * 1024 * 1024) {
+      toast(`This code is ${(size / 1048576).toFixed(1)} MB; the limit is 1.8 MB. Upload embedded images and link to them instead.`, true);
+      return;
+    }
+    const embedsImages = /src\s*=\s*["']?data:image\//i.test(html) || /url\(\s*["']?data:image\//i.test($('adv-css').value + html);
     await saveSection(s.id, {
       override_html: html.trim() === '' ? null : html,
       override_css: $('adv-css').value.trim() === '' ? null : $('adv-css').value,
       override_js: $('adv-js').value.trim() === '' ? null : $('adv-js').value,
     }, { reload: true, revision: true });
-    toast('Code saved');
+    toast(embedsImages ? 'Code saved. It embeds images as data: upload them and link to them instead, so the page loads faster.' : 'Code saved');
     loadRevisions(s);
   });
   loadRevisions(s);
