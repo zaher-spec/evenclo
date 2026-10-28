@@ -102,8 +102,10 @@ The migrations apply in Cloud Build like any other. After the deploy:
   `X-Cron-Key` header. The opportunistic sweep already covers it; the job only takes that work off
   request traffic, as with the other `/internal/cron/*` jobs. It also prunes `visitor_events`.
 - **Mandrill opens (for subject-line tests):** in Mandrill, Settings → Webhooks, add
-  `https://api.evenclo.com/internal/webhooks/mandrill` (staging: the `-dev` host) for the `open`
-  and `click` events, copy its key, then set two secrets on the service:
-  `MANDRILL_WEBHOOK_KEY` (the key) and `MANDRILL_WEBHOOK_URL` (exactly the URL entered, since it
-  is part of the signature). New revision needed, as for any secret. Until both are set the
-  endpoint accepts posts and records nothing, so every subject test ends with "too few opens to tell".
+  `https://api.evenclo.com/internal/webhooks/mandrill` (staging: `api.dev.evenclo.com`) for the
+  `open` and `click` events, then put its key in the secret `mandrill-webhook-key` (and
+  `mandrill-webhook-key-dev`, which must exist before the next staging deploy, even as a
+  placeholder). `cloudbuild.yaml` wires the key as `MANDRILL_WEBHOOK_KEY` and sets
+  `MANDRILL_WEBHOOK_URL` from `_BASE_DOMAIN`; the URL is part of the signature, so it must match
+  the one entered in Mandrill. Until the key is set the endpoint accepts posts and records
+  nothing, so every subject test ends with "too few opens to tell".

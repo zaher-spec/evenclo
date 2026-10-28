@@ -187,7 +187,7 @@ steps:
       # `me-west1:evenclo-db`, an instance that no longer exists. Keeping the
       # -central name forever beats a rename dance across trigger substitutions
       # for the sake of a prettier string.
-      - '--set-secrets=DATABASE_URL=${_DB_SECRET}:latest,ADMIN_PASSWORD=admin-password${_SFX}:latest,JWT_SECRET=jwt-secret${_SFX}:latest,MANDRILL_API_KEY=mandrill-api-key${_SFX}:latest,PAYMENT_ENC_KEY=payment-enc-key${_SFX}:latest,CRON_KEY=cron-key${_SFX}:latest,WHATSAPP_TOKEN=whatsapp-token${_SFX}:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token${_SFX}:latest,ANTHROPIC_API_KEY=anthropic-api-key${_SFX}:latest,WORKOS_API_KEY=workos-api-key${_SFX}:latest,WORKOS_CLIENT_ID=workos-client-id${_SFX}:latest'
+      - '--set-secrets=DATABASE_URL=${_DB_SECRET}:latest,ADMIN_PASSWORD=admin-password${_SFX}:latest,JWT_SECRET=jwt-secret${_SFX}:latest,MANDRILL_API_KEY=mandrill-api-key${_SFX}:latest,PAYMENT_ENC_KEY=payment-enc-key${_SFX}:latest,CRON_KEY=cron-key${_SFX}:latest,WHATSAPP_TOKEN=whatsapp-token${_SFX}:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token${_SFX}:latest,ANTHROPIC_API_KEY=anthropic-api-key${_SFX}:latest,WORKOS_API_KEY=workos-api-key${_SFX}:latest,WORKOS_CLIENT_ID=workos-client-id${_SFX}:latest,MANDRILL_WEBHOOK_KEY=mandrill-webhook-key${_SFX}:latest'
       # --set-env-vars REPLACES the whole set on every deploy. A variable added
       # by hand with `gcloud run services update` is therefore wiped by the next
       # push to main — new ones belong on this line and nowhere else.
@@ -250,7 +250,7 @@ steps:
       # import endpoint until someone noticed and re-set it by hand outside
       # this file -- the --set-env-vars footgun the comment above already
       # warns about.
-      - '--set-env-vars=NODE_ENV=production,BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME,VENUE_IMPORT_JOB=venue-import${_SFX}'
+      - '--set-env-vars=NODE_ENV=production,BASE_DOMAIN=${_BASE_DOMAIN},ASSET_BUCKET=${_ASSET_BUCKET},MANDRILL_FROM_EMAIL=no-reply@evenclo.com,MANDRILL_FROM_NAME=evenclo.,FCM_PROJECT_ID=evenclo-app,APP_LINK_HOST=${_APP_LINK_HOST},ANDROID_CERT_SHA256=16:A7:D8:36:B8:50:B7:BB:E1:AB:54:17:62:65:79:1D:93:F2:11:9A:44:5C:06:E0:47:CE:9A:C1:77:FD:D2:3A,PRIVATE_BUCKET=evenclo-private-docs${_SFX},WHATSAPP_PHONE_NUMBER_ID=REPLACE_ME,WHATSAPP_WABA_ID=REPLACE_ME,VENUE_IMPORT_JOB=venue-import${_SFX},MANDRILL_WEBHOOK_URL=https://api.${_BASE_DOMAIN}/internal/webhooks/mandrill'
       - '--allow-unauthenticated'
       - '--ingress=${_INGRESS}'
       # Chromium does not fit in Cloud Run's 512Mi default: htmlToPdf launches a
