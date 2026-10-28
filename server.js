@@ -202,6 +202,10 @@ app.use(cors({
   // blocked cross-origin call into a 500 in our logs.
   origin: (origin, cb) => cb(null, allowedOrigin(origin, CORS_EXTRA)),
 }));
+// Dashboard saves carry whole pages and code overrides; the 100kb default 413s
+// them. Public endpoints keep the default. The first parser to run marks the body
+// as read, so the global one below skips these requests.
+app.use('/dashboard/api', express.json({ limit: '2mb' }));
 // Keep the raw body for the Meta webhook only — its X-Hub-Signature-256 is an
 // HMAC over the exact bytes, so a re-serialized req.body would never match.
 app.use(express.json({
@@ -1372,6 +1376,10 @@ const serveRoot = express.static('.', {
 app.use((req, res, next) => (isPublicPath(req.path) ? serveRoot(req, res, next) : next()));
 
 app.use((err, req, res, next) => {
+  // body-parser errors (413 too large, 400 bad JSON) are the client's fault; say so.
+  if (err.status >= 400 && err.status < 500 && err.expose) {
+    return res.status(err.status).json({ error: err.message });
+  }
   reportError(err, { req, kind: 'request' });
   res.status(500).json({ error: 'Something went wrong' });
 });
