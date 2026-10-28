@@ -314,7 +314,7 @@ export default function speakerPortalRoutes(pool) {
         // (sendRawEmail does that itself), so "nobody got their link" shows up
         // in Error Reporting instead of only in the speaker's empty inbox.
         await sendSpeakerPortalLink({
-          event: req.event, to: { email: sp.email, name: sp.full_name },
+          pool, event: req.event, to: { email: sp.email, name: sp.full_name }, lang: req.lang,
           token, expiresAt: expires_at, sessionCount: n,
         });
       }

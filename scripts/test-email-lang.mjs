@@ -48,6 +48,12 @@ for (const lang of ['en', 'ar']) {
   assert.equal(msg.images[0].name, 'qrcode');
 }
 
+// A group coordinator's line is translated too.
+sent.length = 0;
+await sendConfirmationEmail({ toEmail: 'a@b.com', toName: 'Ahmed', qrCodeValue: 'q',
+  eventTitle: 'X', lang: 'ar', groupLink: 'https://x.test/g', groupSize: 4 });
+assert.ok(!/You registered|Manage your group/.test(sent[0].message.html), 'arabic group line');
+
 // A caller that passes no lang must behave exactly as before.
 sent.length = 0;
 await sendConfirmationEmail({ toEmail: 'a@b.com', toName: 'Jane', qrCodeValue: 'q',
@@ -70,8 +76,6 @@ const { sendConfirmationViaOverride } = await import('../email-templates.js');
 // Arabic registrant, tenant has both rows -> must take the Arabic one.
 let pool = fakePool((sql) => {
   if (sql.includes('FROM email_templates')) {
-    // The real query orders by (lang = $2) DESC LIMIT 1, so emulate the DB by
-    // returning only what that would yield.
     return [{ subject: 'مرحباً {{full_name}}', body_html: '<p>أهلاً</p>', lang: 'ar' }];
   }
   return [];
@@ -81,11 +85,10 @@ await sendConfirmationViaOverride(pool, { id: 'e1', title: 'X' },
   { email: 'a@b.com', full_name: 'Ahmed', qr_code: 'q', lang: 'ar' });
 const q = pool.seen.find(x => x.sql.includes('FROM email_templates'));
 assert.ok(q, 'override lookup ran');
-// The lookup must ask for the registrant's language AND accept 'en' as fallback,
-// then prefer the exact match — otherwise a tenant with only English gets the
-// built-in template instead of their own override.
-assert.ok(q.sql.includes("lang IN ($2, 'en')"), 'lookup accepts an english fallback');
-assert.ok(q.sql.includes('ORDER BY (lang = $2) DESC'), 'exact language wins');
+// Exact language only: an Arabic registrant must never get the tenant's English
+// override; with no Arabic row they get the built-in Arabic template.
+assert.ok(q.sql.includes('lang = $2'), 'lookup is pinned to the registrant language');
+assert.ok(!q.sql.includes("'en'"), 'no english fallback');
 assert.deepEqual(q.vals, ['e1', 'ar']);
 assert.ok(sent[0].message.subject.includes('Ahmed'), 'merge tags still render');
 assert.ok(sent[0].message.subject.startsWith('مرحباً'), 'arabic override used');
@@ -124,5 +127,76 @@ if (wq) {
   assert.equal(wq.vals[1], 'ar');
   assert.equal(wq.vals[2], 'ar\\_%');
 }
+
+// ── who gets which language ──────────────────────────────────────────
+const { emailLang } = await import('../i18n.js');
+assert.equal(emailLang({ locale: 'en' }, 'ar'), 'ar', "the recipient's own language wins");
+assert.equal(emailLang({ locale: 'ar' }, undefined), 'ar', 'no recorded language -> the event language');
+assert.equal(emailLang({ locale: 'ar' }, 'en'), 'en');
+assert.equal(emailLang({ locale: 'en', arabic_enabled: false }, 'ar'), 'en', 'an event with Arabic off never sends it');
+
+// ── every family of sender, to an Arabic recipient ───────────────────
+// No override row anywhere, so each falls back to its built-in Arabic default.
+const noRows = fakePool(() => []);
+const arEvent = { id: 'e1', title: 'Cairo Tech Summit', slug: 'cts', locale: 'en', starts_at: '2026-11-02T08:00:00Z', timezone: 'Africa/Cairo' };
+const arabicOnly = (label, msg, englishLeft = []) => {
+  assert.ok(/[؀-ۿ]/.test(msg.subject), `${label}: subject is not Arabic`);
+  assert.ok(msg.html.includes('dir="rtl"'), `${label}: not laid out right to left`);
+  for (const en of englishLeft) assert.ok(!msg.html.includes(en), `${label}: English left in the body: ${en}`);
+};
+const X = await import('../exhibitor-emails.js');
+sent.length = 0;
+await X.sendBoothConfirmed({ pool: noRows, event: arEvent, to: { email: 'x@b.com' }, lang: 'ar',
+  companyName: 'Acme', packageName: 'Gold', boothCode: 'A12', portalUrl: 'https://cts.example/exhibitor?t=1', password: 'pw' });
+arabicOnly('booth confirmed', sent[0].message, ['Open your exhibitor portal', 'Or paste this', 'Password:', 'is confirmed for']);
+assert.ok(sent[0].message.html.includes('الجناح <strong>A12</strong>'), 'booth line translated');
+
+// The exhibitor's language is looked up by address when the caller has none.
+sent.length = 0;
+const exPool = fakePool(sql => sql.includes('FROM exhibitor_users') ? [{ lang: 'ar' }] : []);
+await X.sendLeadCaptureLink({ pool: exPool, event: arEvent, to: { email: 'x@b.com' }, companyName: 'Acme', captureUrl: 'https://cts.example/exhibitor?t=1&to=leads' });
+arabicOnly('lead capture', sent[0].message);
+assert.ok(sent[0].message.html.includes('to=leads&amp;lang=ar'), 'the button opens the Arabic portal');
+
+const { sendRegistrationStatusEmail } = await import('../email-templates.js');
+for (const status of ['pending', 'waitlisted', 'rejected']) {
+  sent.length = 0;
+  await sendRegistrationStatusEmail(noRows, arEvent, { email: 'a@b.com', full_name: 'أحمد حسن', lang: 'ar' }, status);
+  arabicOnly(`registration ${status}`, sent[0].message, ['Hi ']);
+  sent.length = 0;
+  await sendRegistrationStatusEmail(noRows, arEvent, { email: 'a@b.com', full_name: 'Jane', lang: 'en' }, status);
+  assert.ok(!/[؀-ۿ]/.test(sent[0].message.subject + sent[0].message.html), `registration ${status}: english stays english`);
+}
+assert.equal(await sendRegistrationStatusEmail(noRows, arEvent, { email: 'a@b.com', lang: 'ar' }, 'cancelled'), null,
+  'no email for a status that has none');
+
+const Sub = await import('../submission-emails.js');
+sent.length = 0;
+await Sub.sendReviewerReminder({ pool: noRows, event: arEvent, to: { email: 'r@b.com' }, lang: 'ar', token: 't', pending: 3, dueAt: '2026-10-01' });
+arabicOnly('reviewer reminder', sent[0].message, ['still to score', 'Open my reviewer page']);
+assert.ok(sent[0].message.html.includes('/review?t=t&amp;lang=ar'), 'reviewer link opens Arabic');
+
+const { sendSpeakerPortalLink } = await import('../speaker-emails.js');
+sent.length = 0;
+await sendSpeakerPortalLink({ pool: noRows, event: { ...arEvent, locale: 'ar' }, to: { email: 's@b.com' }, token: 't', sessionCount: 2 });
+arabicOnly('speaker link (event language)', sent[0].message, ['your 2 sessions']);
+
+const { sendConnectionRequest } = await import('../networking-emails.js');
+sent.length = 0;
+await sendConnectionRequest({ pool: noRows, event: arEvent, to: { email: 'a@b.com', lang: 'ar', qr_code: 'q' }, fromName: 'Sara' });
+arabicOnly('connection request', sent[0].message, ['asked to connect']);
+
+const { sendInvitationEmail } = await import('../invitations.js');
+sent.length = 0;
+await sendInvitationEmail(noRows, { ...arEvent, locale: 'ar' }, { email: 'i@b.com', full_name: 'Omar', token: 'tok' });
+arabicOnly('invitation', sent[0].message, ['>Accept<', '>Decline<']);
+assert.ok(sent[0].message.html.includes('/accept?lang=ar'), 'accept link opens Arabic');
+
+// ── links in a registrant's Arabic email open the Arabic pages ───────
+const { groupLinkFor } = await import('../routes/group.js');
+const { agendaLinkFor } = await import('../routes/agenda.js');
+assert.ok(groupLinkFor(arEvent, 'q', 'ar').endsWith('&lang=ar'));
+assert.ok(!groupLinkFor(arEvent, 'q', 'en').includes('lang='));
+assert.ok(agendaLinkFor(arEvent, 'q', 'ar').includes('lang=ar'));
 
 console.log('email-lang: all assertions passed');

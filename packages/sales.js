@@ -60,7 +60,7 @@ export async function upsertCompany(client, tenantId, name, extra = {}) {
 
 // One exhibitor row per company per event. Re-buying a second package at the
 // same event must attach to the existing exhibitor, not clone them.
-export async function findOrCreateExhibitor(client, { eventId, tenantId, companyName, taxId, commercialRegister }) {
+export async function findOrCreateExhibitor(client, { eventId, tenantId, companyName, taxId, commercialRegister, lang = null }) {
   const company = await upsertCompany(client, tenantId, companyName, { tax_id: taxId, commercial_register: commercialRegister });
   const existing = (await client.query(
     `SELECT * FROM exhibitors WHERE event_id = $1 AND tenant_company_id = $2 AND status = 'active' LIMIT 1`,
@@ -71,10 +71,10 @@ export async function findOrCreateExhibitor(client, { eventId, tenantId, company
   // description is this year's. Editing either afterwards only touches the
   // event they edited it at.
   const exhibitor = (await client.query(
-    `INSERT INTO exhibitors (event_id, tenant_company_id, company_name, company_tax_id, commercial_register, logo_url, description)
-     VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+    `INSERT INTO exhibitors (event_id, tenant_company_id, company_name, company_tax_id, commercial_register, logo_url, description, lang)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
     [eventId, company.id, companyName, taxId || null, commercialRegister || null,
-     company.logo_url || null, company.description || null])).rows[0];
+     company.logo_url || null, company.description || null, lang === 'ar' || lang === 'en' ? lang : null])).rows[0];
   return { exhibitor, company, created: true };
 }
 

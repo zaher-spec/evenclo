@@ -53,7 +53,7 @@ export default function submissionsMobileRoutes(pool) {
       if (tooSoon(email)) return res.json(ok);
 
       const { rows } = await pool.query(
-        `SELECT r.id, r.full_name, r.event_id, e.title AS event_title, e.slug AS event_slug,
+        `SELECT r.id, r.full_name, r.event_id, r.preferred_language, e.title AS event_title, e.slug AS event_slug,
                 e.primary_color, e.logo_url
            FROM reviewers r JOIN events e ON e.id = r.event_id
           WHERE lower(r.email) = $1 AND r.status <> 'disabled'`, [email]);
@@ -71,7 +71,7 @@ export default function submissionsMobileRoutes(pool) {
       sendLoginCode({
         event: { title: rows.length === 1 ? first.event_title : rows.map(r => r.event_title).join(' / '),
                  primary_color: first.primary_color, logo_url: first.logo_url },
-        to: { email, name: first.full_name },
+        pool, to: { email, name: first.full_name }, lang: first.preferred_language,
         code, minutes: 15, audience: 'reviewer',
       }).catch(err => console.error('reviewer app code email failed:', err.message));
 
@@ -130,7 +130,7 @@ export default function submissionsMobileRoutes(pool) {
       if (tooSoon(`sub:${email}`)) return res.json(ok);
 
       const { rows } = await pool.query(
-        `SELECT s.id, s.full_name, t.name AS tenant_name
+        `SELECT s.id, s.full_name, s.preferred_language, t.name AS tenant_name
            FROM submitters s JOIN tenants t ON t.id = s.tenant_id
           WHERE lower(s.email) = $1 AND s.status <> 'disabled'`, [email]);
       if (!rows.length) return res.json(ok);
@@ -149,7 +149,7 @@ export default function submissionsMobileRoutes(pool) {
           ORDER BY sub.updated_at DESC LIMIT 1`, [email])).rows[0]
         || { title: rows[0].tenant_name };
 
-      sendLoginCode({ event: ev, to: { email, name: rows[0].full_name },
+      sendLoginCode({ pool, event: ev, to: { email, name: rows[0].full_name }, lang: rows[0].preferred_language,
         code, minutes: 15, audience: 'submitter' })
         .catch(err => console.error('author app code email failed:', err.message));
 

@@ -897,6 +897,10 @@
       <div class="ov-grid em-grid">
         <div class="ov-card">
           <h3>Templates</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px;">
+            <select id="em-cat" class="ov-input" aria-label="Category" style="flex:1 1 150px;margin:0;"></select>
+            <input type="search" id="em-search" class="ov-input" placeholder="Search templates" aria-label="Search templates" style="flex:2 1 180px;margin:0;" />
+          </div>
           <div id="em-list"><p class="sub">Loading…</p></div>
           <p class="sub" style="margin-top:10px;">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{seat}} {{event_title}} {{event_date}} {{event_venue}} {{qr_image}} {{qr_code}}</p>
           <p class="sub">{{seat}} is empty until the attendee is given a seat, so it belongs in a campaign or a scheduled email rather than the confirmation that goes out at registration.</p>
@@ -1584,8 +1588,6 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       <circle class="end" cx="${x(n)}" cy="${y(days[n].n)}" r="4"/></svg>`;
   }
   // ── Email editor panel ─────────────────────────────────
-  // Built-in, keyed templates the editor manages. Each shows as its own row
-  // (default until customized). The order here is the order they appear in.
   // What every merge tag means, in the one place the "Merge tags" button reads.
   // A tag ending in _line (or _table/_image) is a whole block of markup we
   // render — it disappears entirely when there's nothing to say, so an empty
@@ -1627,206 +1629,245 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     picks_table: 'The table of meetings they picked while registering',
     pending_line: 'A note explaining the ones still awaiting a reply',
     missed_line: 'A note naming the slots that could not be held',
+    from_name: 'The attendee asking to connect',
+    headline_line: 'Their job title and company, if they gave one',
+    note_block: 'The message they wrote with the request, if any',
+    sessions: '“your session” or “your 3 sessions”, matched to how many they have',
+    minutes: 'How many minutes the code works for',
+    role: '“author” or “reviewer”, matched to who asked',
+    title: 'The title of the submission',
+    call_name: 'The call for submissions it was sent to',
+    reference_code: 'The submission reference, e.g. ABS-0142',
+    late_line: 'A note that it arrived in the late-breaking window, if it did',
+    edit_line: 'A sentence saying until when they can still edit it',
+    assigned_line: 'How many submissions they have been given to review',
+    to_score_line: 'A sentence saying how many reviews they still owe, and by when',
   };
   const REGISTRANT_TAGS = ['first_name', 'full_name', 'email', 'ticket_type', 'event_title', 'event_date',
     'event_venue', 'qr_image', 'qr_code', 'seat', 'survey_link', 'agenda_link', 'share_link'];
   const MEETING_TAGS = ['event_title', 'details', 'other_name', 'when', 'where_line',
     'note_line', 'proposed_line', 'response_note_line'];
 
+  // Categories, in the order the list shows them. The filter offers exactly these.
+  const EM_REG = 'Registration', EM_INV = 'Invitations', EM_APP = 'Attendee app & networking',
+    EM_MTG = 'Meetings', EM_EXH = 'Exhibitors', EM_SPK = 'Speakers', EM_SUB = 'Submissions & review';
+  const EM_OWN = 'Your templates';
+  const SUBMISSION_TAGS = ['event_title'];
+
+  // The built-in text of each (both languages) comes from the server's
+  // email-defaults.js with the template list, so this only says how to show it.
   const BUILTIN_TEMPLATES = [
-    { key: 'confirmation', name: 'Confirmation / QR ticket', group: 'Registrant emails',
-      hint: 'Sent when someone registers or completes a paid ticket (also used for approvals and waitlist promotions).',
-      tags: REGISTRANT_TAGS,
-      subject: "Your ticket for {{event_title}}",
-      body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>" },
-    { key: 'invitation', name: 'Invitation', group: 'Registrant emails',
+    { key: 'confirmation', name: 'Confirmation / QR ticket', group: EM_REG,
+      hint: 'Sent when someone registers or completes a paid ticket, and when you approve someone or promote them off the waitlist.',
+      tags: REGISTRANT_TAGS },
+    { key: 'registration_pending', name: 'Registration awaiting approval', group: EM_REG,
+      hint: 'Sent when someone registers for a ticket type that needs your approval. Approving them sends the confirmation.',
+      tags: REGISTRANT_TAGS },
+    { key: 'registration_waitlisted', name: 'Added to the waitlist', group: EM_REG,
+      hint: 'Sent when you move someone to the waitlist. Promoting them off it sends the confirmation.',
+      tags: REGISTRANT_TAGS },
+    { key: 'registration_rejected', name: 'Registration declined', group: EM_REG,
+      hint: 'Sent when you set someone to rejected.',
+      tags: REGISTRANT_TAGS },
+    { key: 'invitation', name: 'Invitation', group: EM_INV,
       hint: 'Sent from the Invitations page. Add Button blocks and use the accept_url / decline_url tags to design your own Accept and Decline buttons — if you don’t, a standard pair is added automatically.',
-      tags: ['full_name', 'event_title', 'accept_url', 'decline_url'],
-      subject: "You're invited to {{event_title}}",
-      body_html: "<p>Hi {{full_name}},</p><p>You're invited to <strong>{{event_title}}</strong>. We'd love for you to join us.</p><p>Let us know if you can make it:</p>" },
-    { key: 'invited_confirmation', name: 'Invitation confirmed', group: 'Registrant emails',
+      tags: ['full_name', 'event_title', 'accept_url', 'decline_url'] },
+    { key: 'invited_confirmation', name: 'Invitation confirmed', group: EM_INV,
       hint: 'Sent when an invitee accepts (auto-confirm mode). The QR code is added automatically.',
-      tags: ['full_name', 'event_title'],
-      subject: "You're confirmed for {{event_title}}",
-      body_html: "<p>Hi {{full_name}},</p><p>Thanks for accepting — you're confirmed for <strong>{{event_title}}</strong>.</p><p>Your ticket QR code is below. Have it ready at the door.</p>" },
-    { key: 'attendee_signin_code', name: 'Attendee app sign-in code', group: 'Registrant emails',
+      tags: ['full_name', 'event_title'] },
+    { key: 'attendee_signin_code', name: 'Attendee app sign-in code', group: EM_APP,
       hint: 'Sent when an attendee asks the mobile app to email them a sign-in code. The 6-digit code itself is added automatically below your text — use {{code}} in the subject.',
-      tags: ['code', 'event_title'],
-      subject: '{{code}} is your sign-in code',
-      body_html: "<p>Enter this code in the <strong>evenclo</strong> app to see your agenda, meetings and ticket.</p>" },
-    { key: 'exhibitor_application_pending', name: 'Exhibitor application received', group: 'Exhibitor emails',
-      hint: 'Sent the moment someone applies to exhibit, before you’ve reviewed it.',
-      tags: ['company_name', 'package_name', 'event_title'],
-      subject: "We've received your application — {{event_title}}",
-      body_html: "<p>Thanks — we have your application for <strong>{{package_name}}</strong> at {{event_title}}.</p><p>The organizer will review it and email you either way. <strong>Nothing has been charged</strong> and no space is reserved yet — approval is what reserves your booth.</p>" },
-    { key: 'exhibitor_application_approved', name: 'Exhibitor application approved', group: 'Exhibitor emails',
-      hint: 'Sent when you approve an application. The exhibitor is confirmed immediately (no payment step) and this points them to their portal.',
-      tags: ['company_name', 'package_name', 'event_title', 'booth_line'],
-      subject: "You're confirmed for {{event_title}}",
-      body_html: "<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p><p>Next: set up your password (needed for the mobile app), add a badge photo, and check what else we need from you — it's all in your exhibitor portal.</p>" },
-    { key: 'exhibitor_application_rejected', name: 'Exhibitor application rejected', group: 'Exhibitor emails',
-      hint: 'Sent when you reject an application (or when a competing applicant wins a shared booth).',
-      tags: ['company_name', 'package_name', 'event_title', 'note_line'],
-      subject: 'Your application for {{event_title}}',
-      body_html: "<p>Thank you for your interest in <strong>{{package_name}}</strong> at {{event_title}}.</p><p>We're not able to move forward with this application.{{note_line}}</p><p>Nothing has been charged.</p>" },
-    { key: 'exhibitor_submission_approved', name: 'Requirement approved', group: 'Exhibitor emails',
-      hint: 'Sent when you approve something an exhibitor submitted from the "What we’re waiting on" list.',
-      tags: ['company_name', 'event_title', 'requirement'],
-      subject: 'Approved: {{requirement}} — {{event_title}}',
-      body_html: "<p><strong>{{requirement}}</strong> is approved. Nothing more to do on that one.</p>" },
-    { key: 'exhibitor_submission_rejected', name: 'Requirement needs changes', group: 'Exhibitor emails',
-      hint: 'Sent when you send a submission back. Your note is added automatically as {{note_line}} — the exhibitor sees it.',
-      tags: ['company_name', 'event_title', 'requirement', 'note_line'],
-      subject: 'Needs changes: {{requirement}} — {{event_title}}',
-      body_html: "<p>We've looked at what you sent for <strong>{{requirement}}</strong> and it needs another go.</p>{{note_line}}<p>Re-submit from your exhibitor portal — the deadline hasn't moved.</p>" },
-    { key: 'exhibitor_rebook_invite', name: 'Invitation to exhibit again', group: 'Exhibitor emails',
-      hint: 'Sent from Exhibitors → "Exhibited before, not booked yet". Links to your public packages page — it books nothing.',
-      tags: ['company_name', 'event_title', 'last_event'],
-      subject: 'Exhibiting at {{event_title}}?',
-      body_html: "<p>{{company_name}} exhibited with us at {{last_event}}, and we'd like you back for <strong>{{event_title}}</strong>.</p><p>Packages and the floor plan are on the page below. Your company details carry over — you won't be starting from scratch.</p>" },
-    { key: 'exhibitor_requirement_due', name: 'Requirement deadline reminder', group: 'Exhibitor emails',
-      hint: 'Chases an outstanding requirement as its deadline approaches and again once it is late. Sent automatically, at most once a week per requirement — you do not schedule it.',
-      tags: ['company_name', 'event_title', 'requirement', 'due_line', 'subject_lead'],
-      subject: '{{subject_lead}}: {{requirement}} — {{event_title}}',
-      body_html: "<p>{{due_line}}</p><p>Send it from your exhibitor portal. If it's a large print file, email it to the organizer instead and they'll mark this done.</p>" },
-    { key: 'exhibitor_staff_badge_ready', name: 'Staff badge ready', group: 'Exhibitor emails',
-      hint: 'Sent whenever an exhibitor adds a stand staff member from their portal — includes their badge QR and a mobile-app login link.',
-      tags: ['company_name', 'event_title', 'qr_image'],
-      subject: 'Your badge is ready — {{event_title}}',
-      body_html: "<p>You're all set for <strong>{{company_name}}</strong> at {{event_title}}.</p><p>Your badge QR code is below — bring it (printed or on your phone) to check in.</p>{{qr_image}}<p>Set up a password so you can sign in on the <strong>evenclo</strong> mobile app — that's also where you'll capture leads at the booth.</p>" },
-    { key: 'exhibitor_booth_confirmed', name: 'Booth confirmed (paid)', group: 'Exhibitor emails',
-      hint: 'Sent when a booth/sponsorship order is paid. Their app sign-in and the portal button are added automatically.',
-      tags: ['company_name', 'package_name', 'event_title', 'booth_line', 'deadline_line'],
-      subject: 'Confirmed — {{package_name}} at {{event_title}}',
-      body_html: "<p><strong>{{package_name}}</strong>{{booth_line}} is confirmed for {{company_name}}.</p><p>Next: upload your artwork, add your stand staff and give us a point of contact. Everything lives in your exhibitor portal.</p>{{deadline_line}}" },
-    { key: 'exhibitor_transfer_received', name: 'Transfer receipt received', group: 'Exhibitor emails',
-      hint: 'Sent when an exhibitor uploads a bank-transfer receipt in their portal — “received”, not yet “accepted”.',
-      tags: ['company_name', 'event_title', 'reference_line'],
-      subject: "We've got your transfer receipt — {{event_title}}",
-      body_html: "<p>Thanks — we have your transfer receipt{{reference_line}}.</p><p>We'll check it against our bank statement and confirm your booth by email. This usually takes a day or two once the funds clear.</p><p>Your space stays held in the meantime.</p>" },
-    { key: 'exhibitor_lead_capture', name: 'Lead capture link', group: 'Exhibitor emails',
-      hint: 'Sent from the Leads page when you hand exhibitors their badge-scanning link. The link button is added automatically.',
-      tags: ['company_name', 'event_title'],
-      subject: 'Capture leads at {{event_title}}',
-      body_html: "<p>You're set up to capture leads at <strong>{{event_title}}</strong>.</p><p>Open the link below on your phone at the booth and tap <strong>Scan a badge</strong>. Rate each lead, add notes, answer the qualifying questions — it even works with no wifi and syncs when you're back online. Everyone on your stand staff can use it.</p>" },
-    { key: 'exhibitor_rebook_invite', name: 'Invitation to exhibit again', group: 'Exhibitor emails',
-      hint: 'Sent from the Exhibitors page to a company that exhibited before. An invitation to APPLY — the packages button is added automatically.',
-      tags: ['company_name', 'event_title', 'last_event'],
-      subject: 'Exhibiting at {{event_title}}?',
-      body_html: "<p>{{company_name}} exhibited with us at {{last_event}}, and we'd like you back for <strong>{{event_title}}</strong>.</p><p>Packages and the floor plan are on the page below. Your company details carry over — you won't be starting from scratch.</p>" },
-    { key: 'exhibitor_password_link', name: 'Set / reset password link', group: 'Exhibitor emails',
-      hint: 'Sent when an exhibitor asks the app to set or reset their password. {{app_link}} is the deep link into the app; the portal button is added automatically.',
-      tags: ['event_title', 'app_link'],
-      subject: 'Set your password — {{event_title}}',
-      body_html: "<p>You asked to set a password for your booth at <strong>{{event_title}}</strong>. Use it to sign in to the <strong>evenclo</strong> app from then on.</p><p><strong>On your phone:</strong> {{app_link}}. If nothing opens, copy the web address under the button below and paste it into the app's &ldquo;Set or reset password&rdquo; screen — it works the same way.</p><p><strong>On a computer:</strong> the button opens your portal directly, no password needed.</p>" },
-    { key: 'exhibitor_signin_code', name: 'Exhibitor sign-in code', group: 'Exhibitor emails',
-      hint: 'Sent on events using one-time codes for exhibitor app sign-in. The 6-digit code is added automatically below your text — use {{code}} in the subject.',
-      tags: ['code', 'event_title'],
-      subject: '{{code}} is your sign-in code — {{event_title}}',
-      body_html: "<p>Enter this code in the <strong>evenclo</strong> app to sign in to your booth at {{event_title}}.</p>" },
-    { key: 'meeting_requested', name: 'Meeting requested', group: 'Meeting emails',
+      tags: ['code', 'event_title'] },
+    { key: 'connection_request', name: 'Connection request', group: EM_APP,
+      hint: 'Sent when one attendee asks to connect with another. The button to their networking screen is added automatically.',
+      tags: ['from_name', 'headline_line', 'note_block', 'event_title'] },
+    { key: 'meeting_requested', name: 'Meeting requested', group: EM_MTG,
       hint: 'Sent to the person being asked, when the meeting still needs their answer. The “Open my meetings” button is added automatically.',
-      tags: MEETING_TAGS,
-      subject: 'New meeting request — {{event_title}}',
-      body_html: "{{details}}<p>Approve it, decline it or suggest another time from your meetings screen.</p>" },
-    { key: 'meeting_booked', name: 'Meeting booked with you', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_booked', name: 'Meeting booked with you', group: EM_MTG,
       hint: 'Sent instead of the above when the event accepts meetings automatically, so there is nothing to approve.',
-      tags: MEETING_TAGS,
-      subject: 'A meeting has been booked with you — {{event_title}}',
-      body_html: "{{details}}<p>This meeting is confirmed — the organizer has meetings set to be accepted automatically.</p>" },
-    { key: 'meeting_scheduled', name: 'Meeting scheduled by you', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_scheduled', name: 'Meeting scheduled by you', group: EM_MTG,
       hint: 'Sent to BOTH sides when you schedule a meeting for them (including bulk scheduling) — neither of them asked for it.',
-      tags: MEETING_TAGS,
-      subject: 'The organizer has scheduled a meeting for you — {{event_title}}',
-      body_html: "{{details}}<p>This one is already confirmed. If you cannot make it, cancel it from your meetings screen so the other side knows.</p>" },
-    { key: 'meeting_confirmed', name: 'Meeting confirmed', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_confirmed', name: 'Meeting confirmed', group: EM_MTG,
       hint: 'Sent back to whoever asked, when the other side accepts.',
-      tags: MEETING_TAGS,
-      subject: 'Your meeting is confirmed — {{event_title}}',
-      body_html: "{{details}}" },
-    { key: 'meeting_declined', name: 'Meeting declined', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_declined', name: 'Meeting declined', group: EM_MTG,
       hint: 'Sent back to whoever asked, when the other side declines. Their reason arrives in {{response_note_line}}.',
-      tags: MEETING_TAGS,
-      subject: 'Meeting declined — {{event_title}}',
-      body_html: "{{details}}" },
-    { key: 'meeting_reproposed', name: 'Different time suggested', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_reproposed', name: 'Different time suggested', group: EM_MTG,
       hint: 'Sent when the other side counter-offers a time. The suggested slot arrives in {{proposed_line}}.',
-      tags: MEETING_TAGS,
-      subject: 'A different time was suggested — {{event_title}}',
-      body_html: "{{details}}" },
-    { key: 'meeting_cancelled', name: 'Meeting cancelled', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_cancelled', name: 'Meeting cancelled', group: EM_MTG,
       hint: 'Sent when either side cancels a meeting that was already on the books.',
-      tags: MEETING_TAGS,
-      subject: 'Meeting cancelled — {{event_title}}',
-      body_html: "{{details}}" },
-    { key: 'meeting_summary', name: 'Meeting picks summary', group: 'Meeting emails',
+      tags: MEETING_TAGS },
+    { key: 'meeting_summary', name: 'Meeting picks summary', group: EM_MTG,
       hint: 'One email covering every meeting an attendee picked while registering — never one per meeting. Sent just after their confirmation.',
-      tags: ['event_title', 'picks_table', 'pending_line', 'missed_line'],
-      subject: 'Your meetings at {{event_title}}',
-      body_html: "{{picks_table}}{{pending_line}}{{missed_line}}" },
+      tags: ['event_title', 'picks_table', 'pending_line', 'missed_line'] },
+    { key: 'exhibitor_application_pending', name: 'Exhibitor application received', group: EM_EXH,
+      hint: 'Sent the moment someone applies to exhibit, before you’ve reviewed it.',
+      tags: ['company_name', 'package_name', 'event_title'] },
+    { key: 'exhibitor_application_approved', name: 'Exhibitor application approved', group: EM_EXH,
+      hint: 'Sent when you approve an application. The exhibitor is confirmed immediately (no payment step) and this points them to their portal.',
+      tags: ['company_name', 'package_name', 'event_title', 'booth_line'] },
+    { key: 'exhibitor_application_rejected', name: 'Exhibitor application rejected', group: EM_EXH,
+      hint: 'Sent when you reject an application (or when a competing applicant wins a shared booth).',
+      tags: ['company_name', 'package_name', 'event_title', 'note_line'] },
+    { key: 'exhibitor_booth_confirmed', name: 'Booth confirmed (paid)', group: EM_EXH,
+      hint: 'Sent when a booth/sponsorship order is paid. Their app sign-in and the portal button are added automatically.',
+      tags: ['company_name', 'package_name', 'event_title', 'booth_line', 'deadline_line'] },
+    { key: 'exhibitor_transfer_received', name: 'Transfer receipt received', group: EM_EXH,
+      hint: 'Sent when an exhibitor uploads a bank-transfer receipt in their portal — “received”, not yet “accepted”.',
+      tags: ['company_name', 'event_title', 'reference_line'] },
+    { key: 'exhibitor_submission_approved', name: 'Requirement approved', group: EM_EXH,
+      hint: 'Sent when you approve something an exhibitor submitted from the "What we’re waiting on" list.',
+      tags: ['company_name', 'event_title', 'requirement'] },
+    { key: 'exhibitor_submission_rejected', name: 'Requirement needs changes', group: EM_EXH,
+      hint: 'Sent when you send a submission back. Your note is added automatically as {{note_line}} — the exhibitor sees it.',
+      tags: ['company_name', 'event_title', 'requirement', 'note_line'] },
+    { key: 'exhibitor_requirement_due', name: 'Requirement deadline reminder', group: EM_EXH,
+      hint: 'Chases an outstanding requirement as its deadline approaches and again once it is late. Sent automatically, at most once a week per requirement — you do not schedule it.',
+      tags: ['company_name', 'event_title', 'requirement', 'due_line', 'subject_lead'] },
+    { key: 'exhibitor_staff_badge_ready', name: 'Staff badge ready', group: EM_EXH,
+      hint: 'Sent whenever an exhibitor adds a stand staff member from their portal — includes their badge QR and a mobile-app login link.',
+      tags: ['company_name', 'event_title', 'qr_image'] },
+    { key: 'exhibitor_lead_capture', name: 'Lead capture link', group: EM_EXH,
+      hint: 'Sent from the Leads page when you hand exhibitors their badge-scanning link. The link button is added automatically.',
+      tags: ['company_name', 'event_title'] },
+    { key: 'exhibitor_rebook_invite', name: 'Invitation to exhibit again', group: EM_EXH,
+      hint: 'Sent from the Exhibitors page to a company that exhibited before. An invitation to APPLY — the packages button is added automatically.',
+      tags: ['company_name', 'event_title', 'last_event'] },
+    { key: 'exhibitor_login_link', name: 'Exhibitor sign-in link', group: EM_EXH,
+      hint: 'Sent when you resend an exhibitor their portal link. The portal button is added automatically; {{app_link}} opens the app.',
+      tags: ['event_title', 'app_link'] },
+    { key: 'exhibitor_password_link', name: 'Set / reset password link', group: EM_EXH,
+      hint: 'Sent when an exhibitor asks the app to set or reset their password. {{app_link}} is the deep link into the app; the portal button is added automatically.',
+      tags: ['event_title', 'app_link'] },
+    { key: 'exhibitor_signin_code', name: 'Exhibitor sign-in code', group: EM_EXH,
+      hint: 'Sent on events using one-time codes for exhibitor app sign-in. The 6-digit code is added automatically below your text — use {{code}} in the subject.',
+      tags: ['code', 'event_title'] },
+    { key: 'speaker_portal_link', name: 'Speaker page link', group: EM_SPK,
+      hint: 'Sent when a speaker asks for their link or you send it from the Program page. The button to their page is added automatically.',
+      tags: ['event_title', 'sessions'] },
+    { key: 'submission_author_link', name: 'Author sign-in link', group: EM_SUB,
+      hint: 'Sent when an author asks for a link to their submission page. The button is added automatically.',
+      tags: SUBMISSION_TAGS },
+    { key: 'submission_login_code', name: 'Author / reviewer sign-in code', group: EM_SUB,
+      hint: 'Sent when an author or reviewer signs in to the app with a code. The code is added automatically below your text — use {{code}} in the subject.',
+      tags: ['code', 'event_title', 'minutes', 'role'] },
+    { key: 'submission_receipt', name: 'Submission received', group: EM_SUB,
+      hint: 'Sent the moment an author submits. Keep {{reference_code}} in it: that is what they quote to the committee.',
+      tags: ['title', 'call_name', 'reference_code', 'late_line', 'edit_line'] },
+    { key: 'reviewer_invite', name: 'Reviewer invitation', group: EM_SUB,
+      hint: 'Sent when you invite a reviewer, or a reviewer asks for their link. The button to their reviewer page is added automatically.',
+      tags: ['event_title', 'assigned_line', 'due_line'] },
+    { key: 'reviewer_reminder', name: 'Reviewer reminder', group: EM_SUB,
+      hint: 'Sent when you remind reviewers who have not finished. The button to their reviewer page is added automatically.',
+      tags: ['event_title', 'subject_lead', 'to_score_line'] },
   ];
+  const EM_GROUPS = [EM_REG, EM_INV, EM_APP, EM_MTG, EM_EXH, EM_SPK, EM_SUB, EM_OWN];
   const builtinByKey = k => BUILTIN_TEMPLATES.find(b => b.key === k);
-  let emTemplates = [], emCurrent = null;
+  const EM_LANGS = { en: 'English', ar: 'العربية' };
+  let emTemplates = [], emDefaults = {}, emCurrent = null;
+  const emFilter = { cat: '', q: '' };
+
+  const emDefault = (key, lang) => (emDefaults[key] && (emDefaults[key][lang] || emDefaults[key].en)) || { subject: '', body_html: '' };
+  // "customized" means an edited row exists, in either language, whose content
+  // differs from that language's built-in default (so an event seeded with the
+  // default text still reads "default").
+  const isCustomized = bt => emTemplates.some(t => t.key === bt.key && (
+    t.subject !== emDefault(bt.key, t.lang).subject || t.body_html !== emDefault(bt.key, t.lang).body_html));
+  // A tenant's own template is one name with up to one row per language; the
+  // list shows the name once.
+  const ownTemplates = () => {
+    const seen = new Set();
+    return emTemplates.filter(t => !t.key)
+      .sort((a, b) => (a.lang === 'en' ? 0 : 1) - (b.lang === 'en' ? 0 : 1))
+      .filter(t => !seen.has(t.name) && seen.add(t.name));
+  };
+
+  function renderEmList() {
+    const listEl = document.getElementById('em-list');
+    const q = emFilter.q.trim().toLowerCase();
+    const shown = (group, name) => (!emFilter.cat || emFilter.cat === group) && (!q || name.toLowerCase().includes(q));
+    const row = (data, name, tick, note) => `<div class="ov-check" data-em="${escapeHtml(data)}" role="button" tabindex="0" style="cursor:pointer;">
+        <span class="ov-tick" style="${tick ? 'background:#FFA345;border-color:#FFA345;color:#2a1200;' : ''}">✉</span>
+        <span style="flex:1;">${escapeHtml(name)}${note ? ` <span class="sub">(${note})</span>` : ''}</span>
+      </div>`;
+    let html = '';
+    for (const group of EM_GROUPS) {
+      const rows = group === EM_OWN
+        ? ownTemplates().filter(t => shown(group, t.name)).map(t => row(t.id, t.name, false, ''))
+        : BUILTIN_TEMPLATES.filter(bt => bt.group === group && shown(group, bt.name))
+            .map(bt => row('__builtin:' + bt.key, bt.name, isCustomized(bt), isCustomized(bt) ? 'customized' : 'default'));
+      if (rows.length) html += `<div class="sub" style="margin:${html ? '10px' : '0'} 2px 4px;font-weight:600;">${escapeHtml(group)}</div>${rows.join('')}`;
+    }
+    listEl.innerHTML = html || '<p class="sub">No template matches. Clear the search or pick another category.</p>';
+    listEl.querySelectorAll('[data-em]').forEach(el => {
+      el.addEventListener('click', () => openTemplate(el.dataset.em));
+      el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTemplate(el.dataset.em); } });
+    });
+  }
 
   async function loadEmailPanel() {
     if (!currentEvent) return;
     try {
       const d = await api(`/events/${currentEvent.id}/email-templates`);
       emTemplates = d.templates;
-      const listEl = document.getElementById('em-list');
-      // "customized" means an edited row exists whose content differs from the
-      // built-in default (so an event seeded with the default text still reads
-      // "default").
-      const isCustomized = bt => {
-        const row = emTemplates.find(t => t.key === bt.key);
-        return !!row && (row.subject !== bt.subject || row.body_html !== bt.body_html);
-      };
-      let lastGroup = null;
-      const builtinRows = BUILTIN_TEMPLATES.map(bt => {
-        const customized = isCustomized(bt);
-        const groupHeader = bt.group && bt.group !== lastGroup ? `<div class="sub" style="margin:${lastGroup ? '10px' : '0'} 2px 4px;">${escapeHtml(bt.group)}</div>` : '';
-        lastGroup = bt.group;
-        return groupHeader + `<div class="ov-check" data-em="__builtin:${bt.key}" style="cursor:pointer;">
-          <span class="ov-tick" style="${customized ? 'background:#FFA345;border-color:#FFA345;color:#2a1200;' : ''}">✉</span>
-          <span style="flex:1;">${escapeHtml(bt.name)} <span class="sub">(${customized ? 'customized' : 'default'})</span></span>
-        </div>`;
-      }).join('');
-      const campaignRows = emTemplates.filter(t => !t.key).map(t => `
-        <div class="ov-check" data-em="${t.id}" style="cursor:pointer;">
-          <span class="ov-tick">✉</span>
-          <span style="flex:1;">${escapeHtml(t.name)}</span>
-        </div>`).join('');
-      listEl.innerHTML = builtinRows + (campaignRows ? `<div class="sub" style="margin:10px 2px 4px;">Your templates</div>${campaignRows}` : '');
-      listEl.querySelectorAll('[data-em]').forEach(row => row.addEventListener('click', () => openTemplate(row.dataset.em)));
+      emDefaults = d.defaults || {};
+      const cat = document.getElementById('em-cat');
+      if (!cat.options.length) {
+        cat.innerHTML = '<option value="">All categories</option>' + EM_GROUPS.map(g => `<option>${escapeHtml(g)}</option>`).join('');
+        cat.addEventListener('change', () => { emFilter.cat = cat.value; renderEmList(); });
+        document.getElementById('em-search').addEventListener('input', e => { emFilter.q = e.target.value; renderEmList(); });
+      }
+      renderEmList();
       const sel = document.getElementById('cp-template');
-      const confRow = emTemplates.find(t => t.key === 'confirmation');
+      const confRow = emTemplates.find(t => t.key === 'confirmation' && t.lang === 'en');
       sel.innerHTML = '<option value="">Choose…</option>' +
-        emTemplates.filter(t => !t.key).map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('') +
+        ownTemplates().map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('') +
         (confRow ? `<option value="${confRow.id}">Confirmation / QR ticket</option>` : '');
       const types = await api(`/events/${currentEvent.id}/attendee-types2`).catch(() => []);
       document.getElementById('cp-type').innerHTML = '<option value="">Any</option>' + types.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
     } catch (err) { document.getElementById('em-list').innerHTML = `<p class="sub">${escapeHtml(err.message)}</p>`; }
   }
 
-  function openTemplate(id) {
+  // Every template has an English and an Arabic version, each its own row. The
+  // recipient gets the one in their language; a missing Arabic row falls back
+  // to the built-in Arabic text (own templates fall back to English).
+  function openTemplate(id, lang = 'en') {
     let builtin = null;
-    if (id === '__new') emCurrent = { name: '', subject: '', body_html: '<p>Hi {{first_name}},</p><p></p>' };
+    if (id === '__new') emCurrent = { name: '', subject: '', body_html: '<p>Hi {{first_name}},</p><p></p>', lang: 'en' };
     else if (id && id.indexOf('__builtin:') === 0) {
       const key = id.slice('__builtin:'.length);
       builtin = builtinByKey(key);
-      const existing = emTemplates.find(t => t.key === key);
-      emCurrent = existing ? { ...existing } : { key, name: builtin.name, subject: builtin.subject, body_html: builtin.body_html, isDefault: true };
+      const existing = emTemplates.find(t => t.key === key && t.lang === lang);
+      const dflt = emDefault(key, lang);
+      emCurrent = existing ? { ...existing } : { key, lang, name: builtin.name, subject: dflt.subject, body_html: dflt.body_html, isDefault: true };
     }
-    else emCurrent = emTemplates.find(t => t.id === id);
+    else {
+      // Any row of an own template; its other language is the row with the same name.
+      const base = emTemplates.find(t => t.id === id);
+      const sib = base && emTemplates.find(t => !t.key && t.name === base.name && t.lang === lang);
+      emCurrent = sib ? { ...sib } : base ? { name: base.name, lang, subject: '', body_html: base.body_html, sibling: true } : null;
+    }
     if (!emCurrent) return;
     if (!builtin && emCurrent.key) builtin = builtinByKey(emCurrent.key);
     const isBuiltin = !!emCurrent.key || emCurrent.isDefault;
+    const curLang = emCurrent.lang === 'ar' ? 'ar' : 'en';
+    const langTabs = id === '__new' ? '' : `
+      <div role="tablist" aria-label="Language" style="display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;font-size:12px;font-weight:600;margin:0 0 6px;">
+        ${['en', 'ar'].map(l => `<button type="button" role="tab" aria-selected="${l === curLang}" data-em-lang="${l}" style="border:none;padding:5px 14px;cursor:pointer;background:${l === curLang ? 'var(--purple)' : 'var(--cd)'};color:${l === curLang ? '#fff' : 'var(--tx2)'};">${EM_LANGS[l]}</button>`).join('')}
+      </div>
+      <p class="sub" style="margin:0 0 8px;">Each person gets the version in their own language.${emCurrent.sibling ? ' This template has no Arabic version yet — save one here.' : ''}</p>`;
     document.getElementById('em-edit-title').textContent = builtin ? builtin.name : (emCurrent.id ? 'Edit template' : 'New template');
     document.getElementById('em-editor').innerHTML = `
       ${builtin ? `<p class="sub" style="margin:0 0 8px;">${escapeHtml(builtin.hint)}</p>` : ''}
-      ${isBuiltin ? '' : `<label class="ov-label">Template name</label><input type="text" id="em-name" class="ov-input" value="${escapeHtml(emCurrent.name || '')}" />`}
+      ${langTabs}
+      ${isBuiltin || curLang === 'ar' ? '' : `<label class="ov-label">Template name</label><input type="text" id="em-name" class="ov-input" value="${escapeHtml(emCurrent.name || '')}" />`}
       <label class="ov-label">Subject</label>
-      <input type="text" id="em-subject" class="ov-input" value="${escapeHtml(emCurrent.subject || '')}" />
+      <input type="text" id="em-subject" class="ov-input" dir="${curLang === 'ar' ? 'rtl' : 'ltr'}" value="${escapeHtml(emCurrent.subject || '')}" />
       <label class="ov-label" style="display:flex;align-items:center;gap:10px;">Body
         <span style="display:inline-flex;border:1px solid var(--border);border-radius:6px;overflow:hidden;font-size:11px;font-weight:600;">
           <button type="button" id="em-mode-design" style="border:none;background:var(--purple);color:#fff;padding:4px 12px;cursor:pointer;">Design</button>
@@ -1838,14 +1879,16 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
         <p class="sub" style="margin:0 0 8px;">Click a tag to copy it, then paste it into the subject or body. A tag with nothing to fill in disappears from the sent email.</p>
         <div id="em-tags-list" style="display:grid;gap:2px;"></div>
       </div>
-      <div id="em-builder-mount"></div>
-      <textarea id="em-body" class="ov-input" style="display:none;min-height:220px;font-family:monospace;font-size:12px;">${escapeHtml(emCurrent.body_html || '')}</textarea>
+      <div id="em-builder-mount" dir="${curLang === 'ar' ? 'rtl' : 'ltr'}"></div>
+      <textarea id="em-body" class="ov-input" dir="${curLang === 'ar' ? 'rtl' : 'ltr'}" style="display:none;min-height:220px;font-family:monospace;font-size:12px;">${escapeHtml(emCurrent.body_html || '')}</textarea>
       <div style="display:flex;gap:8px;margin-top:12px;">
         <button class="btn btn-primary" id="em-save">Save</button>
         ${isBuiltin && !emCurrent.isDefault ? '<button class="btn btn-secondary" id="em-reset">Reset to default</button>' : ''}
         ${!isBuiltin && emCurrent.id ? '<button class="btn btn-secondary" id="em-delete" style="color:#d6335a;">Delete</button>' : ''}
         <span class="sub" id="em-msg"></span>
       </div>`;
+    document.querySelectorAll('[data-em-lang]').forEach(b => b.addEventListener('click', () =>
+      openTemplate(builtin ? '__builtin:' + emCurrent.key : (emCurrent.id || emTemplates.find(t => !t.key && t.name === emCurrent.name).id), b.dataset.emLang)));
     // ── Merge-tag reference, click to copy ──
     // A free-form campaign template goes through renderMergeTags, so it gets the
     // registrant set; a built-in only lists what its own sender actually fills.
@@ -1915,11 +1958,13 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     document.getElementById('em-save').addEventListener('click', async () => {
       const msg = document.getElementById('em-msg');
       try {
+        const nameEl = document.getElementById('em-name');
         const body = {
           key: isBuiltin ? emCurrent.key : undefined,
-          name: isBuiltin ? (builtin ? builtin.name : emCurrent.name) : document.getElementById('em-name').value.trim(),
+          name: isBuiltin ? (builtin ? builtin.name : emCurrent.name) : (nameEl ? nameEl.value.trim() : emCurrent.name),
           subject: document.getElementById('em-subject').value.trim(),
           body_html: emGetBody(),
+          lang: curLang,
         };
         if (emCurrent.id && !isBuiltin) await api(`/email-templates/${emCurrent.id}`, { method: 'PATCH', body });
         else await api(`/events/${currentEvent.id}/email-templates`, { method: 'POST', body });

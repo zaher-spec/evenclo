@@ -27,9 +27,14 @@ node scripts/test-form-logic.mjs     # server evaluator == the copy inlined in t
 node scripts/test-form-model.mjs     # field registry, layout, form tokens
 node scripts/test-fonts.mjs          # every requested font weight really is served (network)
 node scripts/test-webhooks.mjs       # URL fence, HMAC signature, topic routing
-node scripts/test-email-args.mjs      # every exhibitor-email sender that needs
-                                     # `pool` is GIVEN one — a missing destructured
+node scripts/test-email-args.mjs      # every email sender that needs `pool`
+                                     # (exhibitor, submission, speaker, networking)
+                                     # is GIVEN one — a missing destructured
                                      # argument is invisible to every linter
+node scripts/test-email-lang.mjs     # each sender family, to an Arabic recipient:
+                                     # Arabic, right to left, Arabic links
+node scripts/test-email-template-keys.mjs  # every editable email: in email-defaults.js
+                                     # and the editor, Arabic present, same tags
 node scripts/test-registrants-columns.mjs  # no query reads a column `registrants`
                                      # does not have (it is registered_at, never
                                      # created_at)

@@ -12,10 +12,11 @@
 import { randomUUID, randomBytes } from 'crypto';
 import { fireWebhooks, registrantPayload } from './webhooks.js';
 import { isEmail } from './auth.js';
-import { sendRawEmail } from './email-templates.js';
+import { sendRawEmail, getEventTemplate } from './email-templates.js';
 import { normalizePhone, sendTemplate } from './whatsapp.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 import { eventOrigin } from './lib/deployment.js';
+import { t, dirFor, emailLang } from './i18n.js';
 
 // ── default templates ───────────────────────────────────────
 // Editable per event via email_templates (keys below); these are the fallback
@@ -27,6 +28,13 @@ export const DEFAULT_INVITATION_TEMPLATE = {
     `<p>Hi {{full_name}},</p>` +
     `<p>You're invited to <strong>{{event_title}}</strong>. We'd love for you to join us.</p>` +
     `<p>Let us know if you can make it:</p>`,
+  ar: {
+    subject: 'دعوة لحضور {{event_title}}',
+    body_html:
+      `<p>مرحباً {{full_name}}،</p>` +
+      `<p>يسعدنا دعوتك لحضور <strong>{{event_title}}</strong>.</p>` +
+      `<p>نرجو إعلامنا بإمكانية حضورك:</p>`,
+  },
 };
 export const DEFAULT_INVITED_CONFIRMATION_TEMPLATE = {
   key: 'invited_confirmation', name: 'Invitation confirmed',
@@ -35,6 +43,13 @@ export const DEFAULT_INVITED_CONFIRMATION_TEMPLATE = {
     `<p>Hi {{full_name}},</p>` +
     `<p>Thanks for accepting — you're confirmed for <strong>{{event_title}}</strong>.</p>` +
     `<p>Your ticket QR code is below. Have it ready at the door.</p>`,
+  ar: {
+    subject: 'تم تأكيد حضورك في {{event_title}}',
+    body_html:
+      `<p>مرحباً {{full_name}}،</p>` +
+      `<p>شكراً لقبولك الدعوة، تم تأكيد حضورك في <strong>{{event_title}}</strong>.</p>` +
+      `<p>رمز QR الخاص بتذكرتك أدناه، يُرجى إبرازه عند الدخول.</p>`,
+  },
 };
 
 // A small, self-contained merge — invitations aren't registrants, so the app's
@@ -43,12 +58,14 @@ export function mergeInvite(text, vars = {}) {
   return String(text || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (m, k) => (k in vars ? String(vars[k] ?? '') : m));
 }
 
-export function inviteUrls(event, token) {
+export function inviteUrls(event, token, lang) {
   const base = eventOrigin(event);
+  // An Arabic invitation lands on Arabic pages; server.js keeps ?lang= in a cookie.
+  const q = lang === 'ar' ? '?lang=ar' : '';
   return {
-    accept:   `${base}/invite/${encodeURIComponent(token)}/accept`,
-    decline:  `${base}/invite/${encodeURIComponent(token)}/decline`,
-    register: `${base}/register?invite=${encodeURIComponent(token)}`,
+    accept:   `${base}/invite/${encodeURIComponent(token)}/accept${q}`,
+    decline:  `${base}/invite/${encodeURIComponent(token)}/decline${q}`,
+    register: `${base}/register?invite=${encodeURIComponent(token)}${lang === 'ar' ? '&lang=ar' : ''}`,
   };
 }
 
@@ -60,34 +77,31 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&
 // real link, and we then stand down rather than printing a second pair. An
 // untouched template carries neither URL and gets the default pair, so nothing
 // that already works changes.
-export function renderInvitationEmailHtml(event, bodyHtml, urls) {
+export function renderInvitationEmailHtml(event, bodyHtml, urls, lang = 'en') {
   const primary = event.primary_color || '#6c47ff';
   const text = '#1a1526', muted = '#6b6478', bg = '#f4f2f8';
   const body = String(bodyHtml ?? '');
   const ownButtons = body.includes(urls.accept) || body.includes(urls.decline);
-  return `<!DOCTYPE html><html><body style="margin:0;background:${bg};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${text};">
-  <div style="max-width:560px;margin:0 auto;padding:32px 20px;">
+  const dir = dirFor(lang);
+  return `<!DOCTYPE html><html lang="${lang}" dir="${dir}"><body dir="${dir}" style="margin:0;background:${bg};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${text};">
+  <div dir="${dir}" style="max-width:560px;margin:0 auto;padding:32px 20px;text-align:${lang === 'ar' ? 'right' : 'left'};">
     <div style="background:#fff;border-radius:16px;padding:32px;">
       <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:${muted};margin-bottom:6px;">${esc(event.title)}</div>
       <div style="font-size:15px;line-height:1.6;color:${text};">${body}</div>
       ${ownButtons ? '' : `<div style="margin:28px 0 8px;">
-        <a href="${esc(urls.accept)}" style="display:inline-block;background:${esc(primary)};color:#fff;text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;margin-right:10px;">Accept</a>
-        <a href="${esc(urls.decline)}" style="display:inline-block;background:${bg};color:${muted};text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;">Decline</a>
+        <a href="${esc(urls.accept)}" style="display:inline-block;background:${esc(primary)};color:#fff;text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;margin-inline-end:10px;">${t(lang, 'Accept')}</a>
+        <a href="${esc(urls.decline)}" style="display:inline-block;background:${bg};color:${muted};text-decoration:none;font-weight:600;padding:13px 26px;border-radius:10px;">${t(lang, 'Decline')}</a>
       </div>`}
     </div>
-    <div style="text-align:center;color:${muted};font-size:12px;margin-top:16px;">Sent via evenclo</div>
+    <div style="text-align:center;color:${muted};font-size:12px;margin-top:16px;">${t(lang, 'Sent via evenclo')}</div>
   </div></body></html>`;
 }
 
 // ── templates from DB (with fallback) ───────────────────────
-// Pinned to one language for the same reason as getExhibitorTemplate: the row is
-// unique on (event_id, key, lang) since migration 030, and an invitee has no
-// recorded language — the invitation is what brings them to the form.
-export async function getInviteTemplate(pool, eventId, key, fallback) {
-  const { rows } = await pool.query(
-    `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2 AND lang='en'`,
-    [eventId, key]);
-  return rows[0] || fallback;
+// An invitee has no recorded language — the invitation is what brings them to
+// the form — so invitations go out in the event's (i18n.js#emailLang).
+export async function getInviteTemplate(pool, eventId, key, fallback, lang = 'en') {
+  return getEventTemplate(pool, eventId, key, fallback, lang);
 }
 
 // ── create (one or bulk) ────────────────────────────────────
@@ -120,10 +134,11 @@ export async function createInvitations(pool, eventId, list, createdBy) {
 
 // ── send ────────────────────────────────────────────────────
 export async function sendInvitationEmail(pool, event, invite) {
-  const tpl = await getInviteTemplate(pool, event.id, 'invitation', DEFAULT_INVITATION_TEMPLATE);
-  const urls = inviteUrls(event, invite.token);
-  const vars = { full_name: invite.full_name || 'there', event_title: event.title, accept_url: urls.accept, decline_url: urls.decline };
-  const html = renderInvitationEmailHtml(event, mergeInvite(tpl.body_html, vars), urls);
+  const L = emailLang(event);
+  const tpl = await getInviteTemplate(pool, event.id, 'invitation', DEFAULT_INVITATION_TEMPLATE, L);
+  const urls = inviteUrls(event, invite.token, L);
+  const vars = { full_name: invite.full_name || t(L, 'there'), event_title: event.title, accept_url: urls.accept, decline_url: urls.decline };
+  const html = renderInvitationEmailHtml(event, mergeInvite(tpl.body_html, vars), urls, L);
   const r = await sendRawEmail({ toEmail: invite.email, toName: invite.full_name || '', fromName: event.title,
     subject: mergeInvite(tpl.subject, vars), html });
   return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
@@ -167,11 +182,13 @@ export async function sendInvitation(pool, event, invite, channel) {
 // The QR confirmation an accepted invitee receives (auto_confirm flow, or after
 // they finish the form). Uses the editable invited_confirmation template.
 export async function sendInvitedConfirmation(pool, event, reg) {
-  const tpl = await getInviteTemplate(pool, event.id, 'invited_confirmation', DEFAULT_INVITED_CONFIRMATION_TEMPLATE);
-  const vars = { full_name: reg.full_name || 'there', event_title: event.title };
+  const L = emailLang(event, reg.lang);
+  const tpl = await getInviteTemplate(pool, event.id, 'invited_confirmation', DEFAULT_INVITED_CONFIRMATION_TEMPLATE, L);
+  const vars = { full_name: reg.full_name || t(L, 'there'), event_title: event.title };
   const inner = `<div style="font-size:15px;line-height:1.6;">${mergeInvite(tpl.body_html, vars)}</div>`;
-  const html = `<!DOCTYPE html><html><body style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
-    <div style="max-width:560px;margin:0 auto;padding:32px 20px;"><div style="background:#fff;border-radius:16px;padding:32px;">
+  const dir = dirFor(L);
+  const html = `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
+    <div dir="${dir}" style="max-width:560px;margin:0 auto;padding:32px 20px;text-align:${L === 'ar' ? 'right' : 'left'};"><div style="background:#fff;border-radius:16px;padding:32px;">
       <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6b6478;margin-bottom:6px;">${esc(event.title)}</div>
       ${inner}
     </div></div></body></html>`;
@@ -188,11 +205,12 @@ export async function createRegistrantFromInvitation(client, event, invite) {
     `SELECT id FROM event_attendee_types WHERE event_id=$1 AND is_default=true LIMIT 1`, [event.id]);
   const typeId = dft[0]?.id || null;
   const { rows } = await client.query(
-    `INSERT INTO registrants (event_id, email, full_name, phone, attendee_type_id, status, qr_code)
-     VALUES ($1,$2,$3,$4,$5,'confirmed',$6)
+    `INSERT INTO registrants (event_id, email, full_name, phone, attendee_type_id, status, qr_code, lang)
+     VALUES ($1,$2,$3,$4,$5,'confirmed',$6,$7)
      ON CONFLICT DO NOTHING
      RETURNING *`,
-    [event.id, invite.email, invite.full_name, invite.phone || null, typeId, randomUUID()]);
+    // The language the invitation was written in, so later emails match it.
+    [event.id, invite.email, invite.full_name, invite.phone || null, typeId, randomUUID(), emailLang(event)]);
   if (rows[0]) return rows[0];
   // Email already registered — link to that existing registrant instead.
   const { rows: existing } = await client.query(

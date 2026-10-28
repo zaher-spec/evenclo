@@ -1,8 +1,8 @@
 // test-email-template-keys.mjs — every keyed transactional email is (a) really
 // overridable from the DB, (b) still safe when the organizer's override is
-// empty, and (c) registered in all three places a key has to appear:
-// the sender's DEFAULT_*, routes/registrants.js BUILTIN_KEYS, and admin.html's
-// BUILTIN_TEMPLATES. Fake pool, stubbed fetch — no Postgres, no Mandrill.
+// empty, (c) registered in both places a key has to appear: email-defaults.js
+// (which the save route and the editor read) and admin.html's BUILTIN_TEMPLATES,
+// and (d) shipped with Arabic. Fake pool, stubbed fetch — no Postgres, no Mandrill.
 // Run: node scripts/test-email-template-keys.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -31,6 +31,7 @@ const senders = {
   exhibitor_transfer_received: (pool) => X.sendTransferReceived({ pool, event, to, companyName: 'Acme', reference: 'REF-7' }),
   exhibitor_lead_capture: (pool) => X.sendLeadCaptureLink({ pool, event, to, companyName: 'Acme', captureUrl: 'https://c' }),
   exhibitor_password_link: (pool) => X.sendExhibitorPasswordLink({ pool, event, to, token: 'tok' }),
+  exhibitor_login_link: (pool) => X.sendExhibitorLoginLink({ pool, event, to, token: 'tok' }),
   exhibitor_application_pending: (pool) => X.sendApplicationReceived({ pool, event, to, companyName: 'Acme', packageName: 'Gold' }),
   exhibitor_application_approved: (pool) => X.sendApplicationApproved({ pool, event, to, companyName: 'Acme', packageName: 'Gold', portalUrl: 'https://p' }),
   exhibitor_application_rejected: (pool) => X.sendApplicationRejected({ pool, event, to, companyName: 'Acme', packageName: 'Gold' }),
@@ -66,21 +67,37 @@ const declared = Object.values(X).filter(v => v && v.key && v.body_html !== unde
 declared.push(...M.MEETING_TEMPLATE_DEFAULTS.map(t => t.key));
 declared.push('attendee_signin_code'); // lives in routes/attendee-mobile.js
 declared.push('confirmation', 'invitation', 'invited_confirmation');
+declared.push('registration_pending', 'registration_waitlisted', 'registration_rejected');
+declared.push('connection_request', 'speaker_portal_link');
+declared.push('submission_author_link', 'submission_login_code', 'submission_receipt', 'reviewer_invite', 'reviewer_reminder');
 
-const backend = readFileSync(new URL('../routes/registrants.js', import.meta.url), 'utf8');
-const keys = backend.slice(backend.indexOf('const BUILTIN_KEYS')).slice(0, 800);
+const { BUILTIN_EMAIL_DEFAULTS } = await import('../email-defaults.js');
 const editor = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
 for (const key of declared) {
-  assert.ok(keys.includes(`'${key}'`), `${key} missing from BUILTIN_KEYS (routes/registrants.js)`);
+  const d = BUILTIN_EMAIL_DEFAULTS[key];
+  assert.ok(d, `${key} missing from email-defaults.js`);
   assert.ok(editor.includes(`key: '${key}'`), `${key} missing from BUILTIN_TEMPLATES (admin.html)`);
+  // Someone who registered in Arabic gets this; English in their inbox is the bug.
+  assert.ok(d.ar && d.ar.subject && d.ar.body_html !== undefined, `${key} has no Arabic default`);
+  assert.ok(/[\u0600-\u06FF]/.test(d.ar.subject + d.ar.body_html), `${key}: the Arabic default is not Arabic`);
+}
+for (const key of Object.keys(BUILTIN_EMAIL_DEFAULTS)) {
+  assert.ok(editor.includes(`key: '${key}'`), `${key} is editable but has no row in BUILTIN_TEMPLATES (admin.html)`);
 }
 
 // ── the Merge tags button documents every tag the defaults actually use ──
 // The panel is only useful if it is exhaustive: a tag in a default body with no
 // TAG_DOCS entry shows up in the editor as a blank description.
 const panel = editor.slice(editor.indexOf('const TAG_DOCS'), editor.indexOf('const builtinByKey'));
-for (const [, tag] of panel.matchAll(/\{\{(\w+)\}\}/g)) {
+const bodies = Object.values(BUILTIN_EMAIL_DEFAULTS).flatMap(d => [d.en, d.ar]).map(v => v.subject + v.body_html).join('');
+for (const [, tag] of bodies.matchAll(/\{\{(\w+)\}\}/g)) {
   assert.ok(new RegExp(`^\\s{4}${tag}:`, 'm').test(panel), `{{${tag}}} used by a default body but missing from TAG_DOCS`);
+}
+// Both languages of a default use the same tags: a tag dropped from the Arabic
+// copy silently drops a booth number or a sign-in code.
+for (const [key, d] of Object.entries(BUILTIN_EMAIL_DEFAULTS)) {
+  const tags = v => [...(v.subject + v.body_html).matchAll(/\{\{(\w+)\}\}/g)].map(m => m[1]).sort().join(',');
+  assert.equal(tags(d.ar), tags(d.en), `${key}: the Arabic default uses different merge tags from the English one`);
 }
 
 console.log(`ok — ${Object.keys(senders).length} senders honour their override, ${declared.length} keys registered in both lists`);

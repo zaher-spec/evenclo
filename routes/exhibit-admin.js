@@ -95,7 +95,7 @@ export default function exhibitAdminRoutes(pool) {
       }
 
       const { exhibitor } = await findOrCreateExhibitor(client, {
-        eventId: ev.id, tenantId: ev.tenant_id, companyName: app.company_name,
+        eventId: ev.id, tenantId: ev.tenant_id, companyName: app.company_name, lang: app.lang,
       });
       const user = await ensureExhibitorUser(client, exhibitor.id, {
         email: app.contact_email, name: app.contact_name, role: 'primary',
@@ -154,13 +154,13 @@ export default function exhibitAdminRoutes(pool) {
       let emailSent = true;
       try {
         await sendApplicationApproved({
-          pool, event: ev, to: { email: app.contact_email, name: app.contact_name },
+          pool, event: ev, to: { email: app.contact_email, name: app.contact_name }, lang: app.lang,
           companyName: app.company_name, packageName: ep.name,
           boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
         });
         for (const l of losers.rows) {
           await sendApplicationRejected({
-            pool, event: ev, to: { email: l.contact_email, name: l.contact_name },
+            pool, event: ev, to: { email: l.contact_email, name: l.contact_name }, lang: l.lang,
             companyName: l.company_name, packageName: ep.name, note: l.review_note,
           }).catch(() => {});
         }
@@ -187,7 +187,7 @@ export default function exhibitAdminRoutes(pool) {
         `SELECT p.name FROM event_packages ep JOIN exhibit_packages p ON p.id=ep.package_id WHERE ep.id=$1`,
         [app.event_package_id])).rows[0];
       sendApplicationRejected({
-        pool, event: ev, to: { email: app.contact_email, name: app.contact_name },
+        pool, event: ev, to: { email: app.contact_email, name: app.contact_name }, lang: app.lang,
         companyName: app.company_name, packageName: ep ? ep.name : 'your package', note: req.body.note,
       }).catch(e => console.error('rejection email', e.message));
       res.json({ ok: true });
@@ -697,7 +697,7 @@ export default function exhibitAdminRoutes(pool) {
         const client = await pool.connect();
         try {
           const { token, expires_at } = await issueMagicLink(client, u.id, 'login');
-          await sendExhibitorLoginLink({ event: x.event, to: { email: u.email, name: u.name }, token, expiresAt: expires_at });
+          await sendExhibitorLoginLink({ pool, event: x.event, to: { email: u.email, name: u.name }, token, expiresAt: expires_at });
         } catch (e) { failed.push(u.email); console.error('resend link failed', u.id, e.message); }
         finally { client.release(); }
       }

@@ -20,6 +20,7 @@ import { appLink } from './app-links.js';
 import { sendRawEmail, getEventTemplate } from './email-templates.js';
 import { emailShell } from './exhibitor-emails.js';
 import { mergeInvite as merge } from './invitations.js';
+import { t, tf, localeFor, emailLang } from './i18n.js';
 import { pushToParty } from './push.js';
 import { fireWebhooks } from './webhooks.js';
 import { safeTz, resolveLocalTime, resolveLocalTimes } from './tz.js';
@@ -89,7 +90,7 @@ export async function loadParty(pool, event, { registrantId = null, exhibitorId 
   }
   if (!registrantId) return null;
   const { rows } = await pool.query(
-    `SELECT r.id, r.full_name, r.email, r.exhibitor_id, r.meeting_slot_minutes, r.meetings_opt_out, r.qr_code
+    `SELECT r.id, r.full_name, r.email, r.exhibitor_id, r.meeting_slot_minutes, r.meetings_opt_out, r.qr_code, r.lang
        FROM registrants r
       WHERE r.id = $1 AND r.event_id = $2 AND r.status NOT IN ('cancelled','rejected')`,
     [registrantId, event.id]);
@@ -98,7 +99,7 @@ export async function loadParty(pool, event, { registrantId = null, exhibitorId 
   if (r.exhibitor_id) return loadParty(pool, event, { exhibitorId: r.exhibitor_id });
   return {
     kind: 'attendee', id: r.id, name: r.full_name, email: r.email,
-    slot_minutes: r.meeting_slot_minutes, opt_out: r.meetings_opt_out, qr_code: r.qr_code,
+    slot_minutes: r.meeting_slot_minutes, opt_out: r.meetings_opt_out, qr_code: r.qr_code, lang: r.lang,
   };
 }
 
@@ -637,21 +638,21 @@ export async function respondToMeeting(pool, event, meetingId, party, action, {
 async function contactsFor(pool, event, { registrantId, exhibitorId }) {
   if (exhibitorId) {
     const { rows } = await pool.query(
-      `SELECT eu.id, eu.email, eu.name, x.company_name
+      `SELECT eu.id, eu.email, eu.name, x.company_name, x.lang
          FROM exhibitor_users eu JOIN exhibitors x ON x.id = eu.exhibitor_id
         WHERE eu.exhibitor_id = $1`, [exhibitorId]);
     return { name: rows[0]?.company_name || '', people: rows, exhibitorUserIds: rows.map(r => r.id), registrantIds: [] };
   }
   const { rows } = await pool.query(
-    `SELECT id, email, full_name AS name, qr_code FROM registrants WHERE id = $1`, [registrantId]);
+    `SELECT id, email, full_name AS name, qr_code, lang FROM registrants WHERE id = $1`, [registrantId]);
   return { name: rows[0]?.name || '', people: rows, exhibitorUserIds: [], registrantIds: rows.map(r => r.id) };
 }
 
-function whenLabel(event, m) {
+function whenLabel(event, m, lang = 'en') {
   const tz = safeTz(event.timezone);
-  const f = (d) => new Date(d).toLocaleString('en-US',
+  const f = (d) => new Date(d).toLocaleString(localeFor(lang),
     { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return `${f(m.starts_at)} – ${new Date(m.ends_at).toLocaleTimeString('en-US', { timeZone: tz, hour: '2-digit', minute: '2-digit' })}`;
+  return `${f(m.starts_at)} – ${new Date(m.ends_at).toLocaleTimeString(localeFor(lang), { timeZone: tz, hour: '2-digit', minute: '2-digit' })}`;
 }
 
 // ── editable templates ──────────────────────────────────────────────────
@@ -669,42 +670,50 @@ const MEETING_TEMPLATES = {
     key: 'meeting_requested', name: 'Meeting requested', heading: 'New meeting request',
     subject: 'New meeting request — {{event_title}}',
     body_html: '{{details}}<p>Approve it, decline it or suggest another time from your meetings screen.</p>',
+  ar: { subject: 'طلب اجتماع جديد — {{event_title}}', body_html: '{{details}}<p>يمكنك قبوله أو رفضه أو اقتراح وقت آخر من شاشة اجتماعاتك.</p>' },
   },
   booked: {
     key: 'meeting_booked', name: 'Meeting booked with you', heading: 'A meeting has been booked with you',
     subject: 'A meeting has been booked with you — {{event_title}}',
     body_html: '{{details}}<p>This meeting is confirmed — the organizer has meetings set to be accepted automatically.</p>',
+  ar: { subject: 'حُجز اجتماع معك — {{event_title}}', body_html: '{{details}}<p>هذا الاجتماع مؤكد، إذ ضبط المنظّم الاجتماعات لتُقبل تلقائياً.</p>' },
   },
   scheduled: {
     key: 'meeting_scheduled', name: 'Meeting scheduled by the organizer', heading: 'The organizer has scheduled a meeting for you',
     subject: 'The organizer has scheduled a meeting for you — {{event_title}}',
     body_html: '{{details}}<p>This one is already confirmed. If you cannot make it, cancel it from your meetings screen so the other side knows.</p>',
+  ar: { subject: 'حدّد المنظّم اجتماعاً لك — {{event_title}}', body_html: '{{details}}<p>هذا الاجتماع مؤكد مسبقاً. إذا تعذّر عليك الحضور، فألغِه من شاشة اجتماعاتك ليعلم الطرف الآخر.</p>' },
   },
   accept: {
     key: 'meeting_confirmed', name: 'Meeting confirmed', heading: 'Your meeting is confirmed',
     subject: 'Your meeting is confirmed — {{event_title}}',
     body_html: '{{details}}',
+    ar: { subject: 'تم تأكيد اجتماعك — {{event_title}}', body_html: '{{details}}' },
   },
   decline: {
     key: 'meeting_declined', name: 'Meeting declined', heading: 'Meeting declined',
     subject: 'Meeting declined — {{event_title}}',
     body_html: '{{details}}',
+    ar: { subject: 'رُفض الاجتماع — {{event_title}}', body_html: '{{details}}' },
   },
   propose: {
     key: 'meeting_reproposed', name: 'Different time suggested', heading: 'A different time was suggested',
     subject: 'A different time was suggested — {{event_title}}',
     body_html: '{{details}}',
+    ar: { subject: 'اقتُرح وقت آخر — {{event_title}}', body_html: '{{details}}' },
   },
   cancel: {
     key: 'meeting_cancelled', name: 'Meeting cancelled', heading: 'Meeting cancelled',
     subject: 'Meeting cancelled — {{event_title}}',
     body_html: '{{details}}',
+    ar: { subject: 'أُلغي الاجتماع — {{event_title}}', body_html: '{{details}}' },
   },
 };
 export const MEETING_SUMMARY_TEMPLATE = {
   key: 'meeting_summary', name: 'Meeting picks summary',
   subject: 'Your meetings at {{event_title}}',
   body_html: '{{picks_table}}{{pending_line}}{{missed_line}}',
+  ar: { subject: 'اجتماعاتك في {{event_title}}', body_html: '{{picks_table}}{{pending_line}}{{missed_line}}' },
 };
 export const MEETING_TEMPLATE_DEFAULTS = [...Object.values(MEETING_TEMPLATES), MEETING_SUMMARY_TEMPLATE];
 
@@ -722,42 +731,49 @@ async function notify(pool, event, m, kind) {
               : kind === 'booked'    ? [[to, from]]
               : [[from, to]];
 
-  const when = whenLabel(event, m);
-  const where = m.location ? `<br/>Where: <strong>${esc(m.location)}</strong>` : '';
-
   // A booking the recipient can still answer is a different email from one that
   // was auto-accepted on arrival, so it gets its own key rather than a tag the
   // organizer has to reason about.
   const canAnswer = kind === 'booked' && m.status === 'pending';
   const dflt = MEETING_TEMPLATES[canAnswer ? 'requested' : kind] || MEETING_TEMPLATES.cancel;
-  const tpl = await getEventTemplate(pool, event.id, dflt.key, dflt);
+  // Each person reads it in their own language, so the template and the facts
+  // are built per language, once.
+  const tplFor = new Map();
+  const template = async (L) => {
+    if (!tplFor.has(L)) tplFor.set(L, await getEventTemplate(pool, event.id, dflt.key, dflt, L));
+    return tplFor.get(L);
+  };
 
   for (const [recipient, other] of sides) {
-    const vars = {
-      event_title: esc(event.title || 'Event'),
-      other_name: esc(other.name),
-      when: esc(when),
-      where_line: where,
-      note_line: m.note ? `<p>“${esc(m.note)}”</p>` : '',
-      proposed_line: kind === 'propose' && m.proposed_starts_at
-        ? `<p>Suggested instead: <strong>${esc(whenLabel(event, { starts_at: m.proposed_starts_at, ends_at: m.proposed_ends_at }))}</strong></p>` : '',
-      response_note_line: m.response_note ? `<p>“${esc(m.response_note)}”</p>` : '',
+    const varsFor = (L) => {
+      const vars = {
+        event_title: esc(event.title || t(L, 'Event')),
+        other_name: esc(other.name),
+        when: esc(whenLabel(event, m, L)),
+        where_line: m.location ? `<br/>${tf(L, 'Where: {place}', { place: `<strong>${esc(m.location)}</strong>` })}` : '',
+        note_line: m.note ? `<p>“${esc(m.note)}”</p>` : '',
+        proposed_line: kind === 'propose' && m.proposed_starts_at
+          ? `<p>${tf(L, 'Suggested instead: {when}', { when: `<strong>${esc(whenLabel(event, { starts_at: m.proposed_starts_at, ends_at: m.proposed_ends_at }, L))}</strong>` })}</p>` : '',
+        response_note_line: m.response_note ? `<p>“${esc(m.response_note)}”</p>` : '',
+      };
+      // The whole who/when/where block as one tag, so the common case is a body
+      // an organizer can top and tail without reassembling four tags correctly.
+      vars.details = `<p><strong>${vars.other_name}</strong> — ${vars.when}${vars.where_line}</p>`
+        + vars.note_line + vars.proposed_line + vars.response_note_line;
+      return vars;
     };
-    // The whole who/when/where block as one tag, so the common case is a body
-    // an organizer can top and tail without reassembling four tags correctly.
-    vars.details = `<p><strong>${vars.other_name}</strong> — ${vars.when}${vars.where_line}</p>`
-      + vars.note_line + vars.proposed_line + vars.response_note_line;
-    const body = merge(tpl.body_html, vars);
-    const subject = merge(tpl.subject, vars);
 
     for (const p of recipient.people) {
       if (!p.email) continue;
+      const L = emailLang(event, p.lang);
+      const tpl = await template(L);
+      const vars = varsFor(L);
       // Attendees carry their personal link; exhibitors sign in to the portal.
-      const url = appLink(event, `/meetings?m=${m.id}`, p.qr_code);
+      const url = appLink(event, `/meetings?m=${m.id}${L === 'ar' ? '&lang=ar' : ''}`, p.qr_code);
       sendRawEmail({
         toEmail: p.email, toName: p.name, fromName: event.title,
-        subject,
-        html: emailShell({ event, heading: dflt.heading, body, cta: 'Open my meetings', ctaUrl: url }),
+        subject: merge(tpl.subject, vars),
+        html: emailShell({ event, lang: L, heading: t(L, dflt.heading), body: merge(tpl.body_html, vars), cta: t(L, 'Open my meetings'), ctaUrl: url }),
       }).then(r => { if (!r.ok) console.error('meeting email', p.email, r.error); })
         .catch(e => console.error('meeting email', e.message));
     }
@@ -768,7 +784,7 @@ async function notify(pool, event, m, kind) {
       // The push title stays the built-in heading, not the (editable) subject:
       // a phone banner has room for about six words and no event name.
       title: dflt.heading,
-      body: `${other.name} — ${when}`,
+      body: `${other.name} — ${whenLabel(event, m)}`,
       data: { type: 'meeting', meeting_id: m.id, status: m.status, event_id: event.id },
     });
   }
@@ -886,37 +902,38 @@ export async function bookFromRegistration(pool, event, registrantId, picks) {
 
 async function sendRegistrationSummary(pool, event, attendee, booked, missed) {
   if (!attendee.email) return;
+  const L = emailLang(event, attendee.lang);
   const anyPending = booked.some(m => m.status === 'pending');
   const rows = booked.map(m =>
     `<tr><td style="padding:6px 12px 6px 0;"><strong>${esc(m.to.name)}</strong></td>` +
-    `<td style="padding:6px 12px 6px 0;">${esc(whenLabel(event, m))}</td>` +
+    `<td style="padding:6px 12px 6px 0;">${esc(whenLabel(event, m, L))}</td>` +
     `<td style="padding:6px 0;">${esc(m.location || '')}</td>` +
-    `<td style="padding:6px 0 6px 12px;">${esc(m.status === 'confirmed' ? 'Confirmed' : 'Awaiting reply')}</td></tr>`).join('');
+    `<td style="padding:6px 0 6px 12px;">${esc(t(L, m.status === 'confirmed' ? 'Confirmed' : 'Awaiting reply'))}</td></tr>`).join('');
 
-  const tpl = await getEventTemplate(pool, event.id, MEETING_SUMMARY_TEMPLATE.key, MEETING_SUMMARY_TEMPLATE);
+  const tpl = await getEventTemplate(pool, event.id, MEETING_SUMMARY_TEMPLATE.key, MEETING_SUMMARY_TEMPLATE, L);
   const vars = {
-    event_title: esc(event.title || 'the event'),
+    event_title: esc(event.title || t(L, 'the event')),
     // The table is generated, never authored: it is one tag the organizer
     // places, not a layout they maintain.
     picks_table: booked.length
-      ? `<p>These are the meetings you picked while registering:</p>` +
+      ? `<p>${t(L, 'These are the meetings you picked while registering:')}</p>` +
         `<table style="font-size:13.5px;border-collapse:collapse;">${rows}</table>` : '',
     pending_line: anyPending
-      ? `<p>The ones marked <em>awaiting reply</em> are with the exhibitor now — you'll get an email when they confirm, and they may suggest a different time.</p>` : '',
+      ? `<p>${t(L, "The ones marked <em>awaiting reply</em> are with the exhibitor now — you'll get an email when they confirm, and they may suggest a different time.")}</p>` : '',
     missed_line: missed.length
-      ? `<p><strong>We could not hold ${missed.length === 1 ? 'one slot' : `${missed.length} slots`}:</strong> ` +
-        missed.map(x => esc(`${x.name} — ${x.reason}`)).join('; ') +
-        `. Pick another time from your meetings screen.</p>` : '',
+      ? `<p><strong>${tf(L, missed.length === 1 ? 'We could not hold one slot:' : 'We could not hold {n} slots:', { n: missed.length })}</strong> ` +
+        missed.map(x => esc(`${x.name} — ${t(L, x.reason)}`)).join('; ') +
+        `. ${t(L, 'Pick another time from your meetings screen.')}</p>` : '',
   };
 
-  const url = appLink(event, '/meetings', attendee.qr_code);
+  const url = appLink(event, L === 'ar' ? '/meetings?lang=ar' : '/meetings', attendee.qr_code);
   const r = await sendRawEmail({
     toEmail: attendee.email, toName: attendee.name, fromName: event.title,
     subject: merge(tpl.subject, vars),
     html: emailShell({
-      event, heading: booked.length ? 'Your meetings are requested' : 'About your meeting picks',
-      body: merge(tpl.body_html, vars), cta: 'Open my meetings', ctaUrl: url,
-      footNote: 'Cancel or rebook any of these from your meetings screen — the exhibitor is told either way.',
+      event, lang: L, heading: t(L, booked.length ? 'Your meetings are requested' : 'About your meeting picks'),
+      body: merge(tpl.body_html, vars), cta: t(L, 'Open my meetings'), ctaUrl: url,
+      footNote: t(L, 'Cancel or rebook any of these from your meetings screen — the exhibitor is told either way.'),
     }),
   });
   if (!r.ok) console.error('registration meeting summary', attendee.email, r.error);

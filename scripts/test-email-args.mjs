@@ -1,6 +1,7 @@
 // scripts/test-email-args.mjs
 //
-// Every sender in exhibitor-emails.js that needs `pool` is GIVEN one.
+// Every email sender that needs `pool` is GIVEN one (exhibitor, submission,
+// speaker and networking emails all look up an editable template).
 //
 // Those senders look up the event's own override template first
 // (`getEventTemplate(pool, event.id, …)`), so a call site that forgets `pool`
@@ -28,13 +29,15 @@ import path from 'path';
 const ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Za-z]:)/, '$1'), '..');
 
-const MODULE = 'exhibitor-emails.js';
+const MODULES = ['exhibitor-emails.js', 'submission-emails.js', 'speaker-emails.js', 'networking-emails.js'];
 
 // ── which senders declare `pool` in their options object ───────────────────
-const src = fs.readFileSync(path.join(ROOT, MODULE), 'utf8');
 const needsPool = new Set();
-for (const m of src.matchAll(/^export async function (\w+)\(\{([^}]*)\}/gm)) {
-  if (/(^|[\s,])pool([\s,]|$)/.test(m[2])) needsPool.add(m[1]);
+for (const MODULE of MODULES) {
+  const src = fs.readFileSync(path.join(ROOT, MODULE), 'utf8');
+  for (const m of src.matchAll(/^export async function (\w+)\(\{([^}]*)\}/gm)) {
+    if (/(^|[\s,])pool([\s,]|$)/.test(m[2])) needsPool.add(m[1]);
+  }
 }
 
 // ── every call site in the repo ────────────────────────────────────────────
@@ -72,10 +75,10 @@ function optionKeys(s, from) {
 const fails = [];
 let checked = 0;
 
-if (!needsPool.size) fails.push(`read no pool-taking senders out of ${MODULE} — did it change shape?`);
+if (!needsPool.size) fails.push(`read no pool-taking senders out of ${MODULES.join(', ')} — did they change shape?`);
 
 for (const f of walk(ROOT)) {
-  if (f.endsWith(MODULE) || /[\\/]scripts[\\/]/.test(f)) continue;
+  if (MODULES.some(m => f.endsWith(m)) ||/[\\/]scripts[\\/]/.test(f)) continue;
   const s = fs.readFileSync(f, 'utf8');
   for (const fn of needsPool) {
     // Only an object-literal call can be checked this way; a spread of a

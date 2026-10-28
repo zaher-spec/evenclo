@@ -202,7 +202,7 @@ export default function reviewAdminRoutes(pool) {
         `SELECT COUNT(*)::int AS n, MIN(due_at) AS due
            FROM review_assignments WHERE reviewer_id = $1 AND status <> 'declined'`, [rv.id]);
       await sendReviewerInvite({
-        event: ev, to: { email: rv.email, name: rv.full_name },
+        pool, event: ev, to: { email: rv.email, name: rv.full_name }, lang: rv.preferred_language,
         token: link.token, expiresAt: link.expires_at,
         assignedCount: rows[0].n, dueAt: rows[0].due,
       });
@@ -418,7 +418,7 @@ export default function reviewAdminRoutes(pool) {
         ? req.body.reviewer_ids : null;
 
       const { rows } = await pool.query(
-        `SELECT r.id, r.email, r.full_name, r.portal_token_hash,
+        `SELECT r.id, r.email, r.full_name, r.portal_token_hash, r.preferred_language,
                 COUNT(ra.id)::int AS pending, MIN(ra.due_at) AS due_at
            FROM reviewers r
            JOIN review_assignments ra ON ra.reviewer_id = r.id AND ra.status IN ('assigned','accepted')
@@ -436,7 +436,7 @@ export default function reviewAdminRoutes(pool) {
         const link = await issueLink(pool, 'reviewer', r.id);
         try {
           await sendReviewerReminder({
-            event: ev, to: { email: r.email, name: r.full_name },
+            pool, event: ev, to: { email: r.email, name: r.full_name }, lang: r.preferred_language,
             token: link.token, pending: r.pending, dueAt: r.due_at,
           });
           sent++;
@@ -563,7 +563,8 @@ export default function reviewAdminRoutes(pool) {
 
       const { rows } = await pool.query(
         `SELECT d.*, s.reference_code, s.title, s.final_score,
-                sub.id AS submitter_id, sub.email AS submitter_email, sub.full_name AS submitter_name
+                sub.id AS submitter_id, sub.email AS submitter_email, sub.full_name AS submitter_name,
+                sub.preferred_language
            FROM decisions d
            JOIN submissions s ON s.id = d.submission_id
            JOIN submitters sub ON sub.id = s.submitting_author_id
@@ -586,7 +587,7 @@ export default function reviewAdminRoutes(pool) {
         const link = await issueLink(pool, 'submitter', d.submitter_id);
         try {
           await sendDecisionLetter({
-            event: ev, to: { email: d.submitter_email, name: d.submitter_name },
+            event: ev, to: { email: d.submitter_email, name: d.submitter_name }, lang: d.preferred_language,
             submission: d, subject, bodyHtml, token: link.token,
           });
         } catch (err) {

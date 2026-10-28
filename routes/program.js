@@ -702,7 +702,7 @@ export default function programRoutes(pool) {
       let sent;
       try {
         sent = await sendSpeakerPortalLink({
-          event: ev, to: { email: sp.email, name: sp.full_name },
+          pool, event: ev, to: { email: sp.email, name: sp.full_name },
           token, expiresAt: expires_at, sessionCount: n,
         });
       } catch (e) {

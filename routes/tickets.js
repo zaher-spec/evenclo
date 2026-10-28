@@ -886,12 +886,14 @@ export function paymentsPublicRoutes(pool) {
       // reserved registrant (not confirmed until paid)
       const reg = (await client.query(
         `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
-           attendee_type_id, status, payment_status, qr_code, ticket_id, ip_address)
-         VALUES ($1,$2,$3,$4,$5,$6,'pending','pending',$7,$8,$9) RETURNING *`,
+           attendee_type_id, status, payment_status, qr_code, ticket_id, ip_address, lang)
+         VALUES ($1,$2,$3,$4,$5,$6,'pending','pending',$7,$8,$9,$10) RETURNING *`,
         // buyer.phone was gathered by the form and dropped on the floor here too.
+        // lang picks the confirmation email's language; group members inherit it.
         [ev.id, buyer.email, buyer.full_name, normalizePhone(buyer.phone) || buyer.phone || null,
          !!(buyer.whatsapp_opt_in && ev.whatsapp_enabled),
-         attendee_type_id || null, crypto.randomUUID(), lineItems[0].ticket_id, req.ip || null])).rows[0];
+         attendee_type_id || null, crypto.randomUUID(), lineItems[0].ticket_id, req.ip || null,
+         req.lang === 'ar' ? 'ar' : 'en'])).rows[0];
       const bad = await saveRegistrationAnswers(client, {
         eventId: ev.id, registrantId: reg.id, fields, responses, lang: req.lang });
       if (bad) {
@@ -1172,7 +1174,7 @@ export async function settlePaidOrder(pool, order, verified) {
         // The buyer, and only the buyer, is pointed at the group screen — the
         // query above puts them first. A colleague's mail is about their own
         // ticket.
-        groupLink: party.length > 1 && reg.id === party[0].id && reg.qr_code ? groupLinkFor(ev, reg.qr_code) : null,
+        groupLink: party.length > 1 && reg.id === party[0].id && reg.qr_code ? groupLinkFor(ev, reg.qr_code, reg.lang) : null,
         groupSize: reg.id === party[0].id ? party.length : 0,
         shareLink: shareLinkFor(ev, reg.qr_code),
       });

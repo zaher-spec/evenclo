@@ -4,12 +4,14 @@ import { toCsv } from '../csv-util.js';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, isEmail, ownRoutes } from '../auth.js';
 import { sendConfirmationEmail } from '../email.js';
-import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, qrImagesFor } from '../email-templates.js';
+import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, sendRegistrationStatusEmail, qrImagesFor, dirWrap } from '../email-templates.js';
 import { SEAT_LABEL_SQL } from './seating-admin.js';
 import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 import { applyLocalFields, safeTz } from '../tz.js';
+import { localeFor } from '../i18n.js';
+import { BUILTIN_EMAIL_DEFAULTS } from '../email-defaults.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { streamPrivateFile, deletePrivateFile } from '../private-upload.js';
 
@@ -217,6 +219,10 @@ export default function registrantsRoutes(pool) {
         const ev = await ownEvent(reg.event_id, req.user.tenant_id);
         if (ev) await promoteAfterFreedSeats(ev, [{ attendee_type_id: reg.attendee_type_id }], req.user.id);
       }
+      if (rows[0].status !== reg.status) {
+        const ev = await ownEvent(reg.event_id, req.user.tenant_id);
+        if (ev) await notifyStatus(ev, [rows[0]], req.user.id);
+      }
       await audit(req, reg.event_id, 'registrant.update', 'registrant', reg.id, { fields: Object.keys(b) });
       res.json(rows[0]);
     } catch (err) { next(err); }
@@ -254,8 +260,12 @@ export default function registrantsRoutes(pool) {
         const { rows: freed } = value !== 'confirmed'
           ? await pool.query(`SELECT attendee_type_id FROM registrants WHERE event_id = $1 AND id = ANY($2::uuid[]) AND status = 'confirmed'`, [ev.id, ids])
           : { rows: [] };
-        result = await pool.query(`UPDATE registrants SET status = $3 WHERE event_id = $1 AND id = ANY($2::uuid[])`, [ev.id, ids, value]);
+        result = await pool.query(
+          `WITH prev AS (SELECT id, status FROM registrants WHERE event_id = $1 AND id = ANY($2::uuid[]))
+           UPDATE registrants r SET status = $3 FROM prev WHERE r.id = prev.id
+           RETURNING r.*, prev.status AS prev_status`, [ev.id, ids, value]);
         await promoteAfterFreedSeats(ev, freed, req.user.id);
+        await notifyStatus(ev, result.rows.filter(r => r.prev_status !== r.status), req.user.id);
       } else if (action === 'add_tag' && value) {
         result = await pool.query(
           `UPDATE registrants SET tags = array_append(tags, $3) WHERE event_id = $1 AND id = ANY($2::uuid[]) AND NOT ($3 = ANY(tags))`,
@@ -457,7 +467,9 @@ export default function registrantsRoutes(pool) {
       return await sendConfirmationEmail({
         toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
         eventTitle: ev.title, eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
-        eventDate: ev.starts_at,
+        eventDate: ev.starts_at
+          ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' })
+          : null,
         lang: reg.lang,
       });
     } catch (e) { return { ok: false, error: e.message }; }
@@ -546,6 +558,15 @@ export default function registrantsRoutes(pool) {
       res.json(rows);
     } catch (err) { next(err); }
   });
+
+  // Waitlisted and rejected people are told, in their own language. Confirmed
+  // ones are not mailed from here: a ticket goes out through approve/resend.
+  async function notifyStatus(ev, regs, userId) {
+    for (const reg of regs) {
+      const r = await sendRegistrationStatusEmail(pool, ev, reg, reg.status);
+      if (r) await logComm(ev.id, reg.id, 'registration_' + reg.status, reg.status, r, userId);
+    }
+  }
 
   // ---------- waitlist auto-promotion ----------
   // When a confirmed seat frees up for an attendee type that has a capacity,
@@ -1012,10 +1033,10 @@ export default function registrantsRoutes(pool) {
       const { rows } = await pool.query(
         `SELECT id, key, name, subject, body_html, lang, updated_at FROM email_templates
          WHERE event_id = $1 ORDER BY (key IS NULL), lang, updated_at DESC`, [ev.id]);
-      // has_confirmation_override stays keyed on the English row: that is the one
-      // the send path falls back to, so an Arabic-only override is not a
-      // complete override.
-      res.json({ templates: rows,
+      // has_confirmation_override stays keyed on the English row. `defaults` is
+      // every editable email's built-in text in both languages, so the editor
+      // never keeps a second copy of it.
+      res.json({ templates: rows, defaults: BUILTIN_EMAIL_DEFAULTS,
         has_confirmation_override: rows.some(t => t.key === 'confirmation' && t.lang === 'en') });
     } catch (err) { next(err); }
   });
@@ -1028,22 +1049,9 @@ export default function registrantsRoutes(pool) {
       // Each language is its own row, so the same key can exist twice.
       const lang = req.body.lang === 'ar' ? 'ar' : 'en';
       if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
-      // Built-in, keyed templates the email editor can manage. 'invitation' and
-      // 'invited_confirmation' are the invitation-workflow emails; the three
-      // exhibitor_application_* keys are the booth application lifecycle
-      // (exhibitor-emails.js) — first-class here so the editor can create/edit
-      // them like the confirmation template.
-      const BUILTIN_KEYS = [
-        'confirmation', 'invitation', 'invited_confirmation', 'attendee_signin_code',
-        'exhibitor_application_pending', 'exhibitor_application_approved', 'exhibitor_application_rejected',
-        'exhibitor_staff_badge_ready', 'exhibitor_booth_confirmed', 'exhibitor_transfer_received',
-        'exhibitor_lead_capture', 'exhibitor_password_link', 'exhibitor_signin_code',
-        'exhibitor_rebook_invite', 'exhibitor_requirement_due',
-        'exhibitor_submission_approved', 'exhibitor_submission_rejected',
-        'meeting_requested', 'meeting_booked', 'meeting_scheduled', 'meeting_confirmed',
-        'meeting_declined', 'meeting_reproposed', 'meeting_cancelled', 'meeting_summary',
-      ];
-      if (key && !BUILTIN_KEYS.includes(key)) return res.status(400).json({ error: 'Unknown built-in key' });
+      // Built-in, keyed templates the email editor can manage: every key in
+      // email-defaults.js. Each language is its own row.
+      if (key && !Object.hasOwn(BUILTIN_EMAIL_DEFAULTS, key)) return res.status(400).json({ error: 'Unknown built-in key' });
       let row;
       if (key) {
         const { rows } = await pool.query(
@@ -1120,12 +1128,19 @@ export default function registrantsRoutes(pool) {
          WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
       if (!regs.length) return res.json({ sent: 0, failed: 0, total: 0 });
 
+      // Same rule as the scheduled processor: an Arabic sibling (same name,
+      // lang='ar') goes to whoever registered in Arabic.
+      const { rows: sibs } = await pool.query(
+        `SELECT lang, subject, body_html FROM email_templates WHERE event_id = $1 AND name = $2`, [ev.id, tpl.name]);
+      const arTpl = sibs.find(s => s.lang === 'ar');
       let sent = 0, failed = 0;
       for (const reg of regs) {
+        const lang = reg.lang === 'ar' && arTpl ? 'ar' : 'en';
+        const v = lang === 'ar' ? arTpl : tpl;
         const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
-          subject: renderMergeTags(tpl.subject, reg, ev),
-          html: renderMergeTags(tpl.body_html, reg, ev), qrCodeValue: reg.qr_code });
-        await logComm(ev.id, reg.id, 'campaign:' + tpl.name, renderMergeTags(tpl.subject, reg, ev), r, req.user.id);
+          subject: renderMergeTags(v.subject, reg, ev),
+          html: dirWrap(renderMergeTags(v.body_html, reg, ev), lang), qrCodeValue: reg.qr_code });
+        await logComm(ev.id, reg.id, 'campaign:' + tpl.name, renderMergeTags(v.subject, reg, ev), r, req.user.id);
         if (r.ok !== false) sent++; else failed++;
       }
       await audit(req, ev.id, 'email.campaign', 'email_template', tpl.id, { name: tpl.name, sent, failed, audience });

@@ -195,10 +195,10 @@ export default function exhibitRoutes(pool) {
       // A-12 and the organizer picks. Approval is what creates the hold.
       const app = (await pool.query(
         `INSERT INTO package_applications
-           (event_id, event_package_id, preferred_unit_ids, company_name, contact_name, contact_email, contact_phone, form_response)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id, status, created_at`,
+           (event_id, event_package_id, preferred_unit_ids, company_name, contact_name, contact_email, contact_phone, form_response, lang)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id, status, created_at`,
         [ev.id, ep.id, prefs.length ? prefs : null, company_name.trim(), contact_name || null,
-         contact_email.trim(), contact_phone || null, JSON.stringify(answers)])).rows[0];
+         contact_email.trim(), contact_phone || null, JSON.stringify(answers), req.lang === 'ar' ? 'ar' : 'en'])).rows[0];
       const pkg = (await pool.query(
         `SELECT p.name FROM exhibit_packages p WHERE p.id = $1`, [ep.package_id])).rows[0];
       res.status(201).json({ application_id: app.id, status: app.status });
@@ -206,7 +206,7 @@ export default function exhibitRoutes(pool) {
       // Mail after responding: a bounced/slow send must not hold up the
       // applicant's confirmation.
       sendApplicationReceived({
-        pool, event: ev, to: { email: contact_email.trim(), name: contact_name },
+        pool, event: ev, to: { email: contact_email.trim(), name: contact_name }, lang: req.lang,
         companyName: company_name.trim(), packageName: pkg ? pkg.name : 'your package',
       }).catch(e => console.error('application received email', app.id, e.message));
     } catch (e) { next(e); }
@@ -274,7 +274,7 @@ export default function exhibitRoutes(pool) {
       await client.query('BEGIN');
       const { exhibitor } = await findOrCreateExhibitor(client, {
         eventId: ev.id, tenantId: ev.tenant_id, companyName: company_name.trim(),
-        taxId: tax_id, commercialRegister: commercial_register,
+        taxId: tax_id, commercialRegister: commercial_register, lang: req.lang,
       });
       await ensureExhibitorUser(client, exhibitor.id, { email: contact_email.trim(), name: contact_name, role: 'primary' });
 

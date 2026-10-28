@@ -118,7 +118,7 @@ export default function reviewRoutes(pool) {
         `SELECT COUNT(*)::int AS n, MIN(due_at) AS due FROM review_assignments
           WHERE reviewer_id = $1 AND status <> 'declined'`, [rv.id]);
       sendReviewerInvite({
-        event: req.event, to: { email, name: rv.full_name },
+        pool, event: req.event, to: { email, name: rv.full_name }, lang: rv.preferred_language,
         token: link.token, expiresAt: link.expires_at,
         assignedCount: rows[0].n, dueAt: rows[0].due,
       }).catch(err => console.error('reviewer link email failed:', err.message));
@@ -136,7 +136,7 @@ export default function reviewRoutes(pool) {
       if (!rv || rv.status === 'disabled') return res.json(ok);
       const { code, ttl_minutes } = await issueLoginCode(pool, 'reviewer', rv.id);
       sendLoginCode({
-        event: req.event, to: { email, name: rv.full_name },
+        pool, event: req.event, to: { email, name: rv.full_name }, lang: rv.preferred_language,
         code, minutes: ttl_minutes, audience: 'reviewer',
       }).catch(err => console.error('reviewer code email failed:', err.message));
       res.json(ok);

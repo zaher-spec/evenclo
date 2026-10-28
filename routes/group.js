@@ -31,8 +31,8 @@ import { eventOrigin } from '../lib/deployment.js';
 // Deliberately NOT appLink(): that hop hands the destination to the attendee
 // app, and the app has no group screen. A link that opens an installed app on
 // a page it does not have is worse than a link that opens the web.
-export function groupLinkFor(event, qrCode) {
-  return eventOrigin(event, '/group') + '?t=' + encodeURIComponent(qrCode);
+export function groupLinkFor(event, qrCode, lang) {
+  return eventOrigin(event, '/group') + '?t=' + encodeURIComponent(qrCode) + (lang === 'ar' ? '&lang=ar' : '');
 }
 
 export default function groupRoutes(pool) {

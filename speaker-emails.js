@@ -4,33 +4,52 @@
 // (emailShell), same origin helper, so a speaker's mail looks like an
 // exhibitor's and neither drifts when the branding changes.
 
-import { sendRawEmail } from './email-templates.js';
-import { emailShell, eventOrigin } from './exhibitor-emails.js';
+import { sendRawEmail, getEventTemplate } from './email-templates.js';
+import { emailShell, eventOrigin, withLang } from './exhibitor-emails.js';
+import { mergeInvite as merge } from './invitations.js';
 import { baseDomain } from './lib/deployment.js';
+import { t, tf, localeFor, emailLang } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export function speakerPortalUrl(event, token) {
-  return `${eventOrigin(event)}/speaker?t=${encodeURIComponent(token)}`;
+export function speakerPortalUrl(event, token, lang) {
+  return withLang(`${eventOrigin(event)}/speaker?t=${encodeURIComponent(token)}`, lang);
 }
 
-export async function sendSpeakerPortalLink({ event, to, token, expiresAt, sessionCount = 0 }) {
-  const url = speakerPortalUrl(event, token);
+export const DEFAULT_SPEAKER_PORTAL_LINK_TEMPLATE = {
+  key: 'speaker_portal_link', name: 'Speaker page link',
+  subject: 'Your speaker page — {{event_title}}',
+  body_html:
+    `<p>You are speaking at <strong>{{event_title}}</strong>. This link opens your own page — no password.</p>` +
+    `<p>There you can check {{sessions}} and the times, keep your photo and bio up to date, and <strong>upload your slides</strong> so nobody has to email them around.</p>`,
+  ar: {
+    subject: 'صفحة المتحدث — {{event_title}}',
+    body_html:
+      `<p>أنت متحدث في <strong>{{event_title}}</strong>. يفتح هذا الرابط صفحتك الخاصة دون كلمة مرور.</p>` +
+      `<p>يمكنك من خلالها مراجعة {{sessions}} ومواعيدها، وتحديث صورتك ونبذتك التعريفية، و<strong>رفع العرض التقديمي</strong> فلا يضطر أحد إلى تبادله بالبريد.</p>`,
+  },
+};
+
+// Speakers have no recorded language: the page they asked from, else the event's.
+export async function sendSpeakerPortalLink({ pool, event, to, token, expiresAt, sessionCount = 0, lang }) {
+  const L = emailLang(event, lang);
+  const tpl = await getEventTemplate(pool, event.id, DEFAULT_SPEAKER_PORTAL_LINK_TEMPLATE.key, DEFAULT_SPEAKER_PORTAL_LINK_TEMPLATE, L);
+  const url = speakerPortalUrl(event, token, L);
   const when = expiresAt
-    ? new Date(expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
+    ? new Date(expiresAt).toLocaleDateString(localeFor(L), { month: 'long', day: 'numeric', year: 'numeric' })
     : null;
-  const sessions = sessionCount === 1 ? 'your session' : `your ${sessionCount} sessions`;
+  const sessions = sessionCount === 1 ? t(L, 'your session')
+    : sessionCount ? tf(L, 'your {n} sessions', { n: sessionCount }) : t(L, 'your sessions');
+  const vars = { event_title: esc(event.title), sessions: esc(sessions) };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || to.email,
-    subject: `Your speaker page — ${event.title}`,
+    subject: merge(tpl.subject, vars),
     html: emailShell({
-      event,
-      heading: 'Your speaker page',
-      body: `<p>You are speaking at <strong>${esc(event.title)}</strong>. This link opens your own page — no password.</p>
-             <p>There you can check ${esc(sessionCount ? sessions : 'your sessions')} and the times,
-                keep your photo and bio up to date, and <strong>upload your slides</strong> so nobody has to email them around.</p>`,
-      cta: 'Open my speaker page', ctaUrl: url,
-      footNote: `${when ? `This link works until ${esc(when)}. ` : ''}It's personal to you — anyone with it can edit your profile, so don't forward it. Times shown are the venue's local time.`,
+      event, lang: L,
+      heading: t(L, 'Your speaker page'),
+      body: merge(tpl.body_html, vars),
+      cta: t(L, 'Open my speaker page'), ctaUrl: url,
+      footNote: `${when ? tf(L, 'This link works until {when}. ', { when: esc(when) }) : ''}${t(L, "It's personal to you — anyone with it can edit your profile, so don't forward it. Times shown are the venue's local time.")}`,
     }),
   });
 }

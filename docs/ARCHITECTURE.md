@@ -1977,6 +1977,46 @@ confirmed (a paid order settling, and an application approved) for that reason.
 `session.checkin` fires only on a real first scan — a re-entry is not a new fact
 and would give an integrator duplicates from every door.
 
+## Email language and the email editor
+
+Every email goes out in its recipient's language, and every link in it opens
+the pages in that language (`?lang=ar`, which server.js keeps in a cookie).
+`i18n.js#emailLang(event, lang)` decides: the recipient's recorded language
+wins, otherwise the event's `locale`, and an event with `arabic_enabled = false`
+never sends Arabic. What is recorded where:
+
+- registrants: `lang`, the form they registered in (030). Paid checkout and
+  accepted invitations write it too; a group's members inherit the buyer's.
+- exhibitors: `exhibitors.lang` and `package_applications.lang` (114), the
+  apply/buy page's language. `exhibitor-emails.js#exhibitorLang` looks it up
+  by the address being written to, so no caller carries it. NULL = unknown.
+- authors and reviewers: `preferred_language` (066/067).
+- speakers and invitees: nothing, so the event's language.
+
+Staff emails (team invites, password resets, demo requests, a speaker's change
+request to the organizer) stay English: the dashboard is English.
+
+**Templates.** Every keyed default carries its Arabic copy as `.ar`, and
+`getEventTemplate(pool, eventId, key, fallback, lang)` falls back to it when the
+event has no row in that language. There is no English fallback for an Arabic
+recipient: a tenant who customised only English sends Arabic readers the
+built-in Arabic. `email-defaults.js` is the one map of every editable key with
+both languages; the save route accepts only its keys and the editor reads its
+text from `GET email-templates`, so admin.html's `BUILTIN_TEMPLATES` holds only
+name, category, hint and tags. The editor's English/Arabic tab edits the row
+for that language. A tenant's own (campaign) template pairs languages by
+**name**, and both send paths pick the Arabic sibling for Arabic registrants.
+`test-email-template-keys` holds that every key is in both lists, has Arabic,
+uses the same merge tags in both languages, and that every tag is documented.
+
+Fixed chrome (headings, buttons, footnotes) is not editable and goes through the
+`i18n.js` dictionary; `emailShell` takes `lang` for direction, font and dates.
+
+**Status emails.** `registration_pending` goes out when a public registration
+needs approval; `registration_waitlisted` and `registration_rejected` when the
+organizer moves someone there (single edit or bulk). Approval and promotion off
+the waitlist send the confirmation, as before.
+
 ## Scheduled work
 
 No queue system — `email-templates.js#processScheduledEmails` and `whatsapp.js#dispatchDueCampaigns` are invoked both from the `/internal/cron/*` endpoints (Cloud Scheduler, secret-gated) and opportunistically from request traffic, the latter going quiet by itself while Scheduler is healthy (see Route mounting above). A worker library is not the next step here: the fallback is already fire-and-forget and calls `next()` immediately, so it never adds latency to a request — the only cost is CPU and pool contention on the serving instance, which is what Scheduler plus the self-disabling stamp removes. The WhatsApp campaign dispatcher claims rows with `FOR UPDATE SKIP LOCKED` and skips already-messaged recipients so concurrent/retried runs never double-send.

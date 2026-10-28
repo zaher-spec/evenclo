@@ -96,7 +96,7 @@ export default function submitRoutes(pool) {
       // Never awaited past the response: a mail outage must not make the box
       // look broken to someone who will just press it again.
       sendAuthorLink({
-        event: req.event, to: { email, name: submitter.full_name },
+        pool, event: req.event, to: { email, name: submitter.full_name }, lang: submitter.preferred_language,
         token: link.token, expiresAt: link.expires_at,
       }).catch(err => console.error('author link email failed:', err.message));
       res.json(ok);
@@ -114,7 +114,7 @@ export default function submitRoutes(pool) {
       if (!submitter || submitter.status === 'disabled') return res.json(ok);
       const { code, ttl_minutes } = await issueLoginCode(pool, 'submitter', submitter.id);
       sendLoginCode({
-        event: req.event, to: { email, name: submitter.full_name },
+        pool, event: req.event, to: { email, name: submitter.full_name }, lang: submitter.preferred_language,
         code, minutes: ttl_minutes, audience: 'submitter',
       }).catch(err => console.error('author code email failed:', err.message));
       res.json(ok);
@@ -539,7 +539,7 @@ export default function submitRoutes(pool) {
       await client.query('COMMIT');
 
       sendSubmissionReceipt({
-        event, to: { email: submitter.email, name: submitter.full_name },
+        pool, event, to: { email: submitter.email, name: submitter.full_name }, lang: submitter.preferred_language,
         submission: saved, call: sub,
       }).catch(err => console.error('receipt email failed:', err.message));
 
@@ -858,7 +858,7 @@ export default function submitRoutes(pool) {
       } else {
         const link = await issueLink(pool, 'submitter', submitter.id);
         sendAuthorLink({
-          event: req.event, to: { email, name: submitter.full_name },
+          pool, event: req.event, to: { email, name: submitter.full_name }, lang: submitter.preferred_language,
           token: link.token, expiresAt: link.expires_at,
         }).catch(err => console.error('author link email failed:', err.message));
       }

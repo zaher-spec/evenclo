@@ -7,6 +7,7 @@ import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-mod
 import { agendaLinkFor } from './routes/agenda.js';
 import { groupLinkFor } from './routes/group.js';
 import { shareLinkFor } from './routes/share.js';
+import { localeFor, dirFor } from './i18n.js';
 
 export function renderMergeTags(str, reg, ev) {
   const first = (reg.full_name || '').split(/\s+/)[0] || '';
@@ -19,13 +20,16 @@ export function renderMergeTags(str, reg, ev) {
   const qrImg = reg.qr_code
     ? `<img src="cid:qrcode" alt="Your ticket QR" width="220" height="220" style="display:block;" />`
     : '';
+  // Dates and links follow the registrant's language, so an Arabic email's
+  // links open the Arabic pages.
+  const lang = reg.lang === 'ar' ? 'ar' : 'en';
   return String(str || '')
     .replace(/\{\{\s*first_name\s*\}\}/gi, first)
     .replace(/\{\{\s*full_name\s*\}\}/gi, reg.full_name || '')
     .replace(/\{\{\s*email\s*\}\}/gi, reg.email || '')
     .replace(/\{\{\s*ticket_type\s*\}\}/gi, reg.attendee_type_name || '')
     .replace(/\{\{\s*event_title\s*\}\}/gi, ev.title || '')
-    .replace(/\{\{\s*event_date\s*\}\}/gi, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '')
+    .replace(/\{\{\s*event_date\s*\}\}/gi, ev.starts_at ? new Date(ev.starts_at).toLocaleDateString(localeFor(lang), { month: 'long', day: 'numeric', year: 'numeric' }) : '')
     .replace(/\{\{\s*event_venue\s*\}\}/gi, [ev.venue_name, ev.venue_city].filter(Boolean).join(', '))
     .replace(/\{\{\s*qr_image\s*\}\}/gi, qrImg)
     .replace(/\{\{\s*qr_code\s*\}\}/gi, reg.qr_code || '')
@@ -38,11 +42,11 @@ export function renderMergeTags(str, reg, ev) {
     // Unlike {{survey_link}} this needs nothing from the caller — the qr_code
     // and the slug are already here — so it resolves in every send, which is
     // how an attendee ever finds their agenda in the first place.
-    .replace(/\{\{\s*agenda_link\s*\}\}/gi, reg.qr_code ? agendaLinkFor(ev, reg.qr_code) : '')
+    .replace(/\{\{\s*agenda_link\s*\}\}/gi, reg.qr_code ? agendaLinkFor(ev, reg.qr_code, lang) : '')
     // Resolves for everyone, like {{agenda_link}} and for the same reason: it
     // needs nothing but the qr_code. A solo attendee's group page is their own
     // registration, which is a real page and not an empty one.
-    .replace(/\{\{\s*group_link\s*\}\}/gi, reg.qr_code ? groupLinkFor(ev, reg.qr_code) : '')
+    .replace(/\{\{\s*group_link\s*\}\}/gi, reg.qr_code ? groupLinkFor(ev, reg.qr_code, lang) : '')
     // Empty unless the event offers sharing (routes/share.js#shareOffer), so a
     // template that uses it reads fine on an event that never switched it on.
     .replace(/\{\{\s*share_link\s*\}\}/gi, shareLinkFor(ev, reg.qr_code) || '');
@@ -78,27 +82,91 @@ export async function qrImagesFor(html, qrCodeValue) {
   }
 }
 
-// Prefer the row in the registrant's language, fall back to the English one.
-// ORDER BY puts the requested language first so a tenant who has only authored
-// English still gets their override rather than the built-in template.
+// Only the row in the registrant's language. Someone who registered in Arabic
+// gets an Arabic email: with no Arabic override that is the built-in Arabic
+// template, never the tenant's English override.
 async function getConfirmationOverride(pool, eventId, lang = 'en') {
   const { rows } = await pool.query(
     `SELECT subject, body_html, lang FROM email_templates
-      WHERE event_id = $1 AND key = 'confirmation' AND lang IN ($2, 'en')
-      ORDER BY (lang = $2) DESC LIMIT 1`, [eventId, lang]);
+      WHERE event_id = $1 AND key = 'confirmation' AND lang = $2`, [eventId, lang]);
   return rows[0] || null;
 }
 
 // One lookup for every keyed, editable email. Pinned to a language because
 // email_templates is unique on (event_id, key, lang) since migration 030 —
-// callers whose recipient has no recorded language pass 'en'. Returns the
-// caller's built-in default when the event never overrode it, so a fresh event
-// needs zero setup.
+// pass i18n.js#emailLang. Returns the caller's built-in default when the event
+// never overrode it, so a fresh event needs zero setup; every default carries
+// its Arabic copy as `.ar`.
 export async function getEventTemplate(pool, eventId, key, fallback, lang = 'en') {
+  const dflt = (lang === 'ar' && fallback && fallback.ar) || fallback;
+  // No event (a code covering several events at once) means no override.
+  if (!eventId) return dflt;
   const { rows } = await pool.query(
     `SELECT subject, body_html FROM email_templates WHERE event_id=$1 AND key=$2 AND lang=$3`,
     [eventId, key, lang]);
-  return rows[0] || fallback;
+  return rows[0] || dflt;
+}
+
+// A bare tenant-authored body has no <html dir>, so Arabic needs it said here.
+export function dirWrap(html, lang) {
+  return lang === 'ar' ? `<div dir="${dirFor(lang)}" style="text-align:right;">${html}</div>` : html;
+}
+
+// The editor's starting point for an override of the confirmation. With no
+// override the built-in email.js#sendConfirmationEmail goes out instead.
+export const DEFAULT_CONFIRMATION_TEMPLATE = {
+  key: 'confirmation', name: 'Confirmation / QR ticket',
+  subject: 'Your ticket for {{event_title}}',
+  body_html: "<p>Hi {{first_name}},</p><p>You're confirmed for <b>{{event_title}}</b> on {{event_date}} at {{event_venue}}.</p><p>Show this QR at the door:</p>{{qr_image}}<p>See you there!</p>",
+  ar: {
+    subject: 'تذكرتك لحضور {{event_title}}',
+    body_html: '<p>مرحباً {{first_name}}،</p><p>تم تأكيد حضورك في <b>{{event_title}}</b> بتاريخ {{event_date}} في {{event_venue}}.</p><p>أبرز رمز QR هذا عند الدخول:</p>{{qr_image}}<p>نتطلع إلى لقائك.</p>',
+  },
+};
+
+// The emails a registrant gets when their status is anything but a ticket.
+// Approval and waitlist promotion are tickets, so they reuse the confirmation.
+export const REGISTRATION_STATUS_TEMPLATES = {
+  pending: {
+    key: 'registration_pending', name: 'Registration awaiting approval',
+    subject: 'We have your registration — {{event_title}}',
+    body_html: '<p>Hi {{first_name}},</p><p>Thanks for registering for <strong>{{event_title}}</strong>. The organizer reviews registrations for this ticket type, and we will email your ticket as soon as yours is approved.</p><p>There is nothing else you need to do.</p>',
+    ar: {
+      subject: 'استلمنا تسجيلك في {{event_title}}',
+      body_html: '<p>مرحباً {{first_name}}،</p><p>شكراً لتسجيلك في <strong>{{event_title}}</strong>. يراجع المنظّم طلبات التسجيل لهذه الفئة، وسنرسل إليك تذكرتك فور الموافقة على طلبك.</p><p>لا يلزمك أي إجراء آخر.</p>',
+    },
+  },
+  waitlisted: {
+    key: 'registration_waitlisted', name: 'Added to the waitlist',
+    subject: "You're on the waitlist — {{event_title}}",
+    body_html: '<p>Hi {{first_name}},</p><p>You are on the waitlist for <strong>{{event_title}}</strong>. If a place opens up, it goes to the next person on the list, and we will email you your ticket straight away.</p>',
+    ar: {
+      subject: 'أنت على قائمة الانتظار في {{event_title}}',
+      body_html: '<p>مرحباً {{first_name}}،</p><p>أُضيف اسمك إلى قائمة الانتظار في <strong>{{event_title}}</strong>. إذا توفّر مكان، يُمنح للتالي في القائمة، وسنرسل إليك تذكرتك فوراً.</p>',
+    },
+  },
+  rejected: {
+    key: 'registration_rejected', name: 'Registration declined',
+    subject: 'Your registration for {{event_title}}',
+    body_html: "<p>Hi {{first_name}},</p><p>Thank you for your interest in <strong>{{event_title}}</strong>. We're not able to confirm your registration this time.</p>",
+    ar: {
+      subject: 'بشأن تسجيلك في {{event_title}}',
+      body_html: '<p>مرحباً {{first_name}}،</p><p>شكراً لاهتمامك بـ<strong>{{event_title}}</strong>. نعتذر، لا يمكننا تأكيد تسجيلك هذه المرة.</p>',
+    },
+  },
+};
+
+// Returns null for a status with no email (confirmed goes through the ticket).
+export async function sendRegistrationStatusEmail(pool, ev, reg, status) {
+  const dflt = REGISTRATION_STATUS_TEMPLATES[status];
+  if (!dflt || !reg.email) return null;
+  const lang = reg.lang === 'ar' ? 'ar' : 'en';
+  const tpl = await getEventTemplate(pool, ev.id, dflt.key, dflt, lang);
+  return sendRawEmail({
+    toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+    subject: renderMergeTags(tpl.subject, reg, ev),
+    html: dirWrap(renderMergeTags(tpl.body_html, reg, ev), lang),
+  });
 }
 
 // Returns { ok: true } or { ok: false, error }. It has NEVER thrown, and that
@@ -148,13 +216,14 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
 // Send the confirmation using the event's override when one exists;
 // callers fall back to the built-in sender when this returns null.
 export async function sendConfirmationViaOverride(pool, ev, reg) {
-  const tpl = await getConfirmationOverride(pool, ev.id, reg.lang === 'ar' ? 'ar' : 'en');
+  const lang = reg.lang === 'ar' ? 'ar' : 'en';
+  const tpl = await getConfirmationOverride(pool, ev.id, lang);
   if (!tpl) return null;
   reg = await withSeat(pool, reg, tpl.subject, tpl.body_html);
   return sendRawEmail({
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
     subject: renderMergeTags(tpl.subject, reg, ev),
-    html: renderMergeTags(tpl.body_html, reg, ev),
+    html: dirWrap(renderMergeTags(tpl.body_html, reg, ev), lang),
     qrCodeValue: reg.qr_code,
   });
 }
@@ -254,7 +323,7 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
           const r = await sendRawEmail({
             toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
             subject: renderMergeTags(v.subject, reg, ev),
-            html: renderMergeTags(v.body_html, reg, ev),
+            html: dirWrap(renderMergeTags(v.body_html, reg, ev), ar ? 'ar' : 'en'),
             qrCodeValue: reg.qr_code,
           });
           await pool.query(

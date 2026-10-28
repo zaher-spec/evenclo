@@ -76,7 +76,7 @@ export default function networkingRoutes(pool) {
   // event.
   function notifyRequest(event, toId, from) {
     pool.query(
-      `SELECT id, full_name, email, qr_code FROM registrants WHERE id = $1`, [toId])
+      `SELECT id, full_name, email, qr_code, lang FROM registrants WHERE id = $1`, [toId])
       .then(({ rows }) => {
         const to = rows[0];
         if (!to) return;
@@ -87,7 +87,7 @@ export default function networkingRoutes(pool) {
         }).catch(e => console.error('connection push', e.message));
         if (!to.email) return;
         return sendConnectionRequest({
-          event, to: { email: to.email, name: to.full_name, qr_code: to.qr_code },
+          pool, event, to: { email: to.email, name: to.full_name, qr_code: to.qr_code, lang: to.lang },
           fromName: from.name, fromHeadline: from.headline, note: from.note,
         });
       })

@@ -47,8 +47,8 @@ export function buildVariables(variableMap, reg, ev) {
     // survey_id). Anywhere else it renders as '-' like any unmapped tag.
     survey_link: reg.survey_link || '',
     // Needs nothing from the caller, so it resolves on every campaign.
-    agenda_link: reg.qr_code ? agendaLinkFor(ev, reg.qr_code) : '',
-    group_link: reg.qr_code ? groupLinkFor(ev, reg.qr_code) : '',
+    agenda_link: reg.qr_code ? agendaLinkFor(ev, reg.qr_code, reg.lang) : '',
+    group_link: reg.qr_code ? groupLinkFor(ev, reg.qr_code, reg.lang) : '',
   };
   const map = typeof variableMap === 'string' ? JSON.parse(variableMap) : (variableMap || []);
   return map

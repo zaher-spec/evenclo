@@ -45,8 +45,8 @@ function safeTz(tz) {
 // The link one attendee opens, mirroring survey-model.js#surveyLinkFor. Lives
 // here because this module owns the agenda's URLs; the email and WhatsApp
 // senders import it so {{agenda_link}} can never drift from the real route.
-export function agendaLinkFor(event, qrCode) {
-  return appLink(event, '/agenda', qrCode);
+export function agendaLinkFor(event, qrCode, lang) {
+  return appLink(event, lang === 'ar' ? '/agenda?lang=ar' : '/agenda', qrCode);
 }
 
 // null viewer is a real state, not a failure: the programme is public, only the

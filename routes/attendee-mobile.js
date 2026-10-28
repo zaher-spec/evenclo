@@ -30,6 +30,7 @@ import { hashToken } from '../packages/sales.js';
 import { sendRawEmail, getEventTemplate } from '../email-templates.js';
 import { emailShell } from '../exhibitor-emails.js';
 import { mergeInvite as merge } from '../invitations.js';
+import { t, tf, emailLang } from '../i18n.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
 
 const CODE_MINUTES = 10;
@@ -45,7 +46,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 async function registrationsByEmail(pool, email) {
   const { rows } = await pool.query(
     `SELECT DISTINCT ON (r.event_id)
-            r.id AS registrant_id, r.full_name, r.email, r.event_id,
+            r.id AS registrant_id, r.full_name, r.email, r.event_id, r.lang,
             e.slug AS event_slug, e.title AS event_title, e.logo_url AS event_logo, e.starts_at,
             to_jsonb(e.*) AS event
        FROM registrants r
@@ -77,21 +78,26 @@ export const DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE = {
   key: 'attendee_signin_code', name: 'Attendee app sign-in code',
   subject: '{{code}} is your sign-in code',
   body_html: `<p>Enter this code in the <strong>evenclo</strong> app to see your agenda, meetings and ticket.</p>`,
+  ar: {
+    subject: '{{code}} هو رمز الدخول',
+    body_html: `<p>أدخل هذا الرمز في تطبيق <strong>evenclo</strong> للاطلاع على جدول أعمالك واجتماعاتك وتذكرتك.</p>`,
+  },
 };
 
 async function sendCode({ pool, event, to, code }) {
-  const tpl = await getEventTemplate(pool, event.id, 'attendee_signin_code', DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE);
+  const L = emailLang(event, to.lang);
+  const tpl = await getEventTemplate(pool, event.id, 'attendee_signin_code', DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE, L);
   const vars = { code: esc(code), event_title: esc(event.title || '') };
   return sendRawEmail({
     toEmail: to.email, toName: to.name || to.email,
     subject: merge(tpl.subject, vars),
     html: emailShell({
-      event,
-      heading: 'Your sign-in code',
+      event, lang: L,
+      heading: t(L, 'Your sign-in code'),
       // Rendered outside the editable body on purpose — see sendExhibitorOtp.
       body: merge(tpl.body_html, vars) +
-            `<div style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${esc(event.primary_color || '#624185')};">${esc(code)}</div>`,
-      footNote: `The code expires in ${CODE_MINUTES} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.`,
+            `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${esc(event.primary_color || '#624185')};">${esc(code)}</div>`,
+      footNote: tf(L, "The code expires in {n} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.", { n: CODE_MINUTES }),
     }),
   });
 }
@@ -131,7 +137,7 @@ export default function attendeeMobileAuthRoutes(pool) {
           [email, hashToken(code), String(CODE_MINUTES)]);
         // One email, whichever event they are nearest to — the code covers all
         // of them, so naming more than one event would only confuse.
-        await sendCode({ pool, event: regs[0].event, to: { email, name: regs[0].full_name }, code });
+        await sendCode({ pool, event: regs[0].event, to: { email, name: regs[0].full_name, lang: regs[0].lang }, code });
       } else {
         // NOBODY BY THAT ADDRESS IS REGISTERED — but they may still be someone
         // this event invited. A speaker is a `speakers` row, not a registrant:
@@ -159,7 +165,7 @@ export default function attendeeMobileAuthRoutes(pool) {
           // Never awaited into a failure: a mail problem here must not change
           // what this endpoint answers, and sendRawEmail reports its own.
           await sendSpeakerPortalLink({
-            event: sp.event, to: { email: sp.email, name: sp.full_name },
+            pool, event: sp.event, to: { email: sp.email, name: sp.full_name },
             token, expiresAt: expires_at, sessionCount: n,
           }).catch(() => {});
         }

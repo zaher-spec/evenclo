@@ -3,7 +3,7 @@ import { randomUUID } from 'crypto';
 import { normalizePhone } from '../whatsapp.js';
 import { issueShareGrant, shareLinkFor } from './share.js';
 import { sendConfirmationEmail } from '../email.js';
-import { sendConfirmationViaOverride } from '../email-templates.js';
+import { sendConfirmationViaOverride, sendRegistrationStatusEmail } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken, isEmail } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
@@ -69,7 +69,7 @@ export default function publicRoutes(pool) {
         // is about their own ticket, and pointing them at a page listing their
         // colleagues would be the wrong thing to publish and the wrong thing to
         // ask them to manage.
-        groupLink: groupSize > 1 && reg.qr_code ? groupLinkFor(event, reg.qr_code) : null,
+        groupLink: groupSize > 1 && reg.qr_code ? groupLinkFor(event, reg.qr_code, reg.lang) : null,
         groupSize,
         shareLink: reg.status === 'confirmed' ? shareLinkFor(event, reg.qr_code) : null,
       }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
@@ -361,6 +361,12 @@ export default function publicRoutes(pool) {
       // to do by hand.
       if (initialStatus === 'confirmed') {
         for (const r of [reg, ...members]) sendTicket(req.event, r, r.id === reg.id ? 1 + members.length : 0);
+      } else {
+        // Awaiting approval: say it arrived, or they hear nothing until approved.
+        for (const r of [reg, ...members]) {
+          sendRegistrationStatusEmail(pool, req.event, r, initialStatus)
+            .catch(e => console.error('pending email', r.id, e.message));
+        }
       }
     } catch (err) {
       await client.query('ROLLBACK');
