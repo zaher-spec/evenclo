@@ -187,7 +187,7 @@ steps:
       # `me-west1:evenclo-db`, an instance that no longer exists. Keeping the
       # -central name forever beats a rename dance across trigger substitutions
       # for the sake of a prettier string.
-      - '--set-secrets=DATABASE_URL=${_DB_SECRET}:latest,ADMIN_PASSWORD=admin-password${_SFX}:latest,JWT_SECRET=jwt-secret${_SFX}:latest,MANDRILL_API_KEY=mandrill-api-key${_SFX}:latest,PAYMENT_ENC_KEY=payment-enc-key${_SFX}:latest,CRON_KEY=cron-key${_SFX}:latest,WHATSAPP_TOKEN=whatsapp-token${_SFX}:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token${_SFX}:latest,ANTHROPIC_API_KEY=anthropic-api-key${_SFX}:latest,WORKOS_API_KEY=workos-api-key${_SFX}:latest,WORKOS_CLIENT_ID=workos-client-id${_SFX}:latest,MANDRILL_WEBHOOK_KEY=mandrill-webhook-key${_SFX}:latest'
+      - '--set-secrets=DATABASE_URL=${_DB_SECRET}:latest,ADMIN_PASSWORD=admin-password${_SFX}:latest,JWT_SECRET=jwt-secret${_SFX}:latest,MANDRILL_API_KEY=mandrill-api-key${_SFX}:latest,PAYMENT_ENC_KEY=payment-enc-key${_SFX}:latest,CRON_KEY=cron-key${_SFX}:latest,WHATSAPP_TOKEN=whatsapp-token${_SFX}:latest,WHATSAPP_VERIFY_TOKEN=whatsapp-verify-token${_SFX}:latest,ANTHROPIC_API_KEY=anthropic-api-key${_SFX}:latest,WORKOS_API_KEY=workos-api-key${_SFX}:latest,WORKOS_CLIENT_ID=workos-client-id${_SFX}:latest,MANDRILL_WEBHOOK_KEY=mandrill-webhook-key${_SFX}:latest,LINKEDIN_CLIENT_ID=linkedin-client-id${_SFX}:latest,LINKEDIN_CLIENT_SECRET=linkedin-client-secret${_SFX}:latest'
       # --set-env-vars REPLACES the whole set on every deploy. A variable added
       # by hand with `gcloud run services update` is therefore wiped by the next
       # push to main — new ones belong on this line and nowhere else.
