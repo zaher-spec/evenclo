@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import pg from 'pg';
 import jwt from 'jsonwebtoken';
 import packagesRoutes from '../routes/packages.js';
+import { ENTITLEMENT_KINDS, REQUIREMENT_KINDS } from '../packages/spec.js';
 
 process.env.JWT_SECRET = 'test-secret';
 const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
@@ -20,6 +21,30 @@ const { rows: [u] } = await pool.query(
 if (!u) throw new Error('no owner/admin for the payment-test tenant');
 const { rows: [other] } = await pool.query(`SELECT id FROM tenants WHERE id <> $1 LIMIT 1`, [u.tenant_id]);
 const token = jwt.sign({ id: u.id, tenant_id: u.tenant_id, type: 'tenant_user' }, 'test-secret');
+
+// The two catalogue packages the suite reads, created when this database has
+// never had them: a 4x5 island (floor space, a 5000x2500mm back wall at 100 DPI
+// with 25mm bleed, priced at the event so it cannot be deleted) and a sponsorship
+// with no floor space.
+async function ensurePackage(name, kind, setup) {
+  const { rows: [have] } = await pool.query(
+    `SELECT id FROM exhibit_packages WHERE tenant_id=$1 AND name=$2`, [u.tenant_id, name]);
+  if (have) return have.id;
+  const { rows: [p] } = await pool.query(
+    `INSERT INTO exhibit_packages (tenant_id, name, kind) VALUES ($1,$2,$3) RETURNING id`, [u.tenant_id, name, kind]);
+  await setup(p.id);
+  return p.id;
+}
+await ensurePackage('4x5 Island', 'booth', async (id) => {
+  await pool.query(`INSERT INTO package_entitlements (package_id, kind, config) VALUES ($1,'booth_space',$2)`,
+    [id, JSON.stringify({ width_cm: 400, height_cm: 500 })]);
+  await pool.query(`INSERT INTO package_requirements (package_id, key, kind, label, spec) VALUES ($1,'back_wall','graphic_print','Back wall',$2)`,
+    [id, JSON.stringify({ width_mm: 5000, height_mm: 2500, bleed_mm: 25, min_dpi: 100, color_mode: 'CMYK' })]);
+  await pool.query(`INSERT INTO event_packages (event_id, package_id, price) VALUES ($1,$2,80000)`, [ev.id, id]);
+});
+await ensurePackage('Gold Sponsor', 'sponsorship', async (id) => {
+  await pool.query(`INSERT INTO package_entitlements (package_id, kind, config) VALUES ($1,'logo_placement','{}')`, [id]);
+});
 
 let pass = 0, fail = 0;
 const call = async (m, p, body) => {
@@ -50,7 +75,9 @@ await t('package detail derives pixels from the print spec', async () => {
 });
 await t('kinds endpoint drives the builder', async () => {
   const r = await call('GET', '/exhibit/kinds');
-  eq(r.data.entitlements.length, 8); eq(r.data.requirements.length, 10);
+  // Every kind in the catalogue, so a new kind (steering_boost, 718f4e1) is not a failure.
+  eq(r.data.entitlements.length, Object.keys(ENTITLEMENT_KINDS).length);
+  eq(r.data.requirements.length, Object.keys(REQUIREMENT_KINDS).length);
 });
 
 console.log('\nvalidation at the API edge');

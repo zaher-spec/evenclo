@@ -32,9 +32,22 @@ const em = (x) => `${x}-${RUN}@test.local`;
 await pool.query(`DELETE FROM registrants WHERE event_id=$1 AND email LIKE '%@test.local'`, [ev.id]);
 await pool.query(`DELETE FROM orders WHERE event_id=$1 AND payment_reference LIKE 'EXB-T%'`, [ev.id]);
 await pool.query(`DELETE FROM exhibitors WHERE event_id=$1 AND company_name LIKE '%[test]%'`, [ev.id]);
-const { rows:[ep] } = await pool.query(
-  `SELECT ep.*, p.id AS catalog_id FROM event_packages ep JOIN exhibit_packages p ON p.id=ep.package_id
-   WHERE ep.event_id=$1 AND p.kind='booth' LIMIT 1`, [ev.id]);
+// Its own booth package, so the allowance and the back-wall task are known
+// rather than whatever booth another suite left priced at this event.
+const PKG = 'Portal Test Booth';
+let { rows:[pkg] } = await pool.query(`SELECT id FROM exhibit_packages WHERE tenant_id=$1 AND name=$2`, [ev.tenant_id, PKG]);
+if (!pkg) {
+  ({ rows:[pkg] } = await pool.query(
+    `INSERT INTO exhibit_packages (tenant_id, name, kind) VALUES ($1,$2,'booth') RETURNING id`, [ev.tenant_id, PKG]));
+  await pool.query(`INSERT INTO package_entitlements (package_id, kind, quantity, config) VALUES
+    ($1,'booth_space',1,'{"width_cm":300,"height_cm":300}'), ($1,'staff_badges',2,'{}')`, [pkg.id]);
+  await pool.query(`INSERT INTO package_requirements (package_id, key, kind, label, spec) VALUES ($1,'back_wall','graphic_print','Back wall',$2)`,
+    [pkg.id, JSON.stringify({ width_mm: 3000, height_mm: 2500, bleed_mm: 25, min_dpi: 100, color_mode: 'CMYK' })]);
+}
+let { rows:[ep] } = await pool.query(
+  `SELECT ep.*, ep.package_id AS catalog_id FROM event_packages ep WHERE ep.event_id=$1 AND ep.package_id=$2`, [ev.id, pkg.id]);
+if (!ep) ({ rows:[ep] } = await pool.query(
+  `INSERT INTO event_packages (event_id, package_id, price) VALUES ($1,$2,1000) RETURNING *, package_id AS catalog_id`, [ev.id, pkg.id]));
 
 // two exhibitors at the same event — A must never see B
 async function makeExhibitor(name, email) {
@@ -103,8 +116,9 @@ await t('A sees only A', async () => {
   assert.match(r.data.exhibitor.company_name, /^Alpha Co/);
   eq(r.data.exhibitor.id, A.exhibitor.id);
 });
+let cookieB;   // the staff-removal tests below act as B too
 await t('B sees only B', async () => {
-  const cookieB = await signIn(B.token);
+  cookieB = await signIn(B.token);
   const r = await as(cookieB,'GET','/api/exhibitor/me');
   assert.match(r.data.exhibitor.company_name, /^Beta Co/);
 });

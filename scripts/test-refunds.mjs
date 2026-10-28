@@ -9,8 +9,10 @@ let ok = 0, fail = 0;
 const t = (n, c) => { if (c) { console.log('  ok  ' + n); ok++; } else { console.log('  FAIL ' + n); fail++; process.exitCode = 1; } };
 const clean = async () => { for (const q of ['refunds','orders','registrants','discount_codes']) await pool.query(`DELETE FROM ${q} WHERE event_id=$1`, [ev.id]); };
 await clean();
+// One address per order: (event_id, email) is unique.
+let nOrder = 0;
 const mkOrder = async (o = {}) => {
-  const { rows: [rg] } = await pool.query(`INSERT INTO registrants (event_id,email,full_name,status) VALUES ($1,'b@x.com','B','confirmed') RETURNING id`, [ev.id]);
+  const { rows: [rg] } = await pool.query(`INSERT INTO registrants (event_id,email,full_name,status) VALUES ($1,$2,'B','confirmed') RETURNING id`, [ev.id, `b${++nOrder}@x.com`]);
   const { rows: [ord] } = await pool.query(`INSERT INTO orders (event_id,registrant_id,status,currency,total,provider,provider_payment_id,discount_code_id,discount_amount,refunded_amount) VALUES ($1,$2,'paid','EGP',$3,'manual_transfer','manual:x',$4,$5,0) RETURNING *`, [ev.id, rg.id, o.total || 1000, o.discount_code_id || null, o.discount_amount || 0]);
   return { ord, rg };
 };

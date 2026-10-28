@@ -163,13 +163,22 @@ await t('a draft can be deleted', async () => {
   eq((await api('DELETE', `/whatsapp/templates/${tplId}`)).status, 200);
 });
 await t('another tenant cannot touch my templates', async () => {
-  const { rows:[o] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id <> $1 LIMIT 1`, [ev.tenant_id]);
+  // An active admin of ANOTHER tenant, so only tenant isolation can refuse it
+  // (a random user from the table may be a viewer or deactivated: a 403 that
+  // proves nothing).
+  const tag = 'iso-' + Date.now().toString(36);
+  const { rows:[ot] } = await pool.query(`INSERT INTO tenants (name, slug, country) VALUES ($1,$1,'EG') RETURNING id`, [tag]);
+  const { rows:[o] } = await pool.query(
+    `INSERT INTO users (tenant_id, email, role, password_hash, is_active, first_name, last_name)
+     VALUES ($1,$2,'admin','x',true,'Other','Admin') RETURNING id, tenant_id`, [ot.id, `${tag}@test.local`]);
   const otok = jwt.sign({ id:o.id, tenant_id:o.tenant_id, type:'tenant_user' }, 'test-secret');
+  const dropOther = () => pool.query(`DELETE FROM users WHERE id=$1`, [o.id]).then(() => pool.query(`DELETE FROM tenants WHERE id=$1`, [ot.id]));
   const { rows:[t2] } = await pool.query(
     `INSERT INTO whatsapp_templates (event_id, name, meta_template_name, body_text, status)
      VALUES ($1,'X',$2,'Hi {{1}}, ok.','draft') RETURNING id`, [ev.id, `test_iso_${RUN}`]);
   const r = await fetch(`http://localhost:4760/dashboard/api/whatsapp/templates/${t2.id}`,
     { method:'DELETE', headers:{Authorization:`Bearer ${otok}`} });
+  await dropOther();
   assert.ok(r.status === 400 || r.status === 404, 'another tenant deleted my template: ' + r.status);
 });
 

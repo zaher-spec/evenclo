@@ -18,7 +18,7 @@ import {
   validateAnswers, aggregateQuestion, npsScore, surveyClosedReason, respondentKey,
   surveyLinkFor, notRespondedSql, attendedSessionSql,
 } from '../survey-model.js';
-import { certificateValues } from '../routes/certificates.js';
+import certificatesRoutes, { certificateValues } from '../routes/certificates.js';
 import { renderCertificatesHtml } from '../certificate-renderer.js';
 import { renderMergeTags } from '../email-templates.js';
 import { buildVariables } from '../whatsapp.js';
@@ -211,12 +211,11 @@ console.log('\nsend plumbing');
   });
 
   await t('a renderable section type is also a saveable one', async () => {
-    // section-renderer.js decides what renders, routes/pages.js decides what the
-    // editor may save. A type in one but not the other renders in preview and
-    // 400s on save.
-    const fs = await import('fs');
-    const pgs = fs.readFileSync('routes/pages.js', 'utf8');
-    assert.match(pgs, /'survey'/, "'survey' is missing from VALID_SECTION_TYPES");
+    // section-renderer.js decides what renders; routes/pages.js saves only what
+    // section-registry.js lists. A type in one but not the other renders in
+    // preview and 400s on save.
+    const { SECTION_TYPES } = await import('../section-registry.js');
+    assert.ok(SECTION_TYPES.includes('survey'), "'survey' is missing from section-registry.js");
   });
 }
 
@@ -313,6 +312,8 @@ const pool = process.env.DATABASE_URL
 const app = express(); app.set('trust proxy', true); app.use(express.json()); app.use(cookieParser());
 app.use('/dashboard/api', surveysAdminRoutes(pool));
 app.use('/api', surveysRoutes(pool));
+// Certificates live in their own router now; server.js mounts it at /api too.
+app.use('/api', certificatesRoutes(pool));
 const srv = app.listen(4715);
 
 const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE slug='payment-test'`);
@@ -706,9 +707,18 @@ console.log('\ncertificates');
 
 console.log('\ntenant isolation');
 await t('another tenant cannot read or change this survey', async () => {
-  const otherTok = jwt.sign({ id: u.id, tenant_id: crypto.randomUUID(), type: 'tenant_user' }, 'test-secret');
+  // A real, active admin of ANOTHER tenant: a token with a made-up tenant_id is
+  // refused as an invalid session (401) before isolation is ever tested.
+  const tag = 'iso-' + Date.now().toString(36);
+  const { rows: [ot] } = await pool.query(`INSERT INTO tenants (name, slug, country) VALUES ($1,$1,'EG') RETURNING id`, [tag]);
+  const { rows: [o] } = await pool.query(
+    `INSERT INTO users (tenant_id, email, role, password_hash, is_active, first_name, last_name)
+     VALUES ($1,$2,'admin','x',true,'Other','Admin') RETURNING id`, [ot.id, `${tag}@test.local`]);
+  const otherTok = jwt.sign({ id: o.id, tenant_id: ot.id, type: 'tenant_user' }, 'test-secret');
   const r = await fetch(`http://localhost:4715/dashboard/api/surveys/${sid}`, {
     headers: { Authorization: `Bearer ${otherTok}` } });
+  await pool.query(`DELETE FROM users WHERE id=$1`, [o.id]);
+  await pool.query(`DELETE FROM tenants WHERE id=$1`, [ot.id]);
   assert.ok(r.status === 403 || r.status === 404, `expected a refusal, got ${r.status}`);
 });
 

@@ -65,7 +65,7 @@ t('honeypot submission wrote no row', !(await row(mail('hp'))));
 // A submit faster than a human can type is the same trap.
 const r2b = await fetch(`${BASE}/api/demo-request`, {
   method: 'POST',
-  headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '10.9.9.9' },
+  headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `10.9.${(Date.now() >> 8) % 250}.${Date.now() % 250}` },
   body: JSON.stringify({ name: 'Speedy', email: mail('fast'), form_elapsed_ms: 40 }),
 });
 t('impossibly fast submission answers 200 and writes no row', r2b.status === 200 && !(await row(mail('fast'))));
@@ -87,8 +87,10 @@ for (let i = 0; i < 6; i++) {
 t('sixth submission from one ip is 429', codes.slice(0, 5).every(c => c === 200) && codes[5] === 429);
 
 // ---- 5. the employee queue ----
-const emp = (await pool.query(`SELECT id FROM employees WHERE COALESCE(is_active,TRUE) LIMIT 1`)).rows[0];
-assert.ok(emp, 'this test needs an active employee row in the local DB');
+// Its own employee, removed again below, so the test needs nothing seeded.
+const emp = (await pool.query(
+  `INSERT INTO employees (email, password_hash, first_name, last_name, is_active)
+   VALUES ($1, 'x', 'Test', 'Employee', true) RETURNING id`, [`emp-${RUN}@test.local`])).rows[0];
 const token = jwt.sign({ type: 'employee', id: emp.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
 const adm = (path, opts = {}) => fetch(`${BASE}/admin/api${path}`, {
   method: opts.method || 'GET',
@@ -125,6 +127,7 @@ t('note survives a later transition that sends none', closed.status === 'closed'
 // ---- cleanup ----
 await pool.query(`DELETE FROM demo_requests WHERE email LIKE $1`, [`demo-%-${RUN}@test.local`]);
 await pool.query(`DELETE FROM rate_limit_counters WHERE bucket LIKE 'demo-request:%'`);
+await pool.query(`DELETE FROM employees WHERE id = $1`, [emp.id]);
 
 console.log(`\n${ok} passed${fail ? ', ' + fail + ' failed' : ''}`);
 srv.close();

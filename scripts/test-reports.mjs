@@ -52,9 +52,13 @@ for (const [key, def] of Object.entries(REPORTS)) {
   if (tileExpr) await check(`${key}: tiles`, `SELECT ${tileExpr} FROM (${cte}) c`, args);
 
   for (const c of def.charts || []) {
+    // Time buckets carry a $TZ placeholder; bind it exactly as the endpoint does.
+    const needsTz = String(c.by).includes('$TZ');
+    const chartArgs = needsTz ? [...args, 'Africa/Cairo'] : args;
+    const by = needsTz ? String(c.by).split('$TZ').join(`$${chartArgs.length}`) : String(c.by);
     await check(`${key}: chart "${c.label}"`,
-      `SELECT (${c.by})::text AS k, ${c.metric || 'COUNT(*)'} AS n FROM (${cte}) c
-       WHERE (${c.by}) IS NOT NULL GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 0`, args);
+      `SELECT (${by})::text AS k, ${c.metric || 'COUNT(*)'} AS n FROM (${cte}) c
+       WHERE (${by}) IS NOT NULL GROUP BY 1 ORDER BY 2 DESC NULLS LAST LIMIT 0`, chartArgs);
   }
 
   // Every column the table and the CSV render must exist in the result set.

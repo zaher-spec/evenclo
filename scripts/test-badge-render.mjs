@@ -70,21 +70,34 @@ await t('batch renders one page per attendee', async () => {
 console.log('\nresponses + pdf');
 await t('loadResponsesByKey maps field_key → value', async () => {
   const { rows: [e] } = await pool.query(`SELECT id FROM events WHERE slug='payment-test'`);
-  const { rows: [f] } = await pool.query(
+  // field_key is limited to full_name/email/phone (CHECK constraint), so map
+  // the event's keyed phone field, creating it only if the event has none.
+  let { rows: [f] } = await pool.query(
+    `SELECT id FROM event_registration_fields WHERE event_id=$1 AND field_key='phone'`, [e.id]);
+  const made = !f;
+  if (made) ({ rows: [f] } = await pool.query(
     `INSERT INTO event_registration_fields (event_id, field_key, label, field_type, sort_order)
-     VALUES ($1,'company','Company','text',1) RETURNING id`, [e.id]);
+     VALUES ($1,'phone','Phone','phone',1) RETURNING id`, [e.id]));
+  await pool.query(`DELETE FROM registrants WHERE event_id=$1 AND email='x@y.com'`, [e.id]);
   const { rows: [r] } = await pool.query(
     `INSERT INTO registrants (event_id, email, full_name, status, qr_code) VALUES ($1,'x@y.com','X',$2,'QRX') RETURNING id`,
     [e.id, 'confirmed']);
-  await pool.query(`INSERT INTO registration_responses (registrant_id, field_id, value) VALUES ($1,$2,'Acme Inc')`, [r.id, f.id]);
+  await pool.query(`INSERT INTO registration_responses (registrant_id, field_id, value) VALUES ($1,$2,'+201001112223')`, [r.id, f.id]);
   const map = await loadResponsesByKey(pool, r.id);
-  assert.strictEqual(map.company, 'Acme Inc');
+  assert.strictEqual(map.phone, '+201001112223');
   await pool.query(`DELETE FROM registrants WHERE id=$1`, [r.id]);
-  await pool.query(`DELETE FROM event_registration_fields WHERE id=$1`, [f.id]);
+  if (made) await pool.query(`DELETE FROM event_registration_fields WHERE id=$1`, [f.id]);
 });
-await t('htmlToPdf degrades cleanly (NO_PDF) when Puppeteer absent', async () => {
-  try { await htmlToPdf('<html></html>', { width_mm: 90, height_mm: 55 }); throw new Error('should have thrown'); }
-  catch (e) { assert.strictEqual(e.code, 'NO_PDF'); }
+await t('htmlToPdf makes a PDF, or degrades cleanly (NO_PDF) when Puppeteer is absent', async () => {
+  // Puppeteer is a real dependency now, but stays a soft one (badges.js).
+  const has = await import('puppeteer').then(() => true, () => false);
+  if (has) {
+    const pdf = await htmlToPdf('<html><body>Badge</body></html>', { width_mm: 90, height_mm: 55 });
+    assert.strictEqual(Buffer.from(pdf).subarray(0, 4).toString(), '%PDF');
+  } else {
+    try { await htmlToPdf('<html></html>', { width_mm: 90, height_mm: 55 }); throw new Error('should have thrown'); }
+    catch (e) { assert.strictEqual(e.code, 'NO_PDF'); }
+  }
 });
 await t('DEFAULT_DESIGN is a usable element set', async () => {
   assert.ok(Array.isArray(DEFAULT_DESIGN.elements) && DEFAULT_DESIGN.elements.length >= 1);

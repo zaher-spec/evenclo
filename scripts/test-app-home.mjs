@@ -41,7 +41,7 @@ try {
 
 const tag = 'apphome-' + Math.random().toString(36).slice(2, 8);
 const { rows: [tn] } = await pool.query(
-  `INSERT INTO tenants (name, slug) VALUES ($1,$2) RETURNING *`, [tag, tag]);
+  `INSERT INTO tenants (name, slug, country) VALUES ($1,$2,'EG') RETURNING *`, [tag, tag]);
 const mkEvent = async (suffix) => (await pool.query(
   `INSERT INTO events (tenant_id, title, slug) VALUES ($1,$2,$3) RETURNING *`,
   [tn.id, `${tag} ${suffix}`, `${tag}-${suffix}`])).rows[0];

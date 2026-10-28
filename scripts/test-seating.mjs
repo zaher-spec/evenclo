@@ -237,11 +237,16 @@ await t('a room is created and bulk-filled with named rows', async () => {
   assert.deepEqual(g.data.groups.map(x => x.label).sort(), ['Row A', 'Row B', 'Row C']);
   vipRow = g.data.groups.find(x => x.label === 'Row A');
 });
-await t('a repeated batch skips the labels that already exist', async () => {
+await t('a repeated label continues its numbering rather than being skipped', async () => {
+  // Since fc58d23 seat numbers are absolute: a second "Row A" is A5..A8, which
+  // is what an organizer means by using the letter again. Row D is new at 1.
   const g = await adm('POST', `/seating/rooms/${room.id}/groups`,
     { kind: 'row', count: 4, seat_count: 4, label_template: 'Row {A}' });
-  eq(g.data.created, 1, 'only Row D is new');
-  eq(g.data.skipped, 3);
+  eq(g.data.created, 4);
+  eq(g.data.skipped, 0);
+  const start = Object.fromEntries(g.data.groups.map(x => [x.label, x.seat_start]));
+  eq(start['Row A'], 5); eq(start['Row B'], 5); eq(start['Row C'], 5);
+  eq(start['Row D'], 1);
 });
 await t('a group may be left open to any category', async () => {
   const g = await adm('POST', `/seating/rooms/${room.id}/groups`,
@@ -366,7 +371,7 @@ await t('moving an empty seat is refused', async () => {
 console.log('\nbulk fill');
 await t('fill seats only the group’s own category, and only the unseated', async () => {
   const rowB = (await pool.query(
-    `SELECT * FROM seating_groups WHERE room_id=$1 AND label='Row B'`, [room.id])).rows[0];
+    `SELECT * FROM seating_groups WHERE room_id=$1 AND label='Row B' ORDER BY seat_start LIMIT 1`, [room.id])).rows[0];   // the VIP Row B, not its continuation
   const r = await adm('POST', `/seating/groups/${rowB.id}/fill`);
   eq(r.status, 200, JSON.stringify(r.data));
   const seated = (await pool.query(
@@ -396,10 +401,13 @@ await t('a personal link reveals exactly one seat — the holder’s own', async
   const r = await pub(`/seating?t=${encodeURIComponent(vip1.qr_code)}`);
   eq(r.status, 200);
   eq(r.data.viewer.name, 'Vip One');
+  // They hold a seat in each of two rooms by now (the plenary test above), so
+  // every named seat must be one of theirs, and nobody else may be named.
   const named = r.data.seats.filter(s => s.name !== null);
-  eq(named.length, 1, 'only the holder is named');
-  eq(named[0].name, 'Vip One');
-  eq(named[0].you, true);
+  const { rows: [{ n: mine }] } = await pool.query(
+    `SELECT count(*)::int AS n FROM seating_assignments WHERE registrant_id=$1`, [vip1.id]);
+  eq(named.length, mine, 'only the holder is named');
+  assert.ok(named.every(s => s.name === 'Vip One' && s.you === true), "a named seat is not the holder's");
   assert.ok(!JSON.stringify(r.data).includes('Vip Two'), 'nobody else is named');
 });
 await t("someone else's code cannot be used to probe another event", async () => {

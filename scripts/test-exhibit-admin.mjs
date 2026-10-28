@@ -66,16 +66,20 @@ await t('approving holds the booth and auto-rejects the loser', async () => {
   eq(r.status,200, JSON.stringify(r.data));
   eq(r.data.auto_rejected, 1, 'the competing application must be closed out');
   const { rows:[unit] } = await pool.query(`SELECT status, reserved_until FROM event_booth_units WHERE id=$1`, [units[0].id]);
-  eq(unit.status,'awaiting_payment'); assert.ok(unit.reserved_until);
+  // Since 9eb007b approval confirms outright — no payment step, so the booth
+  // is consumed at once rather than held awaiting payment.
+  eq(unit.status,'sold');
   const { rows:[loser] } = await pool.query(`SELECT status, review_note FROM package_applications WHERE id=$1`, [a2]);
   eq(loser.status,'rejected'); assert.match(loser.review_note, /allocated to another/);
 });
-await t('a payment magic-link token was minted, hashed not raw', async () => {
+await t('a portal magic-link token was minted, hashed not raw', async () => {
+  // The approval email carries a sign-in link to the portal (purpose 'login');
+  // 'payment' links stopped being issued in 9eb007b (see migration 050).
   const { rows } = await pool.query(
     `SELECT t.token_hash, t.purpose FROM exhibitor_tokens t
      JOIN exhibitor_users eu ON eu.id=t.exhibitor_user_id
-     JOIN exhibitors x ON x.id=eu.exhibitor_id WHERE x.event_id=$1 AND t.purpose='payment'`, [ev.id]);
-  assert.ok(rows.length >= 1, 'no payment token');
+     JOIN exhibitors x ON x.id=eu.exhibitor_id WHERE x.event_id=$1 AND t.purpose='login'`, [ev.id]);
+  assert.ok(rows.length >= 1, 'no portal token');
   assert.match(rows[0].token_hash, /^[0-9a-f]{64}$/, 'token must be stored hashed');
 });
 await t('entitlements were snapshot on approval too', async () => {
@@ -123,10 +127,12 @@ await t('the comp is on the audit log with who and why', async () => {
 });
 
 console.log('\nreconciliation (Q8)');
+let proofOrder;
 await t('a proof is scored against the order, never auto-accepted', async () => {
   const { rows:[o] } = await pool.query(
     `INSERT INTO orders (event_id, status, currency, total, payment_reference, provider)
      VALUES ($1,'pending','EGP',80000,'EXB-ABC123','manual_transfer') RETURNING *`, [ev.id]);
+  proofOrder = o.id;
   await pool.query(
     `INSERT INTO payment_proofs (order_id, amount_claimed, reference, transfer_date, status)
      VALUES ($1,80000,'EXB-ABC123',now(),'submitted')`, [o.id]);
@@ -138,7 +144,7 @@ await t('a proof is scored against the order, never auto-accepted', async () => 
   eq(p.order_status,'pending','scoring must not settle anything');
 });
 await t('accepting a proof settles the order and assigns an invoice', async () => {
-  const { rows:[pp] } = await pool.query(`SELECT id, order_id FROM payment_proofs WHERE status='submitted' LIMIT 1`);
+  const { rows:[pp] } = await pool.query(`SELECT id, order_id FROM payment_proofs WHERE status='submitted' AND order_id=$1`, [proofOrder]);
   const r = await adm('POST',`/payment-proofs/${pp.id}/accept`,{ note:'Matched CIB statement 2026-07-14' });
   eq(r.status,200, JSON.stringify(r.data));
   const { rows:[o] } = await pool.query(`SELECT status, invoice_number, provider_payment_id FROM orders WHERE id=$1`, [pp.order_id]);
@@ -146,7 +152,7 @@ await t('accepting a proof settles the order and assigns an invoice', async () =
   assert.match(o.provider_payment_id, /^manual:/, 'settlement must record it was a human');
 });
 await t('accepting the same proof twice is refused', async () => {
-  const { rows:[pp] } = await pool.query(`SELECT id FROM payment_proofs WHERE status='accepted' LIMIT 1`);
+  const { rows:[pp] } = await pool.query(`SELECT id FROM payment_proofs WHERE status='accepted' AND order_id=$1`, [proofOrder]);
   const r = await adm('POST',`/payment-proofs/${pp.id}/accept`,{});
   eq(r.status,409);
 });

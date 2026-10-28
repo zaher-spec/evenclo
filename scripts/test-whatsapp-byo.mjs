@@ -30,7 +30,7 @@ async function t(name, fn) {
 
 async function mkTenant(name) {
   const { rows } = await pool.query(
-    `INSERT INTO tenants (name, slug) VALUES ($1,$2) RETURNING *`, [`${tag} ${name}`, `${tag}-${name}`]);
+    `INSERT INTO tenants (name, slug, country) VALUES ($1,$2,'EG') RETURNING *`, [`${tag} ${name}`, `${tag}-${name}`]);
   return rows[0];
 }
 async function mkEvent(tenant, slug) {

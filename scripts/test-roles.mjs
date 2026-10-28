@@ -6,7 +6,18 @@ import { ticketsAdminRoutes } from '../routes/tickets.js';
 import formsRoutes from '../routes/forms.js';
 import teamRoutes from '../routes/team.js';
 process.env.JWT_SECRET = 'test-secret';
+// Mail goes to Mandrill through fetch; catch only that call into __sent and let
+// the requests to the local server through untouched.
+process.env.MANDRILL_API_KEY = 'test-key';
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, opts) => {
+  if (!String(url).includes('mandrillapp.com')) return realFetch(url, opts);
+  (globalThis.__sent ||= []).push(JSON.parse(opts.body).message);
+  return { ok: true, json: async () => [{ status: 'sent', _id: 'test' }] };
+};
 const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
+// Invitees from an earlier run would be refused as duplicates.
+await pool.query(`DELETE FROM users WHERE email IN ('fin2@roles.test', 'o2@roles.test', 'new@roles.test')`);
 const app = express(); app.use(express.json());
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));

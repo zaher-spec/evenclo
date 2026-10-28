@@ -157,6 +157,9 @@ await pool.query(
   `UPDATE events SET meetings_enabled = true, meetings_allow_a2a = true, meetings_allow_a2x = true,
      meetings_allow_x2x = true, meetings_slot_minutes = 30, meetings_force_slot_minutes = false,
      meetings_exhibitor_approval = true WHERE id = $1`, [ev0.id]);
+// The functions below read the settings off the row they are handed, so hand
+// them the row as it is NOW. ev0 keeps the original for the restore in cleanup.
+const { rows: [evOn] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [ev0.id]);
 
 const rnd = () => Math.random().toString(36).slice(2, 8);
 const mkReg = async () => (await pool.query(
@@ -397,7 +400,7 @@ try {
          VALUES ($1,$2,$3,$4)`, [ev0.id, r, winStart, winEnd]);
     }
     try {
-      const r = await bulkSchedule(pool, ev0, [
+      const r = await bulkSchedule(pool, evOn, [
         { from: { kind:'attendee', id: alice.id }, to: { kind:'exhibitor', id: exh.id } },
         { from: { kind:'attendee', id: carol.id }, to: { kind:'exhibitor', id: exh.id } },
         { from: { kind:'attendee', id: dave.id },  to: { kind:'exhibitor', id: exh.id } },
@@ -414,11 +417,21 @@ try {
   });
 
   await t('a pair with no shared free time is skipped with a reason, not an error', async () => {
-    // The exhibitor's four slots are gone: three booked above plus one more.
+    // Fill all four of the exhibitor's slots here: the attendees the previous
+    // test booked are deleted with their meetings, so they hold nothing now.
+    await pool.query(`DELETE FROM meetings WHERE event_id = $1`, [evOn.id]);
+    const fill = [await mkReg(), await mkReg()];
     const spare = await mkReg();
     try {
-      await bulkSchedule(pool, ev0, [{ from: { kind:'attendee', id: bob.id }, to: { kind:'exhibitor', id: exh.id } }]);
-      const r = await bulkSchedule(pool, ev0, [
+      for (const r of fill) {
+        await pool.query(
+          `INSERT INTO meeting_availability (event_id, registrant_id, starts_at, ends_at)
+           VALUES ($1,$2,$3,$4)`, [evOn.id, r.id, winStart, winEnd]);
+      }
+      const full = await bulkSchedule(pool, evOn, [alice, bob, ...fill].map(p =>
+        ({ from: { kind:'attendee', id: p.id }, to: { kind:'exhibitor', id: exh.id } })));
+      eq(full.booked.length, 4, 'setup: the four slots are taken');
+      const r = await bulkSchedule(pool, evOn, [
         { from: { kind:'attendee', id: spare.id }, to: { kind:'exhibitor', id: exh.id } },
       ]);
       eq(r.ok, true, 'the run succeeds even when nothing could be placed');
@@ -426,7 +439,7 @@ try {
       eq(r.skipped.length, 1);
       assert.match(r.skipped[0].reason, /free/i);
     } finally {
-      await pool.query(`DELETE FROM registrants WHERE id = $1`, [spare.id]);
+      await pool.query(`DELETE FROM registrants WHERE id = ANY($1::uuid[])`, [[spare.id, ...fill.map(f => f.id)]]);
     }
   });
 
@@ -434,7 +447,7 @@ try {
     const pairs = Array.from({ length: BULK_MAX + 1 }, () => ({
       from: { kind:'attendee', id: alice.id }, to: { kind:'exhibitor', id: exh.id },
     }));
-    const r = await bulkSchedule(pool, ev0, pairs);
+    const r = await bulkSchedule(pool, evOn, pairs);
     eq(r.ok, false);
     eq(r.code, 400);
   });
@@ -449,7 +462,7 @@ try {
         `INSERT INTO meetings (event_id, from_registrant_id, to_exhibitor_id, starts_at, ends_at, status)
          VALUES ($1,$2,$3,$4,$4::timestamptz + interval '30 minutes','confirmed')`,
         [ev0.id, alice.id, exh.id, winStart]);
-      const booked = await bookFromRegistration(pool, ev0, erin.id, JSON.stringify([
+      const booked = await bookFromRegistration(pool, evOn, erin.id, JSON.stringify([
         { exhibitor_id: exh.id, starts_at: winStart },
         { exhibitor_id: exh.id, starts_at: `${day}T10:00:00.000Z` },
       ]));

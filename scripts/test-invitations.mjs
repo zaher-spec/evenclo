@@ -8,6 +8,15 @@ import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteFor
 import { renderFormHtml } from '../form-renderer.js';
 
 process.env.JWT_SECRET = 'test-secret';
+// Mail goes to Mandrill through fetch; catch only that call into __sent and let
+// the requests to the local server through untouched.
+process.env.MANDRILL_API_KEY = 'test-key';
+const realFetch = globalThis.fetch;
+globalThis.fetch = async (url, opts) => {
+  if (!String(url).includes('mandrillapp.com')) return realFetch(url, opts);
+  (globalThis.__sent ||= []).push(JSON.parse(opts.body).message);
+  return { ok: true, json: async () => [{ status: 'sent', _id: 'test' }] };
+};
 const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
 
 const app = express(); app.use(express.json());
@@ -17,7 +26,8 @@ const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE slug='paymen
 app.use('/api', (req, _res, next) => { req.event = ev; req.isEventSubdomain = true; next(); }, publicRoutes(pool, 'admin'));
 const srv = app.listen(4802);
 
-const { rows: [u] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id=$1 LIMIT 1`, [ev.tenant_id]);
+// An active owner/admin: any user of the tenant may be a viewer or deactivated.
+const { rows: [u] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id=$1 AND role IN ('owner','admin') AND is_active LIMIT 1`, [ev.tenant_id]);
 const tok = jwt.sign({ id: u.id, tenant_id: u.tenant_id, type: 'tenant_user' }, 'test-secret');
 const api = async (m, p, b) => {
   const r = await fetch('http://localhost:4802/dashboard/api' + p, { method: m,
@@ -63,8 +73,11 @@ const a = await acceptInvitation(pool, evA, byEmail('ahmed@x.com').token, { send
 t('accept confirms immediately', a.status === 'confirmed' && !!a.reg);
 const { rows: [reg1] } = await pool.query(`SELECT * FROM registrants WHERE email='ahmed@x.com'`);
 t('registrant is confirmed with a QR', reg1 && reg1.status === 'confirmed' && !!reg1.qr_code);
-await new Promise(z => setTimeout(z, 40));
-t('QR confirmation email sent', globalThis.__sent.length === 1 && globalThis.__sent[0].qrCodeValue === reg1.qr_code);
+// The send is fire-and-forget (it builds a QR and reads the template), so wait for it.
+for (let i = 0; i < 60 && !globalThis.__sent.length; i++) await new Promise(z => setTimeout(z, 50));
+// What reaches Mandrill: one message to them with the ticket QR attached inline.
+t('QR confirmation email sent', globalThis.__sent.length === 1 && globalThis.__sent[0].to[0].email === reg1.email
+  && (globalThis.__sent[0].images || []).some(i => i.name === 'qrcode'));
 const { rows: [inv1] } = await pool.query(`SELECT * FROM event_invitations WHERE token=$1`, [byEmail('ahmed@x.com').token]);
 t('invite linked to registrant', inv1.status === 'accepted' && inv1.registrant_id === reg1.id);
 t('re-accept is idempotent', (await acceptInvitation(pool, evA, byEmail('ahmed@x.com').token, {})).already === true);

@@ -395,11 +395,13 @@ export default function seatingAdminRoutes(pool) {
       const reg = (await pool.query(`SELECT full_name, email FROM registrants WHERE id=$1`, [registrantId])).rows[0];
       res.status(201).json({ ...rows[0], ...reg, label: `${group.label}${seatNo}` });
     } catch (e) {
-      if (e.code === '23505' || e.constraint === 'seating_assignments_group_id_seat_no_key') {
-        return res.status(409).json({ error: 'That seat was just taken — refresh to see who is in it' });
-      }
+      // The named constraint first: every unique violation is 23505, so testing
+      // the code first answered "seat taken" for a person already seated here.
       if (e.constraint === 'seating_assignments_room_id_registrant_id_key') {
         return res.status(409).json({ error: 'That attendee already has a seat in this room' });
+      }
+      if (e.code === '23505' || e.constraint === 'seating_assignments_group_id_seat_no_key') {
+        return res.status(409).json({ error: 'That seat was just taken — refresh to see who is in it' });
       }
       next(e);
     }
@@ -516,10 +518,10 @@ export default function seatingAdminRoutes(pool) {
       res.json({ ok: true, moved: true, swapped: !!b });
     } catch (e) {
       try { await client.query('ROLLBACK'); } catch (_) {}
-      if (e.code === '23505') return res.status(409).json({ error: 'Someone else moved a seat at the same time — refresh and try again' });
       if (e.constraint === 'seating_assignments_room_id_registrant_id_key') {
         return res.status(409).json({ error: 'That attendee already has a seat in the destination room' });
       }
+      if (e.code === '23505') return res.status(409).json({ error: 'Someone else moved a seat at the same time — refresh and try again' });
       next(e);
     } finally { client.release(); }
   });

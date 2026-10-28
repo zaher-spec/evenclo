@@ -10,6 +10,9 @@ import { dispatchDueCampaigns, campaignReport } from '../whatsapp.js';
 
 process.env.JWT_SECRET = 'test-secret';
 delete process.env.WHATSAPP_TOKEN; delete process.env.WHATSAPP_PHONE_NUMBER_ID;
+// Sending resolves per tenant (lib/whatsapp/credentials.js), which needs the
+// credential key even when the tenant only uses the shared number.
+process.env.PAYMENT_ENC_KEY = process.env.PAYMENT_ENC_KEY || (await import('crypto')).randomBytes(32).toString('hex');
 const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database: 'evenclo' });
 
 // A fake Meta sender: records calls, returns a fresh message id, and can be told
@@ -39,6 +42,12 @@ const tok = jwt.sign({ id: u.id, tenant_id: u.tenant_id, type: 'tenant_user' }, 
 const RUN = Date.now().toString(36).slice(-5);
 const VIP = '44444444-4444-4444-4444-444444444444';
 const GEN = '55555555-5555-5555-5555-555555555555';
+// The two audiences, created if this database has never had them.
+for (const [id, name] of [[VIP, 'VIP'], [GEN, 'General']]) {
+  await pool.query(
+    `INSERT INTO event_attendee_types (id, event_id, name) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING`,
+    [id, ev.id, name]);
+}
 
 const api = async (m, p, b) => {
   const r = await fetch('http://localhost:4771/dashboard/api' + p, { method: m,
@@ -126,8 +135,12 @@ await t('refused while the server has no Meta number', async () => {
   assert.ok(r.data.blockers.some(b => /connected on this server/.test(b)), r.data.error);
 });
 // From here the server is "configured" and the event switched on.
+// The tenant has no number of its own, so it needs the shared-number grant.
 process.env.WHATSAPP_TOKEN = 'test'; process.env.WHATSAPP_PHONE_NUMBER_ID = '123';
 await pool.query(`UPDATE events SET whatsapp_enabled=true WHERE id=$1`, [ev.id]);
+const { rows: [{ whatsapp_shared_number_allowed: sharedBefore }] } = await pool.query(
+  `SELECT whatsapp_shared_number_allowed FROM tenants WHERE id=$1`, [ev.tenant_id]);
+await pool.query(`UPDATE tenants SET whatsapp_shared_number_allowed=true WHERE id=$1`, [ev.tenant_id]);
 
 await t('refused when the chosen template is only a draft', async () => {
   const { rows: [c] } = await pool.query(
@@ -274,6 +287,7 @@ await t('delete is refused for a sent campaign, allowed for a draft', async () =
 
 await cleanup();
 await pool.query(`UPDATE events SET whatsapp_enabled=false WHERE id=$1`, [ev.id]);
+await pool.query(`UPDATE tenants SET whatsapp_shared_number_allowed=$2 WHERE id=$1`, [ev.tenant_id, sharedBefore]);
 delete process.env.WHATSAPP_TOKEN; delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 console.log(`\n${pass} passed\n`);
 srv.close(); await pool.end();

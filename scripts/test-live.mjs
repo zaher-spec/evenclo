@@ -106,10 +106,14 @@ const srv = app.listen(4721);
 
 const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE slug='payment-test'`);
 if (!ev) throw new Error("setup: no event with slug 'payment-test'");
-const { rows: regs } = await pool.query(
-  `SELECT id, qr_code FROM registrants WHERE event_id=$1 AND qr_code IS NOT NULL LIMIT 2`, [ev.id]);
-if (regs.length < 2) throw new Error('setup: need two registrants with qr_codes on that event');
-const [a, b] = regs;
+// Its own two attendees, removed in the finally below: other tests clear this
+// event's registrants, so borrowing whoever is there makes the order matter.
+const LIVE_RUN = Date.now().toString(36);
+const mkReg = async (n) => (await pool.query(
+  `INSERT INTO registrants (event_id, email, full_name, status, qr_code)
+   VALUES ($1, $2, $3, 'confirmed', $4) RETURNING id, qr_code`,
+  [ev.id, `live-${n}-${LIVE_RUN}@test.local`, `Live ${n}`, `LIVE-${n}-${LIVE_RUN}`])).rows[0];
+const [a, b] = [await mkReg('a'), await mkReg('b')];
 const { rows: [u] } = await pool.query(
   `SELECT id, tenant_id FROM users WHERE tenant_id=$1 AND role IN ('owner','admin') AND is_active LIMIT 1`,
   [ev.tenant_id]);
@@ -328,6 +332,7 @@ try {
 } finally {
   // sessions cascade to their questions, votes, polls and answers.
   await pool.query(`DELETE FROM sessions WHERE id = $1`, [sid]).catch(() => {});
+  await pool.query(`DELETE FROM registrants WHERE id = ANY($1::uuid[])`, [[a.id, b.id]]).catch(() => {});
   srv.close(); await pool.end();
 }
 

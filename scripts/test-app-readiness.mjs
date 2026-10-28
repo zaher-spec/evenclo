@@ -65,8 +65,8 @@ const { rows: [reg] } = await pool.query(
    VALUES ($1, 'App Ready', $2, 'confirmed', gen_random_uuid()::text) RETURNING id, qr_code`,
   [ev.id, email]);
 const { rows: [staff] } = await pool.query(
-  `INSERT INTO users (tenant_id, email, role, password_hash, is_active)
-   VALUES ($1, $2, 'admin', $3, true) RETURNING id`,
+  `INSERT INTO users (tenant_id, email, role, password_hash, is_active, first_name, last_name)
+   VALUES ($1, $2, 'admin', $3, true, 'Test', 'Staff') RETURNING id`,
   [ev.tenant_id, `staff-${email}`, await hashPassword('x')]);
 const staffTok = jwt.sign({ id: staff.id, tenant_id: ev.tenant_id, type: 'tenant_user' }, process.env.JWT_SECRET);
 const made = [];

@@ -45,8 +45,8 @@ const srv = app.listen(4741);
 
 const email = `print-${Math.random().toString(36).slice(2, 8)}@example.com`;
 const { rows: [staff] } = await pool.query(
-  `INSERT INTO users (tenant_id, email, role, password_hash, is_active)
-   VALUES ($1, $2, 'admin', $3, true) RETURNING id`,
+  `INSERT INTO users (tenant_id, email, role, password_hash, is_active, first_name, last_name)
+   VALUES ($1, $2, 'admin', $3, true, 'Test', 'Staff') RETURNING id`,
   [ev.tenant_id, email, await hashPassword('x')]);
 const tok = jwt.sign({ id: staff.id, tenant_id: ev.tenant_id, type: 'tenant_user' }, process.env.JWT_SECRET);
 

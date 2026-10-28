@@ -12,7 +12,8 @@ const app = express(); app.use(express.json()); app.use(cookieParser());
 app.use('/dashboard/api', formsRoutes(pool));
 const srv = app.listen(4750);
 const { rows:[ev] } = await pool.query(`SELECT id, tenant_id FROM events WHERE slug='payment-test'`);
-const { rows:[u] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id=$1 LIMIT 1`, [ev.tenant_id]);
+// An active owner/admin: any user of the tenant may be a viewer (403 on every write).
+const { rows:[u] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id=$1 AND role IN ('owner','admin') AND is_active LIMIT 1`, [ev.tenant_id]);
 const tok = jwt.sign({ id:u.id, tenant_id:u.tenant_id, type:'tenant_user' }, 'test-secret');
 await pool.query(`DELETE FROM event_registration_fields WHERE event_id=$1 AND field_key='phone'`, [ev.id]);
 await pool.query(`DELETE FROM whatsapp_templates`);

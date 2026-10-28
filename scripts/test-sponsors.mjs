@@ -42,13 +42,13 @@ try {
 
 const mkTenant = async (suffix) => {
   const { rows: [tn] } = await pool.query(
-    `INSERT INTO tenants (name, slug) VALUES ($1,$2) RETURNING *`, [`${tag} ${suffix}`, `${tag}-${suffix}`]);
+    `INSERT INTO tenants (name, slug, country) VALUES ($1,$2,'EG') RETURNING *`, [`${tag} ${suffix}`, `${tag}-${suffix}`]);
   const { rows: [ev] } = await pool.query(
     `INSERT INTO events (tenant_id, title, slug) VALUES ($1,$2,$3) RETURNING *`,
     [tn.id, `${tag} ${suffix} event`, `${tag}-${suffix}`]);
   const { rows: [u] } = await pool.query(
-    `INSERT INTO users (tenant_id, email, role, password_hash, is_active)
-     VALUES ($1,$2,'admin',$3,true) RETURNING id`,
+    `INSERT INTO users (tenant_id, email, role, password_hash, is_active, first_name, last_name)
+     VALUES ($1,$2,'admin',$3,true,'Test','Staff') RETURNING id`,
     [tn.id, `${tag}-${suffix}@example.com`, await hashPassword('x')]);
   return { tn, ev, token: jwt.sign({ id: u.id, tenant_id: tn.id, type: 'tenant_user' }, process.env.JWT_SECRET) };
 };

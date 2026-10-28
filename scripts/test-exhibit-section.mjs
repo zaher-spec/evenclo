@@ -95,17 +95,13 @@ await t('package names are escaped', async () => {
 });
 console.log('\nthe two lists that must never drift');
 await t('every renderable section type is also SAVEABLE', async () => {
-  // section-renderer.js decides what renders; routes/pages.js decides what the
-  // editor may save. They are separate lists, and a type in one but not the
-  // other is a section that renders in preview and 400s on save.
-  const fs = await import('fs');
-  const sr = fs.readFileSync('section-renderer.js','utf8');
-  const pgs = fs.readFileSync('routes/pages.js','utf8');
-  const block = sr.slice(sr.indexOf('const SECTION_RENDERERS'), sr.indexOf('const BASE_CSS'));
-  const renderers = [...block.matchAll(/^\s{2}([a-z_]+):/gm)].map(m => m[1]);
-  const vblock = pgs.slice(pgs.indexOf('VALID_SECTION_TYPES'), pgs.indexOf(']);', pgs.indexOf('VALID_SECTION_TYPES')));
-  const valid = new Set([...vblock.matchAll(/'([a-z_]+)'/g)].map(m => m[1]));
-  const orphans = renderers.filter(r => !valid.has(r));
+  // section-renderer.js decides what renders; routes/pages.js saves only what
+  // section-registry.js lists (VALID_SECTION_TYPES = new Set(SECTION_TYPES)).
+  // A type in one but not the other renders in preview and 400s on save.
+  const { SECTION_RENDERERS } = await import('../section-renderer.js');
+  const { SECTION_TYPES } = await import('../section-registry.js');
+  const valid = new Set(SECTION_TYPES);
+  const orphans = Object.keys(SECTION_RENDERERS).filter(r => !valid.has(r));
   assert.deepStrictEqual(orphans, [], 'renderable but not saveable: ' + orphans.join(', '));
 });
 

@@ -2,6 +2,7 @@
 import express from 'express'; import cookieParser from 'cookie-parser';
 import pg from 'pg'; import jwt from 'jsonwebtoken';
 import packagesRoutes from '../routes/packages.js';
+import { ENTITLEMENT_KINDS } from '../packages/spec.js';
 process.env.JWT_SECRET = 'test-secret';
 const pool = new pg.Pool({ host:'/tmp', port:5433, user:'postgres', database:'evenclo' });
 const app = express(); app.use(express.json()); app.use(cookieParser());
@@ -19,7 +20,7 @@ const eq=(a,b,m)=>{ if(a!==b) throw new Error(`${m||''} expected ${b} got ${a}`)
 
 console.log('\ninit() — what the page loads on open');
 let kinds;
-await t('GET /exhibit/kinds', async () => { kinds = await api('GET','/exhibit/kinds'); eq(kinds.entitlements.length,8); });
+await t('GET /exhibit/kinds', async () => { kinds = await api('GET','/exhibit/kinds'); eq(kinds.entitlements.length, Object.keys(ENTITLEMENT_KINDS).length); });
 await t('loadCatalog(): packages + venues', async () => { await api('GET','/exhibit-packages'); await api('GET','/venues'); });
 await t('loadEvent(): event packages + units', async () => { await api('GET',`/events/${ev.id}/exhibit-packages`); await api('GET',`/events/${ev.id}/booth-units`); });
 

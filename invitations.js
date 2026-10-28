@@ -185,7 +185,11 @@ export async function sendInvitedConfirmation(pool, event, reg) {
   const L = emailLang(event, reg.lang);
   const tpl = await getInviteTemplate(pool, event.id, 'invited_confirmation', DEFAULT_INVITED_CONFIRMATION_TEMPLATE, L);
   const vars = { full_name: reg.full_name || t(L, 'there'), event_title: event.title };
-  const inner = `<div style="font-size:15px;line-height:1.6;">${mergeInvite(tpl.body_html, vars)}</div>`;
+  // The QR sits outside the editable body: it IS the ticket, so no edit can drop
+  // it, and sendRawEmail attaches the image only when the html asks for cid:qrcode.
+  const qr = reg.qr_code
+    ? `<img src="cid:qrcode" alt="${esc(t(L, 'QR code'))}" width="220" height="220" style="display:block;margin:20px 0 0;border-radius:6px;" />` : '';
+  const inner = `<div style="font-size:15px;line-height:1.6;">${mergeInvite(tpl.body_html, vars)}</div>${qr}`;
   const dir = dirFor(L);
   const html = `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
     <div dir="${dir}" style="max-width:560px;margin:0 auto;padding:32px 20px;text-align:${L === 'ar' ? 'right' : 'left'};"><div style="background:#fff;border-radius:16px;padding:32px;">

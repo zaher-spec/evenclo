@@ -57,7 +57,7 @@ const { rows: [ev] } = await pool.query(
   `INSERT INTO events (tenant_id, title, slug, status, starts_at) VALUES ($1,'Expo','expo-${RUN}','live', now()) RETURNING *`,
   [tenant.id]);
 const { rows: [admin] } = await pool.query(
-  `INSERT INTO users (tenant_id, email, role) VALUES ($1,'owner-${RUN}@t.local','owner') RETURNING *`, [tenant.id]);
+  `INSERT INTO users (tenant_id, email, role, first_name, last_name) VALUES ($1,'owner-${RUN}@t.local','owner','Test','Owner') RETURNING *`, [tenant.id]);
 const { rows: [vip] } = await pool.query(
   `INSERT INTO event_attendee_types (event_id, name) VALUES ($1,'VIP') RETURNING *`, [ev.id]);
 const { rows: [companyField] } = await pool.query(
@@ -67,7 +67,7 @@ async function mkExhibitor(name) {
   const { rows: [x] } = await pool.query(
     `INSERT INTO exhibitors (event_id, company_name, status) VALUES ($1,$2,'active') RETURNING *`, [ev.id, name]);
   const { rows: [u] } = await pool.query(
-    `INSERT INTO exhibitor_users (exhibitor_id, email, name) VALUES ($1,$2,'Rep') RETURNING *`,
+    `INSERT INTO exhibitor_users (exhibitor_id, email, name, role) VALUES ($1,$2,'Rep','primary') RETURNING *`,
     [x.id, `rep-${RUN}-${name}@x.local`]);
   return { x, u };
 }
@@ -302,7 +302,7 @@ await t('organizer can opt an attendee out, which then blocks capture', async ()
 console.log('\nrole enforcement');
 await t('a viewer can read leads but not change settings', async () => {
   const { rows: [viewer] } = await pool.query(
-    `INSERT INTO users (tenant_id, email, role) VALUES ($1,'v-${RUN}@t.local','viewer') RETURNING *`, [tenant.id]);
+    `INSERT INTO users (tenant_id, email, role, first_name, last_name) VALUES ($1,'v-${RUN}@t.local','viewer','Test','Viewer') RETURNING *`, [tenant.id]);
   const vTok = jwt.sign({ type: 'tenant_user', id: viewer.id, tenant_id: tenant.id, role: 'viewer' }, 'test-secret');
   const read = await fetch(`http://localhost:4731/dashboard/api/events/${ev.id}/leads`, { headers: { Authorization: 'Bearer ' + vTok } });
   eq(read.status, 200);

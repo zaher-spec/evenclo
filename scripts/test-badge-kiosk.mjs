@@ -3,13 +3,24 @@
 import express from 'express'; import pg from 'pg'; import jwt from 'jsonwebtoken'; import crypto from 'crypto';
 import badgeRoutes from '../routes/badges.js';
 import { qzSign, qzConfigured } from '../qz-signing.js';
+import { execFileSync } from 'child_process'; import fs from 'fs'; import os from 'os'; import path from 'path';
 process.env.JWT_SECRET='test-secret';
+// No QZ pair in the environment: make a throwaway one, so the signing checks
+// run anywhere and no key ever lives in the repo.
+if(!process.env.QZ_PRIVATE_KEY||!process.env.QZ_CERTIFICATE){
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'qz-'));
+  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=qz-test',
+    '-keyout',path.join(dir,'key.pem'),'-out',path.join(dir,'cert.pem')],{stdio:'ignore'});
+  process.env.QZ_PRIVATE_KEY=fs.readFileSync(path.join(dir,'key.pem'),'utf8');
+  process.env.QZ_CERTIFICATE=fs.readFileSync(path.join(dir,'cert.pem'),'utf8');
+  fs.rmSync(dir,{recursive:true,force:true});
+}
 const pool=new pg.Pool({host:'/tmp',port:5433,user:'postgres',database:'evenclo'});
 const app=express(); app.use(express.json()); app.use('/dashboard/api', badgeRoutes(pool));
 const srv=app.listen(4860);
 const {rows:[ev]}=await pool.query(`SELECT * FROM events WHERE slug='payment-test'`);
 const mkTok=async(role)=>{ const email=`kiosk_${role}@t.test`; await pool.query(`DELETE FROM users WHERE email=$1`,[email]);
-  const {rows:[u]}=await pool.query(`INSERT INTO users (tenant_id,email,role,password_hash,is_active) VALUES ($1,$2,$3,'x',true) RETURNING id`,[ev.tenant_id,email,role]);
+  const {rows:[u]}=await pool.query(`INSERT INTO users (tenant_id,email,role,password_hash,is_active,first_name,last_name) VALUES ($1,$2,$3,'x',true,'Test','Staff') RETURNING id`,[ev.tenant_id,email,role]);
   return jwt.sign({id:u.id,tenant_id:ev.tenant_id,type:'tenant_user'},'test-secret'); };
 const admTok=await mkTok('admin'), chkTok=await mkTok('checkin'), viewTok=await mkTok('viewer');
 const call=async(tok,m,p,b)=>{const r=await fetch('http://localhost:4860/dashboard/api'+p,{method:m,headers:{'Content-Type':'application/json',Authorization:`Bearer ${tok}`},body:b?JSON.stringify(b):undefined});const ct=r.headers.get('content-type')||'';return{status:r.status,data:ct.includes('json')?await r.json():await r.text()};};

@@ -12,6 +12,13 @@ const app = express(); app.use(express.json()); app.use(cookieParser());
 app.use('/dashboard/api', registrantsRoutes(pool));
 const srv = app.listen(4770);
 const { rows:[ev] } = await pool.query(`SELECT id, tenant_id FROM events WHERE slug='payment-test'`);
+// Sending resolves per tenant (lib/whatsapp/credentials.js): the tenant here has
+// no number of its own, so it is granted the shared one, which needs the
+// credential key and then the server's number. Put back at the end.
+process.env.PAYMENT_ENC_KEY = process.env.PAYMENT_ENC_KEY || (await import('crypto')).randomBytes(32).toString('hex');
+const { rows:[{ whatsapp_shared_number_allowed: sharedBefore }] } = await pool.query(
+  `SELECT whatsapp_shared_number_allowed FROM tenants WHERE id=$1`, [ev.tenant_id]);
+await pool.query(`UPDATE tenants SET whatsapp_shared_number_allowed=true WHERE id=$1`, [ev.tenant_id]);
 const { rows:[u] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id=$1 AND role IN ('owner','admin') LIMIT 1`, [ev.tenant_id]);
 const tok = jwt.sign({ id:u.id, tenant_id:u.tenant_id, type:'tenant_user' }, 'test-secret');
 const RUN = Date.now().toString(36).slice(-5);
@@ -74,7 +81,7 @@ console.log('\nthe toggle that never existed');
 await t('enabling is REFUSED while the server has no Meta number', async () => {
   const r = await api('PATCH', `/events/${ev.id}/whatsapp/settings`, { enabled:true });
   eq(r.status, 400);
-  assert.match(r.data.error, /not configured on this server/);
+  assert.match(r.data.error, /server has no WhatsApp number configured/);
   const { rows:[e2] } = await pool.query(`SELECT whatsapp_enabled FROM events WHERE id=$1`, [ev.id]);
   eq(e2.whatsapp_enabled, false, 'it must not switch on when it cannot possibly send');
 });
@@ -96,10 +103,19 @@ await t('the toggle is audited', async () => {
   assert.ok(rows.length, 'no audit row'); eq(rows[0].user_id, u.id);
 });
 await t('another tenant cannot enable WhatsApp on my event', async () => {
-  const { rows:[o] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id <> $1 LIMIT 1`, [ev.tenant_id]);
+  // An active admin of ANOTHER tenant, so only tenant isolation can refuse it
+  // (a random user from the table may be a viewer or deactivated: a 403 that
+  // proves nothing).
+  const tag = 'iso-' + Date.now().toString(36);
+  const { rows:[ot] } = await pool.query(`INSERT INTO tenants (name, slug, country) VALUES ($1,$1,'EG') RETURNING id`, [tag]);
+  const { rows:[o] } = await pool.query(
+    `INSERT INTO users (tenant_id, email, role, password_hash, is_active, first_name, last_name)
+     VALUES ($1,$2,'admin','x',true,'Other','Admin') RETURNING id, tenant_id`, [ot.id, `${tag}@test.local`]);
   const otok = jwt.sign({ id:o.id, tenant_id:o.tenant_id, type:'tenant_user' }, 'test-secret');
+  const dropOther = () => pool.query(`DELETE FROM users WHERE id=$1`, [o.id]).then(() => pool.query(`DELETE FROM tenants WHERE id=$1`, [ot.id]));
   const r = await fetch(`http://localhost:4770/dashboard/api/events/${ev.id}/whatsapp/settings`,
     { method:'PATCH', headers:{'Content-Type':'application/json',Authorization:`Bearer ${otok}`}, body:'{"enabled":true}' });
+  await dropOther();
   eq(r.status, 404);
 });
 
@@ -125,5 +141,6 @@ await t('someone opted in but with no phone is skipped too', async () => {
 delete process.env.WHATSAPP_TOKEN; delete process.env.WHATSAPP_PHONE_NUMBER_ID;
 await pool.query(`DELETE FROM whatsapp_templates WHERE meta_template_name LIKE 'con_%'`);
 await pool.query(`UPDATE events SET whatsapp_enabled=false WHERE id=$1`, [ev.id]);
+await pool.query(`UPDATE tenants SET whatsapp_shared_number_allowed=$2 WHERE id=$1`, [ev.tenant_id, sharedBefore]);
 console.log(`\n${pass} passed\n`);
 srv.close(); await pool.end();
