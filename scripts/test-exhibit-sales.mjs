@@ -38,6 +38,14 @@ await pool.query(`INSERT INTO event_payment_settings (event_id, currency) VALUES
 const { rows:[boothEp] } = await pool.query(
   `UPDATE event_packages ep SET sales_mode='instant', visible=true, disabled=false
    FROM exhibit_packages p WHERE p.id=ep.package_id AND ep.event_id=$1 AND p.kind='booth' RETURNING ep.*`, [ev.id]);
+// The booth this suite sells: one laid out as pickable units. Other suites add their
+// own booth packages to this event, so "the first one with floor space" is not it.
+const { rows:[{ id: BOOTH } = {}] } = await pool.query(
+  `SELECT ep.id FROM event_packages ep JOIN exhibit_packages p ON p.id=ep.package_id
+    JOIN package_entitlements e ON e.package_id=p.id AND e.kind='booth_space' AND e.config->>'selection_mode'='unit'
+   WHERE ep.event_id=$1 AND EXISTS (SELECT 1 FROM event_booth_units u WHERE u.event_package_id=ep.id)
+   ORDER BY p.name LIMIT 1`, [ev.id]);
+if (!BOOTH) throw new Error('setup: no booth package with units on payment-test');
 const { rows:[sponEp] } = await pool.query(
   `UPDATE event_packages ep SET sales_mode='approval_first', visible=true, quantity_limit=1
    FROM exhibit_packages p WHERE p.id=ep.package_id AND ep.event_id=$1 AND p.kind='sponsorship' RETURNING ep.*`, [ev.id]);
@@ -52,7 +60,7 @@ console.log('\nGET /exhibit/packages');
 let pkgs;
 await t('lists what is on sale', async () => { const r = await api('GET','/exhibit/packages'); eq(r.status,200); pkgs = r.data; assert.ok(pkgs.length >= 1); });
 await t('a booth package offers pickable units', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   eq(b.selection_mode,'unit'); assert.ok(b.units.length > 0, 'no units offered');
 });
 await t('a sponsorship offers no units and no floor space', async () => {
@@ -60,19 +68,19 @@ await t('a sponsorship offers no units and no floor space', async () => {
   if (s) { eq(s.has_booth_space,false); eq(s.units.length,0); }
 });
 await t('requirements are shown up front, with derived specs', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   const bw = b.requirements.find(r => /back wall/i.test(r.label));
   assert.ok(bw.spec_summary.includes('px'), 'no derived px in ' + bw.spec_summary);
 });
 await t('internal entitlement config is not leaked', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   assert.ok(!JSON.stringify(b.includes).includes('selection_mode'));
 });
 
 console.log('\nPOST /exhibit/checkout');
 let order1, unitId;
 await t('sells a booth end to end', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   unitId = b.units[0].id;
   const r = await api('POST','/exhibit/checkout',{ event_package_id:b.id, event_booth_unit_id:unitId,
     provider_id:prov.id, company_name:'Acme Pharma', contact_name:'Zaher A', contact_email:'z@acme.test',
@@ -121,20 +129,20 @@ await t('terms acceptance is recorded (Q4)', async () => {
   assert.ok(xp.terms_accepted_at); eq(xp.terms_version,'v1');
 });
 await t('refuses without terms acceptance', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   const r = await api('POST','/exhibit/checkout',{ event_package_id:b.id, event_booth_unit_id:b.units[1].id,
     provider_id:prov.id, company_name:'X', contact_email:'x@y.z' });
   eq(r.status,400); assert.match(r.data.error, /accept the terms/);
 });
 await t('THE BIG ONE: a held booth cannot be sold twice', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   const r = await api('POST','/exhibit/checkout',{ event_package_id:b.id, event_booth_unit_id:unitId,
     provider_id:prov.id, company_name:'Rival Corp', contact_email:'r@rival.test', terms_accepted:true });
   eq(r.status,409, JSON.stringify(r.data)); assert.match(r.data.error, /just been taken/);
 });
 await t('the held booth disappears from the public list', async () => {
   const r = await api('GET','/exhibit/packages');
-  const b = r.data.find(p => p.has_booth_space);
+  const b = r.data.find(p => p.id === BOOTH);
   assert.ok(!b.units.some(u => u.id === unitId), 'held booth still offered');
 });
 await t('an approval_first package refuses direct checkout', async () => {
@@ -151,9 +159,9 @@ await t('an application holds nothing (organizer picks)', async () => {
   eq(r.status,201); eq(r.data.status,'submitted');
 });
 await t('two vendors may apply for the same booth', async () => {
-  const b = pkgs.find(p => p.has_booth_space);
+  const b = pkgs.find(p => p.id === BOOTH);
   await pool.query(`UPDATE event_packages SET sales_mode='approval_first' WHERE id=$1`, [b.id]);
-  const free = (await api('GET','/exhibit/packages')).data.find(p => p.has_booth_space).units[0].id;
+  const free = (await api('GET','/exhibit/packages')).data.find(p => p.id === BOOTH).units[0].id;
   const a = await api('POST','/exhibit/apply',{ event_package_id:b.id, company_name:'First', contact_email:'1@x.c', preferred_unit_ids:[free] });
   const c = await api('POST','/exhibit/apply',{ event_package_id:b.id, company_name:'Second', contact_email:'2@x.c', preferred_unit_ids:[free] });
   eq(a.status,201); eq(c.status,201);
@@ -181,7 +189,7 @@ await t('settling a ticket order is a harmless no-op', async () => {
 
 console.log('\nhold expiry frees the floor');
 await t('a lapsed hold releases its booth', async () => {
-  const b = (await api('GET','/exhibit/packages')).data.find(p => p.has_booth_space);
+  const b = (await api('GET','/exhibit/packages')).data.find(p => p.id === BOOTH);
   const u2 = b.units[0].id;
   const r = await api('POST','/exhibit/checkout',{ event_package_id:b.id, event_booth_unit_id:u2,
     provider_id:prov.id, company_name:'Lapser Ltd', contact_email:'l@x.c', terms_accepted:true });

@@ -88,6 +88,13 @@ await t('remove package from event, then delete it', async () => {
   await api('DELETE','/event-packages/'+epId);
   await api('DELETE','/exhibit-packages/'+pkg.id);
 });
+// The booth package keeps its units (the console refuses to drop them), so remove it here
+// or every run leaves another visible booth on the shared event.
+if (bp) {
+  await pool.query(`DELETE FROM event_booth_units WHERE event_package_id IN (SELECT id FROM event_packages WHERE package_id=$1)`, [bp.id]);
+  await pool.query(`DELETE FROM event_packages WHERE package_id=$1`, [bp.id]);
+  await pool.query(`DELETE FROM exhibit_packages WHERE id=$1`, [bp.id]);
+}
 
 console.log(`\n${pass} passed\n`);
 srv.close(); await pool.end();

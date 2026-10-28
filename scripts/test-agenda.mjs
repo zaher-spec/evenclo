@@ -130,9 +130,12 @@ const srv = app.listen(4719);
 
 const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE slug='payment-test'`);
 if (!ev) throw new Error("setup: no event with slug 'payment-test'");
+// Our own registrant: other suites wipe this event's registrants.
+const RUN = Math.random().toString(36).slice(2, 8);
 const { rows: [reg] } = await pool.query(
-  `SELECT id, qr_code FROM registrants WHERE event_id=$1 AND qr_code IS NOT NULL LIMIT 1`, [ev.id]);
-if (!reg) throw new Error('setup: no registrant with a qr_code on that event');
+  `INSERT INTO registrants (event_id, email, full_name, status, qr_code)
+   VALUES ($1, $2, 'Agenda Test', 'confirmed', $3) RETURNING id, qr_code`,
+  [ev.id, `agenda-${RUN}@test.local`, `AGENDA-${RUN}`]);
 
 const api = async (m, p) => {
   const r = await fetch('http://localhost:4719/api' + p, { method: m,
@@ -148,7 +151,9 @@ const mk = async (hidden) => (await pool.query(
 const open = await mk(false);
 const hidden = await mk(true);
 const cleanup = async () => {
+  await pool.query(`DELETE FROM session_bookmarks WHERE registrant_id=$1`, [reg.id]);
   await pool.query(`DELETE FROM sessions WHERE id = ANY($1::uuid[])`, [[open, hidden]]);
+  await pool.query(`DELETE FROM registrants WHERE id=$1`, [reg.id]);
 };
 
 try {

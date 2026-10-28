@@ -124,5 +124,7 @@ await t('cloudbuild now passes the WhatsApp vars', async () => {
   for (const v of ['WHATSAPP_TOKEN','WHATSAPP_VERIFY_TOKEN','WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_WABA_ID'])
     assert.ok(y.includes(v), v + ' still not deployed');
 });
+// Leave nobody behind: an opted-in registrant here inflates other suites' audiences.
+await pool.query(`DELETE FROM registrants WHERE event_id=$1 AND email LIKE '%@watest.local'`, [ev.id]);
 console.log(`\n${pass} passed\n`);
 srv.close(); await pool.end();

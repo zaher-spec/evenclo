@@ -86,7 +86,10 @@ async function reg(name, { type, phone, opt, status = 'confirmed' }) {
     [ev.id, type, name, `${name.replace(/\s+/g, '').toLowerCase()}-${RUN}@t.local`, phone, opt, status]);
   return r.id;
 }
-const vip1 = await reg('VIP One', { type: VIP, phone: '01001110001', opt: true });
+// Whoever other suites left on this event, counted before ours exist: the
+// assertions below are exact differences from it.
+const base = (await api('POST', `/events/${ev.id}/whatsapp/campaigns/preview`, { audience: {} })).data;
+const vip1 =await reg('VIP One', { type: VIP, phone: '01001110001', opt: true });
 const vip2 = await reg('VIP Two', { type: VIP, phone: '01001110002', opt: true });
 const gen1 = await reg('Gen One', { type: GEN, phone: '01001110003', opt: true });
 await reg('No Phone', { type: GEN, phone: null, opt: true });
@@ -102,9 +105,9 @@ await t('preview counts the eligible set and explains the shortfall', async () =
   const r = await api('POST', `/events/${ev.id}/whatsapp/campaigns/preview`, { audience: {} });
   eq(r.status, 200);
   // eligible = opted-in AND phone AND not cancelled: vip1, vip2, gen1 = 3
-  eq(r.data.eligible, 3, 'eligible');
-  eq(r.data.no_phone, 1, 'the opted-in-no-phone attendee');
-  eq(r.data.no_consent, 1, 'the has-phone-no-consent attendee');
+  eq(r.data.eligible - base.eligible, 3, 'eligible');
+  eq(r.data.no_phone - base.no_phone, 1, 'the opted-in-no-phone attendee');
+  eq(r.data.no_consent - base.no_consent, 1, 'the has-phone-no-consent attendee');
 });
 await t('attendee-type filter narrows the audience', async () => {
   const r = await api('POST', `/events/${ev.id}/whatsapp/campaigns/preview`, { audience: { attendee_type_ids: [VIP] } });
