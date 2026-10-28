@@ -1337,6 +1337,11 @@ function renderTypesPanel() {
               </label>
             </div>
           </div>
+          <div class="field-group" style="grid-column:1/-1;">
+            <label class="field-label">Proof: email domains (optional)</label>
+            <input type="text" class="type-proof-inp" value="${esc((t.proof_email_domains||[]).join(', '))}" placeholder="e.g. .edu.eg, cu.edu.eg" />
+            <p class="field-hint">For a student or member rate: only addresses at these domains can register as this type. Start with a dot to accept every subdomain. For an ID card, add a required file field shown to this type.</p>
+          </div>
         </div>
       </div>`).join('')}
     <div class="type-add-form">
@@ -1365,6 +1370,7 @@ function renderTypesPanel() {
           capacity:          card.querySelector('.type-cap-inp').value || null,
           description:       card.querySelector('.type-desc-inp').value.trim() || null,
           requires_approval: card.querySelector('.type-approval-inp').checked,
+          proof_email_domains: card.querySelector('.type-proof-inp').value,
         };
         const updated = await apiFetch(`/events/${EVENT_ID}/attendee-types/${typeId}`, {method:'PATCH',body});
         Object.assign(type, updated);

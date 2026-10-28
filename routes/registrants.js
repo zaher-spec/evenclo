@@ -1140,7 +1140,12 @@ export default function registrantsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
         `SELECT s.id, s.trigger_type, s.send_at, s.audience, s.status, s.sent_count, s.failed_count, s.processed_at,
-                t.name AS template_name
+                t.name AS template_name, t.subject AS template_subject,
+                s.subject_variants, s.test_pct, s.test_hours, s.winner_at, s.winner_variant, s.winner_decided,
+                -- Per subject: sent and opened, for the test's result line.
+                (SELECT jsonb_agg(jsonb_build_object('variant', v, 'sent', n, 'opened', o) ORDER BY v)
+                   FROM (SELECT variant AS v, count(*)::int AS n, count(opened_at)::int AS o FROM communications_log
+                          WHERE scheduled_email_id = s.id AND variant IS NOT NULL AND status = 'sent' GROUP BY variant) x) AS test_stats
          FROM scheduled_emails s JOIN email_templates t ON t.id = s.template_id
          WHERE s.event_id = $1 ORDER BY s.send_at ASC`, [ev.id]);
       res.json(rows);
@@ -1165,10 +1170,17 @@ export default function registrantsRoutes(pool) {
       const { rows: tpls } = await pool.query(
         `SELECT id FROM email_templates WHERE id = $1 AND event_id = $2`, [template_id, ev.id]);
       if (!tpls.length) return res.status(404).json({ error: 'Template not found' });
+      // Up to three other subjects to test against the template's own
+      // (subject-test.js). The rest of the audience gets the winner later.
+      const variants = (Array.isArray(req.body.subject_variants) ? req.body.subject_variants : [])
+        .map(s => String(s || '').trim().slice(0, 200)).filter(Boolean).slice(0, 3);
+      const testHours = Math.max(1, Math.min(24, parseInt(req.body.test_hours, 10) || 3));
+      const testPct = Math.max(10, Math.min(50, parseInt(req.body.test_pct, 10) || 20));
       const { rows } = await pool.query(
-        `INSERT INTO scheduled_emails (event_id, template_id, trigger_type, send_at, audience, created_by)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [ev.id, template_id, trigger_type, send_at, JSON.stringify(audience), req.user.id]);
+        `INSERT INTO scheduled_emails (event_id, template_id, trigger_type, send_at, audience, created_by, subject_variants, test_hours, test_pct)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [ev.id, template_id, trigger_type, send_at, JSON.stringify(audience), req.user.id,
+         variants.length ? variants : null, testHours, testPct]);
       await audit(req, ev.id, 'email.schedule', 'scheduled_email', rows[0].id, { trigger_type, send_at });
       res.status(201).json(rows[0]);
     } catch (err) { next(err); }

@@ -4,7 +4,7 @@ import { requireTenantUser, roleGate, resolveEvent, isEmail, ownRoutes, can } fr
 import { issueShareGrant, shareLinkFor } from './share.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
-import { activePrice, isOnSale, computeOrder } from '../payments/pricing.js';
+import { resolvePrice, isOnSale, computeOrder, emailMeetsProof, proofError, isWorkEmail } from '../payments/pricing.js';
 import { sendConfirmationViaOverride } from '../email-templates.js';
 import { sendConfirmationEmail } from '../email.js';
 import { localeFor } from '../i18n.js';
@@ -18,6 +18,9 @@ import { normalizeParty, partySizeError, createParty } from '../group-registrati
 import { groupLinkFor } from './group.js';
 import { validateSubmission } from '../form-renderer.js';
 import { saveRegistrationAnswers } from '../registration-answers.js';
+import { eventOrigin } from '../lib/deployment.js';
+import { linkVisitor } from '../personalize.js';
+import { completeDraft } from '../recovery.js';
 import {
   findExhibitorOrderForWebhook, verifyExhibitorCallback, settleExhibitorOrder, expireExhibitorHolds,
 } from '../exhibitor-orders.js';
@@ -25,6 +28,64 @@ import {
 // Default hold for a card checkout. Adapters override it: a bank transfer needs
 // days, not minutes, because the buyer has to raise a PO and reach their bank.
 const HOLD_MINUTES = 30;
+
+// What a ticket may be priced in. A ticket with no currency of its own takes
+// the event's; only payment methods whose adapter lists the currency are
+// offered for it (payments/*.js `currencies`).
+const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED'];
+const groupRate = (b) => parseInt(b.group_min_qty, 10) >= 2
+  && b.group_unit_price !== '' && b.group_unit_price != null && Number(b.group_unit_price) >= 0;
+
+// Seats taken per ticket: paid plus live holds. The same count the sold-out
+// check locks on, so "N left at this price" and "sold out" never disagree.
+async function takenByTicket(db, ticketIds) {
+  if (!ticketIds.length) return new Map();
+  const { rows } = await db.query(
+    `SELECT oi.ticket_id, COALESCE(SUM(oi.quantity),0)::int n FROM order_items oi JOIN orders o ON o.id = oi.order_id
+      WHERE oi.ticket_id = ANY($1::uuid[]) AND (o.status = 'paid' OR (o.status = 'pending' AND o.hold_expires_at > now()))
+      GROUP BY oi.ticket_id`, [ticketIds]);
+  return new Map(rows.map(r => [r.ticket_id, r.n]));
+}
+
+// Price a selection: one line per ticket, all in one currency. The code
+// preview and checkout both call it, and checkout calls it a second time under
+// the row locks, so the number shown and the number charged come from the
+// same function.
+async function priceSelection(db, eventId, items, { now, eventCurrency, forUpdate = false }) {
+  const tickets = [];
+  for (const sel of items) {
+    const t = (await db.query(`SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [sel.ticket_id, eventId])).rows[0];
+    if (!t) return { error: 'Invalid ticket', status: 400 };
+    tickets.push(t);
+  }
+  const ids = [...new Set(tickets.map(t => t.id))].sort();
+  // Locked in id order so two multi-ticket orders cannot deadlock on each other.
+  if (forUpdate) for (const id of ids) await db.query(`SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE`, [id]);
+  const taken = await takenByTicket(db, ids);
+  const lines = [];
+  for (let i = 0; i < items.length; i++) {
+    const t = tickets[i];
+    const phases = (await db.query(`SELECT * FROM ticket_price_phases WHERE ticket_id = $1`, [t.id])).rows;
+    const p = resolvePrice(t, phases, { now, sold: taken.get(t.id) || 0, quantity: items[i].quantity });
+    lines.push({ ticket: t, ticket_id: t.id, ticket_name: t.name, unit_price: p.unit, quantity: p.quantity,
+      line_total: p.line_total, applied: p.lines, currency: t.currency || eventCurrency });
+  }
+  const currencies = [...new Set(lines.map(l => l.currency))];
+  if (currencies.length > 1) return { error: 'These tickets are priced in different currencies. Buy them on separate orders.', status: 400 };
+  return { lines, taken, currency: currencies[0] || eventCurrency };
+}
+
+// What the order stores and the checkout shows: every applied step, labelled.
+function breakdownOf(lines, totals, discount, currency) {
+  return {
+    currency,
+    lines: lines.map(l => ({ ticket_id: l.ticket_id, name: l.ticket_name, unit: l.unit_price,
+      quantity: l.quantity, line_total: l.line_total, applied: l.applied })),
+    subtotal: totals.subtotal, tax: totals.tax_amount,
+    discount: discount && discount.amount > 0 ? { code: discount.code, amount: discount.amount } : null,
+    total: +Math.max(0, totals.total - (discount ? discount.amount : 0)).toFixed(2),
+  };
+}
 
 // ════════════════════════════════════════════════════════════════════════
 //  ADMIN  (mounted at /dashboard/api)
@@ -185,7 +246,7 @@ export function ticketsAdminRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(
         `SELECT t.*,
-          COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price',p.price,'starts_at',p.starts_at,'ends_at',p.ends_at,'sort_order',p.sort_order) ORDER BY p.sort_order)
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price',p.price,'starts_at',p.starts_at,'ends_at',p.ends_at,'ends_after_sold',p.ends_after_sold,'sort_order',p.sort_order) ORDER BY p.sort_order)
                     FROM ticket_price_phases p WHERE p.ticket_id = t.id), '[]'::jsonb) AS phases,
           COALESCE((SELECT jsonb_agg(attendee_type_id) FROM ticket_attendee_types WHERE ticket_id = t.id), '[]'::jsonb) AS attendee_type_ids
          FROM tickets t WHERE t.event_id = $1 ORDER BY t.sort_order, t.created_at`, [ev.id]);
@@ -212,6 +273,10 @@ export function ticketsAdminRoutes(pool) {
       per_order_min: Math.max(1, parseInt(b.per_order_min, 10) || 1),
       per_order_max: Math.max(1, parseInt(b.per_order_max, 10) || 1),
       group_enabled: !!b.group_enabled,
+      // A group rate is both numbers or neither (the table's check says so too).
+      group_min_qty: groupRate(b) ? parseInt(b.group_min_qty, 10) : null,
+      group_unit_price: groupRate(b) ? Number(b.group_unit_price) : null,
+      currency: CURRENCIES.includes(b.currency) ? b.currency : null,
       sales_start: b.sales_start || null, sales_end: b.sales_end || null,
       visible: b.visible !== false, disabled: !!b.disabled,
     };
@@ -232,8 +297,9 @@ export function ticketsAdminRoutes(pool) {
       await client.query(`DELETE FROM ticket_price_phases WHERE ticket_id = $1`, [ticketId]);
       let i = 0;
       for (const p of b.phases) await client.query(
-        `INSERT INTO ticket_price_phases (ticket_id, name, price, starts_at, ends_at, sort_order) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [ticketId, p.name || null, Number(p.price) || 0, p.starts_at || null, p.ends_at || null, i++]);
+        `INSERT INTO ticket_price_phases (ticket_id, name, price, starts_at, ends_at, ends_after_sold, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [ticketId, p.name || null, Number(p.price) || 0, p.starts_at || null, p.ends_at || null,
+         parseInt(p.ends_after_sold, 10) > 0 ? parseInt(p.ends_after_sold, 10) : null, i++]);
     }
     if (Array.isArray(b.attendee_type_ids)) {
       await client.query(`DELETE FROM ticket_attendee_types WHERE ticket_id = $1`, [ticketId]);
@@ -337,7 +403,11 @@ export function ticketsAdminRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { rows } = await pool.query(`SELECT * FROM discount_codes WHERE event_id = $1 ORDER BY created_at DESC`, [ev.id]);
-      res.json(rows);
+      // An offer link: the code rides the URL and the form applies it on
+      // arrival, so a campaign ("15% for LinkedIn readers") needs no typing.
+      // utm_campaign = the code, so page views and redemptions join on it.
+      res.json(rows.map(c => ({ ...c, link: eventOrigin(ev,
+        `/register?code=${encodeURIComponent(c.code)}&utm_campaign=${encodeURIComponent(c.code)}`) })));
     } catch (e) { next(e); }
   });
 
@@ -444,24 +514,30 @@ export function ticketsAdminRoutes(pool) {
         }
       }
 
-      const ticket = (await pool.query(
-        `SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [b.ticket_id, ev.id])).rows[0];
-      if (!ticket) return res.status(404).json({ error: 'Ticket not found for this event' });
-
-      const unit = Number(ticket.price) || 0;
-      const total = +(unit * quantity).toFixed(2);
+      // Priced exactly as the website would price it at this moment. This
+      // read `ticket.price`, a column tickets never had, so every door sale
+      // was recorded at 0 whatever the desk took.
+      const settings = (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0];
+      const priced = await priceSelection(pool, ev.id, [{ ticket_id: b.ticket_id, quantity }],
+        { now: new Date(), eventCurrency: (settings && settings.currency) || 'EGP' });
+      if (priced.error) return res.status(404).json({ error: 'Ticket not found for this event' });
+      const [line] = priced.lines;
+      const ticket = line.ticket;
+      const unit = line.unit_price;
+      const total = line.line_total;
+      const breakdown = breakdownOf(priced.lines, { subtotal: total, tax_amount: 0, total }, null, priced.currency);
 
       await client.query('BEGIN');
       const order = (await client.query(
         `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency,
-           subtotal, tax_amount, total, provider, idempotency_key)
-         VALUES ($1,$2,$3,$4,'pending',$5,$6,0,$7,'manual_transfer',$8) RETURNING *`,
-        [ev.id, reg.id, reg.full_name, reg.email, ticket.currency || 'EGP',
-         total, total, crypto.randomUUID()])).rows[0];
+           subtotal, tax_amount, total, provider, idempotency_key, price_breakdown)
+         VALUES ($1,$2,$3,$4,'pending',$5,$6,0,$7,'manual_transfer',$8,$9) RETURNING *`,
+        [ev.id, reg.id, reg.full_name, reg.email, priced.currency,
+         total, total, crypto.randomUUID(), breakdown])).rows[0];
       await client.query(
         `INSERT INTO order_items (order_id, ticket_id, ticket_name, unit_price, quantity, line_total)
          VALUES ($1,$2,$3,$4,$5,$6)`,
-        [order.id, ticket.id, ticket.name, unit, quantity, total]);
+        [order.id, ticket.id, ticket.name, unit, line.quantity, total]);
       await client.query(`UPDATE registrants SET order_id = $1 WHERE id = $2`, [order.id, reg.id]);
       await client.query('COMMIT');
 
@@ -507,7 +583,15 @@ export function ticketsAdminRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { clause, vals } = dateRange(req.query);
+      const dr = dateRange(req.query);
+      // One currency at a time: a USD ticket's orders summed into an EGP total
+      // is a number nobody can bank. Defaults to the event's currency.
+      const evCur = (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0]?.currency || 'EGP';
+      const currencies = (await pool.query(
+        `SELECT DISTINCT currency FROM orders WHERE event_id = $1 ORDER BY 1`, [ev.id])).rows.map(r => r.currency);
+      const cur = currencies.includes(req.query.currency) ? req.query.currency : evCur;
+      const clause = `${dr.clause} AND o.currency = $${dr.vals.length + 2}`;
+      const vals = [...dr.vals, cur];
       const base = `FROM orders o WHERE o.event_id = $1${clause}`;
       const p = [ev.id, ...vals];
 
@@ -547,7 +631,7 @@ export function ticketsAdminRoutes(pool) {
              OR (o.status='paid' AND r.status IS DISTINCT FROM 'confirmed'))
          ORDER BY o.created_at DESC LIMIT 200`, p)).rows;
 
-      res.json({ currency: summaryRows.currency || 'EGP', summary: summaryRows, by_provider: byProvider, by_day: byDay, discrepancies });
+      res.json({ currency: cur, currencies: currencies.length ? currencies : [cur], summary: summaryRows, by_provider: byProvider, by_day: byDay, discrepancies });
     } catch (e) { next(e); }
   });
 
@@ -586,7 +670,10 @@ export function paymentsPublicRoutes(pool) {
       const methods = (await pool.query(
         `SELECT p.id AS provider_id, p.provider, p.label FROM event_enabled_providers ep
          JOIN tenant_payment_providers p ON p.id = ep.provider_id
-         WHERE ep.event_id = $1 AND p.is_active = true ORDER BY ep.sort_order`, [req.event.id])).rows;
+         WHERE ep.event_id = $1 AND p.is_active = true ORDER BY ep.sort_order`, [req.event.id])).rows
+        // The currencies each method takes, so a USD ticket is only offered
+        // the methods that can charge USD.
+        .map(m => ({ ...m, currencies: getAdapter(m.provider)?.currencies || [] }));
       res.json({
         currency: s.currency || 'EGP',
         ticket_step_position: s.ticket_step_position || 'before',
@@ -602,21 +689,29 @@ export function paymentsPublicRoutes(pool) {
       const atid = req.query.attendee_type_id || null;
       const { rows } = await pool.query(
         `SELECT t.*,
-          COALESCE((SELECT jsonb_agg(jsonb_build_object('price',p.price,'starts_at',p.starts_at,'ends_at',p.ends_at,'sort_order',p.sort_order) ORDER BY p.sort_order)
+          COALESCE((SELECT jsonb_agg(jsonb_build_object('name',p.name,'price',p.price,'starts_at',p.starts_at,'ends_at',p.ends_at,'ends_after_sold',p.ends_after_sold,'sort_order',p.sort_order) ORDER BY p.sort_order)
                     FROM ticket_price_phases p WHERE p.ticket_id = t.id), '[]'::jsonb) AS phases,
           (SELECT count(*) FROM ticket_attendee_types WHERE ticket_id = t.id) AS type_restrictions,
           EXISTS(SELECT 1 FROM ticket_attendee_types WHERE ticket_id = t.id AND attendee_type_id = $2) AS type_match
          FROM tickets t WHERE t.event_id = $1 AND t.visible = true AND t.disabled = false ORDER BY t.sort_order`,
         [req.event.id, atid]);
       const now = new Date();
+      const taken = await takenByTicket(pool, rows.map(t => t.id));
       const out = rows
         .filter(t => isOnSale(t, now))
         .filter(t => Number(t.type_restrictions) === 0 || t.type_match) // no restriction = all, else must match
-        .map(t => ({
-          id: t.id, public_id: t.public_id, name: t.name, description: t.description, kind: t.kind,
-          currency: undefined, price: activePrice(t, t.phases, now),
-          group_enabled: t.group_enabled, per_order_min: t.per_order_min, per_order_max: t.per_order_max,
-        }));
+        .map(t => {
+          // The step in force is said out loud: its name, the date it ends
+          // and how many are left at this price, so a price is never a
+          // surprise and never changes for a reason the page does not show.
+          const p = resolvePrice(t, t.phases, { now, sold: taken.get(t.id) || 0 });
+          return {
+            id: t.id, public_id: t.public_id, name: t.name, description: t.description, kind: t.kind,
+            currency: t.currency || null, price: p.unit, step: p.lines.find(l => l.kind === 'step') || null,
+            group_rate: t.group_min_qty ? { min: t.group_min_qty, unit: Number(t.group_unit_price) } : null,
+            group_enabled: t.group_enabled, per_order_min: t.per_order_min, per_order_max: t.per_order_max,
+          };
+        });
       res.json(out);
     } catch (e) { next(e); }
   });
@@ -631,22 +726,33 @@ export function paymentsPublicRoutes(pool) {
       if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: 'Select a ticket first.' });
       const settings = (await pool.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };
       const now = new Date();
-      const lineItems = [];
-      for (const sel of items) {
-        const t = (await pool.query(`SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [sel.ticket_id, ev.id])).rows[0];
-        if (!t) return res.status(400).json({ error: 'Invalid ticket' });
-        const phases = (await pool.query(`SELECT * FROM ticket_price_phases WHERE ticket_id = $1`, [t.id])).rows;
-        const unit = t.kind === 'free' ? 0 : activePrice(t, phases, now);
-        lineItems.push({ ticket_id: t.id, ticket_name: t.name, unit_price: unit, quantity: Math.max(1, parseInt(sel.quantity, 10) || 1) });
-      }
-      const totals = computeOrder(lineItems, settings);
+      const priced = await priceSelection(pool, ev.id, items, { now, eventCurrency: settings.currency || 'EGP' });
+      if (priced.error) return res.status(priced.status).json({ error: priced.error });
+      const totals = computeOrder(priced.lines, settings);
       const d = await resolveDiscount(pool, ev.id, code, totals.total, now);
       if (!d.ok) return res.status(200).json({ valid: false, message: d.error });
       res.json({
-        valid: true, currency: settings.currency || 'EGP',
+        valid: true, currency: priced.currency,
         discount_amount: d.discount_amount, total_before: totals.total,
         total_after: +Math.max(0, totals.total - d.discount_amount).toFixed(2),
+        breakdown: breakdownOf(priced.lines, totals, { code: normalizeCode(code), amount: d.discount_amount }, priced.currency),
       });
+    } catch (e) { next(e); }
+  });
+
+  // The priced breakdown for a selection, before any code: each step and
+  // group rate as a labelled line. The pay step draws it rather than doing
+  // its own arithmetic, so a group rate or a step boundary shows the price
+  // the server will charge.
+  router.post('/quote', codeLimiter, withEvent, async (req, res, next) => {
+    try {
+      const ev = req.event;
+      const items = Array.isArray(req.body.items) ? req.body.items.slice(0, 10) : [];
+      if (!items.length) return res.status(400).json({ error: 'Select a ticket first.' });
+      const settings = (await pool.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };
+      const priced = await priceSelection(pool, ev.id, items, { now: new Date(), eventCurrency: settings.currency || 'EGP' });
+      if (priced.error) return res.status(priced.status).json({ error: priced.error });
+      res.json(breakdownOf(priced.lines, computeOrder(priced.lines, settings), null, priced.currency));
     } catch (e) { next(e); }
   });
 
@@ -694,9 +800,23 @@ export function paymentsPublicRoutes(pool) {
           l.qty += qty;
           limited.set(t.id, l);
         }
-        const phases = (await client.query(`SELECT * FROM ticket_price_phases WHERE ticket_id = $1`, [t.id])).rows;
-        const unit = t.kind === 'free' ? 0 : activePrice(t, phases, now);
-        lineItems.push({ ticket_id: t.id, ticket_name: t.name, unit_price: unit, quantity: qty });
+        lineItems.push({ ticket_id: t.id, quantity: qty });
+      }
+      const priced = await priceSelection(client, ev.id, lineItems, { now, eventCurrency: settings.currency || 'EGP' });
+      if (priced.error) return res.status(priced.status).json({ error: priced.error });
+      lineItems.splice(0, lineItems.length, ...priced.lines);
+      // A USD ticket cannot be charged through a gateway that only takes EGP.
+      if (!(adapter.currencies || []).includes(priced.currency)) {
+        return res.status(400).json({ error: `${adapter.label || prov.provider} cannot take payment in ${priced.currency}. Choose another payment method.` });
+      }
+
+      // A member/student type's proof, for the buyer and everyone they register.
+      if (attendee_type_id) {
+        const type = (await client.query(
+          `SELECT name, proof_email_domains FROM event_attendee_types WHERE id = $1 AND event_id = $2`,
+          [attendee_type_id, ev.id])).rows[0];
+        const fail = type && [buyer.email, ...group.members.map(m => m.email)].find(a => !emailMeetsProof(a, type.proof_email_domains));
+        if (fail) return res.status(422).json({ error: proofError(req.lang, type, fail) });
       }
 
       // One seat per person. The quantity picker and the names the coordinator
@@ -741,17 +861,19 @@ export function paymentsPublicRoutes(pool) {
       await client.query('BEGIN');
       // Availability (paid + live holds), counted under a lock on the ticket
       // row. As a plain read before BEGIN, two buyers of the last seat both saw
-      // it free and both got a hold. Locked in id order so two multi-ticket
-      // orders cannot deadlock on each other.
-      for (const [ticketId, l] of [...limited].sort(([a], [b]) => String(a).localeCompare(String(b)))) {
-        await client.query(`SELECT 1 FROM tickets WHERE id = $1 FOR UPDATE`, [ticketId]);
-        const taken = (await client.query(
-          `SELECT COALESCE(SUM(oi.quantity),0)::int n FROM order_items oi JOIN orders o ON o.id = oi.order_id
-           WHERE oi.ticket_id = $1 AND (o.status = 'paid' OR (o.status = 'pending' AND o.hold_expires_at > now()))`, [ticketId])).rows[0].n;
-        if (taken + l.qty > l.limit) {
+      // it free and both got a hold. The price is re-resolved under the same
+      // lock: a step that ends at a sold count ("the first 100") must not sell
+      // the 101st at the old price because two buyers read the count at once.
+      const locked = await priceSelection(client, ev.id, lineItems, { now, eventCurrency: settings.currency || 'EGP', forUpdate: true });
+      for (const [ticketId, l] of limited) {
+        if ((locked.taken.get(ticketId) || 0) + l.qty > l.limit) {
           await client.query('ROLLBACK');
           return res.status(409).json({ error: `“${l.name}” is sold out` });
         }
+      }
+      if (locked.lines.some((l, i) => l.unit_price !== lineItems[i].unit_price)) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'The price changed while you were checking out. Please review the new total.', price_changed: true });
       }
       // The code's redemption cap, re-checked under the code's row lock for the
       // same reason: it counts live holds now, and two holds made at once must
@@ -776,14 +898,18 @@ export function paymentsPublicRoutes(pool) {
         await client.query('ROLLBACK');
         return res.status(bad.status).json({ error: bad.error, errors: bad.errors });
       }
+      await linkVisitor(client, req, ev, reg.id);
+      // shortcut: reaching the gateway finishes the draft, so a failed payment gets no reminder; remind on expired holds if recovery data shows it matters.
+      await completeDraft(client, ev.id, buyer.email);
       const holdExpires = new Date(now.getTime() + (adapter.holdMinutes || HOLD_MINUTES) * 60000);
       const order = (await client.query(
-        `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total, discount_code_id, discount_amount, provider, provider_id, idempotency_key, hold_expires_at)
-         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
-        [ev.id, reg.id, buyer.full_name, buyer.email, settings.currency, totals.subtotal, totals.tax_amount, finalTotal, discountCodeId, discountAmount, prov.provider, prov.id, crypto.randomUUID(), holdExpires])).rows[0];
+        `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total, discount_code_id, discount_amount, provider, provider_id, idempotency_key, hold_expires_at, price_breakdown)
+         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
+        [ev.id, reg.id, buyer.full_name, buyer.email, priced.currency, totals.subtotal, totals.tax_amount, finalTotal, discountCodeId, discountAmount, prov.provider, prov.id, crypto.randomUUID(), holdExpires,
+         breakdownOf(lineItems, totals, { code: normalizeCode(req.body.discount_code), amount: discountAmount }, priced.currency)])).rows[0];
       for (const li of lineItems) await client.query(
         `INSERT INTO order_items (order_id, ticket_id, ticket_name, unit_price, quantity, line_total) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [order.id, li.ticket_id, li.ticket_name, li.unit_price, li.quantity, +(li.unit_price * li.quantity).toFixed(2)]);
+        [order.id, li.ticket_id, li.ticket_name, li.unit_price, li.quantity, li.line_total]);
       await client.query(`UPDATE registrants SET order_id = $1 WHERE id = $2`, [order.id, reg.id]);
       // The rest of the delegation, on the same order and inside the same
       // hold. They are 'pending' exactly as the buyer is: settlement confirms
@@ -814,7 +940,7 @@ export function paymentsPublicRoutes(pool) {
       try {
         const creds = decryptJson(prov.credentials_enc);
         const checkout = await adapter.createCheckout({
-          creds, currency: settings.currency, amount: finalTotal, merchantOrderId: order.id,
+          creds, currency: priced.currency, amount: finalTotal, merchantOrderId: order.id,
           buyer: { full_name: buyer.full_name, email: buyer.email, phone: buyer.phone }, items: lineItems,
           origin: publicOrigin(req),
         });
@@ -834,7 +960,7 @@ export function paymentsPublicRoutes(pool) {
   router.get('/orders/:id/status', async (req, res, next) => {
     try {
       const { rows } = await pool.query(
-        `SELECT o.status, o.invoice_number, o.registrant_id, r.lang, e.id AS event_id, e.share_card
+        `SELECT o.status, o.invoice_number, o.registrant_id, o.buyer_email, r.lang, e.id AS event_id, e.share_card
            FROM orders o LEFT JOIN registrants r ON r.id = o.registrant_id
            LEFT JOIN events e ON e.id = o.event_id
           WHERE o.id = $1`, [req.params.id]);
@@ -844,7 +970,21 @@ export function paymentsPublicRoutes(pool) {
       // thank-you page does (routes/share.js).
       const grant = o.status === 'paid'
         ? issueShareGrant({ id: o.event_id, share_card: o.share_card }, o.registrant_id, o.lang) : null;
-      res.json({ status: o.status, invoice_number: o.invoice_number, ...(grant ? { share_grant: grant } : {}) });
+      // One person from a work address, at an event with a group rate: say the
+      // rate exists. The rate is public on the ticket; nothing about the buyer
+      // beyond their own address is read.
+      let upsell = null;
+      if (o.status === 'paid' && isWorkEmail(o.buyer_email)) {
+        const g = (await pool.query(
+          `SELECT t.name, t.group_min_qty, t.group_unit_price, COALESCE(t.currency, s.currency, 'EGP') AS currency
+             FROM tickets t LEFT JOIN event_payment_settings s ON s.event_id = t.event_id
+            WHERE t.event_id = $1 AND t.group_min_qty IS NOT NULL AND t.group_enabled AND t.visible AND NOT t.disabled
+              AND (SELECT COALESCE(SUM(quantity),0) FROM order_items WHERE order_id = $2) = 1
+            ORDER BY t.sort_order LIMIT 1`, [o.event_id, req.params.id])).rows[0];
+        if (g) upsell = { ticket: g.name, min: g.group_min_qty, unit: Number(g.group_unit_price), currency: g.currency };
+      }
+      res.json({ status: o.status, invoice_number: o.invoice_number, ...(grant ? { share_grant: grant } : {}),
+        ...(upsell ? { group_upsell: upsell } : {}) });
     } catch (e) { next(e); }
   });
 

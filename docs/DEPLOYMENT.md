@@ -91,3 +91,19 @@ Three properties are load-bearing, all asserted by `scripts/test-migrate.mjs` wi
 - **A file edited after it was applied is a hard failure.** The checksum normalises CRLF first — the repo is written on Windows and built on Linux, so a line-ending-sensitive hash would flag all 53 files in CI.
 - **Each migration commits on its own**, so a failure half way leaves the earlier ones applied *and* recorded and a re-run resumes at the one that broke. A `pg_advisory_lock` held for the whole run means two concurrent deploys can't both apply.
 
+
+## Rolling out pricing and personalization (migrations 109–113)
+
+All five are additive and default to nothing changing: every event's personalization is NULL
+(off), every ticket keeps its event currency, every price step keeps date-only behaviour.
+The migrations apply in Cloud Build like any other. After the deploy:
+
+- **Cloud Scheduler (optional):** `POST /internal/cron/drafts-recover` every 15 minutes with the
+  `X-Cron-Key` header. The opportunistic sweep already covers it; the job only takes that work off
+  request traffic, as with the other `/internal/cron/*` jobs. It also prunes `visitor_events`.
+- **Mandrill opens (for subject-line tests):** in Mandrill, Settings → Webhooks, add
+  `https://api.evenclo.com/internal/webhooks/mandrill` (staging: the `-dev` host) for the `open`
+  and `click` events, copy its key, then set two secrets on the service:
+  `MANDRILL_WEBHOOK_KEY` (the key) and `MANDRILL_WEBHOOK_URL` (exactly the URL entered, since it
+  is part of the signature). New revision needed, as for any secret. Until both are set the
+  endpoint answers 404 and every subject test ends with "too few opens to tell".

@@ -9,6 +9,7 @@ import { scoreSession } from './session-recommendations.js';
 import { scoreCandidate, weightsFor } from './matchmaking.js';
 import { settingsFor, learnRates, slotFactors, slotKey, normRel, inHoldout, holdoutKey, clusterLiftCI, fnv1a, betaMean, goalProgress as goalProgressOf, roomTarget, positionBias } from './steering.js';
 import { expectations, computeCaps } from './steering-sim.js';
+import { learnedArrive } from './noshow-load.js';
 
 // What a card asked for, done within three hours of `i.shown_at`: the session
 // saved or attended, the stand scanned or a meeting with it requested. $1 is
@@ -511,6 +512,11 @@ export async function loadSimInput(pool, event, { goals = [] } = {}) {
     learnFromHistory(pool, event),
   ]);
   const rates = learnRates(hist, S);
+  // A learned no-show model knows this event's own people, not just past
+  // averages, so its mean arrival replaces the history rate (noshow-load.js).
+  // The default model is anchored to this very rate and returns null.
+  const learned = await learnedArrive(pool, event);
+  if (learned != null) rates.arrive = learned;
   const factors = slotFactors(hist.slots, rates, S.priorWeight);
   const group = (rows, k, v) => { const m = new Map(); for (const r of rows) (m.get(r[k]) || m.set(r[k], []).get(r[k])).push(v(r)); return m; };
   const ints = group(regInt.rows, 'rid', r => r);

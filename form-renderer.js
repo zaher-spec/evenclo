@@ -13,6 +13,8 @@ import { evaluateLogic } from './form-logic.js';
 import { fieldTypeDef, FIELD_READERS } from './form-fields.js';
 import { parseNationalId } from './national-id.js';
 import { PROVIDER_ICONS } from './share-card.js';
+import { FREEMAIL_DOMAINS } from './payments/pricing.js';
+import { settingsOf } from './personalize.js';
 
 // The same evaluator, as text, for the browser. Read once at module load and
 // stripped of its `export` keywords — there is no bundler here, and shipping a
@@ -378,7 +380,7 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null, resume = null }) {
   // The Exhibitor category belongs to the exhibitor portal's staff-badge flow,
   // never to the attendee form — otherwise a brand-new event whose only
   // category is Exhibitor silently registers every attendee as one. Filtered
@@ -390,7 +392,10 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
   // its initial value — e.g. ?unit=<id> populates the auto-provisioned
   // 'interested_unit' hidden field. Additive: nothing was ever prefilled
   // this way before, so no existing field's behavior changes.
-  const prefillValue = (f) => (f.field_key && query[f.field_key] != null) ? String(query[f.field_key]) : '';
+  // A recovery link (recovery.js) fills in what was typed before, by field id.
+  const resumed = (f) => resume && (f.field_key === 'email' ? resume.email : (resume.values || {})[f.id]);
+  const prefillValue = (f) => resumed(f) != null ? String(resumed(f))
+    : (f.field_key && query[f.field_key] != null) ? String(query[f.field_key]) : '';
   const primary  = event.primary_color  || '#6c47ff';
   const accent   = event.accent_color   || '#ffa345';
   const bg       = event.bg_color       || '#0f0a1a';
@@ -514,7 +519,10 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
 
   // ---- client-side JS (logic engine + form behaviour) ----
   const clientJs = buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase,
-    submitLabelText: T(event.form_submit_label || 'Register') });
+    submitLabelText: T(event.form_submit_label || 'Register'),
+    // The "email me a link to finish" box: only where the organizer turned
+    // recovery on, never on an invitation (it already is a link) or a preview.
+    recovery: settingsOf(event).recovery && !invite && !preview });
 
   return `<!DOCTYPE html>
 <html lang="${escAttr(LANG === 'ar' ? 'ar' : (event.locale||'en'))}" dir="${LANG === 'ar' || event.rtl ? 'rtl' : 'ltr'}">
@@ -560,6 +568,17 @@ window.__ERF_T0 = window.__ERF_T0 || Date.now();
 ${shareJs(share)}
 ${clientJs}
 </script>
+${resume ? `<script>
+// A recovery link: pick the type they had picked, and say why the form is full.
+(function(){
+  var t = ${JSON.stringify(resume.attendee_type_id || '')};
+  var c = t && document.querySelector('.erf-type-card[data-type-id="' + t + '"]');
+  if (c) c.click();
+  var w = document.querySelector('.erf-wrap');
+  if (w) { var n = document.createElement('p'); n.className = 'erf-helper'; n.style.marginBottom = '14px';
+    n.textContent = ${J('Welcome back. What you typed before is filled in.')}; w.insertBefore(n, w.firstChild); }
+})();
+</script>` : ''}
 ${invite ? `<script>
 // Invited registration: name + email come from the invitation, prefilled and
 // locked. The server also overrides them from the invite on submit, so this is
@@ -585,7 +604,7 @@ window.__INVITE_TOKEN = ${JSON.stringify(invite.token)};
 </html>`;
 }
 
-function buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase = '', submitLabelText = 'Register' }) {
+function buildClientJs({ formId, fields, types, isMulti, steps, preview, previewApiBase = '', submitLabelText = 'Register', recovery = false }) {
   // Serialize field rules for client-side evaluation
   const fieldData = fields.map(f => ({
     id: f.id,
@@ -755,6 +774,32 @@ ${FORM_LOGIC_SRC}
   // ---- tickets & payment flow (Phase 2b) ----
   var API_BASE = PREVIEW ? ${JSON.stringify(previewApiBase || '')} : window.location.pathname.replace(/\\/register.*/, '');
 
+  // ---- "email me a link to finish" (recovery.js) ----
+  // Opt-in, unticked, beside the address it would write to. While ticked, what
+  // has been typed is saved a moment after each change; unticking deletes it.
+  ${recovery ? `if (formEl) (function(){
+    var em = qs('[name=email]', formEl) || qs('input[type=email]', formEl);
+    var wrap = em && em.closest('.erf-field');
+    if (!wrap) return;
+    var lab = document.createElement('label');
+    lab.className = 'erf-helper erf-remind';
+    lab.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin:-4px 0 14px;cursor:pointer';
+    lab.innerHTML = '<input type="checkbox" style="width:auto;margin-top:3px" /> <span>' + ${J('Email me a link to finish this if I stop halfway')} + '</span>';
+    wrap.parentNode.insertBefore(lab, wrap.nextSibling);
+    var box = lab.querySelector('input'), timer = null;
+    function save(remind){
+      var mail = (em.value || '').trim(); if (!mail) return;
+      var vals = getAllVals(); delete vals.__attendee_type;
+      fetch(API_BASE + '/api/registration/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: mail, remind: remind, values: vals, attendee_type_id: selectedTypeId }) }).catch(function(){});
+    }
+    box.addEventListener('change', function(){ save(box.checked); });
+    formEl.addEventListener('change', function(e){
+      if (!box.checked || e.target === box) return;
+      clearTimeout(timer); timer = setTimeout(function(){ save(true); }, 1500);
+    });
+  })();` : ''}
+
   // ---- meetings card ----
   // The frame is pointed at API_BASE here rather than in the HTML because the
   // editor preview is served from the dashboard host, where a bare /meetings
@@ -814,7 +859,14 @@ ${FORM_LOGIC_SRC}
   });
   var CFG = null, TICKETS = [], payActive = false;
   var selTicket = null, selQty = 1, selProvider = null, buyerCache = null;
-  var appliedCode = '', discountAmt = 0;
+  var appliedCode = '', discountAmt = 0, payQuote = null;
+  // An offer link carries its code (?code=), applied once on the pay step.
+  var linkCode = (function(){ try { return new URLSearchParams(location.search).get('code') || ''; } catch(e){ return ''; } })();
+  function localQuote(){
+    var unit = Number(selTicket.price), sub = unit * selQty, tax = 0;
+    if (CFG.tax && CFG.tax.enabled && CFG.tax.rate) tax = CFG.tax.inclusive ? sub - sub / (1 + CFG.tax.rate / 100) : sub * CFG.tax.rate / 100;
+    return { lines: [{ name: selTicket.name, quantity: selQty, line_total: sub, applied: selTicket.step ? [{ kind:'step', label: selTicket.step.label, ends_at: selTicket.step.ends_at }] : [] }], subtotal: sub, tax: tax };
+  }
   var ticketPhaseEl = null, payPhaseEl = null, loadingEl = null, partyPhaseEl = null;
   // The people the buyer is registering besides themselves. null until the
   // party step has been filled in, which is what stops it re-opening after
@@ -864,10 +916,28 @@ ${FORM_LOGIC_SRC}
       else { if (formEl) { formEl.style.display = ''; if (typeof showStep === 'function') showStep(0); } }
     });
   }
+  function tCur(t){ return (t && t.currency) || currC(); }
+  function fmtDay(iso){ try { return new Date(iso).toLocaleDateString(document.documentElement.lang || undefined, { day:'numeric', month:'short' }); } catch(e){ return ''; } }
+  // The step in force, said out loud: its name, the day it ends and the seats
+  // left at this price. Only facts the server holds; nothing invented.
+  function stepLine(t){
+    var s = t.step; if (!s) return '';
+    var bits = [];
+    if (s.label) bits.push(escHtml(s.label));
+    if (s.ends_at) bits.push(fillT(${J('until {date}')}, { date: escHtml(fmtDay(s.ends_at)) }));
+    if (s.left != null) bits.push(fillT(${J('{n} left at this price')}, { n: s.left }));
+    return bits.length ? '<div class="erf-tc-desc erf-tc-step">' + bits.join(' · ') + '</div>' : '';
+  }
+  function groupLine(t){
+    var g = t.group_rate; if (!g) return '';
+    return '<div class="erf-tc-desc">' + fillT(${J('Groups of {n}+: {price} each')}, { n: g.min, price: escHtml(tCur(t)) + ' ' + moneyC(g.unit) }) + '</div>';
+  }
+  // Whole sentences with {slots}, so Arabic word order is the translator's.
+  function fillT(s, o){ for (var k in o) s = s.split('{' + k + '}').join(o[k]); return s; }
   function renderTicketPhase(){
     var cards = TICKETS.map(function(t){
-      var price = (t.kind === 'free') ? '<span class="erf-tc-price free">Free</span>' : '<span class="erf-tc-price">' + currC() + ' ' + moneyC(t.price) + '</span>';
-      return '<div class="erf-ticket-card" data-ticket="' + t.id + '"><div class="erf-tc-main"><div class="erf-tc-name">' + escHtml(t.name) + '</div>' + (t.description ? '<div class="erf-tc-desc">' + escHtml(t.description) + '</div>' : '') + '</div>' + price + '</div>';
+      var price = (t.kind === 'free') ? '<span class="erf-tc-price free">Free</span>' : '<span class="erf-tc-price">' + escHtml(tCur(t)) + ' ' + moneyC(t.price) + '</span>';
+      return '<div class="erf-ticket-card" data-ticket="' + t.id + '"><div class="erf-tc-main"><div class="erf-tc-name">' + escHtml(t.name) + '</div>' + (t.description ? '<div class="erf-tc-desc">' + escHtml(t.description) + '</div>' : '') + stepLine(t) + groupLine(t) + '</div>' + price + '</div>';
     }).join('');
     ticketPhaseEl.innerHTML = '<div class="erf-step-title">' + ${J('Select your ticket')} + '</div>' + cards
       + '<div class="erf-qty" id="' + formId + '_qtywrap" style="display:none;"><span style="font-size:13px;color:var(--erf-muted)">' + ${J('Quantity')} + '</span><button type="button" data-q="dec">−</button><input type="number" id="' + formId + '_qty" value="1" min="1"/><button type="button" data-q="inc">+</button></div>'
@@ -954,27 +1024,49 @@ ${FORM_LOGIC_SRC}
     if (formEl) formEl.style.display = 'none';
     if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
     if (partyPhaseEl) partyPhaseEl.style.display = 'none';
-    var methods = (CFG && CFG.payment_methods) || [];
+    var cur = tCur(selTicket);
+    // Only the methods that can charge this ticket's currency.
+    var methods = ((CFG && CFG.payment_methods) || []).filter(function(m){
+      return !m.currencies || !m.currencies.length || m.currencies.indexOf(cur) >= 0; });
     if (!methods.length) { showGlobalError(${J('No payment method is available. Please contact the organizer.')}); if (formEl) formEl.style.display = ''; return; }
-    selProvider = methods[0].provider_id;
-    var unit = Number(selTicket.price), sub = unit * selQty, total = sub, taxLine = '';
-    function row(a, b){ return '<div class="erf-pay-row"><span>' + a + '</span><span>' + b + '</span></div>'; }
-    if (CFG.tax && CFG.tax.enabled && CFG.tax.rate) {
-      if (CFG.tax.inclusive) { var net = sub / (1 + CFG.tax.rate / 100); taxLine = row(escHtml(CFG.tax.name) + ' ' + ${J('(incl.)')}, currC() + ' ' + moneyC(sub - net)); }
-      else { var tax = sub * CFG.tax.rate / 100; taxLine = row(escHtml(CFG.tax.name) + ' (' + CFG.tax.rate + '%)', currC() + ' ' + moneyC(tax)); total = sub + tax; }
+    if (!methods.some(function(m){ return m.provider_id === selProvider; })) selProvider = methods[0].provider_id;
+    // The server prices the selection (steps, group rate, tax) and the pay
+    // step only draws what it returns, so the total shown is the total charged.
+    // The local sum is a fallback for the editor preview, which has no API.
+    if (!PREVIEW && !(payQuote && payQuote.key === selTicket.id + ':' + selQty)) {
+      payPhaseEl.innerHTML = '<div class="erf-loading">' + ${J('Loading…')} + '</div>'; payPhaseEl.style.display = '';
+      fetch(API_BASE + '/api/quote', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: [{ ticket_id: selTicket.id, quantity: selQty }] }) })
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(q){ payQuote = { key: selTicket.id + ':' + selQty, q: q || localQuote() }; showPayPhase(); })
+        .catch(function(){ payQuote = { key: selTicket.id + ':' + selQty, q: localQuote() }; showPayPhase(); });
+      return;
     }
-    var methodHtml = methods.length > 1 ? methods.map(function(m, i){ return '<div class="erf-pay-method' + (i === 0 ? ' selected' : '') + '" data-pm="' + m.provider_id + '"><input type="radio" name="' + formId + '_pm" ' + (i === 0 ? 'checked' : '') + '/> ' + escHtml(m.label || m.provider) + '</div>'; }).join('') : '';
+    var q = (payQuote && payQuote.q) || localQuote();
+    function row(a, b){ return '<div class="erf-pay-row"><span>' + a + '</span><span>' + b + '</span></div>'; }
+    function amt(n){ return escHtml(cur) + ' ' + moneyC(n); }
+    var lineHtml = (q.lines || []).map(function(l){
+      var notes = (l.applied || []).map(function(a){
+        if (a.kind === 'step') return (a.label ? escHtml(a.label) : ${J('Current price')}) + (a.ends_at ? ' · ' + fillT(${J('until {date}')}, { date: escHtml(fmtDay(a.ends_at)) }) : '');
+        if (a.kind === 'group') return fillT(${J('Group rate for {n}+ people (instead of {price} each)')}, { n: a.min, price: amt(a.unit_before) });
+        return '';
+      }).filter(Boolean);
+      return row(escHtml(l.name) + ' × ' + l.quantity + (notes.length ? '<br><small class="erf-pay-note">' + notes.join('<br>') + '</small>' : ''), amt(l.line_total));
+    }).join('');
+    var taxLine = '', total = Number(q.subtotal) + (CFG.tax && CFG.tax.inclusive ? 0 : Number(q.tax || 0));
+    if (Number(q.tax) > 0) taxLine = row(escHtml((CFG.tax && CFG.tax.name) || 'VAT') + (CFG.tax && CFG.tax.inclusive ? ' ' + ${J('(incl.)')} : ' (' + CFG.tax.rate + '%)'), amt(q.tax));
+    var methodHtml = methods.length > 1 ? methods.map(function(m){ var on = m.provider_id === selProvider; return '<div class="erf-pay-method' + (on ? ' selected' : '') + '" data-pm="' + m.provider_id + '"><input type="radio" name="' + formId + '_pm" ' + (on ? 'checked' : '') + '/> ' + escHtml(m.label || m.provider) + '</div>'; }).join('') : '';
     var grand = Math.max(0, total - discountAmt);
-    var discLine = discountAmt > 0 ? row(${J('Discount')}, '− ' + currC() + ' ' + moneyC(discountAmt)) : '';
+    var discLine = discountAmt > 0 ? row(fillT(${J('Code {code}')}, { code: escHtml(appliedCode) }), '− ' + amt(discountAmt)) : '';
     payPhaseEl.innerHTML = '<div class="erf-step-title">' + ${J('Payment')} + '</div><div class="erf-pay-summary">'
-      + row(escHtml(selTicket.name) + ' × ' + selQty, currC() + ' ' + moneyC(sub)) + taxLine + discLine
-      + '<div class="erf-pay-total"><span>' + ${J('Total')} + '</span><span>' + currC() + ' ' + moneyC(grand) + '</span></div></div>'
+      + lineHtml + taxLine + discLine
+      + '<div class="erf-pay-total"><span>' + ${J('Total')} + '</span><span>' + amt(grand) + '</span></div></div>'
       + '<div class="erf-promo" style="display:flex;gap:8px;margin-bottom:14px;">'
       + '<input type="text" id="' + formId + '_promo" placeholder="' + ${J('Promo code')} + '" value="' + escHtml(appliedCode) + '" style="flex:1;text-transform:uppercase;" />'
       + '<button type="button" class="erf-btn" id="' + formId + '_promo_apply" style="padding:11px 18px;">' + (discountAmt > 0 ? ${J('Remove')} : ${J('Apply')}) + '</button></div>'
       + '<p class="erf-promo-msg" id="' + formId + '_promo_msg" style="font-size:12.5px;margin:-8px 0 12px;"></p>'
       + (methodHtml ? '<div style="margin-bottom:16px">' + methodHtml + '</div>' : '')
-      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">' + ${J('Pay')} + ' ' + currC() + ' ' + moneyC(grand) + '</button>'
+      + '<button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_pay">' + ${J('Pay')} + ' ' + amt(grand) + '</button>'
       + '<p class="erf-global-error" id="' + formId + '_pay_err"></p>';
     payPhaseEl.style.display = '';
     qsa('.erf-pay-method', payPhaseEl).forEach(function(m){ m.addEventListener('click', function(){ qsa('.erf-pay-method', payPhaseEl).forEach(function(x){ x.classList.remove('selected'); var r = x.querySelector('input'); if (r) r.checked = false; }); m.classList.add('selected'); var r = m.querySelector('input'); if (r) r.checked = true; selProvider = m.dataset.pm; }); });
@@ -994,7 +1086,14 @@ ${FORM_LOGIC_SRC}
         .catch(function(){ if (msg) { msg.style.color = 'var(--erf-danger,#d6335a)'; msg.textContent = ${J('Could not check that code.')}; } });
     });
     qs('#' + formId + '_pay').addEventListener('click', doCheckout);
+    if (payNotice) { var pe = qs('#' + formId + '_pay_err'); if (pe) { pe.textContent = payNotice; pe.style.display = 'block'; } payNotice = ''; }
+    // The offer link's code, tried once; a code that fails says why like a typed one.
+    if (linkCode && !appliedCode && !PREVIEW) {
+      qs('#' + formId + '_promo').value = linkCode; linkCode = '';
+      qs('#' + formId + '_promo_apply').click();
+    }
   }
+  var payNotice = '';
   function doCheckout(){
     var btn = qs('#' + formId + '_pay'), err = qs('#' + formId + '_pay_err');
     if (err) err.style.display = 'none';
@@ -1009,7 +1108,14 @@ ${FORM_LOGIC_SRC}
         party: partyCache || undefined,
         discount_code: appliedCode || null })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
-    .then(function(res){ if (!res.ok) throw new Error(res.data.error || ${J('Could not start payment')}); window.location.href = res.data.redirect_url; })
+    .then(function(res){
+      // A step ended while they were paying: show the new price before charging it.
+      if (res.data && res.data.price_changed) {
+        payQuote = null; payNotice = res.data.error;
+        if (appliedCode) { linkCode = appliedCode; appliedCode = ''; discountAmt = 0; }
+        showPayPhase(); return;
+      }
+      if (!res.ok) throw new Error(res.data.error || ${J('Could not start payment')}); window.location.href = res.data.redirect_url; })
     .catch(function(e){ if (err){ err.textContent = e.message + ' ' + ${J('Please try again.')}; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = ${J('Retry payment')}; } });
   }
   function gatherBuyer(){
@@ -1041,7 +1147,23 @@ ${FORM_LOGIC_SRC}
     if (payPhaseEl) payPhaseEl.style.display = 'none';
     if (partyPhaseEl) partyPhaseEl.style.display = 'none';
     if (typeSection) typeSection.style.display = 'none';
-    var successEl = qs('#' + formId + '_success'); if (successEl) successEl.style.display = 'block';
+    var successEl = qs('#' + formId + '_success'); if (successEl) { successEl.style.display = 'block'; groupUpsell(successEl); }
+  }
+  // Someone who came alone from a work address, at an event with a group
+  // rate, is told the rate exists. A stated price for a stated group size;
+  // never a colleague's name, never a personal address.
+  var FREEMAIL = ${JSON.stringify(FREEMAIL_DOMAINS)};
+  function groupUpsell(el){
+    if (selQty > 1 || !buyerCache || qs('.erf-upsell', el)) return;
+    var dom = String(buyerCache.email || '').toLowerCase().split('@')[1] || '';
+    if (!dom || FREEMAIL.indexOf(dom) >= 0) return;
+    var g = TICKETS.filter(function(t){ return t.group_rate && t.group_enabled; })[0];
+    if (!g) return;
+    var p = document.createElement('p'); p.className = 'erf-helper erf-upsell'; p.style.marginTop = '14px';
+    p.innerHTML = fillT(${J('Registering colleagues? Groups of {n}+ pay {price} each on “{ticket}”.')},
+        { n: g.group_rate.min, price: escHtml(tCur(g)) + ' ' + moneyC(g.group_rate.unit), ticket: escHtml(g.name) })
+      + ' <a href="' + escHtml(location.pathname) + '">' + ${J('Register a group')} + '</a>';
+    el.appendChild(p);
   }
   function doRegister(){
     var errEl = qs('#' + formId + '_global_err');
@@ -1184,11 +1306,15 @@ ${shareJs(share)}
   var q = new URLSearchParams(location.search);
   var orderId = q.get('order') || q.get('merchant_order_id') || q.get('order_id');
   var card = document.getElementById('card');
-  function render(state, invoice, grant){
+  function escH(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function render(state, invoice, grant, up){
     if (state === 'paid') {
       card.innerHTML = '<div class="ic ok">✓</div><h1>' + ${J("You're registered!")} + '</h1>'
         + '<p>' + ${J('Payment received. Your QR ticket has been emailed to you.')} + '</p>'
         + (invoice ? '<p class="inv">' + ${J('Invoice')} + ' ' + invoice + '</p>' : '')
+        + (up ? '<p>' + ${J('Registering colleagues? Groups of {n}+ pay {price} each on “{ticket}”.')}.split('{n}').join(up.min)
+            .split('{price}').join(escH(up.currency) + ' ' + Number(up.unit).toLocaleString()).split('{ticket}').join(escH(up.ticket))
+          + ' <a href="/register" style="color:inherit">' + ${J('Register a group')} + '</a></p>' : '')
         + '<div id="share"></div>'
         + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
       evcShare(document.getElementById('share'), grant);
@@ -1205,7 +1331,7 @@ ${shareJs(share)}
     fetch('/api/orders/' + encodeURIComponent(orderId) + '/status')
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if (d.status === 'paid') return render('paid', d.invoice_number, d.share_grant);
+        if (d.status === 'paid') return render('paid', d.invoice_number, d.share_grant, d.group_upsell);
         if (d.status === 'failed' || d.status === 'expired') return render(d.status);
         if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
         card.innerHTML = '<div class="ic wait">⏳</div><h1>' + ${J('Still processing')} + '</h1>'

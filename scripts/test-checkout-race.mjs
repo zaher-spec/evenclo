@@ -28,8 +28,13 @@ const tag = 'race-' + crypto.randomBytes(3).toString('hex');
 const { rows: [tenant] } = await pool.query(`SELECT tenant_id AS id FROM events WHERE slug = 'payment-test'`);
 const { rows: [ev] } = await pool.query(`INSERT INTO events (tenant_id, title, slug) VALUES ($1,$2,$2) RETURNING id`, [tenant.id, tag]);
 await pool.query(`INSERT INTO event_payment_settings (event_id, currency) VALUES ($1,'EGP')`, [ev.id]);
+// The seeded tenant may already hold a bank-transfer method (one per tenant
+// and mode, and test-discount-codes leaves one): borrow it, restore it after.
+const { rows: [prior] } = await pool.query(
+  `SELECT * FROM tenant_payment_providers WHERE tenant_id = $1 AND provider = 'manual_transfer' AND mode = 'live'`, [tenant.id]);
 const { rows: [prov] } = await pool.query(
-  `INSERT INTO tenant_payment_providers (tenant_id, provider, label, credentials_enc) VALUES ($1,'manual_transfer','Bank',$2) RETURNING id`,
+  `INSERT INTO tenant_payment_providers (tenant_id, provider, label, credentials_enc) VALUES ($1,'manual_transfer','Bank',$2)
+   ON CONFLICT (tenant_id, provider, mode) DO UPDATE SET credentials_enc = EXCLUDED.credentials_enc, is_active = true RETURNING id`,
   [tenant.id, encryptJson({ accounts: [{ bank_name: 'B', account_name: 'A', iban: 'EG380003000123456789', currency: 'EGP' }] })]);
 await pool.query(`INSERT INTO event_enabled_providers (event_id, provider_id) VALUES ($1,$2)`, [ev.id, prov.id]);
 const ticket = async (name, limit) => (await pool.query(
@@ -76,7 +81,9 @@ try {
   await pool.query(`DELETE FROM tickets WHERE event_id = $1`, [ev.id]);
   await pool.query(`DELETE FROM event_enabled_providers WHERE event_id = $1`, [ev.id]);
   await pool.query(`DELETE FROM event_payment_settings WHERE event_id = $1`, [ev.id]);
-  await pool.query(`DELETE FROM tenant_payment_providers WHERE id = $1`, [prov.id]);
+  if (prior) await pool.query(`UPDATE tenant_payment_providers SET credentials_enc = $2, is_active = $3 WHERE id = $1`,
+    [prov.id, prior.credentials_enc, prior.is_active]);
+  else await pool.query(`DELETE FROM tenant_payment_providers WHERE id = $1`, [prov.id]);
   await pool.query(`DELETE FROM events WHERE id = $1`, [ev.id]);
   await pool.end();
 }

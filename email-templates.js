@@ -2,6 +2,7 @@
 // resends, approvals, waitlist promotions, and campaigns.
 import { generateQrCodePng } from './email.js';
 import { reportError } from './error-reporting.js';
+import { assignTest, pickWinner } from './subject-test.js';
 import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
 import { agendaLinkFor } from './routes/agenda.js';
 import { groupLinkFor } from './routes/group.js';
@@ -137,8 +138,9 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
     });
     const data = await resp.json();
     const status = Array.isArray(data) && data[0] ? data[0].status : 'unknown';
+    // id: Mandrill's message id, which its open/click webhook echoes back.
     return ['sent', 'queued', 'scheduled'].includes(status)
-      ? { ok: true }
+      ? { ok: true, id: data[0]._id || null }
       : fail(JSON.stringify(data).slice(0, 300));
   } catch (e) { return fail(e.message); }
 }
@@ -170,10 +172,15 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
       const { rows: jobs } = await client.query(
         `SELECT s.*, t.name AS tpl_name, t.subject AS tpl_subject, t.body_html AS tpl_body
          FROM scheduled_emails s JOIN email_templates t ON t.id = s.template_id
-         WHERE s.status = 'scheduled' AND s.send_at <= NOW()
+         WHERE (s.status = 'scheduled' AND s.send_at <= NOW())
+            OR (s.status = 'testing' AND s.winner_at <= NOW())
          ORDER BY s.send_at ASC LIMIT 1 FOR UPDATE OF s SKIP LOCKED`);
       if (!jobs.length) { await client.query('COMMIT'); break; }
       const job = jobs[0];
+      // A subject test runs in two passes (subject-test.js): the test group
+      // now, everyone else at winner_at with the subject that opened best.
+      const variants = Array.isArray(job.subject_variants) && job.subject_variants.length ? job.subject_variants : null;
+      const pass = !variants ? 'all' : job.status === 'testing' ? 'rest' : 'test';
       await client.query(`UPDATE scheduled_emails SET status = 'processing' WHERE id = $1`, [job.id]);
       await client.query('COMMIT');
 
@@ -215,15 +222,35 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
           `SELECT lang, subject, body_html FROM email_templates
             WHERE event_id = $1 AND name = $2`, [ev.id, job.tpl_name]);
         const byLang = new Map(sibs.map(s => [s.lang, s]));
-        let sent = 0, failed = 0;
-        for (const reg0 of regs) {
+        // Subjects in play: 0 is the template's own. Arabic recipients always
+        // get the Arabic sibling's subject and sit outside the test.
+        const subjects = variants ? [job.tpl_subject, ...variants] : null;
+        let recipients = regs, testOf = null, winner = null;
+        if (pass === 'test') {
+          testOf = assignTest(regs.filter(r => !(r.lang === 'ar' && byLang.get('ar'))).map(r => r.id),
+            job.id, subjects.length, job.test_pct || 20);
+          recipients = regs.filter(r => testOf.has(r.id));
+        } else if (pass === 'rest') {
+          const { rows: stats } = await pool.query(
+            `SELECT variant, count(*)::int AS sent, count(opened_at)::int AS opened FROM communications_log
+              WHERE scheduled_email_id = $1 AND variant IS NOT NULL AND status = 'sent' GROUP BY variant`, [job.id]);
+          winner = pickWinner(subjects.map((_, i) => stats.find(s => s.variant === i) || { sent: 0, opened: 0 }));
+          const { rows: done } = await pool.query(
+            `SELECT registrant_id FROM communications_log WHERE scheduled_email_id = $1`, [job.id]);
+          const had = new Set(done.map(d => d.registrant_id));
+          recipients = regs.filter(r => !had.has(r.id));
+        }
+        let sent = job.sent_count || 0, failed = job.failed_count || 0;
+        for (const reg0 of recipients) {
           // {{survey_link}} is personal, so it is resolved per recipient here
           // rather than being baked into the template.
           const reg = job.survey_id
             ? { ...reg0, survey_link: surveyLinkFor(ev, job.survey_id, reg0.qr_code) }
             : reg0;
-          const v = (reg.lang === 'ar' && byLang.get('ar'))
-            || { subject: job.tpl_subject, body_html: job.tpl_body };
+          const ar = reg.lang === 'ar' && byLang.get('ar');
+          const variant = ar || !subjects ? null
+            : pass === 'test' ? testOf.get(reg.id) : pass === 'rest' ? winner.variant : null;
+          const v = ar || { subject: variant != null ? subjects[variant] : job.tpl_subject, body_html: job.tpl_body };
           const r = await sendRawEmail({
             toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
             subject: renderMergeTags(v.subject, reg, ev),
@@ -231,16 +258,26 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
             qrCodeValue: reg.qr_code,
           });
           await pool.query(
-            `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error)
-             VALUES ($1,$2,$3,$4,$5,$6)`,
+            `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error,
+               scheduled_email_id, variant, provider_message_id)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
             [ev.id, reg.id, 'scheduled:' + job.tpl_name, renderMergeTags(v.subject, reg, ev),
-             r.ok !== false ? 'sent' : 'failed', r.error ? String(r.error).slice(0, 500) : null]);
+             r.ok !== false ? 'sent' : 'failed', r.error ? String(r.error).slice(0, 500) : null,
+             job.id, pass === 'test' ? variant : null, r.id || null]);
           if (r.ok !== false) sent++; else failed++;
         }
-        await pool.query(
-          `UPDATE scheduled_emails SET status = 'sent', sent_count = $2, failed_count = $3, processed_at = NOW() WHERE id = $1`,
-          [job.id, sent, failed]);
-        summary.push({ id: job.id, template: job.tpl_name, sent, failed });
+        if (pass === 'test') {
+          await pool.query(
+            `UPDATE scheduled_emails SET status = 'testing', sent_count = $2, failed_count = $3,
+               winner_at = NOW() + make_interval(hours => $4) WHERE id = $1`,
+            [job.id, sent, failed, job.test_hours || 3]);
+        } else {
+          await pool.query(
+            `UPDATE scheduled_emails SET status = 'sent', sent_count = $2, failed_count = $3, processed_at = NOW(),
+               winner_variant = $4, winner_decided = $5 WHERE id = $1`,
+            [job.id, sent, failed, winner ? winner.variant : null, winner ? winner.decided : null]);
+        }
+        summary.push({ id: job.id, template: job.tpl_name, pass, sent, failed });
       } catch (err) {
         await pool.query(`UPDATE scheduled_emails SET status = 'failed', processed_at = NOW() WHERE id = $1`, [job.id]).catch(() => {});
         summary.push({ id: job.id, error: err.message });

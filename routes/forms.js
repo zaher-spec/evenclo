@@ -11,6 +11,13 @@ import { GOVERNORATES } from '../national-id.js';
 
 const opts = (list) => list.map(([value, label]) => ({ value, label }));
 
+// "cu.edu.eg, .edu.eg" or an array → a clean list; empty → NULL (no proof).
+const cleanDomains = (v) => {
+  const list = (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/))
+    .map(d => String(d).trim().toLowerCase().replace(/^@/, '')).filter(d => /^\.?[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d));
+  return list.length ? [...new Set(list)].slice(0, 50) : null;
+};
+
 // The career-fair registration fields, in form order. `key` is the
 // profile_key the hiring report reads; labels are English source text that
 // i18n.js translates for an Arabic form, and stay editable per event.
@@ -188,12 +195,14 @@ export default function formsRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
 
       const allowed = ['name','description','color','price','early_price','early_cutoff',
-                       'capacity','requires_approval','is_default','sort_order','i18n'];
+                       'capacity','requires_approval','is_default','sort_order','i18n','proof_email_domains'];
       const sets = []; const vals = []; let i = 1;
       for (const k of allowed) {
         if (req.body[k] !== undefined) {
           sets.push(`${k} = $${i++}`);
-          vals.push(k === 'i18n' ? JSON.stringify(req.body[k]) : req.body[k]);
+          vals.push(k === 'i18n' ? JSON.stringify(req.body[k])
+            : k === 'proof_email_domains' ? cleanDomains(req.body[k])
+            : req.body[k]);
         }
       }
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });

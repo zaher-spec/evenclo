@@ -140,6 +140,26 @@ branding. `test-skin.mjs` covers both sheets.
 
 `payments/index.js` is a provider registry (`paymob`, deprecated `paymob_legacy`, `manual_transfer`, plus unimplemented stubs) behind a common adapter interface (`validateConfig`, `testConnection`, `createCheckout`, `verifyWebhook`, `refund`) so checkout/UI code never special-cases a provider. Gateway credentials are stored encrypted (`crypto-util.js`, AES-256-GCM keyed by `PAYMENT_ENC_KEY`) — never log or return plaintext credentials, use `maskSecret()` for display.
 
+**Every price is explainable on the page** (migration 109). `payments/pricing.js#resolvePrice`
+is the one function that prices a ticket line, and it takes only the ticket, its price steps,
+the time, the count taken and the quantity: nothing about the buyer, so two people buying the
+same ticket at the same moment pay the same (`scripts/test-pricing.mjs` holds it). A step
+(`ticket_price_phases`) ends on its date or at `ends_after_sold`, whichever first; the public
+ticket list says its name, end date and seats left. A group rate (`tickets.group_min_qty` /
+`group_unit_price`) applies only when cheaper than the step in force: the better of the two,
+never both. A code still comes off the total, as before. `routes/tickets.js#priceSelection`
+is called by `/quote`, `/apply-code`, checkout and the door sale, and checkout calls it twice:
+once to show, once under the ticket row locks, answering 409 `price_changed` if a step ended
+in between, so "the first 100" never sells a 101st. The lines go on `orders.price_breakdown`.
+
+A ticket may carry its own `currency` (a price list sold abroad, typically an "International"
+attendee type); only payment methods whose adapter lists that currency are offered, one order
+is one currency, and reconciliation shows one currency at a time. Member and student rates are
+an attendee-type-restricted ticket plus `event_attendee_types.proof_email_domains`, checked for
+the buyer and every delegation member on both doors; an ID card is a required file field in
+the form builder, not a new mechanism. An offer link is `/register?code=X&utm_campaign=X`;
+the form applies it on the pay step.
+
 **A sale at the door reuses `orders`, and that is the opposite call from an
 exhibitor's product sale** — for exactly the reason given in the exhibitor
 section: whose money is it. `POST /events/:eventId/door-sale` creates the order
@@ -1799,6 +1819,106 @@ Employers and leads as Candidates in the nav (`career:` label on a `shell.js`
 surface), the booth scanner (`W()` in `lead-capture.html`) and the exhibitor
 portal (`W()` over `PORTAL_STRINGS`). Same rows, same endpoints, same CSV
 column names — an integrator's mapping must not depend on the event type.
+
+## Personalization and consent
+
+Migration 110 onward. `events.personalization` is the event's switch (`personalize.js#settingsOf`),
+**off by default, and off means nothing at all**: no banner, no cookie, no record. Asking for
+consent to something the site does not do is noise.
+
+Once on, every public HTML page the event serves gets the banner, appended by one wrapper in
+`server.js` around `res.send` rather than a line in twenty renderers (`?embed=1` frames and
+crawlers are skipped; a crawler gets the base page). The banner asks one question with two
+buttons of identical markup. Only `personalize.js#recordConsent` sets `evc_vid`, and only under a
+yes (`scripts/test-consent.mjs` walks the source for any other `res.cookie` of it). A no, or a
+later withdrawal from the "Privacy choices" link, clears the cookie, unlinks the registrant and
+deletes that visitor's page events. The answer is `evc_consent=<policy_version>:yes|no`; changing
+the privacy link bumps the version and asks everyone again, because the organizer is the
+controller and the link is theirs. `consent_records` stores no IP and no user agent.
+
+At registration (both doors) `linkVisitor` copies a consented visitor id onto
+`registrants.visitor_id` and appends `{type:'analytics'}` to `consent_log`. That id is the only
+road from what someone read on the site to their first For You feed.
+
+**Landing variants change words, not offers** (`landing-variants.js`, pure and import-free). A
+variant lives on the section's own content (`content.variants`, beside `content.i18n`, so it rides
+snapshots and revisions) and may set only the section's text and textarea fields, read from the
+registry. It is matched on where the visit came from: `utm_source`, `utm_campaign`, and the
+referring site's channel. Nothing about who the visitor is; no geo, no device, no company. A
+variant with no condition never matches. `server.js` puts `visitor_ctx` on `req.event`, and
+`renderPageHtml` applies it after `mergeI18n` and notes the applied ids; the editor, `preview`,
+crawlers and the holdout get the base page, and an unset context renders byte-identically
+(`test-knobs`). Saving a variant (`personalize.html`) writes the row and the page's published
+snapshot: a variant is a choice of words per audience, not a design change. Without consent the
+context lasts one request; with a yes it is kept in a session cookie (`evc_ctx`).
+
+**Measurement is among consenting visitors only**, because only they can be traced from what
+they saw to a registration. The holdout (`holdout_pct`, default 5%) is drawn by a hash of event
+and visitor id among them; `visitor_events` records one exposure row per page view and variant,
+and `variantResults` reports visitors and registrations per variant with steering's rule: an arm
+under 30 people is "too few to tell". Rows go after 180 days or on withdrawal.
+
+**The steering connection.** With a yes, opening a session's or a speaker's details on the site
+(`data-evc-ref`, live program only) is recorded, ids checked against the event. After
+registration, `siteInterestOf` hands those to `session-recommendations.js#scoreSession` as one
+weak organic signal (`siteLook: 1`, "You looked at this on the event site"). It is a reason inside
+the organic list that steering already permutes, never a goal or a candidate of its own, so the
+permutation fence is untouched. Country, region and device never reach steering.
+
+**Abandoned-registration recovery** (migration 111, `recovery.js`) is the organizer's
+`personalization.recovery` switch, separate from the site switch above. The form then offers an
+unticked "email me a link to finish" box under the email field; with recovery off the form does
+not even carry its code. Only a ticked box creates a `registration_drafts` row (short scalar
+answers by field id; never a file). Two reminders at most, an hour and a day after the last save,
+each claimed by a conditional UPDATE before it is sent; the email has the event's name and a
+`/register?resume=<token>` link and nothing else: no discount, no countdown. A registration under
+that address, on either door, deletes the draft and leaves an address-free row in
+`registration_recoveries`; the sweep also deletes drafts whose address registered some other way
+and every draft 14 days after its last save. A checkout that reaches the gateway counts as
+finished (`shortcut:` in routes/tickets.js).
+
+**Subject-line tests** (migration 112, `subject-test.js`) ride a scheduled email: up to three extra
+subjects, a test group of `test_pct` (20%) picked by a stable hash and split evenly, then after
+`test_hours` the rest get the subject with the best open rate. Deliberately not a bandit: a
+scheduled email goes out once, so there is one moment to learn. Under 10 opens there is no
+winner and the rest get the template's own subject; the organizer sees "too few opens to tell",
+never a coin flip dressed as a result. Arabic recipients get the Arabic sibling and sit outside
+the test. Opens come from Mandrill's webhook (`mandrill-webhook.js`, `/internal/webhooks/mandrill`),
+signature-checked and dormant until `MANDRILL_WEBHOOK_KEY` and `MANDRILL_WEBHOOK_URL` are set;
+without it every test ends with no winner. `sendRawEmail` now returns Mandrill's message id, which
+`communications_log.provider_message_id` keeps. Send-time optimization and WhatsApp template tests
+were not built: they need the open history this starts collecting.
+
+## No-show forecast and the Insights panel
+
+`noshow.js` (pure) scores each confirmed attendee's chance of coming from eight things they did
+**before the event began** (paid, free, weeks between registering and the event, saved a
+session, booked a meeting, signed into the app, opened an email, in a delegation). The "before"
+is in the SQL (`noshow-load.js`, `< LEAST(e.starts_at, $asOf)`): a bookmark made at the event is a
+symptom of having come, and learning from it would score everyone who came as certain.
+
+Two modes. **Default**: fixed weights, with the intercept calibrated so the population's average
+equals the arrival rate steering already learned (`learnRates`, same `settingsFor`), so the
+forecast and steering's rooms start from one figure. **Learned**: once the tenant has two past
+events with check-ins and 200 people, an L2 logistic fit on standardised features, judged on the
+latest past event (out of sample) and refitted on all. Only a learned model's mean replaces
+steering's `arrive` in `loadSimInput` (`learnedArrive`, cached 10 min); the default model would
+change nothing by construction. Attendance is always a P10–P90 range (who comes, plus how sure the
+rate is) and hidden below 30 registrants.
+
+**Organizer-only, by fence**: `scripts/test-noshow.mjs` fails if anything but `noshow-load.js`,
+`steering-load.js` and `routes/insights.js` imports it, and checks pricing, auth, attendee and
+badge code never mention it. The at-risk list leaves only as the organizer's own CSV.
+
+**The Insights panel** (`insights.html`, `routes/insights.js`, pure `insights-cards.js`) is one
+GET that loads what the event already records and turns it into cards: thin rooms ahead (steering's
+own `loadForecast`, linking to a fill goal), expected attendance, registration pace, count-based
+price steps selling early, offer codes, recovery, landing variants. The rules each card keeps: it
+is absent until it can say something true; a forecast is a range (a step's sell-out day is a
+window of dates, the weekly rate taken ±40%); a pace drop needs 30% AND a binomial test at 0.05, so
+7 against 14 is not news; it names its source and window; its link stays inside the dashboard
+(the page refuses any other); it changes nothing. A loader that fails drops its card, never the
+panel. Not built: the weekly digest email and a target curve for registrations.
 
 ## Outbound webhooks
 

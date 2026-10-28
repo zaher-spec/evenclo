@@ -62,7 +62,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .modal h3 { font-size:15px; margin-bottom:12px; }
 .modal-foot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
 .phase, .type-pick { border:1px solid var(--border); border-radius:8px; padding:8px; margin-top:6px; }
-.phase { display:grid; grid-template-columns:1fr 90px 1fr 1fr 28px; gap:6px; align-items:center; }
+.phase { display:grid; grid-template-columns:1fr 90px 1fr 1fr 90px 28px; gap:6px; align-items:center; }
+@media (max-width:640px){ .phase { grid-template-columns:1fr 1fr; } }
 .phase .x, .rm { background:none; border:none; color:var(--danger); cursor:pointer; font-size:16px; }
 .wiz-step { display:none; } .wiz-step.on { display:block; }
 .wiz-dots { display:flex; gap:6px; margin-bottom:14px; }
@@ -189,6 +190,8 @@ async function init(){
   $('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
   try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';}catch{}
   await loadAll();
+  // A link can open a tab directly (#discounts, #recon), as the Insights cards do.
+  const hashTab=document.querySelector(`.tab[data-tab="${(location.hash||'').slice(1)}"]`); if(hashTab) hashTab.click();
 }
 function closeModal(){$('modal').classList.remove('on');$('modal-inner').innerHTML='';}
 
@@ -283,11 +286,12 @@ function renderTickets(){
   wrap.innerHTML=state.tickets.map(t=>{
     const typeNames=(t.attendee_type_ids||[]).map(id=>{const x=state.types.find(y=>y.id===id);return x?x.name:null;}).filter(Boolean);
     const vis=typeNames.length?('Types: '+typeNames.map(esc).join(', ')):'All attendee types';
-    const phases=(t.phases||[]).length?` · ${t.phases.length} price phase${t.phases.length>1?'s':''}`:'';
+    const tcur=t.currency||cur;
+    const phases=(t.phases||[]).length?` · ${t.phases.length} price step${t.phases.length>1?'s':''}`:'';
     const limit=t.quantity_limit!=null?` · limit ${t.quantity_limit}`:'';
-    const group=t.group_enabled?` · group ${t.per_order_min}–${t.per_order_max}`:'';
+    const group=t.group_enabled?` · group ${t.per_order_min}–${t.per_order_max}${t.group_min_qty?` (${t.group_min_qty}+ at ${esc(tcur)} ${money(t.group_unit_price)})`:''}`:'';
     const sales=(t.sales_start||t.sales_end)?` · sale ${fmtDate(t.sales_start)||'…'}→${fmtDate(t.sales_end)||'…'}`:'';
-    const price=t.kind==='free'?'<span class="tk-price" style="color:var(--ok)">Free</span>':`<span class="tk-price">${esc(cur)} ${money(t.base_price)}</span>`;
+    const price=t.kind==='free'?'<span class="tk-price" style="color:var(--ok)">Free</span>':`<span class="tk-price">${esc(tcur)} ${money(t.base_price)}</span>`;
     return `<div class="tk ${t.disabled?'disabled-row':''}">
       <div class="tk-main"><div class="tk-name">${esc(t.name)}${t.kind==='free'?'<span class="badge free">free</span>':''}${!t.visible?'<span class="badge hid">hidden</span>':''}${t.disabled?'<span class="badge hid">disabled</span>':''}</div>
         <div class="tk-meta">${esc(t.public_id)} · ${vis}${phases}${limit}${group}${sales}</div></div>
@@ -310,7 +314,7 @@ function openTicketWizard(t){
   // converted in once on open, sent back as typed. Nothing in between needs to
   // know what an instant is.
   wiz={step:0, editing:t?t.id:null, phases:t?(t.phases||[]).map(p=>({name:p.name,price:p.price,
-    starts_at_local:toLocal(p.starts_at), ends_at_local:toLocal(p.ends_at)})):[], idEdited:!!t};
+    starts_at_local:toLocal(p.starts_at), ends_at_local:toLocal(p.ends_at), ends_after_sold:p.ends_after_sold})):[], idEdited:!!t};
   const g=t||{kind:'paid',visible:true,per_order_min:1,per_order_max:1};
   $('modal-inner').innerHTML=`<h3>${t?'Edit ticket':'New ticket'}</h3>
     <div class="wiz-dots"><div class="wiz-dot on"></div><div class="wiz-dot"></div><div class="wiz-dot"></div></div>
@@ -323,8 +327,12 @@ function openTicketWizard(t){
     </div>
     <div class="wiz-step" data-w="1">
       <div id="tk-price-wrap">
-        <label>Base price (${esc(cur)}) *</label><input id="tk-price" type="number" step="0.01" value="${t&&t.base_price!=null?t.base_price:''}"/>
-        <label>Price phases <span class="hint" style="font-weight:400">— time-boxed windows (early-bird, discount, or a later price). First matching window wins.</span></label>
+        <div class="grid2">
+          <div><label>Base price *</label><input id="tk-price" type="number" step="0.01" value="${t&&t.base_price!=null?t.base_price:''}"/></div>
+          <div><label>Currency <span class="hint" style="font-weight:400">— for a price list sold abroad</span></label>
+            <select id="tk-cur"><option value="">${esc(cur)} (event currency)</option>${['EGP','USD','EUR','SAR','AED'].filter(c=>c!==cur).map(c=>`<option value="${c}" ${g.currency===c?'selected':''}>${c}</option>`).join('')}</select></div>
+        </div>
+        <label>Price steps <span class="hint" style="font-weight:400">— early-bird, a limited-time price or a later price. Each ends on its date or once the number sold is reached, whichever comes first. The first step in force wins, and the page shows its name, end date and seats left at that price.</span></label>
         <div id="tk-phases"></div>
         <button class="btn btn-sm" id="tk-addphase" type="button" style="margin-top:6px;">+ Add phase</button>
       </div>
@@ -340,6 +348,8 @@ function openTicketWizard(t){
       <div class="grid2" id="tk-grouprange" style="margin-top:6px; ${g.group_enabled?'':'display:none;'}">
         <div><label>Min per order</label><input id="tk-min" type="number" value="${g.per_order_min||1}"/></div>
         <div><label>Max per order</label><input id="tk-max" type="number" value="${g.per_order_max||1}"/></div>
+        <div><label>Group rate from <span class="hint" style="font-weight:400">people</span></label><input id="tk-gmin" type="number" min="2" placeholder="none" value="${g.group_min_qty||''}"/></div>
+        <div><label>Group rate per person</label><input id="tk-gprice" type="number" step="0.01" placeholder="none" value="${g.group_unit_price!=null?g.group_unit_price:''}"/></div>
       </div>
       <label style="margin-top:12px;">Visible to attendee types <span class="hint" style="font-weight:400">— none selected = all types</span></label>
       <div class="check-list">${state.types.length?state.types.map(ty=>`<label><input type="checkbox" class="tk-type" value="${ty.id}" ${(t&&(t.attendee_type_ids||[]).includes(ty.id))?'checked':''}/> ${esc(ty.name)}</label>`).join(''):'<span class="hint">No attendee types defined — this ticket shows to everyone.</span>'}</div>
@@ -382,7 +392,8 @@ function renderPhases(){
     <input placeholder="Price" type="number" step="0.01" value="${p.price!=null?p.price:''}" data-pi="${i}" data-pk="price"/>
     <input type="datetime-local" value="${esc(p.starts_at_local||'')}" data-pi="${i}" data-pk="starts_at_local"/>
     <input type="datetime-local" value="${esc(p.ends_at_local||'')}" data-pi="${i}" data-pk="ends_at_local"/>
-    <button class="x" data-rmphase="${i}" type="button">×</button></div>`).join('')||'<span class="hint">No phases — base price applies always.</span>';
+    <input placeholder="or after N sold" type="number" min="1" value="${p.ends_after_sold!=null?p.ends_after_sold:''}" data-pi="${i}" data-pk="ends_after_sold" title="Ends once this many are sold"/>
+    <button class="x" data-rmphase="${i}" type="button">×</button></div>`).join('')||'<span class="hint">No steps: the base price applies always.</span>';
   box.querySelectorAll('[data-pi]').forEach(inp=>inp.addEventListener('input',()=>{ const i=+inp.dataset.pi; wiz.phases[i][inp.dataset.pk]=inp.value; }));
   box.querySelectorAll('[data-rmphase]').forEach(b=>b.onclick=()=>{ wiz.phases.splice(+b.dataset.rmphase,1); renderPhases(); });
 }
@@ -394,7 +405,11 @@ async function saveTicket(){
     sales_start_local:$('tk-sstart').value||null, sales_end_local:$('tk-send').value||null,
     quantity_limit:$('tk-limit').value!==''?parseInt($('tk-limit').value,10):null,
     group_enabled:$('tk-group').checked, per_order_min:parseInt($('tk-min')?.value,10)||1, per_order_max:parseInt($('tk-max')?.value,10)||1,
-    phases:wiz.phases.filter(p=>p.price!==''&&p.price!=null).map(p=>({name:p.name,price:parseFloat(p.price)||0,starts_at_local:p.starts_at_local||null,ends_at_local:p.ends_at_local||null})),
+    phases:wiz.phases.filter(p=>p.price!==''&&p.price!=null).map(p=>({name:p.name,price:parseFloat(p.price)||0,starts_at_local:p.starts_at_local||null,ends_at_local:p.ends_at_local||null,
+      ends_after_sold:p.ends_after_sold!==''&&p.ends_after_sold!=null?parseInt(p.ends_after_sold,10):null})),
+    currency:$('tk-cur').value||null,
+    group_min_qty:$('tk-group').checked&&$('tk-gmin').value!==''?parseInt($('tk-gmin').value,10):null,
+    group_unit_price:$('tk-group').checked&&$('tk-gprice').value!==''?parseFloat($('tk-gprice').value):null,
     attendee_type_ids:[...document.querySelectorAll('.tk-type:checked')].map(c=>c.value),
     visible:true,
   };
@@ -423,9 +438,11 @@ async function loadDiscounts(){
         <div style="font-weight:700;font-family:monospace;font-size:13px;">${esc(c.code)} ${c.active?'':'<span class="sub" style="font-weight:400;">(inactive)</span>'}</div>
         <div class="sub" style="font-size:11.5px;">${val} · ${used}${min}${when?' · '+when:''}</div>
       </div>
+      <button class="btn btn-sm" data-link="${esc(c.link||'')}" title="A registration link that applies this code on arrival">Copy offer link</button>
       <button class="btn btn-sm" data-edit="${c.id}">Edit</button>
       <button class="btn btn-sm" data-del="${c.id}" style="color:var(--danger);">Delete</button>
     </div>`;}).join('')+'</div>';
+  $('dc-list').querySelectorAll('[data-link]').forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.link); toast('Offer link copied'); }catch(e){ prompt('Copy this link',b.dataset.link); } });
   $('dc-list').querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>dcModal(codes.find(c=>c.id===b.dataset.edit)));
   $('dc-list').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('Delete this code?'))return; try{await api('/discount-codes/'+b.dataset.del,{method:'DELETE'}); loadDiscounts();}catch(e){toast(e.message,1);} });
 }
@@ -459,13 +476,16 @@ function dcModal(c){
 document.getElementById('dc-add').onclick=()=>dcModal(null);
 
 // ── Reconciliation ──
-function rcQS(){ const f=$('rc-from').value, tt=$('rc-to').value; const q=[]; if(f)q.push('from='+f); if(tt)q.push('to='+tt); return q.length?'?'+q.join('&'):''; }
+let rcCur='';
+function rcQS(){ const f=$('rc-from').value, tt=$('rc-to').value; const q=[]; if(f)q.push('from='+f); if(tt)q.push('to='+tt); if(rcCur)q.push('currency='+encodeURIComponent(rcCur)); return q.length?'?'+q.join('&'):''; }
 async function loadRecon(){
-  const cur=(state.settings&&state.settings.currency)||'EGP';
   let d; try{ d=await api('/events/'+eventId+'/reconciliation'+rcQS()); }catch(e){ $('rc-body').innerHTML=`<p class="sub">${esc(e.message)}</p>`; return; }
+  const cur=d.currency||'EGP';
   const s=d.summary, C=v=>esc(cur)+' '+money(v);
+  // One currency at a time; a switcher only when the event sold in more than one.
+  const curSwitch=(d.currencies||[]).length>1?'<div style="display:flex;gap:6px;margin-bottom:10px;">'+d.currencies.map(c=>`<button class="btn btn-sm${c===cur?' btn-primary':''}" data-rc-cur="${esc(c)}">${esc(c)}</button>`).join('')+'</div>':'';
   const cards=[['Net collected',C(s.net),'var(--ok)'],['Gross paid',C(s.gross_paid),''],['Refunded',C(s.refunded_gross),'var(--danger)'],['Discounts given',C(s.discount_total),''],['Paid orders',s.paid_orders,''],['Pending',s.pending_orders,''],['Failed / expired',s.failed_orders,'']];
-  let html='<div class="card" style="margin-bottom:14px;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;">'
+  let html=curSwitch+'<div class="card" style="margin-bottom:14px;"><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:14px;">'
     +cards.map(c=>`<div><div class="sub" style="font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;">${c[0]}</div><div style="font-size:18px;font-weight:700;${c[2]?'color:'+c[2]:''}">${c[1]}</div></div>`).join('')+'</div></div>';
   if(d.by_provider.length){ html+='<div class="card" style="margin-bottom:14px;"><h3 style="font-size:13px;margin-bottom:8px;">By payment method</h3>'
     +d.by_provider.map(p=>`<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:12.5px;"><span>${esc(p.provider)} <span class="sub">(${p.orders})</span></span><b>${C(p.gross)}</b></div>`).join('')+'</div>'; }
@@ -473,11 +493,12 @@ async function loadRecon(){
   html+= d.discrepancies.length? d.discrepancies.map(x=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--border);font-size:12px;"><span>${esc(x.invoice_number||x.id.slice(0,8))} · <span style="color:var(--danger)">${esc(x.issue)}</span></span><span class="sub">${esc(cur)} ${money(x.total)} · ${fmtDate(x.created_at)}</span></div>`).join('') : '<p class="sub" style="margin:0;">Everything reconciles. No discrepancies.</p>';
   html+='</div>';
   $('rc-body').innerHTML=html;
+  document.querySelectorAll('[data-rc-cur]').forEach(b=>b.onclick=()=>{ rcCur=b.dataset.rcCur; loadRecon(); });
   loadReconOrders(cur);
 }
 async function loadReconOrders(cur){
   let orders; try{ orders=await api('/events/'+eventId+'/orders'); }catch(e){ return; }
-  const paid=orders.filter(o=>o.status==='paid'||o.status==='refunded');
+  const paid=orders.filter(o=>(o.status==='paid'||o.status==='refunded') && (o.currency||cur)===cur);
   const wrap=document.createElement('div'); wrap.className='card'; wrap.style.marginTop='14px';
   wrap.innerHTML='<h3 style="font-size:13px;margin-bottom:8px;">Paid orders</h3>'+(paid.length?paid.map(o=>{
     const refunded=Number(o.refunded_amount||0);

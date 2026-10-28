@@ -24,6 +24,7 @@ import { loadCatalog, goalItemKeys, loadProgress, feedActions, loadVips } from '
 import { pointsFor } from './leaderboard.js';
 import { activeBoosts, lookalikeTokens, lookalikeSeeds } from './steering-boosts.js';
 import { waitEstimate } from './activity-queue.js';
+import { siteInterestOf } from './personalize.js';
 
 // shortcut: per-instance, per-event cache of the reads that are the same for
 // every attendee (the programme, the stands, social-proof counts, the follow
@@ -109,7 +110,7 @@ async function boostContext(pool, event, ttl) {
 export async function loadFeedContext(pool, event, viewer, { now = new Date(), ttl = 60000 } = {}) {
   const tz = safeTz(event.timezone);
   const today = venueDate(now, tz);
-  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown, vipCtx, ties, offered, me] = await Promise.all([
+  const [ew, mine, saved, meetings, scans, dismissed, shown, issued, live, goals, state, caps, follow, standBusy, queues, cards, boostCtx, trend, actions, standShown, vipCtx, ties, offered, me, site] = await Promise.all([
     eventWide(pool, event, ttl),
     pool.query(
       `SELECT ri.interest_id::text AS id, ri.source FROM registrant_interests ri
@@ -217,13 +218,16 @@ export async function loadFeedContext(pool, event, viewer, { now = new Date(), t
           GROUP BY item_kind, item_id) o`, [event.id, viewer.id, tz, today]),
     // The viewer's delegation: a delegation shares one holdout arm (audit W5).
     pool.query(`SELECT group_leader_id::text AS group_leader_id FROM registrants WHERE event_id = $1 AND id = $2`, [event.id, viewer.id]),
+    // What they opened on the event site before registering, if they said yes
+    // on the banner (personalize.js). Organic: it is a reason, not a goal.
+    siteInterestOf(pool, event.id, viewer.id),
   ]);
   return { ew, today, tz, mine: mine.rows, saved: saved.rows.map(r => r.id), meetings: meetings.rows, scans: scans.rows.map(r => r.id),
     dismissed: dismissed.rows, shown: shown.rows, issued: issued.rows, live: live.rows, goals: goals.rows,
     state: state.rows, caps: caps.rows, follow, standBusy: standBusy.rows, queues: queues.rows, cards,
     boostCtx, trend, actions, standShown, window: [event.starts_at, event.ends_at || event.starts_at],
     vipCtx, ties: new Set(ties.rows.map(r => r.id)), offeredToday: offered.rows[0].n,
-    holdoutKey: holdoutKey({ id: viewer.id, group_leader_id: me.rows[0]?.group_leader_id }) };
+    holdoutKey: holdoutKey({ id: viewer.id, group_leader_id: me.rows[0]?.group_leader_id }), site };
 }
 
 // The organic list for one person: sessions from session-recommendations.js,
@@ -243,7 +247,8 @@ function organicFor(ctx, event, viewer, S, now) {
   const busy = [...[...saved].map(id => byId.get(id)).filter(Boolean), ...ctx.meetings]
     .map(x => ({ starts_at: x.starts_at, ends_at: x.ends_at }));
 
-  const sessions = recommendSessions({ interests, savedSessionIds: saved, savedSlots: busy, savedSpeakerIds },
+  const sessions = recommendSessions({ interests, savedSessionIds: saved, savedSlots: busy, savedSpeakerIds,
+      siteSessionIds: ctx.site?.sessionIds, siteSpeakerIds: ctx.site?.speakerIds },
     catalog.sessions, { limit: 50, now })
     .filter(s => !dismissed.has(`session:${s.id}`))
     .map(s => ({ ...s, kind: 'session', r: normRel(s.score, S.rhoSession) * fatigueMul(shownToday.get(`session:${s.id}`) || 0, S.fatigue),

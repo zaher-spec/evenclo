@@ -201,6 +201,7 @@ export const SECTIONS = {
         { key:'availability', label:'Availability line', type:'text' },
         { key:'availability_tone', label:'Availability tone', type:'select', options:[['','Available'],['out','Muted / sold out']] },
         { key:'featured', label:'Featured (most popular)', type:'checkbox' },
+        { key:'badge', label:'Featured badge text (blank = "Most Popular")', type:'text' },
         { key:'cta_label', label:'Button label', type:'text' },
         { key:'cta_url', label:'Button link', type:'url' } ] } ] },
   sponsors: { label:'Sponsors', icon:'🤝', desc:'Tiered sponsor logo walls.',

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Insights — evenclo.</title>
+<style>
+:root { --purple:#3a2451; --purple2:#624185; --bg:#f5f3f9; --surface:#fff; --surface2:var(--tint);
+  --border:#e0d9ec; --text:#2a2140; --muted:#6f6591; --dim:#9a90b8; --danger:#d6335a; --ok:#1f9d68; --accent:#FFA345; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:7px 12px; border-radius:8px; font-size:12px; font-weight:600; cursor:pointer; text-decoration:none; display:inline-block; }
+.wrap { max-width:900px; margin:0 auto; padding:20px 16px 60px; }
+.grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(270px,1fr)); gap:14px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:6px; }
+.card.s3 { border-color:var(--accent); }
+.card h3 { font-size:12px; color:var(--muted); font-weight:600; }
+.card .v { font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; line-height:1.2; }
+.card .d { font-size:12.5px; line-height:1.55; }
+.card .src { font-size:11px; color:var(--dim); line-height:1.5; margin-top:auto; }
+.card .act { margin-top:6px; }
+.empty { color:var(--muted); font-size:13px; line-height:1.6; }
+.foot { color:var(--dim); font-size:11px; margin-top:14px; }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Insights</h1><p class="tx-sub">What your event's own numbers suggest doing next. Forecasts are ranges, every card says where it comes from, and nothing here changes anything until you act on it.</p></div></div>
+<div class="wrap">
+  <div class="grid" id="cards"><p class="empty">Loading…</p></div>
+  <p class="foot" id="foot"></p>
+</div>
+<script src="/tz-browser.js"></script>
+<script src="/shell.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+async function api(path){
+  const res = await fetch('/dashboard/api' + path, { credentials:'include' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+// Only our own pages and our own API: a card's link never leaves the dashboard.
+const safeHref = h => /^\/[a-z0-9-]+(\.html)?(\/|\?|#|$)|^\/dashboard\/api\//i.test(h || '') ? h : '';
+function card(c){
+  const href = c.action && safeHref(c.action.href);
+  return '<div class="card s' + c.severity + '"><h3>' + esc(c.title) + '</h3><div class="v">' + esc(c.value) + '</div>'
+    + '<div class="d">' + esc(c.detail) + '</div>'
+    + '<div class="src">' + esc(c.source) + ' ' + esc(c.window) + '.</div>'
+    + (href ? '<div class="act"><a class="btn" href="' + esc(href) + '">' + esc(c.action.label) + '</a></div>' : '')
+    + '</div>';
+}
+(async function init(){
+  if (!eventId) { $('cards').innerHTML = '<p class="empty">Open Insights from an event.</p>'; return; }
+  try {
+    const d = await api('/events/' + eventId + '/insights');
+    $('cards').innerHTML = d.cards.length ? d.cards.map(card).join('')
+      : '<p class="empty">Nothing to say yet. Cards appear once there is enough to be sure of: 30 registrations for the attendance forecast, a week of sales for price steps, 30 visitors per landing variant.</p>';
+    $('foot').textContent = 'Worked out ' + new Date(d.computed_at).toLocaleString() + '.';
+  } catch (err) { $('cards').innerHTML = '<p class="empty">' + esc(err.message) + '</p>'; }
+})();
+</script>
+</body>
+</html>

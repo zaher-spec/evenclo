@@ -16,6 +16,9 @@ import { groupLinkFor } from './group.js';
 import multer from 'multer';
 import { validatePrivateFile, uploadPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 import { saveRegistrationAnswers } from '../registration-answers.js';
+import { emailMeetsProof, proofError } from '../payments/pricing.js';
+import { linkVisitor } from '../personalize.js';
+import { completeDraft } from '../recovery.js';
 
 // Access to an event's attendee data on the public router.
 //
@@ -241,8 +244,15 @@ export default function publicRoutes(pool) {
           await client.query('ROLLBACK');
           return res.status(400).json({ error: t(req.lang, 'Invalid attendee type') });
         }
-        // Capacity check
         const type = typeRows[0];
+        // A member/student type states its proof; every person it is given
+        // to must meet it, delegation included.
+        const proofFail = [email, ...group.members.map(m => m.email)].find(a => !emailMeetsProof(a, type.proof_email_domains));
+        if (proofFail) {
+          await client.query('ROLLBACK');
+          return res.status(422).json({ error: proofError(req.lang, type, proofFail) });
+        }
+        // Capacity check
         if (type.capacity != null) {
           const { rows: countRows } = await client.query(
             `SELECT COUNT(*) FROM registrants
@@ -287,6 +297,10 @@ export default function publicRoutes(pool) {
          req.lang === 'ar' ? 'ar' : 'en']
       );
       const reg = rows[0];
+      // A visitor who said yes on the banner becomes this registrant's visitor.
+      await linkVisitor(client, req, req.event, reg.id);
+      // A draft under this address is finished, not abandoned (recovery.js).
+      await completeDraft(client, req.event.id, email);
 
       // Insert field responses — a CV upload is claimed and a national ID
       // checked for a duplicate on the way in (registration-answers.js).

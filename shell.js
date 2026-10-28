@@ -39,10 +39,12 @@
 
   const SURFACES = [
     { key: 'overview',  label: 'Overview',     href: ev => eventOrigin(ev) + '/admin.html#overview',  roles: ['owner','admin'] },
+    { key: 'insights',  label: 'Insights',     href: ev => `/insights.html?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor.html?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', href: ev => `/form-editor.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Registration' },
     { key: 'tickets',   label: 'Tickets',      href: ev => `/tickets.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Registration' },
     { key: 'share',     label: 'Share card',   href: ev => `/share-card.html?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Registration' },
+    { key: 'personalize', label: 'Personalization', href: ev => `/personalize.html?event=${ev.id}`,            roles: ['owner','admin','finance','viewer'], group: 'Registration' },
     { key: 'attendees',   label: 'Attendees',   href: ev => `/attendees.html?event=${ev.id}`,                      roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'invitations', label: 'Invitations', href: ev => `/invitations.html?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
     // `career` is the label at a career fair: the same page, the same tables,
@@ -108,6 +110,8 @@
     if (/meetings\.html/.test(p)) return 'meetings';
     if (/chat\.html/.test(p)) return 'chat';
     if (/leaderboard\.html/.test(p)) return 'leaderboard';
+    if (/personalize\.html/.test(p)) return 'personalize';
+    if (/insights\.html/.test(p)) return 'insights';
     if (/steering\.html/.test(p)) return 'steering';
     if (/store\.html/.test(p)) return 'store';
     if (/activities\.html/.test(p)) return 'activities';
@@ -170,6 +174,8 @@
     { s: 'steering', find: 'High-value people', t: 'High-value people', k: 'vip featured guest speaker influencer steering social proof' },
     { s: 'steering', find: 'Bonus points for steered attendees', t: 'Bonus points for steered attendees', k: 'bonus points steering nudge reward extra' },
     { s: 'hunts', find: 'Treasure hunts', t: 'Treasure hunts', k: 'treasure hunt scavenger passport quest trail game prize' },
+    { s: 'insights', find: 'Insights', t: 'Insights: forecasts and next steps', k: 'insights forecast attendance no-show noshow pace price steps offers recovery' },
+    { s: 'personalize', find: "Personalize this event's site", t: 'Personalization and consent', k: 'personalize personalization consent cookie banner gdpr privacy visitors' },
     { s: 'leaderboard', find: 'Score attendees and show a leaderboard', t: 'Leaderboard', k: 'gamification points game competition score' },
     { s: 'leaderboard', find: 'What earns points', t: 'Point values', k: 'points weights gamification' },
     { s: 'leaderboard', find: 'Sessions worth more', t: 'Points per session', k: 'points session keynote gamification' },
@@ -182,7 +188,7 @@
     { s: 'app', find: 'Your brand in the app', t: 'App branding', k: 'mobile app logo colours colors brand theme' },
     { s: 'app', find: 'Splash screen', t: 'App splash screen', k: 'mobile app splash launch' },
     { s: 'app', find: 'Getting help on the day', t: 'Help contacts in the app', k: 'help desk phone support email' },
-    { s: 'app', find: 'What the app shows', t: 'App tabs', k: 'mobile app features tabs' },
+    { s: 'app', find: 'What the menu shows', t: 'App menu', k: 'mobile app features tabs menu' },
     { s: 'share', find: 'Offer sharing on the thank-you page', t: '“I’m attending” share card', k: 'linkedin x twitter social share post card' },
     { s: 'tickets', find: 'Payment methods', t: 'Payment methods', k: 'payments gateway paymob card bank transfer checkout cash' },
     { s: 'tickets', find: 'Discount codes', t: 'Discount codes', k: 'promo coupon voucher discount codes' },

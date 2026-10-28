@@ -107,6 +107,28 @@ node scripts/test-virtual-venue.mjs  # virtual venue: room limits, the access ru
                                      # fence, who you hear, ticket + LiveKit token
 node scripts/test-checkout-race.mjs  # the last seat and a single-use code under
                                      # six simultaneous checkouts: one wins
+node scripts/test-pricing.mjs        # price steps by date and count, group rate,
+                                     # nothing about the buyer moves a price, a
+                                     # count step under concurrency, currency per
+                                     # ticket, email-domain proof, door sale price
+node scripts/test-consent.mjs        # personalization off = no banner, no cookie;
+                                     # equal buttons; only a yes sets evc_vid; a no
+                                     # unlinks; registration after a yes links
+node scripts/test-recovery.mjs       # drafts only with the opt-in; reminders at
+                                     # 1h and 1 day, never a third, never twice;
+                                     # registering deletes; 14-day purge; resume
+node scripts/test-subject-test.mjs   # subject tests: even split, stable groups,
+                                     # no winner under 10 opens, both passes with
+                                     # Mandrill stubbed; webhook signature
+node scripts/test-landing-variants.mjs  # variants: own text only, matched on the
+                                     # visit not the person; editor/preview/holdout
+                                     # get base; site opens only after a yes, only
+                                     # this event's ids; "you looked at this" reason
+node scripts/test-noshow.mjs         # no-show model: learns signs, calibrates to
+                                     # steering's rate, range not a number, nothing
+                                     # after doors counts, import fence
+node scripts/test-insights.mjs       # cards: absent until true, ranges, pace needs
+                                     # a real drop, in-dashboard links, tenant scope
 node scripts/test-login-code-attempts.mjs  # a submission sign-in code is worth
                                      # five guesses, parallel ones included
 node scripts/test-inline-js.mjs      # parses the client JS that actually reaches

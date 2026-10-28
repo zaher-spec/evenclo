@@ -30,6 +30,7 @@ import { rateLimitMiddleware } from '../bot-protection.js';
 import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { t } from '../i18n.js';
 import { recommendSessions, coverage } from '../session-recommendations.js';
+import { siteInterestOf } from '../personalize.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -223,6 +224,8 @@ export default function agendaRoutes(pool) {
         savedSessionIds: new Set(savedIds),
         savedSlots: saved.rows,
         savedSpeakerIds,
+        // What they opened on the event site before registering (personalize.js).
+        ...(await siteInterestOf(pool, req.event.id, viewer.id).then(x => ({ siteSessionIds: x.sessionIds, siteSpeakerIds: x.speakerIds }))),
       };
       const candidates = sessions.rows.map(s => ({
         ...s, interests: interestsBySession[s.id] || {}, interestLabels: labels,

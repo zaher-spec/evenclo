@@ -940,6 +940,17 @@
             <div><label class="ov-label">Check-in</label><select id="se-checked" class="ov-input"><option value="">Any</option><option value="1">Checked in</option><option value="0">Not checked in</option></select></div>
             <button class="btn btn-primary" id="se-add">Schedule</button>
           </div>
+          <details style="margin-top:8px;">
+            <summary class="sub" style="cursor:pointer;">Test other subject lines</summary>
+            <p class="sub" style="margin:6px 0;">One in five recipients gets the subjects in equal shares. Three hours later
+              everyone else gets the subject that was opened most. With fewer than 10 opens there is no winner, and the rest
+              get the template's own subject. Opens are counted only once the Mandrill webhook is connected.</p>
+            <div class="ov-row2" style="grid-template-columns:1fr 1fr 1fr;">
+              <input id="se-subj-1" class="ov-input" placeholder="Second subject" maxlength="200" />
+              <input id="se-subj-2" class="ov-input" placeholder="Third subject (optional)" maxlength="200" />
+              <input id="se-subj-3" class="ov-input" placeholder="Fourth subject (optional)" maxlength="200" />
+            </div>
+          </details>
           <p class="sub" id="se-msg" style="margin-top:8px;"></p>
           <div id="se-list" style="margin-top:6px;"><p class="sub">Loading…</p></div>
           <p class="sub" style="margin-top:8px;">Times are fixed when scheduled — if you change the event date afterwards, cancel and reschedule.</p>
@@ -1953,6 +1964,21 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
   document.getElementById('se-trigger').addEventListener('change', seComputeAt);
   document.getElementById('se-days').addEventListener('input', seComputeAt);
 
+  // A subject test's state, one line under the email: what each subject got,
+  // and which one the rest received (or that there was no winner).
+  function seTestLine(r) {
+    if (!r.subject_variants || !r.subject_variants.length) return '';
+    const subjects = [r.template_subject, ...r.subject_variants];
+    const stats = r.test_stats || [];
+    const parts = subjects.map((s, i) => {
+      const x = stats.find(t => t.variant === i);
+      return `“${escapeHtml(s)}”` + (x ? ` ${x.opened}/${x.sent} opened` : '');
+    });
+    const tail = r.status === 'testing' ? ` · the rest go ${new Date(r.winner_at).toLocaleString()}`
+      : r.status === 'sent' ? (r.winner_decided ? ` · the rest got “${escapeHtml(subjects[r.winner_variant] || '')}”` : ' · too few opens to tell; the rest got the original')
+      : '';
+    return `<div class="sub" style="margin-top:3px;">Subject test: ${parts.join(' · ')}${tail}</div>`;
+  }
   async function loadScheduled() {
     if (!currentEvent) return;
     document.getElementById('se-template').innerHTML = document.getElementById('cp-template').innerHTML;
@@ -1960,12 +1986,13 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     seComputeAt();
     try {
       const rows = await api(`/events/${currentEvent.id}/scheduled-emails`);
-      const badge = s => ({ scheduled: '#FFA345', sent: '#1f9d68', cancelled: '#8b8399', failed: '#c0392b', processing: '#FFA345' }[s] || '#8b8399');
+      const badge = s => ({ scheduled: '#FFA345', sent: '#1f9d68', cancelled: '#8b8399', failed: '#c0392b', processing: '#FFA345', testing: '#FFA345' }[s] || '#8b8399');
       document.getElementById('se-list').innerHTML = rows.length ? rows.map(r => `
         <div class="ov-check">
           <span class="ov-tick" style="border-color:${badge(r.status)};color:${badge(r.status)};">✉</span>
           <span style="flex:1;">${escapeHtml(r.template_name)} — ${new Date(r.send_at).toLocaleString()}
-            <span class="sub">(${escapeHtml(r.trigger_type.replace('_', ' '))}${r.status === 'sent' ? ` · ${r.sent_count} sent${r.failed_count ? ', ' + r.failed_count + ' failed' : ''}` : ''})</span></span>
+            <span class="sub">(${escapeHtml(r.trigger_type.replace('_', ' '))}${r.status === 'sent' ? ` · ${r.sent_count} sent${r.failed_count ? ', ' + r.failed_count + ' failed' : ''}` : ''})</span>
+            ${seTestLine(r)}</span>
           <span class="sub" style="color:${badge(r.status)};text-transform:uppercase;font-size:10.5px;letter-spacing:.05em;">${r.status}</span>
           ${r.status === 'scheduled' ? `<button class="btn btn-secondary btn-sm" data-se-cancel="${r.id}">Cancel</button>` : ''}
         </div>`).join('') : '<p class="sub">Nothing scheduled yet.</p>';
@@ -1991,7 +2018,9 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
         template_id, trigger_type: document.getElementById('se-trigger').value,
         // Sent as typed, on the venue's clock — the server resolves it.
         send_at_local: atVal, audience,
+        subject_variants: [1, 2, 3].map(i => document.getElementById('se-subj-' + i).value.trim()).filter(Boolean),
       }});
+      [1, 2, 3].forEach(i => { document.getElementById('se-subj-' + i).value = ''; });
       msg.textContent = 'Scheduled ✓'; setTimeout(() => msg.textContent = '', 2000);
       loadScheduled();
     } catch (err) { msg.textContent = err.message; }

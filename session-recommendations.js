@@ -20,6 +20,7 @@ export const DEFAULT_WEIGHTS = {
   interestInferred: 1.5, // the tagger guessed one side of that
   speaker: 2,           // a speaker they already chose to go and see
   highlighted: 1,       // the organizer put it forward
+  siteLook: 1,          // they opened it, or its speaker, on the event's site before registering
 };
 
 // A talk cannot be recommended for merely existing. This is the rule that stops
@@ -69,6 +70,22 @@ export function scoreSession(viewer, session, weights = DEFAULT_WEIGHTS) {
   if (speaker) {
     score += weights.speaker;
     reasons.push(`${speaker.name}, who you are already seeing`);
+  }
+
+  // What they opened on the event's site before registering (personalize.js
+  // #siteInterestOf): only for someone who said yes on the banner and then
+  // registered. It is what they chose to read, so it is a reason they will
+  // recognise, and it is the one signal a new registrant with no saves and no
+  // interests already has. Weak on purpose: reading is not deciding.
+  const siteSessions = viewer.siteSessionIds instanceof Set ? viewer.siteSessionIds : new Set(viewer.siteSessionIds || []);
+  const siteSpeakers = viewer.siteSpeakerIds instanceof Set ? viewer.siteSpeakerIds : new Set(viewer.siteSpeakerIds || []);
+  const readSpeaker = (session.speakers || []).find(sp => siteSpeakers.has(sp.id) && !seen.has(sp.id));
+  if (siteSessions.has(session.id)) {
+    score += weights.siteLook;
+    reasons.push('You looked at this on the event site');
+  } else if (readSpeaker) {
+    score += weights.siteLook;
+    reasons.push(`You read about ${readSpeaker.name} on the event site`);
   }
 
   // The organizer's own pick. Weak on its own, and deliberately still a reason:

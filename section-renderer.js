@@ -5,6 +5,8 @@
 import { getTemplate, DEFAULT_TEMPLATE_KEY } from './templates/site-templates.js';
 import { t, fontFor, localeFor, mergeI18n, localize } from './i18n.js';
 import { scriptJson } from './script-json.js';
+import { SECTIONS } from './section-registry.js';
+import { matchVariant, applyVariant, editableFields } from './landing-variants.js';
 
 // ---------- helpers ----------
 
@@ -326,7 +328,8 @@ function renderSpeakers(content, event) {
         .map(sp => ({
         name: sp.full_name, title: sp.title, company: sp.organization, bio: sp.bio, photo_url: sp.photo_url,
         // speakers.tag (migration 045) — "Opening keynote", "Design systems".
-        tag: sp.tag, _live: true })))
+        // ref: what the site's interest beacon records (personalize.js), live only.
+        tag: sp.tag, ref: sp.id ? `p:${sp.id}` : '', _live: true })))
     : (content.people || []);
   const layout = SPEAKER_LAYOUTS.includes(content.layout) ? content.layout : 'grid';
   const railId = `evc-rail-${Math.random().toString(36).slice(2, 8)}`;
@@ -337,7 +340,7 @@ function renderSpeakers(content, event) {
     // Only worth a modal when it holds something the card doesn't already show.
     const hasDetail = !!(p.bio || (p.social_links || []).length);
     const tag = hasDetail ? 'button' : 'div';
-    const attrs = hasDetail ? ` type="button" data-evc-detail aria-label="${escapeAttr(`${moreLabel}: ${p.name || ''}`)}"` : '';
+    const attrs = hasDetail ? ` type="button" data-evc-detail${p.ref ? ` data-evc-ref="${escapeAttr(p.ref)}"` : ''} aria-label="${escapeAttr(`${moreLabel}: ${p.name || ''}`)}"` : '';
     const open = (extra) => `<${tag} class="evc-speaker-card ${extra}"${attrs}>`;
     const close = `${hasDetail ? speakerDetailTpl(p) : ''}</${tag}>`;
 
@@ -442,6 +445,7 @@ function renderScheduleAgenda(content, event) {
         speaker: (LANG === 'ar' && raw.speaker_names_ar) || raw.speaker_names || '',
         description: s.description || '',
         handouts: s.handouts || [],
+        ref: raw.id ? `s:${raw.id}` : '',
       };
     };
     if (tracks.length) {
@@ -506,7 +510,7 @@ function renderScheduleAgenda(content, event) {
         <div class="evc-sc-col-body">${(day.sessions || []).map((s, si) => {
           const { F, handouts, hasDetail } = parts(s, i, si);
           const tag = hasDetail ? 'button' : 'div';
-          const attrs = hasDetail ? ` type="button" data-evc-detail` : '';
+          const attrs = hasDetail ? ` type="button" data-evc-detail${s.ref ? ` data-evc-ref="${escapeAttr(s.ref)}"` : ''}` : '';
           return `
           <${tag} class="evc-session evc-sc-card"${attrs}>
             <span class="evc-session-time"${F('time')}>${escapeHtml(s.time || '')}</span>
@@ -694,7 +698,7 @@ function renderGallery(content) {
 function renderPricingTickets(content, event) {
   const tiers = (content.tiers || []).map((t, ti) => `
     <div class="evc-ticket-card${t.featured ? ' evc-ticket-featured' : ''}">
-      ${t.featured ? `<div class="evc-ticket-badge">${escapeHtml(T('Most Popular'))}</div>` : ''}
+      ${t.featured ? `<div class="evc-ticket-badge"${t.badge ? ef(`tiers.${ti}.badge`) : ''}>${escapeHtml(T(t.badge || 'Most Popular'))}</div>` : ''}
       <h3 class="evc-ticket-name"${ef(`tiers.${ti}.name`)}>${escapeHtml(t.name || '')}</h3>
       <div class="evc-ticket-price">
         ${t.price ? `<span class="evc-ticket-amount">${escapeHtml(t.currency||'$')}${escapeHtml(t.price)}</span>` : `<span class="evc-ticket-amount">${escapeHtml(T('Free'))}</span>`}
@@ -3775,7 +3779,16 @@ export function renderPageHtml(page, event, sections, opts = {}) {
       // Tenant translations live at content.i18n.<lang>, mirroring the content
       // shape, so they ride along with the wholesale content PATCH, the
       // published snapshot, export/import and revision history for free.
-      const content = mergeI18n(raw, LANG);
+      let content = mergeI18n(raw, LANG);
+      // A landing variant for this visitor (landing-variants.js). Only when
+      // the server put a visitor context on the event: never in the editor,
+      // a preview, for a crawler or for the holdout. The applied id is noted
+      // on the context so the server can record the exposure.
+      const vctx = !EDITOR_MODE && !PREVIEW && event.visitor_ctx;
+      if (vctx && !vctx.holdout && Array.isArray(raw.variants) && raw.variants.length) {
+        const v = matchVariant(raw.variants, vctx, LANG);
+        if (v) { content = applyVariant(content, v, editableFields(SECTIONS[section.type])); (vctx.applied ||= []).push(v.id); }
+      }
       // The layout picker moved from content.layout to settings.variant so it
       // sits with the other layout knobs; renderers still read content.layout,
       // which keeps them free of the settings object.
@@ -3894,7 +3907,7 @@ export async function loadProgramData(pool, eventId) {
                      FROM session_handouts WHERE session_id = s.id), '[]'::jsonb) AS handouts
          FROM sessions s WHERE s.event_id = $1 AND s.hidden = false
          ORDER BY s.sort_order, s.starts_at NULLS LAST, s.created_at`, [eventId]),
-      pool.query(`SELECT full_name, title, organization, bio, photo_url, tag, i18n FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
+      pool.query(`SELECT id, full_name, title, organization, bio, photo_url, tag, i18n FROM speakers WHERE event_id = $1 AND hidden = false ORDER BY sort_order, created_at`, [eventId]),
     ]);
     return { tracks: tracks.rows, sessions: sessions.rows, speakers: speakers.rows };
   } catch (e) {

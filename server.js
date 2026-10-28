@@ -23,6 +23,11 @@ import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
 import { ticketsAdminRoutes, paymentsPublicRoutes } from './routes/tickets.js';
+import { personalizeAdminRoutes, personalizePublicRoutes } from './routes/personalize.js';
+import insightsAdminRoutes from './routes/insights.js';
+import { settingsOf, withConsentBanner, visitorContext, recordExposure, isCrawler, pruneVisitorEvents } from './personalize.js';
+import { draftForResume, runRecovery } from './recovery.js';
+import { verifyMandrill, recordMandrillEvents } from './mandrill-webhook.js';
 import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
@@ -273,6 +278,8 @@ app.use('/dashboard/api', registrantsRoutes(pool));
 app.use('/dashboard/api', teamRoutes(pool));
 app.use('/dashboard/api', programRoutes(pool));
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
+app.use('/dashboard/api', personalizeAdminRoutes(pool));  // consent, landing variants, recovery
+app.use('/dashboard/api', insightsAdminRoutes(pool));     // forecasts and suggested actions
 app.use('/dashboard/api', packagesRoutes(pool));
 app.use('/dashboard/api', exhibitAdminRoutes(pool));
 app.use('/dashboard/api', realEstateAdminRoutes(pool));
@@ -374,6 +381,21 @@ app.post('/internal/webhooks/whatsapp', (req, res) => {
   waHandleWebhook(pool, req.body || {});
 });
 
+// Mandrill opens and clicks (mandrill-webhook.js), for subject-line tests.
+// Dormant until MANDRILL_WEBHOOK_KEY and MANDRILL_WEBHOOK_URL are set; Mandrill
+// checks the URL with a HEAD before it will save the webhook.
+app.head('/internal/webhooks/mandrill', (req, res) => res.status(200).end());
+app.post('/internal/webhooks/mandrill', express.urlencoded({ extended: false, limit: '5mb' }), async (req, res) => {
+  const key = process.env.MANDRILL_WEBHOOK_KEY, url = process.env.MANDRILL_WEBHOOK_URL;
+  if (!key || !url) return res.status(404).end();
+  if (!verifyMandrill(key, url, req.body || {}, req.get('X-Mandrill-Signature'))) return res.status(401).end();
+  try {
+    let events = [];
+    try { events = JSON.parse(req.body.mandrill_events || '[]'); } catch (e) {}
+    res.json({ recorded: await recordMandrillEvents(pool, events) });
+  } catch (err) { reportError(err, { kind: 'mandrill-webhook' }); res.status(500).end(); }
+});
+
 // When either trigger last ran. Cloud Scheduler stamps it on the way in and the
 // opportunistic fallback below reads it, so a healthy Scheduler switches the
 // fallback off by itself — no env var to set on deploy and no flag to remember
@@ -443,6 +465,18 @@ app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// ── Abandoned-registration recovery ──
+// Same shape again (111). Each reminder is claimed by its own conditional
+// UPDATE before it is sent, so overlapping runs never send one twice.
+app.post('/internal/cron/drafts-recover', async (req, res) => {
+  const secret = process.env.CRON_KEY;
+  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+  __lastCronCheck = Date.now();
+  // Also where visitor_events older than 180 days go (personalize.js).
+  try { await pruneVisitorEvents(pool); res.json(await runRecovery(pool)); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // ── Venue Maps 2.0 retention ──
 // Same shape again. Raw position samples and radio observations outlive their
 // event by 30 days, never the platform's clock alone, so a running campus
@@ -472,6 +506,8 @@ app.use((req, res, next) => {
     dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
     runSteeringSweep(pool).catch(err => console.error('steering:', err.message));
     runVenueRetention(pool).catch(err => console.error('venue-retention:', err.message));
+    runRecovery(pool).catch(err => console.error('drafts-recover:', err.message));
+    pruneVisitorEvents(pool).catch(err => console.error('visitor-events:', err.message));
   }
   next();
 });
@@ -519,7 +555,31 @@ app.use((req, res, next) => {
 });
 function normalizeLangParam(v) { return v === 'ar' || v === 'en' ? v : null; }
 
+// Every public page an event serves carries the consent banner once the event
+// has switched personalization on (personalize.js): one wrapper here rather
+// than a line in each of twenty renderers. An ?embed=1 frame is inside a page
+// that already has it.
+app.use((req, res, next) => {
+  if (!req.isEventSubdomain || req.method !== 'GET' || req.query.embed === '1'
+    || req.path.startsWith('/api/') || !settingsOf(req.event).enabled) return next();
+  // The visitor context the page's landing variants match on
+  // (landing-variants.js). renderPageHtml reads it off the event and notes
+  // which variants it applied; a crawler and a ?preview=1 load get the base page.
+  if (!isCrawler(req) && req.query.preview !== '1') {
+    req.event = { ...req.event, visitor_ctx: visitorContext(req, res, req.event, baseDomain()) };
+  }
+  const send = res.send.bind(res);
+  res.send = (body) => {
+    const page = typeof body === 'string' && /^\s*<!DOCTYPE html/i.test(body);
+    if (page && req.event.visitor_ctx) recordExposure(pool, req.event, req.event.visitor_ctx)
+      .catch(err => reportError(err, { req, kind: 'variant-exposure' }));
+    return send(page ? withConsentBanner(req, req.event, body) : body);
+  };
+  next();
+});
+
 app.use('/api', publicRoutes(pool));
+app.use('/api', personalizePublicRoutes(pool));
 app.use('/api', paymentsPublicRoutes(pool));
 // The author and reviewer portals. After resolveEvent: an author arrives at
 // their congress's own address, and the reviewer session is pinned to it.
@@ -659,6 +719,9 @@ app.get('/register', async (req, res, next) => {
     // completing their registration, and the prefill must reach the actual form
     // (not an iframed copy inside a page).
     const invite = req.query.invite ? await inviteForPrefill(pool, req.event.id, req.query.invite) : null;
+    // A recovery link (recovery.js): the bare form, filled with what they had typed.
+    const draft = req.query.resume && settingsOf(req.event).recovery
+      ? await draftForResume(pool, req.event.id, String(req.query.resume)) : null;
 
     // ?preview=1 renders the real page read-only: the form fills in and steps
     // through, but doRegister/doCheckout short-circuit instead of POSTing, so
@@ -667,7 +730,7 @@ app.get('/register', async (req, res, next) => {
     // stays out of page_views — a demo load is not a visit to their event.
     const preview = req.query.preview === '1';
 
-    if (req.query.embed !== '1' && !invite) {
+    if (req.query.embed !== '1' && !invite && !draft) {
       const result = await loadPage(pool, req.event.id, 'register');
       if (result) {
         if (!preview) trackView(req, 'register');
@@ -686,7 +749,8 @@ app.get('/register', async (req, res, next) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
       preview, embed: req.query.embed === '1', query: req.query, lang: req.lang, share: shareOffer(req.event),
-      invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null }));
+      invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null,
+      resume: draft ? { email: draft.email, ...draft.data } : null }));
   } catch (err) { next(err); }
 });
 
