@@ -27,8 +27,10 @@ export function attendanceCard(ns, ev) {
     key: 'attendance', severity: ns.at_risk.total > ns.registered * 0.3 ? 2 : 1,
     title: 'Expected attendance',
     value: `${e.p10}–${e.p90} of ${ns.registered}`,
-    detail: `Most likely about ${e.mean}. ${ns.at_risk.total} confirmed ${ns.at_risk.total === 1 ? 'person is' : 'people are'} less likely than not to come`
-      + (ns.at_risk.free ? `, ${ns.at_risk.free} of them on free tickets` : '') + '.',
+    detail: `Most likely about ${e.mean}. ` + (ns.at_risk.total
+      ? `${ns.at_risk.total} confirmed ${ns.at_risk.total === 1 ? 'person is' : 'people are'} less likely than not to come`
+        + (ns.at_risk.free ? `, ${ns.at_risk.free} of them on free tickets` : '') + '.'
+      : 'Nobody confirmed looks less likely than not to come.'),
     source: ns.mode === 'learned'
       ? `Learned from your ${ns.learned_from.events} past events (${ns.learned_from.people} people)${ns.auc != null ? `; on your latest event it ranked who came correctly ${Math.round(ns.auc * 100)}% of the time` : ''}.`
       : 'Standard weights, set to the arrival rate steering learned from your past events. It learns your own once two events have check-ins.',

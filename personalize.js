@@ -110,13 +110,13 @@ export function consentBannerHtml(event, lang, consent) {
 <style>
 #evc-consent{position:fixed;inset-inline:16px;bottom:16px;z-index:9999;max-width:560px;margin-inline:auto;background:#fff;color:#1d1d1f;border:1px solid rgba(0,0,0,.12);border-radius:12px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.18);font:14px/1.5 system-ui,sans-serif}
 #evc-consent[hidden]{display:none}
+#evc-consent p,#evc-consent a{color:#1d1d1f;font:14px/1.5 system-ui,sans-serif;text-align:start}
 #evc-consent p{margin:0 0 12px}
-#evc-consent a{color:inherit}
 .evc-consent-btns{display:flex;gap:8px}
 .evc-consent-btns button{flex:1;padding:10px 12px;border-radius:8px;border:1px solid #1d1d1f;background:#fff;color:#1d1d1f;font:600 14px system-ui,sans-serif;cursor:pointer}
 .evc-consent-foot{text-align:center;margin:0;padding:12px 16px}
 .evc-consent-foot button{background:none;border:0;color:inherit;opacity:.7;text-decoration:underline;font:12px system-ui,sans-serif;cursor:pointer}
-@media (prefers-color-scheme:dark){#evc-consent{background:#1d1d1f;color:#f5f5f7;border-color:rgba(255,255,255,.15)}.evc-consent-btns button{background:#1d1d1f;color:#f5f5f7;border-color:#f5f5f7}}
+@media (prefers-color-scheme:dark){#evc-consent{background:#1d1d1f;color:#f5f5f7;border-color:rgba(255,255,255,.15)}#evc-consent p,#evc-consent a{color:#f5f5f7}.evc-consent-btns button{background:#1d1d1f;color:#f5f5f7;border-color:#f5f5f7}}
 </style>
 <script>
 (function(){
