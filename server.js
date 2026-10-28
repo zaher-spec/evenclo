@@ -387,7 +387,9 @@ app.post('/internal/webhooks/whatsapp', (req, res) => {
 app.head('/internal/webhooks/mandrill', (req, res) => res.status(200).end());
 app.post('/internal/webhooks/mandrill', express.urlencoded({ extended: false, limit: '5mb' }), async (req, res) => {
   const key = process.env.MANDRILL_WEBHOOK_KEY, url = process.env.MANDRILL_WEBHOOK_URL;
-  if (!key || !url) return res.status(404).end();
+  // Mandrill test-POSTs the URL before it shows the key, so with no key yet
+  // this must answer 200, and records nothing: nothing it cannot verify is kept.
+  if (!key || !url) return res.status(200).json({ recorded: 0 });
   if (!verifyMandrill(key, url, req.body || {}, req.get('X-Mandrill-Signature'))) return res.status(401).end();
   try {
     let events = [];

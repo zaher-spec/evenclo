@@ -106,4 +106,4 @@ The migrations apply in Cloud Build like any other. After the deploy:
   and `click` events, copy its key, then set two secrets on the service:
   `MANDRILL_WEBHOOK_KEY` (the key) and `MANDRILL_WEBHOOK_URL` (exactly the URL entered, since it
   is part of the signature). New revision needed, as for any secret. Until both are set the
-  endpoint answers 404 and every subject test ends with "too few opens to tell".
+  endpoint accepts posts and records nothing, so every subject test ends with "too few opens to tell".

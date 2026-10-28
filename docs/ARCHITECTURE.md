@@ -1884,7 +1884,7 @@ scheduled email goes out once, so there is one moment to learn. Under 10 opens t
 winner and the rest get the template's own subject; the organizer sees "too few opens to tell",
 never a coin flip dressed as a result. Arabic recipients get the Arabic sibling and sit outside
 the test. Opens come from Mandrill's webhook (`mandrill-webhook.js`, `/internal/webhooks/mandrill`),
-signature-checked and dormant until `MANDRILL_WEBHOOK_KEY` and `MANDRILL_WEBHOOK_URL` are set;
+signature-checked and recording nothing until `MANDRILL_WEBHOOK_KEY` and `MANDRILL_WEBHOOK_URL` are set (it answers 200 meanwhile, because Mandrill test-posts the URL before it shows the key);
 without it every test ends with no winner. `sendRawEmail` now returns Mandrill's message id, which
 `communications_log.provider_message_id` keeps. Send-time optimization and WhatsApp template tests
 were not built: they need the open history this starts collecting.
