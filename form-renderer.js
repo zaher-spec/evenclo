@@ -558,7 +558,8 @@ ${embed ? `<script>
   ${typeSelector}
   <form id="${formId}" novalidate style="${types.length > 1 ? 'display:none;' : ''}">
     <div aria-hidden="true" style="position:absolute;left:-9999px;top:-9999px;height:0;width:0;overflow:hidden;">
-      <label>${esc(T('Company website'))}<input type="text" name="company_website" tabindex="-1" autocomplete="off" /></label>
+      <!-- Nothing here autofill recognises: Chrome ignores autocomplete=off and filled a "Company website" trap, silently dropping real registrations. -->
+      <label>Leave empty<input type="text" name="evc_hp" tabindex="-1" autocomplete="off" /></label>
     </div>
     ${formBody}
     <p class="erf-disqualified" id="${formId}_disqualified" role="status" aria-live="polite" style="display:none;"></p>
@@ -1188,7 +1189,7 @@ ${FORM_LOGIC_SRC}
         attendee_type_id: selectedTypeId, responses: buyerCache.responses,
         party: partyCache || undefined,
         invite_token: (window.__INVITE_TOKEN || null),
-        company_website: ((qs('[name=company_website]', formEl) || {}).value || ''),
+        company_website: ((qs('[name=evc_hp]', formEl) || {}).value || ''),
         form_elapsed_ms: (Date.now() - (window.__ERF_T0 || Date.now())) })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){

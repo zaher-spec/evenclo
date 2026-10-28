@@ -175,7 +175,7 @@ export function renderPublicSubmitHtml({ event, call, tracks = [], lang = 'en', 
     — ${esc(T('You will be taken to payment after you submit.'))}
   </div>` : ''}
 
-  <div class="hp" aria-hidden="true"><label>${esc(HONEYPOT_FIELD)}<input type="text" id="hp" tabindex="-1" autocomplete="off" /></label></div>
+  <div class="hp" aria-hidden="true"><label>Leave empty<input type="text" id="hp" tabindex="-1" autocomplete="off" /></label></div>
   <button class="btn" id="go" type="submit">${esc(T('Submit'))}</button>
   <div class="note">${esc(T('All times are the venue’s local time'))}</div>
 </form>
