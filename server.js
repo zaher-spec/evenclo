@@ -747,12 +747,13 @@ app.get('/register', async (req, res, next) => {
       pool.query(`SELECT * FROM event_form_steps WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
       pool.query(`SELECT * FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
     ]);
+    const pay = (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id=$1`, [req.event.id])).rows[0];
     if (!preview) trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
       preview, embed: req.query.embed === '1', query: req.query, lang: req.lang, share: shareOffer(req.event),
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null,
-      resume: draft ? { email: draft.email, ...draft.data } : null }));
+      resume: draft ? { email: draft.email, ...draft.data } : null, currency: (pay && pay.currency) || 'EGP' }));
   } catch (err) { next(err); }
 });
 

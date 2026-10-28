@@ -380,7 +380,7 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null, resume = null }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null, resume = null, currency = 'EGP' }) {
   // The Exhibitor category belongs to the exhibitor portal's staff-badge flow,
   // never to the attendee form — otherwise a brand-new event whose only
   // category is Exhibitor silently registers every attendee as one. Filtered
@@ -451,7 +451,10 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
           <div class="erf-type-card" data-type-id="${escAttr(raw.id)}" data-type-name="${escAttr(raw.name)}" role="button" tabindex="0">
             <div class="erf-type-card-name">${esc(t2.name)}</div>
             ${t2.description ? `<div class="erf-type-card-desc">${esc(t2.description)}</div>` : ''}
-            <div class="erf-type-card-price">${raw.price != null ? `$${raw.price}` : esc(T('Free'))}</div>
+            <div class="erf-type-card-price">${Number(raw.price) > 0
+              // The event's currency, as the ticket cards show it. This printed "$"
+              // on every event, EGP ones included.
+              ? `${esc(currency)} ${Number(raw.price).toLocaleString('en', { maximumFractionDigits: 2 })}` : esc(T('Free'))}</div>
           </div>`; }).join('')}
       </div>
     </div>` : '';
@@ -534,11 +537,16 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="${escAttr(gfUrl)}" rel="stylesheet" />
 <style>${css}</style>
-${embed ? `<style>
+${embed ? `<script>
+  // ?embed=1 opened on its own, not inside a section's frame: keep the event's
+  // own background, or its light text sits on a white page.
+  if (window.top === window) document.documentElement.classList.add('erf-standalone');
+</script>
+<style>
   /* Embedded inside a page-builder section: sit flush and inherit the page's
      own background instead of painting a full dark panel, and drop the second
      event title (the host page already shows one). */
-  html, body { background: transparent !important; min-height: 0 !important; }
+  html:not(.erf-standalone), html:not(.erf-standalone) body { background: transparent !important; min-height: 0 !important; }
   body { padding: 0 !important; display: block !important; }
   .erf-wrap { padding-top: 0 !important; margin: 0 auto; }
   .erf-title { display: none !important; }

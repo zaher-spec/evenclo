@@ -188,7 +188,10 @@ async function init(){
   $('add-provider').onclick=openProviderModal;
   $('add-ticket').onclick=()=>openTicketWizard(null);
   $('modal').onclick=e=>{if(e.target===$('modal'))closeModal();};
-  try{const ev=await api('/events/'+eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';}catch{}
+  // The event list, as every other page reads it: there is no GET /events/:id,
+  // and a 404 here left TZ on UTC, so sale windows and price steps were shown
+  // and saved on the wrong clock.
+  try{const all=await api('/events');const ev=(all||[]).find(e=>e.id===eventId);if(ev&&ev.title)$('event-name').textContent=ev.title;TZ=(ev&&ev.timezone)||'UTC';}catch{}
   await loadAll();
   // A link can open a tab directly (#discounts, #recon), as the Insights cards do.
   const hashTab=document.querySelector(`.tab[data-tab="${(location.hash||'').slice(1)}"]`); if(hashTab) hashTab.click();

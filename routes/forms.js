@@ -748,8 +748,9 @@ export default function formsRoutes(pool) {
       // event's public origin rather than this /dashboard/api path.
       const previewApiBase = ev.slug ? eventOrigin(ev) : '';
       // The form editor previews Arabic the same way the page editor does.
+      const pay = (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id=$1`, [ev.id])).rows[0];
       const html = renderFormHtml({ event: ev, types, steps, fields, preview: true, previewApiBase,
-        lang: req.query.lang === 'ar' ? 'ar' : 'en' });
+        lang: req.query.lang === 'ar' ? 'ar' : 'en', currency: (pay && pay.currency) || 'EGP' });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);
     } catch (err) { next(err); }
