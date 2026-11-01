@@ -301,7 +301,6 @@ ${can3d ? `<script type="importmap">
         ? '<div class="fp-stage" id="fp-stage"><div class="fp-tip" id="fp-tip"></div></div>'
         : '<div class="fp-scroll"><div class="fp-canvas" id="fp-canvas" style="' +
             'aspect-ratio:' + (Number(h.plan_aspect) || 1.5) + ';' +
-            'width:' + (zoom * 100) + '%;' +
             (h.plan_image_url ? 'background-image:url(' + esc(h.plan_image_url).replace(/[()]/g,'') + ');' : '') +
           '">' + placed.map(boothHtml).join('') + '</div></div>') +
       '<div class="fp-legend"><span class="l-available">' + esc(S.available) + '</span><span class="l-reserved">' + esc(S.reserved) + '</span><span class="l-sold">' + esc(S.taken) + '</span></div>' +
@@ -315,6 +314,7 @@ ${can3d ? `<script type="importmap">
     // scroll box and the canvas are new elements each time — the old listeners
     // go with the old nodes. Not in 3D: the scene has its own orbit controls,
     // and two things reading the same two fingers is neither.
+    if (!is3d && window.EvPlanFit) window.EvPlanFit(qs('.fp-scroll'), qs('#fp-canvas'), h.plan_aspect, zoom);
     if (!is3d && window.EvPlanPinch) {
       window.EvPlanPinch(qs('.fp-scroll'), qs('#fp-canvas'), {
         min: 1, max: 4,

@@ -232,7 +232,6 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
       // the boxes, labels, decor and empty chairs go, the people stay.
       '<div class="sp-scroll"><div class="sp-canvas' + (r.hide_layout ? ' sp-bare' : '') + '" id="sp-canvas" style="' +
         'aspect-ratio:' + (Number(r.plan_aspect) || 1.5) + ';' +
-        'width:' + (zoom * 100) + '%;' +
         (r.plan_image_url ? 'background-image:url(' + esc(r.plan_image_url).replace(/[()]/g,'') + ');' : '') +
       '">' +
         DECOR.filter(function(d){ return d.room_id === r.id; }).map(decorBox).join('') +
@@ -256,6 +255,7 @@ ${embed ? `<style>html, body { background: transparent !important; } .sp-wrap { 
     // Re-bound on every render because render() replaces the whole wrap, so the
     // scroll box and the canvas are new elements each time — the old listeners
     // go with the old nodes.
+    if (window.EvPlanFit) window.EvPlanFit(qs('.sp-scroll'), qs('#sp-canvas'), r.plan_aspect, zoom);
     if (window.EvPlanPinch) {
       window.EvPlanPinch(qs('.sp-scroll'), qs('#sp-canvas'), {
         min: 1, max: 4,

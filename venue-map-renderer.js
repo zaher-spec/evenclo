@@ -237,10 +237,10 @@ function render(){
     // link does not.
     '<div class="vm-scroll"><div class="vm-canvas' + (m.hide_layout ? ' vm-bare' : '') + '" id="vm-canvas" style="' +
       'aspect-ratio:' + (Number(m.plan_aspect) || 1.5) + ';' +
-      'width:' + (zoom * 100) + '%;' +
       (m.plan_image_url ? 'background-image:url(' + e(String(m.plan_image_url).replace(/[()]/g,'')) + ');' : '') +
     '">' + mine.map(pinBox).join('') + svg + '</div></div>';
 
+  if (window.EvPlanFit) window.EvPlanFit(qs('.vm-scroll'), qs('#vm-canvas'), m.plan_aspect, zoom);
   if (window.EvPlanPinch) {
     window.EvPlanPinch(qs('.vm-scroll'), qs('#vm-canvas'), {
       min: 1, max: 4, get: function(){ return zoom; }, set: function(z){ zoom = z; render(); },
