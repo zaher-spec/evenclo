@@ -702,6 +702,9 @@ export default function tenantRoutes(pool) {
       await client.query(`DELETE FROM sessions WHERE event_id = $1`, [req.params.id]);
       await client.query(`DELETE FROM speakers WHERE event_id = $1`, [req.params.id]);
       await client.query(`DELETE FROM tracks WHERE event_id = $1`, [req.params.id]);
+      // exhibitor_packages -> event_packages is ON DELETE RESTRICT, so any event
+      // that ever sold or granted a booth package refused to cascade.
+      await client.query(`DELETE FROM exhibitor_packages WHERE event_package_id IN (SELECT id FROM event_packages WHERE event_id = $1)`, [req.params.id]);
       await client.query(`DELETE FROM events WHERE id = $1 AND tenant_id = $2`, [req.params.id, req.user.tenant_id]);
       await client.query('COMMIT');
       res.status(204).end();

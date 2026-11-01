@@ -323,9 +323,11 @@
 </head>
 <body>
 <script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
 
 <!-- ================= LOGIN ================= -->
-<div id="login-screen">
+<!-- Starts hidden: shown only once /me2 says there is no session, so a reload never flashes it. -->
+<div id="login-screen" class="hidden">
   <aside class="login-brand">
     <span class="brand-mark">evenclo<i>.</i></span>
     <div class="brand-pitch">
@@ -721,7 +723,7 @@ function enterApp() {
     session = await api('/me2');
     enterApp();
   } catch {
-    // not logged in - login screen already visible by default
+    document.getElementById('login-screen').classList.remove('hidden');
   }
 })();
 
@@ -772,8 +774,9 @@ function renderEvents() {
         ${session && session.role === 'checkin'
           ? `<a class="btn-primary" href="/checkin.html?event=${escapeHtml(e.id)}" style="text-decoration:none;">Check-in</a>`
           : `<a class="btn-secondary" href="https://${escapeHtml(e.slug)}.${BASE_DOMAIN}/admin.html" target="_blank" rel="noopener" style="text-decoration:none;">Manage</a>
+             ${session && (session.role === 'owner' || session.role === 'admin') ? `
              <button class="btn-secondary edit-btn">Edit</button>
-             <button class="btn-danger del-btn">Delete</button>`}
+             <button class="btn-danger del-btn">Delete</button>` : ''}`}
       </div>
     </div>
   `).join('');
@@ -798,21 +801,34 @@ document.getElementById('open-create-event').addEventListener('click', () => {
 });
 
 function openEditEventModal(ev) {
+  const tz = ev.timezone || 'UTC';
   const modal = openModal(`
     <h3>Edit event</h3>
     <p class="sub">${escapeHtml(ev.slug)}.${BASE_DOMAIN} — the address can't be changed here.</p>
     <form id="edit-event-form">
       <label for="ee-title">Event title</label>
       <input id="ee-title" required value="${escapeHtml(ev.title)}" />
-      <label for="ee-status">Status</label>
-      <select id="ee-status">
-        <option value="draft" ${ev.status === 'draft' ? 'selected' : ''}>Draft</option>
-        <option value="published" ${ev.status === 'published' ? 'selected' : ''}>Published</option>
-      </select>
+      <div class="field-row">
+        <div><label for="ee-starts">Starts</label><input id="ee-starts" type="datetime-local" value="${escapeHtml(ev.starts_at ? EvenTz.toInput(ev.starts_at, tz) : '')}" /></div>
+        <div><label for="ee-ends">Ends</label><input id="ee-ends" type="datetime-local" value="${escapeHtml(ev.ends_at ? EvenTz.toInput(ev.ends_at, tz) : '')}" /></div>
+      </div>
+      <label for="ee-tz">Timezone</label>
+      <select id="ee-tz">${EvenTz.zoneOptions(tz)}</select>
+      <p class="sub" style="margin:4px 0 0;">The venue's clock. The dates above are read in it.</p>
       <div class="field-row">
         <div><label for="ee-venue-name">Venue name</label><input id="ee-venue-name" value="${escapeHtml(ev.venue_name || '')}" /></div>
         <div><label for="ee-venue-city">City</label><input id="ee-venue-city" value="${escapeHtml(ev.venue_city || '')}" /></div>
       </div>
+      <label for="ee-address">Address</label>
+      <input id="ee-address" value="${escapeHtml(ev.venue_address || '')}" />
+      <label style="display:flex; align-items:center; gap:8px; margin-top:16px;">
+        <input id="ee-published" type="checkbox" style="width:auto;" ${ev.status === 'published' ? 'checked' : ''} />
+        <span>Published: the event page is live</span>
+      </label>
+      <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+        <input id="ee-arabic" type="checkbox" style="width:auto;" ${ev.arabic_enabled !== false ? 'checked' : ''} />
+        <span>Offer an Arabic version</span>
+      </label>
       <div id="edit-event-error" class="error-msg hidden"></div>
       <div class="modal-actions with-delete">
         <button type="button" class="btn-danger" id="delete-event-btn">Delete event</button>
@@ -843,10 +859,18 @@ function openEditEventModal(ev) {
     errEl.classList.add('hidden');
     const body = {
       title: modal.querySelector('#ee-title').value.trim(),
-      status: modal.querySelector('#ee-status').value,
+      timezone: modal.querySelector('#ee-tz').value || 'UTC',
+      // Sent as typed; the server reads them in the timezone above (tz.js).
+      starts_at_local: modal.querySelector('#ee-starts').value || null,
+      ends_at_local: modal.querySelector('#ee-ends').value || null,
       venue_name: modal.querySelector('#ee-venue-name').value.trim() || null,
       venue_city: modal.querySelector('#ee-venue-city').value.trim() || null,
+      venue_address: modal.querySelector('#ee-address').value.trim() || null,
+      arabic_enabled: modal.querySelector('#ee-arabic').checked,
     };
+    // Only on change, so a status other than draft/published survives a save.
+    const pub = modal.querySelector('#ee-published').checked;
+    if (pub !== (ev.status === 'published')) body.status = pub ? 'published' : 'draft';
     try {
       await api(`/events/${ev.id}`, { method: 'PATCH', body });
       closeModal();
