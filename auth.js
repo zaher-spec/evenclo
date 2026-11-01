@@ -43,6 +43,17 @@ export async function verifyPassword(plain, hash) {
 
 // ---------- token issue / cookie ----------
 
+// The session cookie's domain: `.evenclo.com` so every event subdomain and the
+// dashboard share one sign-in, but never for localhost or a bare IP (a browser
+// refuses a domain cookie there) or a host that isn't ours. issue and clear must
+// pass the SAME domain or the clear misses the cookie it set.
+function cookieDomainOpts(req) {
+  if (!req) return {};
+  const host = req.hostname.split(':')[0].toLowerCase(); // strip any port
+  if (['localhost', '127.0.0.1'].includes(host) || !isOurHost(host)) return {};
+  return { domain: `.${baseDomain()}` };
+}
+
 export function issueToken(res, payload, req) {
   // payload examples:
   //   { type: 'employee', id, role }
@@ -53,48 +64,24 @@ export function issueToken(res, payload, req) {
   // external tooling reading our JWTs gets a standard claim instead of a
   // custom field.
   const token = jwt.sign({ ...payload, aud: 'evenclo:' + (payload.type || 'session') }, getJwtSecret(), { expiresIn: TOKEN_TTL });
-  const cookieOpts = {
+  res.cookie(COOKIE_NAME(), token, {
     path: '/',
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     maxAge: 30 * 24 * 60 * 60 * 1000,
-  };
-  if (req) {
-    const host = req.hostname.split(':')[0]; // remove port if present
-    const lowerHost = host.toLowerCase();
-    // Avoid setting domain for localhost or IPs
-    if (
-      !['localhost', '127.0.0.1'].includes(lowerHost) &&
-      isOurHost(lowerHost)
-    ) {
-      // Set domain to .<base domain> so subdomains share the cookie
-      cookieOpts.domain = `.${baseDomain()}`;
-    }
-  }
-  res.cookie(COOKIE_NAME(), token, cookieOpts);
+    ...cookieDomainOpts(req),
+  });
   return token;
 }
 
 export function clearToken(res, req) {
-  const cookieOpts = {
+  res.clearCookie(COOKIE_NAME(), {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-  };
-  if (req) {
-    const host = req.hostname.split(':')[0]; // remove port if present
-    const lowerHost = host.toLowerCase();
-    // Avoid setting domain for localhost or IPs
-    if (
-      !['localhost', '127.0.0.1'].includes(lowerHost) &&
-      isOurHost(lowerHost)
-    ) {
-      // Set domain to .<base domain> so subdomains share the cookie
-      cookieOpts.domain = `.${baseDomain()}`;
-    }
-  }
-  res.clearCookie(COOKIE_NAME(), cookieOpts);
+    ...cookieDomainOpts(req),
+  });
 }
 
 export function readToken(req) {
@@ -156,10 +143,13 @@ export function requireEmployee(pool) {
 export const TENANT_ROLES = ['owner', 'admin', 'finance', 'checkin', 'viewer', 'scientific'];
 
 // Capability helpers routers compose with roleGate:
+// finance has no write capability of its own: it reads the money view through
+// `read` and the per-router GET rule, and every write there stays owner/admin.
+// Giving finance money WRITES (refunds move money) is a product decision, not a
+// helper to leave lying around unused — so there is no `can.money`.
 export const can = {
   manageTeam:   (role) => role === 'owner',
   admin:        (role) => role === 'owner' || role === 'admin',
-  money:        (role) => role === 'owner' || role === 'admin' || role === 'finance',
   read:         (role) => role === 'owner' || role === 'admin' || role === 'finance' || role === 'viewer',
   checkin:      (role) => role === 'owner' || role === 'admin' || role === 'checkin',
   // The submissions module's gate. Note it does NOT include `finance` or
@@ -229,7 +219,12 @@ export function requireTenantUser(req, res, next) {
   if (!payload || payload.type !== 'tenant_user') {
     return res.status(401).json({ error: 'Unauthorized' });
   }
-  req.user = payload; // { id, tenant_id, role, type }
+  // A router-wide roleGate runs before this and sets req.user with the role it
+  // re-read from the DB this request. Keep that: the token's own role can be up
+  // to 30 days stale, so overwriting it here would hand a demoted user their old
+  // powers to any handler that later reads req.user.role. Fall back to the token
+  // only where this is the sole gate.
+  req.user = req.user || payload; // { id, tenant_id, role, type }
   next();
 }
 

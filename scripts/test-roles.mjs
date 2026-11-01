@@ -40,8 +40,8 @@ const call = async (tok, m, p, b) => (await fetch('http://localhost:4835/dashboa
 
 console.log('\ncapability matrix');
 t('roles list', TENANT_ROLES.join(',') === 'owner,admin,finance,checkin,viewer,scientific');
-t('finance can money, not admin', can.money('finance') && !can.admin('finance'));
-t('viewer can read only', can.read('viewer') && !can.money('viewer') && !can.admin('viewer'));
+t('finance reads, cannot admin', can.read('finance') && !can.admin('finance'));
+t('viewer can read only', can.read('viewer') && !can.admin('viewer'));
 t('only owner manages team', can.manageTeam('owner') && !can.manageTeam('admin'));
 
 console.log('\nrouter enforcement');

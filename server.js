@@ -22,7 +22,7 @@ import formsRoutes from './routes/forms.js';
 import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
-import { ticketsAdminRoutes, paymentsPublicRoutes } from './routes/tickets.js';
+import { ticketsAdminRoutes, paymentsPublicRoutes, expireHolds } from './routes/tickets.js';
 import { personalizeAdminRoutes, personalizePublicRoutes } from './routes/personalize.js';
 import insightsAdminRoutes from './routes/insights.js';
 import { settingsOf, withConsentBanner, visitorContext, recordExposure, isCrawler, pruneVisitorEvents } from './personalize.js';
@@ -402,118 +402,53 @@ app.post('/internal/webhooks/mandrill', express.urlencoded({ extended: false, li
   } catch (err) { reportError(err, { kind: 'mandrill-webhook' }); res.status(500).end(); }
 });
 
-// When either trigger last ran. Cloud Scheduler stamps it on the way in and the
-// opportunistic fallback below reads it, so a healthy Scheduler switches the
-// fallback off by itself — no env var to set on deploy and no flag to remember
-// to flip. If Scheduler stops, the stamp goes stale and the fallback re-arms
-// within the same 5 minutes it always used.
-let __lastCronCheck = 0;
+// Every scheduled job, once. Each gets an /internal/cron/<path> endpoint for
+// Cloud Scheduler (X-Cron-Key = CRON_KEY) and a slot in the opportunistic
+// fallback below. Every job is safe to overlap with itself — each claims its
+// work with a conditional UPDATE or FOR UPDATE SKIP LOCKED — so a Scheduler run
+// racing the fallback, or two instances' fallbacks, still does the work once.
+//   - drafts-recover also prunes visitor_events older than 180 days.
+//   - steering-pace also brings every open treasure hunt up to date.
+//   - venue-retention drops samples 30 days after their event, never mid-show.
+//   - expire-holds frees lapsed ticket, booth and product holds; a booth stays
+//     'held' until it runs.
+const CRON_JOBS = [
+  { path: 'process-scheduled-emails',      run: async () => ({ processed: await processScheduledEmails(pool) }) },
+  { path: 'dispatch-whatsapp-campaigns',   run: async () => ({ dispatched: await dispatchDueCampaigns(pool) }) },
+  { path: 'dispatch-trivia',               run: async () => ({ sent: await dispatchDueTrivia(pool) }) },
+  { path: 'steering-pace',                 run: () => runSteeringSweep(pool) },
+  { path: 'remind-exhibitor-requirements', run: async () => ({ reminded: await sendDueRequirementReminders(pool) }) },
+  { path: 'drafts-recover',                run: async () => { await pruneVisitorEvents(pool); return runRecovery(pool); } },
+  { path: 'venue-retention',               run: () => runVenueRetention(pool) },
+  { path: 'expire-holds',                  run: () => expireHolds(pool) },
+];
 
-// ── Scheduled emails processor ──
-// Primary: Cloud Scheduler POSTs here every 10 min with the shared secret.
-app.post('/internal/cron/process-scheduled-emails', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  try { res.json({ processed: await processScheduledEmails(pool) }); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-// ── WhatsApp campaign dispatcher ──
-// Same shape as scheduled emails: Cloud Scheduler POSTs here with the shared
-// secret; the dispatcher claims due campaigns one at a time (FOR UPDATE SKIP
-// LOCKED) and sends, skipping anyone already messaged so retries never double up.
-app.post('/internal/cron/dispatch-whatsapp-campaigns', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  try { res.json({ dispatched: await dispatchDueCampaigns(pool) }); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
+// When each job last ran, per job. One shared stamp let Scheduler calling two
+// jobs every five minutes switch the fallback off for all the others, which then
+// never ran at all.
+const cronLastRun = new Map();
 
-// ── Exhibitor requirement deadlines ──
-// Same shape again. Safe to call from either trigger: the sender claims a task
-// by the same 7-day window it then stamps, so two overlapping runs can't chase
-// the same vendor twice.
-// ── Scheduled trivia ──
-// Same shape again (090). The claim is the conditional UPDATE inside
-// sendQuestion, so a Scheduler run overlapping the fallback — or an organizer
-// pressing Send at the same moment — still sends the question exactly once.
-// Worth its own Scheduler job on a tighter cadence than the others: a question
-// timed for a keynote is the one piece of scheduled work here that is late if
-// it is five minutes late.
-app.post('/internal/cron/dispatch-trivia', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  try { res.json({ sent: await dispatchDueTrivia(pool) }); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
+for (const job of CRON_JOBS) {
+  app.post(`/internal/cron/${job.path}`, async (req, res) => {
+    const secret = process.env.CRON_KEY;
+    if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
+    cronLastRun.set(job.path, Date.now());
+    try { res.json(await job.run()); }
+    catch (err) { reportError(err, { req, kind: `cron:${job.path}` }); res.status(500).json({ error: err.message }); }
+  });
+}
 
-// Attendee steering's live loop (docs/STEERING_PLAN.md P3): pace every goal,
-// then send the session nudges and the evening digest that are due. Same shape
-// as dispatch-trivia; the push claim is a row in steering_impressions, so a
-// Scheduler run overlapping the fallback still sends each push once.
-app.post('/internal/cron/steering-pace', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  // Treasure hunts ride the same loop: every open run brought up to date, so a
-  // finisher who never opens the app is still ranked by when they finished.
-  try { res.json(await runSteeringSweep(pool)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-app.post('/internal/cron/remind-exhibitor-requirements', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  try { res.json({ reminded: await sendDueRequirementReminders(pool) }); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-// ── Abandoned-registration recovery ──
-// Same shape again (111). Each reminder is claimed by its own conditional
-// UPDATE before it is sent, so overlapping runs never send one twice.
-app.post('/internal/cron/drafts-recover', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  // Also where visitor_events older than 180 days go (personalize.js).
-  try { await pruneVisitorEvents(pool); res.json(await runRecovery(pool)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-// ── Venue Maps 2.0 retention ──
-// Same shape again. Raw position samples and radio observations outlive their
-// event by 30 days, never the platform's clock alone, so a running campus
-// deployment is never purged mid-show; an expired location share is dropped a
-// day after it lapses.
-app.post('/internal/cron/venue-retention', async (req, res) => {
-  const secret = process.env.CRON_KEY;
-  if (!secret || req.get('X-Cron-Key') !== secret) return res.status(401).json({ error: 'unauthorized' });
-  __lastCronCheck = Date.now();
-  try { res.json(await runVenueRetention(pool)); }
-  catch (err) { res.status(500).json({ error: err.message }); }
-});
-
-// Fallback: any traffic opportunistically triggers a check at most every 5 min,
-// so due emails and campaigns still go out even before Cloud Scheduler is
-// configured. It goes quiet on its own once Scheduler is posting, because the
-// endpoints above stamp the same clock this reads — which is the point on
-// check-in day, when this work would otherwise be competing with the door for
-// the serving instance's CPU and pool connections.
+// Fallback: request traffic runs any job that has not run in 5 minutes, so due
+// work still happens for jobs Scheduler does not call. A job Scheduler does
+// call keeps its own stamp fresh and stays off the serving path — which matters
+// on check-in day, when it would otherwise compete with the door for the
+// instance's CPU and pool connections.
 app.use((req, res, next) => {
   const now = Date.now();
-  if (now - __lastCronCheck > 5 * 60 * 1000) {
-    __lastCronCheck = now;
-    processScheduledEmails(pool).catch(err => console.error('scheduled-emails:', err.message));
-    dispatchDueCampaigns(pool).catch(err => console.error('wa-campaigns:', err.message));
-    sendDueRequirementReminders(pool).catch(err => console.error('requirement-reminders:', err.message));
-    dispatchDueTrivia(pool).catch(err => console.error('trivia:', err.message));
-    runSteeringSweep(pool).catch(err => console.error('steering:', err.message));
-    runVenueRetention(pool).catch(err => console.error('venue-retention:', err.message));
-    runRecovery(pool).catch(err => console.error('drafts-recover:', err.message));
-    pruneVisitorEvents(pool).catch(err => console.error('visitor-events:', err.message));
+  for (const job of CRON_JOBS) {
+    if (now - (cronLastRun.get(job.path) || 0) <= 5 * 60 * 1000) continue;
+    cronLastRun.set(job.path, now);
+    job.run().catch(err => reportError(err, { kind: `cron:${job.path}` }));
   }
   next();
 });
@@ -655,21 +590,31 @@ function trackView(req, pageSlug) {
   } catch (e) {}
 }
 
+// The CMS page a public path serves before its bare widget. /register,
+// /exhibit, /seating and the rest each look up their slug and, if a page was
+// built for it, serve that instead of the hand-rolled fallback. Returns true
+// when it sent a response — the caller returns — and false to fall through to
+// the bare widget. The page renderers read program/exhibit data off req.event,
+// so it is loaded here. A ?preview=1 load does not count as a visit.
+async function serveCmsPage(req, res, slug, { preview = false } = {}) {
+  const result = await loadPage(pool, req.event.id, slug);
+  if (!result) return false;
+  if (!preview) trackView(req, slug);
+  [req.event.program, req.event.exhibit] = await Promise.all([
+    loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
+  res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang, preview }));
+  return true;
+}
+
 app.get('/', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     if (await hasSectionPages(pool, req.event.id)) {
-      const result = await loadPage(pool, req.event.id, ''); // '' = homepage slug
-      if (result) trackView(req, '');
-      if (!result) {
-        // Event has pages, but none marked as the homepage slug - treat
-        // as a real 404 rather than silently falling back to the legacy
-        // renderer, since that would show stale/wrong content.
-        return res.status(404).send('Page not found');
-      }
-      [req.event.program, req.event.exhibit] = await Promise.all([
-        loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-      return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+      if (await serveCmsPage(req, res, '')) return; // '' = homepage slug
+      // Event has pages, but none marked as the homepage slug - treat as a real
+      // 404 rather than silently falling back to the legacy renderer, which
+      // would show stale/wrong content.
+      return res.status(404).send('Page not found');
     }
     // No rows in event_pages at all - this event hasn't been migrated,
     // use the legacy single-blob renderer.
@@ -737,13 +682,7 @@ app.get('/register', async (req, res, next) => {
     const preview = req.query.preview === '1';
 
     if (req.query.embed !== '1' && !invite && !draft) {
-      const result = await loadPage(pool, req.event.id, 'register');
-      if (result) {
-        if (!preview) trackView(req, 'register');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang, preview }));
-      }
+      if (await serveCmsPage(req, res, 'register', { preview })) return;
       // No CMS 'register' page — fall through to the bare form below.
     }
     const [types, steps, fields] = await Promise.all([
@@ -775,13 +714,7 @@ app.get('/exhibit', async (req, res, next) => {
     const preview = req.query.preview === '1';
 
     if (req.query.embed !== '1') {
-      const result = await loadPage(pool, req.event.id, 'exhibit');
-      if (result) {
-        if (!preview) trackView(req, 'exhibit');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang, preview }));
-      }
+      if (await serveCmsPage(req, res, 'exhibit', { preview })) return;
       // No CMS 'exhibit' page — fall through to the bare widget below.
     }
     // Call the same function the API uses, so the page and /api/exhibit/packages
@@ -801,13 +734,7 @@ app.get('/explore', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     if (req.query.embed !== '1') {
-      const result = await loadPage(pool, req.event.id, 'explore');
-      if (result) {
-        trackView(req, 'explore');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
-      }
+      if (await serveCmsPage(req, res, 'explore')) return;
       // No CMS 'explore' page — fall through to the bare widget below.
     }
     const projects = await loadRealEstateProjects(pool, req.event);
@@ -841,13 +768,7 @@ app.get('/floorplan', async (req, res, next) => {
       return res.status(404).send('No floor plan is published for this event.');
     }
     if (!pick && !focus && req.query.embed !== '1') {
-      const result = await loadPage(pool, req.event.id, 'floorplan');
-      if (result) {
-        trackView(req, 'floorplan');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
-      }
+      if (await serveCmsPage(req, res, 'floorplan')) return;
       // No CMS 'floorplan' page — fall through to the bare plan below.
     }
     const { halls, booths } = await loadFloorPlan(pool, req.event);
@@ -872,13 +793,7 @@ app.get('/seating', async (req, res, next) => {
     // A personal link must land on the plan itself, not on whatever CMS page
     // wraps it — the wrapper's iframe would drop the token.
     if (!token && req.query.embed !== '1') {
-      const result = await loadPage(pool, req.event.id, 'seating');
-      if (result) {
-        trackView(req, 'seating');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
-      }
+      if (await serveCmsPage(req, res, 'seating')) return;
       // No CMS 'seating' page — fall through to the bare plan below.
     }
     const plan = await loadSeatingPlan(pool, req.event, { req });
@@ -910,13 +825,7 @@ app.get('/venue', async (req, res, next) => {
     // personal /meetings link skips it. v2 only, so 081 behaviour is unchanged.
     const direct = !!v2 && !!(req.query.from || req.query.to || req.query.kiosk === '1');
     if (req.query.embed !== '1' && !direct) {
-      const result = await loadPage(pool, req.event.id, 'venue');
-      if (result) {
-        trackView(req, 'venue');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
-      }
+      if (await serveCmsPage(req, res, 'venue')) return;
       // No CMS 'venue' page — fall through to the bare map below.
     }
     if (req.query.embed !== '1') trackView(req, 'venue');
@@ -955,13 +864,7 @@ app.get('/meetings', async (req, res, next) => {
     // A personal link (or the pick widget) must land on the widget itself, not
     // on whatever CMS page wraps it — the wrapper's iframe would drop the token.
     if (!token && !pick && req.query.embed !== '1') {
-      const result = await loadPage(pool, req.event.id, 'meetings');
-      if (result) {
-        trackView(req, 'meetings');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
-      }
+      if (await serveCmsPage(req, res, 'meetings')) return;
       // No CMS 'meetings' page — fall through to the bare widget below.
     }
     if (!pick && req.query.embed !== '1') trackView(req, 'meetings');
@@ -1017,13 +920,7 @@ app.get('/agenda', async (req, res, next) => {
   try {
     const token = req.query.t || null;
     if (!token && req.query.embed !== '1') {
-      const result = await loadPage(pool, req.event.id, 'agenda');
-      if (result) {
-        trackView(req, 'agenda');
-        [req.event.program, req.event.exhibit] = await Promise.all([
-          loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-        return res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
-      }
+      if (await serveCmsPage(req, res, 'agenda')) return;
       // No CMS 'agenda' page — fall through to the bare agenda below.
     }
     const data = await loadAgenda(pool, req.event, { req });
@@ -1333,12 +1230,7 @@ app.get('/:pageSlug', async (req, res, next) => {
   // file extension in the path, since real CMS page slugs won't have one.
   if (req.params.pageSlug.includes('.')) return next();
   try {
-    const result = await loadPage(pool, req.event.id, req.params.pageSlug);
-    if (result) trackView(req, req.params.pageSlug);
-    if (!result) return next(); // fall through to express.static / 404
-    [req.event.program, req.event.exhibit] = await Promise.all([
-        loadProgramData(pool, req.event.id), loadExhibitData(pool, req.event.id)]);
-    res.send(renderPageHtml(result.page, req.event, result.sections, { lang: req.lang }));
+    if (!await serveCmsPage(req, res, req.params.pageSlug)) return next(); // fall through to express.static / 404
   } catch (err) { next(err); }
 });
 

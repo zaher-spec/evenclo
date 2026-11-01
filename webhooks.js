@@ -11,6 +11,8 @@
 // handler and nothing here throws.
 
 import { createHmac, randomUUID, randomBytes } from 'crypto';
+import { isIP } from 'net';
+import { lookup } from 'dns/promises';
 
 // What an organizer can subscribe to. Adding one = adding a `fireWebhooks`
 // call at the place it happens; the editor's checkboxes read this list.
@@ -110,7 +112,25 @@ export const TOPIC_SAMPLES = {
 // an SSRF hole unless it is fenced. https only, no credentials in the URL, and
 // no address that could be inside our own network.
 const BLOCKED_HOSTS = /^(localhost|.*\.local|.*\.internal|metadata\.google\.internal)$/i;
-const BLOCKED_IP = /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|fc|fd)/i;
+const BLOCKED_V4 = /^(0\.|10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+const BLOCKED_V6 = /^(::1?$|f[cd]|fe[89ab])/i;
+
+// An address inside our network, or nothing that can be checked. Only ever given
+// an IP: as a regex on a hostname, the v6 prefixes refused fdic.gov.
+export function isPrivateIp(ip) {
+  const s = String(ip || '').toLowerCase();
+  const v = isIP(s);
+  if (v === 4) return BLOCKED_V4.test(s);
+  if (v !== 6) return true;
+  // ::ffff:10.0.0.1, which the URL parser writes as ::ffff:a00:1.
+  const mapped = /^::ffff:(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(s);
+  if (mapped) {
+    if (mapped[1]) return BLOCKED_V4.test(mapped[1]);
+    const hi = parseInt(mapped[2], 16), lo = parseInt(mapped[3], 16);
+    return BLOCKED_V4.test(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  return BLOCKED_V6.test(s);
+}
 
 export function validateWebhookUrl(raw) {
   const s = String(raw || '').trim();
@@ -120,7 +140,7 @@ export function validateWebhookUrl(raw) {
   if (u.protocol !== 'https:') return { ok: false, error: 'The URL has to start with https://' };
   if (u.username || u.password) return { ok: false, error: 'Put credentials in a query parameter or path, not in the URL host.' };
   const host = u.hostname.replace(/^\[|\]$/g, '');
-  if (BLOCKED_HOSTS.test(host) || BLOCKED_IP.test(host)) {
+  if (BLOCKED_HOSTS.test(host) || (isIP(host) && isPrivateIp(host))) {
     return { ok: false, error: 'That address is not reachable from the internet.' };
   }
   if (s.length > 500) return { ok: false, error: 'That URL is too long.' };
@@ -157,6 +177,18 @@ export async function postWebhook(url, { secret, topic, body }) {
   if (topic) headers['X-Evenclo-Topic'] = topic;
   if (secret) headers['X-Evenclo-Signature'] = signPayload(secret, ts, body);
   try {
+    // The saved URL passed the fence as text; the name can still resolve inside
+    // our network, so check where it points now, at send time.
+    // shortcut: fetch resolves again after this check, so a DNS-rebinding host can still win the race; pin the address with an undici Agent lookup if that is ever exploited.
+    // WEBHOOK_ALLOW_PRIVATE is scripts/test-webhooks.mjs's localhost receiver;
+    // never set it in production, as with ALLOW_EVENT_ID_HEADER.
+    if (process.env.WEBHOOK_ALLOW_PRIVATE !== '1') {
+      const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+      const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+      if (!addrs.length || addrs.some(a => isPrivateIp(a.address))) {
+        return { status: null, error: 'That address is not reachable from the internet.' };
+      }
+    }
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 5000);
     const r = await fetch(url, {
@@ -206,7 +238,8 @@ export function registrantPayload(r) {
     attendee_type_id: r.attendee_type_id || null,
     qr_code: r.qr_code || null,
     checked_in_at: r.checked_in_at || null,
-    created_at: r.created_at || null,
+    // The key receivers parse; registrants has registered_at, never created_at.
+    created_at: r.registered_at || null,
   };
 }
 

@@ -8,8 +8,11 @@ import http from 'http';
 import { createHmac } from 'crypto';
 import {
   validateWebhookUrl, signPayload, newSecret, envelope, postWebhook,
-  fireWebhooks, registrantPayload, postLeadWebhook, TOPIC_KEYS,
+  fireWebhooks, registrantPayload, postLeadWebhook, TOPIC_KEYS, isPrivateIp,
 } from '../webhooks.js';
+
+// The receiver below is on 127.0.0.1, which the send-time check refuses.
+process.env.WEBHOOK_ALLOW_PRIVATE = '1';
 
 let pass = 0;
 const t = async (n, fn) => {
@@ -58,6 +61,28 @@ await t('nothing inside our own network', () => {
                      'https://192.168.0.1/h', 'https://172.20.0.5/h', 'https://box.internal/h']) {
     assert.equal(validateWebhookUrl(bad).ok, false, bad + ' got through');
   }
+});
+await t('a v4 address hidden in v6 is still inside', () => {
+  for (const bad of ['https://[::ffff:127.0.0.1]/h', 'https://[::ffff:a00:1]/h', 'https://[::1]/h', 'https://[fd00::1]/h', 'https://[fe80::1]/h']) {
+    assert.equal(validateWebhookUrl(bad).ok, false, bad + ' got through');
+  }
+  assert.equal(isPrivateIp('8.8.8.8'), false);
+  assert.equal(isPrivateIp('not-an-ip'), true);
+});
+await t('a hostname that merely starts like a v6 prefix is fine', () => {
+  for (const ok of ['https://fdic.gov/h', 'https://fcbarcelona.com/h', 'https://fe80.example.com/h']) {
+    assert.equal(validateWebhookUrl(ok).ok, true, ok + ' was refused');
+  }
+});
+await t('a name that resolves inside our network is refused at send time', async () => {
+  delete process.env.WEBHOOK_ALLOW_PRIVATE;
+  try {
+    received.length = 0;
+    const r = await postWebhook(BASE.replace('127.0.0.1', 'localhost') + '/ok', { topic: 'x', body: '{}' });
+    assert.equal(r.status, null);
+    assert.match(r.error, /not reachable/);
+    assert.equal(received.length, 0, 'the private receiver was reached');
+  } finally { process.env.WEBHOOK_ALLOW_PRIVATE = '1'; }
 });
 await t('credentials cannot hide in the host', () => {
   assert.equal(validateWebhookUrl('https://user:pw@example.com/h').ok, false);
@@ -153,6 +178,7 @@ await t('every registration source sends one registrant shape', () => {
   assert.deepEqual(Object.keys(p).sort(),
     ['attendee_type_id', 'checked_in_at', 'created_at', 'email', 'full_name', 'id', 'phone', 'qr_code', 'status'].sort());
   assert.equal(p.extra, undefined, 'unlisted columns leak through');
+  assert.equal(registrantPayload({ id: 'r1', registered_at: 'T' }).created_at, 'T', 'created_at must come from registered_at');
 });
 await t('the UI renders topics from the API, not its own copy', () => {
   // This used to be a hand-maintained snapshot of the four original keys, so

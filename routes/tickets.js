@@ -1059,25 +1059,20 @@ export function paymentsPublicRoutes(pool) {
       [candidates, gatewayRef])).rows[0] || null;
   }
 
-  // Cron: expire stale unpaid holds so their inventory frees up.
-  router.post('/payments/expire-holds', async (req, res, next) => {
-    if (process.env.CRON_KEY && req.get('X-Cron-Key') !== process.env.CRON_KEY) return res.status(403).end();
-    try {
-      const { rowCount } = await pool.query(`UPDATE orders SET status = 'expired', updated_at = now() WHERE status = 'pending' AND hold_expires_at < now()`);
-      await pool.query(`UPDATE registrants r SET status = 'cancelled' FROM orders o WHERE r.order_id = o.id AND o.status = 'expired' AND r.status = 'pending'`);
-      // Same sweep frees lapsed booth holds rather than adding a second cron.
-      const freed = await releaseExpiredExhibitorHolds(pool);
-      // ...and abandoned product checkouts, for the same reason.
-      const staleSales = await expireExhibitorHolds(pool);
-      res.json({ expired: rowCount, exhibitor_packages_cancelled: freed.cancelled,
-                 booths_freed: freed.units_freed, exhibitor_orders_expired: staleSales });
-    } catch (e) { next(e); }
-  });
-
-  // ── settle a paid order: assign invoice #, confirm registrant, email ticket ──
-
-
   return router;
+}
+
+// Cron (server.js CRON_JOBS): expire stale unpaid holds so their inventory frees
+// up. A booth stays 'held' until this runs, so it must run.
+export async function expireHolds(pool) {
+  const { rowCount } = await pool.query(`UPDATE orders SET status = 'expired', updated_at = now() WHERE status = 'pending' AND hold_expires_at < now()`);
+  await pool.query(`UPDATE registrants r SET status = 'cancelled' FROM orders o WHERE r.order_id = o.id AND o.status = 'expired' AND r.status = 'pending'`);
+  // Same sweep frees lapsed booth holds rather than adding a second cron.
+  const freed = await releaseExpiredExhibitorHolds(pool);
+  // ...and abandoned product checkouts, for the same reason.
+  const staleSales = await expireExhibitorHolds(pool);
+  return { expired: rowCount, exhibitor_packages_cancelled: freed.cancelled,
+           booths_freed: freed.units_freed, exhibitor_orders_expired: staleSales };
 }
 
 // ── helpers ──
