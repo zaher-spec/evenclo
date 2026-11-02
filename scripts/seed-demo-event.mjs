@@ -18,6 +18,7 @@
 // slug must start with `demo-`.
 //
 //   DATABASE_URL=... node scripts/seed-demo-event.mjs [--reset] [--live] [--tenant <id>]
+//   DATABASE_URL=... node scripts/seed-demo-event.mjs --into <slug> [--flavour summit] [--tenant <id>]
 //
 // Addresses are @example.com (RFC 2606, reserved so they can never reach a real
 // person) apart from the single real address passed in DEMO_MY_EMAIL. No phone
@@ -39,8 +40,16 @@ const RESET = process.argv.includes('--reset');
 const LIVE = process.argv.includes('--live');
 const TENANT_ARG = process.argv.includes('--tenant') ? process.argv[process.argv.indexOf('--tenant') + 1] : undefined;
 const MY_EMAIL = process.env.DEMO_MY_EMAIL || 'zaher+1@evenclo.com';
+const argOf = (k) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : undefined);
+// --into <slug>: add people, exhibitors and activity to an EXISTING event and
+// leave its types, programme, form and pages alone. Every person it writes is
+// @example.com, and it refuses an event that already has any of them.
+const INTO = argOf('--into');
+// --flavour summit: the names, titles, products and interests of a builders'
+// summit (the investor-video demo) instead of a cardiology congress.
+const SUMMIT = argOf('--flavour') === 'summit';
 
-if (!SLUG.startsWith('demo-')) {
+if (!INTO && !SLUG.startsWith('demo-')) {
   console.error('refusing: DEMO_SLUG must start with "demo-" so --reset can never delete a real event');
   process.exit(1);
 }
@@ -148,7 +157,57 @@ const tally = (k, n = 1) => { counts[k] = (counts[k] || 0) + n; };
 
 let TYPES = {}, FIELDS = [], SESSION_IDS = [];
 
+if (SUMMIT) {
+  const swap = (arr, next) => arr.splice(0, arr.length, ...next);
+  swap(TITLES, ['Founder', 'Co-founder', 'CTO', 'Staff Engineer', 'Product Designer', 'Product Manager',
+    'Data Scientist', 'Investor', 'Student', 'Head of Growth', 'Engineering Manager', 'Researcher',
+    'Operations Lead', 'Developer Advocate']);
+  swap(ORGS, ['Tawla', 'Qanater', 'Masar Pay', 'Sahl Logistics', 'Bab Studio', 'Rafiq Health', 'Delta Ventures',
+    'Cairo AI Lab', 'Nile Robotics', 'Wasla', 'Mizan Data', 'Sukkar Games']);
+  swap(CO_B, ['Labs', 'Studio', 'Pay', 'Cloud', 'Robotics', 'AI', 'Logistics', 'Health', 'Games', 'Energy', 'Data', 'Mobility']);
+  swap(PRODUCTS, [
+    ['Checkout SDK', 'Card, wallet and bank transfer behind one button.'],
+    ['Arabic speech API', 'Transcribes dialect without being told which one.'],
+    ['Fleet routing engine', 'Re-plans the day when a street closes.'],
+    ['Clinic booking app', 'Walk-ins and appointments on one queue.'],
+    ['Design system kit', 'Components that mirror for right to left.'],
+    ['Edge sensor board', 'Battery for a year, reports over LoRa.'],
+    ['Payroll in a day', 'Contracts, payslips and transfers for small teams.'],
+    ['Game analytics', 'Retention by level, not by guess.'],
+    ['Solar monitoring', 'Panel-level output on a phone.'],
+    ['Data warehouse starter', 'Your first pipeline, set up in an afternoon.'],
+    ['Hiring pipeline', 'Interviews scored the same way every time.'],
+    ['Delivery tracking page', 'One link for the customer, no app.'],
+  ]);
+  swap(INTERESTS, ['AI and machine learning', 'Payments', 'Design', 'Developer tools', 'Hardware', 'Climate',
+    'Health tech', 'Logistics', 'Games', 'Investing', 'Hiring', 'Arabic language tech']);
+}
+// The congress's type names, as the summit calls the same passes.
+const TYPE_ALIAS = SUMMIT ? { 'Delegate': '3-day pass', 'Resident / Trainee': 'Day pass',
+  'Nurse / Allied Health': 'Student', 'Presenter': 'Speaker', 'Exhibitor Staff': 'Partner staff' } : {};
+const typeId = (name) => TYPES[TYPE_ALIAS[name] || name] || TYPES[name] || null;
+
+async function seedInto() {
+  const { rows: [ev] } = await pool.query('SELECT id, tenant_id FROM events WHERE slug = $1', [INTO]);
+  if (!ev) throw new Error(`no event with slug ${INTO}`);
+  if (TENANT_ARG && TENANT_ARG !== ev.tenant_id) throw new Error('that event belongs to another tenant');
+  const { rows: [had] } = await pool.query(
+    "SELECT count(*)::int AS n FROM registrants WHERE event_id = $1 AND email LIKE '%@example.com'", [ev.id]);
+  if (had.n) throw new Error(`${INTO} already has ${had.n} invented people; refusing to add more`);
+  const { rows: types } = await pool.query('SELECT id, name FROM event_attendee_types WHERE event_id = $1', [ev.id]);
+  for (const t of types) TYPES[t.name] = t.id;
+  console.log(`into:   ${INTO} (${ev.id}), types: ${types.map(t => t.name).join(', ')}`);
+  const interests = await seedInterests(ev.id);
+  const exhibitors = await seedExhibitors(ev.id, ev.tenant_id, interests);
+  const attendees = await seedAttendees(ev.id, interests);
+  await seedMeetings(ev.id, attendees, exhibitors);
+  await seedActivity(ev.id, attendees, exhibitors);
+  console.log('\nseeded:');
+  for (const [k, v] of Object.entries(counts)) console.log(`  ${String(v).padStart(5)}  ${k}`);
+}
+
 async function main() {
+  if (INTO) return seedInto();
   let tenantId = TENANT_ARG;
   if (!tenantId) {
     const { rows } = await pool.query(`SELECT id, name FROM tenants ORDER BY created_at LIMIT 1`);
@@ -448,7 +507,7 @@ async function seedAttendees(eventId, interests) {
   const seen = new Set();
   for (let i = 0; i < 100; i++) {
     const first = pick(FIRST), last = pick(LAST), name = `${first} ${last}`;
-    const mine = i === 0;
+    const mine = i === 0 && !INTO;
     let email = mine ? MY_EMAIL : `${slugify(first)}.${slugify(last)}.${i}@example.com`;
     if (seen.has(email)) email = `delegate${i}@example.com`;
     seen.add(email);
@@ -458,7 +517,7 @@ async function seedAttendees(eventId, interests) {
 
     const r = await insert('registrants', {
       event_id: eventId, email, full_name: mine ? 'Zaher Asaker' : name,
-      attendee_type_id: TYPES[typeName] || null,
+      attendee_type_id: typeId(typeName),
       ticket_type: typeName,
       status: i < 94 ? 'confirmed' : 'pending',
       payment_status: i < 94 ? 'paid' : 'unpaid',
@@ -497,7 +556,7 @@ async function seedAttendees(eventId, interests) {
         { returning: 'id' });
     }
   }
-  console.log(`        ${MY_EMAIL} is delegate #1`);
+  if (!INTO) console.log(`        ${MY_EMAIL} is delegate #1`);
   return out;
 }
 
