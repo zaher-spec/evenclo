@@ -1,0 +1,38 @@
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#e6e9e0;padding:32px 12px;font-family:'Space Grotesk',Arial,Helvetica,sans-serif;color:#22231f;">
+  <tr><td align="center">
+    <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;">
+      <tr><td style="padding:0 4px 18px;font-size:13px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#2f6b2f;">
+        {{event_title}}
+      </td></tr>
+      <tr><td style="background:#ccff00;border-radius:20px 20px 0 0;padding:34px 32px 28px;">
+        <div style="font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;opacity:.7;">Pass confirmed</div>
+        <div style="font-family:Anton,Impact,'Arial Narrow',Arial,sans-serif;font-size:56px;line-height:.95;text-transform:uppercase;margin:10px 0 12px;">You're in, {{first_name}}.</div>
+        <div style="font-size:15px;line-height:1.55;max-width:420px;">Show the code below at the door. Your badge prints when you scan in, so there is nothing to print at home.</div>
+      </td></tr>
+      <tr><td style="background:#22231f;color:#e6e9e0;padding:26px 32px;border-top:2px dashed #5b5d55;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          <tr>
+            <td valign="top" style="padding:0 12px 16px 0;width:50%;">
+              <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;">When</div>
+              <div style="font-size:16px;font-weight:700;margin-top:3px;">{{event_date}}</div>
+            </td>
+            <td valign="top" style="padding:0 0 16px;width:50%;">
+              <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;">Where</div>
+              <div style="font-size:16px;font-weight:700;margin-top:3px;">{{event_venue}}</div>
+            </td>
+          </tr>
+        </table>
+        <div style="background:#e6e9e0;border-radius:14px;padding:18px;text-align:center;">{{qr_image}}</div>
+      </td></tr>
+      <tr><td style="background:#22231f;color:#e6e9e0;border-radius:0 0 20px 20px;padding:4px 32px 30px;font-size:14px;line-height:1.7;">
+        <div style="font-size:11px;letter-spacing:.1em;text-transform:uppercase;opacity:.6;margin-bottom:6px;">Before you come</div>
+        1. Keep this email on your phone.<br>
+        2. Book workshops when sign-ups open; we will message you.<br>
+        3. Doors open at 9:00 on the first day.
+      </td></tr>
+      <tr><td style="padding:22px 4px 0;font-size:12px;color:#6d7066;line-height:1.6;">
+        You are receiving this because you registered for {{event_title}}. Reply to this email if anything is wrong with your details.
+      </td></tr>
+    </table>
+  </td></tr>
+</table>

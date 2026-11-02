@@ -141,6 +141,7 @@ const at = (d, h, m) => new Date(`${DAY0}T00:00:00+02:00`).getTime() + ((d * 24 
 
 // ── sections after the pasted ones ─────────────────────────────────────────
 const FOOTER_HTML = readFileSync(new URL('./fixtures/summit-footer.html', import.meta.url), 'utf8');
+const CONFIRM_HTML = readFileSync(new URL('./fixtures/summit-confirmation.html', import.meta.url), 'utf8');
 const SECTIONS = [
   ['speakers', { label: 'The line-up', heading: 'Speakers', source: 'live', layout: 'showcase', detail_label: 'Read more' },
     { ...DARK, type: HEAD, spacing: { top: 120, bottom: 140 } }],
@@ -197,6 +198,14 @@ async function main() {
     if (!hit && !exists) await q(`INSERT INTO event_registration_fields (event_id, label, field_type, required, options, helper_text, width, sort_order, is_built_in, attendee_editable)
                                    VALUES ($1,$2,$3,false,$4,$5,$6,$7,false,true)`, [ev.id, label, type, opts, helper, width, fo++]);
   }
+
+  // The confirmation email in the same look, as the email editor would save it.
+  // English only: an Arabic registrant still gets the built-in Arabic.
+  const mail = [ev.id, "You're in: your pass for {{event_title}}", CONFIRM_HTML];
+  if (!(await q(`UPDATE email_templates SET subject=$2, body_html=$3, updated_at=now()
+                 WHERE event_id=$1 AND key='confirmation' AND lang='en'`, mail)).rowCount)
+    await q(`INSERT INTO email_templates (event_id, key, lang, name, subject, body_html)
+             VALUES ($1, 'confirmation', 'en', 'Confirmation', $2, $3)`, mail);
 
   // ── programme: replace ──
   await q('DELETE FROM session_speakers WHERE session_id IN (SELECT id FROM sessions WHERE event_id=$1)', [ev.id]);
