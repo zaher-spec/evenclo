@@ -298,6 +298,14 @@ S15. End (2:27 to 2:30)
   needed: page editor, form builder, WhatsApp campaign, exhibitor portal, speaker
   page, staff app and vendor catalogue. These come either as fixture renders or as
   screen recordings of the local demo event with the local language switched on.
+- Captured (2026-11-02), at 2x, from the local summit copy into
+  `D:\dev\evenclo-linkedin\public\captures\`: `site`, `page-editor`, `form-editor`,
+  `attendees`, `exhibitor-portal` (phone and wide) and `speaker` (phone). The
+  registration form, its side panel and the pass thank-you can be captured from
+  `/register` the same way.
+- Drawn rather than captured: the WhatsApp campaign (S6), the staff app's
+  door-only role (S10) and the vendor's payment line (S10). They are drawn in the
+  film's style, with nothing on screen saying why.
 - Generate the VO first, one file per scene, and cut the picture to it. The narration is about 300 words
   for the first two minutes and about 70 for steering, at an unhurried pace.
 - Burn in subtitles, because investors often watch on mute.

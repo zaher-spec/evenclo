@@ -234,6 +234,10 @@ async function main() {
   // ── pages ──
   let page = (await q('SELECT id FROM event_pages WHERE event_id=$1 AND is_homepage ORDER BY sort_order LIMIT 1', [ev.id])).rows[0];
   if (!page) page = (await q(`INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order) VALUES ($1,'home','Home',true,0) RETURNING id`, [ev.id])).rows[0];
+  // The tab title and link previews follow the event, not whatever seeded it.
+  await q(`UPDATE event_pages p SET meta_title = e.title,
+             meta_description = 'Three days of talks, workshops and live demos for people who build. 6 to 8 November, Cairo.'
+           FROM events e WHERE p.id = $1 AND e.id = p.event_id`, [page.id]);
   const pasted = [arg('--hero'), arg('--about')].filter(Boolean);
   if (pasted.length) await q('DELETE FROM event_sections WHERE page_id=$1', [page.id]);
   else {
