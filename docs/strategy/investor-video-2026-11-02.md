@@ -242,51 +242,43 @@ S11. The region (1:35 to 2:00)
 
 ## 5. Steering (2:00 to 2:30)
 
-Everything is drawn on one top-down map of the venue, with attendees as small ink
-dots. There are no dashboard or backend screens.
+Told from the attendee's side (founder's call, 2026-11-02): Reem's phone, the
+evenclo attendee app, fills the right of the frame. A small top-down map of the
+venue sits beside it, with her as an orange dot and everyone else in ink. There
+are no dashboard or backend screens.
 
-S12. Why: the uneven floor (2:00 to 2:09)
-- Picture: an entrance, Hall A, Hall B at the back, and a session room. Dots
-  stream in and bunch around the entrance and one large stand, which is drawn
-  bigger and busier than the rest. In Hall B the exhibitors stand at empty stands.
-  In the session room a speaker talks to half-empty rows while the big stand next
-  door holds meetings. The day marker turns to Day 2, and the dots thin out
-  everywhere.
-- Sound: crowd murmur concentrated on one side of the stereo field, then fading.
-- On screen: Busy for two hours. Empty for two days.
-- VO: "Every organiser knows this floor. Everyone crowds one famous stand, the
-  back hall waits, a good session plays to half a room, and day two goes quiet."
+S12. Why: everyone follows the crowd (2:00 to 2:08)
+- Picture: dots stream in from the entrance and bunch around one big stand; the
+  session room is half full and Hall B is empty. Reem's dot goes with the crowd.
+  Her app's Home shows "Big stand demo, very busy", "Payments that just work,
+  half empty" and "Hall B, quiet".
+- On screen: Everyone follows the crowd.
+- VO: "At most events, everyone follows the crowd. The famous stand is packed, the
+  back hall waits, and good sessions play to half a room."
 
-S13. How: goals, a personal feed, a limit (2:09 to 2:22)
-- Picture:
-  1. Three orange pins drop onto the map, the organiser's goals: "Fill this
-     session", "Visitors to Hall B", "Hold day two".
-  2. The camera moves into one dot until it is a person holding a phone. The
-     phone shows a "For you" feed of four cards picked for this person's
-     interests. One of them has an orange edge: a Hall B stand that also matches
-     what they came for. A notification arrives: "A session on supply chains
-     starts in 15 minutes. Seats free."
-  3. The camera pulls back. A thin stream of dots leaves the crowd for Hall B and
-     the session room. The session room fills up to a dashed capacity line, and
-     the next dots are sent somewhere else.
-- On screen: Only what suits the visitor. Never past capacity.
-- VO: "With steering, the organiser sets goals. Each visitor's feed stays about
-  them, but a small share points to what the event needs, only where it suits
-  them, and never past a room's capacity."
+S13. How: her feed, plus a few picks the event needs (2:08 to 2:18)
+- Picture: her "For you" feed: a talk on her topic, a workshop, a person like her,
+  and one card with an orange edge, a Hall B stand that matches her interest,
+  marked "Partner" (paid reach an exhibitor bought in its package). A push
+  arrives: "Session room, 15 min. Payments that just work. Seats free." Her dot
+  walks to Hall B; then others move too, and the session room fills up to a
+  dashed capacity line and stops.
+- On screen: What she came for, plus what the event needs.
+- VO: "With steering, Reem's feed still shows what she came for, plus a few picks
+  the event needs: a Hall B stand she'll like, a session with seats free."
 
-S14. Measured, and paid for (2:22 to 2:27)
-- Picture: the map splits in two. On the left are the dots that were steered, in
-  colour. On the right is a group nobody steered, in grey. A Hall B exhibitor taps
-  "Boost" on their package card, and their stand's orange edge appears in a few
-  more feeds.
-- On screen: A group nobody steers shows what changed.
-- VO: "A group nobody steers shows what changed. Exhibitors buy extra reach in
-  their package."
+S14. Points, capacity, and the group nobody steers (2:18 to 2:27)
+- Picture: her app shows "+20 points, Stand B4 visited" and a treasure hunt at 3 of
+  5. The map shrinks beside a second, grey map of a group that was never steered,
+  still crowded on the big stand.
+- On screen: Points for going. Never past capacity. Then: A group nobody steers
+  shows what changed.
+- VO: "She earns points for going, no room fills past capacity, and a group nobody
+  steers shows what changed."
 
 S15. End (2:27 to 2:30)
-- Picture: the dots spread evenly across the whole floor, and the map folds back
-  into the evenclo logo on paper.
-- On screen: evenclo / evenclo.com
+- Picture: the dots spread evenly across the floor and give way to the evenclo
+  logo and evenclo.com.
 - VO: "evenclo."
 
 ## 6. Production notes
@@ -318,7 +310,8 @@ S15. End (2:27 to 2:30)
 2. The voiceover is generated, directed scene by scene (section 2). Voice: ElevenLabs
    "George" (`JBFqnCBsd6RMkjVDRZzb`), eleven_multilingual_v2. Files are in
    `D:\dev\evenclo-linkedin\out\vo\S1.mp3` to `S15.mp3`, made by `scripts/vo.mjs`.
-   First takes run 1:41 for S1 to S11 and 0:27 for S12 to S15.
+   The steering lines (S12 to S14) were rewritten for the attendee view and regenerated.
+   The film itself is the InvestorFilm composition in evenclo-linkedin: npm run film.
 3. "Priced for the region" stays in S11, with no figure.
 4. "Vendors" means booth sellers with a catalogue paid into their own account.
 5. The end card has no round and no contact, just the logo and `evenclo.com`.
