@@ -207,6 +207,32 @@ async function main() {
     await q(`INSERT INTO email_templates (event_id, key, lang, name, subject, body_html)
              VALUES ($1, 'confirmation', 'en', 'Confirmation', $2, $3)`, mail);
 
+  // The badge: an A6 lanyard card in the page's look, on every pass.
+  const T = (id, x, y, w, h, content, style) => ({ id, type: 'text', x_mm: x, y_mm: y, w_mm: w, h_mm: h, z: 3, content, style });
+  const R = (id, x, y, w, h, fill, radius = 0) => ({ id, type: 'shape', shape: 'rect', x_mm: x, y_mm: y, w_mm: w, h_mm: h, z: 1, fill, radius_mm: radius });
+  const ANTON = "Anton, Impact, 'Arial Narrow', sans-serif", GROT = "'Space Grotesk', Arial, sans-serif";
+  const BADGE = { elements: [
+    R('band', 0, 0, 100, 36, LIME),
+    T('event', 8, 7, 84, 14, 'evenclo Summit', { font_family: ANTON, font_size_pt: 30, color: INK, uppercase: true, line_height: 1 }),
+    T('dates', 8, 23, 84, 6, '6 to 8 Nov 2026, Cairo', { font_family: GROT, font_size_pt: 9, font_weight: 'bold', color: INK, uppercase: true }),
+    T('name', 8, 46, 84, 30, '{{full_name}}', { font_family: ANTON, font_size_pt: 34, color: INK, uppercase: true, line_height: 0.95, valign: 'bottom' }),
+    T('company', 8, 78, 84, 7, '{{company_name}}', { font_family: GROT, font_size_pt: 11, color: INK }),
+    R('pill', 8, 90, 44, 9, NIGHT, 4.5),
+    T('type', 8, 90, 44, 9, '{{attendee_type_name}}', { font_family: GROT, font_size_pt: 9, font_weight: 'bold', color: LIME, align: 'center', valign: 'middle', uppercase: true }),
+    R('qrbg', 58, 88, 34, 34, '#ffffff', 3),
+    { id: 'qr', type: 'qr', x_mm: 60, y_mm: 90, w_mm: 30, h_mm: 30, z: 3, source: 'qr_code' },
+    T('scan', 8, 108, 46, 12, 'Scan at every door. Your badge is your ticket.', { font_family: GROT, font_size_pt: 7.5, color: INK, line_height: 1.3 }),
+    R('strip', 0, 130, 100, 10, NIGHT),
+    T('strip-t', 8, 132.6, 84, 5, 'Talks  /  Workshops  /  Demo alley', { font_family: GROT, font_size_pt: 7.5, font_weight: 'bold', color: LIME, uppercase: true }),
+  ] };
+  let badge = (await q("SELECT id FROM badge_templates WHERE event_id=$1 AND name='Summit badge'", [ev.id])).rows[0];
+  if (badge) await q('UPDATE badge_templates SET design_json=$2, updated_at=now() WHERE id=$1', [badge.id, JSON.stringify(BADGE)]);
+  else badge = (await q(`INSERT INTO badge_templates (event_id, name, kind, media_type, width_mm, height_mm, orientation, bleed_mm, safe_margin_mm, mode, background, is_default, published, design_json)
+                         VALUES ($1,'Summit badge','badge','paper',100,140,'portrait',0,5,'visual',$2,false,true,$3) RETURNING id`,
+    [ev.id, SAGE, JSON.stringify(BADGE)])).rows[0];
+  await q("UPDATE badge_templates SET is_default = (id = $2) WHERE event_id=$1 AND coalesce(kind,'badge')='badge'", [ev.id, badge.id]);
+  await q('UPDATE event_attendee_types SET badge_template_id=$2 WHERE event_id=$1', [ev.id, badge.id]);
+
   // ── programme: replace ──
   await q('DELETE FROM session_speakers WHERE session_id IN (SELECT id FROM sessions WHERE event_id=$1)', [ev.id]);
   await q('DELETE FROM sessions WHERE event_id=$1', [ev.id]);
