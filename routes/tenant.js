@@ -11,7 +11,8 @@ import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } 
 import { sendRawEmail } from '../email-templates.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { defaultLandingPage } from '../landing-template.js';
-import { assetBucketName, assetUrl, assetUrlBase } from '../lib/deployment.js';
+import { assetBucketName, assetUrl, assetUrlBase, dashboardOrigin, eventOrigin } from '../lib/deployment.js';
+import crypto from 'node:crypto';
 import { uploadEventImage, validateImageFile, validateSplashPng } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
@@ -164,6 +165,37 @@ export default function tenantRoutes(pool) {
   // secret and hands back the QR. Confirming a code at /login/mfa is what
   // flips totp_enabled_at -- an abandoned enrolment leaves an unconfirmed
   // secret that the next login simply replaces.
+  // A sign-in link (migration 116), issued by hand with scripts/login-link.mjs
+  // for a demo sent to someone who should not need a password. The token is a
+  // bearer credential: only its SHA-256 is stored, it expires, it can be
+  // revoked, and it dies with the user's is_active. It skips the MFA step for
+  // the one account it names, which is why no endpoint can create one.
+  const linkLimiter = rateLimitMiddleware(pool, { name: 'login-link-ip', limit: 30, windowSec: 600 });
+  router.get('/login/link', linkLimiter, async (req, res, next) => {
+    try {
+      res.set('Referrer-Policy', 'no-referrer');
+      res.set('Cache-Control', 'no-store');
+      const fail = () => res.status(401).type('html').send('<!doctype html><meta charset="utf-8"><title>Link expired</title>'
+        + '<p style="font-family:system-ui,sans-serif;margin:3rem;font-size:18px">This sign-in link has expired or been switched off. Ask whoever sent it for a new one.</p>');
+      const raw = String(req.query.t || '');
+      if (raw.length < 32 || raw.length > 128) return fail();
+      const hash = crypto.createHash('sha256').update(raw).digest('hex');
+      const { rows: [l] } = await pool.query(
+        `SELECT l.id, u.id AS user_id, u.tenant_id, u.role, u.email, u.is_active, e.slug
+           FROM login_links l
+           JOIN users u ON u.id = l.user_id
+           LEFT JOIN events e ON e.id = l.event_id AND e.tenant_id = u.tenant_id
+          WHERE l.token_hash = $1 AND l.revoked_at IS NULL AND l.expires_at > now()`, [hash]);
+      if (!l || l.is_active === false) return fail();
+      await pool.query('UPDATE login_links SET last_used_at = now(), use_count = use_count + 1 WHERE id = $1', [l.id]);
+      issueToken(res, { type: 'tenant_user', id: l.user_id, tenant_id: l.tenant_id, role: l.role }, req);
+      auditLog(pool, { id: l.user_id, tenant_id: l.tenant_id }, {
+        action: 'auth.login_link', targetType: 'user', targetId: l.user_id, meta: { email: l.email, link_id: l.id },
+      });
+      res.redirect(l.slug ? eventOrigin({ slug: l.slug }, '/admin.html#overview') : `${dashboardOrigin()}/dashboard.html`);
+    } catch (err) { next(err); }
+  });
+
   router.post('/login/mfa/enroll', loginIpLimiter, async (req, res, next) => {
     try {
       const ticket = readMfaTicket(req.body && req.body.mfa_token);
