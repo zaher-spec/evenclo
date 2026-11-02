@@ -274,7 +274,7 @@ function renderCountdown(content, event) {
 // detail modal and one animation config: every item keeps the
 // .evc-speaker-card class, which is what ANIMATION_SCRIPT's `item` group
 // already targets, so entrance animations work on all four for free.
-const SPEAKER_LAYOUTS = ['grid', 'spotlight', 'mosaic', 'roster'];
+const SPEAKER_LAYOUTS = ['grid', 'spotlight', 'mosaic', 'roster', 'showcase'];
 
 // First letters of the first and last word — the fallback that reads as a
 // designed avatar rather than a missing image. Works for Arabic names too,
@@ -370,6 +370,19 @@ function renderSpeakers(content, event) {
         </div>
       ${close}`;
     }
+    if (layout === 'showcase') {
+      // The name sits in a tab notched into the card's bottom corner; the tag
+      // (or company) beside it takes the accent, like a year on a collectible.
+      const second = p.tag ? T(p.tag) : (p.company || '');
+      return `
+      ${open('evc-sp-case')}
+        <span class="evc-sp-case-media">${speakerPhoto(p, 'evc-speaker-img')}</span>
+        <span class="evc-sp-case-tab">
+          <span class="evc-speaker-name"${F('name')}>${escapeHtml(p.name || '')}</span>
+          ${second ? `<span class="evc-sp-case-meta">${escapeHtml(second)}</span>` : ''}
+        </span>
+      ${close}`;
+    }
     if (layout === 'roster') {
       return `
       ${open('evc-sp-row')}
@@ -410,6 +423,8 @@ function renderSpeakers(content, event) {
     body = `<div class="evc-sp-mosaic">${people}</div>`;
   } else if (layout === 'roster') {
     body = `<div class="evc-sp-roster">${people}</div>`;
+  } else if (layout === 'showcase') {
+    body = `<div class="evc-sp-cases">${people}</div>`;
   } else {
     body = `<div class="evc-speakers-grid">${people}</div>`;
   }
@@ -1826,6 +1841,7 @@ const KNOB_CSS = `
   font-weight: var(--sw-h-weight, 800);
 }
 .evc-sw--type .evc-hero-title, .evc-sw--type h1 { font-size: var(--sw-h-size, clamp(2.25rem, 6vw, 4.25rem)); }
+.evc-sw--type h2 { font-size: var(--sw-h-size, clamp(1.5rem, 3.5vw, 2.5rem)); }
 .evc-sw--type .evc-label {
   font-family: var(--sw-eb-font, inherit);
   letter-spacing: var(--sw-eb-track, var(--ev-track-eyebrow));
@@ -2812,6 +2828,58 @@ button.evc-speaker-card, button.evc-session {
 }
 .evc-rail-btn:hover { background: var(--ev-primary); border-color: var(--ev-primary); }
 
+/* ── Speakers · showcase (outlined cases, staggered columns) ── */
+.evc-sp-cases {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  padding-bottom: 12%;  /* room for the dropped columns */
+}
+.evc-sp-case {
+  position: relative; display: block; width: 100%;
+  aspect-ratio: 1 / 1.02;
+  padding: 0; font: inherit; color: inherit; text-align: start; cursor: default;
+  background: transparent;
+  border: var(--ev-line-w) solid color-mix(in srgb, var(--ev-text) 28%, transparent);
+  border-radius: var(--ev-radius);
+}
+button.evc-sp-case { cursor: pointer; }
+.evc-sp-case:nth-child(4n+2), .evc-sp-case:nth-child(4n+4) { transform: translateY(46%); }
+.evc-sp-case-media {
+  position: absolute; inset: 10% 10% 20%;
+  display: flex; align-items: center; justify-content: center;
+}
+.evc-sp-case .evc-speaker-img {
+  width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; display: block;
+  /* Fades a studio portrait's edges into the case, so a dark-ground photo
+     reads as a cut-out object rather than a rectangle. */
+  -webkit-mask-image: radial-gradient(ellipse 58% 62% at 50% 44%, #000 58%, transparent 100%);
+  mask-image: radial-gradient(ellipse 58% 62% at 50% 44%, #000 58%, transparent 100%);
+  transition: transform 0.6s cubic-bezier(.22,.61,.36,1);
+}
+.evc-sp-case:hover .evc-speaker-img { transform: scale(1.06) rotate(-2deg); }
+/* The notch: the tab covers the corner's border with the section's own ground,
+   draws its own top edge, and a skewed shoulder joins it to the card's bottom. */
+.evc-sp-case-tab {
+  position: absolute; inset-inline-end: calc(-1 * var(--ev-line-w)); bottom: calc(-1 * var(--ev-line-w));
+  display: flex; gap: 0.6em; align-items: baseline;
+  padding: 10px 0 0 14px;
+  background: var(--ev-bg);
+  border-top: var(--ev-line-w) solid color-mix(in srgb, var(--ev-text) 28%, transparent);
+  border-start-start-radius: var(--ev-radius-sm);
+  font-size: 0.95rem; font-weight: 700; white-space: nowrap;
+}
+.evc-sp-case-tab::before {
+  content: ''; position: absolute; top: calc(-1 * var(--ev-line-w)); inset-inline-end: 100%;
+  width: 34px; height: calc(100% + var(--ev-line-w));
+  background: var(--ev-bg);
+  border-top: var(--ev-line-w) solid color-mix(in srgb, var(--ev-text) 28%, transparent);
+  transform: skewX(-42deg); transform-origin: bottom right;
+}
+[dir="rtl"] .evc-sp-case-tab::before { transform: skewX(42deg); transform-origin: bottom left; }
+.evc-sp-case-tab .evc-speaker-name { font-size: inherit; margin: 0; color: var(--ev-text); }
+.evc-sp-case-meta { color: var(--ev-accent); }
+
 /* ── Speakers · mosaic (full-bleed editorial tiles) ─────── */
 .evc-sp-mosaic {
   display: grid;
@@ -3296,6 +3364,10 @@ dialog.evc-modal[open] { animation: evc-modal-in 0.28s cubic-bezier(.22,.61,.36,
   /* Layout variants: collapse to a single column; the spotlight rail stays
      horizontal because a swipeable rail is the right mobile affordance. */
   .evc-sp-mosaic { grid-auto-rows: 160px; grid-template-columns: 1fr 1fr; }
+  .evc-sp-cases { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .evc-sp-case:nth-child(4n+2), .evc-sp-case:nth-child(4n+4) { transform: none; }
+  .evc-sp-case:nth-child(even) { transform: translateY(40%); }
+  .evc-sp-case-tab { font-size: 0.8rem; }
   .evc-sp-tile--feature { grid-column: span 2; grid-row: span 1; }
   .evc-sp-row { grid-template-columns: 2.5ch 1fr auto; gap: 12px; }
   .evc-sp-row-thumb, .evc-sp-row-arrow { display: none; }

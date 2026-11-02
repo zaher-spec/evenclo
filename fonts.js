@@ -33,6 +33,8 @@ export const FONT_WEIGHTS = {
   'Fraunces':         [400, 500, 600, 700, 800, 900],
   'Merriweather':     [400, 500, 600, 700, 800, 900],
   'Bebas Neue':       [400],
+  'Anton':            [400],
+  'Caveat Brush':     [400],
   // mono / label faces
   'IBM Plex Mono':    [400, 500, 600, 700],
   'JetBrains Mono':   [400, 500, 600, 700, 800],

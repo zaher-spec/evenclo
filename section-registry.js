@@ -136,7 +136,8 @@ export const SECTIONS = {
       { key:'grid',      label:'Grid',      desc:'Photo cards side by side' },
       { key:'spotlight', label:'Spotlight', desc:'Swipeable cinematic rail' },
       { key:'mosaic',    label:'Mosaic',    desc:'Full-bleed image tiles' },
-      { key:'roster',    label:'Roster',    desc:'Typographic numbered list' } ],
+      { key:'roster',    label:'Roster',    desc:'Typographic numbered list' },
+      { key:'showcase',  label:'Showcase',  desc:'Outlined cases in staggered columns, name in a corner tab' } ],
     fields:[
       { key:'label', label:'Small label', type:'text' },
       { key:'heading', label:'Heading', type:'text' },
