@@ -36,7 +36,7 @@ const { SURFACES, SETTINGS, words, scoreEntry } =
 const ev = { id: 'EV', slug: 'demo', title: 'Demo', career_fair: true };
 const fileOf = (key) => {
   const s = SURFACES.find(x => x.key === key);
-  return new URL(s.href(ev), 'https://dashboard.example.test').pathname.replace(/^\//, '');
+  return new URL(s.href(ev), 'https://dashboard.example.test').pathname.replace(/^\//, '') + '.html'; // /x is served from x.html
 };
 const decode = (s) => s.replace(/&amp;/g, '&').replace(/&nbsp;/g, ' ').replace(/&#39;|&rsquo;/g, "'");
 

@@ -15,6 +15,7 @@ import { fileURLToPath } from 'url';
 import { resolveEvent, requireTenantUser, roleGate, readToken } from './auth.js';
 import { baseDomain } from './lib/deployment.js';
 import { isPublicPath } from './lib/public-files.js';
+import { readdirSync } from 'fs';
 import adminRoutes from './routes/admin.js';
 import tenantRoutes from './routes/tenant.js';
 import pagesRoutes from './routes/pages.js';
@@ -231,7 +232,7 @@ app.use((req, res, next) => {
 app.get('/', (req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
   if (host === `dashboard.${baseDomain()}`) {
-    return res.redirect('/dashboard.html');
+    return res.redirect('/dashboard');
   }
   // app.* exists only for App Links (/.well-known/*, /o). Its root used to serve
   // the initial commit's demo page; a person who lands there wants the site.
@@ -1241,6 +1242,25 @@ app.get('/register/complete', (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.send(renderPaymentReturnHtml({ event: req.event, lang: req.lang, share: shareOffer(req.event) }));
+});
+
+// Clean URLs for the app's own pages: /attendees serves attendees.html and
+// /attendees.html redirects there (302, so it can be undone without browsers
+// remembering it). Ahead of /:pageSlug so a site page named "admin" cannot
+// shadow the organizer's admin. On an event's own site every other path is the
+// organizer's (their pages, /venue, /seating), so only /admin is claimed there.
+const ROOT_HTML = new Set(readdirSync('.')
+  .filter(f => /^[\w-]+\.html$/.test(f) && f !== 'index.html' && isPublicPath(f))
+  .map(f => f.slice(0, -5)));
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const m = /^\/([\w-]+)(\.html)?$/.exec(req.path);
+  if (!m || !ROOT_HTML.has(m[1])) return next();
+  if (req.isEventSubdomain && m[1] !== 'admin') return next();
+  const query = req.url.slice(req.path.length);
+  if (m[2]) return res.redirect(302, '/' + m[1] + query);
+  req.url = '/' + m[1] + '.html' + query;
+  serveRoot(req, res, next);
 });
 
 app.get('/:pageSlug', async (req, res, next) => {

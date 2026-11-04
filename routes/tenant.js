@@ -192,7 +192,7 @@ export default function tenantRoutes(pool) {
       auditLog(pool, { id: l.user_id, tenant_id: l.tenant_id }, {
         action: 'auth.login_link', targetType: 'user', targetId: l.user_id, meta: { email: l.email, link_id: l.id },
       });
-      res.redirect(l.slug ? eventOrigin({ slug: l.slug }, '/admin.html#overview') : `${dashboardOrigin()}/dashboard.html`);
+      res.redirect(l.slug ? eventOrigin({ slug: l.slug }, '/admin#overview') : `${dashboardOrigin()}/dashboard`);
     } catch (err) { next(err); }
   });
 

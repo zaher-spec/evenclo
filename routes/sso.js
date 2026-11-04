@@ -65,7 +65,7 @@ export default function ssoRoutes(pool) {
       if (!rows[0]) {
         // Same shape and same destination as a wrong password: back to the
         // login page with a generic note. Never "no SSO configured for X".
-        return res.redirect('/dashboard.html?sso=unknown');
+        return res.redirect('/dashboard?sso=unknown');
       }
       const u = new URL(WORKOS + '/sso/authorize');
       // The mapping column accepts either grain WorkOS routes by: a connection
@@ -88,7 +88,7 @@ export default function ssoRoutes(pool) {
   router.get('/sso/callback', async (req, res, next) => {
     try {
       const state = stateRead(req.query.state);
-      if (!state || !req.query.code) return res.redirect('/dashboard.html?sso=failed');
+      if (!state || !req.query.code) return res.redirect('/dashboard?sso=failed');
 
       // Form-encoded, not JSON: /sso/token is modeled on the OAuth 2.0 token
       // endpoint and that is the contract it documents. The code is valid for
@@ -103,7 +103,7 @@ export default function ssoRoutes(pool) {
           code: String(req.query.code),
         }).toString(),
       });
-      if (!tr.ok) return res.redirect('/dashboard.html?sso=failed');
+      if (!tr.ok) return res.redirect('/dashboard?sso=failed');
       const { profile } = await tr.json();
       const email = String(profile?.email || '').trim().toLowerCase();
 
@@ -115,11 +115,11 @@ export default function ssoRoutes(pool) {
       // domains") -- the domain only ROUTES a login, it never authorizes one.
       const cameBack = state.c.startsWith('org_') ? profile?.organization_id : profile?.connection_id;
       if (!email || cameBack !== state.c) {
-        return res.redirect('/dashboard.html?sso=failed');
+        return res.redirect('/dashboard?sso=failed');
       }
       const { rows: [conn] } = await pool.query(
         `SELECT * FROM tenant_sso_connections WHERE workos_connection_id = $1`, [state.c]);
-      if (!conn) return res.redirect('/dashboard.html?sso=failed');
+      if (!conn) return res.redirect('/dashboard?sso=failed');
 
       const { rows: [user] } = await pool.query(
         `SELECT * FROM users WHERE tenant_id = $1 AND lower(email) = $2 LIMIT 1`,
@@ -130,7 +130,7 @@ export default function ssoRoutes(pool) {
         // on the trail because it is exactly what an access review looks for.
         auditLog(pool, null, { tenantId: conn.tenant_id, action: 'auth.sso_refused',
           meta: { email, reason: user ? 'deactivated' : 'no_account' } });
-        return res.redirect('/dashboard.html?sso=noaccount');
+        return res.redirect('/dashboard?sso=noaccount');
       }
 
       // SSO satisfies MFA: the IdP's own factors stand in for TOTP, which is
@@ -138,7 +138,7 @@ export default function ssoRoutes(pool) {
       issueToken(res, { type: 'tenant_user', id: user.id, tenant_id: user.tenant_id, role: user.role }, req);
       auditLog(pool, { id: user.id, tenant_id: user.tenant_id }, {
         action: 'auth.sso_login', targetType: 'user', targetId: user.id, meta: { email } });
-      res.redirect('/dashboard.html');
+      res.redirect('/dashboard');
     } catch (err) { next(err); }
   });
 
