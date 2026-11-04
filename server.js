@@ -22,7 +22,7 @@ import formsRoutes from './routes/forms.js';
 import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
-import { ticketsAdminRoutes, paymentsPublicRoutes, expireHolds } from './routes/tickets.js';
+import { ticketsAdminRoutes, paymentsPublicRoutes, expireHolds, loadOffer } from './routes/tickets.js';
 import { personalizeAdminRoutes, personalizePublicRoutes } from './routes/personalize.js';
 import insightsAdminRoutes from './routes/insights.js';
 import { settingsOf, withConsentBanner, visitorContext, recordExposure, isCrawler, pruneVisitorEvents } from './personalize.js';
@@ -52,7 +52,10 @@ import venueStaffRoutes from './routes/venue-staff.js';
 import beaconFleetAdminRoutes from './routes/beacon-fleet-admin.js';
 import venueRuntimeRoutes, { runVenueRetention } from './routes/venue-runtime.js';
 import surveysAdminRoutes from './routes/surveys-admin.js';
+import segmentsRoutes from './routes/segments.js';
+import offersAdminRoutes from './routes/offers-admin.js';
 import surveysRoutes, { loadSurvey } from './routes/surveys.js';
+import { renderOfferHtml } from './offer-renderer.js';
 import { renderSurveyHtml } from './survey-renderer.js';
 import certificatesRoutes, { loadCertificates, certificateFor, attendanceFor, certificateValues } from './routes/certificates.js';
 import { renderCertificatesHtml } from './certificate-renderer.js';
@@ -292,6 +295,8 @@ app.use('/dashboard/api', venueAdminRoutes(pool));
 app.use('/dashboard/api', venueStudioRoutes(pool));
 app.use('/dashboard/api', venueStaffRoutes(pool));
 app.use('/dashboard/api', surveysAdminRoutes(pool));
+app.use('/dashboard/api', segmentsRoutes(pool));
+app.use('/dashboard/api', offersAdminRoutes(pool));
 app.use('/dashboard/api', liveAdminRoutes(pool));
 app.use('/dashboard/api', whatsappCampaignsRoutes(pool));
 app.use('/dashboard/api', invitationsRoutes(pool));
@@ -988,6 +993,21 @@ app.get('/survey/:id', async (req, res, next) => {
       ...(preview ? { closed: null, answered: false } : {}),
       embed: req.query.embed === '1', lang: req.lang, preview,
     }));
+  } catch (err) { next(err); }
+});
+
+// An offer: what a registered attendee can buy after registering
+// (docs/FOLLOW_UPS.md P3). ?t=<qr_code> says who is buying; without it the
+// page asks for the personal link. ?embed=1 for an iframe or the app.
+app.get('/offer/:id', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const data = await loadOffer(pool, req.event, { id: req.params.id, req, lang: req.lang });
+    if (!data) return res.status(404).send('Offer not found.');
+    const { buyer, ...view } = data;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderOfferHtml({ event: req.event, ...view, token: req.query.t || null,
+      embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
 });
 

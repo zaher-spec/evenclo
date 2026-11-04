@@ -75,6 +75,9 @@
     { key: 'floor',       label: 'Floor plan',  href: ev => `/exhibits.html?event=${ev.id}&tab=floor`,             roles: ['owner','admin'], group: 'Venue' },
     { key: 'seating',     label: 'Seating',     href: ev => `/seating.html?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Venue' },
     { key: 'surveys',     label: 'Surveys',     href: ev => `/surveys.html?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
+    // After registration (docs/FOLLOW_UPS.md): who is who, and what to sell them.
+    { key: 'segments',    label: 'Segments',    href: ev => `/segments.html?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
+    { key: 'offers',      label: 'Offers',      href: ev => `/offers.html?event=${ev.id}`,                         roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin.html?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer.html?event=${ev.id}`,                roles: ['owner','admin'] },
     { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin.html#email',     roles: ['owner','admin'] },
@@ -127,6 +130,8 @@
     if (/submissions\.html/.test(p)) return 'submissions';
     if (/presenter\.html/.test(p)) return 'presenter';
     if (/surveys\.html/.test(p)) return 'surveys';
+    if (/segments\.html/.test(p)) return 'segments';
+    if (/offers\.html/.test(p)) return 'offers';
     if (/seating\.html/.test(p)) return 'seating';
     if (/checkin\.html/.test(p)) return 'checkin';
     if (/badge-designer\.html/.test(p)) return 'badges';

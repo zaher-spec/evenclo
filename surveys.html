@@ -72,6 +72,7 @@ tr:last-child td { border-bottom:none; }
 <body class="tx">
 <script src="/shell.js"></script>
 <script src="/tz-browser.js"></script>
+<script src="/audience-picker.js"></script>
 <div class="topbar"><a href="#" id="back" style="display:none">evenclo</a><span id="ev" style="display:none">…</span><div class="tx-head"><h1 class="tx-title">Surveys</h1><p class="tx-sub">Feedback forms, session ratings and live polls.</p></div></div>
 
 <div class="wrap">
@@ -198,6 +199,13 @@ async function loadDetail(){
           <p class="sub" style="margin-top:4px;">Anonymous surveys store no link to the attendee, and can be answered from a plain shared link.</p>
         </div>
         <div>
+          <label class="fl">In the app</label>
+          <label class="row" style="font-size:13px;font-weight:600;gap:7px;">
+            <input type="checkbox" id="f-mandatory" style="width:auto;" ${s.mandatory?'checked':''}> Must be answered before using the app
+          </label>
+          <p class="sub" style="margin-top:4px;">When you send it in the app, people it reaches cannot get past it until they answer. Off: it pops up once and they can answer later.</p>
+        </div>
+        <div>
           <label class="fl" for="f-session">About a session (optional)</label>
           <select id="f-session" style="width:100%;">
             <option value="">The event as a whole</option>
@@ -232,6 +240,8 @@ async function loadDetail(){
     <div class="card">
       <h2 style="margin-bottom:4px;">Send it</h2>
       <p class="sub" style="margin-bottom:14px;">Each recipient gets their own link. The email goes out through the same scheduler as every other campaign — nothing new to set up.</p>
+      <label class="row" style="font-size:13px;font-weight:600;gap:7px;margin-bottom:6px;"><input type="checkbox" id="s-email" style="width:auto;" checked> Email</label>
+      <label class="row" style="font-size:13px;font-weight:600;gap:7px;margin-bottom:12px;"><input type="checkbox" id="s-app" style="width:auto;"> In the app: a notification, then ${s.mandatory?'a screen they must answer before going on':'a pop-up the next time they open it'}</label>
       <div class="grid" style="margin-bottom:12px;">
         <div>
           <label class="fl" for="s-tpl">Email template</label>
@@ -246,6 +256,8 @@ async function loadDetail(){
           ${EVENT.ends_at?`<button class="btn ghost" id="s-after" style="margin-top:6px;font-size:12px;padding:5px 9px;">2 hours after the event ends</button>`:''}
         </div>
       </div>
+      <label class="fl">Who gets it</label>
+      <div id="s-aud" style="margin-bottom:12px;"></div>
       <label class="row" style="font-size:13px;font-weight:600;gap:7px;margin-bottom:6px;">
         <input type="checkbox" id="s-unanswered" style="width:auto;"> Only people who haven't answered yet
       </label>
@@ -253,7 +265,7 @@ async function loadDetail(){
         <input type="checkbox" id="s-attended" style="width:auto;" checked> Only people who checked into ${esc(s.session_title||'the session')}
       </label>`:'<div style="height:6px;"></div>'}
       <div class="row">
-        <button class="btn primary" id="send-btn">Schedule the send</button>
+        <button class="btn primary" id="send-btn">Send</button>
         <a class="btn ghost" href="/whatsapp.html?event=${esc(eventId)}">Send over WhatsApp →</a>
       </div>
       <div id="send-msg" class="sub" style="margin-top:10px;"></div>
@@ -273,6 +285,7 @@ async function loadDetail(){
   $('save-btn').onclick=save;
   $('del-btn').onclick=remove;
   if(CAN_SEND){
+    audPicker=AudiencePicker.mount($('s-aud'),{eventId});
     $('send-btn').onclick=scheduleSend;
     const after=$('s-after');
     if(after) after.onclick=e=>{
@@ -325,24 +338,29 @@ async function loadSends(){
   }catch(e){ $('sends').innerHTML=''; }
 }
 
+let audPicker=null;
 async function scheduleSend(){
-  const btn=$('send-btn'); btn.disabled=true;
   const msg=$('send-msg'); msg.textContent=''; msg.className='sub';
+  const audience=audPicker&&audPicker.get();
+  if(!audience){ msg.textContent='Choose who should get it.'; msg.className='err'; return; }
+  const btn=$('send-btn'); btn.disabled=true;
   try{
     const when=$('s-when').value;
     const r=await api(`/surveys/${current}/send`,{method:'POST',body:{
+      email:$('s-email').checked, in_app:$('s-app').checked, audience,
       template_id:$('s-tpl').value||null,
       // Wall clock on the venue's own clock, or "now" when nothing was picked.
       send_at_local:when||null,
       only_unanswered:$('s-unanswered').checked,
       only_attended:$('s-attended')?$('s-attended').checked:false,
     }});
-    msg.textContent=r.warning
-      ? `Scheduled — but ${r.warning}`
-      : `Scheduled for ${new Date(r.send_at).toLocaleString()} using "${r.template.name}". Edit the wording in the email editor.`;
+    const bits=[];
+    if(r.in_app) bits.push(`In the app: ${nf.format(r.in_app.recipients)} people, ${nf.format(r.in_app.pushed)} notified on their phone`);
+    if(r.send_at) bits.push(`Email scheduled for ${new Date(r.send_at).toLocaleString()} using "${r.template.name}". Edit the wording in the email editor`);
+    msg.textContent=bits.join('. ')+(r.warning?`. But ${r.warning}`:'.');
     if(r.warning) msg.className='err';
     // A template created just now belongs in the picker.
-    if(!TEMPLATES.some(t2=>t2.id===r.template.id)) TEMPLATES.push(r.template);
+    if(r.template&&!TEMPLATES.some(t2=>t2.id===r.template.id)) TEMPLATES.push(r.template);
     loadSends();
   }catch(e){ msg.textContent=e.message; msg.className='err'; }
   finally{ btn.disabled=false; }
@@ -378,6 +396,7 @@ async function save(){
     const updated=await api(`/surveys/${s.id}`,{method:'PATCH',body:{
       status:$('f-status').value,
       anonymous:$('f-anon').checked,
+      mandatory:$('f-mandatory').checked,
       session_id:$('f-session').value||null,
       thank_you:$('f-thanks').value.trim(),
       opens_at_local:stamp('f-opens'),

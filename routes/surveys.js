@@ -98,7 +98,7 @@ export default function surveysRoutes(pool) {
       const key = viewer ? respondentKey(req.event.id, viewer.qr_code) : null;
       const L = req.lang === 'ar' ? 'ar' : 'en';
       const { rows } = await pool.query(
-        `SELECT s.id, s.title, s.description, s.anonymous, s.closes_at, s.i18n,
+        `SELECT s.id, s.title, s.description, s.anonymous, s.mandatory, s.closes_at, s.i18n,
                 sess.title AS session_title,
                 (SELECT COUNT(*) FROM survey_questions q
                   WHERE q.survey_id = s.id AND q.active)::int AS question_count,
@@ -122,6 +122,76 @@ export default function surveysRoutes(pool) {
             return out;
           }),
       });
+    } catch (e) { next(e); }
+  });
+
+  // ── prompts: what was sent to this attendee in the app ──────────────────
+  // docs/FOLLOW_UPS.md P2. Mandatory first: the app shows the first mandatory
+  // one over everything and has no way past it but answering. A voluntary one
+  // pops up while unseen and then lives in the list. A survey that closed, or
+  // that was answered some other way (the email link), drops out by itself.
+  router.get('/prompts', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: 'Sign in to see this.' });
+      const key = respondentKey(req.event.id, viewer.qr_code);
+      const L = req.lang === 'ar' ? 'ar' : 'en';
+      const { rows } = await pool.query(
+        `SELECT o.id, o.survey_id, o.seen_at, s.title, s.description, s.i18n, s.mandatory,
+                (SELECT count(*) FROM survey_questions q WHERE q.survey_id = s.id AND q.active)::int AS question_count,
+                EXISTS (SELECT 1 FROM survey_responses r WHERE r.survey_id = s.id
+                         AND (r.respondent_key = $3 OR r.registrant_id = $2)) AS answered
+           FROM outreach o JOIN surveys s ON s.id = o.survey_id
+          WHERE o.event_id = $1 AND o.registrant_id = $2 AND o.done_at IS NULL
+            AND (o.dismissed_at IS NULL OR s.mandatory)
+            AND s.status = 'open' AND (s.opens_at IS NULL OR s.opens_at <= now())
+            AND (s.closes_at IS NULL OR s.closes_at > now())
+          ORDER BY s.mandatory DESC, o.sent_at DESC`, [req.event.id, viewer.id, key]);
+      const answered = rows.filter(r => r.answered).map(r => r.id);
+      if (answered.length) await pool.query(`UPDATE outreach SET done_at = now() WHERE id = ANY($1::uuid[])`, [answered]);
+      // Offers are never mandatory; they come after every survey. Buying
+      // closes the row (routes/tickets.js#markOfferDone).
+      const { rows: offers } = await pool.query(
+        `SELECT o.id, o.offer_id, o.seen_at, f.title, f.message, f.i18n
+           FROM outreach o JOIN offers f ON f.id = o.offer_id
+          WHERE o.event_id = $1 AND o.registrant_id = $2 AND o.done_at IS NULL AND o.dismissed_at IS NULL
+            AND f.status = 'open'
+          ORDER BY o.sent_at DESC`, [req.event.id, viewer.id]);
+      res.json({
+        prompts: [
+          ...rows.filter(r => !r.answered && r.question_count > 0).map(r => {
+            const out = localize(r, L, ['title', 'description']);
+            return { id: r.id, kind: 'survey', survey_id: r.survey_id, title: out.title, description: out.description,
+              mandatory: r.mandatory, seen: !!r.seen_at, question_count: r.question_count };
+          }),
+          ...offers.map(r => {
+            const out = localize(r, L, ['title', 'message']);
+            return { id: r.id, kind: 'offer', offer_id: r.offer_id, title: out.title, description: out.message,
+              mandatory: false, seen: !!r.seen_at };
+          }),
+        ],
+      });
+    } catch (e) { next(e); }
+  });
+
+  // 'seen' after the popup showed once; 'dismiss' is "Later" in the list too.
+  // A mandatory prompt cannot be dismissed: the server says so, not only the app.
+  router.post('/prompts/:id/:action(seen|dismiss)', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await attendeeViewer(pool, req.event, req);
+      if (!viewer) return res.status(401).json({ error: 'Sign in to see this.' });
+      if (!UUID_RE.test(req.params.id)) return res.status(404).json({ error: 'Not found' });
+      const { rows: [o] } = await pool.query(
+        `SELECT o.id, COALESCE(s.mandatory, false) AS mandatory FROM outreach o LEFT JOIN surveys s ON s.id = o.survey_id
+          WHERE o.id = $1 AND o.registrant_id = $2 AND o.event_id = $3`, [req.params.id, viewer.id, req.event.id]);
+      if (!o) return res.status(404).json({ error: 'Not found' });
+      if (req.params.action === 'dismiss' && o.mandatory) {
+        return res.status(409).json({ error: t(req.lang, 'This survey must be answered.') });
+      }
+      await pool.query(
+        `UPDATE outreach SET ${req.params.action === 'seen' ? 'seen_at = COALESCE(seen_at, now())' : 'dismissed_at = now(), seen_at = COALESCE(seen_at, now())'}
+          WHERE id = $1`, [o.id]);
+      res.json({ ok: true });
     } catch (e) { next(e); }
   });
 
@@ -193,6 +263,11 @@ export default function surveysRoutes(pool) {
         await client.query(
           `INSERT INTO survey_answers (response_id, question_id, value) VALUES ($1, $2, $3)`,
           [responseId, a.question_id, JSON.stringify(a.value)]);
+      }
+      // Whoever was asked in the app has now answered, wherever they did it.
+      if (registrant) {
+        await client.query(`UPDATE outreach SET done_at = now() WHERE survey_id = $1 AND registrant_id = $2 AND done_at IS NULL`,
+          [survey.id, registrant.id]);
       }
       await client.query('COMMIT');
       // An anonymous survey stays anonymous on the way out too — the receiver

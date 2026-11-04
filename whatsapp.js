@@ -11,7 +11,9 @@
 //   WHATSAPP_VERIFY_TOKEN  webhook GET verification (app-level, one URL)
 import { validateTemplate, buildMetaPayload } from './whatsapp-template.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
-import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
+import { surveyLinkFor } from './survey-model.js';
+import { resolveAudience } from './segments.js';
+import { offerLinkFor } from './addons.js';
 import { agendaLinkFor } from './routes/agenda.js';
 import { groupLinkFor } from './routes/group.js';
 import { eventOrigin, baseDomain } from './lib/deployment.js';
@@ -46,6 +48,7 @@ export function buildVariables(variableMap, reg, ev) {
     // Only a survey campaign sets this (runCampaign, from the campaign's
     // survey_id). Anywhere else it renders as '-' like any unmapped tag.
     survey_link: reg.survey_link || '',
+    offer_link: reg.offer_link || '',
     // Needs nothing from the caller, so it resolves on every campaign.
     agenda_link: reg.qr_code ? agendaLinkFor(ev, reg.qr_code, reg.lang) : '',
     group_link: reg.qr_code ? groupLinkFor(ev, reg.qr_code, reg.lang) : '',
@@ -168,47 +171,19 @@ export async function sendWhatsAppConfirmation(pool, ev, reg) {
 // moment of sending. A filter can only narrow the opted-in set; it can never
 // reach someone who hasn't consented.
 
-const CAMPAIGN_STATUSES = ['confirmed', 'waitlisted', 'rejected', 'pending', 'cancelled'];
-
-// Build the WHERE fragment + params for a campaign's audience, starting param
-// numbering at $startIdx. `consentRequired` toggles the opt-in/phone gates:
+// The audience itself is audience.js (via segments.js), shared with email and
+// the app; this adds the WhatsApp-only gates. `consentRequired` toggles them:
 // the send path always requires them; the "how many match the filter at all"
 // preview turns them off so an organizer can see WHY the eligible count is low.
-function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = true, surveyId = null } = {}) {
-  const parts = [];
-  const params = [];
-  let i = startIdx;
-
-  // A survey reminder: everyone the campaign targets, minus whoever answered.
-  // Only reachable when the campaign carries a survey_id, so an ordinary
-  // campaign can't ask for it and get an empty audience.
-  if (surveyId && audience.only_unanswered) {
-    parts.push(notRespondedSql(`$${i}`, '$1'));
-    params.push(surveyId); i++;
-  }
-  // A session survey goes to the people who were in that room.
-  if (audience.session_id) {
-    parts.push(attendedSessionSql(`$${i}`));
-    params.push(audience.session_id); i++;
-  }
-
-  // Statuses: default to everyone who isn't cancelled, matching the readiness
-  // panel's own audience count. An explicit list overrides that.
-  const statuses = Array.isArray(audience.statuses) && audience.statuses.length
-    ? audience.statuses.filter(s => CAMPAIGN_STATUSES.includes(s))
-    : null;
-  if (statuses && statuses.length) { parts.push(`r.status = ANY($${i}::text[])`); params.push(statuses); i++; }
-  else parts.push(`r.status <> 'cancelled'`);
-
-  // Attendee types: empty/absent means "all types".
-  const types = Array.isArray(audience.attendee_type_ids) ? audience.attendee_type_ids.filter(Boolean) : [];
-  if (types.length) { parts.push(`r.attendee_type_id = ANY($${i}::uuid[])`); params.push(types); i++; }
-
+// WhatsApp has always left cancelled registrants out unless asked by status.
+async function campaignAudienceWhere(db, eventId, audience = {}, startIdx = 2, { consentRequired = true, surveyId = null } = {}) {
+  const a = await resolveAudience(db, eventId, audience, startIdx, { surveyId, excludeCancelled: true });
+  const parts = [a.where];
   if (consentRequired) {
     parts.push(`r.whatsapp_opt_in = true`);
     parts.push(`r.phone IS NOT NULL AND r.phone <> ''`);
   }
-  return { where: parts.join(' AND '), params, nextIdx: i };
+  return { where: parts.join(' AND '), params: a.params, nextIdx: a.nextIdx };
 }
 
 // Preview: without sending, how many will this reach — and if that's fewer than
@@ -217,7 +192,7 @@ function campaignAudienceWhere(audience = {}, startIdx = 2, { consentRequired = 
 export async function previewCampaignAudience(pool, eventId, audience, surveyId = null) {
   // surveyId is passed so a survey reminder's preview counts what the send will
   // actually reach, rather than everyone including the people who answered.
-  const a = campaignAudienceWhere(audience, 2, { consentRequired: false, surveyId });
+  const a = await campaignAudienceWhere(pool, eventId, audience, 2, { consentRequired: false, surveyId });
   const { rows: [c] } = await pool.query(
     `SELECT
         count(*)::int AS matching,
@@ -320,7 +295,7 @@ async function runCampaign(pool, campaign, { perTick, send }) {
   if (tpl.status !== 'approved') return fail(pool, campaign, `The template is ${tpl.status}, not approved. Meta sends nothing else.`);
 
   // Live audience, with consent enforced.
-  const a = campaignAudienceWhere(campaign.audience || {}, 2,
+  const a = await campaignAudienceWhere(pool, campaign.event_id, campaign.audience || {}, 2,
     { consentRequired: true, surveyId: campaign.survey_id || null });
   const { rows: recipients } = await pool.query(
     `SELECT r.*, t.name AS attendee_type_name
@@ -342,9 +317,9 @@ async function runCampaign(pool, campaign, { perTick, send }) {
 
     // The survey link is personal, so it is built per recipient rather than
     // frozen into the approved Meta template.
-    const reg = campaign.survey_id
-      ? { ...reg0, survey_link: surveyLinkFor(ev, campaign.survey_id, reg0.qr_code) }
-      : reg0;
+    const reg = { ...reg0,
+      ...(campaign.survey_id ? { survey_link: surveyLinkFor(ev, campaign.survey_id, reg0.qr_code) } : {}),
+      ...(campaign.offer_id ? { offer_link: offerLinkFor(ev, campaign.offer_id, reg0.qr_code) } : {}) };
 
     // Honour a pause/cancel that arrived mid-send, checked periodically.
     if (processed % 25 === 0) {

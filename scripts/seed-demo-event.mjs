@@ -319,7 +319,8 @@ async function seedTypesAndTickets(eventId) {
   for (const [name, price, qty, description] of tickets) {
     await insert('tickets', {
       event_id: eventId, name, description, base_price: price, quantity_limit: qty,
-      kind: name.startsWith('Workshop') ? 'addon' : 'standard',
+      // kind is free|paid; a workshop is bought after registering, through an offer (migration 118).
+      kind: 'paid', sold_as: name.startsWith('Workshop') ? 'addon' : 'registration',
       per_order_min: 1, per_order_max: 5, visible: true, disabled: false,
       sales_end: dayAt(0, 8), sort_order: j++,
       public_id: `${slugify(name).slice(0, 20)}-${crypto.randomBytes(3).toString('hex')}`,

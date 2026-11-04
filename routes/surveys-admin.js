@@ -18,6 +18,9 @@ import { SURVEY_KINDS, SURVEY_STATUSES, SURVEY_TYPES, aggregateQuestion, answerT
 import { loadSurvey } from './surveys.js';
 import { renderSurveyHtml } from '../survey-renderer.js';
 import { applyLocalFields } from '../tz.js';
+import { sanitizeAudience } from '../audience.js';
+import { audienceIds, audienceProblem } from '../segments.js';
+import { pushToParty } from '../push.js';
 
 const CSV_ROW_LIMIT = 50000;
 
@@ -69,7 +72,7 @@ export default function surveysAdminRoutes(pool) {
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const [surveys, sessions] = await Promise.all([
         pool.query(
-          `SELECT s.id, s.title, s.description, s.status, s.anonymous, s.opens_at, s.closes_at,
+          `SELECT s.id, s.title, s.description, s.status, s.anonymous, s.mandatory, s.opens_at, s.closes_at,
                   s.thank_you, s.i18n, s.created_at, s.session_id, s.kind, sess.title AS session_title,
                   (SELECT COUNT(*) FROM survey_questions q WHERE q.survey_id = s.id AND q.active)::int AS question_count,
                   (SELECT COUNT(*) FROM survey_responses r WHERE r.survey_id = s.id)::int AS response_count
@@ -160,6 +163,7 @@ export default function surveysAdminRoutes(pool) {
            i18n        = COALESCE($13, i18n),
            session_id  = CASE WHEN $14::bool THEN $15::uuid ELSE session_id END,
            kind        = COALESCE($16, kind),
+           mandatory   = COALESCE($17, mandatory),
            updated_at  = now()
          WHERE id = $1 RETURNING *`,
         [s.id,
@@ -172,7 +176,8 @@ export default function surveysAdminRoutes(pool) {
          b.closes_at !== undefined, nullableDate(b.closes_at),
          b.i18n === undefined ? null : JSON.stringify(b.i18n),
          b.session_id !== undefined, sessionId === undefined ? null : sessionId,
-         b.kind === undefined ? null : b.kind]);
+         b.kind === undefined ? null : b.kind,
+         b.mandatory === undefined ? null : !!b.mandatory]);
       res.json(rows[0]);
     } catch (e) { next(e); }
   });
@@ -332,14 +337,41 @@ export default function surveysAdminRoutes(pool) {
         return res.status(409).json({ error: 'Open the survey before sending it.' });
       }
 
-      const tpl = await templateFor(s, b.template_id || null, req.user.tenant_id);
-      if (!tpl) return res.status(404).json({ error: 'Template not found' });
-
-      const audience = { ...(b.audience || {}) };
+      const audience = sanitizeAudience(b.audience);
       if (b.only_unanswered) audience.only_unanswered = true;
       // A session survey is worth nothing from people who were not in the room,
       // so this narrows to the session's own check-ins rather than the event's.
       if (b.only_attended && s.session_id) audience.session_id = s.session_id;
+      // Segments, answers and hand-picked people are this event's only.
+      const bad = await audienceProblem(pool, s.event_id, audience);
+      if (bad) return res.status(400).json({ error: bad });
+
+      // Channels: email unless switched off, the app when asked for.
+      const viaEmail = b.email !== false;
+      const inApp = !!b.in_app;
+      if (!viaEmail && !inApp) return res.status(400).json({ error: 'Choose at least one way to send it.' });
+
+      // shortcut: the in-app send goes out now even when the email is scheduled; queue it with the email if organizers ask for timed in-app sends.
+      let app = null;
+      if (inApp) {
+        const ids = await audienceIds(pool, s.event_id, audience, { surveyId: s.id });
+        // A re-send asks again: a dismissed voluntary prompt comes back, an
+        // answered one does not.
+        await pool.query(
+          `INSERT INTO outreach (event_id, registrant_id, survey_id)
+           SELECT $1, unnest($2::uuid[]), $3
+           ON CONFLICT (survey_id, registrant_id) WHERE survey_id IS NOT NULL
+           DO UPDATE SET sent_at = now(), seen_at = NULL, dismissed_at = NULL WHERE outreach.done_at IS NULL`,
+          [s.event_id, ids, s.id]);
+        const push = await pushToParty(pool, { registrantIds: ids },
+          { title: s.title, body: s.mandatory ? 'Please answer this before you continue.' : 'You have a new survey.',
+            data: { type: 'survey', survey_id: s.id }, collapse: `survey-${s.id}` }).catch(() => ({ sent: 0 }));
+        app = { recipients: ids.length, pushed: push.sent || 0 };
+      }
+      if (!viaEmail) return res.status(201).json({ in_app: app });
+
+      const tpl = await templateFor(s, b.template_id || null, req.user.tenant_id);
+      if (!tpl) return res.status(404).json({ error: 'Template not found' });
 
       const { rows } = await pool.query(
         `INSERT INTO scheduled_emails (event_id, template_id, survey_id, trigger_type, send_at, audience, created_by)
@@ -348,6 +380,7 @@ export default function surveysAdminRoutes(pool) {
 
       res.status(201).json({
         ...rows[0],
+        in_app: app,
         template: { id: tpl.id, name: tpl.name },
         // Not an error: a tenant may deliberately put the link in the subject,
         // or be testing. But a send with no link anywhere is almost always a

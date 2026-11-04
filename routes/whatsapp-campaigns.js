@@ -8,6 +8,7 @@
 // Every send still passes through the same two hard gates as the confirmation
 // path: opted in AND has a phone. A campaign can only ever narrow the opted-in
 // set; it cannot reach anyone who hasn't consented.
+import { sanitizeAudience } from '../audience.js';
 import express from 'express';
 import { roleGate, can } from '../auth.js';
 import {
@@ -142,10 +143,16 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
         const { rows } = await pool.query(`SELECT id FROM surveys WHERE id=$1 AND event_id=$2`, [surveyId, ev.id]);
         if (!rows.length) return res.status(400).json({ error: 'That survey doesn’t belong to this event.' });
       }
+      // An offer campaign: the same arrangement, for the offer_link variable.
+      const offerId = req.body.offer_id || null;
+      if (offerId) {
+        const { rows } = await pool.query(`SELECT id FROM offers WHERE id=$1 AND event_id=$2`, [offerId, ev.id]);
+        if (!rows.length) return res.status(400).json({ error: 'That offer doesn’t belong to this event.' });
+      }
       const { rows } = await pool.query(
-        `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, created_by, survey_id)
-         VALUES ($1,$2,$3,$4,$5,'draft',$6,$7) RETURNING *`,
-        [ev.id, templateId, templateName, name, JSON.stringify(audience), req.user.id || null, surveyId]);
+        `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, created_by, survey_id, offer_id)
+         VALUES ($1,$2,$3,$4,$5,'draft',$6,$7,$8) RETURNING *`,
+        [ev.id, templateId, templateName, name, JSON.stringify(audience), req.user.id || null, surveyId, offerId]);
       await audit(req, ev.id, 'whatsapp.campaign.created', rows[0].id, { name });
       res.status(201).json(await withReport(rows[0]));
     } catch (err) { next(err); }
@@ -188,10 +195,16 @@ export default function whatsappCampaignsRoutes(pool, { dispatch = dispatchDueCa
         if (!rows.length) return res.status(400).json({ error: 'That survey doesn’t belong to this event.' });
       }
 
+      const offerId = req.body.offer_id !== undefined ? (req.body.offer_id || null) : c.offer_id;
+      if (req.body.offer_id !== undefined && offerId) {
+        const { rows } = await pool.query(`SELECT id FROM offers WHERE id=$1 AND event_id=$2`, [offerId, c.event_id]);
+        if (!rows.length) return res.status(400).json({ error: 'That offer doesn’t belong to this event.' });
+      }
+
       const { rows } = await pool.query(
-        `UPDATE whatsapp_campaigns SET name=$2, audience=$3, template_id=$4, template_name=$5, survey_id=$6, updated_at=now()
+        `UPDATE whatsapp_campaigns SET name=$2, audience=$3, template_id=$4, template_name=$5, survey_id=$6, offer_id=$7, updated_at=now()
          WHERE id=$1 RETURNING *`,
-        [c.id, name, JSON.stringify(audience), templateId, templateName, surveyId]);
+        [c.id, name, JSON.stringify(audience), templateId, templateName, surveyId, offerId]);
       res.json(await withReport(rows[0]));
     } catch (err) { next(err); }
   });
@@ -295,16 +308,3 @@ function transition(pool, ownCampaign, audit, { from, to, action, deny, stamp })
   };
 }
 
-// Only let through the audience keys we understand, correctly typed.
-function sanitizeAudience(a) {
-  a = a && typeof a === 'object' ? a : {};
-  const out = {};
-  if (Array.isArray(a.attendee_type_ids)) out.attendee_type_ids = a.attendee_type_ids.filter(x => typeof x === 'string');
-  if (Array.isArray(a.statuses)) out.statuses = a.statuses.filter(x => typeof x === 'string');
-  // Only does anything on a campaign that carries a survey_id; the dispatcher
-  // ignores it otherwise, so it can't silently empty an ordinary audience.
-  if (a.only_unanswered) out.only_unanswered = true;
-  // Restricts the send to people who checked into that session.
-  if (typeof a.session_id === 'string' && a.session_id) out.session_id = a.session_id;
-  return out;
-}

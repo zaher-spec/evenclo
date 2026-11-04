@@ -3,7 +3,9 @@
 import { generateQrCodePng } from './email.js';
 import { reportError } from './error-reporting.js';
 import { assignTest, pickWinner } from './subject-test.js';
-import { surveyLinkFor, notRespondedSql, attendedSessionSql } from './survey-model.js';
+import { surveyLinkFor } from './survey-model.js';
+import { resolveAudience } from './segments.js';
+import { offerLinkFor } from './addons.js';
 import { agendaLinkFor } from './routes/agenda.js';
 import { groupLinkFor } from './routes/group.js';
 import { shareLinkFor } from './routes/share.js';
@@ -39,6 +41,8 @@ export function renderMergeTags(str, reg, ev) {
     // Only a survey send sets this (processScheduledEmails, from the job's
     // survey_id). Anywhere else the tag renders empty rather than a broken link.
     .replace(/\{\{\s*survey_link\s*\}\}/gi, reg.survey_link || '')
+    // Same arrangement for an offer send (scheduled_emails.offer_id).
+    .replace(/\{\{\s*offer_link\s*\}\}/gi, reg.offer_link || '')
     // Unlike {{survey_link}} this needs nothing from the caller — the qr_code
     // and the slug are already here — so it resolves in every send, which is
     // how an attendee ever finds their agenda in the first place.
@@ -258,24 +262,9 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
         const ev = evRows[0];
         if (!ev) throw new Error('event missing');
         const aud = typeof job.audience === 'string' ? JSON.parse(job.audience) : (job.audience || {});
-        const where = ['r.event_id = $1']; const vals = [ev.id]; let i = 2;
-        if (aud.status) { where.push(`r.status = $${i++}`); vals.push(aud.status); }
-        if (aud.type) { where.push(`r.attendee_type_id = $${i++}`); vals.push(aud.type); }
-        if (aud.checked_in === '1') where.push(`r.checked_in_at IS NOT NULL`);
-        if (aud.checked_in === '0') where.push(`r.checked_in_at IS NULL`);
-        // A reminder: everyone the survey was aimed at, minus whoever answered.
-        // Only meaningful on a survey send, so it hangs off the job's survey_id
-        // rather than being something an ordinary campaign can ask for.
-        if (job.survey_id && aud.only_unanswered) {
-          where.push(notRespondedSql(`$${i++}`, '$1'));
-          vals.push(job.survey_id);
-        }
-        // A session survey goes to the people who were in that room, not to
-        // everyone who registered for the event.
-        if (aud.session_id) {
-          where.push(attendedSessionSql(`$${i++}`));
-          vals.push(aud.session_id);
-        }
+        // audience.js: the same filter WhatsApp and the app read, segments included.
+        // Email keeps its old default of every status when none is chosen.
+        const w = await resolveAudience(pool, ev.id, aud, 2, { surveyId: job.survey_id || null });
         const { rows: regs } = await pool.query(
           `SELECT r.*, ty.name AS attendee_type_name,
                   COALESCE((SELECT string_agg(g.label || sa.seat_no, ', ' ORDER BY g.label, sa.seat_no)
@@ -283,7 +272,7 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
                             WHERE sa.registrant_id = r.id), '') AS seat_label
            FROM registrants r
            LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
-           WHERE ${where.join(' AND ')} LIMIT 5000`, vals);
+           WHERE r.event_id = $1 AND ${w.where} LIMIT 5000`, [ev.id, ...w.params]);
         // A campaign is scheduled against one template row, but a tenant may have
         // authored an Arabic sibling (same name, lang='ar'). Load it once and use
         // it for the recipients who registered in Arabic.
@@ -313,9 +302,9 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
         for (const reg0 of recipients) {
           // {{survey_link}} is personal, so it is resolved per recipient here
           // rather than being baked into the template.
-          const reg = job.survey_id
-            ? { ...reg0, survey_link: surveyLinkFor(ev, job.survey_id, reg0.qr_code) }
-            : reg0;
+          const reg = { ...reg0,
+            ...(job.survey_id ? { survey_link: surveyLinkFor(ev, job.survey_id, reg0.qr_code) } : {}),
+            ...(job.offer_id ? { offer_link: offerLinkFor(ev, job.offer_id, reg0.qr_code) } : {}) };
           const ar = reg.lang === 'ar' && byLang.get('ar');
           const variant = ar || !subjects ? null
             : pass === 'test' ? testOf.get(reg.id) : pass === 'rest' ? winner.variant : null;

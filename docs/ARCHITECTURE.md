@@ -2030,6 +2030,29 @@ needs approval; `registration_waitlisted` and `registration_rejected` when the
 organizer moves someone there (single edit or bulk). Approval and promotion off
 the waitlist send the confirmation, as before.
 
+## After registration: segments, in-app prompts, offers
+
+Spec and decisions: `docs/FOLLOW_UPS.md`. The fences that matter:
+
+- **One audience builder.** `audience.js` (pure) is the only place an audience
+  becomes SQL; email (`email-templates.js`), WhatsApp (`whatsapp.js`) and the app
+  channel (`segments.js#audienceIds`) all go through it, and `audience-picker.js`
+  is the one picker on every send screen. Don't add a key to one channel only.
+- **Anonymous answers never pick anyone.** Survey-answer filters join on
+  `registrant_id` and check the survey's current `anonymous` flag.
+- **Segments are rules, evaluated live.** `segment_members` holds only hand edits
+  (`excluded` = taken out). A rule-less segment is hand-picked only, never everyone.
+- **`outreach` is "sent to you in the app".** A mandatory survey cannot be
+  dismissed (the server refuses); answering anywhere closes the row.
+- **An add-on order (`orders.kind = 'addon'`) sits on an existing registration.**
+  `settlePaidOrder`, the confirmation emails and `refundOrder` branch on it, so the
+  buyer is never re-confirmed, re-emailed or cancelled, and a cancelled delegate is
+  never revived. Guests it creates carry its `order_id`.
+- **Add-ons never reach the registration form**: `/api/tickets` filters
+  `sold_as = 'registration'` and `/api/checkout` refuses an add-on.
+- **Session gate**: `addons.js#sessionGate`, asked at every first session entry;
+  offline sync records the scan and flags it.
+
 ## Scheduled work
 
 No queue system. Every job is one row of `CRON_JOBS` in `server.js`, which gives it both an `/internal/cron/<path>` endpoint (Cloud Scheduler, secret-gated) and a slot in the opportunistic fallback on request traffic. **Each job keeps its own last-run stamp**: the fallback runs any job not run in 5 minutes, so a job Scheduler calls stays off the serving path and a job it does not call still runs. (One shared stamp once let the two Scheduler jobs silence trivia, steering, recovery, retention and hold expiry entirely; a booth whose checkout was abandoned stayed `held` forever.) A new job is a new row, never a new handler. A worker library is not the next step here: the fallback is fire-and-forget and calls `next()` immediately, so it never adds latency to a request — the only cost is CPU and pool contention on the serving instance, which is what a Scheduler job per row removes. The WhatsApp campaign dispatcher claims rows with `FOR UPDATE SKIP LOCKED` and skips already-messaged recipients so concurrent/retried runs never double-send.

@@ -220,7 +220,7 @@ console.log('\nfailures and resuming');
 await t('a failed send is counted, and the campaign still completes', async () => {
   const { rows: [c] } = await pool.query(
     `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, scheduled_at)
-     VALUES ($1,$2,$3,$4,$5,'scheduled',now()) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,'scheduled',now() - interval '1 second') RETURNING id`,
     [ev.id, tpl.id, `camp_${RUN}`, `t-${RUN} withfail`, JSON.stringify({ attendee_type_ids: [VIP] })]);
   const s = fakeSender({ failFor: ['+201001110002'] });
   const out = await dispatchDueCampaigns(pool, { send: s.fn });
@@ -234,7 +234,7 @@ await t('a failed send is counted, and the campaign still completes', async () =
 await t('the per-tick cap sends a slice and resumes on the next tick', async () => {
   const { rows: [c] } = await pool.query(
     `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, scheduled_at)
-     VALUES ($1,$2,$3,$4,$5,'scheduled',now()) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,'scheduled',now() - interval '1 second') RETURNING id`,
     [ev.id, tpl.id, `camp_${RUN}`, `t-${RUN} paced`, JSON.stringify({ attendee_type_ids: [VIP] })]);
   const s = fakeSender();
   const o1 = await dispatchDueCampaigns(pool, { send: s.fn, perTick: 1 });
@@ -252,7 +252,7 @@ console.log('\npause / cancel');
 await t('a cancelled campaign sends nothing', async () => {
   const { rows: [c] } = await pool.query(
     `INSERT INTO whatsapp_campaigns (event_id, template_id, template_name, name, audience, status, scheduled_at)
-     VALUES ($1,$2,$3,$4,$5,'scheduled',now()) RETURNING id`,
+     VALUES ($1,$2,$3,$4,$5,'scheduled',now() - interval '1 second') RETURNING id`,
     [ev.id, tpl.id, `camp_${RUN}`, `t-${RUN} cancel`, JSON.stringify({ attendee_type_ids: [VIP] })]);
   const cr = await api('POST', `/whatsapp/campaigns/${c.id}/cancel`, {});
   eq(cr.status, 200); eq(cr.data.status, 'cancelled');

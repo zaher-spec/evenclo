@@ -1424,8 +1424,18 @@ ${shareJs(share)}
   var orderId = q.get('order') || q.get('merchant_order_id') || q.get('order_id');
   var card = document.getElementById('card');
   function escH(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
-  function render(state, invoice, grant, up){
-    if (state === 'paid') {
+  function render(state, invoice, grant, up, d){
+    var addon = d && d.kind === 'addon';
+    if (state === 'paid' && addon) {
+      card.innerHTML = '<div class="ic ok">✓</div><h1>' + ${J('Purchase complete')} + '</h1>'
+        + '<p>' + ${J('Payment received. It is now on your registration, and any guests have their tickets by email.')} + '</p>'
+        + (invoice ? '<p class="inv">' + ${J('Invoice')} + ' ' + invoice + '</p>' : '')
+        + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
+    } else if (addon && (state === 'failed' || state === 'expired')) {
+      card.innerHTML = '<div class="ic bad">✕</div><h1>' + ${J("Payment didn't go through")} + '</h1>'
+        + '<p>' + ${J('Nothing was charged. Open the offer from your email or the app to try again.')} + '</p>'
+        + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
+    } else if (state === 'paid') {
       card.innerHTML = '<div class="ic ok">✓</div><h1>' + ${J("You're registered!")} + '</h1>'
         + '<p>' + ${J('Payment received. Your QR ticket has been emailed to you.')} + '</p>'
         + (invoice ? '<p class="inv">' + ${J('Invoice')} + ' ' + invoice + '</p>' : '')
@@ -1448,8 +1458,8 @@ ${shareJs(share)}
     fetch('/api/orders/' + encodeURIComponent(orderId) + '/status')
       .then(function(r){ return r.json(); })
       .then(function(d){
-        if (d.status === 'paid') return render('paid', d.invoice_number, d.share_grant, d.group_upsell);
-        if (d.status === 'failed' || d.status === 'expired') return render(d.status);
+        if (d.status === 'paid') return render('paid', d.invoice_number, d.share_grant, d.group_upsell, d);
+        if (d.status === 'failed' || d.status === 'expired') return render(d.status, null, null, null, d);
         if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
         card.innerHTML = '<div class="ic wait">⏳</div><h1>' + ${J('Still processing')} + '</h1>'
           + '<p>' + ${J('This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.')} + '</p>'

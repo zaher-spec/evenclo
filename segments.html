@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Segments — evenclo.</title>
+<style>
+:root { --brand:#624185; --bg:#f5f3f9; --surface:#ffffff; --border:#e0d9ec; --text:#2a2140; --text-muted:#6f6591; --danger:#d6335a; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); min-height:100vh; }
+.wrap { max-width:1100px; margin:0 auto; padding:18px 16px 40px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
+h2 { font-size:15px; margin-bottom:4px; }
+.sub { font-size:12.5px; color:var(--text-muted); }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.right { margin-inline-start:auto; }
+.err { color:var(--danger); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:13.5px; padding:8px 10px; border:1px solid var(--border); border-radius:9px; background:var(--surface); color:var(--text); }
+label.fl { display:block; font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); margin-bottom:5px; font-weight:700; }
+.btn { padding:8px 14px; border:none; border-radius:9px; font-weight:700; cursor:pointer; font-size:13.5px; }
+.btn.primary { background:var(--brand); color:#fff; }
+.btn.ghost { background:var(--surface); color:var(--text); border:1px solid var(--border); }
+.btn.danger { background:none; color:var(--danger); border:1px solid var(--border); }
+.btn.sm { padding:5px 10px; font-size:12.5px; }
+.btn:disabled { opacity:.5; cursor:default; }
+.seg { display:flex; gap:12px; align-items:center; padding:11px 0; border-bottom:1px solid var(--border); flex-wrap:wrap; }
+.seg:last-child { border-bottom:0; }
+.seg .name { font-weight:700; font-size:14px; }
+.seg .n { font-variant-numeric:tabular-nums; font-weight:800; font-size:15px; min-width:56px; text-align:end; }
+.seg.child { padding-inline-start:26px; }
+.seg.child .name::before { content:'↳ '; color:var(--text-muted); }
+.grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; margin-bottom:14px; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th,td { text-align:start; padding:8px 10px; border-bottom:1px solid var(--border); }
+th { font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--text-muted); }
+.tag { font-size:11px; font-weight:700; border-radius:99px; padding:2px 8px; background:var(--tint,#f0ecf6); color:var(--text-muted); }
+.tscroll { overflow-x:auto; }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<script src="/shell.js"></script>
+<script src="/audience-picker.js"></script>
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Segments</h1><p class="tx-sub">Groups of attendees, by what they answered or by hand.</p></div></div>
+
+<div class="wrap">
+  <div class="card">
+    <div class="row" style="margin-bottom:8px;">
+      <div>
+        <h2>Your segments</h2>
+        <p class="sub">A segment follows its rules as people register and answer surveys, so it never needs refreshing.
+          A sub-segment narrows its parent, for example by an answer to a later survey. You can also add or take out people by hand.</p>
+      </div>
+      <button class="btn primary right" id="new-btn">+ New segment</button>
+    </div>
+    <div id="list"><p class="sub">Loading…</p></div>
+  </div>
+  <div id="editor"></div>
+  <div id="members"></div>
+</div>
+
+<script>
+'use strict';
+const DASH='/dashboard/api';
+const eventId=new URLSearchParams(location.search).get('event');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(p,opt){
+  const o={credentials:'include',headers:{},...(opt||{})};
+  if(o.body&&typeof o.body!=='string'){ o.headers['Content-Type']='application/json'; o.body=JSON.stringify(o.body); }
+  const r=await fetch(DASH+p,o); let d=null; try{ d=await r.json(); }catch{}
+  if(!r.ok) throw new Error((d&&d.error)||('Request failed ('+r.status+')'));
+  return d;
+}
+const nf=new Intl.NumberFormat();
+let SEGS=[], CAT={fields:[],questions:[]};
+
+// "Diet is Vegetarian · Gala RSVP is Yes": the rules in words, for the list.
+function summary(rules){
+  const parts=[];
+  const name=(list,id)=>(list.find(x=>x.id===id)||{}).label||'a question';
+  const show=v=>v==='true'?'Yes':v==='false'?'No':v;
+  (rules.answers||[]).forEach(a=>parts.push(`${name(CAT.fields,a.field_id)} is ${a.values.map(show).join(' or ')}`));
+  (rules.survey_answers||[]).forEach(a=>parts.push(`${name(CAT.questions,a.question_id)} is ${a.values.map(show).join(' or ')}`));
+  return parts.length?parts.join(' · '):'Hand-picked only';
+}
+function ordered(){
+  const out=[]; const walk=(pid,d)=>SEGS.filter(s=>(s.parent_id||null)===pid).forEach(s=>{ out.push({...s,depth:d}); walk(s.id,d+1); });
+  walk(null,0); return out;
+}
+function renderList(){
+  if(!SEGS.length){ $('list').innerHTML='<p class="sub">No segments yet.</p>'; return; }
+  $('list').innerHTML=ordered().map(s=>`
+    <div class="seg${s.depth?' child':''}" style="${s.depth>1?`padding-inline-start:${s.depth*26}px`:''}">
+      <div style="flex:1;min-width:220px;"><div class="name">${esc(s.name)}</div>
+        <div class="sub">${esc(summary(s.rules||{}))}${s.added?` · ${s.added} added by hand`:''}${s.removed?` · ${s.removed} taken out`:''}</div></div>
+      <span class="n">${nf.format(s.count)}</span>
+      <div class="row">
+        <button class="btn ghost sm" data-members="${esc(s.id)}">People</button>
+        <button class="btn ghost sm" data-edit="${esc(s.id)}">Edit</button>
+        <button class="btn ghost sm" data-sub="${esc(s.id)}">+ Sub-segment</button>
+        <button class="btn danger sm" data-del="${esc(s.id)}">Delete</button>
+      </div>
+    </div>`).join('');
+}
+async function load(){
+  const [d,c]=await Promise.all([api(`/events/${eventId}/segments`),api(`/events/${eventId}/audience/fields`)]);
+  SEGS=d.segments; CAT=c; renderList();
+}
+
+let picker=null;
+function edit(seg,parentId){
+  const isNew=!seg;
+  const pid=seg?seg.parent_id:parentId||null;
+  const parent=SEGS.find(s=>s.id===pid);
+  $('members').innerHTML='';
+  $('editor').innerHTML=`<div class="card">
+    <h2>${isNew?(parent?`New sub-segment of ${esc(parent.name)}`:'New segment'):`Edit ${esc(seg.name)}`}</h2>
+    <p class="sub" style="margin-bottom:14px;">${parent?`Only people already in <b>${esc(parent.name)}</b> can be in it.`:'Pick the answers that put someone in this segment, or leave it empty and add people by hand.'}</p>
+    <div class="grid2">
+      <div><label class="fl" for="e-name">Name</label><input id="e-name" style="width:100%" value="${esc(seg?seg.name:'')}" placeholder="Vegetarian guests"></div>
+      ${parent?'':`<div><label class="fl" for="e-parent">Inside another segment (optional)</label><select id="e-parent" style="width:100%"><option value="">No, a top-level segment</option>
+        ${SEGS.filter(s=>!seg||s.id!==seg.id).map(s=>`<option value="${esc(s.id)}"${s.id===pid?' selected':''}>${esc(s.name)}</option>`).join('')}</select></div>`}
+    </div>
+    <label class="fl">Who is in it</label>
+    <div id="e-rules"></div>
+    <div class="row" style="margin-top:14px;"><button class="btn primary" id="e-save">${isNew?'Create segment':'Save'}</button>
+      <button class="btn ghost" id="e-cancel">Cancel</button><span class="err" id="e-err"></span></div>
+  </div>`;
+  const baseFor=()=>{ const p=parent?parent.id:($('e-parent')&&$('e-parent').value); return p?{segment_ids:[p]}:{}; };
+  picker=AudiencePicker.mount($('e-rules'),{eventId,modes:['answers'],emptyText:'No conditions: only people you add by hand.',value:seg?seg.rules:{},base:baseFor()});
+  if($('e-parent')) $('e-parent').onchange=()=>{ picker=AudiencePicker.mount($('e-rules'),{eventId,modes:['answers'],emptyText:'No conditions: only people you add by hand.',value:picker.get()||{},base:baseFor()}); };
+  $('e-cancel').onclick=()=>{ $('editor').innerHTML=''; };
+  $('e-save').onclick=async()=>{
+    const body={name:$('e-name').value.trim(),rules:picker.get()||{},parent_id:parent?parent.id:(($('e-parent')||{}).value||null)};
+    $('e-err').textContent='';
+    try{
+      if(isNew) await api(`/events/${eventId}/segments`,{method:'POST',body});
+      else await api(`/segments/${seg.id}`,{method:'PATCH',body});
+      $('editor').innerHTML=''; await load();
+    }catch(e){ $('e-err').textContent=e.message; }
+  };
+  $('e-name').focus();
+}
+
+async function members(id){
+  const s=SEGS.find(x=>x.id===id);
+  $('editor').innerHTML='';
+  $('members').innerHTML='<div class="card"><p class="sub">Loading…</p></div>';
+  const d=await api(`/segments/${id}/members`);
+  $('members').innerHTML=`<div class="card">
+    <div class="row" style="margin-bottom:10px;"><div><h2>${esc(s.name)}: ${nf.format(d.count)} ${d.count===1?'person':'people'}</h2>
+      <p class="sub">"By rule" people follow the rules; taking one out keeps them out even if their answers match.</p></div>
+      <button class="btn ghost right" id="m-close">Close</button></div>
+    <div class="tscroll"><table><thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Why</th><th></th></tr></thead><tbody>
+      ${d.members.map(m=>`<tr><td>${esc(m.full_name)}</td><td>${esc(m.email)}</td><td>${esc(m.status)}</td>
+        <td><span class="tag">${m.why==='rule'?'By rule':m.why==='import'?'Imported':'Added by hand'}</span></td>
+        <td><button class="btn ghost sm" data-out="${esc(m.id)}">Take out</button></td></tr>`).join('')||'<tr><td colspan="5" class="sub">Nobody yet.</td></tr>'}
+    </tbody></table></div>
+    ${d.count>d.members.length?`<p class="sub" style="margin-top:8px;">Showing the first ${d.members.length}. Export the attendee list for everyone.</p>`:''}
+    ${d.removed.length?`<h2 style="margin-top:16px;">Taken out by hand</h2><div class="tscroll"><table><tbody>${d.removed.map(m=>`<tr><td>${esc(m.full_name)}</td><td>${esc(m.email)}</td>
+      <td><button class="btn ghost sm" data-back="${esc(m.id)}">Put back</button></td></tr>`).join('')}</tbody></table></div>`:''}
+    <h2 style="margin-top:18px;">Add people</h2>
+    <div id="m-add" style="margin-top:8px;"></div>
+    <div class="row" style="margin-top:10px;"><button class="btn primary" id="m-add-btn">Add to segment</button><span class="sub" id="m-msg"></span></div>
+  </div>`;
+  const add=AudiencePicker.mount($('m-add'),{eventId,modes:['people','import'],noCount:true});
+  const hand=async(action,ids)=>{ await api(`/segments/${id}/members`,{method:'POST',body:{action,registrant_ids:ids}}); await load(); members(id); };
+  $('m-close').onclick=()=>{ $('members').innerHTML=''; };
+  $('members').querySelectorAll('[data-out]').forEach(b=>b.onclick=()=>hand('remove',[b.dataset.out]));
+  $('members').querySelectorAll('[data-back]').forEach(b=>b.onclick=()=>hand('reset',[b.dataset.back]));
+  $('m-add-btn').onclick=async()=>{
+    const a=add.get();
+    if(!a||!a.registrant_ids||!a.registrant_ids.length){ $('m-msg').textContent='Pick or import someone first.'; return; }
+    try{ await hand('add',a.registrant_ids); }catch(e){ $('m-msg').textContent=e.message; }
+  };
+}
+
+$('list').addEventListener('click',async e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  try{
+    if(b.dataset.edit) edit(SEGS.find(s=>s.id===b.dataset.edit));
+    if(b.dataset.sub) edit(null,b.dataset.sub);
+    if(b.dataset.members) members(b.dataset.members);
+    if(b.dataset.del){
+      const s=SEGS.find(x=>x.id===b.dataset.del);
+      const kids=SEGS.filter(x=>x.parent_id===s.id).length;
+      if(!confirm(`Delete "${s.name}"${kids?` and its ${kids} sub-segment${kids>1?'s':''}`:''}? Nobody's registration changes.`)) return;
+      await api(`/segments/${s.id}`,{method:'DELETE'}); $('editor').innerHTML=''; $('members').innerHTML=''; await load();
+    }
+  }catch(er){ alert(er.message); }
+});
+$('new-btn').onclick=()=>edit(null,null);
+(async()=>{
+  if(!eventId){ $('list').innerHTML='<p class="err">Missing ?event= parameter.</p>'; return; }
+  try{ await load(); }catch(e){ $('list').innerHTML=`<p class="err">${esc(e.message)}</p>`; }
+})();
+</script>
+</body>
+</html>

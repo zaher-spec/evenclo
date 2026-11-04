@@ -7,6 +7,7 @@ import { sendSpeakerPortalLink } from '../speaker-emails.js';
 import { applyLocalFields, resolveLocalTimes, safeTz } from '../tz.js';
 import { parseCsv, toCsv } from '../csv-util.js';
 import { fireWebhooks } from '../webhooks.js';
+import { sessionGate } from '../addons.js';
 
 // Agenda (tracks + sessions) + Speakers modules, plus session-level check-in.
 // Mounted at /dashboard/api. Everything requires a tenant session and event
@@ -882,6 +883,12 @@ export default function programRoutes(pool) {
 
       const already = !!cur.checked_in_at && !cur.checked_out_at;
       const reentry = !!cur.checked_in_at && !!cur.checked_out_at;
+      // A session an add-on unlocks lets in only people who bought one. Asked
+      // on every first entry, so a refund closes the door again.
+      if (!already) {
+        const needs = await sessionGate(pool, s.id, reg.id);
+        if (needs) return res.json({ registrant: pick(reg), blocked: true, needs_addon: needs });
+      }
       // capacity: count currently-in (or ever-in if no check-out flow)
       if (!already && s.capacity) {
         const { rows: cc } = await pool.query(
@@ -934,6 +941,11 @@ export default function programRoutes(pool) {
             await pool.query(`UPDATE session_check_ins SET checked_out_at = COALESCE(checked_out_at, $3) WHERE session_id = $1 AND registrant_id = $2 AND checked_in_at IS NOT NULL`, [s.id, rid, at]);
           } else {
             await pool.query(`UPDATE session_check_ins SET checked_in_at = COALESCE(checked_in_at, $3), checked_out_at = NULL WHERE session_id = $1 AND registrant_id = $2`, [s.id, rid, at]);
+            // Offline, the door already let them in: recorded as it happened,
+            // and flagged so the desk sees who entered a gated session without
+            // the add-on.
+            const needs = await sessionGate(pool, s.id, rid);
+            if (needs) { results.push({ key, ok: true, needs_addon: needs }); continue; }
           }
           results.push({ key, ok: true });
         } catch (e) { results.push({ key, ok: false, error: e.message }); }

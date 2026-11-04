@@ -21,6 +21,9 @@ import { saveRegistrationAnswers } from '../registration-answers.js';
 import { eventOrigin } from '../lib/deployment.js';
 import { linkVisitor } from '../personalize.js';
 import { completeDraft } from '../recovery.js';
+import { attendeeViewer } from '../attendee-auth.js';
+import { addonsOf } from '../addons.js';
+import { localize, t as tr, tf } from '../i18n.js';
 import {
   findExhibitorOrderForWebhook, verifyExhibitorCallback, settleExhibitorOrder, expireExhibitorHolds,
 } from '../exhibitor-orders.js';
@@ -248,7 +251,8 @@ export function ticketsAdminRoutes(pool) {
         `SELECT t.*,
           COALESCE((SELECT jsonb_agg(jsonb_build_object('id',p.id,'name',p.name,'price',p.price,'starts_at',p.starts_at,'ends_at',p.ends_at,'ends_after_sold',p.ends_after_sold,'sort_order',p.sort_order) ORDER BY p.sort_order)
                     FROM ticket_price_phases p WHERE p.ticket_id = t.id), '[]'::jsonb) AS phases,
-          COALESCE((SELECT jsonb_agg(attendee_type_id) FROM ticket_attendee_types WHERE ticket_id = t.id), '[]'::jsonb) AS attendee_type_ids
+          COALESCE((SELECT jsonb_agg(attendee_type_id) FROM ticket_attendee_types WHERE ticket_id = t.id), '[]'::jsonb) AS attendee_type_ids,
+          COALESCE((SELECT jsonb_agg(session_id) FROM ticket_sessions WHERE ticket_id = t.id), '[]'::jsonb) AS session_ids
          FROM tickets t WHERE t.event_id = $1 ORDER BY t.sort_order, t.created_at`, [ev.id]);
       res.json(rows);
     } catch (e) { next(e); }
@@ -279,6 +283,7 @@ export function ticketsAdminRoutes(pool) {
       currency: CURRENCIES.includes(b.currency) ? b.currency : null,
       sales_start: b.sales_start || null, sales_end: b.sales_end || null,
       visible: b.visible !== false, disabled: !!b.disabled,
+      sold_as: b.sold_as === 'addon' ? 'addon' : 'registration',
     };
     let ticketId = id;
     if (id) {
@@ -300,6 +305,15 @@ export function ticketsAdminRoutes(pool) {
         `INSERT INTO ticket_price_phases (ticket_id, name, price, starts_at, ends_at, ends_after_sold, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
         [ticketId, p.name || null, Number(p.price) || 0, p.starts_at || null, p.ends_at || null,
          parseInt(p.ends_after_sold, 10) > 0 ? parseInt(p.ends_after_sold, 10) : null, i++]);
+    }
+    // What an add-on unlocks: this event's sessions only. A registration
+    // ticket unlocks nothing, so switching one back clears its gates.
+    if (Array.isArray(b.session_ids) || cols.sold_as !== 'addon') {
+      await client.query(`DELETE FROM ticket_sessions WHERE ticket_id = $1`, [ticketId]);
+      if (cols.sold_as === 'addon') await client.query(
+        `INSERT INTO ticket_sessions (ticket_id, session_id)
+         SELECT $1, id FROM sessions WHERE event_id = $2 AND id = ANY($3::uuid[]) ON CONFLICT DO NOTHING`,
+        [ticketId, ev.id, (b.session_ids || []).filter(x => /^[0-9a-f-]{36}$/i.test(String(x)))]);
     }
     if (Array.isArray(b.attendee_type_ids)) {
       await client.query(`DELETE FROM ticket_attendee_types WHERE ticket_id = $1`, [ticketId]);
@@ -693,7 +707,7 @@ export function paymentsPublicRoutes(pool) {
                     FROM ticket_price_phases p WHERE p.ticket_id = t.id), '[]'::jsonb) AS phases,
           (SELECT count(*) FROM ticket_attendee_types WHERE ticket_id = t.id) AS type_restrictions,
           EXISTS(SELECT 1 FROM ticket_attendee_types WHERE ticket_id = t.id AND attendee_type_id = $2) AS type_match
-         FROM tickets t WHERE t.event_id = $1 AND t.visible = true AND t.disabled = false ORDER BY t.sort_order`,
+         FROM tickets t WHERE t.event_id = $1 AND t.visible = true AND t.disabled = false AND t.sold_as = 'registration' ORDER BY t.sort_order`,
         [req.event.id, atid]);
       const now = new Date();
       const taken = await takenByTicket(pool, rows.map(t => t.id));
@@ -788,6 +802,8 @@ export function paymentsPublicRoutes(pool) {
       for (const sel of items) {
         const t = (await client.query(`SELECT * FROM tickets WHERE id = $1 AND event_id = $2`, [sel.ticket_id, ev.id])).rows[0];
         if (!t) return res.status(400).json({ error: 'Invalid ticket' });
+        // An add-on is sold to someone already registered, through an offer.
+        if (t.sold_as === 'addon') return res.status(400).json({ error: `“${t.name}” is sold after registration` });
         if (!isOnSale(t, now)) return res.status(409).json({ error: `“${t.name}” is not on sale` });
         // attendee-type gate
         const restr = (await client.query(`SELECT count(*)::int n, bool_or(attendee_type_id = $2) AS m FROM ticket_attendee_types WHERE ticket_id = $1`, [t.id, attendee_type_id || null])).rows[0];
@@ -962,7 +978,7 @@ export function paymentsPublicRoutes(pool) {
   router.get('/orders/:id/status', async (req, res, next) => {
     try {
       const { rows } = await pool.query(
-        `SELECT o.status, o.invoice_number, o.registrant_id, o.buyer_email, r.lang, e.id AS event_id, e.share_card
+        `SELECT o.status, o.invoice_number, o.registrant_id, o.buyer_email, o.kind, o.offer_id, r.lang, e.id AS event_id, e.share_card
            FROM orders o LEFT JOIN registrants r ON r.id = o.registrant_id
            LEFT JOIN events e ON e.id = o.event_id
           WHERE o.id = $1`, [req.params.id]);
@@ -970,6 +986,8 @@ export function paymentsPublicRoutes(pool) {
       const o = rows[0];
       // A paid ticket's return page gets the same share buttons the free
       // thank-you page does (routes/share.js).
+      // An add-on is not a registration: no share card, no group upsell.
+      if (o.kind === 'addon') return res.json({ status: o.status, invoice_number: o.invoice_number, kind: 'addon', offer_id: o.offer_id });
       const grant = o.status === 'paid'
         ? issueShareGrant({ id: o.event_id, share_card: o.share_card }, o.registrant_id, o.lang) : null;
       // One person from a work address, at an event with a group rate: say the
@@ -1059,7 +1077,230 @@ export function paymentsPublicRoutes(pool) {
       [candidates, gatewayRef])).rows[0] || null;
   }
 
+  // ── offers: selling after registration (docs/FOLLOW_UPS.md P3) ──────────
+  router.get('/offers/:id', withEvent, async (req, res, next) => {
+    try {
+      const data = await loadOffer(pool, req.event, { id: req.params.id, req, lang: req.lang });
+      if (!data) return res.status(404).json({ error: tr(req.lang, 'Offer not found') });
+      const { buyer, ...out } = data;
+      res.json(out);
+    } catch (e) { next(e); }
+  });
+
+  // Checkout on an EXISTING registration. Same pricing, same row locks, same
+  // gateways as /checkout; what differs is who the order belongs to (the
+  // buyer's registrant, orders.kind = 'addon') and that it creates nobody but
+  // the guests. settlePaidOrder/refundOrder branch on kind for that reason.
+  router.post('/offers/:id/checkout', checkoutLimiter, withEvent, async (req, res, next) => {
+    const client = await pool.connect();
+    let released = false;
+    try {
+      const ev = req.event;
+      const T = (s) => tr(req.lang, s);
+      const data = await loadOffer(pool, ev, { id: req.params.id, req, lang: req.lang });
+      if (!data) return res.status(404).json({ error: T('Offer not found') });
+      if (!data.viewer) return res.status(401).json({ error: T('Open the personal link from your email to buy from this offer.') });
+      if (data.closed) return res.status(409).json({ error: data.closed });
+      const buyer = data.buyer;
+      const { provider_id, items = [], guests = [] } = req.body || {};
+      if (!Array.isArray(items) || !items.length) return res.status(400).json({ error: T('Choose something to buy.') });
+
+      const offered = new Map(data.tickets.map(x => [x.id, x]));
+      const lineItems = [];
+      const seen = new Set();
+      let guestTicket = null;
+      for (const sel of items) {
+        const o = offered.get(sel && sel.ticket_id);
+        if (!o) return res.status(400).json({ error: T('That ticket is not part of this offer.') });
+        if (seen.has(o.id)) continue;
+        seen.add(o.id);
+        if (!o.available) return res.status(409).json({ error: o.unavailable });
+        if (o.sold_as === 'registration') {
+          if (guestTicket) return res.status(400).json({ error: T('Choose one ticket for your guests.') });
+          guestTicket = o;
+        }
+        // An add-on is one per person; a guest ticket is one per guest.
+        lineItems.push({ ticket_id: o.id, quantity: o.sold_as === 'addon' ? 1 : 0 });
+      }
+      const group = guestTicket ? normalizeParty(guests, { leaderEmail: buyer.email }) : { members: [] };
+      if (group.error) return res.status(422).json({ error: group.error });
+      if (guestTicket) {
+        if (!group.members.length) return res.status(422).json({ error: T('Add the name and email of each guest.') });
+        const li = lineItems.find(l => l.ticket_id === guestTicket.id);
+        li.quantity = group.members.length;
+        if (li.quantity > guestTicket.per_order_max) {
+          return res.status(400).json({ error: `“${guestTicket.name}”: at most ${guestTicket.per_order_max} guests` });
+        }
+        // A guest already on the list is refused by name. Rows this buyer's own
+        // unpaid attempts left behind are cleared, so a declined card can be
+        // retried; one still inside its payment hold is not.
+        const emails = group.members.map(m => m.email.toLowerCase());
+        const { rows: taken } = await pool.query(
+          `SELECT r.id, r.email, r.group_leader_id, r.status, o.kind, o.status AS order_status, o.hold_expires_at
+             FROM registrants r LEFT JOIN orders o ON o.id = r.order_id
+            WHERE r.event_id = $1 AND lower(r.email) = ANY($2::text[])`, [ev.id, emails]);
+        const stale = taken.filter(r => r.group_leader_id === buyer.id && r.kind === 'addon'
+          && r.order_status !== 'paid' && (r.order_status !== 'pending' || new Date(r.hold_expires_at) < new Date()));
+        const blocking = taken.filter(r => !stale.includes(r));
+        if (blocking.length) {
+          const inFlight = blocking.find(r => r.group_leader_id === buyer.id && r.order_status === 'pending');
+          return res.status(409).json({ error: inFlight
+            ? T('A payment for these guests is still in progress. Try again in a few minutes.')
+            : tf(req.lang, '{email} is already registered for this event.', { email: blocking[0].email }) });
+        }
+        if (stale.length) await pool.query(`DELETE FROM registrants WHERE id = ANY($1::uuid[])`, [stale.map(r => r.id)]);
+      }
+
+      const settings = (await pool.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };
+      const now = new Date();
+      const priced = await priceSelection(pool, ev.id, lineItems, { now, eventCurrency: settings.currency || 'EGP' });
+      if (priced.error) return res.status(priced.status).json({ error: priced.error });
+      lineItems.splice(0, lineItems.length, ...priced.lines);
+      const totals = computeOrder(lineItems, settings);
+
+      // A free selection (an RSVP to a limited free dinner) needs no gateway.
+      let prov = null, adapter = null;
+      if (totals.total > 0) {
+        prov = (await pool.query(
+          `SELECT p.* FROM event_enabled_providers ep JOIN tenant_payment_providers p ON p.id = ep.provider_id
+           WHERE ep.event_id = $1 AND p.id = $2 AND p.is_active = true`, [ev.id, provider_id])).rows[0];
+        if (!prov) return res.status(400).json({ error: T('Selected payment method is not available') });
+        adapter = getAdapter(prov.provider);
+        if (!adapter.implemented) return res.status(400).json({ error: `${prov.provider} payments are not available yet` });
+        if (!(adapter.currencies || []).includes(priced.currency)) {
+          return res.status(400).json({ error: `${adapter.label || prov.provider} cannot take payment in ${priced.currency}. Choose another payment method.` });
+        }
+      }
+
+      await client.query('BEGIN');
+      // Stock and price re-read under the ticket locks, as /checkout does.
+      const locked = await priceSelection(client, ev.id, lineItems, { now, eventCurrency: settings.currency || 'EGP', forUpdate: true });
+      for (const li of lineItems) {
+        const tk = li.ticket;
+        if (tk.quantity_limit != null && (locked.taken.get(tk.id) || 0) + li.quantity > tk.quantity_limit) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({ error: tf(req.lang, '“{name}” is sold out.', { name: tk.name }) });
+        }
+      }
+      if (locked.lines.some((l, i) => l.unit_price !== lineItems[i].unit_price)) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'The price changed while you were checking out. Please review the new total.', price_changed: true });
+      }
+      // Bought twice in two tabs: the add-on is checked again under the lock.
+      const held = new Set((await addonsOf(client, buyer.id)).map(a => a.id));
+      const dup = lineItems.find(l => l.ticket.sold_as === 'addon' && held.has(l.ticket_id));
+      if (dup) { await client.query('ROLLBACK'); return res.status(409).json({ error: tf(req.lang, 'You already have “{name}”.', { name: dup.ticket_name }) }); }
+
+      const holdExpires = new Date(now.getTime() + ((adapter && adapter.holdMinutes) || HOLD_MINUTES) * 60000);
+      const order = (await client.query(
+        `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total,
+           provider, provider_id, idempotency_key, hold_expires_at, price_breakdown, kind, offer_id)
+         VALUES ($1,$2,$3,$4,'pending',$5,$6,$7,$8,$9,$10,$11,$12,$13,'addon',$14) RETURNING *`,
+        [ev.id, buyer.id, buyer.full_name, buyer.email, priced.currency, totals.subtotal, totals.tax_amount, totals.total,
+         prov ? prov.provider : 'free', prov ? prov.id : null, crypto.randomUUID(), holdExpires,
+         breakdownOf(lineItems, totals, { code: null, amount: 0 }, priced.currency), data.offer.id])).rows[0];
+      for (const li of lineItems) await client.query(
+        `INSERT INTO order_items (order_id, ticket_id, ticket_name, unit_price, quantity, line_total) VALUES ($1,$2,$3,$4,$5,$6)`,
+        [order.id, li.ticket_id, li.ticket_name, li.unit_price, li.quantity, li.line_total]);
+      if (group.members.length) {
+        await createParty(client, ev, { ...buyer, ticket_id: guestTicket.id }, group.members,
+          { status: 'pending', paymentStatus: 'pending', orderId: order.id });
+      }
+      await client.query('COMMIT');
+      client.release(); released = true;
+
+      const back = `${publicOrigin(req) || ''}/payment/return?order=${order.id}`;
+      if (!adapter) {
+        await settlePaidOrder(pool, order, { status: 'paid', provider_payment_id: 'free' });
+        await markOfferDone(pool, data.offer.id, buyer.id);
+        return res.json({ order_id: order.id, paid: true, redirect_url: back });
+      }
+      try {
+        const creds = decryptJson(prov.credentials_enc);
+        const checkout = await adapter.createCheckout({
+          creds, currency: priced.currency, amount: totals.total, merchantOrderId: order.id,
+          buyer: { full_name: buyer.full_name, email: buyer.email, phone: buyer.phone }, items: lineItems,
+          origin: publicOrigin(req),
+        });
+        await pool.query(`UPDATE orders SET provider_ref = $1, updated_at = now() WHERE id = $2`, [checkout.provider_ref, order.id]);
+        res.json({ order_id: order.id, redirect_url: checkout.redirect_url });
+      } catch (gwErr) {
+        await pool.query(`UPDATE orders SET status = 'failed', error_message = $2, updated_at = now() WHERE id = $1`, [order.id, String(gwErr.message).slice(0, 500)]);
+        res.status(502).json({ error: 'Could not start payment. Please try again.', detail: gwErr.message });
+      }
+    } catch (e) {
+      if (!released) await client.query('ROLLBACK').catch(() => {});
+      next(e);
+    } finally { if (!released) client.release(); }
+  });
+
   return router;
+}
+
+// An offer, as its page, the app and the checkout all see it. null when there
+// is no such offer on this event, or it is a draft. `buyer` is the full
+// registrant row and never leaves the server (the GET strips it).
+export async function loadOffer(pool, event, { id, req = null, lang = 'en' } = {}) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''))) return null;
+  const offer = (await pool.query(`SELECT * FROM offers WHERE id = $1 AND event_id = $2`, [id, event.id])).rows[0];
+  if (!offer || offer.status === 'draft') return null;
+  const L = lang === 'ar' ? 'ar' : 'en';
+  const T = (s) => tr(L, s);
+  const viewer = await attendeeViewer(pool, event, req);
+  const buyer = viewer
+    ? (await pool.query(`SELECT * FROM registrants WHERE id = $1 AND event_id = $2`, [viewer.id, event.id])).rows[0] || null
+    : null;
+  let closed = offer.status !== 'open' ? T('This offer has ended.') : null;
+  if (!closed && buyer && buyer.status !== 'confirmed') closed = T('This offer is for confirmed attendees.');
+  if (!closed && buyer && offer.restricted) {
+    const sent = (await pool.query(`SELECT 1 FROM outreach WHERE offer_id = $1 AND registrant_id = $2`, [offer.id, buyer.id])).rowCount;
+    if (!sent) closed = T('This offer was not sent to you.');
+  }
+
+  const { rows: tks } = await pool.query(
+    `SELECT t.*, COALESCE((SELECT jsonb_agg(jsonb_build_object('name',p.name,'price',p.price,'starts_at',p.starts_at,'ends_at',p.ends_at,'ends_after_sold',p.ends_after_sold,'sort_order',p.sort_order) ORDER BY p.sort_order)
+              FROM ticket_price_phases p WHERE p.ticket_id = t.id), '[]'::jsonb) AS phases,
+            COALESCE((SELECT array_agg(attendee_type_id) FROM ticket_attendee_types WHERE ticket_id = t.id), '{}') AS type_ids,
+            COALESCE((SELECT jsonb_agg(s.title ORDER BY s.starts_at) FROM ticket_sessions ts JOIN sessions s ON s.id = ts.session_id WHERE ts.ticket_id = t.id), '[]'::jsonb) AS unlocks
+       FROM tickets t WHERE t.event_id = $1 AND t.id = ANY($2::uuid[]) AND NOT t.disabled
+      ORDER BY array_position($2::uuid[], t.id)`, [event.id, offer.ticket_ids]);
+  const now = new Date();
+  const taken = await takenByTicket(pool, tks.map(x => x.id));
+  const held = buyer ? new Set((await addonsOf(pool, buyer.id)).map(a => a.id)) : new Set();
+  const tickets = tks.map(x => {
+    const sold = taken.get(x.id) || 0;
+    const p = resolvePrice(x, x.phases, { now, sold });
+    const left = x.quantity_limit != null ? Math.max(0, x.quantity_limit - sold) : null;
+    const unavailable = !isOnSale(x, now) ? T('Not on sale right now.')
+      : left === 0 ? T('Sold out.')
+      : x.sold_as === 'addon' && held.has(x.id) ? T('You already have this.')
+      : buyer && x.type_ids.length && !x.type_ids.includes(buyer.attendee_type_id) ? T('Not available for your registration type.')
+      : null;
+    return {
+      id: x.id, name: x.name, description: x.description, sold_as: x.sold_as, currency: x.currency || null,
+      price: p.unit, left, per_order_max: x.sold_as === 'addon' ? 1 : x.per_order_max,
+      unlocks: x.unlocks, owned: held.has(x.id), available: !unavailable, unavailable,
+    };
+  });
+  const methods = (await pool.query(
+    `SELECT p.id AS provider_id, p.provider, p.label FROM event_enabled_providers ep
+     JOIN tenant_payment_providers p ON p.id = ep.provider_id
+     WHERE ep.event_id = $1 AND p.is_active = true ORDER BY ep.sort_order`, [event.id])).rows
+    .map(m => ({ ...m, currencies: getAdapter(m.provider)?.currencies || [] }));
+  const head = localize(offer, L, ['title', 'message']);
+  const cur = (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id = $1`, [event.id])).rows[0];
+  return {
+    offer: { id: offer.id, title: head.title, message: head.message },
+    tickets, payment_methods: methods, currency: (cur && cur.currency) || 'EGP',
+    viewer: buyer ? { name: buyer.full_name } : null,
+    closed, buyer,
+  };
+}
+
+// Bought from an offer: its prompt in the app is done.
+async function markOfferDone(db, offerId, registrantId) {
+  if (offerId) await db.query(
+    `UPDATE outreach SET done_at = now() WHERE offer_id = $1 AND registrant_id = $2 AND done_at IS NULL`, [offerId, registrantId]);
 }
 
 // Cron (server.js CRON_JOBS): expire stale unpaid holds so their inventory frees
@@ -1108,7 +1349,13 @@ export async function settlePaidOrder(pool, order, verified) {
     // The buyer AND anyone registered under them (migration 083). With a NULL
     // registrant_id — a submission fee, a booth — neither side matches and
     // this no-ops exactly as it did before groups existed.
-    await client.query(
+    // An add-on order sits on an EXISTING registration: confirming "the buyer
+    // and their party" there would bring back a cancelled delegate. It
+    // confirms only the guests it created itself, which carry its order_id.
+    if (order.kind === 'addon') await client.query(
+      `UPDATE registrants SET status = 'confirmed', payment_status = 'paid'
+        WHERE order_id = $1 AND status = 'pending'`, [order.id]);
+    else await client.query(
       `UPDATE registrants SET status = 'confirmed', payment_status = 'paid'
         WHERE id = $1 OR group_leader_id = $1`, [order.registrant_id]);
     // Count the promo redemption exactly once, now that the order is really paid.
@@ -1125,6 +1372,7 @@ export async function settlePaidOrder(pool, order, verified) {
         `UPDATE submissions SET fee_status = 'paid', fee_paid_at = now(), fee_order_id = $2
           WHERE id = $1`, [order.submission_id, order.id]);
     }
+    if (order.kind === 'addon') await markOfferDone(client, order.offer_id, order.registrant_id);
     await client.query('COMMIT');
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; } finally { client.release(); }
 
@@ -1153,7 +1401,10 @@ export async function settlePaidOrder(pool, order, verified) {
     // The buyer first, then their party. A group order pays for twenty tickets
     // and twenty people each need their own QR at their own address — the
     // coordinator's inbox is not a distribution list.
-    const { rows: party } = await pool.query(
+    // shortcut: an add-on buyer gets no receipt email (the app and their offer page show it); add one if organizers ask.
+    const { rows: party } = order.kind === 'addon'
+      ? await pool.query(`SELECT * FROM registrants WHERE order_id = $1 AND id <> $2 ORDER BY registered_at`, [order.id, order.registrant_id])
+      : await pool.query(
       `SELECT * FROM registrants WHERE id = $1 OR group_leader_id = $1
         ORDER BY (id = $1) DESC, registered_at`, [order.registrant_id]);
     for (const reg of (ev ? party : [])) {
@@ -1225,7 +1476,10 @@ export async function refundOrder(pool, order, { amount, reason, by } = {}) {
       // The party goes with the payment. Refunding a delegation and leaving
       // nineteen confirmed attendees is nineteen badges printed for people
       // who are not coming.
-      if (order.registrant_id) await client.query(
+      if (order.kind === 'addon') await client.query(
+        `UPDATE registrants SET status='cancelled', payment_status='refunded'
+          WHERE order_id = $1 AND id <> $2`, [order.id, order.registrant_id]);
+      else if (order.registrant_id) await client.query(
         `UPDATE registrants SET status='cancelled', payment_status='refunded'
           WHERE id = $1 OR group_leader_id = $1`, [order.registrant_id]);
       // A fully refunded order returns its promo redemption to the pool.

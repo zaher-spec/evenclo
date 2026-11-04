@@ -14,6 +14,9 @@ import { localeFor } from '../i18n.js';
 import { BUILTIN_EMAIL_DEFAULTS } from '../email-defaults.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { streamPrivateFile, deletePrivateFile } from '../private-upload.js';
+import { addonsOf } from '../addons.js';
+import { resolveAudience } from '../segments.js';
+import { answerToText } from '../survey-model.js';
 
 // Attendee Management v1 — dashboard-side registrant API.
 // Everything here requires a tenant session and event ownership.
@@ -336,13 +339,28 @@ export default function registrantsRoutes(pool) {
          LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
          WHERE ${where.join(' AND ')} ORDER BY r.registered_at DESC`, vals);
 
+      // After registration (docs/FOLLOW_UPS.md P4): what they bought, and what
+      // they answered in every survey that is not anonymous. Read live, never
+      // copied onto the registrant.
+      const { rows: sq } = await pool.query(
+        `SELECT q.id, s.title || ': ' || q.label AS label FROM survey_questions q JOIN surveys s ON s.id = q.survey_id
+          WHERE s.event_id = $1 AND NOT s.anonymous AND q.active ORDER BY s.created_at, q.sort_order`, [ev.id]);
+      const { rows: extra } = await pool.query(
+        `SELECT r.id,
+           (SELECT string_agg(DISTINCT oi.ticket_name, '|') FROM orders o JOIN order_items oi ON oi.order_id = o.id
+             WHERE o.registrant_id = r.id AND o.kind = 'addon' AND o.status = 'paid') AS addons,
+           (SELECT jsonb_object_agg(sa.question_id, sa.value) FROM survey_responses sr
+              JOIN survey_answers sa ON sa.response_id = sr.id JOIN surveys s ON s.id = sr.survey_id AND NOT s.anonymous
+             WHERE sr.registrant_id = r.id) AS answers
+         FROM registrants r WHERE r.id = ANY($1::uuid[])`, [rows.map(r => r.id)]);
+      const extraOf = new Map(extra.map(x => [x.id, x]));
       const esc = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
       // registered_by is empty for everyone who registered themselves. It is
       // here because a ministry that booked twenty delegates asks for exactly
       // this column when reconciling one invoice against twenty badges.
       const head = ['email','full_name','company','attendee_type','status','tags','notes','checked_in_at','registered_at',
                     'registered_by',
-                    ...fields.map(f => f.label)];
+                    ...fields.map(f => f.label), 'add_ons', ...sq.map(q => q.label)];
       const lines = [head.map(esc).join(',')];
       for (const r of rows) {
         lines.push([
@@ -356,6 +374,8 @@ export default function registrantsRoutes(pool) {
             if (unitField && f.id === unitField.id) return (v && unitCodes[v]) || v || '';
             return Array.isArray(v) ? v.join('|') : (v == null ? '' : v);
           }),
+          (extraOf.get(r.id) || {}).addons || '',
+          ...sq.map(q => { const a = (extraOf.get(r.id) || {}).answers; return a && q.id in a ? answerToText(a[q.id]) : ''; }),
         ].map(esc).join(','));
       }
       res.setHeader('Content-Type', 'text/csv; charset=utf-8');
@@ -548,6 +568,36 @@ export default function registrantsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // Everything after registration, for the attendee drawer: add-ons, answers
+  // to surveys that are not anonymous, and the segments they are in now.
+  router.get('/registrants2/:id/follow-ups', requireTenantUser, async (req, res, next) => {
+    try {
+      const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
+      if (!reg) return res.status(404).json({ error: 'Registrant not found' });
+      const { rows: answers } = await pool.query(
+        `SELECT s.id AS survey_id, s.title, sr.submitted_at, q.label, sa.value
+           FROM survey_responses sr JOIN surveys s ON s.id = sr.survey_id AND NOT s.anonymous
+           JOIN survey_answers sa ON sa.response_id = sr.id JOIN survey_questions q ON q.id = sa.question_id
+          WHERE sr.registrant_id = $1 ORDER BY sr.submitted_at, q.sort_order`, [reg.id]);
+      const surveys = [];
+      for (const a of answers) {
+        let s = surveys.find(x => x.survey_id === a.survey_id);
+        if (!s) surveys.push(s = { survey_id: a.survey_id, title: a.title, submitted_at: a.submitted_at, answers: [] });
+        s.answers.push({ label: a.label, value: answerToText(a.value) });
+      }
+      const { rows: segs } = await pool.query(`SELECT id, name FROM segments WHERE event_id = $1 ORDER BY created_at`, [reg.event_id]);
+      const inSegs = [];
+      // shortcut: one query per segment; fine for tens of segments per event.
+      for (const s of segs) {
+        const w = await resolveAudience(pool, reg.event_id, { segment_ids: [s.id] }, 3);
+        const { rowCount } = await pool.query(
+          `SELECT 1 FROM registrants r WHERE r.event_id = $1 AND r.id = $2 AND ${w.where}`, [reg.event_id, reg.id, ...w.params]);
+        if (rowCount) inSegs.push(s);
+      }
+      res.json({ addons: await addonsOf(pool, reg.id), surveys, segments: inSegs });
+    } catch (err) { next(err); }
+  });
+
   router.get('/registrants2/:id/communications', requireTenantUser, async (req, res, next) => {
     try {
       const reg = await ownRegistrant(req.params.id, req.user.tenant_id);
@@ -680,6 +730,7 @@ export default function registrantsRoutes(pool) {
       }
       res.json({
         registrant: reg,
+        addons: await addonsOf(pool, reg.id),
         already_checked_in: already,
         reentry,
         blocked,                              // cancelled/rejected — surfaced as a warning, not checked in

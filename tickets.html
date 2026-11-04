@@ -206,6 +206,8 @@ async function loadAll(){
     api('/events/'+eventId+'/attendee-types').catch(()=>[]),
     api('/events/'+eventId+'/tickets'),
   ]);
+  // Sessions an add-on can unlock; every session, including those without door scanning yet.
+  state.sessions=await api('/events/'+eventId+'/checkin/sessions?all=1').catch(()=>[]);
   state.settings=ps.settings; state.enabledIds=new Set((ps.enabled_providers||[]).map(p=>p.provider_id));
   state.providers=provs; state.catalog=cat; state.types=types||[]; state.tickets=tks;
   fillSettings(); renderProviders(); renderTickets();
@@ -296,7 +298,7 @@ function renderTickets(){
     const sales=(t.sales_start||t.sales_end)?` · sale ${fmtDate(t.sales_start)||'…'}→${fmtDate(t.sales_end)||'…'}`:'';
     const price=t.kind==='free'?'<span class="tk-price" style="color:var(--ok)">Free</span>':`<span class="tk-price">${esc(tcur)} ${money(t.base_price)}</span>`;
     return `<div class="tk ${t.disabled?'disabled-row':''}">
-      <div class="tk-main"><div class="tk-name">${esc(t.name)}${t.kind==='free'?'<span class="badge free">free</span>':''}${!t.visible?'<span class="badge hid">hidden</span>':''}${t.disabled?'<span class="badge hid">disabled</span>':''}</div>
+      <div class="tk-main"><div class="tk-name">${esc(t.name)}${t.sold_as==='addon'?'<span class="badge hid">add-on</span>':''}${t.kind==='free'?'<span class="badge free">free</span>':''}${!t.visible?'<span class="badge hid">hidden</span>':''}${t.disabled?'<span class="badge hid">disabled</span>':''}</div>
         <div class="tk-meta">${esc(t.public_id)} · ${vis}${phases}${limit}${group}${sales}</div></div>
       ${price}
       <div class="tk-actions">
@@ -327,6 +329,9 @@ function openTicketWizard(t){
       <label>Type</label>
       <select id="tk-kind"><option value="paid" ${g.kind!=='free'?'selected':''}>Paid</option><option value="free" ${g.kind==='free'?'selected':''}>Free</option></select>
       <label>Description</label><textarea id="tk-desc" rows="2">${t?esc(t.description||''):''}</textarea>
+      <label>Sold</label>
+      <select id="tk-soldas"><option value="registration" ${g.sold_as!=='addon'?'selected':''}>At registration</option><option value="addon" ${g.sold_as==='addon'?'selected':''}>After registration, as an add-on (through Offers)</option></select>
+      <p class="hint">An add-on never shows on the registration form. Registered attendees buy it from an offer, by email, WhatsApp or the app.</p>
     </div>
     <div class="wiz-step" data-w="1">
       <div id="tk-price-wrap">
@@ -356,6 +361,10 @@ function openTicketWizard(t){
       </div>
       <label style="margin-top:12px;">Visible to attendee types <span class="hint" style="font-weight:400">— none selected = all types</span></label>
       <div class="check-list">${state.types.length?state.types.map(ty=>`<label><input type="checkbox" class="tk-type" value="${ty.id}" ${(t&&(t.attendee_type_ids||[]).includes(ty.id))?'checked':''}/> ${esc(ty.name)}</label>`).join(''):'<span class="hint">No attendee types defined — this ticket shows to everyone.</span>'}</div>
+      <div id="tk-unlocks" style="${g.sold_as==='addon'?'':'display:none;'}">
+        <label style="margin-top:12px;">Sessions it unlocks <span class="hint" style="font-weight:400">— a ticked session lets in only people who bought an add-on that unlocks it, at session check-in</span></label>
+        <div class="check-list">${(state.sessions||[]).length?state.sessions.map(s=>`<label><input type="checkbox" class="tk-sess" value="${s.id}" ${(t&&(t.session_ids||[]).includes(s.id))?'checked':''}/> ${esc(s.title)}</label>`).join(''):'<span class="hint">No sessions on the program yet.</span>'}</div>
+      </div>
     </div>
     <div class="modal-foot">
       <button class="btn" id="wiz-back" style="display:none;">← Back</button>
@@ -371,6 +380,7 @@ function openTicketWizard(t){
   $('tk-price-wrap').style.display=$('tk-kind').value==='free'?'none':'';
   $('tk-addphase').onclick=()=>{ wiz.phases.push({name:'',price:'',starts_at_local:'',ends_at_local:''}); renderPhases(); };
   $('tk-group').onchange=()=>{ $('tk-grouprange').style.display=$('tk-group').checked?'grid':'none'; };
+  $('tk-soldas').onchange=()=>{ $('tk-unlocks').style.display=$('tk-soldas').value==='addon'?'':'none'; };
   $('wiz-back').onclick=()=>gotoStep(wiz.step-1);
   $('wiz-next').onclick=()=>{ if(wiz.step<2)gotoStep(wiz.step+1); else saveTicket(); };
 }
@@ -414,6 +424,8 @@ async function saveTicket(){
     group_min_qty:$('tk-group').checked&&$('tk-gmin').value!==''?parseInt($('tk-gmin').value,10):null,
     group_unit_price:$('tk-group').checked&&$('tk-gprice').value!==''?parseFloat($('tk-gprice').value):null,
     attendee_type_ids:[...document.querySelectorAll('.tk-type:checked')].map(c=>c.value),
+    sold_as:$('tk-soldas').value,
+    session_ids:[...document.querySelectorAll('.tk-sess:checked')].map(c=>c.value),
     visible:true,
   };
   if(!body.name){ gotoStep(0); return toast('Ticket name is required',1); }

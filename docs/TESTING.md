@@ -84,6 +84,14 @@ node scripts/test-trivia.mjs         # trivia: THE answer fence, the Arabic
                                      # index rule, the per-question weight
 node scripts/test-group-registration.mjs  # delegations: one address per person,
                                      # tickets == people
+node scripts/test-audience.mjs       # audience.js, no DB: sanitizing, placeholder
+                                     # numbering, segment recursion, pasted contacts
+node scripts/test-segments.mjs       # DB: answer filters, sub-segments, hand edits,
+                                     # imports, in-app prompts, mandatory surveys; an
+                                     # anonymous survey never picks anyone out
+node scripts/test-offers.mjs         # DB: add-ons and guest tickets on an existing
+                                     # registration; settlement/refund never touch the
+                                     # buyer (or revive a cancelled delegate); session gate
 node scripts/test-site-copy.mjs      # the copy desk: the markup allowlist, and
                                      # the public read never touching a draft
 node scripts/test-share-card.mjs     # "I'm attending" posts: the card, X's count,

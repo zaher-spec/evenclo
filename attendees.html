@@ -392,6 +392,7 @@ function openEditor(reg){
     <label>Notes (internal)</label><textarea id="e-notes" style="width:100%;min-height:70px;">${esc(reg?reg.notes||'':'')}</textarea>
     ${!reg ? `<label style="display:flex;gap:7px;align-items:center;cursor:pointer;margin-top:14px;"><input type="checkbox" id="e-send" style="width:auto;" checked /> Send confirmation email with QR ticket</label>` : `
       <label style="display:flex;gap:7px;align-items:center;cursor:pointer;margin-top:14px;"><input type="checkbox" id="e-checked" style="width:auto;" ${reg.checked_in_at?'checked':''} /> Checked in</label>
+      <div style="margin-top:16px;"><label style="margin:0 0 4px;">After registration</label><div id="e-follow"><p class="note">Loading…</p></div></div>
       <div style="margin-top:16px;"><label style="margin:0 0 4px;">Email history</label><div id="e-comms"><p class="note">Loading…</p></div>
       <button class="btn" id="e-resend" style="margin-top:8px;width:100%;">Resend confirmation + QR ticket</button>
       <div style="display:flex;gap:8px;margin-top:14px;">
@@ -445,7 +446,21 @@ function openEditor(reg){
       catch(err){ toast(err.message, true); }
     });
     loadComms(reg.id);
+    loadFollowUps(reg.id);
   }
+}
+// Add-ons bought, answers to later surveys (never anonymous ones), and the
+// segments they are in right now.
+async function loadFollowUps(id){
+  try {
+    const d = await api(`/registrants2/${id}/follow-ups`);
+    const parts = [];
+    if (d.segments.length) parts.push(`<p class="note" style="color:var(--text);margin-top:0;">Segments: ${d.segments.map(s=>esc(s.name)).join(', ')}</p>`);
+    if (d.addons.length) parts.push(`<p class="note" style="color:var(--text);margin-top:0;">Add-ons: ${d.addons.map(a=>esc(a.name)).join(', ')}</p>`);
+    d.surveys.forEach(s=>parts.push(`<div class="comm-row" style="display:block;"><b>${esc(s.title)}</b>
+      ${s.answers.map(a=>`<div style="font-size:12.5px;margin-top:3px;"><span style="color:var(--muted);">${esc(a.label)}:</span> ${esc(a.value)}</div>`).join('')}</div>`));
+    $('e-follow').innerHTML = parts.join('') || '<p class="note">No add-ons or survey answers yet.</p>';
+  } catch { $('e-follow').innerHTML = '<p class="note">Couldn\'t load.</p>'; }
 }
 async function loadComms(id){
   try {
