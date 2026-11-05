@@ -4,7 +4,6 @@
 
 import express from 'express';
 import multer from 'multer';
-import crypto from 'crypto';
 import { resolveEvent, isEmail } from '../auth.js';
 import { requireExhibitor } from '../exhibitor-auth.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
@@ -14,7 +13,6 @@ import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { uploadHandoutFile, validateHandoutFile, HANDOUT_MAX_BYTES } from '../file-upload.js';
 import { ensureExhibitorUser, issueMagicLink, ensureExhibitorPassword, normalizeProfile } from '../packages/sales.js';
-import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 // Shared with the organizer's exhibitor dossier — see packages/portal-view.js.
 import { loadPortal } from '../packages/portal-view.js';
 
@@ -144,19 +142,20 @@ export default function exhibitorPortalRoutes(pool) {
           error: `Your packages include ${portal.badges.allowance} staff badge${portal.badges.allowance === 1 ? '' : 's'} and you've used them all. Ask the organizer if you need more.`,
         });
       }
+      // A plain attendee with this email is fine: ensureExhibitorUser moves
+      // them onto this stand. Someone already on a stand is not.
       const dupe = (await pool.query(
-        `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [req.event.id, email])).rows[0];
-      if (dupe) return res.status(409).json({ error: 'Someone is already registered with that email' });
-
-      const attendeeType = await ensureExhibitorAttendeeType(pool, req.event.id);
-      const r = (await pool.query(
-        `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status, payment_status, qr_code, attendee_type_id)
-         VALUES ($1,$2,$3,$4,'confirmed','paid',$5,$6) RETURNING id, full_name, email, status, qr_code`,
-        [req.event.id, req.exhibitor.id, full_name.trim(), email.trim(), crypto.randomUUID(), attendeeType.id])).rows[0];
+        `SELECT exhibitor_id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`, [req.event.id, email])).rows[0];
+      if (dupe?.exhibitor_id) return res.status(409).json({ error: 'That person is already on an exhibitor team' });
 
       // Each badge holder gets their own portal/app login too — not just the
       // original applicant — so every staff member can use the lead-capture app.
+      // It also creates (or converts) their registrant: badge, QR, check-in.
       const user = await ensureExhibitorUser(pool, req.exhibitor.id, { email: email.trim(), name: full_name.trim(), role: 'staff' });
+      const r = (await pool.query(
+        `SELECT id, full_name, email, status, qr_code FROM registrants
+          WHERE event_id = $1 AND exhibitor_id = $2 AND lower(email) = lower($3)`,
+        [req.event.id, req.exhibitor.id, email.trim()])).rows[0];
       const { token } = await issueMagicLink(pool, user.id, 'set_password', 30);
       // Every exhibitor account gets a password whether or not this event uses
       // them today — the organizer can switch the app to passwords at any point

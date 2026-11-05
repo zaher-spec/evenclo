@@ -204,6 +204,21 @@ await t('the primary contact is a registrant too — Attendees → Exhibitors re
 await t('staff need an email — registrants.email is NOT NULL', async () => {
   eq((await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:'No Email' })).status, 400);
 });
+await t('an attendee who becomes a rep moves to Exhibitors, same row', async () => {
+  const att = (await pool.query(
+    `INSERT INTO registrants (event_id, full_name, email, status, qr_code) VALUES ($1,'Was Attendee',$2,'confirmed',gen_random_uuid()::text) RETURNING id`,
+    [ev.id, em('convert')])).rows[0];
+  await ensureExhibitorUser(pool, B.exhibitor.id, { email: em('convert'), name: 'Was Attendee', role: 'staff' });
+  const { rows } = await pool.query(
+    `SELECT r.id, r.exhibitor_id, t.is_exhibitor FROM registrants r JOIN event_attendee_types t ON t.id = r.attendee_type_id
+      WHERE r.event_id=$1 AND lower(r.email)=lower($2)`, [ev.id, em('convert')]);
+  eq(rows.length, 1); eq(rows[0].id, att.id); eq(rows[0].exhibitor_id, B.exhibitor.id); eq(rows[0].is_exhibitor, true);
+});
+await t("another stand can't take a rep who is already on one", async () => {
+  await ensureExhibitorUser(pool, A.exhibitor.id, { email: em('convert'), name: 'Was Attendee', role: 'staff' });
+  const { rows } = await pool.query(`SELECT exhibitor_id FROM registrants WHERE event_id=$1 AND lower(email)=lower($2)`, [ev.id, em('convert')]);
+  eq(rows[0].exhibitor_id, B.exhibitor.id);
+});
 
 console.log('\nremoving a badge revokes the login');
 await t('a removed staff member loses their session immediately', async () => {

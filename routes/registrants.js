@@ -206,7 +206,13 @@ export default function registrantsRoutes(pool) {
         fields.push(`email = $${i++}`); vals.push(String(b.email).trim());
       }
       if (b.full_name !== undefined)        { fields.push(`full_name = $${i++}`); vals.push(String(b.full_name).trim()); }
-      if (b.attendee_type_id !== undefined) { fields.push(`attendee_type_id = $${i++}`); vals.push(b.attendee_type_id || null); }
+      if (b.attendee_type_id !== undefined) {
+        const n = i++;
+        fields.push(`attendee_type_id = $${n}`); vals.push(b.attendee_type_id || null);
+        // An ordinary category takes them off their stand, back to Attendees.
+        fields.push(`exhibitor_id = CASE WHEN EXISTS (SELECT 1 FROM event_attendee_types t
+                       WHERE t.id = $${n} AND t.is_exhibitor) THEN exhibitor_id END`);
+      }
       if (b.status !== undefined && VALID_STATUSES.includes(b.status)) { fields.push(`status = $${i++}`); vals.push(b.status); }
       if (b.tags !== undefined)             { fields.push(`tags = $${i++}`); vals.push(Array.isArray(b.tags) ? b.tags : []); }
       if (b.notes !== undefined)            { fields.push(`notes = $${i++}`); vals.push(b.notes || null); }

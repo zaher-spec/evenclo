@@ -128,16 +128,22 @@ export async function ensureExhibitorUser(client, exhibitorId, { email, name, ro
 // never appears on Attendees → Exhibitors (that tab is `exhibitor_id IS NOT
 // NULL` over registrants). Approval, the organizer's grant, a public purchase
 // and the portal's staff form all route through ensureExhibitorUser, so this is
-// the one place it stays true — the portal already inserts the registrant
-// first, and the dupe check below makes that a no-op.
+// the one place it stays true.
 async function ensureExhibitorRegistrant(client, exhibitorId, user) {
   const ex = (await client.query(`SELECT event_id FROM exhibitors WHERE id = $1`, [exhibitorId])).rows[0];
   if (!ex || !user.email) return;
   const dupe = (await client.query(
-    `SELECT id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`,
+    `SELECT id, exhibitor_id FROM registrants WHERE event_id = $1 AND lower(email) = lower($2)`,
     [ex.event_id, user.email])).rows[0];
-  if (dupe) return;
+  if (dupe?.exhibitor_id) return; // already on a stand; never take a rep from another booth
   const type = await ensureExhibitorAttendeeType(client, ex.event_id);
+  // An attendee who becomes a booth rep moves to Exhibitors, keeping their
+  // QR, check-in and payment; the admin's category change moves them back.
+  if (dupe) {
+    await client.query(`UPDATE registrants SET exhibitor_id = $1, attendee_type_id = $2 WHERE id = $3`,
+      [exhibitorId, type.id, dupe.id]);
+    return;
+  }
   await client.query(
     `INSERT INTO registrants (event_id, exhibitor_id, full_name, email, status, payment_status, qr_code, attendee_type_id)
      VALUES ($1,$2,$3,$4,'confirmed','paid',$5,$6)`,

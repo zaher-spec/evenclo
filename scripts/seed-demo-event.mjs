@@ -32,6 +32,7 @@
 import pg from 'pg';
 import crypto from 'node:crypto';
 import { respondentKey } from '../survey-model.js';
+import { ensureExhibitorUser } from '../packages/sales.js';
 
 const SLUG = process.env.DEMO_SLUG || 'demo-cairo-medtech';
 const RESET = process.argv.includes('--reset');
@@ -479,10 +480,11 @@ async function seedExhibitors(eventId, tenantId, interests) {
         [booth.id, i < 46 ? 'sold' : 'awaiting_payment']);
     }
 
-    await insert('exhibitor_users', {
-      exhibitor_id: ex.id, email: `stand${i + 1}@example.com`,
-      name: `${pick(FIRST)} ${pick(LAST)}`, role: 'primary',
-    }, { onConflict: 'ON CONFLICT DO NOTHING' });
+    // Same path as approval: the rep also gets the registrant row that puts
+    // them on Attendees → Exhibitors, with a badge and a QR.
+    await ensureExhibitorUser(pool, ex.id, {
+      email: `stand${i + 1}@example.com`, name: `${pick(FIRST)} ${pick(LAST)}`, role: 'primary',
+    });
 
     for (const interestId of pickN(interests, 2 + Math.floor(R() * 3))) {
       await insert('exhibitor_interests', { exhibitor_id: ex.id, interest_id: interestId, source: 'picked' },
