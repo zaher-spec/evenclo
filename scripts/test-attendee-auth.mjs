@@ -19,7 +19,7 @@ import {
 } from '../attendee-auth.js';
 import { issueExhibitorSession } from '../exhibitor-auth.js';
 import { issueToken } from '../auth.js';
-import attendeeMobileAuthRoutes from '../routes/attendee-mobile.js';
+import attendeeMobileAuthRoutes, { isDemoPin } from '../routes/attendee-mobile.js';
 import attendeeRoutes from '../routes/attendee.js';
 import agendaRoutes from '../routes/agenda.js';
 import { hashToken } from '../packages/sales.js';
@@ -84,6 +84,18 @@ await t('hasCredential separates "brought nothing" from "brought something broke
   eq(hasCredential({ query: { t: 'x' }, body: {}, headers: {}, cookies: {} }), true);
   eq(hasCredential(bearer('anything')), true);
   eq(hasCredential(null), false);
+});
+
+await t('the demo PIN: our domain only, off when unset', () => {
+  const was = process.env.DEMO_PIN;
+  delete process.env.DEMO_PIN;
+  eq(isDemoPin('demo@evenclo.com', '606060'), false, 'unset is off');
+  process.env.DEMO_PIN = '606060';
+  eq(isDemoPin('demo@evenclo.com', '606060'), true);
+  eq(isDemoPin('demo@evenclo.com', '606061'), false);
+  eq(isDemoPin('demo@notevenclo.com', '606060'), false);
+  eq(isDemoPin('demo@evenclo.com.evil.io', '606060'), false);
+  if (was === undefined) delete process.env.DEMO_PIN; else process.env.DEMO_PIN = was;
 });
 
 // ── everything below needs the database ────────────────────

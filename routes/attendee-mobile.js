@@ -102,6 +102,15 @@ async function sendCode({ pool, event, to, code }) {
   });
 }
 
+// Live demos: when the code email doesn't arrive, our own @evenclo.com
+// addresses can sign in with DEMO_PIN (Secret Manager `demo-pin`). Unset means
+// off. Still behind verifyLimiter, and only ever our domain.
+export function isDemoPin(email, code) {
+  const pin = String(process.env.DEMO_PIN || '').trim();
+  if (!/^\d{6}$/.test(pin) || !email.endsWith('@evenclo.com')) return false;
+  return crypto.timingSafeEqual(Buffer.from(code), Buffer.from(pin));
+}
+
 export default function attendeeMobileAuthRoutes(pool) {
   const router = express.Router();
 
@@ -195,7 +204,7 @@ export default function attendeeMobileAuthRoutes(pool) {
           WHERE lower(email) = $1 AND code_hash = $2
             AND used_at IS NULL AND expires_at > now()`,
         [email, hashToken(code)]);
-      if (!rowCount) return res.status(401).json({ error: 'That code is wrong or has expired. Ask for a new one.' });
+      if (!rowCount && !isDemoPin(email, code)) return res.status(401).json({ error: 'That code is wrong or has expired. Ask for a new one.' });
 
       const regs = await registrationsByEmail(pool, email);
       // Registration cancelled between requesting the code and typing it. Rare,
