@@ -184,7 +184,7 @@ if (SUMMIT) {
     'Health tech', 'Logistics', 'Games', 'Investing', 'Hiring', 'Arabic language tech']);
 }
 // The congress's type names, as the summit calls the same passes.
-const TYPE_ALIAS = SUMMIT ? { 'Delegate': '3-day pass', 'Resident / Trainee': 'Day pass',
+const TYPE_ALIAS = SUMMIT ? { 'Delegate': '4-day pass', 'Resident / Trainee': 'Day pass',
   'Nurse / Allied Health': 'Student', 'Presenter': 'Speaker', 'Exhibitor Staff': 'Partner staff' } : {};
 const typeId = (name) => TYPES[TYPE_ALIAS[name] || name] || TYPES[name] || null;
 

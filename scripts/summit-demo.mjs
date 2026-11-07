@@ -3,7 +3,11 @@
 // video: the theme (taken from the summit's pasted hero), the built-in sections
 // after the pasted ones, and a summit programme (speakers, tracks, sessions).
 //
-//   DATABASE_URL=... node scripts/summit-demo.mjs --slug <slug> [--dry-run] [--title t] [--hero file] [--about file]
+//   DATABASE_URL=... node scripts/summit-demo.mjs --slug <slug> [--dry-run] [--start YYYY-MM-DD] [--title t] [--hero file] [--about file]
+//
+// --start moves the event to four days from that date (Cairo), programme and
+// copy with it. Without it the copy's dates are today's and the event's own
+// dates are left alone (a local --hero copy is moved, as before).
 //
 // Pasted-code sections (type 'custom' with override_html) are left exactly as
 // they are, so it can run on the live event without touching the organiser's
@@ -22,6 +26,21 @@ const arg = (k) => (process.argv.includes(k) ? process.argv[process.argv.indexOf
 const SLUG = arg('--slug');
 if (!SLUG) { console.error('usage: --slug <event slug> [--hero file] [--about file]'); process.exit(1); }
 const DRY = process.argv.includes('--dry-run');
+// Day one of four, as a Cairo date. shortcut: +02:00 is Cairo outside summer
+// time (late Apr to late Oct is +03:00); add an offset lookup if the summit
+// ever moves into summer.
+const START = arg('--start') || new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
+if (!/^\d{4}-\d{2}-\d{2}$/.test(START)) { console.error('--start must be YYYY-MM-DD'); process.exit(1); }
+const DAYS = 4;
+const dayOf = (d) => new Date(`${START}T12:00:00+02:00`).getTime() + d * 864e5;
+const fmt = (d, o) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', ...o }).format(dayOf(d));
+const MON = fmt(0, { month: 'long' }), MON_END = fmt(DAYS - 1, { month: 'long' });
+const D0 = fmt(0, { day: 'numeric' }), DN = fmt(DAYS - 1, { day: 'numeric' });
+// "7 to 10 November"; across a month end, "29 November to 2 December".
+const RANGE = MON === MON_END ? `${D0} to ${DN} ${MON}` : `${D0} ${MON} to ${DN} ${MON_END}`;
+const RANGE_NO_YEAR = MON === MON_END ? `${D0} to ${DN} ${MON.slice(0, 3)}` : `${D0} ${MON.slice(0, 3)} to ${DN} ${MON_END.slice(0, 3)}`;
+const RANGE_SHORT = `${RANGE_NO_YEAR} ${fmt(DAYS - 1, { year: 'numeric' })}`;
+const dayDate = (d) => fmt(d, { day: 'numeric', month: 'long' });
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
 // Everything runs in one transaction on one client; --dry-run rolls it back.
 let client;
@@ -44,10 +63,10 @@ const THEME = {
     custom_css: '.erf-btn-primary{background:var(--erf-primary);color:var(--erf-text);box-shadow:none;border-radius:8px;text-transform:uppercase;letter-spacing:.02em}',
     aside: {
       image_url: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1200&q=80&auto=format&fit=crop',
-      kicker: '6 to 8 November, Cairo',
+      kicker: `${RANGE}, Cairo`,
       heading: 'Get your pass',
-      body: 'Three days of talks, workshops and live demos for people who build. Pick a pass, tell us a little about yourself, and your badge is waiting at the door.',
-      items: [{ label: 'Dates', value: '6 to 8 Nov 2026' }, { label: 'Where', value: 'Downtown Cairo' },
+      body: 'Four days of talks, workshops and live demos for people who build. Pick a pass, tell us a little about yourself, and your badge is waiting at the door.',
+      items: [{ label: 'Dates', value: RANGE_SHORT }, { label: 'Where', value: 'Downtown Cairo' },
               { label: 'Stages', value: '3' }, { label: 'Workshops', value: '12' },
               { label: 'Pay by', value: 'Card or transfer' }, { label: 'Ticket by', value: 'WhatsApp and email' }],
       note: 'Student passes need a university email. Full refund up to 14 days before.',
@@ -56,7 +75,7 @@ const THEME = {
       kicker: 'Pass confirmed',
       heading: "You're in.",
       body: 'Your QR ticket is on its way by email and WhatsApp. Keep it on your phone; your badge prints when you scan in.',
-      steps: ['Find the QR ticket in your inbox', 'Book workshops when sign-ups open', 'Scan in at the door on 6 November'],
+      steps: ['Find the QR ticket in your inbox', 'Book workshops when sign-ups open', `Scan in at the door on ${dayDate(0)}`],
     },
   },
 };
@@ -99,27 +118,30 @@ const SPEAKERS = [
   ['Ziad Maher', 'Founder', 'Bab Studio', 'Closing set', U('1506794778202-cad84cf45f1d'),
     'A games studio of nine people with two titles in the top hundred. Closes the summit.'],
 ];
-// The live schedule groups sessions by track, so the tracks are the three days
+// The live schedule groups sessions by track, so the tracks are the four days
 // and the stage goes in `room`.
-const TRACKS = [['Fri 6 Nov', LIME], ['Sat 7 Nov', '#7a8f3a'], ['Sun 8 Nov', '#2f6b2f']];
+const TRACKS = [LIME, '#7a8f3a', '#4d7d34', '#2f6b2f']
+  .map((c, d) => [fmt(d, { weekday: 'short', day: 'numeric', month: 'short' }), c]);
 // Created when missing. Without a payment method on the event they are free,
 // so nobody gets stuck at a checkout that cannot take money.
-const PASSES = [['3-day pass', 'Every stage, every day, the demo alley and the afterparty.', 3200],
+const PASSES = [['4-day pass', 'Every stage, every day, the demo alley and the afterparty.', 3200],
   ['Day pass', 'One day of your choice.', 1200], ['Student', 'Register with your university email.', 900],
   ['Speaker', 'For people on the programme.', 0], ['Press', 'Accredited media.', 0]];
 // Renames in place (registrants point at these rows), matched by the current name.
-const RENAME_TYPES = [['Attendee', '3-day pass', 'Every stage, every day, the demo alley and the afterparty.'],
-  ['Delegate', '3-day pass', 'Every stage, every day, the demo alley and the afterparty.'],
+const RENAME_TYPES = [['Attendee', '4-day pass', 'Every stage, every day, the demo alley and the afterparty.'],
+  ['Delegate', '4-day pass', 'Every stage, every day, the demo alley and the afterparty.'],
+  ['3-day pass', '4-day pass', 'Every stage, every day, the demo alley and the afterparty.'],
   ['Resident / Trainee', 'Day pass', 'One day of your choice.'], ['Nurse / Allied Health', 'Student', 'Register with your university email.'],
   ['Presenter', 'Speaker', 'For people on the programme.'], ['Exhibitor Staff', 'Partner staff', 'For people working a stand.'], ['Press', 'Press', 'Accredited media.']];
+// [every name the ticket has had, its name now, description]
 const RENAME_TICKETS = [
-  ['Early Bird Delegate', '3-day pass, early', 'Every stage, all three days, the demo alley and the afterparty.'],
-  ['Standard Delegate', '3-day pass', 'Every stage, all three days, the demo alley and the afterparty.'],
-  ['Resident / Trainee', 'Student pass', 'All three days. Register with your university email.'],
-  ['Nurse / Allied Health', 'Day pass, Friday', 'Openers, the main stage and the demo alley on 6 November.'],
-  ['Day Pass — Saturday', 'Day pass, Saturday', 'The workshop floor day: talks, demos and office hours on 7 November.'],
-  ['Workshop: Live Radial Access', 'Workshop: one checkout, three ways to pay', 'Hands-on, forty seats. Add it to any pass.'],
-  ['Workshop: Echo in the Acute Setting', 'Workshop: shipping for a clinic floor', 'Hands-on, forty seats. Add it to any pass.']];
+  [['Early Bird Delegate', '3-day pass, early'], '4-day pass, early', 'Every stage, all four days, the demo alley and the afterparty.'],
+  [['Standard Delegate', '3-day pass'], '4-day pass', 'Every stage, all four days, the demo alley and the afterparty.'],
+  [['Resident / Trainee'], 'Student pass', 'All four days. Register with your university email.'],
+  [['Nurse / Allied Health', 'Day pass, Friday'], 'Day pass, day one', `Openers, the main stage and the demo alley on ${dayDate(0)}.`],
+  [['Day Pass — Saturday', 'Day pass, Saturday'], 'Day pass, day two', `The workshop floor day: talks, demos and office hours on ${dayDate(1)}.`],
+  [['Workshop: Live Radial Access'], 'Workshop: one checkout, three ways to pay', 'Hands-on, forty seats. Add it to any pass.'],
+  [['Workshop: Echo in the Acute Setting'], 'Workshop: shipping for a clinic floor', 'Hands-on, forty seats. Add it to any pass.']];
 // [day, hh, mm, minutes, title, track, type, speaker indexes]
 const PROGRAMME = [
   [0, 10, 0, 45, 'Doors, badges and coffee', 'Main Stage', 'break', []],
@@ -131,21 +153,28 @@ const PROGRAMME = [
   [1, 11, 0, 90, 'Workshop: shipping for a clinic floor', 'Workshop Floor', 'workshop', [4]],
   [1, 13, 0, 45, 'Arabic models that know the dialect', 'Main Stage', 'talk', [6]],
   [1, 15, 0, 60, 'Office hours with people who have done it', 'Demo Alley', 'panel', [0, 2, 3]],
-  [2, 11, 0, 45, 'Fireside: what a pre-seed cheque is really for', 'Main Stage', 'panel', [3, 0]],
-  [2, 12, 30, 60, 'Partner showcase', 'Demo Alley', 'talk', []],
-  [2, 15, 0, 40, 'Closing set: nine people, two hits', 'Main Stage', 'keynote', [7]],
-  [2, 20, 0, 180, 'Afterparty', 'Main Stage', 'break', []],
+  [2, 10, 0, 45, 'Hardware in a hot country', 'Main Stage', 'talk', [5]],
+  [2, 11, 30, 90, 'Workshop: Arabic models in practice', 'Workshop Floor', 'workshop', [6]],
+  [2, 14, 0, 60, 'Investor speed meetings', 'Demo Alley', 'panel', [3]],
+  [2, 16, 0, 45, 'Hiring your first ten engineers', 'Main Stage', 'talk', [2, 1]],
+  [3, 11, 0, 45, 'Fireside: what a pre-seed cheque is really for', 'Main Stage', 'panel', [3, 0]],
+  [3, 12, 30, 60, 'Partner showcase', 'Demo Alley', 'talk', []],
+  [3, 15, 0, 40, 'Closing set: nine people, two hits', 'Main Stage', 'keynote', [7]],
+  [3, 20, 0, 180, 'Afterparty', 'Main Stage', 'break', []],
 ];
-const DAY0 = '2026-11-06';
-const at = (d, h, m) => new Date(`${DAY0}T00:00:00+02:00`).getTime() + ((d * 24 + h) * 60 + m) * 6e4;
+const at = (d, h, m) => new Date(`${START}T00:00:00+02:00`).getTime() + ((d * 24 + h) * 60 + m) * 6e4;
 
 // ── sections after the pasted ones ─────────────────────────────────────────
-const FOOTER_HTML = readFileSync(new URL('./fixtures/summit-footer.html', import.meta.url), 'utf8');
+// The fixture, with this run's dates. A re-run finds the old one by its
+// ft__head block, whatever dates it was written with.
+const FOOTER_HTML = readFileSync(new URL('./fixtures/summit-footer.html', import.meta.url), 'utf8')
+  .replace('6 to 8 November', RANGE).replace('<p>3 days</p>', `<p>${DAYS} days</p>`);
+const FOOTER_LIKE = '%class="ft__head"%';
 const CONFIRM_HTML = readFileSync(new URL('./fixtures/summit-confirmation.html', import.meta.url), 'utf8');
 const SECTIONS = [
   ['speakers', { label: 'The line-up', heading: 'Speakers', source: 'live', layout: 'showcase', detail_label: 'Read more' },
     { ...DARK, type: HEAD, spacing: { top: 120, bottom: 140 } }],
-  ['schedule_agenda', { label: 'Programme', heading: 'Three days hour by hour', source: 'live', layout: 'board' },
+  ['schedule_agenda', { label: 'Programme', heading: 'Four days hour by hour', source: 'live', layout: 'board' },
     { type: HEAD, spacing: { top: 120, bottom: 120 } }],
   ['faq_accordion', { label: 'Before you come', heading: 'Questions', layout: 'columns', faqs: [
     { question: 'Where is it?', answer: 'Downtown Cairo, across three halls and a terrace. The full address is on your ticket.' },
@@ -172,8 +201,9 @@ async function main() {
              font_family=$7, theme=$8, timezone='Africa/Cairo', venue_city='Cairo' WHERE id=$1`,
     [ev.id, COLORS.primary_color, COLORS.accent_color, COLORS.bg_color, COLORS.surface_color, COLORS.text_color,
      COLORS.font_family, JSON.stringify(THEME)]);
-  // A live event keeps its own dates; a local copy gets the summit's.
-  if (arg('--hero')) await q('UPDATE events SET starts_at=$2, ends_at=$3 WHERE id=$1', [ev.id, new Date(at(0, 10, 0)), new Date(at(2, 23, 0))]);
+  // A live event keeps its own dates unless --start moves it; a local copy gets the summit's.
+  if (arg('--hero') || arg('--start'))
+    await q('UPDATE events SET starts_at=$2, ends_at=$3 WHERE id=$1', [ev.id, new Date(at(0, 9, 0)), new Date(at(DAYS - 1, 23, 0))]);
 
   if (arg('--title')) await q('UPDATE events SET title=$2 WHERE id=$1', [ev.id, arg('--title')]);
   await q("UPDATE events SET form_submit_label='Get my pass' WHERE id=$1", [ev.id]);
@@ -185,8 +215,8 @@ async function main() {
       await q('INSERT INTO event_attendee_types (event_id, name, description, price, sort_order) VALUES ($1,$2,$3,$4,$5)',
         [ev.id, name, description, paid ? price : 0, i]);
   }
-  for (const [from, name, description] of RENAME_TICKETS)
-    await q('UPDATE tickets SET name=$3, description=$4 WHERE event_id=$1 AND name IN ($2, $3)', [ev.id, from, name, description]);
+  for (const [was, name, description] of RENAME_TICKETS)
+    await q('UPDATE tickets SET name=$3, description=$4 WHERE event_id=$1 AND name = ANY($2::text[])', [ev.id, was, name, description]);
 
   let fo = (await q('SELECT coalesce(max(sort_order),0)+1 AS n FROM event_registration_fields WHERE event_id=$1', [ev.id])).rows[0].n;
   for (const [fromRaw, label, type, options, helper, width] of FIELDS) {
@@ -214,7 +244,7 @@ async function main() {
   const BADGE = { elements: [
     R('band', 0, 0, 100, 36, LIME),
     T('event', 8, 7, 84, 14, 'evenclo Summit', { font_family: ANTON, font_size_pt: 30, color: INK, uppercase: true, line_height: 1 }),
-    T('dates', 8, 23, 84, 6, '6 to 8 Nov 2026, Cairo', { font_family: GROT, font_size_pt: 9, font_weight: 'bold', color: INK, uppercase: true }),
+    T('dates', 8, 23, 84, 6, `${RANGE_SHORT}, Cairo`, { font_family: GROT, font_size_pt: 9, font_weight: 'bold', color: INK, uppercase: true }),
     T('name', 8, 46, 84, 30, '{{full_name}}', { font_family: ANTON, font_size_pt: 34, color: INK, uppercase: true, line_height: 0.95, valign: 'bottom' }),
     T('company', 8, 78, 84, 7, '{{company_name}}', { font_family: GROT, font_size_pt: 11, color: INK }),
     R('pill', 8, 90, 44, 9, NIGHT, 4.5),
@@ -262,14 +292,15 @@ async function main() {
   if (!page) page = (await q(`INSERT INTO event_pages (event_id, slug, title, is_homepage, sort_order) VALUES ($1,'home','Home',true,0) RETURNING id`, [ev.id])).rows[0];
   // The tab title and link previews follow the event, not whatever seeded it.
   await q(`UPDATE event_pages p SET meta_title = e.title,
-             meta_description = 'Three days of talks, workshops and live demos for people who build. 6 to 8 November, Cairo.'
-           FROM events e WHERE p.id = $1 AND e.id = p.event_id`, [page.id]);
+             meta_description = $2
+           FROM events e WHERE p.id = $1 AND e.id = p.event_id`,
+    [page.id, `Four days of talks, workshops and live demos for people who build. ${RANGE}, Cairo.`]);
   const pasted = [arg('--hero'), arg('--about')].filter(Boolean);
   if (pasted.length) await q('DELETE FROM event_sections WHERE page_id=$1', [page.id]);
   else {
     // Pasted code is kept whatever the section's type (the live hero is a 'hero').
     // ...except this script's own footer, which it adds again below.
-    await q("DELETE FROM event_sections WHERE page_id=$1 AND (coalesce(override_html,'') = '' OR override_html = $2)", [page.id, FOOTER_HTML]);
+    await q("DELETE FROM event_sections WHERE page_id=$1 AND (coalesce(override_html,'') = '' OR override_html LIKE $2)", [page.id, FOOTER_LIKE]);
     const kept = (await q('SELECT id, override_html, override_js FROM event_sections WHERE page_id=$1', [page.id])).rows;
     for (const k of kept) {
       // The About block's script repeated the hero's "const words", so it never
@@ -277,7 +308,10 @@ async function main() {
       const js = k.override_js || '';
       const cut = js.indexOf('// About section');
       const fixedJs = cut >= 0 && /const words/.test(js) ? '{\n' + js.slice(cut).replace(/<\/script>\s*$/, '') + '\n}' : js;
+      // The pasted blocks' own date lines follow the programme.
       const fixedHtml = (k.override_html || '')
+        .replaceAll('6 to 8 November', RANGE).replaceAll('6 to 8 Nov', RANGE_NO_YEAR)
+        .replaceAll('Three days of', 'Four days of').replaceAll('three days of', 'four days of')
         .replace('<a href="#" class="header__cta">', '<a href="/register" class="header__cta">')
         .replace('<a class="btn btn--solid" href="#">Get tickets</a>', '<a class="btn btn--solid" href="/register">Get tickets</a>');
       if (fixedJs !== js || fixedHtml !== k.override_html)
@@ -299,8 +333,8 @@ async function main() {
   const reg = (await q("SELECT id FROM event_pages WHERE event_id=$1 AND slug='register'", [ev.id])).rows[0];
   if (reg) {
     await q("UPDATE event_sections SET visible=false WHERE page_id=$1 AND type IN ('cover','footer') AND coalesce(override_html,'')=''", [reg.id]);
-    if (!(await q("SELECT 1 FROM event_sections WHERE page_id=$1 AND type='custom' AND override_html=$2", [reg.id, FOOTER_HTML])).rowCount)
-      await q("INSERT INTO event_sections (page_id, type, sort_order, visible, content, settings, override_html) VALUES ($1,'custom',99,true,'{}','{}',$2)",
+    await q("DELETE FROM event_sections WHERE page_id=$1 AND type='custom' AND override_html LIKE $2", [reg.id, FOOTER_LIKE]);
+    await q("INSERT INTO event_sections (page_id, type, sort_order, visible, content, settings, override_html) VALUES ($1,'custom',99,true,'{}','{}',$2)",
         [reg.id, FOOTER_HTML]);
   }
   if (DRY) { await q('ROLLBACK'); console.log('dry run: rolled back, nothing written'); return; }
@@ -311,7 +345,7 @@ async function main() {
     await pool.query('UPDATE event_pages SET published_snapshot=$1, published_at=now(), snapshot_version=2 WHERE id=$2',
       [JSON.stringify(snap), pid]);
   }
-  console.log(`dressed ${SLUG}: ${SPEAKERS.length} speakers, ${PROGRAMME.length} sessions, ${SECTIONS.length + pasted.length} sections added`);
+  console.log(`dressed ${SLUG} for ${RANGE_SHORT}:${SPEAKERS.length} speakers, ${PROGRAMME.length} sessions, ${SECTIONS.length + pasted.length} sections added`);
 }
 
 main().then(() => { client.release(); return pool.end(); }, async (e) => {

@@ -38,9 +38,21 @@ const DEMO_SETTINGS = { share: 1, maxSteeredShare: 1, holdout: 0.1, bonusRate: 0
 
 const overlaps = (a0, a1, b0, b1) => +a0 < +b1 && +b0 < +a1;
 
-export async function seedDemoSteering(pool, { eventId, meEmail = MY_EMAIL, log = console.log } = {}) {
+// The congress's words. Another demo (seed-summit-app.mjs) passes its own.
+const CONGRESS_COPY = {
+  track: 'Interventional', room: 'Workshop Room B', image: 'workshop-structural-heart',
+  workshop: 'Hands-on workshop: imaging for structural heart',
+  workshopDesc: 'Small-group workshop on CT and echo planning before TAVI.',
+  goalWorkshop: 'Fill the structural heart workshop', goalStands: 'Visitors to the small stands', goalDay: 'Hold day two',
+  hunt: 'The structural heart trail', huntPrize: 'Lounge pass for day two', stepPoints: null, midwayPrize: null,
+  hints: ['Start at one of the imaging stands in Hall 2.', 'Sit in on the structural heart workshop.', 'Finish at any stand you have not visited yet.'],
+};
+
+// allowSlug: the one non-demo- event a caller names on purpose (the summit).
+export async function seedDemoSteering(pool, { eventId, meEmail = MY_EMAIL, log = console.log, allowSlug = null, copy = {} } = {}) {
+  const C = { ...CONGRESS_COPY, ...copy };
   const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE id = $1`, [eventId]);
-  if (!ev || !String(ev.slug).startsWith('demo-')) throw new Error('refusing: not a demo- event');
+  if (!ev || !(String(ev.slug).startsWith('demo-') || ev.slug === allowSlug)) throw new Error('refusing: not a demo- event');
   const now = new Date();
   if (+new Date(ev.starts_at) > +now + 12 * HOUR || +new Date(ev.ends_at) < +now) {
     throw new Error('the demo event is not running today — reseed it with --reset --live first');
@@ -83,14 +95,13 @@ export async function seedDemoSteering(pool, { eventId, meEmail = MY_EMAIL, log 
   let start = new Date(Math.ceil((+now + 30 * MIN) / (15 * MIN)) * 15 * MIN);
   const LEN = 45 * MIN;
   while (busy.some(b => overlaps(start, +start + LEN, new Date(b.starts_at), new Date(b.ends_at)))) start = new Date(+start + 15 * MIN);
-  const { rows: [track] } = await pool.query(`SELECT id FROM tracks WHERE event_id = $1 AND name = 'Interventional'`, [eventId]);
+  const { rows: [track] } = await pool.query(`SELECT id FROM tracks WHERE event_id = $1 AND name = $2`, [eventId, C.track]);
   const { rows: [goalSession] } = await pool.query(
     `INSERT INTO sessions (event_id, track_id, title, description, starts_at, ends_at, room, session_type, sort_order,
                            hidden, check_in_enabled, capacity, qa_enabled, points, highlighted, image_url)
-     VALUES ($1,$2,'Hands-on workshop: imaging for structural heart',
-             $3,$4,$5,'Workshop Room B','workshop',1001,false,true,60,true,25,false,$6) RETURNING id, starts_at`,
-    [eventId, track?.id || null, `Small-group workshop on CT and echo planning before TAVI. [${TAG}]`, start, new Date(+start + LEN),
-     'https://picsum.photos/seed/workshop-structural-heart/1200/800']);
+     VALUES ($1,$2,$7,$3,$4,$5,$8,'workshop',1001,false,true,60,true,25,false,$6) RETURNING id, starts_at`,
+    [eventId, track?.id || null, `${C.workshopDesc} [${TAG}]`, start, new Date(+start + LEN),
+     `https://picsum.photos/seed/${C.image}/1200/800`, C.workshop, C.room]);
   for (const i of [I1, I2]) await pool.query(`INSERT INTO session_interests (session_id, interest_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [goalSession.id, i.id]);
   const { rows: [sp] } = await pool.query(`SELECT id FROM speakers WHERE event_id = $1 ORDER BY sort_order LIMIT 1 OFFSET 3`, [eventId]);
   if (sp) await pool.query(`INSERT INTO session_speakers (session_id, speaker_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, [goalSession.id, sp.id]);
@@ -171,20 +182,20 @@ export async function seedDemoSteering(pool, { eventId, meEmail = MY_EMAIL, log 
   const ins = (label, kind, ids, metric, value, a, b) => pool.query(
     `INSERT INTO steering_goals (event_id, label, target_kind, target_ids, metric, target_value, starts_at, ends_at)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [eventId, label, kind, ids, metric, value, a, b]);
-  await ins('Fill the structural heart workshop', 'session', [goalSession.id], 'fill_pct', 0.85, new Date(+now - HOUR), new Date(+goalSession.starts_at + LEN));
-  await ins('Visitors to the small stands', 'exhibitor', goalStands.map(s => s.id), 'visits', 60, new Date(+now - HOUR), ev.ends_at);
-  await ins('Hold day two', 'day', [], 'day_attendance', 90, new Date(+now - HOUR), day2End);
+  await ins(C.goalWorkshop, 'session', [goalSession.id], 'fill_pct', 0.85, new Date(+now - HOUR), new Date(+goalSession.starts_at + LEN));
+  await ins(C.goalStands, 'exhibitor', goalStands.map(s => s.id), 'visits', 60, new Date(+now - HOUR), ev.ends_at);
+  await ins(C.goalDay, 'day', [], 'day_attendance', 90, new Date(+now - HOUR), day2End);
 
   // ── a treasure hunt and a progress card ──
   const { rows: [hunt] } = await pool.query(
-    `INSERT INTO hunts (event_id, title, starts_at, ends_at, reward_points, prize, winners_cap, steering_swaps)
-     VALUES ($1,'The structural heart trail',$2,$3,150,'Lounge pass for day two',10,1) RETURNING id`,
-    [eventId, new Date(+now - HOUR), ev.ends_at]);
+    `INSERT INTO hunts (event_id, title, starts_at, ends_at, reward_points, prize, winners_cap, steering_swaps, step_points, midway_prize)
+     VALUES ($1,$4,$2,$3,150,$5,10,1,$6,$7) RETURNING id`,
+    [eventId, new Date(+now - HOUR), ev.ends_at, C.hunt, C.huntPrize, C.stepPoints, C.midwayPrize]);
   const task = (k, kind, ids, hint) => pool.query(
     `INSERT INTO hunt_tasks (hunt_id, sort_order, kind, target_ids, hint) VALUES ($1,$2,$3,$4,$5)`, [hunt.id, k, kind, ids, hint]);
-  await task(0, 'stand', goalStands.map(s => s.id), 'Start at one of the imaging stands in Hall 2.');
-  await task(1, 'session', [goalSession.id], 'Sit in on the structural heart workshop.');
-  await task(2, 'stand', [], 'Finish at any stand you have not visited yet.');
+  await task(0, 'stand', goalStands.map(s => s.id), C.hints[0]);
+  await task(1, 'session', [goalSession.id], C.hints[1]);
+  await task(2, 'stand', [], C.hints[2]);
   await pool.query(
     `INSERT INTO progress_cards (event_id, title, kind, target, head_start, reward_points) VALUES ($1,'Visit five stands','stands',5,1,50)`, [eventId]);
 
