@@ -204,10 +204,15 @@ await t('the primary contact is a registrant too — Attendees → Exhibitors re
 await t('staff need an email — registrants.email is NOT NULL', async () => {
   eq((await as(cookieA,'POST','/api/exhibitor/staff',{ full_name:'No Email' })).status, 400);
 });
+let convertedFrom;
 await t('an attendee who becomes a rep moves to Exhibitors, same row', async () => {
   const att = (await pool.query(
-    `INSERT INTO registrants (event_id, full_name, email, status, qr_code) VALUES ($1,'Was Attendee',$2,'confirmed',gen_random_uuid()::text) RETURNING id`,
+    `INSERT INTO registrants (event_id, full_name, email, status, qr_code, attendee_type_id)
+     VALUES ($1,'Was Attendee',$2,'confirmed',gen_random_uuid()::text,
+             (SELECT id FROM event_attendee_types WHERE event_id = $1 AND NOT is_exhibitor ORDER BY sort_order LIMIT 1))
+     RETURNING id, attendee_type_id`,
     [ev.id, em('convert')])).rows[0];
+  convertedFrom = att;
   await ensureExhibitorUser(pool, B.exhibitor.id, { email: em('convert'), name: 'Was Attendee', role: 'staff' });
   const { rows } = await pool.query(
     `SELECT r.id, r.exhibitor_id, t.is_exhibitor FROM registrants r JOIN event_attendee_types t ON t.id = r.attendee_type_id
@@ -218,6 +223,14 @@ await t("another stand can't take a rep who is already on one", async () => {
   await ensureExhibitorUser(pool, A.exhibitor.id, { email: em('convert'), name: 'Was Attendee', role: 'staff' });
   const { rows } = await pool.query(`SELECT exhibitor_id FROM registrants WHERE event_id=$1 AND lower(email)=lower($2)`, [ev.id, em('convert')]);
   eq(rows[0].exhibitor_id, B.exhibitor.id);
+});
+await t('removing a rep who was an attendee first puts them back, registration intact', async () => {
+  const r = await as(cookieB, 'DELETE', `/api/exhibitor/staff/${convertedFrom.id}`);
+  eq(r.status, 200, JSON.stringify(r.data));
+  const { rows: [x] } = await pool.query(
+    `SELECT status, exhibitor_id, attendee_type_id, attendee_before_stand FROM registrants WHERE id = $1`, [convertedFrom.id]);
+  eq(x.status, 'confirmed'); eq(x.exhibitor_id, null); eq(x.attendee_before_stand, false);
+  eq(x.attendee_type_id, convertedFrom.attendee_type_id, 'their old category is back');
 });
 
 console.log('\nremoving a badge revokes the login');

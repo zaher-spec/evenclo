@@ -215,8 +215,15 @@ export default function exhibitorPortalRoutes(pool) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      // A rep who was an attendee first (119) goes back to Attendees under
+      // their old category, registration intact; anyone else's badge is cancelled.
       const reg = (await client.query(
-        `UPDATE registrants SET status = 'cancelled' WHERE id = $1 AND exhibitor_id = $2
+        `UPDATE registrants SET
+            status = CASE WHEN attendee_before_stand THEN status ELSE 'cancelled' END,
+            attendee_type_id = CASE WHEN attendee_before_stand THEN attendee_type_before_stand ELSE attendee_type_id END,
+            exhibitor_id = CASE WHEN attendee_before_stand THEN NULL ELSE exhibitor_id END,
+            attendee_before_stand = false, attendee_type_before_stand = NULL
+          WHERE id = $1 AND exhibitor_id = $2
          RETURNING email`,
         [req.params.id, req.exhibitor.id])).rows[0];
       if (!reg) { await client.query('ROLLBACK'); return res.status(404).json({ error: 'Not found' }); }

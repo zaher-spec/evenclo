@@ -140,7 +140,11 @@ async function ensureExhibitorRegistrant(client, exhibitorId, user) {
   // An attendee who becomes a booth rep moves to Exhibitors, keeping their
   // QR, check-in and payment; the admin's category change moves them back.
   if (dupe) {
-    await client.query(`UPDATE registrants SET exhibitor_id = $1, attendee_type_id = $2 WHERE id = $3`,
+    // attendee_*_before_stand (119): the portal's Remove puts them back.
+    await client.query(
+      `UPDATE registrants SET exhibitor_id = $1, attendee_before_stand = true,
+              attendee_type_before_stand = attendee_type_id, attendee_type_id = $2
+        WHERE id = $3`,
       [exhibitorId, type.id, dupe.id]);
     return;
   }

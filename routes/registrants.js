@@ -210,8 +210,11 @@ export default function registrantsRoutes(pool) {
         const n = i++;
         fields.push(`attendee_type_id = $${n}`); vals.push(b.attendee_type_id || null);
         // An ordinary category takes them off their stand, back to Attendees.
-        fields.push(`exhibitor_id = CASE WHEN EXISTS (SELECT 1 FROM event_attendee_types t
-                       WHERE t.id = $${n} AND t.is_exhibitor) THEN exhibitor_id END`);
+        // Off the stand, there is nothing left for a stand's Remove to restore (119).
+        const onStand = `EXISTS (SELECT 1 FROM event_attendee_types t WHERE t.id = $${n} AND t.is_exhibitor)`;
+        fields.push(`exhibitor_id = CASE WHEN ${onStand} THEN exhibitor_id END`,
+          `attendee_before_stand = ${onStand} AND attendee_before_stand`,
+          `attendee_type_before_stand = CASE WHEN ${onStand} THEN attendee_type_before_stand END`);
       }
       if (b.status !== undefined && VALID_STATUSES.includes(b.status)) { fields.push(`status = $${i++}`); vals.push(b.status); }
       if (b.tags !== undefined)             { fields.push(`tags = $${i++}`); vals.push(Array.isArray(b.tags) ? b.tags : []); }
