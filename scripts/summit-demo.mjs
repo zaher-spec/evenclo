@@ -41,6 +41,8 @@ const RANGE = MON === MON_END ? `${D0} to ${DN} ${MON}` : `${D0} ${MON} to ${DN}
 const RANGE_NO_YEAR = MON === MON_END ? `${D0} to ${DN} ${MON.slice(0, 3)}` : `${D0} ${MON.slice(0, 3)} to ${DN} ${MON_END.slice(0, 3)}`;
 const RANGE_SHORT = `${RANGE_NO_YEAR} ${fmt(DAYS - 1, { year: 'numeric' })}`;
 const dayDate = (d) => fmt(d, { day: 'numeric', month: 'long' });
+const card = (d) => fmt(d, { weekday: 'short', day: 'numeric', month: 'short' });
+const OLD_CARDS = { 'Fri 6 Nov': card(0), 'Sat 7 Nov': card(1), 'Sun 8 Nov': card(DAYS - 1) };
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, max: 2 });
 // Everything runs in one transaction on one client; --dry-run rolls it back.
 let client;
@@ -311,7 +313,12 @@ async function main() {
       // The pasted blocks' own date lines follow the programme.
       const fixedHtml = (k.override_html || '')
         .replaceAll('6 to 8 November', RANGE).replaceAll('6 to 8 Nov', RANGE_NO_YEAR)
-        .replaceAll('Three days of', 'Four days of').replaceAll('three days of', 'four days of')
+        .replaceAll('6—8 Nov', RANGE_NO_YEAR.replace(' to ', '—'))
+        .replace(/\b([Tt])hree days\b/g, (_, t) => (t === 'T' ? 'Four' : 'four') + ' days')
+        // The About block's three day cards, as first written for 6 to 8 November:
+        // one pass, so a new label is never matched again. The cards keep their
+        // own text; they name days one, two and the last.
+        .replace(/\b(Fri 6 Nov|Sat 7 Nov|Sun 8 Nov)\b/g, (m) => OLD_CARDS[m])
         .replace('<a href="#" class="header__cta">', '<a href="/register" class="header__cta">')
         .replace('<a class="btn btn--solid" href="#">Get tickets</a>', '<a class="btn btn--solid" href="/register">Get tickets</a>');
       if (fixedJs !== js || fixedHtml !== k.override_html)
