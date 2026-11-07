@@ -164,7 +164,7 @@ await t('the acceptance is on the audit log', async () => {
 
 console.log('\ntenant isolation');
 await t('another tenant cannot approve my applications', async () => {
-  const { rows:[other] } = await pool.query(`SELECT id FROM users WHERE tenant_id <> $1 LIMIT 1`, [ev.tenant_id]);
+  const { rows:[other] } = await pool.query(`SELECT id FROM users WHERE tenant_id <> $1 AND role IN ('owner','admin') AND is_active LIMIT 1`, [ev.tenant_id]);
   const { rows:[ou] } = await pool.query(`SELECT id, tenant_id FROM users WHERE id=$1`, [other.id]);
   const otok = jwt.sign({ id:ou.id, tenant_id:ou.tenant_id, type:'tenant_user' }, 'test-secret');
   const r = await fetch(`http://localhost:4710/dashboard/api/exhibit-applications/${a1}/approve`,
