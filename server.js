@@ -73,6 +73,7 @@ import leaderboardAdminRoutes from './routes/leaderboard.js';
 import steeringAdminRoutes from './routes/steering-admin.js';
 import announcementsRoutes, { announcementsAdminRoutes } from './routes/announcements.js';
 import triviaRoutes, { triviaAdminRoutes, dispatchDueTrivia } from './routes/trivia.js';
+import competitionRoutes, { competitionsAdminRoutes } from './routes/competitions.js';
 import photoHubRoutes from './routes/photo-hub.js';
 import activityRoutes from './routes/activities.js';
 import activitiesAdminRoutes from './routes/activities-admin.js';
@@ -313,6 +314,7 @@ app.use('/dashboard/api', steeringAdminRoutes(pool));   // attendee steering: fo
 app.use('/dashboard/api', huntAdminRoutes(pool));       // treasure hunts (steering v2)
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
 app.use('/dashboard/api', triviaAdminRoutes(pool));
+app.use('/dashboard/api', competitionsAdminRoutes(pool));
 app.use('/dashboard/api', photoHubAdminRoutes(pool));
 app.use('/dashboard/api', storeAdminRoutes(pool));
 app.use('/dashboard/api', activitiesAdminRoutes(pool));
@@ -555,6 +557,7 @@ app.use('/api', attendeeRoutes(pool));
 app.use('/api', meetingsRoutes(pool));
 app.use('/api', announcementsRoutes(pool));
 app.use('/api', triviaRoutes(pool));
+app.use('/api', competitionRoutes(pool));
 app.use('/api', photoHubRoutes(pool));
 app.use('/api', storeRoutes(pool));
 app.use('/api', activityRoutes(pool));

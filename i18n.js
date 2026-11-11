@@ -868,6 +868,18 @@ const AR = {
   'Purchase complete': 'تمت عملية الشراء',
   'Payment received. It is now on your registration, and any guests have their tickets by email.': 'تم استلام الدفع. أُضيف ما اشتريته إلى تسجيلك، وأُرسلت تذاكر ضيوفك إلى بريدهم الإلكتروني.',
   'Nothing was charged. Open the offer from your email or the app to try again.': 'لم يُخصم أي مبلغ. افتح العرض من بريدك الإلكتروني أو من التطبيق للمحاولة مرة أخرى.',
+  // ── competitions (120) ──
+  'Competitions': 'المنافسات',
+  'Competition not found': 'المنافسة غير موجودة',
+  'You are not a judge in this competition': 'لست ضمن لجنة التحكيم في هذه المنافسة',
+  'Judging for this round is not open': 'التحكيم في هذه الجولة غير متاح حالياً',
+  'This participant is not in this round': 'هذا المشارك ليس ضمن هذه الجولة',
+  'Pick one of the two': 'اختر أحد الطرفين',
+  'Results are out': 'أُعلنت النتائج',
+  'See who goes through in {name}.': 'تعرّف على المتأهلين في {name}.',
+  'You are through': 'تأهلت',
+  'You go through to the next round of {name}.': 'تأهلت إلى الجولة التالية في {name}.',
+  'You won {name}.': 'فزت في {name}.',
 };
 
 const TABLES = { ar: AR };

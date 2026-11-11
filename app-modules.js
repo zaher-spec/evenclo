@@ -61,6 +61,8 @@ export const APP_MODULES = [
     blurb: 'Pop-up questions you push during the event, and the points for getting one right. Appears once you have sent one. Hiding the tab does not stop a notification you send.' },
   { key: 'hunts',       flag: 'hunts',        label: 'Treasure hunts',
     blurb: 'Hunts you set up on the Treasure hunts page: one task at a time, a reward for finishing them all. Appears while a hunt with tasks is open.' },
+  { key: 'competitions', flag: 'competitions', label: 'Competitions',
+    blurb: 'Competitions you run on the Competitions page: who is in each round, and who went through once you publish it. Judges score from here too. Appears once a competition is live.' },
   { key: 'photo_hub',   flag: 'photo_hub',    label: 'Photo hub',
     blurb: 'The attendee photo wall. Needs the photo hub switched on for the event. Hiding the tab does not delete anything that was already posted.' },
 ];

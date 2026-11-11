@@ -345,6 +345,11 @@ export async function loadBootstrap(pool, event) {
                        AND EXISTS (SELECT 1 FROM hunt_tasks k WHERE k.hunt_id = h.id)) AS on`,
     [event.id]).then(r => r.rows[0].on).catch(() => false);
 
+  // Competitions (120). The tab exists once one is live or finished.
+  const competitions = await pool.query(
+    `SELECT EXISTS (SELECT 1 FROM competitions WHERE event_id = $1 AND status <> 'draft') AS on`,
+    [event.id]).then(r => r.rows[0].on).catch(() => false);
+
 
   // The DERIVED answer, before the organizer has been asked. `networking` and
   // `gamification` join it here: the app's launcher has always drawn those two
@@ -362,6 +367,7 @@ export async function loadBootstrap(pool, event) {
     activities,
     trivia,
     hunts,
+    competitions,
     announcements: true,
   };
 

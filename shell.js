@@ -63,6 +63,7 @@
     { key: 'steering',    label: 'Steering',    href: ev => `/steering?event=${ev.id}`,                       roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'trivia',      label: 'Trivia',      href: ev => `/trivia?event=${ev.id}`,                         roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'hunts',       label: 'Treasure hunts', href: ev => `/hunts?event=${ev.id}`,                     roles: ['owner','admin','viewer'], group: 'Engagement' },
+    { key: 'competitions', label: 'Competitions', href: ev => `/competitions?event=${ev.id}`,                roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'photo_hub', label: 'Photo hub',   href: ev => `/photo-hub?event=${ev.id}`,                     roles: ['owner','admin'], group: 'Engagement' },
     { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Networking' },
     { key: 'meetings',    label: 'Meetings',    href: ev => `/meetings?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Networking' },
@@ -125,6 +126,7 @@
     if (/activities\.html/.test(p)) return 'activities';
     if (/trivia\.html/.test(p)) return 'trivia';
     if (/hunts\.html/.test(p)) return 'hunts';
+    if (/competitions\.html/.test(p)) return 'competitions';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
     if (/photo-hub\.html/.test(p)) return 'photo_hub';

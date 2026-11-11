@@ -82,6 +82,11 @@ node scripts/test-match-ranker.mjs   # AI ranking: THE permutation fence — sam
                                      # set out, whatever the model answers
 node scripts/test-trivia.mjs         # trivia: THE answer fence, the Arabic
                                      # index rule, the per-question weight
+node scripts/test-competitions.mjs   # competitions: THE attendee fence (no scores, no votes,
+                                     # qualifiers only once published), ties left undecided
+node scripts/test-competitions-flow.mjs  # competitions end to end on Postgres (DATABASE_URL):
+                                     # live, judge, replay, close, publish, override, replace,
+                                     # head to head, another tenant's 404
 node scripts/test-group-registration.mjs  # delegations: one address per person,
                                      # tickets == people
 node scripts/test-audience.mjs       # audience.js, no DB: sanitizing, placeholder

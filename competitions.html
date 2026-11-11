@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Competitions — evenclo.</title>
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+body { font-family:-apple-system,'Segoe UI',Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:13px; }
+input,select,textarea { font-family:inherit; font-size:12.5px; background:var(--surface); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 9px; width:100%; }
+textarea { min-height:70px; resize:vertical; line-height:1.6; }
+label { display:block; font-size:11px; font-weight:600; color:var(--text-dim); margin:10px 0 4px; }
+.btn { border:1px solid var(--border); background:var(--surface); color:var(--text); padding:7px 13px; border-radius:8px; font-size:12.5px; font-weight:600; cursor:pointer; white-space:nowrap; }
+.btn-primary { background:var(--purple); border-color:var(--purple); color:var(--surface); }
+.btn:disabled { opacity:.5; cursor:default; }
+.wrap { max-width:960px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { font-size:14px; margin-bottom:3px; }
+.sub { color:var(--text-dim); font-size:12px; margin-bottom:12px; line-height:1.55; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; } .row > div { flex:1; min-width:140px; }
+.hint { font-size:11px; color:var(--text-dim); line-height:1.5; }
+.item { border-bottom:1px solid var(--border); padding:10px 0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.item:last-child { border-bottom:none; }
+.item .grow { flex:1; min-width:180px; }
+.item .t { font-weight:700; overflow-wrap:anywhere; }
+.item .m { color:var(--text-dim); font-size:11.5px; margin-top:2px; overflow-wrap:anywhere; }
+.link { background:none; border:none; color:var(--purple); font-weight:600; cursor:pointer; font-size:11.5px; padding:3px 5px; }
+.link-danger { color:var(--danger); }
+.round { border:1px solid var(--border); border-radius:10px; padding:14px; margin-top:12px; }
+.round-h { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.round-h .grow { flex:1; min-width:160px; }
+.acts { display:flex; gap:6px; flex-wrap:wrap; }
+table { width:100%; border-collapse:collapse; margin-top:10px; font-size:12px; }
+th { text-align:left; font-size:10.5px; color:var(--text-dim); font-weight:700; padding:6px 6px; border-bottom:1px solid var(--border); }
+td { padding:7px 6px; border-bottom:1px solid var(--border); vertical-align:middle; }
+td select { width:auto; min-width:110px; padding:4px 6px; }
+.num { font-variant-numeric:tabular-nums; }
+.match { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:7px 0; border-bottom:1px solid var(--border); }
+.match select { width:auto; min-width:150px; }
+.vs { color:var(--text-dim); font-size:11px; font-weight:700; }
+.picker { position:relative; }
+.picker .res { position:absolute; left:0; right:0; top:100%; z-index:5; background:var(--surface); border:1px solid var(--border); border-radius:8px; max-height:220px; overflow:auto; }
+.picker .res button { display:block; width:100%; text-align:left; background:none; border:none; border-bottom:1px solid var(--border); padding:8px 10px; cursor:pointer; color:var(--text); font-size:12.5px; }
+.picker .res button:hover { background:var(--tint); }
+.chosen { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+.chosen span { background:var(--tint); border-radius:12px; padding:3px 6px 3px 10px; font-size:12px; }
+.seg { display:inline-flex; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+.seg button { border:none; background:var(--surface); color:var(--text); padding:6px 12px; font-weight:600; cursor:pointer; font-size:12px; }
+.seg button.on { background:var(--purple); color:var(--surface); }
+.empty { color:var(--text-dim); font-size:12px; padding:6px 0; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(70px); background:var(--text); color:var(--surface); padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:100; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--danger); }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Competitions</h1><p class="tx-sub">Participants, judges and rounds. Judges score in the attendee app; everyone sees who goes through once you publish a round.</p></div></div>
+<div class="wrap" id="app"></div>
+<div id="toast"></div>
+<script src="/shell.js"></script>
+<script src="/tz-browser.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const params = new URLSearchParams(location.search);
+const eventId = params.get('event');
+let TZ = 'UTC';
+let D = null;          // the open competition, as GET /competitions/:id returns it
+let toastT;
+function toast(msg, err){ const el=$('toast'); el.textContent=msg; el.classList.toggle('err',!!err); el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3400); }
+async function api(path, opts={}){
+  const res = await fetch('/dashboard/api'+path, {...opts, credentials:'include',
+    headers:{'Content-Type':'application/json',...(opts.headers||{})},
+    body: opts.body && typeof opts.body!=='string' ? JSON.stringify(opts.body) : opts.body});
+  const data = await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('HTTP '+res.status));
+  return data;
+}
+async function act(fn, ok){ try { await fn(); if(ok) toast(ok); await openComp(D.competition.id); } catch(e){ toast(e.message, true); } }
+
+const TYPE_NAME = { score:'Scores', direct:'Direct qualification', h2h:'Head to head' };
+const ROUND_STATE = { pending:['Not started',''], open:['Judging open','warn'], closed:['Judging closed','warn'], published:['Published','ok'] };
+const COMP_STATE = { draft:['Draft',''], live:['Live in the app','ok'], done:['Finished',''] };
+
+// ── a person picker: search the attendee list, or type someone new ─────────
+// Calls onPick({registrant_id, full_name} | {email, full_name}).
+function mountPicker(el, onPick, { label = 'Add a person' } = {}){
+  el.innerHTML = '<div class="row"><div class="picker"><label>'+esc(label)+' from the attendee list</label>'
+    + '<input type="search" placeholder="Search by name or email" autocomplete="off" /><div class="res" hidden></div></div></div>'
+    + '<details style="margin-top:6px;"><summary class="hint" style="cursor:pointer;">Or someone not registered yet</summary>'
+    + '<div class="row"><div><label>Full name</label><input data-n /></div><div><label>Email</label><input data-e type="email" /></div>'
+    + '<div style="flex:none;"><button class="btn" data-add>Add</button></div></div>'
+    + '<p class="hint">They are added to the attendee list, with no email sent.</p></details>';
+  const q = el.querySelector('input[type=search]'), res = el.querySelector('.res');
+  let timer, seq = 0;
+  q.addEventListener('input', () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const mine = ++seq;
+      if (q.value.trim().length < 2) { res.hidden = true; return; }
+      try {
+        const d = await api('/events/'+eventId+'/competition-people?q='+encodeURIComponent(q.value.trim()));
+        if (mine !== seq) return;
+        res.innerHTML = d.people.length ? d.people.map(p => '<button data-id="'+esc(p.id)+'" data-name="'+esc(p.full_name)+'">'
+          + esc(p.full_name)+' <span class="hint">'+esc(p.email)+'</span></button>').join('') : '<p class="empty" style="padding:8px 10px;">Nobody found</p>';
+        res.hidden = false;
+        res.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+          res.hidden = true; q.value = '';
+          onPick({ registrant_id: b.dataset.id, full_name: b.dataset.name });
+        }));
+      } catch(e){ toast(e.message, true); }
+    }, 220);
+  });
+  el.querySelector('[data-add]').addEventListener('click', () => {
+    const n = el.querySelector('[data-n]'), e = el.querySelector('[data-e]');
+    if (!n.value.trim() || !e.value.trim()) return toast('Type a name and an email', true);
+    onPick({ full_name: n.value.trim(), email: e.value.trim() });
+    n.value = ''; e.value = '';
+  });
+}
+
+// ── the list ───────────────────────────────────────────────────────────────
+async function showList(){
+  D = null;
+  history.replaceState(null, '', '?event='+encodeURIComponent(eventId));
+  const d = await api('/events/'+eventId+'/competitions');
+  $('app').innerHTML = '<div class="card"><h3>New competition</h3><p class="sub">A pitch battle, a hackathon final, a quiz bowl. Add participants, judges and rounds, then put it live.</p>'
+    + '<div class="row"><div><label for="nc-name">Name</label><input id="nc-name" maxlength="120" placeholder="Startup pitch battle" /></div>'
+    + '<div style="flex:none;"><button class="btn btn-primary" id="nc-go">Create</button></div></div></div>'
+    + '<div class="card"><h3>Competitions</h3>'
+    + (d.competitions.length ? d.competitions.map(c => '<div class="item"><div class="grow"><div class="t">'+esc(c.name)+'</div>'
+        + '<div class="m">'+c.entries+' participant'+(c.entries===1?'':'s')+' · '+c.judges+' judge'+(c.judges===1?'':'s')+' · '+c.rounds+' round'+(c.rounds===1?'':'s')+'</div></div>'
+        + '<span class="pill '+COMP_STATE[c.status][1]+'">'+COMP_STATE[c.status][0]+'</span>'
+        + '<button class="btn" data-open="'+esc(c.id)+'">Open</button></div>').join('')
+      : '<p class="empty">None yet.</p>') + '</div>';
+  $('nc-go').addEventListener('click', async () => {
+    try { const c = await api('/events/'+eventId+'/competitions', { method:'POST', body:{ name: $('nc-name').value } }); openComp(c.id); }
+    catch(e){ toast(e.message, true); }
+  });
+  document.querySelectorAll('[data-open]').forEach(b => b.addEventListener('click', () => openComp(b.dataset.open)));
+}
+
+// ── one competition ────────────────────────────────────────────────────────
+async function openComp(id){
+  D = await api('/competitions/'+id);
+  history.replaceState(null, '', '?event='+encodeURIComponent(eventId)+'&c='+encodeURIComponent(id));
+  const c = D.competition;
+  const live = D.entries.filter(e => e.status !== 'withdrawn');
+  $('app').innerHTML =
+    '<p style="margin-bottom:12px;"><button class="link" id="back">← All competitions</button></p>'
+    + headCard(c) + entriesCard() + judgesCard() + roundsCard();
+  $('back').addEventListener('click', showList);
+  wireHead(c); wireEntries(); wireJudges(); wireRounds();
+}
+
+function headCard(c){
+  const st = COMP_STATE[c.status];
+  const ar = (c.i18n && c.i18n.ar) || {};
+  return '<div class="card"><div class="round-h"><div class="grow"><h3>'+esc(c.name)+'</h3></div>'
+    + '<span class="pill '+st[1]+'">'+st[0]+'</span>'
+    + (c.status === 'draft' ? '<button class="btn btn-primary" data-status="live">Put it live</button>' : '')
+    + (c.status === 'live' ? '<button class="btn" data-status="done">Mark finished</button>' : '')
+    + (c.status === 'done' ? '<button class="btn" data-status="live">Reopen</button>' : '')
+    + '</div>'
+    + '<p class="sub" style="margin-top:6px;">'+(c.status === 'draft' ? 'Nobody sees it yet. Putting it live shows it in the app with round 1’s line-up.'
+        : 'In the attendee app. Attendees see each round’s line-up, and who goes through only once you publish the round. They never see scores or votes.')+'</p>'
+    + '<div class="row"><div><label>Name</label><input id="c-name" maxlength="120" value="'+esc(c.name)+'" /></div>'
+    + '<div><label>Name in Arabic</label><input id="c-ar-name" dir="rtl" maxlength="120" value="'+esc(ar.name||'')+'" /></div></div>'
+    + '<div class="row"><div><label>Description</label><textarea id="c-desc">'+esc(c.description||'')+'</textarea></div>'
+    + '<div><label>Description in Arabic</label><textarea id="c-ar-desc" dir="rtl">'+esc(ar.description||'')+'</textarea></div></div>'
+    + '<div class="acts" style="margin-top:10px;"><button class="btn" id="c-save">Save</button><button class="link link-danger" id="c-del">Delete competition</button></div></div>';
+}
+function wireHead(c){
+  document.querySelectorAll('[data-status]').forEach(b => b.addEventListener('click', () => {
+    const s = b.dataset.status;
+    if (s === 'live' && c.status === 'draft' && !confirm('Put this competition live? It appears in the attendee app with round 1’s line-up.')) return;
+    act(() => api('/competitions/'+c.id, { method:'PATCH', body:{ status: s } }), s === 'live' ? 'Live' : 'Saved');
+  }));
+  $('c-save').addEventListener('click', () => act(() => api('/competitions/'+c.id, { method:'PATCH', body:{
+    name: $('c-name').value, description: $('c-desc').value,
+    i18n: { ar: { name: $('c-ar-name').value, description: $('c-ar-desc').value } } } }), 'Saved'));
+  $('c-del').addEventListener('click', async () => {
+    if (!confirm('Delete this competition, its rounds and every score? The attendees and judges stay registered.')) return;
+    try { await api('/competitions/'+c.id, { method:'DELETE' }); showList(); } catch(e){ toast(e.message, true); }
+  });
+}
+
+// ── participants ──
+let draftMembers = [];
+let draftKind = 'person';
+function entriesCard(){
+  const rows = D.entries.map(e => {
+    const st = e.status === 'withdrawn' ? '<span class="pill danger">Withdrawn</span>' : e.status === 'eliminated' ? '<span class="pill">Out</span>' : '';
+    const members = e.team ? e.member_ids.map(m => esc(m.full_name)
+      + (e.member_ids.length > 1 ? ' <button class="link link-danger" data-unmember="'+esc(e.id)+'" data-reg="'+esc(m.registrant_id)+'" aria-label="Remove '+esc(m.full_name)+'">×</button>' : '')).join(', ')
+      : esc((e.member_ids[0]||{}).email || '');
+    return '<div class="item"><div class="grow"><div class="t">'+esc(e.name)+(e.team ? ' <span class="hint">team</span>' : '')+'</div>'
+      + '<div class="m">'+members+'</div>'
+      + (e.team ? '<div data-addmember="'+esc(e.id)+'" hidden style="margin-top:6px;"></div>' : '') + '</div>' + st
+      + (e.team ? '<button class="link" data-showadd="'+esc(e.id)+'">Add member</button><button class="link" data-rename="'+esc(e.id)+'">Rename</button>' : '')
+      + (e.status === 'withdrawn' ? '<button class="link" data-reinstate="'+esc(e.id)+'">Reinstate</button>'
+          : '<button class="link" data-withdraw="'+esc(e.id)+'">Withdraw</button>')
+      + '<button class="link link-danger" data-delentry="'+esc(e.id)+'">Remove</button></div>';
+  }).join('');
+  return '<div class="card"><h3>Participants</h3><p class="sub">A person under their own name, or a team under a team name. Withdrawing someone takes them out of every round not yet published; in a head-to-head their opponent then has a bye.</p>'
+    + (rows || '<p class="empty">No participants yet.</p>')
+    + '<div style="margin-top:14px;border-top:1px solid var(--border);padding-top:12px;">'
+    + '<div class="seg" id="kind"><button data-k="person" class="'+(draftKind==='person'?'on':'')+'">A person</button><button data-k="team" class="'+(draftKind==='team'?'on':'')+'">A team</button></div>'
+    + (draftKind === 'team' ? '<div class="row"><div><label>Team name</label><input id="team-name" maxlength="120" /></div></div>' : '')
+    + '<div id="entry-picker"></div>'
+    + (draftKind === 'team' ? '<div class="chosen" id="chosen"></div><div style="margin-top:10px;"><button class="btn btn-primary" id="team-add">Add team</button></div>' : '')
+    + '</div></div>';
+}
+function wireEntries(){
+  const c = D.competition;
+  document.querySelectorAll('#kind button').forEach(b => b.addEventListener('click', () => { draftKind = b.dataset.k; draftMembers = []; openComp(c.id); }));
+  const addEntry = body => act(() => api('/competitions/'+c.id+'/entries', { method:'POST', body }), 'Added');
+  if (draftKind === 'person') {
+    mountPicker($('entry-picker'), p => addEntry({ members:[p] }));
+  } else {
+    const draw = () => { $('chosen').innerHTML = draftMembers.map((m,i) => '<span>'+esc(m.full_name)+' <button class="link link-danger" data-i="'+i+'" aria-label="Remove">×</button></span>').join('');
+      $('chosen').querySelectorAll('[data-i]').forEach(b => b.addEventListener('click', () => { draftMembers.splice(Number(b.dataset.i),1); draw(); })); };
+    mountPicker($('entry-picker'), p => { draftMembers.push(p); draw(); }, { label:'Add a member' });
+    draw();
+    $('team-add').addEventListener('click', async () => {
+      try { await api('/competitions/'+c.id+'/entries', { method:'POST', body:{ team_name: $('team-name').value, members: draftMembers } });
+        draftMembers = []; toast('Team added'); openComp(c.id); } catch(e){ toast(e.message, true); }
+    });
+  }
+  document.querySelectorAll('[data-withdraw]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('Withdraw this participant? They leave every round that is not published yet.'))
+      act(() => api('/competition-entries/'+b.dataset.withdraw, { method:'PATCH', body:{ status:'withdrawn' } }), 'Withdrawn');
+  }));
+  document.querySelectorAll('[data-reinstate]').forEach(b => b.addEventListener('click', () =>
+    act(() => api('/competition-entries/'+b.dataset.reinstate, { method:'PATCH', body:{ status:'active' } }), 'Reinstated. Add them to a round below.')));
+  document.querySelectorAll('[data-delentry]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('Remove this participant and all their scores? They stay on the attendee list.'))
+      act(() => api('/competition-entries/'+b.dataset.delentry, { method:'DELETE' }), 'Removed');
+  }));
+  document.querySelectorAll('[data-rename]').forEach(b => b.addEventListener('click', () => {
+    const e = D.entries.find(x => x.id === b.dataset.rename);
+    const n = prompt('Team name', e.team_name || ''); if (n == null) return;
+    act(() => api('/competition-entries/'+e.id, { method:'PATCH', body:{ team_name: n } }), 'Saved');
+  }));
+  document.querySelectorAll('[data-showadd]').forEach(b => b.addEventListener('click', () => {
+    const box = document.querySelector('[data-addmember="'+b.dataset.showadd+'"]');
+    box.hidden = false;
+    mountPicker(box, p => act(() => api('/competition-entries/'+b.dataset.showadd+'/members', { method:'POST', body:p }), 'Added'), { label:'Add a member' });
+  }));
+  document.querySelectorAll('[data-unmember]').forEach(b => b.addEventListener('click', () =>
+    act(() => api('/competition-entries/'+b.dataset.unmember+'/members/'+b.dataset.reg, { method:'DELETE' }), 'Removed')));
+}
+
+// ── judges ──
+function judgesCard(){
+  return '<div class="card"><h3>Judges</h3><p class="sub">Judges score and pick winners from the attendee app, signed in with their own email. They never see each other’s marks. A participant cannot judge.</p>'
+    + (D.judges.length ? D.judges.map(j => '<div class="item"><div class="grow"><div class="t">'+esc(j.full_name)+'</div><div class="m">'+esc(j.email)+'</div></div>'
+        + '<button class="link link-danger" data-unjudge="'+esc(j.registrant_id)+'">Remove</button></div>').join('') : '<p class="empty">No judges yet.</p>')
+    + '<div id="judge-picker" style="margin-top:10px;"></div></div>';
+}
+function wireJudges(){
+  const c = D.competition;
+  mountPicker($('judge-picker'), p => act(() => api('/competitions/'+c.id+'/judges', { method:'POST', body:p }), 'Judge added'), { label:'Add a judge' });
+  document.querySelectorAll('[data-unjudge]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('Remove this judge? Marks they already gave are kept.'))
+      act(() => api('/competitions/'+c.id+'/judges/'+b.dataset.unjudge, { method:'DELETE' }), 'Removed');
+  }));
+}
+
+// ── rounds ──
+const nameOf = id => (D.entries.find(e => e.id === id) || {}).name || '—';
+function roundsCard(){
+  const rounds = D.rounds.map((r, i) => roundBox(r, i)).join('');
+  return '<div class="card"><h3>Rounds</h3><p class="sub">Each round is open for judging, then closed (the system drafts who goes through), then published. You can change who goes through at any point, even after publishing.</p>'
+    + (rounds || '<p class="empty">No rounds yet.</p>')
+    + '<div class="round" id="new-round"><h3 style="font-size:13px;">Add a round</h3>' + roundForm({ type:'score', scale_max:10, criteria:[] })
+    + '<div style="margin-top:10px;"><button class="btn btn-primary" id="nr-go">Add round</button></div></div></div>';
+}
+function roundForm(r, prefix = 'nr'){
+  const locked = r.status && r.status !== 'pending';
+  const crit = (r.criteria||[]).map(c => c.label).join('\n');
+  return '<div class="row"><div><label>Name (optional)</label><input data-f="name" maxlength="120" value="'+esc(r.name||'')+'" placeholder="Semi-final" /></div>'
+    + '<div><label>How it is decided</label><select data-f="type" '+(locked?'disabled':'')+'>'
+    + Object.entries(TYPE_NAME).map(([k,v]) => '<option value="'+k+'"'+(r.type===k?' selected':'')+'>'+v+'</option>').join('') + '</select></div></div>'
+    + '<div data-score '+(r.type==='score'?'':'hidden')+'><div class="row">'
+    + '<div><label>Criteria, one per line</label><textarea data-f="criteria" '+(locked?'disabled':'')+' placeholder="Idea\nPitch\nFeasibility">'+esc(crit)+'</textarea></div>'
+    + '<div><label>Each criterion scored from 0 to</label><input data-f="scale_max" type="number" min="1" max="100" '+(locked?'disabled':'')+' value="'+esc(r.scale_max ?? 10)+'" />'
+    + '<label>How many go through (optional)</label><input data-f="advance_count" type="number" min="1" value="'+esc(r.advance_count ?? '')+'" />'
+    + '<p class="hint">The top ones by average total. Ties at the cut are left for you to decide.</p></div></div></div>'
+    + '<div class="row"><div><label>Starts (optional)</label><input data-f="starts_at" type="datetime-local" value="'+(r.starts_at ? esc(EvenTz.toInput(r.starts_at, TZ)) : '')+'" /></div>'
+    + '<div><label>Where (optional)</label><input data-f="location" maxlength="200" value="'+esc(r.location||'')+'" placeholder="Main stage" /></div></div>'
+    + '<p class="hint">Times are '+esc(TZ)+', the venue’s clock.</p>';
+}
+function readRound(box, existing){
+  const f = k => box.querySelector('[data-f="'+k+'"]');
+  const type = f('type').value;
+  const lines = f('criteria').value.split('\n').map(s => s.trim()).filter(Boolean);
+  // Keep the ids of criteria that are still there, by position, so their scores survive a rename.
+  const old = (existing && existing.criteria) || [];
+  const body = { name: f('name').value, type, location: f('location').value,
+    criteria: lines.map((label, i) => ({ id: old[i] && old[i].id, label })),
+    scale_max: Number(f('scale_max').value), advance_count: f('advance_count').value === '' ? null : Number(f('advance_count').value),
+    starts_at_local: f('starts_at').value ? f('starts_at').value.replace('T',' ') : '' };
+  return body;
+}
+function roundBox(r, i){
+  const st = ROUND_STATE[r.status];
+  const lineup = D.lineup.filter(l => l.round_id === r.id);
+  const matches = D.matches.filter(m => m.round_id === r.id);
+  const scores = D.scores.filter(s => s.round_id === r.id);
+  const nJudges = D.judges.length;
+  const sub = [TYPE_NAME[r.type], r.type === 'score' ? (r.criteria.length+' criteria, 0–'+r.scale_max+(r.advance_count ? ', top '+r.advance_count+' go through' : '')) : '',
+    r.starts_at ? EvenTz.fmt(r.starts_at, TZ, { dateStyle:'medium', timeStyle:'short' }) : '', r.location || ''].filter(Boolean).join(' · ');
+  const actions = []
+  if (r.status === 'pending' || r.status === 'closed') actions.push('<button class="btn'+(r.status==='pending'?' btn-primary':'')+'" data-ract="open" data-r="'+r.id+'">'+(r.status==='closed'?'Reopen judging':'Open judging')+'</button>');
+  if (r.status === 'open' && r.type !== 'direct') actions.push('<button class="btn btn-primary" data-ract="close" data-r="'+r.id+'">Close judging</button>');
+  if (r.status === 'closed' || (r.status === 'open' && r.type === 'direct')) actions.push('<button class="btn btn-primary" data-ract="publish" data-r="'+r.id+'">Publish results</button>');
+  if (r.status === 'pending') actions.push('<button class="link" data-redit="'+r.id+'">Edit</button><button class="link link-danger" data-rdel="'+r.id+'">Remove</button>');
+  else actions.push('<button class="link" data-redit="'+r.id+'">Edit</button>');
+
+  // the line-up table
+  const qSel = (l) => '<select data-q="'+r.id+'" data-e="'+l.entry_id+'">'
+    + (r.status === 'published' ? '' : '<option value=""'+(l.qualified==null?' selected':'')+'>Not decided</option>')
+    + '<option value="yes"'+(l.qualified===true?' selected':'')+'>Goes through</option>'
+    + '<option value="no"'+(l.qualified===false?' selected':'')+'>Out</option></select>';
+  const others = D.entries.filter(e => e.status !== 'withdrawn' && !lineup.some(l => l.entry_id === e.id));
+  const replaceSel = (l) => others.length ? '<select data-replace="'+r.id+'" data-e="'+l.entry_id+'"><option value="">Replace with…</option>'
+    + others.map(e => '<option value="'+e.id+'">'+esc(e.name)+'</option>').join('') + '</select>' : '';
+  const judged = (eid) => {
+    if (r.type !== 'score') return '';
+    const mine = scores.filter(s => s.entry_id === eid);
+    const avg = mine.length ? (mine.reduce((a,s) => a + Number(s.total), 0) / mine.length) : null;
+    const l = lineup.find(x => x.entry_id === eid);
+    const shown = l && l.total != null ? Number(l.total) : avg;
+    const detail = mine.map(s => { const j = D.judges.find(j => j.registrant_id === s.judge_id); return esc((j||{}).full_name || 'Removed judge')+': '+Number(s.total); }).join(', ');
+    return '<td class="num">'+(shown == null ? '—' : shown.toFixed(2).replace(/\.?0+$/,''))+'</td><td class="hint" title="'+detail+'">'+mine.length+' of '+nJudges+'</td>';
+  };
+  const table = lineup.length ? '<table><thead><tr><th>In this round</th>'+(r.type==='score'?'<th>Average</th><th>Judged by</th>':'')+'<th>Result</th><th></th></tr></thead><tbody>'
+    + lineup.slice().sort((a,b) => (Number(b.total)||0) - (Number(a.total)||0) || nameOf(a.entry_id).localeCompare(nameOf(b.entry_id)))
+      .map(l => '<tr><td>'+esc(nameOf(l.entry_id))+'</td>'+judged(l.entry_id)
+        + '<td>'+(r.type === 'h2h' ? (l.qualified===true?'Goes through':l.qualified===false?'Out':'Not decided') : qSel(l))+'</td>'
+        + '<td style="text-align:right;">'+replaceSel(l)+' <button class="link link-danger" data-lout="'+r.id+'" data-e="'+l.entry_id+'">Remove</button></td></tr>').join('')
+    + '</tbody></table>'
+    : '<p class="empty" style="margin-top:8px;">'+(i === 0 ? 'Round 1 is filled with every participant when the competition goes live.' : 'Filled with who goes through when the round before is published.')+'</p>';
+  const addSel = others.length ? '<div class="row" style="margin-top:8px;"><div style="flex:none;min-width:220px;"><select data-addto="'+r.id+'"><option value="">Add a participant to this round…</option>'
+    + others.map(e => '<option value="'+e.id+'">'+esc(e.name)+'</option>').join('') + '</select></div></div>' : '';
+
+  // head-to-head pairs
+  let h2h = '';
+  if (r.type === 'h2h') {
+    const opts = (sel) => '<option value="">'+(sel===undefined?'—':'Bye')+'</option>' + lineup.map(l => '<option value="'+l.entry_id+'"'+(sel===l.entry_id?' selected':'')+'>'+esc(nameOf(l.entry_id))+'</option>').join('');
+    const tally = (m, eid) => D.votes.filter(v => v.match_id === m.id && v.entry_id === eid).length;
+    const saved = matches.map(m => '<div class="match"><b>'+esc(nameOf(m.entry_a))+'</b> <span class="num hint">'+tally(m,m.entry_a)+'</span>'
+      + ' <span class="vs">VS</span> ' + (m.entry_b ? '<b>'+esc(nameOf(m.entry_b))+'</b> <span class="num hint">'+tally(m,m.entry_b)+'</span>' : '<span class="hint">bye</span>')
+      + (m.entry_b ? ' <select data-winner="'+m.id+'" aria-label="Winner">'
+          + (r.status === 'published' ? '' : '<option value="">No winner yet</option>')
+          + [m.entry_a, m.entry_b].map(e => '<option value="'+e+'"'+(m.winner_entry_id===e?' selected':'')+'>'+esc(nameOf(e))+' wins</option>').join('') + '</select>' : '')
+      + '</div>').join('');
+    const editable = r.status !== 'published';
+    h2h = '<div style="margin-top:12px;"><b style="font-size:12px;">Matches</b> <span class="hint">numbers are judges’ votes; the winner is the majority, and yours overrides it</span>'
+      + (saved || '<p class="empty">No matches yet.</p>')
+      + (editable ? '<details style="margin-top:8px;"'+(matches.length?'':' open')+'><summary class="link" style="display:inline;">'+(matches.length?'Change the pairs':'Pair them up')+'</summary>'
+        + '<div data-pairs="'+r.id+'">' + pairRows(matches.length ? matches.map(m => [m.entry_a, m.entry_b]) : autoPairs(lineup), opts) + '</div>'
+        + '<div class="acts" style="margin-top:8px;"><button class="link" data-pairadd="'+r.id+'">Add a match</button><button class="link" data-pairauto="'+r.id+'">Pair in order</button>'
+        + '<button class="btn" data-pairsave="'+r.id+'">Save pairs</button></div>'
+        + (matches.length ? '<p class="hint">Saving new pairs clears the votes already given in this round.</p>' : '') + '</details>' : '')
+      + '</div>';
+  }
+
+  return '<div class="round" data-round="'+r.id+'"><div class="round-h"><div class="grow"><b>Round '+(i+1)+(r.name?' · '+esc(r.name):'')+'</b><div class="hint">'+esc(sub)+'</div></div>'
+    + '<span class="pill '+st[1]+'">'+st[0]+'</span><div class="acts">'+actions.join('')+'</div></div>'
+    + '<div data-editbox="'+r.id+'" hidden style="margin-top:8px;">'+roundForm(r)+'<div style="margin-top:8px;"><button class="btn" data-rsave="'+r.id+'">Save round</button></div></div>'
+    + table + addSel + h2h + '</div>';
+}
+function autoPairs(lineup){ const ids = lineup.map(l => l.entry_id), out = []; for (let i = 0; i < ids.length; i += 2) out.push([ids[i], ids[i+1] || null]); return out; }
+function pairRows(pairs, opts){
+  return pairs.map(([a,b]) => '<div class="match"><select data-pa>'+opts(a)+'</select><span class="vs">VS</span><select data-pb>'+opts(b || '')+'</select>'
+    + '<button class="link link-danger" data-pairdel aria-label="Remove match">×</button></div>').join('');
+}
+function wireRounds(){
+  const c = D.competition;
+  const typeToggle = box => { const s = box.querySelector('[data-f="type"]'); s.addEventListener('change', () => { box.querySelector('[data-score]').hidden = s.value !== 'score'; }); };
+  typeToggle($('new-round'));
+  $('nr-go').addEventListener('click', () => act(() => api('/competitions/'+c.id+'/rounds', { method:'POST', body: readRound($('new-round')) }), 'Round added'));
+  document.querySelectorAll('[data-editbox]').forEach(typeToggle);
+  document.querySelectorAll('[data-redit]').forEach(b => b.addEventListener('click', () => { const x = document.querySelector('[data-editbox="'+b.dataset.redit+'"]'); x.hidden = !x.hidden; }));
+  document.querySelectorAll('[data-rsave]').forEach(b => b.addEventListener('click', () => {
+    const r = D.rounds.find(x => x.id === b.dataset.rsave);
+    const body = readRound(document.querySelector('[data-editbox="'+r.id+'"]'), r);
+    if (r.status !== 'pending') { delete body.type; delete body.criteria; delete body.scale_max; }
+    act(() => api('/competition-rounds/'+r.id, { method:'PATCH', body }), 'Saved');
+  }));
+  document.querySelectorAll('[data-rdel]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('Remove this round?')) act(() => api('/competition-rounds/'+b.dataset.rdel, { method:'DELETE' }), 'Removed');
+  }));
+  const ASK = { open:'Open judging? Judges can score in the app straight away.',
+    close:'Close judging? Judges can no longer change their marks, and the system drafts who goes through for you to check.',
+    publish:'Publish this round? Every attendee sees who goes through, and the app sends a notification. You can still change it afterwards.' };
+  const DONE = { open:'Judging is open', close:'Closed. Check who goes through, then publish.', publish:'Published' };
+  document.querySelectorAll('[data-ract]').forEach(b => b.addEventListener('click', () => {
+    if (confirm(ASK[b.dataset.ract])) act(() => api('/competition-rounds/'+b.dataset.r+'/'+b.dataset.ract, { method:'POST' }), DONE[b.dataset.ract]);
+  }));
+  document.querySelectorAll('[data-q]').forEach(s => s.addEventListener('change', () =>
+    act(() => api('/competition-rounds/'+s.dataset.q+'/lineup/'+s.dataset.e, { method:'PATCH', body:{ qualified: s.value === '' ? null : s.value === 'yes' } }), 'Saved')));
+  document.querySelectorAll('[data-replace]').forEach(s => s.addEventListener('change', () => {
+    if (!s.value) return;
+    if (!confirm('Replace '+nameOf(s.dataset.e)+' with '+nameOf(s.value)+' in this round? Marks given to '+nameOf(s.dataset.e)+' in this round are dropped.')) { s.value = ''; return; }
+    act(() => api('/competition-rounds/'+s.dataset.replace+'/lineup', { method:'POST', body:{ entry_id: s.value, replace_entry_id: s.dataset.e } }), 'Replaced');
+  }));
+  document.querySelectorAll('[data-lout]').forEach(b => b.addEventListener('click', () => {
+    if (confirm('Take '+nameOf(b.dataset.e)+' out of this round? Their marks in it are dropped; in a match, their opponent gets a bye.'))
+      act(() => api('/competition-rounds/'+b.dataset.lout+'/lineup/'+b.dataset.e, { method:'DELETE' }), 'Removed from the round');
+  }));
+  document.querySelectorAll('[data-addto]').forEach(s => s.addEventListener('change', () => {
+    if (s.value) act(() => api('/competition-rounds/'+s.dataset.addto+'/lineup', { method:'POST', body:{ entry_id: s.value } }), 'Added to the round');
+  }));
+  document.querySelectorAll('[data-winner]').forEach(s => s.addEventListener('change', () =>
+    act(() => api('/competition-matches/'+s.dataset.winner, { method:'PATCH', body:{ winner_entry_id: s.value || null } }), 'Saved')));
+
+  // pairs editor
+  const optsFor = rid => { const lineup = D.lineup.filter(l => l.round_id === rid);
+    return sel => '<option value="">'+(sel===undefined?'—':'Bye')+'</option>' + lineup.map(l => '<option value="'+l.entry_id+'"'+(sel===l.entry_id?' selected':'')+'>'+esc(nameOf(l.entry_id))+'</option>').join(''); };
+  const wireDel = box => box.querySelectorAll('[data-pairdel]').forEach(b => b.onclick = () => b.closest('.match').remove());
+  document.querySelectorAll('[data-pairs]').forEach(wireDel);
+  document.querySelectorAll('[data-pairadd]').forEach(b => b.addEventListener('click', () => {
+    const box = document.querySelector('[data-pairs="'+b.dataset.pairadd+'"]');
+    box.insertAdjacentHTML('beforeend', pairRows([['', '']], optsFor(b.dataset.pairadd))); wireDel(box);
+  }));
+  document.querySelectorAll('[data-pairauto]').forEach(b => b.addEventListener('click', () => {
+    const box = document.querySelector('[data-pairs="'+b.dataset.pairauto+'"]');
+    box.innerHTML = pairRows(autoPairs(D.lineup.filter(l => l.round_id === b.dataset.pairauto)), optsFor(b.dataset.pairauto)); wireDel(box);
+  }));
+  document.querySelectorAll('[data-pairsave]').forEach(b => b.addEventListener('click', () => {
+    const box = document.querySelector('[data-pairs="'+b.dataset.pairsave+'"]');
+    const pairs = [...box.querySelectorAll('.match')].map(m => [m.querySelector('[data-pa]').value, m.querySelector('[data-pb]').value || null]).filter(p => p[0] || p[1])
+      .map(p => p[0] ? p : [p[1], null]);
+    act(() => api('/competition-rounds/'+b.dataset.pairsave+'/matches', { method:'PUT', body:{ pairs } }), 'Pairs saved');
+  }));
+}
+
+(async function init(){
+  if (!eventId) { $('app').innerHTML = '<p class="sub">Open Competitions from an event.</p>'; return; }
+  try { const all = await api('/events'); const ev = (all||[]).find(e => e.id === eventId);
+    if (ev) { TZ = ev.timezone || 'UTC'; document.title = ev.title+' — Competitions'; } } catch(e){}
+  try { params.get('c') ? await openComp(params.get('c')) : await showList(); }
+  catch(e){ $('app').innerHTML = '<p class="sub">'+esc(e.message)+'</p>'; }
+})();
+</script>
+</body>
+</html>

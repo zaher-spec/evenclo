@@ -1756,6 +1756,56 @@ emoji 2), shared by the composer's counter and the server's refusal.
 `linkedinText()` escapes LinkedIn's "little text" markup and turns `#word` into
 a real hashtag. Five posts per attendee per platform per day.
 
+## Competitions
+
+Migration 120. An organizer runs a competition at an event: participants (a
+person under their own name, or a team under a team name), judges, and rounds
+that are **scored** (z criteria, each a whole number 0..t), a **direct pick**
+(the organizer ticks who goes through) or **head to head** (pairs; the judges
+pick each winner). Rules in `competition.js` (pure, no imports), routes in
+`routes/competitions.js` (app at `/api`, console at `/dashboard/api`), the
+dashboard page `competitions.html`, the organizer screen in evenclo-mobile
+(`CompetitionsScreen`) and the attendee screen in evenclo-attendee
+(`CompetitionScreen`). The dashboard and the organizer app call the same endpoints.
+
+**Judges and participants are registrants.** A judge scores from the attendee
+app they already signed in to, with no separate principal and no reviewer link.
+A participant typed in on the dashboard or the organizer app is registered
+first, with no email, so they are on the attendee list like anyone else. A
+person is in at most one entry per competition (PRIMARY KEY), and a
+participant cannot judge it.
+
+**`shapeCompetition()` is the attendee fence.** It is the only place a
+competition becomes an app payload, and scores, totals, votes and match
+winners are not even arguments to it. Attendees see a round's line-up once the
+round before it is **published** (round 1's once the competition is live), and
+who went through once **this** round is published. They never see a score or
+what a judge did. A judge additionally gets `shapeJudging()`: the open rounds
+and their **own** marks only (068's rule: a third judge anchoring on the first
+two is a complaint attached to a prize). `scripts/test-competitions.mjs`
+asserts both.
+
+**A round is pending → open → closed → published.** Closing drafts the result
+(`draftResults()`): a scored round's total is the mean of the judges' totals
+and the top `advance_count` go through; entries **tied across the cut are left
+undecided**, never dropped; a match's winner is the judges' majority, a tie is
+undecided, a bye goes through. Publishing refuses while anything is undecided
+(in a direct round an unticked row means "out"), marks the rest `eliminated`,
+writes the next round's line-up from who went through, pushes "results are out"
+to every attendee and "you are through" to the qualifiers. Publishing the last
+round sets the competition `done`. The organizer can override at any point:
+change who goes through (on a published round the next line-up and the entry's
+status follow), override a match winner, take someone out of a round (their
+opponent gets a bye), replace them (the newcomer takes their match; marks
+given to the one replaced are dropped), or withdraw an entry (out of every
+unpublished round).
+
+**A judge's write path is replayable.** One row per (round, entry, judge) and
+(match, judge); every submit upserts; the phone sends `scored_at`. The
+attendee app queues the mark in its file cache before sending
+(`api.js#judgeMark`), drops it on a server refusal and keeps it while there is
+no signal.
+
 ## Career fairs
 
 Migration 094, part one: the candidate's CV and the booth's verdict.
