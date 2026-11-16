@@ -19,6 +19,7 @@ import { saveRegistrationAnswers } from '../registration-answers.js';
 import { eventOrigin } from '../lib/deployment.js';
 import { linkVisitor } from '../personalize.js';
 import { completeDraft } from '../recovery.js';
+import { HOLDS_TYPE_SEAT } from './public.js';
 import { attendeeViewer } from '../attendee-auth.js';
 import { addonsOf } from '../addons.js';
 import { localize, t as tr, tf } from '../i18n.js';
@@ -920,6 +921,29 @@ export function paymentsPublicRoutes(pool) {
         return res.status(409).json({ error: inFlight
           ? tr(req.lang, 'A payment for this email is still in progress. Finish it, or try again once it has expired.')
           : tr(req.lang, 'This email is already registered') });
+      }
+      // The attendee type, checked as the free door checks it (routes/public.js):
+      // this event's, never the exhibitor-staff type, and within its capacity
+      // for the whole party. Checkout checked none of it, so a paid type could
+      // be oversold and any type id, another event's included, was accepted.
+      // FOR UPDATE: two buyers of the last place must not both fit.
+      if (attendee_type_id) {
+        const type = (await client.query(
+          `SELECT id, capacity FROM event_attendee_types WHERE id = $1 AND event_id = $2 AND NOT is_exhibitor FOR UPDATE`,
+          [attendee_type_id, ev.id])).rows[0];
+        if (!type) { await client.query('ROLLBACK'); return res.status(400).json({ error: tr(req.lang, 'Invalid attendee type') }); }
+        if (type.capacity != null) {
+          // A reused row is this same buyer, already counted if still pending.
+          const { rows: [c] } = await client.query(
+            `SELECT count(*)::int AS n FROM registrants
+              WHERE event_id = $1 AND attendee_type_id = $2 AND ${HOLDS_TYPE_SEAT} AND id IS DISTINCT FROM $3`,
+            [ev.id, type.id, lapsed ? prior.id : null]);
+          const partySize = 1 + group.members.length;
+          if (c.n + partySize > type.capacity) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'capacity_full', attendee_type_id: type.id, seats_left: Math.max(0, type.capacity - c.n) });
+          }
+        }
       }
       // reserved registrant (not confirmed until paid)
       // buyer.phone was gathered by the form and dropped on the floor here too.

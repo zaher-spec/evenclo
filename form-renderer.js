@@ -1306,8 +1306,11 @@ ${FORM_LOGIC_SRC}
         showPayPhase(); return;
       }
       if (!res.ok && res.data && res.data.party && partyCache) { reopenParty(res.data.error); return; }
+      if (res.data && res.data.error === 'capacity_full') throw Object.assign(new Error(res.data.seats_left > 0
+        ? fillT(${J('Only {n} places are left for this registration type.')}, { n: res.data.seats_left })
+        : ${J('This registration type is full.')}), { final: true });
       if (!res.ok) throw new Error(res.data.error || ${J('Could not start payment')}); window.location.href = res.data.redirect_url; })
-    .catch(function(e){ if (err){ err.textContent = e.message + ' ' + ${J('Please try again.')}; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = ${J('Retry payment')}; } });
+    .catch(function(e){ if (err){ err.textContent = e.message + (e.final ? '' : ' ' + ${J('Please try again.')}); err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = ${J('Retry payment')}; } });
   }
   function gatherBuyer(){
     var vals = getAllVals();

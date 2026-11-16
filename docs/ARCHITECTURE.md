@@ -169,7 +169,9 @@ unpaid guests replaced); a payment still inside its hold is a 409 "still in prog
 else is a 409 "already registered". Reused rather than deleted because a gateway can still
 report "paid" on the old order, and settlement must find the person. `expireHolds` cancels a
 failed order's people as well as an expired one's, so neither holds an attendee-type capacity
-seat. `scripts/test-checkout-retry.mjs` holds all of it.
+seat. Checkout also checks the attendee type the way the free door does: this event's, not the
+exhibitor-staff type, and within capacity for the whole party under a row lock. It checked none
+of that, so a capped paid type could be oversold. `scripts/test-checkout-retry.mjs` holds all of it.
 
 **Every price is explainable on the page** (migration 109). `payments/pricing.js#resolvePrice`
 is the one function that prices a ticket line, and it takes only the ticket, its price steps,

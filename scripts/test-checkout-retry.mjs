@@ -61,11 +61,11 @@ app.use('/api', paymentsPublicRoutes(pool));
 const srv = app.listen(0);
 const port = srv.address().port;
 let ip = 0;
-const checkout = async (email, name = 'Buyer') => {
+const checkout = async (email, name = 'Buyer', extra = {}) => {
   const r = await fetch(`http://127.0.0.1:${port}/api/checkout`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Event-ID': ev.id, 'X-Forwarded-For': `10.77.${++ip}.1` },
-    body: JSON.stringify({ provider_id: prov.id, buyer: { email, full_name: name }, items: [{ ticket_id: ticket.id, quantity: 1 }] }) });
+    body: JSON.stringify({ provider_id: prov.id, buyer: { email, full_name: name }, items: [{ ticket_id: ticket.id, quantity: 1 }], ...extra }) });
   return { status: r.status, data: await r.json().catch(() => ({})) };
 };
 const regsFor = async (email) => (await pool.query(
@@ -170,6 +170,21 @@ try {
     eq(r.status, 200, JSON.stringify(r.data));
     await settlePaidOrder(pool, await order(r.data.order_id), { status: 'paid', provider_payment_id: 'p' });
     ok(!(await draftOf(E)), 'draft should be gone once paid');
+  });
+
+  await t('a paid type at capacity is refused (it was oversold: checkout never counted)', async () => {
+    // "Delegate" holds one place, and nobody holds it now.
+    const r1 = await checkout(`${tag}-f1@x.test`, 'F1', { attendee_type_id: type.id });
+    eq(r1.status, 200, JSON.stringify(r1.data));
+    const r2 = await checkout(`${tag}-f2@x.test`, 'F2', { attendee_type_id: type.id });
+    eq(r2.status, 409, JSON.stringify(r2.data)); eq(r2.data.error, 'capacity_full');
+    eq((await regsFor(`${tag}-f2@x.test`)).length, 0, 'nothing written');
+  });
+
+  await t("another event's attendee type is refused", async () => {
+    const { rows: [other] } = await pool.query(`SELECT id FROM event_attendee_types WHERE event_id <> $1 LIMIT 1`, [ev.id]);
+    const r = await checkout(`${tag}-g@x.test`, 'G', { attendee_type_id: other.id });
+    eq(r.status, 400, JSON.stringify(r.data));
   });
 
   const D = `${tag}-d@x.test`;
