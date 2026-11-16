@@ -231,6 +231,8 @@ const AR = {
   "You're registered!": 'تم تسجيلك بنجاح!',
   "You're registered! Check your email for your QR ticket.": 'تم تسجيلك بنجاح! تحقق من بريدك الإلكتروني للحصول على تذكرة QR.',
   'Still processing': 'لا تزال قيد المعالجة',
+  'Order reference': 'الرقم المرجعي للطلب',
+  'This can take up to a minute. You can close this page: your ticket will be emailed once payment is confirmed.': 'قد يستغرق ذلك دقيقة واحدة. يمكنك إغلاق هذه الصفحة، وستصلك التذكرة بالبريد الإلكتروني فور تأكيد الدفع.',
   'Company website': 'موقع الشركة',
   'Pay': 'ادفع',
   'Invoice': 'فاتورة',

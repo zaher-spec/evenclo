@@ -1416,6 +1416,7 @@ export function renderPaymentReturnHtml({ event, lang = 'en', share = null }) {
   <div class="spin"></div>
   <h1>${esc(T('Confirming your payment…'))}</h1>
   <p>${esc(T('Please wait a moment while we confirm your ticket.'))}</p>
+  <p class="inv" id="wait-more" hidden></p>
 </div>
 <script>
 ${shareJs(share)}
@@ -1452,7 +1453,26 @@ ${shareJs(share)}
     }
   }
   if (!orderId) { render('failed'); return; }
+  // The reference is what a buyer quotes to the organizer if the ticket never
+  // comes; the first block of the order id is enough to find it.
+  var ref = escH(String(orderId).slice(0, 8).toUpperCase());
+  function stillProcessing(){
+    card.innerHTML = '<div class="ic wait">⏳</div><h1>' + ${J('Still processing')} + '</h1>'
+      + '<p>' + ${J('This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.')} + '</p>'
+      + '<p class="inv">' + ${J('Order reference')} + ' ' + ref + '</p>'
+      + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
+  }
   var tries = 0;
+  function again(){
+    // After ~10 s, say it is normal and that leaving is safe: the webhook
+    // settles the order whether or not this page is still open.
+    if (tries === 5) {
+      var w = document.getElementById('wait-more');
+      if (w) { w.hidden = false; w.textContent = ${J('This can take up to a minute. You can close this page: your ticket will be emailed once payment is confirmed.')} + ' ' + ${J('Order reference')} + ' ' + String(orderId).slice(0, 8).toUpperCase(); }
+    }
+    if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
+    stillProcessing();
+  }
   function poll(){
     tries++;
     fetch('/api/orders/' + encodeURIComponent(orderId) + '/status')
@@ -1460,12 +1480,11 @@ ${shareJs(share)}
       .then(function(d){
         if (d.status === 'paid') return render('paid', d.invoice_number, d.share_grant, d.group_upsell, d);
         if (d.status === 'failed' || d.status === 'expired') return render(d.status, null, null, null, d);
-        if (tries < 30) return setTimeout(poll, 2000); // webhook may lag a few seconds
-        card.innerHTML = '<div class="ic wait">⏳</div><h1>' + ${J('Still processing')} + '</h1>'
-          + '<p>' + ${J('This is taking longer than usual. If you completed payment, your ticket will arrive by email shortly.')} + '</p>'
-          + '<a class="btn" href="/">' + ${J('Back to event')} + '</a>';
+        again();
       })
-      .catch(function(){ if (tries < 30) setTimeout(poll, 2000); });
+      // A dropped connection used to stop the loop with the spinner still
+      // turning; it now ends on the same "still processing" screen.
+      .catch(again);
   }
   poll();
 })();
