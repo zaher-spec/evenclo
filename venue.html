@@ -2232,11 +2232,14 @@ $('insp-body').addEventListener('input', e => {
   if (el.dataset.cp != null) {
     const p = parseLatLng(el.value), cp = S.geo.cps[Number(el.dataset.cp)];
     if (p) { cp.lat = p.lat; cp.lng = p.lng; } else { cp.lat = NaN; cp.lng = NaN; }
-    renderInspector(); renderMap(); return;
+    // Map only while typing: redrawing the panel would replace this input,
+    // dropping focus after one key and wiping a half-typed "30.0".
+    renderMap(); return;
   }
 });
 $('insp-body').addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.cp != null) { renderInspector(); return; }   // committed: now the fit and Save can update
   const row = S.features.find(f => f.id === [...S.sel][0]);
   if ((el.dataset.fx === 'feature_type' || el.dataset.fx === 'category') && row) { renderAll(); return; }
   if (el.dataset.fxp === 'kind' || el.dataset.fxp === 'accessible') { if (row) { if (el.dataset.fxp === 'kind') row.category = el.value; markDirty(row); } renderMap(); return; }

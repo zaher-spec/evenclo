@@ -20,7 +20,7 @@ drift.
 
 This job calls two **GPL** command-line tools as **separate OS processes**:
 
-- `dwg2dxf` (LibreDWG, `libredwg-tools` on Debian) — DWG → DXF.
+- `dwg2dxf` (LibreDWG, built from a pinned GNU release in the Dockerfile's first stage) — DWG → DXF.
 - `pdftocairo -svg` (poppler-utils) — vector PDF → SVG.
 
 `main.py` talks to both over `subprocess`, reading their stdout/exit code and
@@ -37,22 +37,11 @@ AGPL, and AGPL's obligations extend to a network-facing service that merely
 *calls* the library — exactly what this job is. `pdftocairo` does the same
 job (PDF → raster/vector) under GPL, which is why it was picked instead.
 
-If `libredwg-tools` turns out not to be packaged for whatever Debian release
-`python:3.12-slim` pins (**unverified** — see the Dockerfile comment), build
-LibreDWG from source in a builder stage rather than reaching for a MuPDF-based
-converter:
-
-```dockerfile
-FROM debian:bookworm AS libredwg-build
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential autoconf automake libtool pkg-config \
-      libxml2-dev python3-dev git ca-certificates \
-    && git clone --depth 1 https://github.com/LibreDWG/libredwg.git /src \
-    && cd /src && ./autogen.sh && ./configure --disable-bindings \
-    && make -j"$(nproc)" && make install
-# then COPY --from=libredwg-build /usr/local/bin/dwg2dxf /usr/local/bin/dwg2dxf
-# (plus its shared libs under /usr/local/lib, or --disable-shared above)
-```
+Debian packages no LibreDWG in any release, so `dwg2dxf` is compiled from
+the GNU release tarball in a builder stage on the same Debian release as the
+runtime image, statically, and only that one binary is copied across. To move
+to a newer LibreDWG, change `ARG LIBREDWG` in the Dockerfile. Never swap it
+for a MuPDF-based converter.
 
 ## Input / output contract
 

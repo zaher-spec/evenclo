@@ -76,8 +76,8 @@ steps:
   #
   # `waitFor: ['-']` starts these the instant the build begins, in parallel
   # with the api steps above, and `allowFailure: true` on every one of them
-  # means a broken importer (say, libredwg-tools missing from whichever Debian
-  # release python:3.12-slim pins -- unverified, see the Dockerfile) never
+  # means a broken importer (it failed silently in every build until 2026-11-16,
+  # when Debian turned out to package no LibreDWG at all) never
   # stops the api from shipping. Venue import is a feature of the venue
   # studio, not a dependency of the platform staying up, and nothing later in
   # this file (the api deploy included) waits on these three steps.
