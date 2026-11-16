@@ -73,6 +73,8 @@ section.blk h3 { font-size:12.5px; font-weight:600; margin-bottom:4px; }
 
 /* the toolbar floats over the map, top-left (top-right in Arabic) */
 .vs-tools { position:absolute; top:12px; inset-inline-start:12px; z-index:3; display:flex; gap:3px; align-items:center; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:4px; box-shadow:0 4px 14px rgba(20,16,27,.12); max-width:calc(100% - 24px); overflow-x:auto; }
+.vs-tools .tool-sel { height:32px; border:1px solid var(--border); border-radius:8px; background:var(--surface); color:var(--text); font:inherit; font-size:12px; padding:0 6px; }
+.vs-tools .tool:disabled { opacity:.35; cursor:default; }
 .vs-tools .sep { width:1px; align-self:stretch; background:var(--border); margin:2px 3px; flex:none; }
 .tool { flex:none; width:36px; height:36px; display:inline-flex; align-items:center; justify-content:center; border:1px solid transparent; border-radius:8px; background:none; color:var(--text); cursor:pointer; font:inherit; }
 .tool svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
@@ -181,6 +183,7 @@ table.tbl td, table.tbl th { padding:5px 4px; text-align:start; }
     <span class="status" id="save-status"></span>
     <a class="btn btn-sm hide-ro" id="legacy-link" href="/venue-legacy.html">Old editor</a>
     <button class="btn btn-sm hide-ro" id="btn-save">Save</button>
+    <button class="btn btn-sm hide-ro" id="btn-around" title="Draw the streets, car parks and transit stops around the building under the plan. Map data from OpenStreetMap.">Street map</button>
     <button class="btn btn-sm" id="btn-validate">Validate</button>
     <button class="btn btn-sm btn-primary hide-ro" id="btn-publish">Publish version</button>
   </header>
@@ -231,7 +234,8 @@ const SATELLITE_TILES = null;
 const SATELLITE_ATTRIBUTION = '';
 // ponytail: MapLibre's public demo glyph host (Noto Sans covers Arabic). Move
 // the PBFs to the asset bucket in phase 0 and point this at them.
-const GLYPHS_URL = 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf';
+// Our own glyphs (glyphs/README.md), absolute because MapLibre wants a full template.
+const GLYPHS_URL = location.origin + '/glyphs/{fontstack}/{range}.pbf';
 const FONT = ['Noto Sans Regular'];
 const RTL_PLUGIN = 'https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js';
 // The adapter's own +esm bundle imports terra-draw@1.30.0/+esm; importing the
@@ -756,12 +760,15 @@ function onDrawChange(ids, type) {
   const f = draw.getSnapshotFeature(S.editing);
   const row = S.features.find(x => x.id === S.editing);
   if (!f || !row) return;
+  if (!S.editRemembered) { remember(); S.editRemembered = true; }   // one undo step per edit, not per vertex
   row.geometry = toLevelGeometry(f.geometry, affineOf(lvl()));
   markDirty(row);
 }
 async function startEdit(row) {
   stopEdit();
   if (S.readonly || row.scope !== S.mode) return;
+  if (isLocked(row)) return;   // a locked shape selects but takes no handles
+  S.editRemembered = false;
   await ensureDraw();
   const mode = row.geometry.type === 'Polygon' ? 'polygon' : row.geometry.type === 'LineString' ? 'linestring' : 'point';
   draw.setMode('select');
@@ -783,6 +790,7 @@ function markDirty(row) {
   renderStatus();
 }
 function addFeature(partial) {
+  remember();
   const row = { id:uid(), level_id:S.levelId, scope:S.mode, name:null, name_ar:null, category:null, props:{}, ...partial };
   if (row.scope === 'event') { row.valid_from = null; row.valid_to = null; }
   S.features.push(row);
@@ -795,6 +803,11 @@ function addFeature(partial) {
 function deleteSelected() {
   const ids = [...S.sel].filter(id => { const f = S.features.find(x => x.id === id); return f && f.scope === S.mode; });
   if (!ids.length) return;
+  const free = ids.filter(id => !isLocked(S.features.find(x => x.id === id)));
+  if (!free.length) return toast('Those are locked. Unlock them first.', true);
+  if (free.length < ids.length) toast(`${ids.length - free.length} locked shape(s) kept`);
+  ids.length = 0; ids.push(...free);
+  remember();
   stopEdit();
   for (const id of ids) { const f = S.features.find(x => x.id === id); markDirty(f); }
   S.features = S.features.filter(f => !ids.includes(f.id));
@@ -815,6 +828,158 @@ function pickAt(point) {
   const hits = map.queryRenderedFeatures(point, { layers:PICK.filter(id => map.getLayer(id)) });
   const own = hits.find(h => h.properties.scope === S.mode) || hits[0];
   return own ? own.properties.id : null;
+}
+
+// ── editing actions: undo, clipboard, arrange, lock ─────────────────────
+// The verbs organizers know from other floor plan designers. Undo covers the
+// shapes on the map (S.features): what you draw, move, reshape, paste, delete.
+// Each step is a snapshot; on undo every level whose shapes differ is marked
+// unsaved, so Save writes exactly what is on screen.
+const HIST = { undo:[], redo:[] };
+const snapshot = () => JSON.stringify(S.features);
+function remember() { HIST.undo.push(snapshot()); if (HIST.undo.length > 60) HIST.undo.shift(); HIST.redo.length = 0; }
+function groups(list) {
+  const m = new Map();
+  for (const f of list) { const k = f.scope + '|' + f.level_id; m.set(k, (m.get(k) || '') + JSON.stringify(f)); }
+  return m;
+}
+function travel(from, to) {
+  const s = from.pop();
+  if (!s) return;
+  to.push(snapshot());
+  stopEdit();
+  const before = groups(S.features);
+  S.features = JSON.parse(s);
+  const after = groups(S.features);
+  for (const k of new Set([...before.keys(), ...after.keys()])) {
+    if (before.get(k) === after.get(k)) continue;
+    const [scope, level] = k.split('|');
+    (scope === 'event' ? S.dirtyEvent : S.dirty).add(level);
+  }
+  S.sel = new Set([...S.sel].filter(id => S.features.some(f => f.id === id)));
+  renderStatus(); renderAll();
+}
+const undo = () => travel(HIST.undo, HIST.redo);
+const redo = () => travel(HIST.redo, HIST.undo);
+
+const isLocked = f => !!(f && f.props && f.props.locked);
+const own = () => [...S.sel].map(id => S.features.find(f => f.id === id)).filter(f => f && f.scope === S.mode && f.level_id === S.levelId);
+const movable = () => own().filter(f => !isLocked(f));
+function mapGeom(geom, fn) {
+  const m = a => typeof a[0] === 'number' ? fn(a) : a.map(m);
+  return { type:geom.type, coordinates:m(geom.coordinates) };
+}
+function boxOf(rows) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of rows) for (const [x, y] of coordsOf(r.geometry)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return { x0, y0, x1, y1, cx:(x0 + x1) / 2, cy:(y0 + y1) / 2 };
+}
+// each(row, its box, the selection's box) -> a point mapper. One undo step for the lot.
+function transform(each) {
+  const rows = movable();
+  if (!rows.length) return toast(own().length ? 'Those are locked. Unlock them first.' : 'Select a shape first', true);
+  remember(); stopEdit();
+  const all = boxOf(rows);
+  for (const r of rows) {
+    const fn = each(r, boxOf([r]), all);
+    if (!fn) continue;
+    r.geometry = mapGeom(r.geometry, p => { const q = fn(p); return [r2(q[0]), r2(q[1])]; });
+    markDirty(r);
+  }
+  renderAll();
+}
+const shift = (dx, dy) => p => [p[0] + dx, p[1] + dy];
+function turn(deg) {
+  const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  transform((r, b, all) => p => [all.cx + (p[0] - all.cx) * c - (p[1] - all.cy) * s, all.cy + (p[0] - all.cx) * s + (p[1] - all.cy) * c]);
+}
+function flip(axis) { transform((r, b, all) => p => axis === 'h' ? [2 * all.cx - p[0], p[1]] : [p[0], 2 * all.cy - p[1]]); }
+function align(how) {
+  if (movable().length < 2) return toast('Select two or more shapes to align', true);
+  transform((r, b, all) => {
+    const dx = how === 'left' ? all.x0 - b.x0 : how === 'right' ? all.x1 - b.x1 : how === 'hcentre' ? all.cx - b.cx : 0;
+    const dy = how === 'top' ? all.y0 - b.y0 : how === 'bottom' ? all.y1 - b.y1 : how === 'vmiddle' ? all.cy - b.cy : 0;
+    return shift(dx, dy);
+  });
+}
+let clip = [];
+function copySel() {
+  const rows = own();
+  if (!rows.length) return;
+  clip = JSON.parse(JSON.stringify(rows));
+  toast(`${rows.length} copied`);
+  renderTools();
+}
+function pasteClip() {
+  if (!clip.length || !lvl() || S.readonly) return;
+  remember(); stopEdit();
+  // Pasted 1 m down and right, onto the level being looked at, in the mode in use.
+  const made = clip.map(r => ({ ...JSON.parse(JSON.stringify(r)), id:uid(), level_id:S.levelId, scope:S.mode,
+    geometry:mapGeom(r.geometry, shift(1, 1)), props:{ ...(r.props || {}), locked:false } }));
+  S.features.push(...made);
+  for (const r of made) markDirty(r);
+  S.sel = new Set(made.map(r => r.id));
+  clip = made.map(r => JSON.parse(JSON.stringify(r)));   // a second paste steps on again
+  renderAll();
+}
+function selectAll() {
+  S.sel = new Set(levelFeats().filter(f => f.scope === S.mode).map(f => f.id));
+  stopEdit(); renderAll();
+}
+function toggleLock() {
+  const rows = own();
+  if (!rows.length) return toast('Select a shape first', true);
+  const lock = !rows.every(isLocked);
+  remember(); stopEdit();
+  for (const r of rows) { r.props = { ...(r.props || {}), locked:lock }; markDirty(r); }
+  toast(lock ? `${rows.length} locked: they cannot be moved or deleted until unlocked` : `${rows.length} unlocked`);
+  renderAll();
+}
+// The opening view: what the public map shows first. Taken from what is on
+// screen now, in level metres, and saved straight to the level.
+async function setViewbox(clear) {
+  const l = lvl();
+  if (!l || S.readonly) return;
+  let viewbox = null;
+  if (!clear) {
+    const b = map.getBounds(), c = affineOf(l);
+    const pts = [b.getNorthWest(), b.getNorthEast(), b.getSouthEast(), b.getSouthWest()].map(p => toLevel(c, { lng:p.lng, lat:p.lat }));
+    const w = widthOf(l), h = heightOf(l);
+    const xs = pts.map(p => Math.min(w, Math.max(0, p.x))), ys = pts.map(p => Math.min(h, Math.max(0, p.y)));
+    viewbox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(r2);
+    if (viewbox[2] - viewbox[0] < 1 || viewbox[3] - viewbox[1] < 1) return toast('Zoom so part of the level is on screen first', true);
+  }
+  try {
+    await api(`/venue-levels/${l.id}`, { method:'PATCH', body:{ viewbox } });
+    l.viewbox = viewbox;
+    toast(clear ? 'Opening view cleared: the map opens on the whole level' : 'Opening view saved. Visitors see it once you publish a version and pin it to the event.');
+    renderAll();
+  } catch (e) { toast(e.message, true); }
+}
+const EDIT_BTNS = [
+  ['undo', 'Undo (Ctrl+Z)', '<path d="M7 12L3 8l4-4"/><path d="M3 8h9a5 5 0 010 10H9"/>'],
+  ['redo', 'Redo (Ctrl+Y)', '<path d="M13 12l4-4-4-4"/><path d="M17 8H8a5 5 0 000 10h3"/>'],
+  '|',
+  ['copy', 'Copy (Ctrl+C)', '<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M4 13V4.5A1.5 1.5 0 015.5 3H13"/>'],
+  ['paste', 'Paste (Ctrl+V)', '<rect x="5" y="4" width="10" height="13" rx="1.5"/><path d="M8 4V2.5h4V4"/>'],
+  ['rotl', 'Rotate 15° left', '<path d="M3 10a7 7 0 102.2-5.1"/><path d="M3 3v4h4"/>'],
+  ['rotr', 'Rotate 15° right', '<path d="M17 10a7 7 0 11-2.2-5.1"/><path d="M17 3v4h-4"/>'],
+  ['fliph', 'Flip left to right', '<path d="M10 2v16"/><path d="M7 5L3 10l4 5z"/><path d="M13 5l4 5-4 5z"/>'],
+  ['flipv', 'Flip top to bottom', '<path d="M2 10h16"/><path d="M5 7l5-4 5 4z"/><path d="M5 13l5 4 5-4z"/>'],
+  'align',
+  ['lock', 'Lock or unlock', '<rect x="4" y="9" width="12" height="9" rx="1.5"/><path d="M7 9V6a3 3 0 016 0v3"/>'],
+  ['viewbox', 'Set the current view as the opening view of the public map', '<path d="M3 7V3h4M17 7V3h-4M3 13v4h4M17 13v4h-4"/><circle cx="10" cy="10" r="2"/>'],
+];
+function editButtonsHtml() {
+  if (S.readonly || !lvl()) return '';
+  const n = own().length;
+  const off = { undo:!HIST.undo.length, redo:!HIST.redo.length, copy:!n, paste:!clip.length, rotl:!n, rotr:!n, fliph:!n, flipv:!n, lock:!n };
+  return '<span class="sep"></span>' + EDIT_BTNS.map(b => b === '|' ? '<span class="sep"></span>'
+    : b === 'align' ? `<select class="tool-sel" data-align title="Align" aria-label="Align"${n < 2 ? ' disabled' : ''}><option value="">Align…</option>` +
+        [['left', 'Left edges'], ['hcentre', 'Centres, across'], ['right', 'Right edges'], ['top', 'Top edges'], ['vmiddle', 'Middles, down'], ['bottom', 'Bottom edges']]
+          .map(o => `<option value="${o[0]}">${o[1]}</option>`).join('') + '</select>'
+    : `<button class="tool" data-act="${b[0]}" title="${esc(b[1])}" aria-label="${esc(b[1])}"${off[b[0]] ? ' disabled' : ''}><svg viewBox="0 0 20 20" aria-hidden="true">${b[2]}</svg></button>`).join('') +
+    (lvl().viewbox ? '<button class="tool" data-act="viewbox-clear" title="Clear the opening view" aria-label="Clear the opening view" style="width:auto;padding:0 8px;font-size:11px">Clear view</button>' : '');
 }
 
 // ── tools ──────────────────────────────────────────────────────────────
@@ -1025,6 +1190,16 @@ document.addEventListener('keydown', e => {
   if (typing) return;
   if (e.key === 'Escape') { closeContext(); if (S.tool !== 'select') setTool('select'); else clearSelection(); }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.sel.size) { e.preventDefault(); deleteSelected(); }
+  if (S.readonly) return;
+  const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+  if (mod && k === 'z') { e.preventDefault(); return e.shiftKey ? redo() : undo(); }
+  if (mod && k === 'y') { e.preventDefault(); return redo(); }
+  if (mod && k === 'c') { e.preventDefault(); return copySel(); }
+  if (mod && k === 'v') { e.preventDefault(); return pasteClip(); }
+  if (mod && k === 'a') { e.preventDefault(); return selectAll(); }
+  // Arrows nudge 0.5 m (Shift: 0.1 m). With nothing selected the map keeps its own arrows.
+  const step = e.shiftKey ? 0.1 : 0.5, d = { arrowleft:[-step, 0], arrowright:[step, 0], arrowup:[0, -step], arrowdown:[0, step] }[k];
+  if (d && own().length) { e.preventDefault(); e.stopPropagation(); transform(() => shift(d[0], d[1])); }
 });
 
 // ── placing halls and seating rooms ────────────────────────────────────
@@ -1406,6 +1581,25 @@ async function validate() {
     renderAll();
   } catch (e) { toast(e.message, true); }
 }
+// The streets around the building, for the attendee map. One click fetches
+// them from OpenStreetMap and stores our own copy; nothing is fetched from
+// anyone when a visitor opens the map. Needs a georeferenced level.
+async function refreshSurroundings() {
+  if (!S.venueId) return;
+  const had = S.studio && S.studio.surroundings;
+  if (had && !confirm(`The street map was last fetched on ${new Date(had.fetched_at).toLocaleDateString()}.
+
+OK fetches it again. Cancel leaves it as it is.`)) return;
+  const b = $('btn-around');
+  b.disabled = true; b.textContent = 'Fetching…';
+  try {
+    const r = await api(`/tenant-venues/${S.venueId}/surroundings`, { method:'POST', body:{} });
+    const n = Object.values(r.stats || {}).reduce((a, v) => a + v, 0);
+    S.studio.surroundings = r;
+    toast(n ? `Street map saved: ${r.stats.road || 0} roads, ${r.stats.b || 0} buildings. It shows on the attendee map now.` : 'OpenStreetMap has nothing mapped around this spot.');
+  } catch (e) { toast(e.message, true); }
+  b.disabled = false; renderAll();
+}
 async function publishVenue() {
   if (!S.venueId || !(await saveAll(true))) return;
   try {
@@ -1517,6 +1711,9 @@ function renderTop() {
   $('mode-event').classList.toggle('on', S.mode === 'event');
   $('mode-event').disabled = !EVENT_ID && !DEMO;
   $('btn-publish').style.display = S.mode === 'venue' ? '' : 'none';
+  const around = S.studio && S.studio.surroundings;
+  $('btn-around').style.display = S.mode === 'venue' && S.venueId && !DEMO ? '' : 'none';
+  $('btn-around').textContent = around ? 'Street map ✓' : 'Street map';
   $('legacy-link').href = '/venue-legacy.html' + (EVENT_ID ? '?event=' + encodeURIComponent(EVENT_ID) : '');
   renderStatus();
 }
@@ -1550,7 +1747,7 @@ function renderTools() {
   const el = $('vs-tools');
   el.innerHTML = TOOLBAR[S.mode].map(t => t === '|' ? '<span class="sep"></span>'
     : `<button class="tool${S.tool === t ? ' on' : ''}" data-tool="${t}" title="${esc(TOOLS[t][0])}" aria-label="${esc(TOOLS[t][0])}" aria-pressed="${S.tool === t}"${!lvl() || ((t === 'anchor' || t === 'room' || t === 'routepin') && !EVENT_ID && !DEMO) ? ' disabled' : ''}>
-        <svg viewBox="0 0 20 20" aria-hidden="true">${TOOLS[t][1]}</svg></button>`).join('');
+        <svg viewBox="0 0 20 20" aria-hidden="true">${TOOLS[t][1]}</svg></button>`).join('') + editButtonsHtml();
   $('vs-hint').innerHTML = hintHtml();
   const groups = [...new Set(S.features.filter(f => f.feature_type === 'connector').map(f => f.props && f.props.group).filter(Boolean))];
   if (!$('dl-groups')) document.body.insertAdjacentHTML('beforeend', '<datalist id="dl-groups"></datalist>');
@@ -1850,6 +2047,9 @@ function guessRole(name) {
 
 // ── inspector events (delegated) ───────────────────────────────────────
 const ACT = {
+  'undo': undo, 'redo': redo, 'copy': copySel, 'paste': pasteClip,
+  'rotl': () => turn(-15), 'rotr': () => turn(15), 'fliph': () => flip('h'), 'flipv': () => flip('v'),
+  'lock': toggleLock, 'viewbox': () => setViewbox(false), 'viewbox-clear': () => setViewbox(true),
   'clear-sel': clearSelection,
   'delete-sel': deleteSelected,
   'validate': validate,
@@ -2072,7 +2272,8 @@ $('insp-body').addEventListener('change', async e => {
 $('insp-chips').addEventListener('click', e => { const b = e.target.closest('[data-panel]'); if (b) { setPanel(b.dataset.panel); sheet(true); } });
 
 // ── the rest of the chrome ─────────────────────────────────────────────
-$('vs-tools').addEventListener('click', e => { const b = e.target.closest('[data-tool]'); if (b && !b.disabled) setTool(b.dataset.tool === S.tool && b.dataset.tool !== 'select' ? 'select' : b.dataset.tool); });
+$('vs-tools').addEventListener('change', e => { if (e.target.matches('[data-align]') && e.target.value) { align(e.target.value); e.target.value = ''; } });
+$('vs-tools').addEventListener('click', e => { const a = e.target.closest('[data-act]'); if (a) { if (!a.disabled && ACT[a.dataset.act]) ACT[a.dataset.act](a, e); return; } const b = e.target.closest('[data-tool]'); if (b && !b.disabled) setTool(b.dataset.tool === S.tool && b.dataset.tool !== 'select' ? 'select' : b.dataset.tool); });
 $('vs-hint').addEventListener('change', e => {
   const el = e.target;
   if (el.id === 'opt-poly') { if (S.mode === 'event') S.opt.polyEvent = el.value; else S.opt.poly = el.value; }
@@ -2106,6 +2307,7 @@ function setMode(m) {
 $('btn-save').addEventListener('click', () => saveAll());
 $('btn-validate').addEventListener('click', validate);
 $('btn-publish').addEventListener('click', publishVenue);
+$('btn-around').addEventListener('click', refreshSurroundings);
 $('nav-toggle').addEventListener('click', () => document.body.classList.toggle('vs-nav'));
 $('drawer-toggle').addEventListener('click', () => document.body.classList.toggle('vs-drawer'));
 $('map').addEventListener('pointerdown', () => { document.body.classList.remove('vs-drawer', 'vs-nav'); });

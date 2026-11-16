@@ -24,6 +24,7 @@ import { loadBootstrap, loadSpeakers, loadExhibitorDirectory } from './attendee.
 import { loadSponsors } from './sponsors.js';
 import { loadAgenda } from './agenda.js';
 import { rebuildEventPackage } from '../venue-build.js';
+import { cleanCategories } from '../packages/sales.js';
 import { DEFAULTS as STEERING_DEFAULTS } from '../steering.js';
 
 // Memory storage, not disk - files arrive as in-memory buffers
@@ -544,6 +545,8 @@ export default function tenantRoutes(pool) {
         // floorplan_3d is a third, orthogonal one: 2D stays the default view
         // and the fallback, so this only offers the switch (migration 055).
         'floorplan_public', 'floorplan_in_apply', 'floorplan_3d',
+        // The category list exhibitors pick from (migration 121), cleaned below.
+        'exhibitor_categories',
         // Publishing the seating plan and publishing the NAMES on it are two
         // different decisions -- see migrations/032_seating.sql.
         'seating_public', 'seating_public_mode',
@@ -622,6 +625,9 @@ export default function tenantRoutes(pool) {
           return res.status(400).json({ error: 'theme must be an object' });
         }
         req.body.theme = JSON.stringify(req.body.theme);
+      }
+      if (Object.prototype.hasOwnProperty.call(req.body, 'exhibitor_categories')) {
+        req.body.exhibitor_categories = JSON.stringify(cleanCategories(req.body.exhibitor_categories));
       }
       // Cleaned rather than validated: an unknown module key or a 300-character
       // label is a stale dashboard tab, not an attack, and dropping it is a

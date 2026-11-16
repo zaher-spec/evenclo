@@ -104,6 +104,55 @@ t('the inline module and the client module both parse', () => {
   execFileSync(process.execPath, ['--check', 'venue-viewer.js'], { stdio: 'pipe' });
 });
 
+t('Saved and Visited keep ids only: a shortlist, never a record of where someone went', () => {
+  const client = fs.readFileSync('venue-viewer.js', 'utf8');
+  const body = /function toggleMark\(kind, p\) \{[\s\S]*?\n\}/.exec(client)[0];
+  assert.match(body, /JSON\.stringify\(\{ saved: \[\.\.\.marks\.saved\], visited: \[\.\.\.marks\.visited\] \}\)/, 'the stored shape changed');
+  assert.ok(!/Date|now\(|level_id|\.x\b|\.y\b/.test(body), 'a time or a position is being stored with a mark');
+  assert.ok(!/fetch\(/.test(body), 'a mark is leaving the browser');
+});
+
+t('pick mode reports a stand to its parent and never sells one', () => {
+  assert.strictEqual(configOf(renderVenueViewerHtml({ event, page, lang: 'en' })).pick, null);
+  assert.strictEqual(configOf(renderVenueViewerHtml({ event, page, lang: 'en', embed: true, pick: 'any' })).pick, 'any');
+  const client = fs.readFileSync('venue-viewer.js', 'utf8');
+  assert.match(client, /type: 'evc-booth-pick', id: b\.id, code: b\.code, pkg: b\.event_package_id/, 'the message exhibit-renderer.js listens for changed');
+  assert.match(client, /act === 'choose' && st\.dest && canPick\(st\.dest\.b\)/, 'a stand that cannot be picked can be reported');
+  assert.ok(!/fetch\([^)]*exhibit/.test(client), 'the viewer is calling the sales endpoints itself');
+  // The published venue package only when both its switches are on; else the halls alone.
+  const server = fs.readFileSync('server.js', 'utf8');
+  assert.match(server, /req\.event\.venue_map_public && req\.event\.floorplan_public\s*\n\s*\? await pool\.query\('SELECT 1 FROM event_venues/,
+    'the venue package may only draw /floorplan when the published package can show booths');
+  assert.match(server, /pkgUrl: v2 \? '\/api\/venue\/package' : '\/api\/floorplan\/package'/, 'anything else draws the halls on their own');
+});
+
+t('sessions come from the agenda everyone shares, are optional, and stay out of pick mode', () => {
+  const client = fs.readFileSync('venue-viewer.js', 'utf8');
+  const body = /async function fetchAgenda\(\) \{[\s\S]*?\n\}/.exec(client)[0];
+  assert.match(body, /if \(C\.pick\) return null;/, 'a vendor choosing a stand is shown the programme');
+  assert.match(body, /fetch\('\/api\/agenda'/);
+  assert.match(body, /catch \(e\) \{ return null; \}/, 'a failed agenda fetch must not throw');
+  assert.match(client, /function linkAgenda\(d\) \{\s*if \(!d \|\| !Array\.isArray\(d\.sessions\)\) return;/);
+  assert.match(client, /timeZone: prog\.tz/, 'session times must be the clock on the venue wall, not the one on the phone');
+  assert.match(client, /const p = s\.room && rooms\.get\(norm\(s\.room\)\);\s*if \(!p \|\| !s\.title\) continue;/, 'a session with no room on the map must be left out');
+});
+
+t('the directory is optional and the package stays the only thing the map needs', () => {
+  const client = fs.readFileSync('venue-viewer.js', 'utf8');
+  assert.match(client, /async function fetchDirectory\(\) \{\s*try \{[\s\S]*?catch \(e\) \{ return null; \}/, 'a failed directory fetch must not throw');
+  assert.match(client, /function linkDirectory\(d\) \{\s*if \(!d\) return;/, 'no directory must be a no-op');
+});
+
+t('a video is only ever embedded from a player we name', () => {
+  const src = /function embedUrl\(u\) \{[\s\S]*?\n\}/.exec(fs.readFileSync('venue-viewer.js', 'utf8'))[0];
+  const embedUrl = new Function(src + '; return embedUrl;')();
+  assert.strictEqual(embedUrl('https://www.youtube.com/watch?v=abcdefgh123'), 'https://www.youtube-nocookie.com/embed/abcdefgh123');
+  assert.strictEqual(embedUrl('https://youtu.be/abcdefgh123'), 'https://www.youtube-nocookie.com/embed/abcdefgh123');
+  assert.strictEqual(embedUrl('https://vimeo.com/123456'), 'https://player.vimeo.com/video/123456');
+  assert.strictEqual(embedUrl('https://evil.example/embed/abcdefgh'), null);
+  assert.strictEqual(embedUrl(null), null);
+});
+
 console.log('\nsearch');
 
 // norm() is the one pure function in the client; lift it out and run it.

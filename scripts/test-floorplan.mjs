@@ -1,7 +1,6 @@
 // scripts/test-floorplan.mjs
-// Pure-function checks for the floor plan: the renderer and the profile
-// validator. No DB — everything here is a function of its arguments, which is
-// the point of keeping the plan in one renderer.
+// Pure-function checks for the floor plan: the venue viewer's floor plan
+// modes, the halls package, and the profile validator. No DB.
 //
 //   node scripts/test-floorplan.mjs
 
@@ -9,9 +8,10 @@ import assert from 'assert';
 import fs from 'fs';
 import { execFileSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { renderFloorPlanHtml } from '../floorplan-renderer.js';
+import { renderVenueViewerHtml } from '../venue-viewer-renderer.js';
+import { hallsPackage } from '../venue-package.js';
 import { renderExhibitHtml } from '../exhibit-renderer.js';
-import { normalizeProfile } from '../packages/sales.js';
+import { normalizeProfile, cleanCategories } from '../packages/sales.js';
 import { renderExhibitorPortalHtml } from '../exhibitor-portal-renderer.js';
 
 const event = { title: 'Expo', primary_color: '#624185', accent_color: '#FFA345' };
@@ -28,70 +28,76 @@ const booths = [
                handouts: [{ name: 'Brochure', url: 'https://x/b.pdf' }] } },
 ];
 
-// The client JS is built into a template literal — a stray backtick or quote
-// ships a blank page, so parse what actually reaches the browser.
-function scriptOf(html) {
-  const m = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(m, 'no script block emitted');
-  new Function(m[1]); // throws on a syntax error
-  return m[1];
+// ── one renderer ───────────────────────────────────────────
+// The venue viewer is the floor plan: browsing, picking a stand, the
+// single-stand preview and the 3D hall are its modes. The old plan renderer is
+// gone and must stay gone; a second one is how the two drift.
+{
+  assert.ok(!fs.existsSync(new URL('../floorplan-renderer.js', import.meta.url)), 'floorplan-renderer.js must not come back');
+  const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  assert.ok(!/renderFloorPlanHtml/.test(server), '/floorplan must not render a second plan');
+  console.log('ok  one floor plan renderer');
 }
 
-// ── public plan ────────────────────────────────────────────
+// ── the halls as a package (no venue of the event's own) ───
 {
-  const html = renderFloorPlanHtml({ event, halls, booths });
-  const js = scriptOf(html);
-  assert.ok(js.includes('"PICK"') === false, 'PICK must be serialised as a value, not a name');
-  assert.match(js, /var PICK\s*=\s*null/, 'public plan must have no pick package');
-  assert.ok(js.includes('Acme'), 'sold booth carries its company through to the client');
-  // The company name came off a form. It must not reach the page as markup.
-  assert.ok(!html.includes('Acme <script>'), 'company name must be escaped');
-  console.log('ok  public plan renders, escapes company names');
+  const hallsX = [...halls, { id: 'h2', name: 'Hall 2', plan_image_url: null, plan_aspect: 1.5, plan_width_m: 30 },
+    { id: null, name: 'Unassigned', plan_image_url: null, plan_aspect: 1.5, plan_width_m: 60 }];
+  const boothsX = [...booths,
+    { id: 'b3', code: 'B-1', hall_id: 'h2', status: 'available', geometry: { x: 0, y: 0, w: 10, h: 10 }, company: null },
+    { id: 'b4', code: 'C-1', hall_id: null, status: 'sold', geometry: { x: 5, y: 5, w: 10, h: 10 }, company: { id: 'x9', name: 'Loose Co' } },
+    { id: 'b5', code: 'D-1', hall_id: 'h2', status: 'available', geometry: null, company: null }];
+  const pkg = hallsPackage({ event, halls: hallsX, booths: boothsX });
+  assert.deepStrictEqual(pkg.levels.map(l => l.id), ['hall:h1', 'hall:h2', 'hall:none'], 'one level per hall, the unassigned canvas too');
+  assert.strictEqual(pkg.levels[0].ordinal, 0, 'the first hall is the level the viewer opens on');
+  assert.strictEqual(pkg.levels[0].width_m, 60, 'a hall with no width gets the 60 m loadFloorPlan uses');
+  assert.strictEqual(pkg.levels[1].width_m, 30);
+  assert.strictEqual(pkg.levels[0].plan_image_url, 'https://x/plan.png', 'the hall drawing is the level drawing');
+  const feats = pkg.features.features.filter(f => f.properties.feature_type === 'booth');
+  assert.deepStrictEqual(feats.map(f => f.properties.booth_id).sort(), ['b1', 'b2', 'b3', 'b4'], 'every placed stand, none unplaced');
+  assert.strictEqual(feats.find(f => f.properties.booth_id === 'b1').properties.company_name, null, 'a free stand names nobody');
+  assert.strictEqual(feats.find(f => f.properties.booth_id === 'b4').properties.level_id, 'hall:none');
+  const b3 = feats.find(f => f.properties.booth_id === 'b3').geometry.coordinates[0];
+  assert.deepStrictEqual(b3[2].map(n => Math.round(n * 100) / 100), [3, 2], 'a 10% stand in a 30 m hall is 3 m wide, in level metres');
+  assert.ok(pkg.places.find(p => p.booth_id === 'b2' && Number.isFinite(p.x)), 'a stand is a place the viewer can route to');
+  assert.strictEqual(hallsPackage({ event, halls: [], booths: [] }).levels.length, 0, 'no halls, no levels: the viewer says nothing is published');
+  console.log('ok  halls package: one level per hall, reveal rule kept');
 }
 
-// ── the 3D view ────────────────────────────────────────────
-// Opt-in per event. Off, the page must be exactly the page it was before 3D
-// existed — no import map, no toggle, no three.js on a plan nobody asked to be
-// three-dimensional.
+// ── the viewer's floor plan modes ──────────────────────────
 {
-  const flat = renderFloorPlanHtml({ event, halls, booths });
-  assert.ok(!flat.includes('importmap'), 'no import map without floorplan_3d');
-  assert.ok(!flat.includes('cdn.jsdelivr.net'), 'three.js must not be referenced at all');
-  // The toggle is built from this flag at runtime, so this is what gates it.
-  assert.match(scriptOf(flat), /var CAN3D\s*=\s*false/, 'no 2D/3D toggle without floorplan_3d');
+  const cfg = (html) => JSON.parse(html.match(/boot\((\{[\s\S]*?\})\);\n<\/script>/)[1]);
+  const flat = renderVenueViewerHtml({ event, pkgUrl: '/api/floorplan/package' });
+  assert.ok(!flat.includes('importmap'), 'no three.js without floorplan_3d');
+  assert.strictEqual(cfg(flat).can3d, false);
+  assert.strictEqual(cfg(flat).pkgUrl, '/api/floorplan/package');
+  assert.strictEqual(cfg(renderVenueViewerHtml({ event })).pkgUrl, '/api/venue/package', '/venue keeps the venue package');
 
-  const html = renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths });
-  const js = scriptOf(html);
-  assert.ok(html.includes('type="importmap"'), 'three.js needs its import map');
-  assert.match(js, /var CAN3D\s*=\s*true/);
-  assert.ok(js.includes("import('/booth-scene.js')"), 'the plan must mount the one shared scene');
-  // Colours cross into WebGL, where there is no color-mix() and no CSS variable.
-  assert.match(js, /"available":"#1f9d68"/, 'the legend palette must reach the shader as hex');
-  // Every failure path ends at the 2D plan, which is a complete product alone.
-  assert.match(js, /mode = '2d'/, 'a browser without WebGL must fall back, not blank');
-  console.log('ok  3D view is opt-in and falls back to 2D');
+  const solo = renderVenueViewerHtml({ event: { ...event, floorplan_3d: true }, focus: 'b2', pick: 'any', embed: true });
+  assert.ok(solo.includes('type="importmap"'), 'the 3D hall needs its import map');
+  assert.ok(solo.includes('<body class="vv-solo"'), 'the stand preview has no chrome');
+  assert.strictEqual(cfg(solo).focus, 'b2');
+  assert.strictEqual(cfg(solo).can3d, true);
+
+  const js = fs.readFileSync(new URL('../venue-viewer.js', import.meta.url), 'utf8');
+  assert.ok(js.includes("import('/booth-scene.js')"), 'the 3D hall mounts the one shared scene');
+  assert.match(js, /booths: solo \? \[solo\] : h\.booths/, 'the stand preview hands the scene only that stand');
+  assert.match(js, /function onMapClick\(e\) \{\r?\n  if \(C\.focus\) return;/, 'the stand preview picks nothing');
+  assert.match(js, /if \(solo\) return show3d\(false\)/, 'no WebGL falls back to the map, never a blank');
+  assert.match(js, /available: '#1f9d68'/, 'status colours reach WebGL as hex');
+  console.log('ok  viewer modes: stand preview, 3D hall, halls package');
 }
 
 // ── one scene, three hosts ─────────────────────────────────
-// booth-scene.js is the public plan, the organizer's floor plan editor and the
-// stand picker. It cannot be imported here (it pulls three.js off a CDN by a
-// bare specifier), so this checks the contract around it instead — which is
-// where the silent breakages live.
 {
   const scene = fs.readFileSync(new URL('../booth-scene.js', import.meta.url), 'utf8');
-  // A syntax error here is a blank 3D view on every surface at once, and no
-  // other test loads this file.
   execFileSync(process.execPath, ['--check', fileURLToPath(new URL('../booth-scene.js', import.meta.url))]);
   assert.ok(scene.includes("from './booth-3d.js'"), 'the scene must take its geometry from the one module');
   assert.match(scene, /if \(!focus\)/, 'a focused preview must not wire booth picking');
-
-  // Every host pins three.js in its own import map, because an import map has
-  // to be inline HTML. Two different pins on one page load two copies of
-  // three, and its instanceof checks then start failing in ways that look
-  // like anything but a version mismatch.
+  // Two different three.js pins on one page load two copies of three.
   const pin = /three@(\d+\.\d+\.\d+)/;
   const hosts = {
-    'floorplan-renderer.js': renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths }),
+    'venue-viewer-renderer.js': renderVenueViewerHtml({ event: { ...event, floorplan_3d: true } }),
     'exhibits.html': fs.readFileSync(new URL('../exhibits.html', import.meta.url), 'utf8'),
     'exhibitor-portal-renderer.js': renderExhibitorPortalHtml({ event }),
     'booth-scene.js': scene,
@@ -102,103 +108,17 @@ function scriptOf(html) {
     assert.ok(m, `${name} does not pin a three.js version`);
     pins[name] = m[1];
   }
-  const versions = [...new Set(Object.values(pins))];
-  assert.strictEqual(versions.length, 1,
-    'every host must pin the same three.js: ' + JSON.stringify(pins));
-  console.log(`ok  one scene module, hosts agree on three ${versions[0]}`);
+  assert.strictEqual(new Set(Object.values(pins)).size, 1, 'every host must pin the same three.js: ' + JSON.stringify(pins));
+  console.log('ok  one scene module, hosts agree on three');
 }
 
-// ── stand mode (?booth=<id>) ───────────────────────────────
-// One booth on its own, iframed above the application form and mounted inside
-// the detail panel. Same renderer, same data, aimed at one stand.
+// ── the stand preview in the apply widget ──────────────────
 {
-  const ev3d = { ...event, floorplan_3d: true };
-  const html = renderFloorPlanHtml({ event: ev3d, halls, booths, focus: 'b2', pick: 'any', embed: true });
-  const js = scriptOf(html);
-  assert.match(js, /var FOCUS\s*=\s*"b2"/, 'stand mode carries the booth id');
-  assert.ok(js.includes('fp-solo'), 'the stand stage is shorter than a hall view');
-  // It picks nothing — that invariant lives in booth-scene.js and is asserted
-  // in the "one scene, three hosts" block below.
-  assert.ok(js.includes('focus: focus'), 'the stand must be handed to the scene as its focus');
-
-  // Above an application form this is a picture of the booth you chose, not the
-  // floor plan again: the scene is handed ONE booth and told to stand it on a
-  // pad. It used to get every placed booth in the hall with the neighbours
-  // ghosted, so the plan showed up underneath the thing it was meant to show.
-  assert.match(js, /mount3d\('fp-stage',\s*h,\s*\[solo\],\s*solo,\s*true\)/,
-    'stand mode must hand the scene only the chosen booth, with solo set');
-  assert.ok(js.includes('solo: !!solo'), 'the solo flag must reach createScene');
-  // The panel preview on the hall plan is the opposite case and keeps its
-  // neighbours — who is next door is half of why anyone picks a spot.
-  assert.ok(js.includes('A-1'), 'the hall data still carries the neighbours');
-}
-
-// ── the 2D/3D switch ───────────────────────────────────────
-// A segmented control showing both options with the live one lit. The old
-// single button showed the mode you would switch TO while highlighting itself
-// when 3D was on — a filled button reading "2D" while you were looking at 3D.
-{
-  const swHtml = renderFloorPlanHtml({ event: { ...event, floorplan_3d: true }, halls, booths });
-  const swJs = scriptOf(swHtml);
-  assert.ok(!swHtml.includes('fp-mode'), 'the old single-button toggle is gone');
-  assert.ok(swHtml.includes('.fp-seg'), 'the segmented control must be styled');
-  assert.match(swJs, /data-mode="2d"/, 'both modes must be on screen');
-  assert.match(swJs, /data-mode="3d"/, 'both modes must be on screen');
-  // Exactly one side is lit, whichever way round the flag falls.
-  const lit = swJs.match(/is3d \? '' : ' class="on"'/) && swJs.match(/is3d \? ' class="on"' : ''/);
-  assert.ok(lit, 'exactly one segment is lit, and it is the live one');
-  console.log('ok  2D/3D switch is a segmented control, live side lit');
-}
-
-// ── stand mode, continued ──────────────────────────────────
-{
-  const ev3d = { ...event, floorplan_3d: true };
-  const js = scriptOf(renderFloorPlanHtml({ event: ev3d, halls, booths, focus: 'b2', pick: 'any', embed: true }));
-
-  // Without the flag it degrades to the 2D hall with that booth outlined,
-  // which still answers "where is it and what is around it".
-  const flat = scriptOf(renderFloorPlanHtml({ event, halls, booths, focus: 'b2', pick: 'any', embed: true }));
-  assert.match(flat, /var CAN3D\s*=\s*false/);
-  assert.match(flat, /picked = solo\.id/, '2D fallback must outline the booth asked for');
-
-  // A booth that isn't laid out has no shape to build, and an id that no
-  // longer resolves must collapse rather than dropping a whole hall into the
-  // small box a caller sized for one stand.
-  assert.match(js, /solo\.geometry && solo\.geometry\.w/, 'an unplaced booth must not go 3D');
-  assert.match(js, /if \(FOCUS && !solo\)/, 'a stale booth id must render nothing');
-
-  // The hall view is unchanged by any of this.
-  assert.match(scriptOf(renderFloorPlanHtml({ event: ev3d, halls, booths })), /var FOCUS\s*=\s*null/);
-  console.log('ok  stand mode renders one booth, picks nothing');
-}
-
-// ── pick mode ──────────────────────────────────────────────
-{
-  const html = renderFloorPlanHtml({ event, halls, booths, pick: 'ep1', embed: true });
-  const js = scriptOf(html);
-  assert.match(js, /var PICK\s*=\s*"ep1"/, 'pick mode carries the package id');
-  assert.ok(js.includes('evc-booth-pick'), 'pick mode must postMessage the choice back');
-  // A vendor picking a stand still sees the whole hall, sold neighbours included.
-  assert.ok(js.includes('A-2'), 'pick mode shows booths it cannot sell too');
-  console.log('ok  pick mode wires the booth choice back to the apply widget');
-}
-
-// ── plan-first pick mode (?pick=any) ───────────────────────
-{
-  const html = renderFloorPlanHtml({ event, halls, booths, pick: 'any', embed: true });
-  const js = scriptOf(html);
-  assert.match(js, /var PICK\s*=\s*"any"/, 'plan-first mode carries the "any" sentinel');
-  assert.match(js, /PICK === 'any'/, 'every free booth must be pickable, not just one package');
-  assert.match(js, /pkg: b\.event_package_id/, 'the pick must report which package the booth belongs to');
-
-  // The chosen stand is shown above the form that asks you to commit to it.
-  // The iframe is the same /floorplan route on the same switch, so plan-off
-  // events (which have nothing to point it at) must not emit it.
   const on = renderExhibitHtml({ event: { ...event, floorplan_in_apply: true }, packages: [] });
   const onJs = on.match(/<script>([\s\S]*?)<\/script>/)[1];
   new Function(onJs);
   assert.match(onJs, /PLAN_FIRST && sel\.unit/, 'the stand preview is gated on the plan being on');
-  assert.ok(onJs.includes('/floorplan?booth='), 'and reuses the one plan renderer rather than a second viewer');
+  assert.ok(onJs.includes('/floorplan?booth='), 'and reuses the floor plan URL');
   assert.ok(on.includes('.exb-stand'), 'the preview needs its own height above a form');
 }
 
@@ -227,13 +147,6 @@ function scriptOf(html) {
   console.log('ok  exhibit flow: plan-first vs list view');
 }
 
-// ── empty plan ─────────────────────────────────────────────
-{
-  const html = renderFloorPlanHtml({ event, halls: [], booths: [] });
-  scriptOf(html);
-  console.log('ok  empty plan still renders');
-}
-
 // ── profile validation ─────────────────────────────────────
 {
   // These render as hrefs on a public page and a vendor types them.
@@ -255,6 +168,18 @@ function scriptOf(html) {
   const cleared = normalizeProfile({ description: '' });
   assert.equal(cleared.description, '', 'empty string must clear, not no-op');
   console.log('ok  profile validation: rejects script URLs, clears on empty');
+
+  // The card's extras (121) are addresses a visitor's browser loads.
+  assert.equal(normalizeProfile({ hero_url: 'javascript:alert(1)' }).ok, false, 'cover image must be http(s)');
+  assert.equal(normalizeProfile({ gallery: ['https://x/a.jpg', 'data:text/html,x'] }).ok, false, 'a photo must be http(s)');
+  const card = normalizeProfile({ gallery: ['https://x/a.jpg'], video_url: 'https://youtu.be/abcdefgh', categories: [' Robotics ', 'Robotics', ''] });
+  assert.equal(card.ok, true);
+  assert.deepEqual(JSON.parse(card.gallery), ['https://x/a.jpg']);
+  assert.deepEqual(JSON.parse(card.categories), ['Robotics'], 'categories are trimmed and de-duplicated');
+  assert.equal(normalizeProfile({}).categories, null, 'absent categories leave the column alone');
+  assert.deepEqual(cleanCategories([{ name: ' Sponsors / Gold ', colour: '#c9a227' }, { name: 'sponsors/gold' }, { name: 'X', colour: 'red;}' }, 'Plain']),
+    [{ name: 'Sponsors/Gold', colour: '#c9a227' }, { name: 'X', colour: null }, { name: 'Plain', colour: null }]);
+  console.log('ok  card fields: http(s) only; categories cleaned, never refused');
 }
 
 console.log('\nall floor plan checks passed');

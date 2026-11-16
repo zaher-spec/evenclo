@@ -1,6 +1,6 @@
 // booth-scene.js
 // The 3D hall, as an actual scene. THE one place three.js is driven: the public
-// plan (floorplan-renderer.js), the organizer's floor plan editor and the stand
+// plan (the venue viewer's 3D hall), the organizer's floor plan editor and the stand
 // picker in the package editor (both exhibits.html) all mount this, so the
 // stand a tenant lays out is pixel-for-pixel the stand an attendee walks up to.
 // Same rule as booth-3d.js, which owns the arithmetic this draws.
@@ -15,7 +15,7 @@
 //               "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
 //   </script>
 //
-// Both hosts do (floorplan-renderer.js emits it; exhibits.html has it inline).
+// Every host does (venue-viewer-renderer.js emits it; exhibits.html has it inline).
 // Keep the pinned version identical in all of them or the page loads two copies
 // of three and the instanceof checks inside it start failing.
 

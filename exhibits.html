@@ -248,11 +248,18 @@ tr:last-child td { border-bottom:none; }
         <label><input type="checkbox" id="fp-apply" /> <b>Let vendors pick their booth on the plan</b><span class="hint">Off = the current list of booth codes on the application form.</span></label>
         <label><input type="checkbox" id="fp-3d" /> <b>Offer a 3D view of the hall</b><span class="hint">Adds a 2D/3D switch to the plan. Stands are built from the boxes you drag below, so set the hall width so they come out the right size.</span></label>
       </div>
+      <details class="fp-cats">
+        <summary><b>Exhibitor categories</b> <span class="hint" id="fp-cats-n"></span></summary>
+        <p class="hint">What attendees filter the map by, and what exhibitors pick from in their portal. One per line. Group them with a slash, and add a colour if you want one: <code>Sponsors/Gold | #c9a227</code></p>
+        <textarea id="fp-cats" rows="6" placeholder="Sponsors/Gold | #c9a227&#10;Sponsors/Silver&#10;Robotics"></textarea>
+        <button class="btn btn-sm" id="fp-cats-save" style="margin-top:6px">Save categories</button>
+      </details>
       <div class="fp-bar">
         <select id="fp-hall" style="width:auto;"></select>
         <div class="fp-seg" id="fp-view">
           <button data-view="3d" class="on">3D</button><button data-view="2d">2D</button>
         </div>
+        <button class="btn btn-sm btn-primary" id="fp-design" title="Full-screen editor: select several booths, align, snap to a grid in metres, add the next booth with one click, bulk rename.">Open designer</button>
         <button class="btn btn-sm" id="fp-move">Move to hall…</button>
         <button class="btn btn-sm" id="fp-bg">Background image</button>
         <label class="hint" style="margin:0;display:flex;align-items:center;gap:6px;">Hall width
@@ -484,6 +491,10 @@ function renderFloor() {
     document.getElementById('fp-public').checked = !!state.ev.floorplan_public;
     document.getElementById('fp-apply').checked = !!state.ev.floorplan_in_apply;
     document.getElementById('fp-3d').checked = !!state.ev.floorplan_3d;
+    const cats = state.ev.exhibitor_categories || [];
+    document.getElementById('fp-cats-n').textContent = cats.length ? cats.length + ' set' : 'none yet';
+    if (document.activeElement !== document.getElementById('fp-cats'))
+      document.getElementById('fp-cats').value = cats.map(c => c.name + (c.colour ? ' | ' + c.colour : '')).join('\n');
   }
 
   // Only halls that actually hold booths, plus "no hall" when some booth has none.
@@ -515,7 +526,7 @@ function renderFloor() {
   canvas.innerHTML = placed.map(u => {
     const g = u.geometry, co = u.company_name;
     return `<div class="fp-b ${esc(u.status)}" data-b="${u.id}" title="${esc(u.code + (co ? ' — ' + co : ''))}"
-      style="left:${g.x}%;top:${g.y}%;width:${g.w}%;height:${g.h}%;${g.rot ? `transform:rotate(${g.rot}deg);` : ''}">
+      style="left:${g.x}%;top:${g.y}%;width:${g.w}%;height:${g.h}%;${g.rot ? `transform:rotate(${g.rot}deg);` : ''}${g.cut && window.BoothShape ? `clip-path:${window.BoothShape.clipPath(g)};` : ''}">
       ${u.company_logo ? `<img src="${esc(u.company_logo)}" alt="" />` : esc(u.code)}
       <span class="fp-h" data-rz="${u.id}"></span>
       <span class="fp-r" data-rot="${u.id}"></span>
@@ -538,6 +549,8 @@ function renderFloor() {
            ${esc(u.code)}<b data-del="${u.id}" title="Delete ${esc(u.code)}">×</b>
          </span>`).join('')}</div>`
     : (state.units.length ? '' : `<div class="empty">No booths yet. Generate some to start laying out the floor.</div>`);
+  // The full-screen designer (floor-designer.js) draws the same booths.
+  if (window.FloorDesigner) window.FloorDesigner.refresh();
 }
 
 // ── the 3D floor ───────────────────────────────────────────
@@ -796,6 +809,7 @@ document.getElementById('fp-tray').addEventListener('click', async e => {
 });
 
 document.getElementById('fp-hall').addEventListener('change', e => { fpHall = e.target.value || null; renderFloor(); });
+document.getElementById('fp-design').addEventListener('click', () => window.FloorDesigner.open());
 
 // Booths are generated before anyone has drawn a hall, so they land unassigned
 // — this is how a whole run gets moved into one. Positions are per booth, so
@@ -827,6 +841,17 @@ Object.keys(FP_SWITCHES).forEach(id => document.getElementById(id).addEventListe
     toast('Saved');
   } catch (err) { toast(err.message, true); e.target.checked = !e.target.checked; }
 }));
+
+document.getElementById('fp-cats-save').addEventListener('click', async () => {
+  const list = document.getElementById('fp-cats').value.split('\n').map(l => {
+    const [name, colour] = l.split('|').map(v => v.trim());
+    return name ? { name, colour: colour || null } : null;
+  }).filter(Boolean);
+  try {
+    state.ev = await api(`/events/${EVENT_ID}`, { method:'PATCH', body:{ exhibitor_categories: list } });
+    renderFloor(); toast('Saved');
+  } catch (err) { toast(err.message, true); }
+});
 
 // How wide the hall really is. The percentages already say where every booth
 // sits relative to the others; this is the one number that turns them into
@@ -1804,6 +1829,7 @@ function addContactModal(x) {
 // edits in their own portal — one profile, two doors.
 function listingModal(x) {
   const lines = (arr, k) => (arr || []).map(i => `${i[k] || ''} | ${i.url}`).join('\n');
+  const offered = (state.ev && state.ev.exhibitor_categories) || [];
   openModal(`<h3>${esc(x.company_name)} — public listing</h3>
     <p class="sub">What attendees see when they tap this stand. The exhibitor edits this themselves too; whatever is saved last wins.</p>
     ${x.logo_url ? `<img src="${esc(x.logo_url)}" style="max-width:140px;max-height:70px;object-fit:contain;display:block;margin-bottom:8px;" />` : ''}
@@ -1813,6 +1839,16 @@ function listingModal(x) {
     <textarea id="m-links" rows="3">${esc(lines(x.links, 'label'))}</textarea>
     <label>Handouts <span class="opt">one per line: Name | https://…</span></label>
     <textarea id="m-docs" rows="3">${esc(lines(x.handouts, 'name'))}</textarea>
+    <label>Cover image URL <span class="opt">the wide photo at the top of their card on the map</span></label>
+    <input id="m-hero" value="${esc(x.hero_url || '')}" placeholder="https://…" />
+    <label>Photos <span class="opt">one address per line, up to 8</span></label>
+    <textarea id="m-gal" rows="2">${esc((x.gallery || []).join('\n'))}</textarea>
+    <label>Video URL <span class="opt">YouTube or Vimeo plays on the card; anything else is a link</span></label>
+    <input id="m-video" value="${esc(x.video_url || '')}" placeholder="https://…" />
+    <label>Categories <span class="opt">${offered.length ? 'from the list on the Floor plan tab' : 'add a list on the Floor plan tab first'}</span></label>
+    <div class="m-cats">${offered.map(c => `<label style="display:inline-flex;gap:6px;margin:0 12px 6px 0;font-weight:400;"><input type="checkbox" value="${esc(c.name)}" ${(x.categories || []).includes(c.name) ? 'checked' : ''} /> ${esc(c.name)}</label>`).join('')}</div>
+    <label style="font-weight:400;"><input type="checkbox" id="m-feat" ${x.featured ? 'checked' : ''} /> <b>Featured</b> <span class="opt">listed first, with a tag</span></label>
+    <label style="font-weight:400;"><input type="checkbox" id="m-adv" ${x.advertise ? 'checked' : ''} /> <b>Logo in the strip above the map</b></label>
     <div class="modal-foot"><button class="btn" data-close>Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
   wireModal();
   const parseLinks = (text, k) => String(text || '').split('\n').map(l => {
@@ -1827,6 +1863,12 @@ function listingModal(x) {
         description: document.getElementById('m-desc').value,
         links: parseLinks(document.getElementById('m-links').value, 'label'),
         handouts: parseLinks(document.getElementById('m-docs').value, 'name'),
+        hero_url: document.getElementById('m-hero').value.trim(),
+        gallery: document.getElementById('m-gal').value.split('\n').map(v => v.trim()).filter(Boolean),
+        video_url: document.getElementById('m-video').value.trim(),
+        categories: [...document.querySelectorAll('.m-cats input:checked')].map(i => i.value),
+        featured: document.getElementById('m-feat').checked,
+        advertise: document.getElementById('m-adv').checked,
       }});
       closeModal(); await loadSales(); await loadEvent(); toast('Saved');
     } catch (err) { toast(err.message, true); }
@@ -2173,6 +2215,14 @@ async function init() {
   } catch (e) { toast('Load failed: ' + e.message, true); }
 }
 init();
+</script>
+<script src="/floor-designer.js"></script>
+<!-- A stand's outline (an L is a box with a corner cut out). A module, so it
+     arrives after the first render: redraw once it is here. -->
+<script type="module">
+import * as shape from '/booth-shape.js';
+window.BoothShape = shape;
+if (state.units.some(u => u.geometry && u.geometry.cut)) renderFloor();
 </script>
 </body>
 </html>

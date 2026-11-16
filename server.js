@@ -33,8 +33,7 @@ import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
 import realEstateRoutes, { loadRealEstateProjects } from './routes/real-estate.js';
-import floorPlanRoutes, { loadFloorPlan } from './routes/floorplan.js';
-import { renderFloorPlanHtml } from './floorplan-renderer.js';
+import floorPlanRoutes from './routes/floorplan.js';
 import realEstateAdminRoutes from './routes/real-estate-admin.js';
 import seatingAdminRoutes from './routes/seating-admin.js';
 import { auditTrail } from './audit.js';
@@ -780,12 +779,22 @@ app.get('/floorplan', async (req, res, next) => {
       if (await serveCmsPage(req, res, 'floorplan')) return;
       // No CMS 'floorplan' page — fall through to the bare plan below.
     }
-    const { halls, booths } = await loadFloorPlan(pool, req.event);
+    // The floor plan IS the venue viewer: browsing, picking a stand (the URL
+    // the apply widget iframes), the single-stand preview (?booth=) and the
+    // 3D hall (floorplan_3d) are all its modes (docs/FLOORPLAN_PARITY_PLAN.md).
+    // It draws the event's PUBLISHED venue package when there is one and both
+    // of its switches are on; otherwise the halls on their own
+    // (/api/floorplan/package), which needs only this route's own switch.
+    const { rows: [v2] } = req.event.venue_map_public && req.event.floorplan_public
+      ? await pool.query('SELECT 1 FROM event_venues WHERE event_id = $1 AND package IS NOT NULL', [req.event.id])
+      : { rows: [] };
     // A stand preview is not someone visiting the floor plan.
     if (!pick && !focus) trackView(req, 'floorplan');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFloorPlanHtml({ event: req.event, halls, booths, pick, focus,
-                                   embed: req.query.embed === '1', lang: req.lang }));
+    res.send(renderVenueViewerHtml({ event: req.event, lang: req.lang,
+      embed: req.query.embed === '1' || !!pick || !!focus,
+      pick: pick ? String(pick) : null, focus: focus ? String(focus) : null, to: req.query.to || null, appLink,
+      pkgUrl: v2 ? '/api/venue/package' : '/api/floorplan/package' + (pick ? '?pick=1' : '') }));
   } catch (err) { next(err); }
 });
 
@@ -1282,6 +1291,19 @@ app.get('/:pageSlug', async (req, res, next) => {
 // the whole point of getting them down to a few MB. Mounted ahead of the
 // general static handler, which must keep its no-cache default for the HTML.
 app.use('/booths', express.static('booths', { maxAge: '365d', immutable: true }));
+// The venue map's label glyphs (glyphs/README.md). Two font stacks, ranges as
+// MapLibre names them. A range we do not ship gets an empty, valid PBF rather
+// than a 404: MapLibre fails a label tile on a missing range, and one street
+// name in a script we left out would take every label on it with it.
+const GLYPH_STACKS = new Set(['Noto Sans Regular', 'Noto Sans Bold']);
+app.get('/glyphs/:stack/:range.pbf', (req, res) => {
+  const { stack, range } = req.params;
+  if (!GLYPH_STACKS.has(stack) || !/^\d{1,5}-\d{1,5}$/.test(range)) return res.status(404).end();
+  res.set('Cache-Control', 'public, max-age=2592000');
+  res.type('application/x-protobuf');
+  const file = path.join(__dirname, 'glyphs', stack, range + '.pbf');
+  res.sendFile(file, (err) => { if (err && !res.headersSent) res.status(200).end(); });
+});
 
 // Every dashboard page is a plain .html file at the root, and this mount
 // serves them on any host that reaches us — so Google was free to index

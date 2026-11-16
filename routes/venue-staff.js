@@ -68,7 +68,7 @@ export default function venueStaffRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
 
-      const [pkg, anchors, reports, beacons, staffBeacons] = await Promise.all([
+      const [pkg, anchors, reports, beacons, staffBeacons, shared] = await Promise.all([
         buildForEvent(pool, ev, { fenced: false }),
         pool.query(`SELECT * FROM venue_anchors WHERE event_id = $1 ORDER BY created_at`, [ev.id]),
         pool.query(
@@ -81,10 +81,16 @@ export default function venueStaffRoutes(pool) {
             ORDER BY d.installed_at DESC`, [ev.id]),
         pool.query(
           `SELECT * FROM staff_beacons WHERE event_id = $1 AND removed_at IS NULL ORDER BY created_at`, [ev.id]),
+        // Who else is listed on each stand (migration 124), so staff can answer
+        // "where is <company>?" for a pavilion member too. Names only.
+        pool.query(
+          `SELECT c.event_booth_unit_id AS booth_id, x.company_name AS name
+             FROM booth_co_exhibitors c JOIN exhibitors x ON x.id = c.exhibitor_id
+            WHERE c.event_id = $1 AND x.status = 'active' ORDER BY c.sort_order`, [ev.id]),
       ]);
       res.json({
         package: pkg, anchors: anchors.rows, reports: reports.rows, beacons: beacons.rows,
-        staff_beacons: staffBeacons.rows, staff_beacon_uuid: STAFF_BEACON_UUID,
+        staff_beacons: staffBeacons.rows, staff_beacon_uuid: STAFF_BEACON_UUID, co_exhibitors: shared.rows,
       });
     } catch (e) { next(e); }
   });

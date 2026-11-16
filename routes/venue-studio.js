@@ -36,6 +36,7 @@ import { safeTz, applyLocalFields } from '../tz.js';
 import { assetBucketName, assetUrl, eventOrigin } from '../lib/deployment.js';
 import { validateImageFile } from '../image-upload.js';
 import { fitGeoref, knownDimensionWidth, pctToMetres, invertPlacement, metresToPct } from '../georef.js';
+import { surroundingsBbox, fetchSurroundings } from '../venue-surroundings.js';
 import { buildVenueVersion, sha256Of } from '../venue-package.js';
 import { validateVenue } from '../navmesh.js';
 import { buildForEvent, rebuildEventPackage } from '../venue-build.js';
@@ -304,9 +305,10 @@ export default function venueStudioRoutes(pool) {
                       FROM venue_versions WHERE tenant_venue_id=$1 ORDER BY version DESC`, [venue.id]),
       ]);
       const halls = rows.halls.map((h) => ({ ...h, placement: rows.placements.find((p) => p.hall_id === h.id) || null }));
+      const { rows: [around] } = await pool.query(`SELECT stats, fetched_at FROM venue_surroundings WHERE tenant_venue_id=$1`, [venue.id]);
       res.json({
         venue: rows.venue, buildings: rows.buildings, levels: rows.levels, features: rows.features,
-        halls, sources: sources.rows, versions: versions.rows,
+        halls, sources: sources.rows, versions: versions.rows, surroundings: around || null,
       });
     } catch (e) { next(e); }
   });
@@ -431,6 +433,18 @@ export default function venueStudioRoutes(pool) {
       if (b.elevation_m !== undefined) put('elevation_m', num(b.elevation_m, 0));
       if (b.outdoor !== undefined) put('outdoor', !!b.outdoor);
       if (b.plan_image_url !== undefined) put('plan_image_url', str(b.plan_image_url, 500));
+      // The opening view (125): four finite numbers in level metres, ordered,
+      // with some area to it. Anything else is refused; null clears it.
+      if (b.viewbox !== undefined) {
+        if (b.viewbox === null) put('viewbox', null);
+        else {
+          const v = Array.isArray(b.viewbox) ? b.viewbox.map(Number) : [];
+          if (v.length !== 4 || !v.every(Number.isFinite) || v[2] - v[0] < 1 || v[3] - v[1] < 1 || v.some((n) => Math.abs(n) > 1e6)) {
+            return res.status(400).json({ error: 'viewbox must be [x0, y0, x1, y1] in metres, at least 1 m each way' });
+          }
+          put('viewbox', JSON.stringify(v.map((n) => Math.round(n * 100) / 100)));
+        }
+      }
 
       const aspect = b.plan_aspect !== undefined ? Math.min(6, Math.max(0.2, num(b.plan_aspect, 1.5))) : Number(level.plan_aspect) || 1.5;
       if (b.plan_aspect !== undefined) put('plan_aspect', aspect);
@@ -696,6 +710,39 @@ export default function venueStudioRoutes(pool) {
       const rows = await loadVenueRows(venue.id);
       const base = buildVenueVersion(rows);
       res.json({ issues: validateVenue(base) });
+    } catch (e) { next(e); }
+  });
+
+  // The streets around the building (migration 122, venue-surroundings.js).
+  // The ONE place this server asks OpenStreetMap for anything, and only on an
+  // organizer's click: a bounding box goes out, a reduced extract is stored,
+  // and visitors are served that copy from here.
+  router.post('/tenant-venues/:id/surroundings', requireTenantUser, async (req, res, next) => {
+    try {
+      const venue = await ownVenue(req.params.id, req.user.tenant_id);
+      if (!venue) return res.status(404).json({ error: 'Venue not found' });
+      const rows = await loadVenueRows(venue.id);
+      const bbox = surroundingsBbox(rows.venue, rows.levels);
+      if (!bbox) return res.status(422).json({ error: 'Georeference a level first: the map needs to know where the building stands.' });
+      let got;
+      try { got = await fetchSurroundings(bbox); }
+      catch (e) { return res.status(502).json({ error: 'The street map service did not answer. Try again in a minute.' }); }
+      const { rows: [saved] } = await pool.query(
+        `INSERT INTO venue_surroundings (tenant_venue_id, data, bbox, stats)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (tenant_venue_id) DO UPDATE SET data = EXCLUDED.data, bbox = EXCLUDED.bbox, stats = EXCLUDED.stats, fetched_at = now()
+         RETURNING stats, fetched_at`,
+        [venue.id, got.data, JSON.stringify(bbox), got.stats]);
+      res.json(saved);
+    } catch (e) { next(e); }
+  });
+
+  router.delete('/tenant-venues/:id/surroundings', requireTenantUser, async (req, res, next) => {
+    try {
+      const venue = await ownVenue(req.params.id, req.user.tenant_id);
+      if (!venue) return res.status(404).json({ error: 'Venue not found' });
+      await pool.query(`DELETE FROM venue_surroundings WHERE tenant_venue_id = $1`, [venue.id]);
+      res.json({ ok: true });
     } catch (e) { next(e); }
   });
 

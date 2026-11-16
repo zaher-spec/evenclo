@@ -25,6 +25,10 @@ import {
 } from '../exhibitor-emails.js';
 import { auditLog } from '../audit.js';
 
+// A sender's answer, read the one way it can say no. `undefined` (a sender
+// that returns nothing) counts as delivered: only an explicit ok:false is a failure.
+const delivered = (r) => !(r && r.ok === false);
+
 export default function exhibitAdminRoutes(pool) {
   const router = express.Router();
   router.use(ownRoutes(router, adminOrReadOnly(pool))); // admins manage; viewer/finance read
@@ -153,11 +157,13 @@ export default function exhibitAdminRoutes(pool) {
       // durable version is a column plus the resend button (P1).
       let emailSent = true;
       try {
-        await sendApplicationApproved({
+        // The mailer answers { ok:false } rather than throwing (CLAUDE.md, Errors),
+        // so a failed send only reaches the organizer if .ok is read here.
+        emailSent = delivered(await sendApplicationApproved({
           pool, event: ev, to: { email: app.contact_email, name: app.contact_name }, lang: app.lang,
           companyName: app.company_name, packageName: ep.name,
           boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
-        });
+        }));
         for (const l of losers.rows) {
           await sendApplicationRejected({
             pool, event: ev, to: { email: l.contact_email, name: l.contact_name }, lang: l.lang,
@@ -444,7 +450,7 @@ export default function exhibitAdminRoutes(pool) {
       // the generated password ride on this one message.
       let emailSent = true;
       try {
-        await sendBoothConfirmed({
+        emailSent = delivered(await sendBoothConfirmed({
           // `pool` is not optional: the sender's first act is to look up this
           // event's override template, so without it this threw on pool.query
           // and the catch below turned granting a booth into a silent
@@ -454,7 +460,7 @@ export default function exhibitAdminRoutes(pool) {
           pool, event: ev, to: { email: contact_email, name: contact_name },
           companyName: company_name.trim(), packageName: ep.name,
           boothCode: unit ? unit.code : null, portalUrl: portalUrlFor(ev, token), password,
-        });
+        }));
       } catch (e) { emailSent = false; console.error('comp email failed', xp.id, e.message); }
 
       res.status(201).json({ ok: true, exhibitor_id: exhibitor.id, exhibitor_package_id: xp.id, email_sent: emailSent });
@@ -752,10 +758,10 @@ export default function exhibitAdminRoutes(pool) {
       // credentials together, which is exactly what a new contact needs.
       let emailSent = true;
       try {
-        await sendStaffBadgeReady({
+        emailSent = delivered(await sendStaffBadgeReady({
           pool, event: x.event, to: { email, name },
           companyName: x.company_name, qrCode: reg ? reg.qr_code : null, token, password,
-        });
+        }));
       } catch (e) { emailSent = false; console.error('exhibitor contact email failed', user.id, e.message); }
 
       await audit(req, x.event, 'exhibit.contact.added', 'exhibitor', x.id, { email, role });
@@ -912,11 +918,11 @@ export default function exhibitAdminRoutes(pool) {
       let emailSent = true;
       try {
         for (const c of contacts) {
-          await sendSubmissionReviewed({
+          if (!delivered(await sendSubmissionReviewed({
             pool, event: s.event, to: { email: c.email, name: c.name },
             companyName: s.company_name, label: (label && label.label) || s.requirement_key,
             approved: status === 'approved', note,
-          });
+          }))) emailSent = false;
         }
       } catch (e) { emailSent = false; console.error('submission review email', s.id, e.message); }
 
@@ -959,15 +965,26 @@ export default function exhibitAdminRoutes(pool) {
       if (!x) return res.status(404).json({ error: 'Exhibitor not found' });
       const p = normalizeProfile(req.body);
       if (!p.ok) return res.status(400).json({ error: p.error });
+      // featured / advertise are the organizer's alone (121): this route sets
+      // them, the exhibitor's own portal PATCH never does.
+      const flag = (v) => (typeof v === 'boolean' ? v : null);
       const { rows } = await pool.query(
         `UPDATE exhibitors SET
            logo_url    = COALESCE($2, logo_url),
            description = COALESCE($3, description),
            links       = COALESCE($4, links),
            handouts    = COALESCE($5, handouts),
+           hero_url    = COALESCE($6, hero_url),
+           video_url   = COALESCE($7, video_url),
+           gallery     = COALESCE($8, gallery),
+           categories  = COALESCE($9, categories),
+           featured    = COALESCE($10, featured),
+           advertise   = COALESCE($11, advertise),
            updated_at  = now()
-         WHERE id = $1 RETURNING id, company_name, logo_url, description, links, handouts`,
-        [x.id, p.logo_url, p.description, p.links, p.handouts]);
+         WHERE id = $1 RETURNING id, company_name, logo_url, description, links, handouts,
+                                 hero_url, video_url, gallery, categories, featured, advertise`,
+        [x.id, p.logo_url, p.description, p.links, p.handouts,
+         p.hero_url, p.video_url, p.gallery, p.categories, flag(req.body.featured), flag(req.body.advertise)]);
       res.json(rows[0]);
     } catch (e) { next(e); }
   });

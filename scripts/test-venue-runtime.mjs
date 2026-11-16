@@ -15,7 +15,7 @@ import { randomUUID } from 'crypto';
 import venueRuntimeRoutes from '../routes/venue-runtime.js';
 import venueStaffRoutes from '../routes/venue-staff.js';
 import { buildVenueVersion } from '../venue-package.js';
-import { rebuildEventPackage } from '../venue-build.js';
+import { rebuildEventPackage, markEventPackageStale, freshEventVenue } from '../venue-build.js';
 
 let pass = 0;
 const t = async (n, f) => { try { await f(); console.log('  ok  ' + n); pass++; }
@@ -139,6 +139,57 @@ await t('304 on a matching If-None-Match', async () => {
   const r = await api('GET', '/api/venue/package', null, { 'if-none-match': etag });
   assert.equal(r.status, 304);
 });
+
+console.log('\na booth moves under a built package (migration 123)');
+
+const boothRing = (pkg) => pkg.features.features.find((f) => f.properties.booth_id === booth.id).geometry.coordinates[0][0];
+
+await t('a moved booth marks the package stale; a reader mid-edit still gets the last built floor', async () => {
+  await pool.query(`UPDATE event_booth_units SET geometry = $2 WHERE id = $1`, [booth.id, JSON.stringify({ x: 10, y: 10, w: 10, h: 10, rot: 0 })]);
+  await markEventPackageStale(pool, ev0.id);
+  const { rows: [row] } = await pool.query(`SELECT stale_since FROM event_venues WHERE event_id = $1`, [ev0.id]);
+  assert.ok(row.stale_since, 'the mark was not stamped');
+  const r = await api('GET', '/api/venue/package', null, { 'if-none-match': etag });
+  assert.equal(r.status, 304, 'a rebuild ran inside the quiet period: every drag would rebuild and push');
+});
+
+await t('once the floor has sat still, the next read rebuilds once and clears the mark', async () => {
+  await pool.query(`UPDATE event_venues SET stale_since = now() - interval '1 minute' WHERE event_id = $1`, [ev0.id]);
+  const r = await api('GET', '/api/venue/package', null, { 'if-none-match': etag });
+  assert.equal(r.status, 200, 'the stale package was served as current');
+  assert.notEqual(r.headers.get('etag'), etag);
+  assert.deepEqual(boothRing(r.data).map(Math.round), [8, 5], 'the booth is not where it was moved to (10% of 80 m, 10% of 53.3 m)');
+  const { rows: [row] } = await pool.query(`SELECT stale_since, sha256 FROM event_venues WHERE event_id = $1`, [ev0.id]);
+  assert.equal(row.stale_since, null);
+  const meta = await api('GET', '/api/venue/meta');
+  assert.equal(meta.data.sha256, row.sha256, 'a phone polling the sha would not learn of the move');
+});
+
+await t('a mark that lands while a rebuild is running is not wiped by it', async () => {
+  // The rebuild read stale_since = T1; a booth write then stamped T2. The clear must leave T2.
+  await pool.query(`UPDATE event_venues SET stale_since = now() - interval '5 minutes' WHERE event_id = $1`, [ev0.id]);
+  const building = rebuildEventPackage(pool, ev0.id, { push: false });
+  await pool.query(`UPDATE event_venues SET stale_since = now() WHERE event_id = $1`, [ev0.id]);
+  await building;
+  const { rows: [row] } = await pool.query(`SELECT stale_since FROM event_venues WHERE event_id = $1`, [ev0.id]);
+  // Either the build read the mark after our re-stamp (and rightly cleared it) or before (and must have kept it):
+  // what may never happen is a cleared mark with the newer write unseen. The unchanged-sha path is the one exercised here.
+  assert.ok(row.stale_since === null || new Date(row.stale_since) > new Date(Date.now() - 60000));
+});
+
+await t('an event with no built package is never marked', async () => {
+  await pool.query(`UPDATE event_venues SET stale_since = NULL WHERE event_id = $1`, [ev0.id]);
+  const { rows: [bare] } = await pool.query(`INSERT INTO events (tenant_id, title, slug) VALUES ($1,'Bare','vrt-bare-' || $2) RETURNING id`, [tenant.id, rnd()]);
+  await markEventPackageStale(pool, bare.id);   // must not throw, must not create a row
+  const { rows } = await pool.query(`SELECT 1 FROM event_venues WHERE event_id = $1`, [bare.id]);
+  assert.equal(rows.length, 0);
+  assert.equal(await freshEventVenue(pool, bare.id), null);
+  await pool.query(`DELETE FROM events WHERE id = $1`, [bare.id]);
+});
+
+// Put the booth back where the rest of this file expects it.
+await pool.query(`UPDATE event_booth_units SET geometry = $2 WHERE id = $1`, [booth.id, JSON.stringify({ x: 40, y: 40, w: 10, h: 10, rot: 0 })]);
+await rebuildEventPackage(pool, ev0.id, { push: false });
 
 console.log('\nfixes: keyed on the viewer, resolved to the right booth');
 

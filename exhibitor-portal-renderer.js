@@ -83,6 +83,8 @@ const PORTAL_STRINGS = [
   'Edit staff badge', 'Badge photo', '(optional)',
   'This is public — attendees see it on the floor plan.', 'Logo', 'About your company',
   'Links', 'one per line: Label | https://…', 'Handouts', 'brochures attendees can download',
+  'Categories', 'Cover image', 'the wide photo at the top of your card on the map', 'Photos',
+  'up to 8', 'Remove all photos', 'Video link', 'YouTube or Vimeo',
   'Send your transfer receipt', 'Reference', 'Receipt', 'Amount sent', 'Transfer date',
   'Reference you quoted', 'Attach the receipt.',
   "We'll check it against our bank statement and confirm by email. Your space stays held meanwhile.",
@@ -1357,6 +1359,19 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       '<label>' + esc(S['Handouts']) + ' <span class="note" style="font-weight:400">' + esc(S['brochures attendees can download']) + '</span></label>' +
       (x.handouts.length ? '<div class="note">' + x.handouts.map(function(d){ return esc(d.name); }).join(', ') + '</div>' : '') +
       '<input type="file" id="doc" />' +
+      ((x.offered_categories || []).length ? '<label>' + esc(S['Categories']) + '</label><div id="cats">' +
+        x.offered_categories.map(function(c){ return '<label style="display:inline-flex;gap:6px;margin:0 12px 6px 0;font-weight:400">' +
+          '<input type="checkbox" value="' + esc(c) + '"' + ((x.categories || []).indexOf(c) >= 0 ? ' checked' : '') + ' /> ' + esc(c) + '</label>'; }).join('') + '</div>' : '') +
+      '<label>' + esc(S['Cover image']) + ' <span class="note" style="font-weight:400">' + esc(S['the wide photo at the top of your card on the map']) + '</span></label>' +
+      (x.hero_url ? '<img src="' + esc(x.hero_url) + '" style="max-width:220px;max-height:90px;object-fit:cover;display:block;margin-bottom:8px;border-radius:6px" />' : '') +
+      '<input type="file" id="hero" accept="image/png,image/jpeg,image/webp" />' +
+      '<label>' + esc(S['Photos']) + ' <span class="note" style="font-weight:400">' + esc(S['up to 8']) + '</span></label>' +
+      ((x.gallery || []).length ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">' + x.gallery.map(function(u){
+        return '<img src="' + esc(u) + '" style="width:56px;height:56px;object-fit:cover;border-radius:6px" />'; }).join('') + '</div>' +
+        '<label style="font-weight:400"><input type="checkbox" id="galx" /> ' + esc(S['Remove all photos']) + '</label>' : '') +
+      '<input type="file" id="gal" accept="image/png,image/jpeg,image/webp" multiple />' +
+      '<label>' + esc(S['Video link']) + ' <span class="note" style="font-weight:400">' + esc(S['YouTube or Vimeo']) + '</span></label>' +
+      '<input type="url" id="vid" value="' + esc(x.video_url || '') + '" placeholder="https://" />' +
       '<div class="err" id="e"></div>' +
       '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
       '<button class="btn" id="go" style="flex:1">' + esc(S['Save']) + '</button></div>');
@@ -1376,7 +1391,16 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
         }).filter(Boolean),
       };
       var logoFile = qs('#logo').files[0], docFile = qs('#doc').files[0];
+      var heroFile = qs('#hero').files[0], galFiles = [].slice.call(qs('#gal').files);
+      body.video_url = qs('#vid').value.trim();
+      if (qs('#cats')) body.categories = [].map.call(document.querySelectorAll('#cats input:checked'), function(i){ return i.value; });
+      var kept = qs('#galx') && qs('#galx').checked ? [] : (x.gallery || []);
+      if (kept.length !== (x.gallery || []).length) body.gallery = kept;
       Promise.resolve()
+        .then(function(){ return heroFile ? upload(heroFile, 'logo').then(function(r){ body.hero_url = r.url; }) : null; })
+        .then(function(){ return galFiles.slice(0, 8 - kept.length).reduce(function(p, f){
+          return p.then(function(){ return upload(f, 'logo'); }).then(function(r){ body.gallery = (body.gallery || kept).concat([r.url]); });
+        }, Promise.resolve()); })
         .then(function(){ return logoFile ? upload(logoFile, 'logo').then(function(r){ body.logo_url = r.url; }) : null; })
         .then(function(){ return docFile ? upload(docFile, 'handout').then(function(r){
           body.handouts = x.handouts.concat([{ name: r.name, url: r.url }]); }) : null; })

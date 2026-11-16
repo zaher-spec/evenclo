@@ -140,6 +140,10 @@ export async function loadPortal(pool, exhibitor, event) {
       // What attendees see on the floor plan — edited below, live immediately.
       logo_url: exhibitor.logo_url, description: exhibitor.description,
       links: exhibitor.links || [], handouts: exhibitor.handouts || [],
+      hero_url: exhibitor.hero_url || null, video_url: exhibitor.video_url || null,
+      gallery: exhibitor.gallery || [], categories: exhibitor.categories || [],
+      // What the organizer offers to pick from (121).
+      offered_categories: (Array.isArray(event.exhibitor_categories) ? event.exhibitor_categories : []).map(c => c.name),
     },
     event: { title: event.title, starts_at: event.starts_at, slug: event.slug },
     packages, tasks,

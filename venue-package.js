@@ -51,6 +51,7 @@
 import crypto from 'node:crypto';
 import { walkableArea, buildNavmesh, nearest as nearestOnMesh } from './navmesh.js';
 import { pctToMetres, applyPlacement, levelAffine } from './georef.js';
+import { boothOutline, cleanCut } from './booth-shape.js';
 
 const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
 const finite = (v) => Number.isFinite(num(v));
@@ -76,11 +77,15 @@ function pctBox(g) {
 // metric centre), because that is what a CSS `transform: rotate()` on an
 // element already sized to real pixels actually does -- rotating in percent
 // space first would warp the box on any canvas whose aspect isn't 1:1.
-function boxCornersLocalMetres(geometry, planAspect, planWidthM) {
+function boxCornersLocalMetres(geometry, planAspect, planWidthM, outline = true) {
   const g = pctBox(geometry);
-  const corners01 = [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]];
+  // A stand with a corner cut out of it (booth-shape.js) contributes its real
+  // outline, so the navmesh lets people walk through the notch. The rotation
+  // centre is the BOX's, cut or not: that is what the editors rotate about.
+  const corners01 = outline ? boothOutline({ ...g, cut: geometry && geometry.cut }) : [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]];
   const m = corners01.map(([x, y]) => pctToMetres({ x, y }, planAspect, planWidthM));
-  const cx = (m[0].x + m[2].x) / 2, cy = (m[0].y + m[2].y) / 2;
+  const c0 = pctToMetres({ x: g.x, y: g.y }, planAspect, planWidthM), c1 = pctToMetres({ x: g.x + g.w, y: g.y + g.h }, planAspect, planWidthM);
+  const cx = (c0.x + c1.x) / 2, cy = (c0.y + c1.y) / 2;
   const rot = deg2rad(g.rot);
   const cos = Math.cos(rot), sin = Math.sin(rot);
   return m.map((p) => {
@@ -91,8 +96,8 @@ function boxCornersLocalMetres(geometry, planAspect, planWidthM) {
 
 // A box's corners, in LEVEL metres, after placement -- the pipeline every
 // hall-placed booth and every room-placed seat group goes through.
-function boxToLevelPolygon(geometry, planAspect, planWidthM, transform) {
-  const corners = boxCornersLocalMetres(geometry, planAspect, planWidthM);
+function boxToLevelPolygon(geometry, planAspect, planWidthM, transform, outline = true) {
+  const corners = boxCornersLocalMetres(geometry, planAspect, planWidthM, outline);
   const placed = corners.map((p) => applyPlacement(transform, p));
   const ring = placed.map((p) => [p.x, p.y]);
   ring.push(ring[0]);
@@ -213,6 +218,9 @@ export function buildVenueVersion({ venue, buildings, levels, features, halls, p
       plan_image_url: level.plan_image_url || null, plan_aspect: Number(level.plan_aspect) || 1.5,
       width_m: level.width_m != null ? Number(level.width_m) : null, height_m: heightM,
       anchored, affine: levelAffine(level, venue && venue.origin),
+      // The opening view (migration 125), or null to fit the whole level.
+      viewbox: Array.isArray(level.viewbox) && level.viewbox.length === 4 && level.viewbox.every((n) => Number.isFinite(Number(n)))
+        ? level.viewbox.map(Number) : null,
     };
     outLevels.push(outLevel);
 
@@ -299,7 +307,10 @@ export function buildEventPackage(base, opts) {
     if (fenced && !event.floorplan_public) continue;   // the booth exists on the mesh either way (it is still an obstacle); it is only hidden from the PUBLISHED package
     outFeatures.push({
       type: 'Feature', geometry: polygon,
-      properties: { id: `booth:${b.id}`, level_id: hall.level_id, feature_type: 'booth', category: null, booth_id: b.id, code: b.code, company_name: b.company_name || null, exhibitor_id: b.exhibitor_id || null, status: b.status },
+      properties: { id: `booth:${b.id}`, level_id: hall.level_id, feature_type: 'booth', category: null, booth_id: b.id, code: b.code, company_name: b.company_name || null, exhibitor_id: b.exhibitor_id || null, status: b.status,
+        // For a cut stand only: its uncut box, so a viewer can size and turn a
+        // label by the stand's true width and depth rather than guess from an L.
+        ...(cleanCut(b.geometry.cut) ? { box: boxToLevelPolygon(b.geometry, hall.plan_aspect, hall.plan_width_m, hall.transform, false).coordinates[0] } : {}) },
     });
     outPlaces.push({
       id: `booth:${b.id}`, kind: 'booth', label: b.code || null, label_ar: null, sub: b.company_name || null,
@@ -395,6 +406,33 @@ export function buildEventPackage(base, opts) {
     beacons: outBeacons,
     radio_rev: Number(event.radio_rev) || 0,
   };
+}
+
+// ── an event with halls but no venue of its own ─────────────────────────
+// The venue viewer is the only floor plan renderer, so an event whose booths
+// sit in halls that were never placed on a venue (or whose venue map is not
+// published) still needs a package. Each hall becomes an unanchored level of
+// its own size, the hall placed on it as itself. `halls` and `booths` are
+// routes/floorplan.js#loadFloorPlan's output, so the reveal rule (a free stand
+// names nobody) is already applied and nothing here re-decides it. A null hall
+// id is loadFloorPlan's "Unassigned" canvas.
+export function hallsPackage({ event, halls, booths }) {
+  const key = (id) => String(id || 'none');
+  const widthOf = (h) => Number(h.plan_width_m) || 60;
+  const base = buildVenueVersion({
+    venue: { id: null, name: (event && event.title) || null },
+    // ordinal 0 is the level the viewer opens on: the first hall.
+    levels: (halls || []).map((h, i) => ({ id: 'hall:' + key(h.id), name: h.name, ordinal: -i,
+      plan_image_url: h.plan_image_url || null, plan_aspect: h.plan_aspect, width_m: widthOf(h) })),
+    features: [],
+    halls: (halls || []).map((h) => ({ id: key(h.id), name: h.name, plan_aspect: h.plan_aspect, plan_width_m: widthOf(h) })),
+    placements: (halls || []).map((h) => ({ hall_id: key(h.id), level_id: 'hall:' + key(h.id), transform: { x: 0, y: 0, rot: 0, scale: 1 } })),
+  });
+  return buildEventPackage(base, {
+    event: { ...event, venue_version: 0, radio_rev: 0 }, fenced: false,
+    booths: (booths || []).map((b) => ({ id: b.id, code: b.code, hall_id: key(b.hall_id), geometry: b.geometry, status: b.status,
+      company_name: b.company ? b.company.name : null, exhibitor_id: b.company ? b.company.id : null })),
+  });
 }
 
 // ── hashing ─────────────────────────────────────────────────────────────

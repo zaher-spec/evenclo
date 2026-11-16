@@ -2,7 +2,7 @@
 // exhibit apply widget and exhibitor portal. All four are pure functions, so
 // this needs no DB. Run: node scripts/test-widget-lang.mjs
 import assert from 'node:assert/strict';
-import { renderFloorPlanHtml } from '../floorplan-renderer.js';
+import { renderVenueViewerHtml } from '../venue-viewer-renderer.js';
 import { renderRealEstateHtml } from '../real-estate-renderer.js';
 import { renderExhibitHtml, renderTransferHtml } from '../exhibit-renderer.js';
 import { renderExhibitorPortalHtml, renderExhibitorGateHtml } from '../exhibitor-portal-renderer.js';
@@ -33,23 +33,18 @@ const booths = [{
   company: { name: 'Acme', logo_url: null, description: 'd', links: [], handouts: [{ url: 'u', name: null }] },
 }];
 
-for (const lang of ['en', 'ar']) {
-  const h = renderFloorPlanHtml({ event, halls, booths, pick: 'any', lang });
-  shell(h, lang);
-  scriptsParse(h, `floorplan/${lang}`);
-  // The plan mirrors a physical hall — booth coordinates must stay physical.
-  assert.ok(h.includes('style="left:\' + g.x + \'%'), 'booth positioning stays physical left');
-  assert.ok(h.includes('.fp-scroll { direction: ltr; }'), 'plan canvas pinned to LTR');
-}
-const fpAr = renderFloorPlanHtml({ event, halls, booths, pick: 'any', lang: 'ar' });
-const fpEn = renderFloorPlanHtml({ event, halls, booths, pick: 'any', lang: 'en' });
-assert.ok(fpAr.includes('متاح') && fpAr.includes('محجوز'), 'legend translated');
-assert.ok(fpAr.includes('اختر هذا الجناح'), 'pick CTA translated');
+// /floorplan is the venue viewer (venue-viewer-renderer.js); its strings come
+// from the viewer's own table, never the plan's.
+for (const lang of ['en', 'ar']) shell(renderVenueViewerHtml({ event, lang, pick: 'any', embed: true }), lang);
+const fpAr = renderVenueViewerHtml({ event, pick: 'any', lang: 'ar' });
+const fpEn = renderVenueViewerHtml({ event, pick: 'any', lang: 'en' });
+assert.ok(fpAr.includes('متاح') && fpAr.includes('محجوز'), 'statuses translated');
+assert.ok(fpAr.includes('اختيار هذا الجناح'), 'pick CTA translated');
 assert.ok(!/"Available"/.test(fpAr), 'no raw english status string in the AR payload');
-assert.ok(fpEn.includes('"Available"') && fpEn.includes('Choose this booth'), 'english unchanged');
+assert.ok(fpEn.includes('"Available"') && fpEn.includes('Choose this stand'), 'english unchanged');
 assert.ok(fpAr.includes('family=Cairo') && fpEn.includes('family=Inter'), 'arabic font substituted');
-// A status arriving as a raw DB enum must be mapped, not printed.
-assert.ok(fpAr.includes('S.status[b.status]'), 'status goes through the map');
+// The plan is a building: it never mirrors, only the chrome does.
+assert.ok(fpAr.includes('#vv-map { position: absolute; inset: 0; direction: ltr; }'), 'map pinned to LTR');
 
 // ── real estate ──────────────────────────────────────────────────────
 const project = {
@@ -157,7 +152,7 @@ assert.ok(!/'[^']*':\s*undefined/.test(poAr), 'no unresolved string in the paylo
 
 // ── opting out of arabic ─────────────────────────────────────────────
 const off = { ...event, arabic_enabled: false };
-shell(renderFloorPlanHtml({ event: off, halls, booths, lang: 'ar' }), 'en');
+shell(renderVenueViewerHtml({ event: off, lang: 'ar' }), 'en');
 shell(renderRealEstateHtml({ event: off, projects: [project], lang: 'ar' }), 'en');
 shell(renderExhibitHtml({ event: off, packages, lang: 'ar' }), 'en');
 shell(renderExhibitorPortalHtml({ event: off, lang: 'ar' }), 'en');

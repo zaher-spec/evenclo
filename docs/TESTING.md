@@ -58,7 +58,11 @@ node scripts/test-locate.mjs         # particle filter; replay a walk with
                                      # scripts/replay-locate.mjs <pkg> <log.jsonl>
 node scripts/test-scan-fixes.mjs     # which existing scans become "you are here"
 node scripts/test-location-fence.mjs # THE location fence: k>=10, viewer-only fixes
-node scripts/test-venue-viewer.mjs   # public viewer: no domain literals, RTL, kiosk
+node scripts/test-venue-viewer.mjs   # public viewer: no domain literals, RTL, kiosk, pick mode, Saved/Visited shape
+node scripts/test-floorplan.mjs       # /floorplan is the viewer only: halls package, stand preview, 3D hall, three.js pins, profile validation
+node scripts/test-venue-surroundings.mjs  # street basemap: bbox, the one outbound request, what ships to visitors, the credit
+node scripts/test-booth-shape.mjs     # a booth's outline: the four cut corners, what reaches a style attribute, the L on the venue map
+node scripts/test-floor-designer.mjs  # booth Designer rules: numbering, grid in metres, align, arrows; which routes it may call
 node scripts/test-venue-studio.mjs   # authoring routes (DATABASE_URL)
 node scripts/test-venue-runtime.mjs  # public/staff routes (DATABASE_URL)
 node scripts/test-skin.mjs           # dashboard skin: the sheet parses, the pages load it

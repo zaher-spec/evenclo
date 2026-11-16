@@ -36,9 +36,10 @@ const colour = (v, dflt) => (/^#[0-9a-f]{3,8}$/i.test(String(v || '').trim()) ? 
 const MAPLIBRE = 'https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl';
 const RTL_PLUGIN = 'https://cdn.jsdelivr.net/npm/@mapbox/mapbox-gl-rtl-text@0.3.0/dist/mapbox-gl-rtl-text.js';
 const QR_LIB = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
-// ponytail: MapLibre's public demo glyphs (Noto Sans, Arabic included). Phase 0
-// moves glyph PBFs into the asset bucket; swap this for assetUrl('glyphs/...').
-const GLYPHS = 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf';
+// Our own copy of the label glyphs (glyphs/README.md, the /glyphs route in
+// server.js). A path, not a URL: the browser puts its own origin in front, so
+// a staging page never asks production for its fonts.
+const GLYPHS = '/glyphs/{fontstack}/{range}.pbf';
 
 const STRINGS = {
   en: {
@@ -84,6 +85,23 @@ const STRINGS = {
     offline: 'Offline · showing the last saved map',
     noMap: 'This browser can’t draw the map, but search and directions still work.',
     loading: 'Loading the venue map…',
+    chips: { exh: 'Exhibitors', sessions: 'Sessions', cats: 'Categories', saved: 'Saved', visited: 'Visited' },
+    sessionsHere: 'Sessions in this room',
+    alsoHere: 'Also on this stand',
+    empty: { saved: 'Nothing saved yet. Open a stand and tap the bookmark.', visited: 'Nothing marked as visited yet.' },
+    status: { available: 'Available', reserved: 'Reserved' },
+    featured: 'Featured',
+    save: 'Save',
+    share: 'Share',
+    copied: 'Link copied',
+    swap: 'Swap start and destination',
+    fullscreen: 'Full screen',
+    products: 'Products',
+    video: 'Watch the video',
+    download: 'Download',
+    closePanel: 'Close',
+    pick: { choose: 'Choose this stand', other: 'Part of a different package', taken: 'Already taken', free: 'Available stands' },
+    view3d: '3D', view2d: 'Map', no3d: 'This browser can’t show the 3D view.',
   },
   ar: {
     title: 'مخطط المكان',
@@ -128,6 +146,23 @@ const STRINGS = {
     offline: 'غير متصل · تُعرض آخر نسخة محفوظة من المخطط',
     noMap: 'لا يستطيع هذا المتصفح عرض الخريطة، لكن البحث والاتجاهات ما زالت متاحة.',
     loading: 'جارٍ تحميل مخطط المكان…',
+    chips: { exh: 'العارضون', sessions: 'الجلسات', cats: 'الفئات', saved: 'المحفوظات', visited: 'تمت زيارتها' },
+    sessionsHere: 'الجلسات في هذه القاعة',
+    alsoHere: 'يشاركون هذا الجناح أيضًا',
+    empty: { saved: 'لا توجد أجنحة محفوظة بعد. افتح أي جناح واضغط على علامة الحفظ.', visited: 'لم تُحدَّد أي أجنحة كمزارة بعد.' },
+    status: { available: 'متاح', reserved: 'محجوز' },
+    featured: 'مميّز',
+    save: 'حفظ',
+    share: 'مشاركة',
+    copied: 'تم نسخ الرابط',
+    swap: 'تبديل نقطة الانطلاق والوجهة',
+    fullscreen: 'ملء الشاشة',
+    products: 'المنتجات',
+    video: 'مشاهدة الفيديو',
+    download: 'تنزيل',
+    closePanel: 'إغلاق',
+    pick: { choose: 'اختيار هذا الجناح', other: 'ضمن باقة أخرى', taken: 'محجوز مسبقًا', free: 'الأجنحة المتاحة' },
+    view3d: 'ثلاثي الأبعاد', view2d: 'الخريطة', no3d: 'لا يستطيع هذا المتصفح عرض المنظر ثلاثي الأبعاد.',
   },
 };
 
@@ -142,10 +177,36 @@ button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--vv-primary); outline-offset: 2px; }
 bdi { unicode-bidi: isolate; }
 
-.vv { position: fixed; inset: 0; display: grid; grid-template-columns: 380px minmax(0, 1fr); }
-.vv-panel { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--vv-surface);
-  border-inline-end: 1px solid var(--vv-line); z-index: 3; }
-.vv-map-wrap { position: relative; min-width: 0; background: var(--vv-bg); }
+/* The map has the whole screen; the panel, the chips and the controls float
+   on it. The layout a trade-show visitor already knows from other floor plans. */
+.vv-strip { position: fixed; inset: 0 0 auto 0; height: 56px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 0 12px;
+  overflow-x: auto; background: var(--vv-surface); border-bottom: 1px solid var(--vv-line); scrollbar-width: none; }
+.vv-strip[hidden] { display: none; }
+.vv-strip::-webkit-scrollbar { display: none; }
+.vv-strip button { flex: none; height: 48px; padding: 6px 10px; border: 0; background: none; border-radius: 8px; }
+.vv-strip button:hover { background: var(--vv-overlay); }
+.vv-strip img { display: block; height: 36px; max-width: 120px; object-fit: contain; }
+.vv { position: fixed; inset: var(--vv-strip, 0px) 0 0 0; }
+.vv-map-wrap { position: absolute; inset: 0; background: var(--vv-bg); }
+.vv-panel { position: absolute; top: 12px; inset-inline-start: 12px; width: 390px; max-height: calc(100% - 24px); display: flex; flex-direction: column;
+  min-height: 0; background: var(--vv-surface); border-radius: 16px; box-shadow: 0 6px 24px rgba(26,21,35,.18); overflow: hidden; z-index: 3; }
+.vv-x { display: none; position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 50%;
+  background: none; font-size: 20px; line-height: 1; color: var(--vv-muted); }
+.vv-x:hover { background: var(--vv-overlay); }
+@media (min-width: 900px) {
+  .vv-panel[data-idle="0"] .vv-x { display: block; }
+  .vv-panel[data-idle="0"] .vv-search input { padding-inline-end: 44px; }
+  .vv-panel[data-idle="1"] { border-radius: 28px; }
+  .vv-panel[data-idle="1"] .vv-head, .vv-panel[data-idle="1"] .vv-body, .vv-panel[data-idle="1"] .vv-foot, .vv-panel[data-idle="1"] #vv-chip:has(.off) { display: none; }
+  .vv-panel[data-idle="1"] .vv-top { padding: 4px; }
+  .vv-panel[data-idle="1"] .vv-search input { border-color: transparent; background: transparent; border-radius: 24px; }
+}
+.vv-chips { position: absolute; top: 12px; inset-inline: 414px 12px; z-index: 2; display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; }
+.vv-chips::-webkit-scrollbar { display: none; }
+.vv-chips .vv-cat { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; border-color: transparent; box-shadow: 0 2px 8px rgba(26,21,35,.16); }
+.vv-cat i { font-style: normal; font-size: 11px; font-weight: 600; min-width: 20px; padding: 1px 6px; border-radius: 9999px; text-align: center;
+  background: var(--vv-overlay); color: var(--vv-muted); }
+.vv-cat[aria-pressed="true"] i { background: rgba(255,255,255,.24); color: #fff; }
 /* The plan is a building: its north door is where it is, so the map never
    mirrors. Only the chrome does (VENUE_MAPS_2.md section 5). */
 #vv-map { position: absolute; inset: 0; direction: ltr; }
@@ -206,9 +267,42 @@ bdi { unicode-bidi: isolate; }
 .vv-sum { padding: 4px 0 8px; }
 .vv-sum .vv-dist { font-size: 26px; font-weight: 700; line-height: 1.2; }
 .vv-sum .vv-dist small { font-size: 15px; font-weight: 500; color: var(--vv-muted); }
-.vv-ends { margin: 8px 0; font-size: 14px; }
-.vv-ends div { display: flex; gap: 8px; align-items: baseline; }
+.vv-ends { margin: 8px 0; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.vv-ends-rows { flex: 1; min-width: 0; }
+.vv-ends-rows div { display: flex; gap: 8px; align-items: baseline; }
 .vv-ends span { color: var(--vv-muted); min-width: 40px; }
+
+/* The stand's card. It has the panel to itself: where you are is asked when
+   Directions is pressed, not before. */
+.vv-panel[data-view="place"] .vv-head, .vv-panel[data-view="place"] #vv-chip { display: none; }
+.vv-hero { display: block; width: calc(100% + 40px); max-width: none; margin: -4px -20px 12px; aspect-ratio: 16 / 9; object-fit: cover; background: var(--vv-overlay); }
+.vv-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0; }
+.vv-acts .vv-btn { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 6px; padding-inline: 14px; border-radius: 9999px; }
+.vv-pill, .vv-rnd { min-height: 44px; border: 1px solid var(--vv-line); background: var(--vv-surface); border-radius: 9999px; font-size: 14px; font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: background 150ms ease, border-color 150ms ease; }
+.vv-pill { padding: 8px 12px; }
+.vv-rnd { width: 44px; padding: 0; flex: none; }
+.vv-pill:hover, .vv-rnd:hover { background: var(--vv-overlay); }
+.vv-pill[aria-pressed="true"], .vv-rnd[aria-pressed="true"] { border-color: var(--vv-primary); color: var(--vv-primary); background: color-mix(in srgb, var(--vv-primary) 10%, var(--vv-surface)); }
+.vv-rnd[aria-pressed="true"] svg { fill: currentColor; }
+.vv-tick { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; opacity: .55; }
+[aria-pressed="true"] > .vv-tick { opacity: 1; background: currentColor; box-shadow: inset 0 0 0 2px var(--vv-surface); }
+.vv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.vv-tag { display: inline-block; font-size: 12px; font-weight: 500; line-height: 1.5; padding: 3px 10px; border: 0; border-radius: 9999px; background: var(--vv-overlay); color: var(--vv-text); }
+button.vv-tag:hover, .vv-tag.on { background: color-mix(in srgb, var(--vv-primary) 16%, var(--vv-surface)); }
+.vv-tag.feat { background: color-mix(in srgb, var(--vv-accent) 30%, var(--vv-surface)); }
+.vv-about { display: flex; gap: 12px; align-items: flex-start; }
+.vv-about p { flex: 1; margin: 0; color: var(--vv-text); white-space: pre-line; }
+.vv-about img, .vv-logo { flex: none; object-fit: contain; background: #fff; border: 1px solid var(--vv-line); border-radius: 8px; }
+.vv-about img { width: 88px; max-height: 64px; padding: 4px; }
+.vv-logo { width: 44px; height: 32px; padding: 2px; }
+.vv-video { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; margin-top: 12px; }
+.vv-gal { display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; }
+.vv-gal img { flex: none; height: 120px; border-radius: 10px; }
+.vv-links { list-style: none; margin: 12px 0 0; padding: 0; }
+.vv-links a { display: flex; align-items: center; min-height: 44px; color: var(--vv-primary); font-weight: 500; text-decoration: none; border-top: 1px solid var(--vv-line); }
+.vv-links a:hover { text-decoration: underline; }
+li.vv-item { cursor: default; }
 .vv-toggle { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 4px 0 8px; cursor: pointer; }
 .vv-toggle input { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 24px; border-radius: 9999px; background: var(--vv-line);
   position: relative; margin: 0; cursor: pointer; transition: background 150ms ease; }
@@ -227,8 +321,9 @@ bdi { unicode-bidi: isolate; }
 .vv-steps button span { display: block; color: var(--vv-primary); font-size: 13px; font-weight: 600; }
 
 /* The map's own chrome: levels and zoom on the trailing edge, 44px targets. */
-.vv-ctrl { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); inset-inline-end: 12px; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
-.vv-stack { display: flex; flex-direction: column; background: var(--vv-surface); border-radius: 12px; box-shadow: 0 4px 12px rgba(26,21,35,.14); overflow: hidden; }
+.vv-ctrl { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 68px); bottom: 24px; inset-inline-end: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 2; pointer-events: none; }
+.vv-stack { display: flex; flex-direction: column; background: var(--vv-surface); border-radius: 12px; box-shadow: 0 4px 12px rgba(26,21,35,.14); overflow: hidden; pointer-events: auto; }
+.vv-zoom { margin-top: auto; }
 .vv-stack button { min-width: 44px; min-height: 44px; max-width: 132px; padding: 4px 10px; border: 0; background: transparent; font-size: 13px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; transition: background 150ms ease; }
 .vv-stack button + button { border-top: 1px solid var(--vv-line); }
@@ -236,9 +331,13 @@ bdi { unicode-bidi: isolate; }
 .vv-stack button[aria-pressed="true"] { background: var(--vv-primary); color: #fff; }
 .vv-stack button.on-route::after { content: ''; position: absolute; top: 6px; inset-inline-end: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--vv-accent); }
 .vv-stack .vv-z { font-size: 20px; font-weight: 500; line-height: 1; }
-.vv-banner { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 12px); inset-inline-start: 12px; z-index: 2; max-width: calc(100% - 180px);
+.vv-banner { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 68px); inset-inline-start: 414px; z-index: 2; max-width: calc(100% - 180px);
   padding: 6px 12px; border-radius: 9999px; background: var(--vv-text); color: var(--vv-bg); font-size: 12px; font-weight: 500; }
 .vv-banner:empty { display: none; }
+/* The street data's credit: shown whenever the streets are, as its licence asks. */
+.vv-attr { position: absolute; bottom: 6px; inset-inline-start: 414px; z-index: 2; padding: 2px 8px; border-radius: 9999px; font-size: 11px;
+  background: color-mix(in srgb, var(--vv-surface) 80%, transparent); color: var(--vv-muted); text-decoration: none; }
+.vv-attr[hidden] { display: none; }
 .vv-mapmsg { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--vv-muted); }
 
 /* Markers live inside the map container (direction:ltr). */
@@ -267,9 +366,7 @@ dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: brea
 /* < 900px: full-bleed map and a persistent bottom sheet (peek / half / full).
    The panel IS the sheet -- one DOM, two layouts -- so nothing is rendered twice. */
 @media (max-width: 899.98px) {
-  .vv { display: block; }
-  .vv-map-wrap { position: fixed; inset: 0; }
-  .vv-panel { position: fixed; inset-inline: 0; bottom: 0; height: 168px; max-height: calc(100% - env(safe-area-inset-top, 0px) - 40px);
+  .vv-panel { position: fixed; top: auto; width: auto; inset-inline: 0; bottom: 0; height: 168px; max-height: calc(100% - env(safe-area-inset-top, 0px) - 40px);
     border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px rgba(26,21,35,.16); padding-bottom: env(safe-area-inset-bottom, 0px);
     transition: height 200ms ease-out; }
   .vv-panel.drag { transition: none; }
@@ -280,21 +377,35 @@ dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: brea
   .vv-body { padding: 0 16px 12px; }
   .vv-foot { padding: 10px 16px; }
   .vv-panel[data-snap="peek"] .vv-body, .vv-panel[data-snap="peek"] .vv-foot { display: none; }
-  .vv-ctrl { inset-inline-end: 10px; }
+  .vv-ctrl { inset-inline-end: 10px; bottom: auto; }
+  .vv-zoom { margin-top: 0; }
   .vv-banner { inset-inline-start: 10px; }
+  .vv-chips { top: calc(env(safe-area-inset-top, 0px) + 8px); inset-inline: 10px; }
+  .vv-attr { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 62px); inset-inline-start: 10px; }
+  .vv-hero { width: calc(100% + 32px); margin-inline: -16px; aspect-ratio: 5 / 2; }
 }
+
+/* The 3D hall: a stage over the map, the panel and chips still on top of it. */
+.vv-3d { position: absolute; inset: 0; z-index: 1; background: var(--vv-bg); direction: ltr; }
+.vv-3d canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.vv-3d .vv-mapmsg { pointer-events: none; }
+/* The single-stand preview (?booth=): the stand and nothing else to read or press. */
+.vv-solo { background: transparent; }
+.vv-solo .vv-panel, .vv-solo .vv-chips, .vv-solo .vv-ctrl, .vv-solo .vv-banner, .vv-solo .vv-strip { display: none !important; }
+.vv-solo .vv { inset: 0; }
 
 /* Kiosk: a portrait screen read from a step back. No browser chrome is ours to
    hide, so "kiosk" means bigger type, no selection and no stray menus. */
 .kiosk { font-size: 18px; user-select: none; -webkit-user-select: none; }
-.kiosk .vv { grid-template-columns: 460px minmax(0, 1fr); }
+.kiosk .vv-panel { width: 460px; }
+.kiosk .vv-chips, .kiosk .vv-banner { inset-inline-start: 484px; }
 .kiosk .vv-head h1 { font-size: 24px; }
 .kiosk .vv-item { min-height: 64px; }
 .kiosk .vv-btn { min-height: 56px; font-size: 18px; }
 .kiosk .vv-stack button { min-width: 56px; min-height: 56px; font-size: 15px; }
 `;
 
-export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = null, to = null, kiosk = false, embed = false, appLink = null }) {
+export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = null, to = null, kiosk = false, embed = false, appLink = null, pick = null, focus = null, pkgUrl = '/api/venue/package' }) {
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const S = STRINGS[L];
   const primary = colour(event.primary_color, '#624185');
@@ -314,6 +425,16 @@ export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = 
 
   const config = {
     lang: L, from: from || null, to: to || null, kiosk: !!kiosk, embed: !!embed,
+    // 'any' or an event_package_id: the apply widget's stand chooser. The
+    // viewer reports the choice to its parent; it never sells anything.
+    pick: pick || null,
+    // ?booth=<id>: the single-stand preview above the application form. One
+    // stand framed, no chrome, nothing to click.
+    focus: focus || null,
+    // The 3D hall (migration 055), a view mode over the same directory rows.
+    can3d: !!event.floorplan_3d,
+    // The event's venue package, or its halls on their own (routes/floorplan.js).
+    pkgUrl,
     eventId: event.id ?? null, shareTpl, langQ,
     colors: { primary, accent, bg, surface, text },
     glyphs: GLYPHS, rtlPlugin: RTL_PLUGIN, qrLib: QR_LIB,
@@ -340,17 +461,22 @@ export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = 
 <link href="${MAPLIBRE}.css" rel="stylesheet" />
 <style>${vars}${CSS}</style>
 <script defer src="${MAPLIBRE}.js"></script>
+${event.floorplan_3d ? `<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
+</script>` : ''}
 </head>
-<body${kiosk ? ' oncontextmenu="return false"' : ''}>
+<body class="${focus ? 'vv-solo' : ''}"${kiosk ? ' oncontextmenu="return false"' : ''}>
+<div class="vv-strip" id="vv-strip" hidden></div>
 <div class="vv" id="vv">
-  <section class="vv-panel" id="vv-panel" data-snap="peek" aria-label="${esc(S.title)}">
+  <section class="vv-panel" id="vv-panel" data-snap="peek" data-idle="1" aria-label="${esc(S.title)}">
     <button class="vv-handle" id="vv-handle" type="button" aria-label="${esc(S.resize)}"><span></span></button>
     <header class="vv-head"><h1>${esc(title || S.title)}</h1><p id="vv-venue">${esc(S.title)}</p></header>
     <div class="vv-top">
-      <label class="vv-search">
+      <div class="vv-search">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input id="vv-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="${esc(from ? S.whereTo : S.search)}" aria-label="${esc(S.search)}" disabled />
-      </label>
+        <button type="button" class="vv-x" data-act="close" aria-label="${esc(S.closePanel)}">×</button>
+      </div>
       <div id="vv-chip"></div>
     </div>
     <div class="vv-body" id="vv-body" aria-live="polite"><p class="vv-empty">${esc(S.loading)}</p>${skeleton}</div>
@@ -358,8 +484,10 @@ export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = 
   </section>
   <div class="vv-map-wrap">
     <div id="vv-map" role="region" aria-label="${esc(S.title)}"></div>
+    <div class="vv-chips" id="vv-chips" role="group"></div>
     <div class="vv-banner" id="vv-banner" role="status"></div>
     <div class="vv-ctrl" id="vv-ctrl"></div>
+    <a class="vv-attr" id="vv-attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap</a>
   </div>
 </div>
 <dialog class="vv-qr" id="vv-qr"></dialog>

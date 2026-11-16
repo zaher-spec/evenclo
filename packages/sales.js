@@ -99,8 +99,38 @@ export function normalizeProfile(body = {}) {
   const handouts = list(body.handouts, 12, (d, url) => ({ name: String(d.name || 'Download').trim().slice(0, 120), url }));
   const logo     = text(body.logo_url, 500);
   if (logo && !safeUrl(logo)) bad = bad || "That logo address isn't a valid web address";
+  // The booth card's extras (migration 121). Same rule as the logo: an address
+  // a visitor's browser will load, so http(s) or nothing.
+  const hero  = text(body.hero_url, 500);
+  const video = text(body.video_url, 500);
+  if (hero && !safeUrl(hero)) bad = bad || "That image address isn't a valid web address";
+  if (video && !safeUrl(video)) bad = bad || "That video address isn't a valid web address";
+  let gallery = null;
+  if (body.gallery !== undefined) {
+    const urls = (Array.isArray(body.gallery) ? body.gallery : []).slice(0, 8).map(u => {
+      const url = safeUrl(u && u.url ? u.url : u);
+      if (!url) bad = bad || "One of those photos isn't a valid web address";
+      return url;
+    }).filter(Boolean);
+    gallery = JSON.stringify(urls);
+  }
+  const categories = body.categories === undefined ? null
+    : JSON.stringify([...new Set((Array.isArray(body.categories) ? body.categories : [])
+        .map(c => String(c ?? '').trim().slice(0, 80)).filter(Boolean))].slice(0, 8));
   if (bad) return { ok: false, error: bad };
-  return { ok: true, logo_url: logo, description: text(body.description, 2000), links, handouts };
+  return { ok: true, logo_url: logo, description: text(body.description, 2000), links, handouts,
+           hero_url: hero, video_url: video, gallery, categories };
+}
+
+// The event's own category list: [{ name, colour }]. Cleaned, never refused --
+// the same call routes/tenant.js makes about app_modules.
+export function cleanCategories(v) {
+  const seen = new Set();
+  return (Array.isArray(v) ? v : []).map(c => {
+    const name = String((c && c.name) ?? c ?? '').trim().replace(/\s*\/\s*/g, '/').slice(0, 80);
+    const colour = /^#[0-9a-f]{6}$/i.test(String((c && c.colour) || '').trim()) ? String(c.colour).trim() : null;
+    return { name, colour };
+  }).filter(c => c.name && !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase())).slice(0, 60);
 }
 
 // http(s) only. These end up as hrefs on a public page and the vendor types

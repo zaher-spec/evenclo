@@ -1,0 +1,12 @@
+-- 123_event_venue_stale.sql
+-- A booth moved, added, renamed or deleted changes what the event's venue
+-- package carries, and the booth routes (routes/packages.js) never rebuilt it:
+-- the venue map kept the old floor until someone pressed "Publish event
+-- package". That was survivable while the map was only a map; now a vendor
+-- picks a stand on it (docs/FLOORPLAN_PARITY_PLAN.md).
+--
+-- A mark rather than a rebuild per write: laying out a hall is hundreds of
+-- PATCHes, and each rebuild re-cuts the navmesh and can push to every phone.
+-- The booth routes stamp this; the next read of the package after a quiet
+-- half-minute rebuilds once (venue-build.js#freshEventVenue) and clears it.
+ALTER TABLE event_venues ADD COLUMN IF NOT EXISTS stale_since timestamptz;

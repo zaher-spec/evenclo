@@ -92,19 +92,57 @@ export async function rebuildEventPackage(pool, eventId, { push = true } = {}) {
   const { rows } = await pool.query(`SELECT * FROM events WHERE id = $1`, [eventId]);
   const event = rows[0];
   if (!event) return null;
+  // Read BEFORE building: a booth moved while this build is running re-stamps
+  // stale_since, and the clear below must not wipe a mark it never saw.
+  // As text: a timestamptz carries microseconds and a JS Date does not, so a
+  // round trip through one would never compare equal again.
+  const prev = await pool.query(`SELECT sha256, stale_since::text AS stale FROM event_venues WHERE event_id = $1`, [eventId]);
+  const seen = prev.rows[0] ? prev.rows[0].stale : null;
   const pkg = await buildForEvent(pool, event, { fenced: true });
   if (!pkg) return null;
   const sha = sha256Of(pkg);
-  const prev = await pool.query(`SELECT sha256 FROM event_venues WHERE event_id = $1`, [eventId]);
   const changed = !prev.rows[0] || prev.rows[0].sha256 !== sha;
   if (changed) {
     await pool.query(
-      `UPDATE event_venues SET package = $2, sha256 = $3, built_at = now(), updated_at = now()
-        WHERE event_id = $1`, [eventId, pkg, sha]);
+      `UPDATE event_venues SET package = $2, sha256 = $3, built_at = now(), updated_at = now(),
+              stale_since = CASE WHEN stale_since::text IS NOT DISTINCT FROM $4 THEN NULL ELSE stale_since END
+        WHERE event_id = $1`, [eventId, pkg, sha, seen]);
     if (push) {
       pushToEvent(pool, eventId, 'all', { data: { type: 'venue_pkg', sha }, collapse: 'venue_pkg' })
         .catch(e => console.error('venue push:', e.message));
     }
   }
+  else if (seen) await pool.query(`UPDATE event_venues SET stale_since = NULL WHERE event_id = $1 AND stale_since::text = $2`, [eventId, seen]);
   return { sha256: sha, changed };
+}
+
+// ── booths change under a built package (migration 123) ─────────────────────
+// A booth write does not rebuild: it marks. One UPDATE, never throws into the
+// caller's save, and a no-op for an event with no package (still on the 081
+// maps, or never published). Every write re-stamps it, so the quiet period
+// below is measured from the LAST change: a debounce, held in the row because
+// a Cloud Run instance cannot be trusted to keep a timer.
+export async function markEventPackageStale(pool, eventId) {
+  try {
+    await pool.query(
+      `UPDATE event_venues SET stale_since = now() WHERE event_id = $1 AND package IS NOT NULL`, [eventId]);
+  } catch (e) { console.error('venue stale mark:', e.message); }
+}
+
+// How long the floor must sit still before a reader triggers the rebuild.
+// Dragging thirty booths is thirty marks inside this window and one rebuild
+// after it; a visitor who loads the map mid-drag gets the last built floor.
+export const STALE_QUIET_MS = 30000;
+
+// The event's venue row for a READER, rebuilt first when booths have changed
+// and then settled. The package and meta endpoints both come through here, so
+// the web viewer and a phone polling the sha learn of a moved booth the same way.
+export async function freshEventVenue(pool, eventId) {
+  const load = async () => (await pool.query(`SELECT * FROM event_venues WHERE event_id = $1`, [eventId])).rows[0] || null;
+  let ev = await load();
+  if (ev && ev.package && ev.stale_since && Date.now() - new Date(ev.stale_since).getTime() >= STALE_QUIET_MS) {
+    try { await rebuildEventPackage(pool, eventId); ev = await load(); }
+    catch (e) { console.error('venue lazy rebuild:', e.message); }   // the last built package still serves
+  }
+  return ev;
 }

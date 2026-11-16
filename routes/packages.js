@@ -14,6 +14,7 @@ import {
 import { STAND_TYPES } from '../booth-3d.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
 import { ensureExhibitorAttendeeType } from '../attendee-types.js';
+import { markEventPackageStale } from '../venue-build.js';
 
 export default function packagesRoutes(pool) {
   const router = express.Router();
@@ -64,7 +65,11 @@ export default function packagesRoutes(pool) {
     try {
       const { rows } = await pool.query(
         `SELECT v.*, COALESCE(json_agg(json_build_object('id',h.id,'name',h.name,'sort_order',h.sort_order,
-                         'plan_image_url',h.plan_image_url,'plan_aspect',h.plan_aspect)
+                         'plan_image_url',h.plan_image_url,'plan_aspect',h.plan_aspect,
+                         -- Without this the Floor plan tab's "Hall width" field always read 60,
+                         -- whatever was saved, and the 3D view and the Designer sized every
+                         -- stand off that 60 while the venue map used the real number.
+                         'plan_width_m',h.plan_width_m)
                        ORDER BY h.sort_order) FILTER (WHERE h.id IS NOT NULL), '[]') AS halls
          FROM tenant_venues v LEFT JOIN tenant_venue_halls h ON h.venue_id=v.id
          WHERE v.tenant_id=$1 GROUP BY v.id ORDER BY v.name`, [req.user.tenant_id]);
@@ -428,7 +433,10 @@ export default function packagesRoutes(pool) {
         `SELECT u.*, p.name AS package_name, h.name AS hall_name,
                 pe.config->>'stand_type' AS stand_type,
                 pe.config->>'model_url'  AS model_url,
-                x.company_name, x.logo_url AS company_logo
+                x.company_name, x.logo_url AS company_logo,
+                -- Who else the organizer listed on the stand (migration 124).
+                COALESCE((SELECT json_agg(c.exhibitor_id ORDER BY c.sort_order) FROM booth_co_exhibitors c
+                           WHERE c.event_booth_unit_id = u.id), '[]') AS co_exhibitor_ids
          FROM event_booth_units u
          LEFT JOIN event_packages ep ON ep.id=u.event_package_id
          LEFT JOIN exhibit_packages p ON p.id=ep.package_id
@@ -469,6 +477,9 @@ export default function packagesRoutes(pool) {
         rows[0] ? made.push(rows[0]) : skipped.push(code);
       }
       await client.query('COMMIT');
+      // A booth with no geometry is not on the map yet, but one generated
+      // straight into a placed hall will be the moment it is dragged out.
+      if (made.length) await markEventPackageStale(pool, req.params.eventId);
       res.status(201).json({ created: made.length, skipped, units: made });
     } catch (e) { await client.query('ROLLBACK'); next(e); }
     finally { client.release(); }
@@ -485,6 +496,7 @@ export default function packagesRoutes(pool) {
       const { rowCount } = await pool.query(
         `UPDATE event_booth_units SET hall_id=$1, updated_at=now()
          WHERE event_id=$2 AND id = ANY($3)`, [hall_id, req.params.eventId, ids]);
+      if (rowCount) await markEventPackageStale(pool, req.params.eventId);
       res.json({ moved: rowCount });
     } catch (e) { next(e); }
   });
@@ -512,11 +524,46 @@ export default function packagesRoutes(pool) {
       if (!sets.length) return res.status(400).json({ error: 'Nothing to update' });
       sets.push(`updated_at=now()`); vals.push(req.params.id);
       const { rows } = await pool.query(`UPDATE event_booth_units SET ${sets.join(', ')} WHERE id=$${i} RETURNING *`, vals);
+      // Where it stands, what it is called and which hall it is in are what the
+      // venue package draws (venue-package.js). Price, specs and notes are not.
+      if (['geometry', 'code', 'hall_id'].some((f) => req.body[f] !== undefined)) await markEventPackageStale(pool, own[0].event_id);
       res.json(rows[0]);
     } catch (e) {
       if (e.code === '23505') return res.status(400).json({ error: 'That booth code is already used at this event' });
       next(e);
     }
+  });
+
+  // Who else is listed on a stand (migration 124): the whole list, replaced.
+  // Sharing is not selling, so this touches booth_co_exhibitors only and never
+  // the stand's status or its exhibitor_packages row.
+  router.put('/booth-units/:id/co-exhibitors', requireTenantUser, async (req, res, next) => {
+    const client = await pool.connect();
+    try {
+      const { rows: [u] } = await pool.query(
+        `SELECT u.id, u.event_id FROM event_booth_units u JOIN events e ON e.id = u.event_id
+          WHERE u.id = $1 AND e.tenant_id = $2`, [req.params.id, req.user.tenant_id]);
+      if (!u) return res.status(404).json({ error: 'Booth not found' });
+      const ids = [...new Set((Array.isArray(req.body.exhibitor_ids) ? req.body.exhibitor_ids : []).map(String))];
+      if (ids.length > 30) return res.status(400).json({ error: 'A stand can list at most 30 exhibitors' });
+      // Every id must be an active exhibitor at THIS booth's event: an id from
+      // another event, or another tenant, is refused rather than skipped.
+      if (ids.length) {
+        const { rows } = await pool.query(
+          `SELECT id FROM exhibitors WHERE id = ANY($1::uuid[]) AND event_id = $2 AND status = 'active'`, [ids, u.event_id]);
+        if (rows.length !== ids.length) return res.status(400).json({ error: 'Every exhibitor must be an active exhibitor at this event' });
+      }
+      await client.query('BEGIN');
+      await client.query(`DELETE FROM booth_co_exhibitors WHERE event_booth_unit_id = $1`, [u.id]);
+      for (const [i, id] of ids.entries()) {
+        await client.query(
+          `INSERT INTO booth_co_exhibitors (event_booth_unit_id, exhibitor_id, event_id, sort_order) VALUES ($1,$2,$3,$4)`,
+          [u.id, id, u.event_id, i]);
+      }
+      await client.query('COMMIT');
+      res.json({ co_exhibitor_ids: ids });
+    } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
+    finally { client.release(); }
   });
 
   // Clearing out a bulk generate that came out wrong. One statement rather than
@@ -536,6 +583,7 @@ export default function packagesRoutes(pool) {
             AND (geometry IS NULL OR geometry->>'w' IS NULL)
             AND hall_id IS NOT DISTINCT FROM $2`,
         [req.params.eventId, hallId]);
+      // Unplaced booths were never on the map: nothing to rebuild.
       res.json({ deleted: rowCount });
     } catch (e) { next(e); }
   });
@@ -543,13 +591,14 @@ export default function packagesRoutes(pool) {
   router.delete('/booth-units/:id', requireTenantUser, async (req, res, next) => {
     try {
       const { rows: own } = await pool.query(
-        `SELECT u.status FROM event_booth_units u JOIN events e ON e.id=u.event_id
+        `SELECT u.status, u.event_id FROM event_booth_units u JOIN events e ON e.id=u.event_id
          WHERE u.id=$1 AND e.tenant_id=$2`, [req.params.id, req.user.tenant_id]);
       if (!own.length) return res.status(404).json({ error: 'Booth not found' });
       if (own[0].status !== 'available' && own[0].status !== 'blocked') {
         return res.status(400).json({ error: `This booth is ${own[0].status} — it cannot be deleted` });
       }
       await pool.query(`DELETE FROM event_booth_units WHERE id=$1`, [req.params.id]);
+      await markEventPackageStale(pool, own[0].event_id);
       res.json({ ok: true });
     } catch (e) { next(e); }
   });

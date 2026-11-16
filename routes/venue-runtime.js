@@ -26,6 +26,7 @@ import { attendeeViewer } from '../attendee-auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { perPerson } from '../rate-keys.js';   // per person, not per hall wifi
 import { fixesFrom } from '../venue-fixes.js';
+import { freshEventVenue } from '../venue-build.js';
 
 const CONSENT_SCOPES = new Set(['navigation_local', 'analytics', 'share', 'proximity_marketing', 'event_mode', 'trail']);
 const SAMPLE_CELL_M = 5;
@@ -115,6 +116,25 @@ export default function venueRuntimeRoutes(pool) {
     return rows[0] || null;
   }
 
+  // The streets around the venue (migration 122). Behind the same switch as the
+  // package, reached through THIS event's binding, and not part of the package:
+  // it is public map data, and refreshing it must not change a package's sha.
+  router.get('/venue/surroundings', withEvent, async (req, res, next) => {
+    try {
+      if (!req.event.venue_map_public) return res.status(404).json({ error: 'No venue map is published for this event' });
+      const { rows: [s] } = await pool.query(
+        `SELECT s.data, s.fetched_at FROM event_venues ev
+           JOIN venue_surroundings s ON s.tenant_venue_id = ev.tenant_venue_id
+          WHERE ev.event_id = $1`, [req.event.id]);
+      if (!s) return res.status(404).json({ error: 'No surroundings for this venue' });
+      const tag = `"s${new Date(s.fetched_at).getTime()}"`;
+      if (req.headers['if-none-match'] === tag) return res.status(304).end();
+      res.set('ETag', tag);
+      res.set('Cache-Control', 'no-cache');
+      res.json(s.data);
+    } catch (e) { next(e); }
+  });
+
   // ── the package ─────────────────────────────────────────────────────────
 
   router.get('/venue/package', withEvent, async (req, res, next) => {
@@ -122,7 +142,7 @@ export default function venueRuntimeRoutes(pool) {
       if (!req.event.venue_map_public) {
         return res.status(404).json({ error: 'No venue map is published for this event' });
       }
-      const ev = await loadEventVenue(req.event.id);
+      const ev = await freshEventVenue(pool, req.event.id);   // rebuilt first if booths moved (123)
       if (!ev || !ev.package || !ev.sha256) {
         return res.status(404).json({ error: 'No venue map is published for this event' });
       }
@@ -139,7 +159,7 @@ export default function venueRuntimeRoutes(pool) {
       if (!req.event.venue_map_public) {
         return res.status(404).json({ error: 'No venue map is published for this event' });
       }
-      const ev = await loadEventVenue(req.event.id);
+      const ev = await freshEventVenue(pool, req.event.id);
       if (!ev || !ev.sha256) return res.status(404).json({ error: 'No venue map is published for this event' });
       res.json({ sha256: ev.sha256, overlay_rev: ev.overlay_rev, radio_rev: ev.radio_rev });
     } catch (e) { next(e); }

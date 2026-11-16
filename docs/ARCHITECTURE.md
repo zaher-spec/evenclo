@@ -947,6 +947,61 @@ nothing, and asks the same "someone is seated here" question a single delete
 does — once for the batch instead of 240 times. A plain click never clears a
 selection; only the Clear button does.
 
+## The booth Designer
+
+`floor-designer.js`, opened from the Floor plan tab of `exhibits.html`. A
+full-screen editor laid out like the floor plan designers organizers already
+know (`docs/FLOORPLAN_PARITY_PLAN.md` section 4): tools down the left, actions
+across the top, properties on the right, zoom bottom-left, grid and snap
+bottom-right.
+
+**It is a second pair of hands on the same booths, not a second editor.** A
+classic script that reads the page's own `state`, `api`, `loadEvent` and
+`boothModal`; every change is a PATCH to `/booth-units/:id`, and geometry stays
+`{x,y,w,h,rot}` in percent of the hall. No new endpoint, no new column. The
+inline plan and the 3D view are untouched and redraw when it closes.
+
+- **Metres on screen, percent in the row.** `fdScale(hall)` is the only
+  conversion, because x% and y% measure against different edges. The grid, the
+  size fields and the snap are all in metres off `plan_width_m`.
+- **A new booth is born with a throwaway code.** The bulk route can only name
+  `prefix + number`, so a booth is created as `new-<n>` and renamed in the PATCH
+  that places it; `fdNextCode` continues the neighbour's own series and keeps
+  its zero padding.
+- **The arrows do not snap.** They make a same-sized stand that TOUCHES its
+  neighbour, which a snap to the grid would pull away.
+- **Undo covers geometry only.** Deleting clears the history, and the delete
+  confirm says it cannot be undone. The server still refuses to delete a booth
+  that is held or sold; the Designer filters to available/blocked first.
+- **Bulk rename stops at a taken number** rather than swapping two booths.
+- The dashboard nav is hidden while it is open (`shell.js` sits at z-index 500,
+  above the page's modals at 60; the Designer sits under the modals at 50).
+
+**An L-shaped stand is a box with a corner cut out** (`booth-shape.js`,
+import-free, served to the browser and imported by the server):
+`geometry.cut = { corner: 'ne'|'nw'|'se'|'sw', w, h }`, fractions of the
+booth's own width and depth. The bounding box never changes, so everything that
+only knows `{x,y,w,h}` keeps working: `booth-3d.js` and the apps' own plan draw
+the box. Everything that can draw an outline asks `boothOutline()`: the venue
+package (so the navmesh lets people walk through the notch, and the feature
+carries `properties.box` for label sizing), the Designer and the inline plan
+(`clipPath()` on the box), and the old public plan (`loadFloorPlan` sends the
+ready CSS as `clip`, built from clamped numbers by `cleanCut()`, never from the
+row as stored). One cut corner, not a free polygon. Set from the Designer's
+Shape field.
+
+Not in it, on purpose: shapes, text, icons, layers and the opening view belong
+to the building and live in the venue editor (`venue.html`).
+
+**The venue editor's editing verbs** (`venue.html`): undo/redo, copy/paste,
+rotate 15°, flip, align, nudge with the arrows (0.5 m, Shift 0.1 m), select all,
+lock, and "Set as opening view", on the toolbar and as Ctrl+Z/Y/C/V/A. Undo is
+a snapshot of `S.features` per step (60 kept); on undo, every level whose shapes
+differ is marked unsaved, so Save writes what is on screen. A drag of vertices
+is one step, not one per vertex. A locked shape (`props.locked`) selects but
+takes no handles, and is skipped by delete, nudge and every arrange verb. Save
+reloads the level from the server and clears the selection, as it always did.
+
 ## The venue map and wayfinding
 
 Migration 081. The building itself, above the two plans that were already here:
@@ -1079,6 +1134,131 @@ viewer alone, and a location share needs an accepted connection or a
 confirmed meeting — `test-location-fence.mjs`. Analytics, proximity and sharing
 are off by default and each also needs the attendee's own consent in
 `registrants.consent_log`.
+
+**The viewer is also the exhibitor directory** (migration 121,
+`docs/FLOORPLAN_PARITY_PLAN.md`). The layout is the one trade-show visitors know
+from other floor plans: a full-screen map with a floating search pill, a row of
+chips with counts, and a card that is a left panel on a desktop and the bottom
+sheet on a phone. Who is on each stand is **not in the package**: the viewer
+fetches `/api/floorplan` (`routes/floorplan.js#loadFloorPlan`, the loader the
+floor plan and the app already share) and joins it to the package's booths by
+id. A profile edit therefore never rebuilds a package or wakes a phone, and with
+the directory missing (offline, or `floorplan_public` off) the map still draws
+and routes. Fences worth knowing:
+
+- **Categories are names, not rows.** `events.exhibitor_categories` is the
+  organizer's list (`[{name, colour}]`, `Group/Name` groups them);
+  `exhibitors.categories` holds the names picked. The portal PATCH filters to
+  the offered list; the organizer's PATCH does not.
+- **`featured` and `advertise` are the organizer's alone.** Only
+  `PATCH /dashboard/api/exhibitors/:id` sets them; `normalizeProfile()` does not
+  return them, so the portal cannot.
+- **Booth labels carry their own zoom.** Each booth is two points in the `blab`
+  source with `mzc` (its number fits) and `mzl` (a logo or name fits), computed
+  from its size in metres, so a big stand is named before a small one. Logos are
+  canvas-drawn map images; a bucket without CORS leaves the name instead.
+- **Dimming is a mask with a hole,** not an overlay: the selected stand is cut
+  out of the `dim` polygon so its own logo stays at full strength.
+- **Saved and Visited are `localStorage`, ids only.** No time, no position, no
+  request: a shortlist, which is why it sits outside `test-location-fence`.
+  `test-venue-viewer` holds that shape.
+- **Never pass `padding` to `easeTo`.** It stays on the map and every later
+  `fitBounds` adds its own on top; `focusOn` uses `offset`.
+
+**The programme is on the map too.** The viewer reads `/api/agenda` (the loader
+the agenda page and the app share) and matches each session's free-text `room`
+to a room drawn on the map by name, through search's own `norm()`, in either
+language. A session whose room is not on the map is left out: a row that cannot
+be walked to has no business in a map's list. Times use the event's timezone,
+never the phone's. Not in pick mode.
+
+**Several exhibitors on one stand** (migration 124, `booth_co_exhibitors`): a
+pavilion, a distributor and its brands. Its own table, never a second
+`exhibitor_packages` row: that table is the SALE (one per booth, by a unique
+index) and every sales query reads it, so sharing a stand can never sell it,
+hold it or change its status. The holder still comes from `exhibitor_packages`;
+the others are listed by the organizer in the Designer ("Also on this stand",
+`PUT /dashboard/api/booth-units/:id/co-exhibitors`, every id checked to be an
+active exhibitor at that booth's event). `loadFloorPlan` sends them as
+`co_exhibitors`, shown whatever the stand's status because listing them is an
+explicit choice (a pavilion is often a blocked stand). The viewer gives each
+company its own list row and card; a stand's card links to the others.
+`/venue-staff` sends their names so the staff app's search finds them. The
+attendee app's own exhibitor directory (`/directory`) does not list a
+co-exhibitor's stand yet.
+
+**The opening view** (migration 125, `venue_levels.viewbox`, `[x0,y0,x1,y1]`
+level metres): set in the venue editor from what is on screen, carried into the
+package by `buildVenueVersion`, and used by the viewer and the attendee app as
+the first fit and the fit button. Like everything on a level, visitors see it
+only after a version is published and pinned.
+
+**Map label fonts are ours** (`glyphs/`, the `/glyphs/:stack/:range.pbf` route
+in `server.js`, `glyphs/README.md`): Noto Sans Regular and Bold, only the
+ranges the viewer draws. A range we do not ship is answered with an empty,
+valid PBF, never a 404: MapLibre fails a label tile on a missing range. Both
+the viewer and the venue editor use it; nothing is fetched from MapLibre's demo
+server any more.
+
+**`/floorplan` is the venue viewer, always.** `floorplan-renderer.js` is gone;
+`test-floorplan` fails if it comes back. Same URL, so the Floor Plan section,
+old links and a CMS page keep working. Which package it draws:
+
+- the event's published venue package (`/api/venue/package`) when it has one
+  and both `venue_map_public` and `floorplan_public` are on;
+- otherwise its halls on their own (`/api/floorplan/package`,
+  `venue-package.js#hallsPackage`): each hall an unanchored level of its own
+  width, built per request from `loadFloorPlan`, so the reveal rule is the one
+  `/api/floorplan` applies. Gated like `/api/floorplan` (`?pick=1` on
+  `floorplan_in_apply`). Not `/api/venue/package`: the apps read that one, and
+  their venue screen stays a venue's. A stand with no geometry is not on it
+  (the old plan listed those as chips).
+
+Its modes: browsing; **pick** (`?pick=`, below); the **single-stand preview**
+(`?booth=<id>`, iframed above the application form): `body.vv-solo` hides the
+chrome, the stand is framed with its neighbours dimmed, nothing is clickable,
+and with `floorplan_3d` it is that stand alone in 3D; and the **3D hall**
+(`floorplan_3d`): a Map / 3D switch that mounts `booth-scene.js` over the map
+with the directory's rows for the hall on screen (one hall at a time); a click
+opens the same card. No WebGL falls back to the map.
+
+**Picking a stand happens on the same map.** `/floorplan?pick=...` (the URL the
+apply widget iframes, unchanged) serves the viewer in pick mode. The viewer
+posts the same `evc-booth-pick` message and never calls a sales endpoint;
+`/exhibit/apply` and `/exhibit/checkout` still re-check everything.
+
+**Booth logos in the attendee app**: once a view is close enough for company
+names, a stand whose company has an http(s) logo shows it on a white plate
+(`src/venue/model.js#logoOf`, the directory from `GET /floorplan`). The staff
+app keeps booth codes: staff find stands by number.
+
+**Booths change under a built package** (migration 123). The booth routes in
+`routes/packages.js` never rebuilt the package, so a moved booth stayed where it
+was on the map until someone pressed "Publish event package". They now call
+`venue-build.js#markEventPackageStale`: one UPDATE stamping
+`event_venues.stale_since`, only for geometry, code, hall, create and delete
+(price, specs and notes are not in the package). The package and meta endpoints
+read through `freshEventVenue`, which rebuilds once when the mark is older than
+`STALE_QUIET_MS` (30 s) and clears it. A mark, not a rebuild per write, because
+laying out a hall is hundreds of PATCHes and each rebuild re-cuts the navmesh
+and can push to every phone; in the row, not a timer, because a Cloud Run
+instance cannot be trusted to keep one. The rebuild reads the mark before it
+builds and clears it only if unchanged (compared as text: a timestamptz has
+microseconds a JS Date drops), so a write landing mid-build is not lost. Who is
+ON a stand never needed this: that comes from the directory, live.
+
+**The streets around the building** (migration 122, `venue-surroundings.js`)
+are our own copy of an OpenStreetMap extract, one row per tenant venue in
+`venue_surroundings`. The organizer's "Street map" button in `venue.html` is
+the ONLY thing that makes this server ask OpenStreetMap for anything: a
+bounding box goes out (georeferenced levels plus 600 m, refused past 6 km),
+the answer is reduced to roads, buildings, water, green, parking, rail and
+stops with names only, and visitors are served that copy by
+`/api/venue/surroundings`. It is not in the package, so refreshing it changes
+no sha and wakes no phone. The viewer shows "© OpenStreetMap" whenever it
+draws any of it; that credit is the licence's one condition and
+`test-venue-surroundings` holds the two together. Ways only, no multipolygon
+relations. An unanchored venue has no surroundings.
 
 Routers: `venue-studio.js` (authoring, owner/admin), `venue-staff.js` (staff
 app: walk-test reports, sign posting, beacon installs; checkin role too),

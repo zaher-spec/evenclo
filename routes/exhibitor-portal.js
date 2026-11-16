@@ -254,16 +254,26 @@ export default function exhibitorPortalRoutes(pool) {
       const { company_tax_id, commercial_register } = req.body;
       const p = normalizeProfile(req.body);
       if (!p.ok) return res.status(400).json({ error: p.error });
+      // An exhibitor picks from the organizer's list (121), never adds to it.
+      let categories = p.categories;
+      if (categories) {
+        const offered = new Set((Array.isArray(req.event.exhibitor_categories) ? req.event.exhibitor_categories : []).map(c => c.name));
+        categories = JSON.stringify(JSON.parse(categories).filter(c => offered.has(c)));
+      }
       const { rows } = await pool.query(
         `UPDATE exhibitors SET company_tax_id = COALESCE($2, company_tax_id),
            commercial_register = COALESCE($3, commercial_register),
            logo_url = COALESCE($4, logo_url), description = COALESCE($5, description),
            links = COALESCE($6, links), handouts = COALESCE($7, handouts),
+           hero_url = COALESCE($8, hero_url), video_url = COALESCE($9, video_url),
+           gallery = COALESCE($10, gallery), categories = COALESCE($11, categories),
            updated_at = now()
          WHERE id = $1
-         RETURNING company_name, company_tax_id, commercial_register, logo_url, description, links, handouts`,
+         RETURNING company_name, company_tax_id, commercial_register, logo_url, description, links, handouts,
+                   hero_url, video_url, gallery, categories`,
         [req.exhibitor.id, company_tax_id ?? null, commercial_register ?? null,
-         p.logo_url, p.description, p.links, p.handouts]);
+         p.logo_url, p.description, p.links, p.handouts,
+         p.hero_url, p.video_url, p.gallery, categories]);
       // Carry the logo/blurb forward so next year's event seeds from it.
       if (p.logo_url || p.description) {
         await pool.query(

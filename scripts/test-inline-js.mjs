@@ -19,7 +19,6 @@ import { renderSpeakerPortalHtml, renderSpeakerGateHtml } from '../speaker-porta
 import { renderSubmitPortalHtml, renderSubmitGateHtml } from '../submit-portal-renderer.js';
 import { renderPublicSubmitHtml } from '../submit-public-renderer.js';
 import { renderReviewPortalHtml, renderReviewGateHtml } from '../review-portal-renderer.js';
-import { renderFloorPlanHtml } from '../floorplan-renderer.js';
 import { renderSeatingPlanHtml } from '../seating-renderer.js';
 import { renderVenueMapHtml } from '../venue-map-renderer.js';
 import { renderVenueViewerHtml } from '../venue-viewer-renderer.js';
@@ -77,12 +76,6 @@ const PAGES = {
   }, tracks: [{ id: 't1', name: 'Cardiology' }] }),
   'reviewer portal':      renderReviewPortalHtml({ event }),
   'reviewer gate':        renderReviewGateHtml({ event }),
-  // The floor plan carries the booth panel, which is where an attendee enquires
-  // about a product and buys one. It was missing from this sweep, which is
-  // exactly the file most exposed to it: the panel is built by concatenating
-  // strings inside a client script, so a stray backtick there is invisible to
-  // `node --check` on the outer module.
-  'floor plan':           renderFloorPlanHtml({ event, halls: [], booths: [] }),
   // The seating plan builds a chair, a face and every decor glyph by
   // concatenating strings inside its client script, so the same backtick hazard
   // applies. Rendered WITH a taken seat and a decor item, because an empty plan
