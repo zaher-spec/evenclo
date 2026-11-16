@@ -11,18 +11,29 @@
 // with the same code (A1-A4, B1-B10, C1-C16, D1-D20). Demo data only.
 //
 //   DATABASE_URL=... node scripts/summit-floor.mjs --slug evenclo-summit [--dry-run]
+//        [--at <lat,lng> --toward <lat,lng>]
+//
+// --at puts the main doors (the middle of the south wall) on that spot and
+// --toward turns the building so it runs from the doors toward that spot, at
+// the drawing's true scale: both floors are georeferenced, and the streets
+// around the building are fetched from OpenStreetMap (venue-surroundings.js).
 //
 // A venue or hall that another event still uses is unpinned or left alone,
 // never deleted.
 import pg from 'pg';
 import { buildVenueVersion, sha256Of } from '../venue-package.js';
 import { rebuildEventPackage } from '../venue-build.js';
+import { enuFromLngLat, lngLatFromEnu, fitGeoref } from '../georef.js';
+import { surroundingsBbox, fetchSurroundings } from '../venue-surroundings.js';
 
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const slug = arg('--slug');
 const dry = process.argv.includes('--dry-run');
 if (!slug) { console.error('usage: --slug <event slug> [--dry-run]'); process.exit(1); }
 if (!process.env.DATABASE_URL) { console.error('DATABASE_URL is not set'); process.exit(1); }
+const latLng = (v) => { const m = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(v || ''); return m ? { lat: +m[1], lng: +m[2] } : null; };
+const AT = latLng(arg('--at')), TOWARD = latLng(arg('--toward'));
+if (!!arg('--at') !== !!AT || !!arg('--toward') !== !!TOWARD || !!AT !== !!TOWARD) { console.error('--at and --toward go together, each as "lat,lng"'); process.exit(1); }
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 // ── the layout, in level metres (origin top-left, y down) ─────────────────
@@ -65,6 +76,15 @@ const FIRST = [
   amenity('cafe', 'Coffee bar', 'ركن القهوة', 60, 70),
   connector('stairs', 112, 74), connector('elevator', 116, 74),
 ];
+
+// Two control points at the drawing's own scale, so the fit can only turn and
+// move the building, never stretch it.
+function georefPoints() {
+  const d = enuFromLngLat(AT, TOWARD), k = Math.hypot(d.e, d.n);
+  if (!(k > 1)) throw new Error('--toward must be somewhere other than --at');
+  const back = lngLatFromEnu(AT, { e: d.e / k * H, n: d.n / k * H });
+  return [{ x: W / 2, y: H, lat: AT.lat, lng: AT.lng }, { x: W / 2, y: 0, lat: back.lat, lng: back.lng }];
+}
 
 // The hall: 80 x 60 m, placed 2 m in from the Exhibition Hall unit's corner.
 const HALL = { w: 80, aspect: 80 / 60, at: { x: 2, y: 2 } };
@@ -127,15 +147,22 @@ try {
 
   // ── build ──
   const one = async (sql, params) => (await client.query(sql, params)).rows[0];
-  const venue = await one(`INSERT INTO tenant_venues (tenant_id, name, address) VALUES ($1, $2, $3) RETURNING *`,
-    [ev.tenant_id, ev.venue_name || `${ev.title} venue`, null]);
+  const venue = await one(`INSERT INTO tenant_venues (tenant_id, name, address, origin) VALUES ($1, $2, $3, $4) RETURNING *`,
+    [ev.tenant_id, ev.venue_name || `${ev.title} venue`, null, AT ? JSON.stringify(AT) : null]);
+  let georef = null;
+  if (AT) {
+    const cps = georefPoints(), fit = fitGeoref(cps, AT, 'similarity');
+    if (fit.error) throw new Error(fit.error);
+    georef = JSON.stringify({ model: fit.model, control_points: cps, params: fit.params, rmse_m: fit.rmse_m });
+    log(`  georeferenced: doors at ${AT.lat},${AT.lng}, fit ${fit.rmse_m.toFixed(2)} m`);
+  }
   const building = await one(`INSERT INTO venue_buildings (tenant_venue_id, name, name_ar) VALUES ($1, 'Main building', 'المبنى الرئيسي') RETURNING id`, [venue.id]);
   const levels = {};
   for (const [key, name, name_ar, ordinal, elev, feats] of [['g', 'Ground floor', 'الطابق الأرضي', 0, 0, GROUND], ['1', 'First floor', 'الطابق الأول', 1, 6, FIRST]]) {
     const lv = await one(
-      `INSERT INTO venue_levels (tenant_venue_id, building_id, name, name_ar, ordinal, elevation_m, plan_aspect, width_m, scale_source, sort_order)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'known_dimension',$5) RETURNING id`,
-      [venue.id, building.id, name, name_ar, ordinal, elev, W / H, W]);
+      `INSERT INTO venue_levels (tenant_venue_id, building_id, name, name_ar, ordinal, elevation_m, plan_aspect, width_m, scale_source, sort_order, georef)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'known_dimension',$5,$9) RETURNING id`,
+      [venue.id, building.id, name, name_ar, ordinal, elev, W / H, W, georef]);
     levels[key] = lv.id;
     let i = 0;
     for (const f of feats) {
@@ -207,6 +234,16 @@ try {
   if (dry) { await client.query('ROLLBACK'); log('dry run: rolled back, nothing changed'); }
   else {
     await client.query('COMMIT');
+    if (AT) {
+      const lv = (await pool.query(`SELECT * FROM venue_levels WHERE tenant_venue_id = $1`, [venue.id])).rows;
+      try {
+        const got = await fetchSurroundings(surroundingsBbox(venue, lv));
+        await pool.query(`INSERT INTO venue_surroundings (tenant_venue_id, data, bbox, stats) VALUES ($1,$2,$3,$4)
+                          ON CONFLICT (tenant_venue_id) DO UPDATE SET data = EXCLUDED.data, bbox = EXCLUDED.bbox, stats = EXCLUDED.stats, fetched_at = now()`,
+          [venue.id, got.data, JSON.stringify(surroundingsBbox(venue, lv)), got.stats]);
+        log(`  street map: ${JSON.stringify(got.stats)}`);
+      } catch (e) { log(`  street map not fetched (${e.message}): press Street map in the venue editor`); }
+    }
     const built = await rebuildEventPackage(pool, ev.id);
     const { rows: [pk] } = await pool.query(`SELECT package FROM event_venues WHERE event_id = $1`, [ev.id]);
     const booths = pk.package.features.features.filter((f) => f.properties.feature_type === 'booth').length;

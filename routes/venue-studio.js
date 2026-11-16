@@ -737,6 +737,17 @@ export default function venueStudioRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // The saved streets themselves, for the editor to draw under the plan.
+  router.get('/tenant-venues/:id/surroundings', requireTenantUser, async (req, res, next) => {
+    try {
+      const venue = await ownVenue(req.params.id, req.user.tenant_id);
+      if (!venue) return res.status(404).json({ error: 'Venue not found' });
+      const { rows: [s] } = await pool.query(`SELECT data FROM venue_surroundings WHERE tenant_venue_id = $1`, [venue.id]);
+      if (!s) return res.status(404).json({ error: 'No street map for this venue yet' });
+      res.json(s.data);
+    } catch (e) { next(e); }
+  });
+
   router.delete('/tenant-venues/:id/surroundings', requireTenantUser, async (req, res, next) => {
     try {
       const venue = await ownVenue(req.params.id, req.user.tenant_id);

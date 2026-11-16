@@ -475,7 +475,7 @@ map.addControl(new maplibregl.NavigationControl({ showCompass:false }), 'top-rig
 const coarse = matchMedia('(pointer: coarse)').matches;
 
 const EMPTY = { type:'FeatureCollection', features:[] };
-const SRC = ['frame','onion','feat','booths','place','handles','proposal','route','places','anchors','reports','issues','tool','heat'];
+const SRC = ['osm','frame','onion','feat','booths','place','handles','proposal','route','places','anchors','reports','issues','tool','heat'];
 const byFt = (...ft) => ['in', ['get', 'ft'], ['literal', ft]];
 const isPt = ['==', ['geometry-type'], 'Point'];
 const notPt = ['!=', ['geometry-type'], 'Point'];
@@ -491,6 +491,15 @@ const wallWidth = ['interpolate', ['exponential', 2], ['zoom'],
 function addLayers() {
   for (const s of SRC) map.addSource(s, { type:'geojson', data:EMPTY });
   const L = (def) => map.addLayer(def);
+  // The streets around the building (Street map), under everything: context for
+  // placing the plan, the same OpenStreetMap copy the public map shows.
+  const osmK = (k) => ['==', ['get', 'k'], k];
+  L({ id:'osm-fill', type:'fill', source:'osm', filter:['in', ['get', 'k'], ['literal', ['b', 'g', 'w', 'p']]],
+      paint:{ 'fill-color':['match', ['get', 'k'], 'g', '#7fae6b', 'w', '#6ea3d6', C.tx2], 'fill-opacity':['match', ['get', 'k'], 'w', .35, 'g', .2, .1] } });
+  L({ id:'osm-road', type:'line', source:'osm', filter:osmK('road'), layout:{ 'line-cap':'round', 'line-join':'round' },
+      paint:{ 'line-color':'#fff', 'line-width':['match', ['get', 'c'], 'major', 7, 'minor', 4, 1.5] } });
+  L({ id:'osm-name', type:'symbol', source:'osm', filter:['all', osmK('road'), ['has', 'n']],
+      layout:{ 'symbol-placement':'line', 'text-field':['coalesce', ['get', 'ne'], ['get', 'n']], 'text-font':FONT, 'text-size':10.5 }, paint:{ 'text-color':C.tx2, 'text-halo-color':'#fff', 'text-halo-width':1.2 } });
   L({ id:'frame-fill', type:'fill', source:'frame', paint:{ 'fill-color':C.paper } });
   L({ id:'frame-line', type:'line', source:'frame', paint:{ 'line-color':C.bd, 'line-width':1 } });
   L({ id:'onion-line', type:'line', source:'onion', paint:{ 'line-color':C.tx2, 'line-opacity':.25, 'line-width':1.2 } });
@@ -574,6 +583,8 @@ function renderMap() {
   const w0k = 1 / (78271.517 * Math.cos(lat * Math.PI / 180));
   const box = [[0, 0], [W, 0], [W, H], [0, H], [0, 0]].map(([x, y]) => ll(c, { x, y }));
   set('frame', [{ type:'Feature', geometry:{ type:'Polygon', coordinates:[box] }, properties:{} }]);
+  // Real lng/lat only on a georeferenced level; elsewhere the frame is synthetic and streets would float.
+  set('osm', anchored(l) && S.osm ? S.osm.features : []);
 
   const pk = [l.id, l.plan_image_url, W, JSON.stringify(c), S.layers.plan].join('|');
   if (pk !== planKey) { planKey = pk; setImage('plan', S.layers.plan ? l.plan_image_url : null, l, 'onion-line', S.layers.planOpacity); }
@@ -1273,6 +1284,15 @@ async function rescaleLevel(f, body) {
     for (const a of anchorsAll().filter(a => a.level_id === l.id)) { a.x = r2(a.x * f); a.y = r2(a.y * f); patchAnchor(a, { x:a.x, y:a.y }, true); }
   }
   if (!(await saveAll(true))) return false;
+  // The georeference points and the opening view are level metres too: left behind,
+  // the Scale tab would shrink the building on the map while the street map stayed put.
+  if (Math.abs(f - 1) > 0.001) {
+    const cps = l.georef && l.georef.control_points;
+    if (body.georef === undefined && Array.isArray(cps) && cps.length) {
+      body = { ...body, georef:{ model:l.georef.model || 'similarity', control_points:cps.map(p => ({ ...p, x:r2(p.x * f), y:r2(p.y * f) })) } };
+    }
+    if (body.viewbox === undefined && Array.isArray(l.viewbox) && l.viewbox.length === 4) body = { ...body, viewbox:l.viewbox.map(n => r2(n * f)) };
+  }
   try {
     const next = await api(`/venue-levels/${l.id}`, { method:'PATCH', body });
     Object.assign(l, next && next.id ? next : body);
@@ -1328,6 +1348,12 @@ async function saveGeoref() {
   // rather than hide a scale error inside the georeference.
   let f = 1;
   if (S.geo.model === 'similarity') f = Math.hypot(fit.params.a, fit.params.b);
+  // A drawing that already has a real scale is not off by a factor of two: a point is.
+  // Offering to rescale here is how a 120 m hall became 1.4 km wide.
+  if (scaled(l) && (f > 2 || f < 0.5)) {
+    const [a, b] = done, d = enuFromLngLat(a, b), ground = Math.hypot(d.e, d.n);
+    return toast(`Points 1 and 2 are ${fmtM(ground)} apart on the ground but ${fmtM(distanceM(a, b))} apart on the drawing. One of them is probably on the wrong spot, or its latitude and longitude are swapped. Nothing was saved.`, true);
+  }
   let cps = done.map(p => ({ x:p.x, y:p.y, lng:p.lng, lat:p.lat }));
   if (Math.abs(f - 1) > 0.02) {
     if (!confirm(`The imagery says this drawing is ${fmtM(widthOf(l) * f)} wide, not ${scaled(l) ? fmtM(widthOf(l)) : 'unscaled'}. Rescale the level and what is traced on it to match?`)) f = 1;
@@ -1602,6 +1628,7 @@ OK fetches it again. Cancel leaves it as it is.`)) return;
     const r = await api(`/tenant-venues/${S.venueId}/surroundings`, { method:'POST', body:{} });
     const n = Object.values(r.stats || {}).reduce((a, v) => a + v, 0);
     S.studio.surroundings = r;
+    loadOsm();
     toast(n ? `Street map saved: ${r.stats.road || 0} roads, ${r.stats.b || 0} buildings. It shows on the attendee map now.` : 'OpenStreetMap has nothing mapped around this spot.');
   } catch (e) { toast(e.message, true); }
   b.disabled = false; renderAll();
@@ -1626,9 +1653,17 @@ async function loadStudio() {
   const st = await api(`/tenant-venues/${S.venueId}/studio`);
   st.halls = st.halls || []; st.levels = st.levels || []; st.buildings = st.buildings || [];
   S.studio = st;
+  S.osm = null;
+  if (st.surroundings) loadOsm();
   S.features = S.features.filter(f => f.scope === 'event').concat((st.features || []).map(f => fromRow(f, 'venue')));
   S.dirty.clear();
   if (!lvl()) S.levelId = defaultLevel();
+}
+// Not awaited: the editor opens without the streets and draws them when they arrive.
+async function loadOsm() {
+  const id = S.venueId;
+  try { const d = await api(`/tenant-venues/${id}/surroundings`); if (S.venueId === id) { S.osm = d; renderMap(); } }
+  catch (e) { /* no street map yet, or offline: the plan works without it */ }
 }
 async function loadEvent() {
   if (!EVENT_ID) return;
