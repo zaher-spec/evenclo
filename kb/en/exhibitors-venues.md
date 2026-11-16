@@ -44,6 +44,8 @@ Halls become available on the **Floor plan** tab, where you add booths — see [
 
 Venues and halls are shared, so next year's event reuses them and you only rebuild the booths.
 
+To give attendees walking directions, draw the building around your halls and place them in it. See [Build the venue map and give directions](venue-map).
+
 ## Common problems
 
 **You cannot add booths.** No hall exists yet. Create the venue and at least one hall first.

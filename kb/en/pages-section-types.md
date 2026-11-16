@@ -33,7 +33,7 @@ Everything available under **Add a section**.
 | Registration Form | Embeds your real registration form. |
 | Abstract Submission | Embeds a public call for abstracts — see [Open a call for abstracts or cases](submissions-calls). |
 | Exhibit Application | Embeds the exhibitor application. |
-| Floor Plan | The interactive floor plan. |
+| Floor Plan | The exhibitor map: search, categories, a card per stand, and directions when a venue map is published. |
 | Seating Plan | A room's seating plan — see [Plan who sits where](seating). |
 | Venue Map | The venue map with directions — see [Build the venue map and give directions](venue-map). |
 | My Agenda | The attendee's own agenda — see [Let attendees build their own agenda](agenda). |

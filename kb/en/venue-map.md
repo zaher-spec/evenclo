@@ -34,15 +34,33 @@ On the **Halls** tab, place your exhibition halls and seating rooms on the level
 
 ### 4. Optional: put it on the earth
 
-**Georeference** matches the plan to a satellite view by tapping the same points on both. You only need it if attendees will arrive from outside, where the phone's GPS takes over. The map routes fine without it.
+**Georeference** pins the plan to real coordinates. You need it for the street map around the building and for attendees arriving from outside, where the phone's GPS takes over. The map routes fine without it.
 
-### 5. Optional: import a CAD drawing
+1. Open the **Georeference** tab and click a point on the plan you can also find on a map: a building corner, a gate post.
+2. In the box for that point, paste its coordinates as `lat, lng`, for example `30.0444, 31.2357`. In most map apps, right-clicking or long-pressing a spot shows its coordinates to copy. Press Enter.
+3. Repeat for two or three more points, spread as far apart as the building allows.
+4. Check the fit: under half a metre is good. A poor fit usually means one point is on the wrong corner; remove it with **×** and try again.
+5. Press **Save georeference**. If the coordinates show the drawing is a different size from its scale, you are asked whether to rescale the level to match.
+
+### 5. Optional: the streets around the building
+
+Once a level is georeferenced, **Street map** in the top bar draws the roads, car parks, buildings and transit stops around your venue under the plan, so attendees can see how to get to the door. Map data comes from OpenStreetMap and is credited on the map. Press it again to refresh the streets.
+
+### 6. Optional: import a CAD drawing
 
 **Import** reads an architect's DXF, DWG or vector PDF and turns its layers into walls, rooms and booth outlines you can accept or discard.
 
-### 6. Check and publish
+### 7. Check and publish
 
 Press **Validate**. **Checks** lists anything that cannot be reached from an entrance — a stand behind a wall, a room with no door. Fix those, then press **Publish version**.
+
+## Editing tools
+
+With something selected, the toolbar offers **Undo** and **Redo**, **Copy** and **Paste**, **Rotate 15°** left or right, **Flip** left to right or top to bottom, **Align** for two or more shapes, and **Lock**. A locked shape cannot be moved or deleted until you unlock it, which is useful for walls once they are right. The arrow keys nudge the selection, and Ctrl+A selects everything on the level.
+
+## The opening view
+
+By default the public map opens on the whole level. To open somewhere more useful, such as the exhibition hall rather than the whole building, zoom the editor to that part and press **Set the current view as the opening view of the public map**. **Clear view** goes back to the whole level. Like everything on a level, attendees see it after you publish a version and pin it to the event.
 
 ## This event
 
@@ -50,7 +68,7 @@ Switch to **This event**:
 
 1. Under **Venue and version**, pick the published version and press **Pin to this event**. Publishing the venue again later does not change a running event until you pin the new version.
 2. On **Event features**, draw any closures, temporary walls or lounges that exist for this event only.
-3. Press **Publish event package**. If booths, seats or signs change later, the page marks the package as stale until you publish again.
+3. Press **Publish event package**. Booths you move, add or delete on the floor plan reach the map by themselves within about half a minute of your last change. Seats, signs and event features need **Publish event package** again.
 4. Tick **Show the venue map to attendees**. Booths and seats inside it still follow the floor plan's and seating plan's own publish switches.
 
 ## Signs: "you are here"
@@ -71,9 +89,17 @@ Location sharing between attendees, footfall analytics and proximity features ar
 
 **A destination says it cannot be reached.** Run **Validate** and look at **Checks**. Usually a wall or a closure blocks every door into that area.
 
-**Attendees still see the old layout.** The event package is stale. Press **Publish event package** on **This event**.
+**Attendees still see the old layout.** For booths, wait half a minute and reload. For seats, signs or event features, press **Publish event package** on **This event**. For the building itself, publish a new version and pin it.
 
 **Walking times look wrong.** The level is not scaled. Set a known distance on the **Scale** tab.
+
+**Street map says to georeference first.** The streets are placed by coordinates. Georeference at least one level.
+
+**The georeference fit is poor.** One point is probably on the wrong corner, or its latitude and longitude are the wrong way round. Coordinates go latitude first.
+
+## The map attendees see
+
+The published map is also your exhibitor directory: search, category filters, company cards, Saved and Visited stands, and the sessions in each room. See [Turn on the floor plan](floorplan-setup).
 
 ## What happens next
 

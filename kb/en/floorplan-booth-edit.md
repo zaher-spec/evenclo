@@ -19,6 +19,23 @@ page: exhibits.html
    ![Booth detail panel with code, price override and specs](floorplan-booth-01.png)
 3. Save.
 
+## L-shaped stands
+
+A stand that wraps round a pillar or a corner is a box with one corner taken out. In the designer (**Open designer** on the **Floor plan** tab), select the booth and set **Shape** to the corner that is missing, such as **L: top-right corner out**. Then size the gap under **Corner taken out**, as a percentage of the stand's width and depth.
+
+The L shows on the plan, on the public map and on the venue map, where visitors can walk through the gap.
+
+The 3D view still draws the full box.
+
+## Several exhibitors on one stand
+
+A pavilion, a distributor and its brands, or two partners sharing a space: list them all on the one stand rather than splitting it.
+
+1. In the designer, select the stand.
+2. Under **Also on this stand**, choose **Add an exhibitor…** for each company.
+
+The stand is still sold once, to its main holder. The others are listings only: each gets its own row and card on the public map and is found by search, and the stand's card links to all of them. Listing a company on a stand never sells, holds or changes the status of that stand, so you can list companies on a blocked pavilion space too.
+
 ## Price overrides
 
 Not every booth is worth the same. A corner stand by the entrance is genuinely more valuable than one at the back of an aisle.
@@ -65,5 +82,7 @@ Blocked and taken booths show as unavailable on the public plan. Freed booths be
 **The price override is not applying.** Save, then check the public plan rather than the editor.
 
 **There is no Delete or Block button.** The booth is taken. Only free and blocked booths can be deleted or blocked; move the exhibitor first.
+
+**A company on a shared stand is not on the map.** Only active exhibitors are listed. Check the company is approved.
 
 **Two booths have the same code.** Nothing prevents it, and it causes real confusion on the day. Check your codes are unique per hall.

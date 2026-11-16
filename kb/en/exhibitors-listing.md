@@ -18,6 +18,19 @@ A confirmed exhibitor's **public listing** is what attendees see: their name, lo
    ![Confirmed exhibitor with the public listing fields](exhibitors-listing-01.png)
 4. Save.
 
+## What the listing holds
+
+- **Logo URL** and **Description**: the basics, shown on the stand and in every list.
+- **Links** and **Handouts**: buttons and downloads on the company's card.
+- **Cover image URL**: a wide photo across the top of the card.
+- **Photos**: a row of images on the card.
+- **Video URL**: a video played on the card.
+- **Categories**: chosen from the list you set under **Exhibitor categories** on the **Floor plan** tab. Attendees filter the map by them, and a category's colour shades the company's stand.
+- **Featured**: puts the company at the top of the exhibitor list with a Featured tag.
+- **Logo in the strip above the map**: shows the company's logo in a strip across the top of the public map, for sponsors who paid for it.
+
+Exhibitors fill in most of this themselves in their portal. **Featured** and **Logo in the strip above the map** are yours alone: exhibitors cannot set them. A company can only pick categories from your list.
+
 ## Why you would edit it
 
 Exhibitors supply their own details through the portal, and the quality varies enormously. You are the last check before attendees see it.
@@ -52,5 +65,9 @@ If the floor plan is not visible to attendees yet, nothing shows publicly — se
 **They keep changing their own listing back.** Exhibitors can edit through the portal. Talk to them rather than fighting over the field.
 
 **The booth number is wrong.** Fix it on the floor plan, not just the listing — see [Edit, block or free a booth](floorplan-booth-edit).
+
+**The Categories box is empty.** No category list exists yet. Add one under **Exhibitor categories** on the **Floor plan** tab.
+
+**An image or video does not show.** The address must start with `https://`.
 
 **You want to hide an exhibitor from the directory.** Not directly supported. Contact support if a listing must not appear.
