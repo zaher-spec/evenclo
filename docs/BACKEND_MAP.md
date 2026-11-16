@@ -88,9 +88,8 @@ gateway, webhook idempotent, cron overlap-safe). Do not "simplify" those.
 Attendee
 - **Registration is one step for the server but several for the person.** Show the total, the proof-domain rule and the
   capacity before submit. Today those errors (`proof`, `capacity_full`, price change) arrive after the form is filled.
-- **Price changed mid-checkout** returns 409 and a restart. Return the new total and let one tap confirm it.
-- **Payment return page polls** `/orders/:id/status`. If the webhook is late, the person waits on a spinner. Show the
-  order reference and "we will email you" after ~15 s rather than an open-ended wait.
+- **Price changed mid-checkout** (corrected): already handled inline; the pay step re-quotes and shows the new total.
+- **Payment return page** (corrected): it already gave up after 60 s. It now adds a note and the order reference after 10 s, and no longer spins forever when offline.
 - **Failed payment gets no reminder** (`completeDraft` runs before the gateway, noted in the code with a `shortcut:`).
   This is the single highest-value recovery gap: a paid-intent buyer who bailed.
 - **Delegations**: a duplicate address on person 17 fails the whole booking. Validate each address as it is typed.
@@ -104,7 +103,24 @@ Organiser
 
 Exhibitor / reviewer: same pattern. Separate principals, each fine, but no shared "what do I need to do next" list.
 
-## 5. Suggested order (smallest change first)
+## 5. Status after the fix pass (2026-11-17)
+
+Done, each with a test (`git log d6ce8d3..4bc7edb`):
+- One ticket sender (`sendTicketEmail`) and logger (`logEmail`) replace three copies; every ticket email is logged.
+- Checkout: a declined/expired payment can be retried with the same email (it was a 500); the buyer's own
+  lapsed row is reused, not deleted. Failed orders release their people. Type capacity, event and kind are now
+  enforced on the paid door (it was oversold).
+- Free group registration inserted `payment_status NULL` into a NOT NULL column: every free delegation was a 500.
+- A registered colleague in a party is named before the insert (paid door: was a 500).
+- Cancelled registrants no longer hold an attendee-type seat.
+
+Re-assessed and **not** done:
+- Item 4 (38 `ownEvent`/`withEvent` copies): every copy scopes by `tenant_id`; three signatures. Merging is churn
+  without a defect. Some copies skip the UUID check, so a malformed id from a signed-in user is a 500, not a 404.
+- Item 2 (`settlePaidOrder` per-kind table) and item 3 (splitting the two big route files): no behaviour change, deferred.
+- Item 8 (import cycle): harmless at runtime; breaking it means moving `normalizePhone` out of `whatsapp.js`.
+
+## 6. Suggested order (smallest change first)
 
 1. Extract `withEvent` / `ownEvent` into `lib/` and delete the copies (mechanical; the fence tests catch regressions).
 2. Extract the shared registration prelude (validate + proof + party + answers + visitor + draft) into one function
@@ -114,7 +130,7 @@ Exhibitor / reviewer: same pattern. Separate principals, each fine, but no share
 5. Client wins: failed-payment reminder, inline price-change confirm, the setup-health view, email-failure banner.
 6. Defer: reshaping `events` columns. Needs a read of every consumer first.
 
-## 6. What this map did not check
+## 7. What this map did not check
 
 Not read: all routes other than `public.js` and `tickets.js`, the frontend HTML, query plans, real data volumes,
 or production latency. Function lengths come from a brace-counting script and are approximate (it reported a

@@ -112,6 +112,25 @@ public /exhibit page ► choose package ► pay or await approval ► magic link
    that routes by role would remove the most common "I can't log in" question. Inferred, check support tickets.
 6. **Email is the only channel for the critical moments** (ticket, approval, code). `sendRawEmail` failing is logged, not shown to anyone.
 
+## Status after the fix pass (2026-11-17)
+
+| Finding | Now |
+|---|---|
+| Checklist stops at "first registration" | Asks for a payment method when a paid ticket is on sale; sits above the numbers; team link fixed (it opened the marketing site) |
+| Navigation overload | 25 top-level rows to 15 by grouping; nothing hidden |
+| Late validation (proof, capacity) | Type cards show Full / N left / the email domains; email checked as typed |
+| Price changed mid-checkout | Was already inline (map was wrong) |
+| Group: one bad address rejects all | Each row checked as typed; a server refusal reopens the names with them kept |
+| Failed payment, no reminder | Draft kept until paid; reminders resume after a failure, none during a live hold |
+| Failed payment, can't retry | Was a 500 for the same email; now reused |
+| Slow webhook screen | Was already bounded at 60 s; now says it is safe to close and gives the order reference |
+| Email failures invisible | Overview banner lists them, one-click resend |
+| Sender verification | Not applicable: one platform sender, no per-tenant domain |
+
+Not done: progressive disclosure by event type (needs a stored setting and a decision on what each type
+includes), the door test, the exhibitor "what is left" screen, speaker request status, the submitter timeline,
+and the one sign-in page. Those are product decisions or need device testing.
+
 ## Suggested next step
 
 Record one organiser and one attendee screen-walkthrough on the staging site (`*.dev.evenclo.com`), follow this map, and note
