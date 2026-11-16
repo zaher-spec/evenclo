@@ -1586,6 +1586,12 @@ async function validate() {
 // anyone when a visitor opens the map. Needs a georeferenced level.
 async function refreshSurroundings() {
   if (!S.venueId) return;
+  // The streets are placed by coordinates: send the organizer to the tab that sets them
+  // rather than to a refused request whose reason flashes past in a toast.
+  if (!((S.studio && S.studio.levels) || []).some(anchored)) {
+    toast('The street map needs to know where the building stands. Georeference a level first: tap two or three points on the plan and paste their "lat, lng".', true);
+    return setTool('georef');
+  }
   const had = S.studio && S.studio.surroundings;
   if (had && !confirm(`The street map was last fetched on ${new Date(had.fetched_at).toLocaleDateString()}.
 
