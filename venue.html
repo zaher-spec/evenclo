@@ -220,7 +220,7 @@ table.tbl td, table.tbl th { padding:5px 4px; text-align:start; }
 // carry -- so what is drawn here lands where the attendee's map puts it. The
 // route tester is wayfind.js's venueRoute for the same reason.
 import { levelAffine, applyAffine, toLevel, fitGeoref, knownDimensionWidth, metresToPct,
-         pctToMetres, applyPlacement, invertPlacement, distanceM, enuFromLngLat } from '/georef.js';
+         pctToMetres, applyPlacement, invertPlacement, distanceM, enuFromLngLat, lngLatFromEnu } from '/georef.js';
 import { venueRoute, stepText, meshNearest } from '/wayfind.js';
 
 // ── constants ─────────────────────────────────────────────────────────
@@ -1372,6 +1372,52 @@ async function saveGeoref() {
     }
   } catch (e) { toast(e.message, true); }
 }
+// ── find your venue (venue-locate.js on the server) ─────────────────────
+async function findVenue() {
+  const q = ($('loc-q') && $('loc-q').value.trim()) || '';
+  if (!q) return toast('Type the venue name, or paste its Google Maps link', true);
+  S.loc = { q, busy:true }; renderInspector();
+  try {
+    const r = await api(`/tenant-venues/${S.venueId}/locate`, { method:'POST', body:{ query:q } });
+    const places = r.places || [];
+    if (!places.length) { S.loc = { q, msg:'Nothing found. Try the address, or paste the venue’s Google Maps link.', err:true }; return renderInspector(); }
+    if (places.length === 1) return placeVenue(places[0]);
+    S.loc = { q, places, msg:'Which one is it?' }; renderInspector();
+  } catch (e) { S.loc = { q, msg:e.message, err:true }; renderInspector(); }
+}
+async function placeVenue(pl) {
+  const q = (S.loc && S.loc.q) || '';
+  S.loc = { q, busy:true, msg:`Placing on ${pl.label}… fetching the street map can take half a minute.` }; renderInspector();
+  try {
+    const r = await api(`/tenant-venues/${S.venueId}/place`, { method:'POST', body:{ lat:pl.lat, lng:pl.lng, level_id:S.levelId } });
+    await loadStudio(); S.geo = null; planKey = '';
+    const how = r.outline
+      ? `Laid on the building outline from OpenStreetMap (${r.outline_size_m[0]} × ${r.outline_size_m[1]} m)${r.scale !== 1 ? `, scaled ×${r.scale}` : ''}.`
+      : 'No building outline there, so the plan is centred on the spot, facing north. Nudge it into place.';
+    S.loc = { q, msg:`${how}${r.streets ? '' : ' The street map service did not answer: press Street map later.'} Publish a version and pin it to show it to visitors.` };
+    renderAll(); fitLevel(true);
+  } catch (e) { S.loc = { q, msg:e.message, err:true }; renderInspector(); }
+}
+// Move or turn a placed building a little: every georeferenced level of its
+// building, about the reference level's centre, so the floors stay stacked.
+async function nudgeGeoref(de, dn, drDeg) {
+  const l = lvl();
+  if (!anchored(l)) return;
+  const c = applyAffine(affineOf(l), { x:widthOf(l) / 2, y:heightOf(l) / 2 }), r = drDeg * Math.PI / 180;
+  const move = (p) => {
+    const d = enuFromLngLat(c, p), e = d.e * Math.cos(r) - d.n * Math.sin(r) + de, n = d.e * Math.sin(r) + d.n * Math.cos(r) + dn;
+    const q = lngLatFromEnu(c, { e, n });
+    return { ...p, lat:Math.round(q.lat * 1e7) / 1e7, lng:Math.round(q.lng * 1e7) / 1e7 };
+  };
+  try {
+    for (const x of S.studio.levels.filter(x => x.building_id === l.building_id && anchored(x))) {
+      const next = await api(`/venue-levels/${x.id}`, { method:'PATCH', body:{ georef:{ model:x.georef.model || 'similarity', control_points:x.georef.control_points.map(move) } } });
+      if (next && next.id) Object.assign(x, next);
+    }
+    planKey = ''; renderMap();
+  } catch (e) { toast(e.message, true); }
+}
+
 let satMap = null;
 function ensureSat() {
   if (satMap || !SATELLITE_TILES) return;
@@ -1615,7 +1661,7 @@ async function refreshSurroundings() {
   // The streets are placed by coordinates: send the organizer to the tab that sets them
   // rather than to a refused request whose reason flashes past in a toast.
   if (!((S.studio && S.studio.levels) || []).some(anchored)) {
-    toast('The street map needs to know where the building stands. Georeference a level first: tap two or three points on the plan and paste their "lat, lng".', true);
+    toast('The street map needs to know where the building stands. Find your venue by name or Google Maps link first.', true);
     return setTool('georef');
   }
   const had = S.studio && S.studio.surroundings;
@@ -1637,8 +1683,17 @@ async function publishVenue() {
   if (!S.venueId || !(await saveAll(true))) return;
   try {
     const r = await api(`/tenant-venues/${S.venueId}/publish`, { method:'POST', body:{} });
-    const v = r.version || {};
-    toast(`Published version ${v.version ?? v}. Pin it to an event on the event tab.`);
+    const v = r.version || {}, n = v.version ?? v;
+    // Publishing never moves a live event by itself, which is how a georeference
+    // or a street map sat unseen on version 6 while visitors still had version 1.
+    // So when this event shows this venue at an older version, offer to move it.
+    const bd = (S.eventData && S.eventData.binding) || null;
+    if (EVENT_ID && !DEMO && r.id && bd && bd.tenant_venue_id === S.venueId && bd.venue_version_id !== r.id
+        && confirm(`Published version ${n}. This event still shows visitors an older version. Show them version ${n} now?`)) {
+      await api(`/events/${EVENT_ID}/venue-event`, { method:'PUT', body:{ tenant_venue_id:S.venueId, venue_version_id:r.id } });
+      await api(`/events/${EVENT_ID}/venue-event/publish`, { method:'POST', body:{} });
+      toast(`Visitors now see version ${n}.`);
+    } else toast(`Published version ${n}. Pin it to an event on the event tab.`);
     if (!DEMO) { await loadStudio(); if (EVENT_ID) await loadEvent(); }
     renderAll();
   } catch (e) {
@@ -1920,7 +1975,18 @@ const P_RENDER = {
       const a = enuFromLngLat(o, done[0]), b = enuFromLngLat(o, done[1]);
       sanity = `${fmtM(distanceM(done[0], done[1]))} on drawing vs ${fmtM(Math.hypot(a.e - b.e, a.n - b.n))} on imagery (points 1–2)`;
     }
-    return `<section class="blk"><h3>Put this level on the earth</h3>
+    const L0 = S.loc || {};
+    const find = `<section class="blk"><h3>Find your venue</h3>
+      <div class="hint">Easiest: open the venue in Google Maps, press Share, copy the link and paste it here. Its name or address works too. The plan is laid on the building and the street map is added; every level of this building moves together.</div>
+      <div class="row" style="margin-top:8px"><input id="loc-q" placeholder="Venue name, address or Google Maps link" value="${esc(L0.q || '')}" style="flex:1" aria-label="Venue name, address or Google Maps link">
+        <button class="btn btn-primary" data-act="loc-find"${L0.busy ? ' disabled' : ''}>${L0.busy ? 'Finding…' : 'Find'}</button></div>
+      ${L0.msg ? `<div class="note ${L0.err ? 'bad' : 'info'}" style="margin-top:8px">${esc(L0.msg)}</div>` : ''}
+      ${(L0.places || []).length > 1 ? `<div style="margin-top:8px">${L0.places.map((pl, i) => `<button class="list-item" data-act="loc-pick" data-i="${i}" style="width:100%;text-align:start"><div class="main">${esc(pl.label)}</div></button>`).join('')}</div>` : ''}
+      ${anchored(lvl()) ? `<div class="hint" style="margin-top:10px">Not quite on the building? Nudge it:</div>
+        <div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px">${[['↑', 0, 2, 0, 'North 2 m'], ['↓', 0, -2, 0, 'South 2 m'], ['←', -2, 0, 0, 'West 2 m'], ['→', 2, 0, 0, 'East 2 m'], ['⟲', 0, 0, 2, 'Turn 2° anticlockwise'], ['⟳', 0, 0, -2, 'Turn 2° clockwise']]
+          .map(([g, de, dn, dr, t]) => `<button class="btn btn-sm" data-act="geo-nudge" data-de="${de}" data-dn="${dn}" data-dr="${dr}" title="${t}" aria-label="${t}">${g}</button>`).join('')}</div>` : ''}
+    </section>`;
+    return find + `<details class="blk"${g.cps.length ? ' open' : ''}><summary><b>Place it by hand</b></summary><section class="blk"><h3>Put this level on the earth</h3>
       <div class="hint">Optional: needed for GPS hand-over and IMDF export, not for publishing. Tap a point on the plan, then ${SATELLITE_TILES ? 'the same point on the imagery' : 'paste its “lat, lng” from any map app'}. Spread the points out; three or more.</div>
       <label for="geo-model">Fit</label><select id="geo-model" data-act-change="geo-model"><option value="similarity"${g.model === 'similarity' ? ' selected' : ''}>Similarity (move, turn, scale) — 2+ points</option><option value="affine"${g.model === 'affine' ? ' selected' : ''}>Affine (also skew) — 3+ points</option></select>
       <div style="margin-top:10px">${g.cps.map((p, i) => `<div class="list-item" style="cursor:default"><span class="cp-num">${i + 1}</span>
@@ -1929,7 +1995,7 @@ const P_RENDER = {
         <button class="btn btn-sm" data-act="cp-del" data-i="${i}" aria-label="Remove point ${i + 1}">×</button></div>`).join('') || '<div class="hint">No control points yet — tap the plan.</div>'}</div>
       ${fit && !fit.error ? `<div class="note ${cls}"><div class="rmse">${fmtM(fit.rmse_m)} RMSE</div>${cls === 'good' ? 'Good fit.' : cls === 'warn' ? 'Usable; a point may be slightly off.' : 'Poor fit — a point is probably on the wrong corner.'}${sanity ? `<div class="hint" style="color:inherit">${sanity}</div>` : ''}</div>`
         : `<div class="note info">${fit && fit.error ? esc(fit.error) : `Needs ${g.model === 'affine' ? 3 : 2} complete points.`}</div>`}
-      <div class="row" style="margin-top:10px"><button class="btn" data-act="geo-clear">Clear</button><button class="btn btn-primary" data-act="geo-save"${fit && !fit.error ? '' : ' disabled'}>Save georeference</button></div></section>`;
+      <div class="row" style="margin-top:10px"><button class="btn" data-act="geo-clear">Clear</button><button class="btn btn-primary" data-act="geo-save"${fit && !fit.error ? '' : ' disabled'}>Save georeference</button></div></section></details>`;
   },
   import() {
     const j = S.importJob;
@@ -2098,6 +2164,9 @@ const ACT = {
   'apply-scale': applyKnownDimension,
   'geo-clear': () => { S.geo.cps = []; renderAll(); },
   'geo-save': saveGeoref,
+  'loc-find': findVenue,
+  'loc-pick': el => placeVenue(S.loc.places[Number(el.dataset.i)]),
+  'geo-nudge': el => nudgeGeoref(Number(el.dataset.de), Number(el.dataset.dn), Number(el.dataset.dr)),
   'cp-del': el => { S.geo.cps.splice(Number(el.dataset.i), 1); renderAll(); },
   'pick-hall': el => beginPlace('hall', el.dataset.id),
   'pick-room': el => beginPlace('room', el.dataset.id),
@@ -2278,6 +2347,7 @@ $('insp-body').addEventListener('input', e => {
     renderMap(); return;
   }
 });
+$('insp-body').addEventListener('keydown', e => { if (e.target.id === 'loc-q' && e.key === 'Enter') { e.preventDefault(); findVenue(); } });
 $('insp-body').addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.cp != null) { renderInspector(); return; }   // committed: now the fit and Save can update

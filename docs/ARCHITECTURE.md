@@ -1260,6 +1260,27 @@ draws any of it; that credit is the licence's one condition and
 `test-venue-surroundings` holds the two together. Ways only, no multipolygon
 relations. An unanchored venue has no surroundings.
 
+**Find your venue** (`venue-locate.js`) replaces control points for most
+venues. The organizer types a name or address, or pastes a Google Maps link.
+A link is read for its own coordinates (the dropped pin first, then the
+camera); a `maps.app.goo.gl` short link is expanded by following its redirect,
+to Google hosts only, and nothing is sent to a Google API. A name goes to
+Nominatim and Photon side by side, merged, and the organizer picks from the
+list: neither alone is reliable for venue names. `POST .../place` then fetches
+the street map around the point and lays the plan on the building in it whose
+floor area is closest to the plan's (within 150 m, within 4x), turned to the
+outline's long side and, of the two ways round, the one nearer north-up. A
+plan with a real scale keeps it; only an unscaled one takes its size from the
+outline. With no outline the plan sits north-up on the point. Every level of
+the building gets the same three control points, so floors stay stacked;
+nudge buttons move and turn them together. Building relations are now in the
+street map (closed outer rings only), because big venues are mapped that way.
+Overpass falls back across three public hosts on 5xx; `OVERPASS_URL` pins one.
+
+After **Publish version** the editor offers to pin the new version when this
+event shows an older one of the same venue: publishing alone never moves a
+live event, and that is how a georeference sat unseen on version 6.
+
 Routers: `venue-studio.js` (authoring, owner/admin), `venue-staff.js` (staff
 app: walk-test reports, sign posting, beacon installs; checkin role too),
 `venue-runtime.js` (public/attendee), `beacon-fleet-admin.js` (employees,

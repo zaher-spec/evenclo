@@ -42,13 +42,15 @@ export function surroundingsBbox(venue, levels) {
   return spanM > MAX_SPAN_M ? null : box.map(r6);
 }
 
-// Overpass QL. Ways only (no relations): a lake mapped as a multipolygon is
-// missed, which costs a patch of blue and saves assembling rings.
-// shortcut: no multipolygon relations; add `relation` + ring assembly if a venue sits on a large mapped water body or campus.
+// Overpass QL. Ways, plus building relations: big venues are often mapped as
+// multipolygons, and "Find your venue" (venue-locate.js) needs their outline.
+// Of a relation, only its outer rings that already close on themselves are
+// kept; most venue relations have exactly one.
+// shortcut: no ring assembly from open outer segments, and no water or park relations; add them if a venue's outline or a large lake goes missing.
 export function overpassQuery(bbox) {
   const b = `(${bbox[1]},${bbox[0]},${bbox[3]},${bbox[2]})`;   // south, west, north, east
   return `[out:json][timeout:25];(` +
-    `way["highway"]${b};way["building"]${b};way["natural"="water"]${b};` +
+    `way["highway"]${b};way["building"]${b};relation["building"]${b};way["natural"="water"]${b};` +
     `way["landuse"~"^(reservoir|basin|grass|forest|meadow|recreation_ground)$"]${b};` +
     `way["leisure"~"^(park|garden|pitch)$"]${b};way["amenity"="parking"]${b};` +
     `way["railway"~"^(rail|light_rail|subway|tram)$"]${b};` +
@@ -94,6 +96,14 @@ export function reduceOverpass(json) {
       if (tags.highway === 'bus_stop' || tags.railway) push('t', { type: 'Point', coordinates: [r6(el.lon), r6(el.lat)] }, names(tags));
       continue;
     }
+    if (el.type === 'relation' && tags.building && Array.isArray(el.members)) {
+      for (const m of el.members) {
+        if (m.role !== 'outer' || !Array.isArray(m.geometry)) continue;
+        const ring = m.geometry.filter((q) => q && Number.isFinite(q.lon) && Number.isFinite(q.lat)).map((q) => [r6(q.lon), r6(q.lat)]);
+        if (ring.length >= 4 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) push('b', { type: 'Polygon', coordinates: [ring] }, {});
+      }
+      continue;
+    }
     if (el.type !== 'way' || !Array.isArray(el.geometry)) continue;
     const line = el.geometry.filter((p) => p && Number.isFinite(p.lon) && Number.isFinite(p.lat)).map((p) => [r6(p.lon), r6(p.lat)]);
     if (line.length < 2) continue;
@@ -115,13 +125,24 @@ export function reduceOverpass(json) {
 
 // The one network call. A fixed host (or OVERPASS_URL, for a private mirror),
 // a bounding box in the body, a client name that names nobody.
-export async function fetchSurroundings(bbox, { fetchImpl = fetch, url = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter' } = {}) {
-  const res = await fetchImpl(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'venue-surroundings/1.0' },
-    body: 'data=' + encodeURIComponent(overpassQuery(bbox)),
-    signal: AbortSignal.timeout(75000),   // the public service queues; 40 s was seen in testing
-  });
-  if (!res.ok) throw new Error(`The map data service answered ${res.status}`);
-  return reduceOverpass(await res.json());
+// The public instances take turns being overloaded (502 for a whole afternoon
+// was seen), so a busy one hands over to the next. OVERPASS_URL pins one.
+export const OVERPASS_HOSTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+export async function fetchSurroundings(bbox, { fetchImpl = fetch, url = process.env.OVERPASS_URL || null } = {}) {
+  let last = null;
+  for (const host of url ? [url] : OVERPASS_HOSTS) {
+    let res;
+    try {
+      res = await fetchImpl(host, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'venue-surroundings/1.0' },
+        body: 'data=' + encodeURIComponent(overpassQuery(bbox)),
+        signal: AbortSignal.timeout(60000),   // the public service queues; 40 s was seen in testing
+      });
+    } catch (e) { last = new Error('The map data service did not answer'); continue; }
+    if (res.ok) return reduceOverpass(await res.json());
+    last = new Error(`The map data service answered ${res.status}`);
+    if (res.status < 500 && res.status !== 429) break;   // our request is wrong: another host will say the same
+  }
+  throw last;
 }

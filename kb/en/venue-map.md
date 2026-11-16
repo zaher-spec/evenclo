@@ -36,7 +36,17 @@ On the **Halls** tab, place your exhibition halls and seating rooms on the level
 
 **Georeference** pins the plan to real coordinates. You need it for the street map around the building and for attendees arriving from outside, where the phone's GPS takes over. The map routes fine without it.
 
-1. Open the **Georeference** tab and click a point on the plan you can also find on a map: a building corner, a gate post.
+The quick way: open the **Georeference** tab and use **Find your venue**.
+
+1. In Google Maps, open your venue, press **Share** and copy the link. Paste it into the box and press **Find**. You can type the venue's name or address instead; if several places match, pick the right one from the list.
+2. The plan is laid on the building's outline from OpenStreetMap, at its real size, turned to match the building. Every level of the building moves together, and the street map is added.
+3. If it is slightly off, use the arrows to move it 2 m at a time and the turn buttons to rotate it 2° at a time.
+
+If your venue has no outline in OpenStreetMap, the plan is placed facing north on the spot you chose; nudge it into place.
+
+To place it by hand instead, open **Place it by hand**:
+
+1. Click a point on the plan you can also find on a map: a building corner, a gate post.
 2. In the box for that point, paste its coordinates as `lat, lng`, for example `30.0444, 31.2357`. In most map apps, right-clicking or long-pressing a spot shows its coordinates to copy. Press Enter.
 3. Repeat for two or three more points, spread as far apart as the building allows.
 4. Check the fit: under half a metre is good. A poor fit usually means one point is on the wrong corner; remove it with **×** and try again.
@@ -66,7 +76,7 @@ By default the public map opens on the whole level. To open somewhere more usefu
 
 Switch to **This event**:
 
-1. Under **Venue and version**, pick the published version and press **Pin to this event**. Publishing the venue again later does not change a running event until you pin the new version.
+1. Under **Venue and version**, pick the published version and press **Pin to this event**. Publishing the venue again later does not change a running event until you pin the new version. When you publish from an event that shows an older version, the editor offers to switch it for you.
 2. On **Event features**, draw any closures, temporary walls or lounges that exist for this event only.
 3. Press **Publish event package**. Booths you move, add or delete on the floor plan reach the map by themselves within about half a minute of your last change. Seats, signs and event features need **Publish event package** again.
 4. Tick **Show the venue map to attendees**. Booths and seats inside it still follow the floor plan's and seating plan's own publish switches.
@@ -93,7 +103,9 @@ Location sharing between attendees, footfall analytics and proximity features ar
 
 **Walking times look wrong.** The level is not scaled. Set a known distance on the **Scale** tab.
 
-**Street map says to georeference first.** The streets are placed by coordinates. Georeference at least one level.
+**Street map says to find your venue first.** The streets are placed by coordinates. Use **Find your venue** on the **Georeference** tab.
+
+**Find your venue picked the wrong building.** Nudge it with the arrows, or paste the venue's Google Maps link rather than its name: a link is exact.
 
 **The georeference fit is poor.** One point is probably on the wrong corner, or its latitude and longitude are the wrong way round. Coordinates go latitude first.
 

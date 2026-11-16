@@ -37,6 +37,7 @@ import { assetBucketName, assetUrl, eventOrigin } from '../lib/deployment.js';
 import { validateImageFile } from '../image-upload.js';
 import { fitGeoref, knownDimensionWidth, pctToMetres, invertPlacement, metresToPct } from '../georef.js';
 import { surroundingsBbox, fetchSurroundings } from '../venue-surroundings.js';
+import { locate, footprintAt, placement, controlPoints, bboxAround } from '../venue-locate.js';
 import { buildVenueVersion, sha256Of } from '../venue-package.js';
 import { validateVenue } from '../navmesh.js';
 import { buildForEvent, rebuildEventPackage } from '../venue-build.js';
@@ -734,6 +735,70 @@ export default function venueStudioRoutes(pool) {
          RETURNING stats, fetched_at`,
         [venue.id, got.data, JSON.stringify(bbox), got.stats]);
       res.json(saved);
+    } catch (e) { next(e); }
+  });
+
+  // "Find your venue" (venue-locate.js): what the organizer typed or pasted,
+  // turned into places to choose from. Changes nothing.
+  router.post('/tenant-venues/:id/locate', requireTenantUser, async (req, res, next) => {
+    try {
+      const venue = await ownVenue(req.params.id, req.user.tenant_id);
+      if (!venue) return res.status(404).json({ error: 'Venue not found' });
+      let places;
+      try { places = await locate(String((req.body || {}).query || '')); }
+      catch (e) { return res.status(422).json({ error: e.message }); }
+      res.json({ places: places.slice(0, 5) });
+    } catch (e) { next(e); }
+  });
+
+  // Put a building on the earth at a chosen place: every level of the
+  // building of `level_id`, fitted to the building's outline in OpenStreetMap
+  // when there is one, then the street map around it saved. Replaces any
+  // control points those levels had.
+  router.post('/tenant-venues/:id/place', requireTenantUser, async (req, res, next) => {
+    try {
+      const venue = await ownVenue(req.params.id, req.user.tenant_id);
+      if (!venue) return res.status(404).json({ error: 'Venue not found' });
+      const b = req.body || {}, at = { lat: Number(b.lat), lng: Number(b.lng) };
+      if (!(Math.abs(at.lat) <= 85) || !(Math.abs(at.lng) <= 180)) return res.status(400).json({ error: 'lat and lng are required' });
+      const ref = await ownLevel(b.level_id, req.user.tenant_id);
+      if (!ref || ref.tenant_venue_id !== venue.id) return res.status(404).json({ error: 'Level not found' });
+      const { rows: levels } = await pool.query(
+        `SELECT * FROM venue_levels WHERE tenant_venue_id = $1 AND building_id IS NOT DISTINCT FROM $2`, [venue.id, ref.building_id]);
+
+      // The street map first: the building's outline is in it.
+      let around = null;
+      try { around = await fetchSurroundings(bboxAround(at)); }
+      catch (e) { around = null; }   // placed north-up on the point; the editor says so
+      const scaled = Number(ref.width_m) > 0;
+      const W = Number(ref.width_m) || 100, H = W / (Number(ref.plan_aspect) || 1.5);   // 100: the editor's provisional width
+      const pl = placement({ W, H, scaled }, at, around ? footprintAt(around.data, at, { planArea: scaled ? W * H : 0 }) : null);
+      const cps = controlPoints(pl, { W, H });
+      const origin = venue.origin || at;
+      const fit = fitGeoref(cps, origin, 'similarity');
+      if (fit.error) return res.status(422).json({ error: fit.error });
+
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        if (!venue.origin) await client.query(`UPDATE tenant_venues SET origin = $2 WHERE id = $1`, [venue.id, JSON.stringify(at)]);
+        const georef = JSON.stringify({ model: fit.model, control_points: cps, params: fit.params, rmse_m: fit.rmse_m });
+        await client.query(`UPDATE venue_levels SET georef = $2 WHERE id = ANY($1::uuid[])`, [levels.map((l) => l.id), georef]);
+        if (around) {
+          const placed = (await client.query(`SELECT * FROM venue_levels WHERE tenant_venue_id = $1`, [venue.id])).rows;
+          const bbox = surroundingsBbox({ ...venue, origin }, placed) || bboxAround(at);
+          await client.query(
+            `INSERT INTO venue_surroundings (tenant_venue_id, data, bbox, stats) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (tenant_venue_id) DO UPDATE SET data = EXCLUDED.data, bbox = EXCLUDED.bbox, stats = EXCLUDED.stats, fetched_at = now()`,
+            [venue.id, around.data, JSON.stringify(bbox), around.stats]);
+        }
+        await client.query('COMMIT');
+      } catch (e) { await client.query('ROLLBACK').catch(() => {}); throw e; }
+      finally { client.release(); }
+      res.json({
+        levels: levels.length, outline: pl.outline, turn_deg: Math.round(pl.turn * 180 / Math.PI), scale: Math.round(pl.scale * 1000) / 1000,
+        outline_size_m: pl.size || null, streets: around ? around.stats : null,
+      });
     } catch (e) { next(e); }
   });
 

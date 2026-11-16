@@ -5,7 +5,7 @@
 //   node scripts/test-venue-surroundings.mjs
 import assert from 'assert';
 import fs from 'fs';
-import { surroundingsBbox, overpassQuery, reduceOverpass, fetchSurroundings } from '../venue-surroundings.js';
+import { surroundingsBbox, overpassQuery, reduceOverpass, fetchSurroundings, OVERPASS_HOSTS } from '../venue-surroundings.js';
 import { fitGeoref } from '../georef.js';
 
 let pass = 0;
@@ -45,6 +45,17 @@ await t('the query carries a bounding box in Overpass order and nothing else', (
   assert.match(q, /\(30,31\.1,30\.1,31\.2\)/, 'south,west,north,east');
   assert.match(q, /^\[out:json\]\[timeout:25\];/);
   assert.match(q, /out tags geom;$/);
+});
+
+await t('a busy host hands over to the next fixed one; a bad request does not', async () => {
+  const asked = [];
+  const busyThenOk = async (u) => { asked.push(u); return asked.length === 1 ? { ok: false, status: 502 } : { ok: true, json: async () => ({ elements: [] }) }; };
+  await fetchSurroundings([31.1, 30.0, 31.2, 30.1], { fetchImpl: busyThenOk });
+  assert.deepStrictEqual(asked, OVERPASS_HOSTS.slice(0, 2));
+  asked.length = 0;
+  await assert.rejects(fetchSurroundings([0, 0, 1, 1], { fetchImpl: async (u) => { asked.push(u); return { ok: false, status: 400 }; } }), /400/);
+  assert.strictEqual(asked.length, 1, 'a 400 is our fault: no point asking the mirrors');
+  assert.ok(OVERPASS_HOSTS.every((h) => h.startsWith('https://')), 'only these fixed hosts, never a user-supplied one');
 });
 
 await t('one fixed host, a POST, and a client name that names nobody', async () => {
@@ -118,6 +129,17 @@ await t('the streets and the OpenStreetMap credit appear together', () => {
   assert.match(client, /map\.getSource\('osm'\)\.setData\(data\); \$\('vv-attr'\)\.hidden = false;/, 'streets can be drawn without the credit');
   const page = fs.readFileSync('venue-viewer-renderer.js', 'utf8');
   assert.match(page, /id="vv-attr" href="https:\/\/www\.openstreetmap\.org\/copyright"[^>]*hidden>© OpenStreetMap/);
+});
+
+await t('a building mapped as a relation keeps its closed outer rings, and nothing else', () => {
+  const ring = [[31.30, 30.06], [31.31, 30.06], [31.31, 30.07], [31.30, 30.06]].map(([lon, lat]) => ({ lon, lat }));
+  const { data } = reduceOverpass({ elements: [{ type: 'relation', tags: { building: 'yes', name: 'Hall' }, members: [
+    { type: 'way', role: 'outer', geometry: ring },
+    { type: 'way', role: 'inner', geometry: ring },
+    { type: 'way', role: 'outer', geometry: ring.slice(0, 3) },       // an open fragment: needs joining, skipped
+  ] }, { type: 'relation', tags: { landuse: 'grass' }, members: [{ type: 'way', role: 'outer', geometry: ring }] }] });
+  assert.deepStrictEqual(data.features.map((f) => [f.properties.k, f.geometry.type, f.geometry.coordinates[0].length]), [['b', 'Polygon', 4]]);
+  assert.match(overpassQuery([31.3, 30.06, 31.31, 30.07]), /relation\["building"\]\(30\.06,31\.3,30\.07,31\.31\)/);
 });
 
 console.log(`\n${pass} passed\n`);
