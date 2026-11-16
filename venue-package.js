@@ -402,6 +402,10 @@ export function buildEventPackage(base, opts) {
     navmesh: outNavmesh,
     connectors: base.connectors,
     places: outPlaces,
+    // Where each hall sits on its level: the viewer stands the 3D stands on the
+    // map with it. Behind the same fence as the booths it places.
+    halls: fenced && !event.floorplan_public ? [] : (base.halls || []).map((h) => ({
+      id: h.id, level_id: h.level_id, transform: h.transform, plan_aspect: h.plan_aspect, plan_width_m: h.plan_width_m })),
     anchors: outAnchors,
     beacons: outBeacons,
     radio_rev: Number(event.radio_rev) || 0,

@@ -98,6 +98,13 @@ function model(M, url) {
  *   onPick   (booth) => void          a click that wasn't a drag or an orbit
  *   onHover  (booth, x, y) => void    x/y are canvas-relative, for a tooltip
  *   onMove   (booth, geometry) => void  drag committed; geometry is {x,y,w,h,rot}
+ *   map      a MapLibre map: draw INTO it as a custom layer instead of on
+ *            `canvas` (pass null). The map's camera, the map's ground (plan,
+ *            streets); no floor, no orbit, no picking here: the host picks on
+ *            its own 2D booth layer underneath.
+ *   toMercator  with map: a THREE.Matrix4 from hall metres (x, up, z) to
+ *            MapLibre mercator units
+ *   beforeId with map: the layer to draw under (optional)
  *
  * Returns { dispose, setBooths, draw, canvas }.
  */
@@ -110,19 +117,21 @@ export function createScene(M, canvas, opts) {
   let booths = o.booths || [];
   const focus = o.focus || null;
 
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const onMap = !!o.map;
+  let renderer = onMap ? null : new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });   // alpha: the host's background, never black
   const mobile = matchMedia('(max-width: 768px)').matches;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
+  if (renderer) renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 2));
 
   const scene = new THREE.Scene();
   // Near plane at 10cm: close enough to put your nose against a fascia and read
   // it, which is half the point of the 3D view.
-  const camera = new THREE.PerspectiveCamera(45, 1.6, 0.1, Math.max(HM.w, HM.d) * 8);
-  const controls = new M.OrbitControls(camera, canvas);
-  controls.maxPolarAngle = Math.PI / 2 - 0.05;   // never go under the floor
+  const camera = onMap ? new THREE.Camera() : new THREE.PerspectiveCamera(45, 1.6, 0.1, Math.max(HM.w, HM.d) * 8);
+  // On a map the map is the camera, so no orbit controls.
+  const controls = onMap ? null : new M.OrbitControls(camera, canvas);
+  if (controls) controls.maxPolarAngle = Math.PI / 2 - 0.05;   // never go under the floor
 
   const fm = focus ? B3.toMetres(focus.geometry, hall) : null;
-  if (focus) {
+  if (onMap) { /* the map's camera */ } else if (focus) {
     // Stood back from the stand at about the height of someone looking at it
     // across the aisle, aimed at the fascia rather than down at the floor.
     const far = Math.max(fm.w, fm.d) * 1.9;
@@ -133,7 +142,7 @@ export function createScene(M, canvas, opts) {
     controls.target.set(HM.w / 2, 0, HM.d / 2);
     camera.position.set(HM.w / 2, Math.max(HM.w, HM.d) * 0.75, HM.d * 1.5);
   }
-  controls.update();
+  if (controls) controls.update();
 
   scene.add(new THREE.AmbientLight(0xffffff, 1.5));
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -158,7 +167,7 @@ export function createScene(M, canvas, opts) {
   floor.rotation.x = -Math.PI / 2;
   if (solo) floor.position.set(fm.x, 0, fm.z);
   else floor.position.set(HM.w / 2, 0, HM.d / 2);
-  scene.add(floor);
+  if (!onMap) scene.add(floor);   // on a map, the map's plan and streets are the floor
 
   // Everything that depends on the booths hangs here, so a rebuild is one
   // clear() rather than a hunt through the scene graph.
@@ -534,7 +543,7 @@ export function createScene(M, canvas, opts) {
 
   // A focused preview is already about the one booth you asked for: it orbits
   // and nothing else, so there is no second way to choose a stand.
-  if (focus && o.standEdit) {
+  if (onMap) { /* the host picks on its own map layers */ } else if (focus && o.standEdit) {
     canvas.addEventListener('pointerdown', onPropDown);
     canvas.addEventListener('pointermove', onPropMove);
     canvas.addEventListener('pointerup', onPropUp);
@@ -551,11 +560,12 @@ export function createScene(M, canvas, opts) {
   // panel. Everything that changes the picture calls draw() itself.
   let queued = false;
   function draw() {
+    if (onMap) { o.map.triggerRepaint(); return; }
     if (queued) return;
     queued = true;
     requestAnimationFrame(() => { queued = false; renderer.render(scene, camera); });
   }
-  controls.addEventListener('change', draw);
+  if (controls) controls.addEventListener('change', draw);
 
   function resize() {
     const r = canvas.parentElement ? canvas.parentElement.getBoundingClientRect() : canvas.getBoundingClientRect();
@@ -565,11 +575,32 @@ export function createScene(M, canvas, opts) {
     camera.updateProjectionMatrix();
     draw();
   }
-  const ro = new ResizeObserver(resize);
-  if (canvas.parentElement) ro.observe(canvas.parentElement);
+  const ro = onMap ? null : new ResizeObserver(resize);
+  if (ro && canvas.parentElement) ro.observe(canvas.parentElement);
+
+  const layerId = 'booth-scene-3d';
+  if (onMap) {
+    o.map.addLayer({
+      id: layerId, type: 'custom', renderingMode: '3d',
+      onAdd(map, gl) {
+        renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
+        renderer.autoClear = false;
+      },
+      render(gl, args) {
+        // MapLibre 5 hands the matrix in args; 4 handed it as the argument itself.
+        const mm = (args && args.defaultProjectionData && args.defaultProjectionData.mainMatrix) || args;
+        camera.projectionMatrix = new THREE.Matrix4().fromArray(mm).multiply(o.toMercator);
+        // A level drawn y-up mirrors the hall, which turns every face inside out
+        // to three's culling: both sides, so the walls stand whichever way it is.
+        scene.traverse((n) => { if (n.material) (Array.isArray(n.material) ? n.material : [n.material]).forEach((m) => { m.side = THREE.DoubleSide; }); });
+        renderer.resetState();
+        renderer.render(scene, camera);
+      },
+    }, o.beforeId);
+  }
 
   build();
-  resize();
+  if (!onMap) resize();
   draw();
 
   return {
@@ -593,7 +624,8 @@ export function createScene(M, canvas, opts) {
     // before they start killing the oldest, and switching halls or reopening
     // the picker would burn through them.
     dispose() {
-      ro.disconnect();
+      if (ro) ro.disconnect();
+      if (onMap && o.map.getLayer(layerId)) o.map.removeLayer(layerId);
       canvas.removeEventListener('pointerdown', onDown);
       canvas.removeEventListener('pointermove', onMoveEvt);
       canvas.removeEventListener('pointerup', onUp);
@@ -601,11 +633,12 @@ export function createScene(M, canvas, opts) {
       canvas.removeEventListener('pointermove', onPropMove);
       canvas.removeEventListener('pointerup', onPropUp);
       canvas.removeEventListener('pointerleave', onLeave);
-      controls.dispose();
+      if (controls) controls.dispose();
       clearStands();
       floor.geometry.dispose(); floorMat.dispose();
       mark.geometry.dispose(); mark.material.dispose();
-      renderer.dispose();
+      // On a map the GL context is the map's: dropping it would kill the map.
+      if (renderer && !onMap) renderer.dispose();
     },
   };
 }

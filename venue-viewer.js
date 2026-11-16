@@ -8,7 +8,7 @@
 // It never guesses a position. A start point is a scanned sign (?from=<code>)
 // or something the visitor picked, and the chip says which -- the web does no
 // positioning beyond anchors (VENUE_MAPS_2.md section 5.2).
-import { applyAffine, levelAffine } from '/georef.js';
+import { applyAffine, levelAffine, applyPlacement } from '/georef.js';
 import { venueRoute, directions } from '/wayfind.js';
 
 // The five chips. A category is a set of package categories, because an
@@ -742,7 +742,7 @@ function renderCtrl() {
 // A view mode over the directory rows (/api/floorplan): booth-scene.js builds
 // the hall the organizer laid out, the same scene the Floor plan tab mounts.
 // Clicking a stand opens the same card; the map stays underneath for 2D.
-const v3 = { on: false, scene: null, token: null };
+const v3 = { on: false, scene: null, token: null, view: null };
 const COLORS3D = () => ({ available: '#1f9d68', reserved: '#e08a1e', sold: C.colors.primary, blocked: '#9aa0a6', wall: '#e9e9ef', floor: C.colors.surface });
 // shortcut: one hall at a time, the open stand's or else the first on this
 // level; add a hall switch if a level ever holds several halls in 3D.
@@ -759,6 +759,12 @@ function hall3d() {
 function drop3d() {
   if (v3.token) v3.token.dead = true;
   v3.token = null;
+  // Back to the flat, north-locked map the 2D view is.
+  if (v3.view && map) {
+    map.easeTo({ pitch: 0, bearing: v3.view.bearing, duration: 400 });
+    map.dragRotate.disable(); map.touchPitch.disable(); map.touchZoomRotate.disableRotation();
+    v3.view = null;
+  }
   // A WebGL context per mount: browsers keep about 16 before killing the oldest.
   if (v3.scene) { try { v3.scene.dispose(); } catch (e) { /* already gone */ } v3.scene = null; }
   const el = $('vv-3d');
@@ -772,10 +778,14 @@ function show3d(on, solo) {
   if (on && !h) v3.on = false;
   renderCtrl();
   if (!v3.on) return;
+  const token = v3.token = {};
+  // The whole hall stands on the map itself, on the plan and the streets, when
+  // the package says where the hall sits. A single-stand preview keeps its pad.
+  const onMap = !solo && map && mapOk && hallOnMap(h.hall.id);
+  if (onMap) return mountOnMap(h, onMap, token);
   const stage = document.createElement('div');
   stage.id = 'vv-3d'; stage.className = 'vv-3d';
   $('vv-map').after(stage);
-  const token = v3.token = {};
   import('/booth-scene.js').then((BS) => {
     if (token.dead) return null;
     if (!BS.canRender()) throw new Error('no webgl');
@@ -798,6 +808,39 @@ function show3d(on, solo) {
     if (solo) return show3d(false);
     stage.innerHTML = '<div class="vv-mapmsg">' + esc(S.no3d) + '</div>';
     setTimeout(() => { if (v3.token === token) show3d(false); }, 1500);
+  });
+}
+
+// Hall metres (x across, z down the plan, y up) -> MapLibre mercator, through
+// the hall's placement on the level and the level onto the earth: the same
+// chain the 2D booths take (venue-package.js boxToLevelPolygon), so each 3D
+// stand stands on its own flat outline.
+function hallOnMap(id) {
+  const hp = (pkg.halls || []).find((x) => x.id === id && x.level_id === st.level);
+  const lv = hp && levelOf(st.level);
+  if (!lv) return null;
+  const aff = affOf(lv), MC = window.maplibregl.MercatorCoordinate;
+  return (x, z) => { const g = applyAffine(aff, applyPlacement(hp.transform, { x, y: z })); return MC.fromLngLat([g.lng, g.lat]); };
+}
+function mountOnMap(h, merc, token) {
+  import('/booth-scene.js').then((BS) => BS.loadThree().then((M) => {
+    if (token.dead) return;
+    const o = merc(0, 0), ex = merc(1, 0), ez = merc(0, 1), up = o.meterInMercatorCoordinateUnits();
+    const toMercator = new M.THREE.Matrix4().set(
+      ex.x - o.x, 0, ez.x - o.x, o.x,
+      ex.y - o.y, 0, ez.y - o.y, o.y,
+      0, up, 0, 0,
+      0, 0, 0, 1);
+    v3.view = { bearing: map.getBearing() };
+    map.dragRotate.enable(); map.touchPitch.enable(); map.touchZoomRotate.enableRotation();
+    v3.scene = BS.createScene(M, null, {
+      map, toMercator, hall: h.hall, booths: h.booths, colors: COLORS3D(), accent: C.colors.accent,
+    });
+    map.easeTo({ pitch: 55, duration: 600 });
+  })).catch(() => {
+    if (token.dead) return;
+    note(S.no3d);
+    show3d(false);
   });
 }
 
@@ -928,7 +971,7 @@ function cardHtml(p) {
   const prods = x.products || [];
   if (prods.length) {
     h += '<div class="vv-h">' + esc(S.products) + '</div><ul class="vv-list">' + prods.map((r) => '<li class="vv-item">' +
-      (http(r.image_url) ? '<img class="vv-logo" src="' + esc(r.image_url) + '" alt="" loading="lazy" />' : '<span class="vv-ico">▫</span>') +
+      (http(r.image_url) ? '<img class="vv-prod" src="' + esc(r.image_url) + '" alt="" loading="lazy" />' : '<span class="vv-ico">▫</span>') +
       '<span><bdi class="vv-t">' + esc(r.name) + '</bdi>' + (r.price != null ? '<span class="vv-s">' + esc(money(Number(r.price), r.currency)) + '</span>' : '') + '</span></li>').join('') + '</ul>';
   }
   // A shared stand: the others listed on it, each a tap away from its own card.

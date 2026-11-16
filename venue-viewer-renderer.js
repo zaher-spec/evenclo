@@ -296,6 +296,8 @@ button.vv-tag:hover, .vv-tag.on { background: color-mix(in srgb, var(--vv-primar
 .vv-about img, .vv-logo { flex: none; object-fit: contain; background: #fff; border: 1px solid var(--vv-line); border-radius: 8px; }
 .vv-about img { width: 88px; max-height: 64px; padding: 4px; }
 .vv-logo { width: 44px; height: 32px; padding: 2px; }
+/* A product is a photo, not a logo: cropped to fill, big enough to tell apart. */
+.vv-prod { flex: none; width: 72px; height: 54px; object-fit: cover; border-radius: 8px; border: 1px solid var(--vv-line); }
 .vv-video { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; margin-top: 12px; }
 .vv-gal { display: flex; gap: 8px; overflow-x: auto; margin-top: 12px; }
 .vv-gal img { flex: none; height: 120px; border-radius: 10px; }
