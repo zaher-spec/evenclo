@@ -548,7 +548,7 @@ function addLayers() {
   L({ id:'tool-line', type:'line', source:'tool', filter:isLine, paint:{ 'line-color':C.em, 'line-width':2.5, 'line-dasharray':[2, 1] } });
   L({ id:'tool-pt', type:'circle', source:'tool', filter:isPt, paint:{ 'circle-radius':['case', ['has', 'n'], 11, 7], 'circle-color':['match', ['get', 'role'], 'cp-open', '#fff', C.em], 'circle-stroke-color':['match', ['get', 'role'], 'cp-open', C.em, '#fff'], 'circle-stroke-width':2.5 } });
   L({ id:'tool-num', type:'symbol', source:'tool', filter:['has', 'n'], layout:{ 'text-field':['to-string', ['get', 'n']], 'text-font':FONT, 'text-size':11, 'text-allow-overlap':true }, paint:{ 'text-color':['match', ['get', 'role'], 'cp-open', C.em, '#fff'] } });
-  L({ id:'handles', type:'circle', source:'handles', paint:{ 'circle-radius':coarse ? 14 : 9, 'circle-color':['match', ['get', 'role'], 'rot', C.pu, 'heading', C.pu, C.em], 'circle-stroke-color':'#fff', 'circle-stroke-width':3 } });
+  L({ id:'handles', type:'circle', source:'handles', paint:{ 'circle-radius':coarse ? 14 : 9, 'circle-color':['match', ['get', 'role'], 'rot', C.pu, 'grot', C.pu, 'heading', C.pu, C.em], 'circle-stroke-color':'#fff', 'circle-stroke-width':3 } });
 }
 const PICK = ['f-pt', 'f-wall', 'f-line', 'f-unit', 'f-obst', 'f-closure'];
 
@@ -616,6 +616,10 @@ function renderMap() {
     const h = placeHandles(S.place);
     handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, h.rot) }, properties:{ role:'rot' } });
     handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, h.scale) }, properties:{ role:'scale' } });
+  }
+  if (S.tool === 'georef' && anchored(l) && !S.readonly) {
+    handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, { x:W / 2, y:-Math.max(3, H * 0.08) }) }, properties:{ role:'grot' } });
+    handles.push({ type:'Feature', geometry:{ type:'Point', coordinates:ll(c, { x:W, y:H }) }, properties:{ role:'gscale' } });
   }
   const aSel = S.anchorSel && anchorsAll().find(a => a.id === S.anchorSel);
   if (aSel && aSel.level_id === l.id && S.mode === 'event' && !S.readonly) {
@@ -1063,6 +1067,8 @@ map.on('click', e => {
       S.measure = S.measure.length >= 2 ? [lp] : [...S.measure, lp];
       S.panel = 'scale'; return renderAll();
     case 'georef':
+      // A placed building is dragged, not tapped: points only once "Place it by hand" is open.
+      if (anchored(l) && !(document.querySelector('details[data-hand]') || {}).open) return;
       if (!S.geo) openGeoref();
       S.geo.cps.push({ x:lp.x, y:lp.y, lng:NaN, lat:NaN });
       renderAll();
@@ -1115,6 +1121,7 @@ function onDown(e) {
   if (h) {
     e.preventDefault();
     const role = h.properties.role;
+    if (role === 'grot' || role === 'gscale') return beginGeoDrag(role, e.lngLat);
     if (role === 'heading') {
       const a = anchorsAll().find(x => x.id === S.anchorSel);
       return beginDrag(ll2 => { const p = lngLatToLevel(ll2); a.heading_deg = Math.round((Math.atan2(p.x - a.x, -(p.y - a.y)) * 180 / Math.PI + 360) % 360); renderMap(); },
@@ -1128,6 +1135,11 @@ function onDown(e) {
       else setAboutCentre(p, Number(p.t.rot) || 0, Math.max(0.05, Math.hypot(q.x - c0.x, q.y - c0.y) / half));
       p.dirty = true; renderMap(); renderInspector();
     });
+  }
+  if (S.tool === 'georef' && anchored(lvl()) && !(document.querySelector('details[data-hand]') || {}).open
+      && map.queryRenderedFeatures(e.point, { layers:['frame-fill'] }).length) {
+    e.preventDefault();
+    return beginGeoDrag('move', e.lngLat);
   }
   if (S.place && (S.tool === 'hall' || S.tool === 'room')) {
     const hit = map.queryRenderedFeatures(e.point, { layers:['p-fill'] }).find(f => f.properties.id === S.place.id);
@@ -1400,22 +1412,54 @@ async function placeVenue(pl) {
 }
 // Move or turn a placed building a little: every georeferenced level of its
 // building, about the reference level's centre, so the floors stay stacked.
+const geoCentre = l => applyAffine(affineOf(l), { x:widthOf(l) / 2, y:heightOf(l) / 2 });
+// Ground move of control points about c: turn r (rad), grow k, then shift de/dn metres.
+function movedCps(cps, c, de, dn, r, k = 1) {
+  return cps.map(p => {
+    const d = enuFromLngLat(c, p), e = k * (d.e * Math.cos(r) - d.n * Math.sin(r)) + de, n = k * (d.e * Math.sin(r) + d.n * Math.cos(r)) + dn;
+    const q = lngLatFromEnu(c, { e, n });
+    return { ...p, lat:Math.round(q.lat * 1e7) / 1e7, lng:Math.round(q.lng * 1e7) / 1e7 };
+  });
+}
 async function nudgeGeoref(de, dn, drDeg) {
   const l = lvl();
   if (!anchored(l)) return;
-  const c = applyAffine(affineOf(l), { x:widthOf(l) / 2, y:heightOf(l) / 2 }), r = drDeg * Math.PI / 180;
-  const move = (p) => {
-    const d = enuFromLngLat(c, p), e = d.e * Math.cos(r) - d.n * Math.sin(r) + de, n = d.e * Math.sin(r) + d.n * Math.cos(r) + dn;
-    const q = lngLatFromEnu(c, { e, n });
-    return { ...p, lat:Math.round(q.lat * 1e7) / 1e7, lng:Math.round(q.lng * 1e7) / 1e7 };
-  };
+  const c = geoCentre(l), r = drDeg * Math.PI / 180;
   try {
     for (const x of S.studio.levels.filter(x => x.building_id === l.building_id && anchored(x))) {
-      const next = await api(`/venue-levels/${x.id}`, { method:'PATCH', body:{ georef:{ model:x.georef.model || 'similarity', control_points:x.georef.control_points.map(move) } } });
+      const next = await api(`/venue-levels/${x.id}`, { method:'PATCH', body:{ georef:{ model:x.georef.model || 'similarity', control_points:movedCps(x.georef.control_points, c, de, dn, r) } } });
       if (next && next.id) Object.assign(x, next);
     }
     planKey = ''; renderMap();
   } catch (e) { toast(e.message, true); }
+}
+// Paint-style: drag the plan to move it, the top knob to turn it, the corner to
+// resize it. Previewed on this level; on release move/turn go to every level of
+// the building (like the nudge buttons), and a resize becomes the level's metres.
+function beginGeoDrag(role, start) {
+  const l = lvl(), g0 = l.georef, c = geoCentre(l), model = g0.model || 'similarity';
+  const s0 = enuFromLngLat(c, start), a0 = Math.atan2(s0.n, s0.e), d0 = Math.hypot(s0.e, s0.n) || 1;
+  let m = { de:0, dn:0, r:0, k:1 };
+  const preview = () => {
+    const cps = movedCps(g0.control_points, c, m.de, m.dn, m.r, m.k);
+    l.georef = { ...g0, ...fitGeoref(cps, origin(), model), control_points:cps };
+    planKey = ''; renderMap();
+  };
+  beginDrag(ll2 => {
+    const q = enuFromLngLat(c, ll2);
+    if (role === 'move') m = { ...m, de:q.e - s0.e, dn:q.n - s0.n };
+    else if (role === 'grot') m = { ...m, r:Math.atan2(q.n, q.e) - a0 };
+    else m = { ...m, k:Math.max(0.2, Math.min(5, Math.hypot(q.e, q.n) / d0)) };
+    preview();
+  }, async () => {
+    l.georef = g0;
+    if (role !== 'gscale') return nudgeGeoref(m.de, m.dn, m.r * 180 / Math.PI);
+    if (Math.abs(m.k - 1) < 0.005) return renderMap();
+    // shortcut: resize rescales this level only; other floors of the building keep their size until resized too.
+    const cps = movedCps(g0.control_points, c, 0, 0, 0, m.k).map(p => ({ ...p, x:r2(p.x * m.k), y:r2(p.y * m.k) }));
+    if (await rescaleLevel(m.k, { width_m:r2(widthOf(l) * m.k), scale_source:'georef', georef:{ model, control_points:cps } }))
+      toast(`Now ${fmtM(widthOf(l))} wide`);
+  });
 }
 
 let satMap = null;
@@ -1982,11 +2026,11 @@ const P_RENDER = {
         <button class="btn btn-primary" data-act="loc-find"${L0.busy ? ' disabled' : ''}>${L0.busy ? 'Finding…' : 'Find'}</button></div>
       ${L0.msg ? `<div class="note ${L0.err ? 'bad' : 'info'}" style="margin-top:8px">${esc(L0.msg)}</div>` : ''}
       ${(L0.places || []).length > 1 ? `<div style="margin-top:8px">${L0.places.map((pl, i) => `<button class="list-item" data-act="loc-pick" data-i="${i}" style="width:100%;text-align:start"><div class="main">${esc(pl.label)}</div></button>`).join('')}</div>` : ''}
-      ${anchored(lvl()) ? `<div class="hint" style="margin-top:10px">Not quite on the building? Nudge it:</div>
+      ${anchored(lvl()) ? `<div class="hint" style="margin-top:10px">Not quite on the building? Drag the plan to move it, the round knob above it to turn it, the corner knob to resize it. Or nudge it:</div>
         <div class="row" style="margin-top:6px;flex-wrap:wrap;gap:6px">${[['↑', 0, 2, 0, 'North 2 m'], ['↓', 0, -2, 0, 'South 2 m'], ['←', -2, 0, 0, 'West 2 m'], ['→', 2, 0, 0, 'East 2 m'], ['⟲', 0, 0, 2, 'Turn 2° anticlockwise'], ['⟳', 0, 0, -2, 'Turn 2° clockwise']]
           .map(([g, de, dn, dr, t]) => `<button class="btn btn-sm" data-act="geo-nudge" data-de="${de}" data-dn="${dn}" data-dr="${dr}" title="${t}" aria-label="${t}">${g}</button>`).join('')}</div>` : ''}
     </section>`;
-    return find + `<details class="blk"${g.cps.length ? ' open' : ''}><summary><b>Place it by hand</b></summary><section class="blk"><h3>Put this level on the earth</h3>
+    return find + `<details class="blk" data-hand${g.cps.length ? ' open' : ''}><summary><b>Place it by hand</b></summary><section class="blk"><h3>Put this level on the earth</h3>
       <div class="hint">Optional: needed for GPS hand-over and IMDF export, not for publishing. Tap a point on the plan, then ${SATELLITE_TILES ? 'the same point on the imagery' : 'paste its “lat, lng” from any map app'}. Spread the points out; three or more.</div>
       <label for="geo-model">Fit</label><select id="geo-model" data-act-change="geo-model"><option value="similarity"${g.model === 'similarity' ? ' selected' : ''}>Similarity (move, turn, scale) — 2+ points</option><option value="affine"${g.model === 'affine' ? ' selected' : ''}>Affine (also skew) — 3+ points</option></select>
       <div style="margin-top:10px">${g.cps.map((p, i) => `<div class="list-item" style="cursor:default"><span class="cp-num">${i + 1}</span>
