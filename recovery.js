@@ -19,6 +19,11 @@ export const FIRST_AFTER_MIN = 60;
 export const SECOND_AFTER_MIN = 24 * 60;
 export const KEEP_DAYS = 14;
 
+// SQL over a registrants row `r`: this person is registered, not merely an
+// unpaid checkout. Checkout writes a pending row before the gateway; until the
+// order is paid, the draft (and its reminders) is what brings them back.
+const REGISTERED = `(r.order_id IS NULL OR r.payment_status = 'paid')`;
+
 // Pure: which reminder (1 or 2) a draft is due, or 0.
 export function reminderDue(draft, now = new Date()) {
   const idle = (now - new Date(draft.last_reminded_at || draft.last_saved_at)) / 60000;
@@ -42,9 +47,11 @@ export function cleanDraftValues(values) {
 export async function saveDraft(pool, event, { email, values, attendee_type_id, lang }) {
   const data = { attendee_type_id: /^[0-9a-f-]{36}$/i.test(attendee_type_id || '') ? attendee_type_id : null,
     values: cleanDraftValues(values) };
-  // Someone already registered under this address has nothing to finish.
+  // Someone already registered under this address has nothing to finish. An
+  // unpaid checkout row is not a registration: its buyer may be back to retry.
   const { rows: done } = await pool.query(
-    `SELECT 1 FROM registrants WHERE event_id = $1 AND lower(email) = lower($2) LIMIT 1`, [event.id, email]);
+    `SELECT 1 FROM registrants r WHERE r.event_id = $1 AND lower(r.email) = lower($2) AND ${REGISTERED} LIMIT 1`,
+    [event.id, email]);
   if (done.length) return;
   await pool.query(
     `INSERT INTO registration_drafts (event_id, email, data, token, lang)
@@ -101,10 +108,15 @@ export async function runRecovery(pool, { now = new Date(), send = sendRawEmail,
   // app, an import) is finished, not abandoned.
   await pool.query(
     `DELETE FROM registration_drafts d USING registrants r
-      WHERE r.event_id = d.event_id AND lower(r.email) = lower(d.email)`);
+      WHERE r.event_id = d.event_id AND lower(r.email) = lower(d.email) AND ${REGISTERED}`);
+  // A payment still inside its hold is someone mid-checkout (a bank transfer
+  // holds for a week): no "finish registering" while they are paying.
   const { rows } = await pool.query(
     `SELECT d.*, e.title, e.slug, e.personalization FROM registration_drafts d JOIN events e ON e.id = d.event_id
       WHERE d.reminders_sent < 2 AND COALESCE(d.last_reminded_at, d.last_saved_at) < now() - interval '60 minutes'
+        AND NOT EXISTS (SELECT 1 FROM registrants r JOIN orders o ON o.id = r.order_id
+                         WHERE r.event_id = d.event_id AND lower(r.email) = lower(d.email)
+                           AND o.status = 'pending' AND o.hold_expires_at > now())
       ORDER BY d.last_saved_at LIMIT $1`, [limit]);
   let sent = 0;
   for (const d of rows) {

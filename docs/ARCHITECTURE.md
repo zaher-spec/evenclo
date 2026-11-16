@@ -153,6 +153,16 @@ branding. `test-skin.mjs` covers both sheets.
 
 `payments/index.js` is a provider registry (`paymob`, deprecated `paymob_legacy`, `manual_transfer`, plus unimplemented stubs) behind a common adapter interface (`validateConfig`, `testConnection`, `createCheckout`, `verifyWebhook`, `refund`) so checkout/UI code never special-cases a provider. Gateway credentials are stored encrypted (`crypto-util.js`, AES-256-GCM keyed by `PAYMENT_ENC_KEY`) — never log or return plaintext credentials, use `maskSecret()` for display.
 
+**A failed payment never locks the address out.** `registrants` is `UNIQUE (event_id, email)`
+and checkout writes a pending registrant before the gateway, so a retry used to hit the
+constraint and 500. Checkout now looks for that row first: the buyer's own attempt whose order
+`failed`, `expired` or outlived its hold is **reused** (same row, new order, old answers and old
+unpaid guests replaced); a payment still inside its hold is a 409 "still in progress"; anything
+else is a 409 "already registered". Reused rather than deleted because a gateway can still
+report "paid" on the old order, and settlement must find the person. `expireHolds` cancels a
+failed order's people as well as an expired one's, so neither holds an attendee-type capacity
+seat. `scripts/test-checkout-retry.mjs` holds all of it.
+
 **Every price is explainable on the page** (migration 109). `payments/pricing.js#resolvePrice`
 is the one function that prices a ticket line, and it takes only the ticket, its price steps,
 the time, the count taken and the quantity: nothing about the buyer, so two people buying the
@@ -2138,8 +2148,10 @@ each claimed by a conditional UPDATE before it is sent; the email has the event'
 `/register?resume=<token>` link and nothing else: no discount, no countdown. A registration under
 that address, on either door, deletes the draft and leaves an address-free row in
 `registration_recoveries`; the sweep also deletes drafts whose address registered some other way
-and every draft 14 days after its last save. A checkout that reaches the gateway counts as
-finished (`shortcut:` in routes/tickets.js).
+and every draft 14 days after its last save. A checkout finishes the draft only when its order
+is **paid** (`settlePaidOrder`): an unpaid checkout row is not "registered" for any of the
+above (`REGISTERED` in recovery.js), and no reminder goes out while that payment is still
+inside its hold, so a declined card or an abandoned gateway gets the same two reminders.
 
 **Subject-line tests** (migration 112, `subject-test.js`) ride a scheduled email: up to three extra
 subjects, a test group of `test_pct` (20%) picked by a stable hash and split evenly, then after

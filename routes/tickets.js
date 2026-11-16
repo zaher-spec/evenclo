@@ -897,17 +897,55 @@ export function paymentsPublicRoutes(pool) {
         const d = await resolveDiscount(client, ev.id, req.body.discount_code, totals.total, now);
         if (!d.ok) { await client.query('ROLLBACK'); return res.status(409).json({ error: d.error }); }
       }
+      // registrants is UNIQUE (event_id, email) and the row below is written
+      // before the gateway, so a buyer's own declined, abandoned or lapsed
+      // attempt is still here when they try again. Every such retry used to be
+      // a 500: one failed card locked the address out of the event. That row is
+      // REUSED, not deleted, because a gateway can still report "paid" on the
+      // old order (Paymob lets a buyer retry inside one payment) and settling it
+      // must find the person. Anything else under the address is a real
+      // registration, or a payment still inside its hold.
+      const prior = (await client.query(
+        `SELECT r.id, r.payment_status, r.group_leader_id, r.order_id, o.status AS order_status, o.hold_expires_at
+           FROM registrants r LEFT JOIN orders o ON o.id = r.order_id
+          WHERE r.event_id = $1 AND lower(r.email) = lower($2)
+          FOR UPDATE OF r`, [ev.id, buyer.email])).rows[0];
+      const lapsed = !!(prior && prior.order_status && prior.payment_status !== 'paid' && !prior.group_leader_id
+        && (prior.order_status === 'failed' || prior.order_status === 'expired'
+          || (prior.order_status === 'pending' && new Date(prior.hold_expires_at) < now)));
+      if (prior && !lapsed) {
+        await client.query('ROLLBACK');
+        const inFlight = prior.order_status === 'pending' && prior.payment_status !== 'paid';
+        return res.status(409).json({ error: inFlight
+          ? tr(req.lang, 'A payment for this email is still in progress. Finish it, or try again once it has expired.')
+          : tr(req.lang, 'This email is already registered') });
+      }
       // reserved registrant (not confirmed until paid)
-      const reg = (await client.query(
-        `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
-           attendee_type_id, status, payment_status, qr_code, ticket_id, ip_address, lang)
-         VALUES ($1,$2,$3,$4,$5,$6,'pending','pending',$7,$8,$9,$10) RETURNING *`,
-        // buyer.phone was gathered by the form and dropped on the floor here too.
-        // lang picks the confirmation email's language; group members inherit it.
-        [ev.id, buyer.email, buyer.full_name, normalizePhone(buyer.phone) || buyer.phone || null,
-         !!(buyer.whatsapp_opt_in && ev.whatsapp_enabled),
-         attendee_type_id || null, crypto.randomUUID(), lineItems[0].ticket_id, req.ip || null,
-         req.lang === 'ar' ? 'ar' : 'en'])).rows[0];
+      // buyer.phone was gathered by the form and dropped on the floor here too.
+      // lang picks the confirmation email's language; group members inherit it.
+      const person = [buyer.full_name, normalizePhone(buyer.phone) || buyer.phone || null,
+        !!(buyer.whatsapp_opt_in && ev.whatsapp_enabled), attendee_type_id || null,
+        lineItems[0].ticket_id, req.ip || null, req.lang === 'ar' ? 'ar' : 'en'];
+      let reg;
+      if (lapsed) {
+        // The dead attempt's guests were unpaid seats on that order; this
+        // attempt brings its own list, and its answers replace the old ones.
+        // shortcut: a late "paid" on the old order confirms the buyer but not guests removed here; refund or re-add them by hand if it happens.
+        await client.query(
+          `DELETE FROM registrants WHERE group_leader_id = $1 AND order_id = $2 AND payment_status IS DISTINCT FROM 'paid'`,
+          [prior.id, prior.order_id]);
+        await client.query(`DELETE FROM registration_responses WHERE registrant_id = $1`, [prior.id]);
+        reg = (await client.query(
+          `UPDATE registrants SET full_name = $2, phone = $3, whatsapp_opt_in = $4, attendee_type_id = $5,
+             status = 'pending', payment_status = 'pending', ticket_id = $6, ip_address = $7, lang = $8
+            WHERE id = $1 RETURNING *`, [prior.id, ...person])).rows[0];
+      } else {
+        reg = (await client.query(
+          `INSERT INTO registrants (event_id, email, full_name, phone, whatsapp_opt_in,
+             attendee_type_id, ticket_id, ip_address, lang, status, payment_status, qr_code)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending','pending',$10) RETURNING *`,
+          [ev.id, buyer.email, ...person, crypto.randomUUID()])).rows[0];
+      }
       const bad = await saveRegistrationAnswers(client, {
         eventId: ev.id, registrantId: reg.id, fields, responses, lang: req.lang });
       if (bad) {
@@ -915,8 +953,9 @@ export function paymentsPublicRoutes(pool) {
         return res.status(bad.status).json({ error: bad.error, errors: bad.errors });
       }
       await linkVisitor(client, req, ev, reg.id);
-      // shortcut: reaching the gateway finishes the draft, so a failed payment gets no reminder; remind on expired holds if recovery data shows it matters.
-      await completeDraft(client, ev.id, buyer.email);
+      // The draft is finished at settlement, not here: a buyer whose card is
+      // declined or who leaves the gateway keeps their "email me a link"
+      // reminders (recovery.js holds them while this payment is in its hold).
       const holdExpires = new Date(now.getTime() + (adapter.holdMinutes || HOLD_MINUTES) * 60000);
       const order = (await client.query(
         `INSERT INTO orders (event_id, registrant_id, buyer_name, buyer_email, status, currency, subtotal, tax_amount, total, discount_code_id, discount_amount, provider, provider_id, idempotency_key, hold_expires_at, price_breakdown)
@@ -1305,7 +1344,10 @@ async function markOfferDone(db, offerId, registrantId) {
 // up. A booth stays 'held' until this runs, so it must run.
 export async function expireHolds(pool) {
   const { rowCount } = await pool.query(`UPDATE orders SET status = 'expired', updated_at = now() WHERE status = 'pending' AND hold_expires_at < now()`);
-  await pool.query(`UPDATE registrants r SET status = 'cancelled' FROM orders o WHERE r.order_id = o.id AND o.status = 'expired' AND r.status = 'pending'`);
+  // A FAILED order's people too: left 'pending' they held an attendee-type
+  // capacity seat for good (the capacity count includes pending). Settling a
+  // late "paid" on either still confirms the buyer.
+  await pool.query(`UPDATE registrants r SET status = 'cancelled' FROM orders o WHERE r.order_id = o.id AND o.status IN ('expired', 'failed') AND r.status = 'pending'`);
   // Same sweep frees lapsed booth holds rather than adding a second cron.
   const freed = await releaseExpiredExhibitorHolds(pool);
   // ...and abandoned product checkouts, for the same reason.
@@ -1356,6 +1398,11 @@ export async function settlePaidOrder(pool, order, verified) {
     else await client.query(
       `UPDATE registrants SET status = 'confirmed', payment_status = 'paid'
         WHERE id = $1 OR group_leader_id = $1`, [order.registrant_id]);
+    // A ticket order finishes the buyer's abandoned-registration draft now that
+    // it is paid. An add-on, a booth or a fee is not a registration.
+    if (order.registrant_id && order.kind !== 'addon' && order.buyer_email) {
+      await completeDraft(client, order.event_id, order.buyer_email);
+    }
     // Count the promo redemption exactly once, now that the order is really paid.
     await recordRedemption(client, order);
     // Booth/sponsorship orders confirm their packages and allocate the floor.

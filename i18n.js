@@ -267,6 +267,7 @@ const AR = {
   "That code isn't valid.": 'هذا الكود غير صالح.',
   'Could not check that code.': 'تعذر التحقق من الكود.',
   'This email is already registered': 'هذا البريد الإلكتروني مسجل بالفعل',
+  'A payment for this email is still in progress. Finish it, or try again once it has expired.': 'لا تزال عملية دفع لهذا البريد الإلكتروني قيد التنفيذ. أكملها، أو حاول مرة أخرى بعد انتهاء صلاحيتها.',
   'Please enter a valid email address': 'يرجى إدخال بريد إلكتروني صحيح',
   'Please enter a valid URL (include https://)': 'يرجى إدخال رابط صحيح (مع https://)',
 
