@@ -36,6 +36,8 @@ node scripts/test-email-lang.mjs     # each sender family, to an Arabic recipien
                                      # Arabic, right to left, Arabic links
 node scripts/test-email-template-keys.mjs  # every editable email: in email-defaults.js
                                      # and the editor, Arabic present, same tags
+node scripts/test-email-failures.mjs # (DB) a failed ticket email is logged, listed on the
+                                     # overview until a resend succeeds; tenant-scoped
 node scripts/test-registrants-columns.mjs  # no query reads a column `registrants`
                                      # does not have (it is registered_at, never
                                      # created_at)

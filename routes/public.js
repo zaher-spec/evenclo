@@ -2,13 +2,12 @@ import express from 'express';
 import { randomUUID } from 'crypto';
 import { normalizePhone } from '../whatsapp.js';
 import { issueShareGrant, shareLinkFor } from './share.js';
-import { sendConfirmationEmail } from '../email.js';
-import { sendConfirmationViaOverride, sendRegistrationStatusEmail } from '../email-templates.js';
+import { sendTicketEmail, logEmail, sendRegistrationStatusEmail } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken, isEmail } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
 import { bookFromRegistration, meetingSettings } from '../meetings.js';
-import { t, localeFor } from '../i18n.js';
+import { t } from '../i18n.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { normalizeParty, createParty } from '../group-registration.js';
@@ -53,27 +52,20 @@ export default function publicRoutes(pool) {
   // copy per caller is how the coordinator ends up on a different template from
   // their colleagues. Never awaited — a mail outage must not fail a
   // registration — and sendRawEmail reports its own failures (error-reporting).
-  function sendTicket(event, reg, groupSize = 0) {
-    sendConfirmationViaOverride(pool, event, reg).then(r => {
-      if (r) { if (!r.ok) console.error('Email failed for', reg.id, r.error); return; }
-      // no override for this event — use the built-in template
-      sendConfirmationEmail({
-        toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
-        eventTitle: event.title,
-        eventVenue: [event.venue_name, event.venue_city].filter(Boolean).join(', '),
-        eventDate: event.starts_at
-          ? new Date(event.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' })
-          : null,
-        lang: reg.lang,
-        // Only the coordinator is told about the group screen. A member's mail
-        // is about their own ticket, and pointing them at a page listing their
-        // colleagues would be the wrong thing to publish and the wrong thing to
-        // ask them to manage.
-        groupLink: groupSize > 1 && reg.qr_code ? groupLinkFor(event, reg.qr_code, reg.lang) : null,
-        groupSize,
-        shareLink: reg.status === 'confirmed' ? shareLinkFor(event, reg.qr_code) : null,
-      }).then(r2 => { if (!r2.ok) console.error('Email failed for', reg.id, r2.error); });
+  // Not awaited by the caller: the response has already gone. The log row is
+  // how a bounced ticket reaches the organizer (the overview's failed-email
+  // banner), instead of ending as a line on stderr.
+  async function sendTicket(event, reg, groupSize = 0) {
+    const r = await sendTicketEmail(pool, event, reg, {
+      // Only the coordinator is told about the group screen. A member's mail
+      // is about their own ticket, and pointing them at a page listing their
+      // colleagues would be the wrong thing to publish and the wrong thing to
+      // ask them to manage.
+      groupLink: groupSize > 1 && reg.qr_code ? groupLinkFor(event, reg.qr_code, reg.lang) : null,
+      groupSize,
+      shareLink: reg.status === 'confirmed' ? shareLinkFor(event, reg.qr_code) : null,
     });
+    await logEmail(pool, event.id, reg.id, 'confirmation', `Your ticket for ${event.title}`, r);
   }
 
   router.get('/event', eventAccessGuard, async (req, res, next) => {
@@ -360,11 +352,13 @@ export default function publicRoutes(pool) {
       // twenty of them in the coordinator's inbox is twenty forwards they have
       // to do by hand.
       if (initialStatus === 'confirmed') {
-        for (const r of [reg, ...members]) sendTicket(req.event, r, r.id === reg.id ? 1 + members.length : 0);
+        for (const r of [reg, ...members]) sendTicket(req.event, r, r.id === reg.id ? 1 + members.length : 0)
+          .catch(e => console.error('ticket email', r.id, e.message));
       } else {
         // Awaiting approval: say it arrived, or they hear nothing until approved.
         for (const r of [reg, ...members]) {
           sendRegistrationStatusEmail(pool, req.event, r, initialStatus)
+            .then(sent => sent && logEmail(pool, req.event.id, r.id, 'registration_' + initialStatus, initialStatus, sent))
             .catch(e => console.error('pending email', r.id, e.message));
         }
       }

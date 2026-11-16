@@ -1,6 +1,6 @@
 // Delivery 3: DB-backed email templates shared by public registration,
 // resends, approvals, waitlist promotions, and campaigns.
-import { generateQrCodePng } from './email.js';
+import { generateQrCodePng, sendConfirmationEmail } from './email.js';
 import { reportError } from './error-reporting.js';
 import { assignTest, pickWinner } from './subject-test.js';
 import { surveyLinkFor } from './survey-model.js';
@@ -215,6 +215,38 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
       ? { ok: true, id: data[0]._id || null }
       : fail(JSON.stringify(data).slice(0, 300));
   } catch (e) { return fail(e.message); }
+}
+
+// The ticket email, one way for every caller: the event's override when it has
+// one, the built-in template otherwise. Never throws. Free registration, paid
+// settlement and the organizer's resend all came through three hand-copied
+// versions of this, and only the resend left a trace the organizer could see.
+export async function sendTicketEmail(pool, ev, reg, { groupLink = null, groupSize = 0, shareLink = null } = {}) {
+  try {
+    const viaOverride = await sendConfirmationViaOverride(pool, ev, reg);
+    if (viaOverride) return viaOverride;
+    return await sendConfirmationEmail({
+      toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
+      eventTitle: ev.title, eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
+      eventDate: ev.starts_at
+        ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' })
+        : null,
+      lang: reg.lang, groupLink, groupSize, shareLink,
+    });
+  } catch (e) { return { ok: false, error: e.message }; }
+}
+
+// One row per send in communications_log, which is what the attendee drawer and
+// the overview's failed-email banner read. Never throws: a log row must not
+// turn a sent email into a failed request.
+export async function logEmail(pool, eventId, registrantId, template, subject, result, userId = null) {
+  try {
+    await pool.query(
+      `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error, sent_by, provider_message_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [eventId, registrantId, template, subject, result && result.ok !== false ? 'sent' : 'failed',
+       result && result.error ? String(result.error).slice(0, 500) : null, userId, (result && result.id) || null]);
+  } catch (e) { try { reportError(e, { kind: 'email-log' }); } catch (e2) {} }
 }
 
 // Send the confirmation using the event's override when one exists;

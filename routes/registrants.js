@@ -3,14 +3,12 @@ import { auditLog } from '../audit.js';
 import { toCsv } from '../csv-util.js';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, isEmail, ownRoutes } from '../auth.js';
-import { sendConfirmationEmail } from '../email.js';
-import { renderMergeTags, sendRawEmail, sendConfirmationViaOverride, sendRegistrationStatusEmail, qrImagesFor, dirWrap } from '../email-templates.js';
+import { renderMergeTags, sendRawEmail, sendTicketEmail, logEmail, sendRegistrationStatusEmail, qrImagesFor, dirWrap } from '../email-templates.js';
 import { SEAT_LABEL_SQL } from './seating-admin.js';
 import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 import { applyLocalFields, safeTz } from '../tz.js';
-import { localeFor } from '../i18n.js';
 import { BUILTIN_EMAIL_DEFAULTS } from '../email-defaults.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { streamPrivateFile, deletePrivateFile } from '../private-upload.js';
@@ -489,27 +487,9 @@ export default function registrantsRoutes(pool) {
   });
 
   // ---------- bulk email ----------
-  async function safeSendConfirmation(ev, reg) {
-    try {
-      const viaOverride = await sendConfirmationViaOverride(pool, ev, reg);
-      if (viaOverride) return viaOverride;
-      return await sendConfirmationEmail({
-        toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code,
-        eventTitle: ev.title, eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
-        eventDate: ev.starts_at
-          ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' })
-          : null,
-        lang: reg.lang,
-      });
-    } catch (e) { return { ok: false, error: e.message }; }
-  }
-  async function logComm(eventId, regId, template, subject, result, userId) {
-    await pool.query(
-      `INSERT INTO communications_log (event_id, registrant_id, template, subject, status, error, sent_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [eventId, regId, template, subject, result && result.ok !== false ? 'sent' : 'failed',
-       result && result.error ? String(result.error).slice(0, 500) : null, userId || null]);
-  }
+  const safeSendConfirmation = (ev, reg) => sendTicketEmail(pool, ev, reg);
+  const logComm = (eventId, regId, template, subject, result, userId) =>
+    logEmail(pool, eventId, regId, template, subject, result, userId);
   function mergeTags(str, reg, ev) {
     const first = (reg.full_name || '').split(/\s+/)[0] || '';
     const qrImg = reg.qr_code
@@ -615,6 +595,25 @@ export default function registrantsRoutes(pool) {
         `SELECT template, subject, status, error, sent_at FROM communications_log
          WHERE registrant_id = $1 ORDER BY sent_at DESC LIMIT 50`, [req.params.id]);
       res.json(rows);
+    } catch (err) { next(err); }
+  });
+
+  // People whose most recent email of a kind did not go out, last 30 days. A
+  // later successful resend clears them, so the list is what is still wrong.
+  router.get('/events/:eventId/email-failures', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const { rows } = await pool.query(
+        `SELECT * FROM (
+           SELECT DISTINCT ON (c.registrant_id, c.template)
+                  c.registrant_id, c.template, c.status, c.error, c.sent_at, r.full_name, r.email
+             FROM communications_log c
+             JOIN registrants r ON r.id = c.registrant_id AND r.event_id = c.event_id
+            WHERE c.event_id = $1 AND c.sent_at > now() - interval '30 days'
+            ORDER BY c.registrant_id, c.template, c.sent_at DESC) last
+          WHERE status = 'failed' ORDER BY sent_at DESC LIMIT 200`, [ev.id]);
+      res.json({ count: rows.length, failures: rows });
     } catch (err) { next(err); }
   });
 

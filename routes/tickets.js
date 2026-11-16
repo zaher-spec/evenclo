@@ -5,9 +5,7 @@ import { issueShareGrant, shareLinkFor } from './share.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
 import { resolvePrice, isOnSale, computeOrder, emailMeetsProof, proofError, isWorkEmail } from '../payments/pricing.js';
-import { sendConfirmationViaOverride } from '../email-templates.js';
-import { sendConfirmationEmail } from '../email.js';
-import { localeFor } from '../i18n.js';
+import { sendTicketEmail, logEmail } from '../email-templates.js';
 import { normalizePhone } from '../whatsapp.js';
 import { applyLocalFields } from '../tz.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
@@ -1411,12 +1409,7 @@ export async function settlePaidOrder(pool, order, verified) {
       // A paid attendee is a registration; the pending row created at checkout
       // was not one yet, which is why this fires here and not at the INSERT.
       fireWebhooks(pool, ev.id, 'registration.created', { registrant: registrantPayload(reg), order_id: order.id });
-      const overridden = await sendConfirmationViaOverride(pool, ev, reg);
-      if (!overridden) await sendConfirmationEmail({
-        toEmail: reg.email, toName: reg.full_name, qrCodeValue: reg.qr_code, eventTitle: ev.title,
-        eventVenue: [ev.venue_name, ev.venue_city].filter(Boolean).join(', '),
-        eventDate: ev.starts_at ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' }) : null,
-        lang: reg.lang,
+      const sent = await sendTicketEmail(pool, ev, reg, {
         // The buyer, and only the buyer, is pointed at the group screen — the
         // query above puts them first. A colleague's mail is about their own
         // ticket.
@@ -1424,6 +1417,7 @@ export async function settlePaidOrder(pool, order, verified) {
         groupSize: reg.id === party[0].id ? party.length : 0,
         shareLink: shareLinkFor(ev, reg.qr_code),
       });
+      await logEmail(pool, ev.id, reg.id, 'confirmation', `Your ticket for ${ev.title}`, sent);
     }
   } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }
 }

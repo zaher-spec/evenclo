@@ -678,6 +678,10 @@
 .ov-stat b { display: block; font-size: 32px; font-weight: 800; letter-spacing: -0.04em; line-height: 1.05; font-variant-numeric: tabular-nums; }
 .ov-stat span { display: block; margin-top: 6px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-2); }
 
+.ov-mailfail { border-color: var(--danger); }
+.ov-mailfail-row { display: flex; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
+.ov-mailfail-row:last-child { border-bottom: none; }
+.ov-mailfail-row .err { color: var(--ink-2); margin-inline-start: auto; text-align: end; overflow-wrap: anywhere; }
 .ov-check { display: flex; align-items: center; gap: 12px; padding: 12px 2px; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; }
 .ov-check-row { display: flex; align-items: center; gap: 9px; padding: 7px 2px; font-size: 13.5px; cursor: pointer; }
 .ov-check-row input { width: auto; margin: 0; }
@@ -806,6 +810,20 @@
         <div class="tx-actions"><a class="btn" id="ov-site" href="#" target="_blank" rel="noopener">View site</a></div>
       </div>
 
+      <div class="ov-card ov-mailfail" id="ov-mailfail" style="display:none;margin-bottom:16px;">
+        <div class="ovx-card-h"><h3 id="ov-mailfail-h"></h3><span class="sub">Last 30 days</span></div>
+        <div id="ov-mailfail-list"></div>
+        <div style="display:flex;gap:10px;align-items:center;margin-top:12px;">
+          <button class="btn btn-primary btn-sm" id="ov-mailfail-resend">Resend their tickets</button>
+          <span class="sub" id="ov-mailfail-msg"></span>
+        </div>
+      </div>
+
+      <div class="ov-card" id="ov-setup" style="margin-bottom:16px;">
+        <div class="ovx-card-h"><h3>Setup checklist</h3><span class="sub" id="ov-setup-n"></span></div>
+        <div id="ov-checklist"><p class="sub">Loading…</p></div>
+      </div>
+
       <div class="tx-kpis">
         <div class="tx-kpi hero"><span class="k-l">Registrations</span><span class="k-v" id="ov-regs">–</span><span class="k-f" id="ov-regs-f">&nbsp;</span></div>
         <div class="tx-kpi"><span class="k-l">Confirmed</span><span class="k-v" id="ov-conf">–</span><span class="k-f" id="ov-conf-f">&nbsp;</span></div>
@@ -822,11 +840,6 @@
           <div class="ovx-card-h"><h3>By attendee type</h3></div>
           <div id="ov-types"><p class="sub">Loading…</p></div>
         </div>
-      </div>
-
-      <div class="ov-card" id="ov-setup" style="margin-bottom:16px;">
-        <div class="ovx-card-h"><h3>Setup checklist</h3><span class="sub" id="ov-setup-n"></span></div>
-        <div id="ov-checklist"><p class="sub">Loading…</p></div>
       </div>
 
       <h2 class="ovx-sec">Event settings</h2>
@@ -1438,6 +1451,41 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     document.getElementById('ov-logo-msg').textContent = 'Logo cleared — hit Save details to apply.';
   });
 
+  // The dashboard lives on dashboard.<base>; this page is on the event's own
+  // subdomain. The bare base is the marketing site, not the dashboard.
+  const dashUrl = (p) => `${location.protocol}//dashboard.${BASE_DOMAIN}${location.port ? ':' + location.port : ''}${p}`;
+
+  // Emails whose latest attempt failed (routes/registrants.js#email-failures).
+  // Hidden when there are none; a ticket that never arrived is the most common
+  // "I registered but got nothing" call, so it sits above everything else.
+  function paintMailFailures(ev, data) {
+    const box = document.getElementById('ov-mailfail');
+    const list = (data && data.failures) || [];
+    if (!list.length) { box.style.display = 'none'; return; }
+    const people = new Set(list.map(f => f.registrant_id)).size;
+    const tickets = [...new Set(list.filter(f => f.template === 'confirmation').map(f => f.registrant_id))];
+    document.getElementById('ov-mailfail-h').textContent =
+      `${people} ${people === 1 ? 'person' : 'people'} did not get an email`;
+    document.getElementById('ov-mailfail-list').innerHTML = list.slice(0, 6).map(f => `
+      <div class="ov-mailfail-row">
+        <span><strong>${escapeHtml(f.full_name || '')}</strong> &middot; ${escapeHtml(f.email || '')}</span>
+        <span class="err">${escapeHtml(f.template === 'confirmation' ? 'Ticket' : f.template)}: ${escapeHtml(String(f.error || 'not sent').slice(0, 120))}</span>
+      </div>`).join('') + (list.length > 6 ? `<p class="sub" style="margin:8px 0 0;">and ${list.length - 6} more</p>` : '');
+    const btn = document.getElementById('ov-mailfail-resend');
+    const msg = document.getElementById('ov-mailfail-msg');
+    btn.style.display = tickets.length ? '' : 'none';
+    msg.textContent = tickets.length ? 'Check each address first: a mistyped one fails again.' : '';
+    btn.onclick = async () => {
+      btn.disabled = true; msg.textContent = 'Sending…';
+      try {
+        const r = await api(`/events/${ev.id}/registrants2/email`, { method: 'POST', body: { ids: tickets, kind: 'confirmation' } });
+        msg.textContent = `${r.sent} sent, ${r.failed} failed.`;
+        paintMailFailures(ev, await api(`/events/${ev.id}/email-failures`).catch(() => null));
+      } catch (e) { msg.textContent = e.message || 'Could not send.'; }
+      btn.disabled = false;
+    };
+  }
+
   async function loadOverview() {
     const ev = currentEvent;
     if (!ev) return;
@@ -1458,7 +1506,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     // limit=1: the reports send their rows too, and the overview wants only
     // the tiles and the charts — the same definitions reports.html shows, so
     // the two screens can never disagree about a count.
-    const [stats, pages, types, team, regRep, ordRep, pay] = await Promise.all([
+    const [stats, pages, types, team, regRep, ordRep, pay, tickets, mailFail] = await Promise.all([
       grab(`/events/${ev.id}/checkin/stats`, null),
       grab(`/events/${ev.id}/pages`, []),
       grab(`/events/${ev.id}/attendee-types2`, []),
@@ -1466,7 +1514,10 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       grab(`/events/${ev.id}/reports/registrations?limit=1`, null),
       grab(`/events/${ev.id}/reports/orders?limit=1`, null),
       grab(`/events/${ev.id}/payment-settings`, null),
+      grab(`/events/${ev.id}/tickets`, []),
+      grab(`/events/${ev.id}/email-failures`, null),
     ]);
+    paintMailFailures(ev, mailFail);
     if (stats) {
       document.getElementById('ov-regs').textContent = fmtN(stats.total);
       document.getElementById('ov-conf').textContent = fmtN(stats.confirmed);
@@ -1474,12 +1525,19 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     }
     paintOverviewNumbers(ev, stats, regRep, ordRep, pay);
     const published = pages.some(p => p.published_at);
+    // A paid ticket with nowhere to pay is the costliest silent gap: the page
+    // is live, the ticket shows, and checkout refuses every buyer. Only asked
+    // when the event actually sells something.
+    const onSale = (tickets || []).filter(t => t.visible !== false && !t.disabled);
+    const sellsPaid = onSale.some(t => Number(t.base_price) > 0 || (t.phases || []).some(p => Number(p.price) > 0));
+    const canTakeMoney = !!(pay && (pay.enabled_providers || []).length);
     const items = [
       { done: !!(ev.title && ev.starts_at && ev.venue_name), label: 'Complete event details (name, date, venue)', action: null },
       { done: published, label: 'Publish your landing page', action: () => openPageEditorRouter(ev) },
-      { done: types.length > 0, label: 'Configure your registration form & ticket types', action: () => fbOpen(ev.id) },
-      { done: (stats && stats.total > 0), label: 'Receive your first registration (try a test one)', action: () => window.open(`https://${ev.slug}.${BASE_DOMAIN}/`, '_blank') },
-      { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => window.location.href = `https://${BASE_DOMAIN}/dashboard.html` },
+      { done: types.length > 0, label: 'Set up your registration form and attendee types', action: () => fbOpen(ev.id) },
+      ...(sellsPaid ? [{ done: canTakeMoney, label: 'Turn on a payment method, or no one can buy your paid tickets', action: () => { window.location.href = dashUrl(`/tickets?event=${ev.id}`); } }] : []),
+      { done: (stats && stats.total > 0), label: 'Register yourself as a test, and check the ticket email arrives', action: () => window.open(`https://${ev.slug}.${BASE_DOMAIN}/register`, '_blank') },
+      { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => { window.location.href = dashUrl(`/team?event=${ev.id}`); } },
     ];
     const left = items.filter(i => !i.done).length;
     // Done is done: the checklist is for an event being set up, and a finished

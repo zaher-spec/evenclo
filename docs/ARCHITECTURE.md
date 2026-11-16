@@ -2362,6 +2362,15 @@ property with no database and no network.
 `scripts/test-error-reporting.mjs` asserts both properties with no database and
 no network by swapping `process.stderr.write`.
 
+**Every ticket email leaves a `communications_log` row.** Free registration,
+paid settlement and the organizer's resend/approve all go through
+`email-templates.js#sendTicketEmail` (override template, else the built-in) and
+`logEmail`. Before that, only the organizer's own resends were logged, so a
+bounced first ticket was a stderr line nobody read. The overview reads
+`GET /events/:id/email-failures` (latest attempt per person and kind, last 30
+days, failed only) and offers a one-click resend; a later success clears the
+person. `scripts/test-email-failures.mjs` holds it.
+
 `GET /_healthz` is the uptime-check target — above `resolveEvent` so it answers
 on the bare Cloud Run URL, and it runs `SELECT 1` on purpose: a probe that stays
 green while Postgres is unreachable is answering a question nobody asked.
