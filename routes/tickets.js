@@ -12,7 +12,7 @@ import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitor
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
-import { normalizeParty, partySizeError, createParty } from '../group-registration.js';
+import { normalizeParty, partySizeError, createParty, partyTaken } from '../group-registration.js';
 import { groupLinkFor } from './group.js';
 import { validateSubmission } from '../form-renderer.js';
 import { saveRegistrationAnswers } from '../registration-answers.js';
@@ -783,7 +783,8 @@ export function paymentsPublicRoutes(pool) {
       // before the gateway is touched, because the cheapest place to reject a
       // duplicate address is before anybody has been sent to Paymob.
       const group = normalizeParty(party, { leaderEmail: buyer.email });
-      if (group.error) return res.status(422).json({ error: group.error });
+      // party: true sends the form back to the step where the names are typed.
+      if (group.error) return res.status(422).json({ error: group.error, party: true });
 
       const settings = (await client.query(`SELECT * FROM event_payment_settings WHERE event_id = $1`, [ev.id])).rows[0] || { currency: 'EGP', tax_enabled: false };
       // provider must be enabled for this event
@@ -840,7 +841,7 @@ export function paymentsPublicRoutes(pool) {
       if (group.members.length) {
         const qtyTotal = lineItems.reduce((n, li) => n + li.quantity, 0);
         const bad = partySizeError(qtyTotal, group.members.length);
-        if (bad) return res.status(422).json({ error: bad });
+        if (bad) return res.status(422).json({ error: bad, party: true });
       }
 
       const totals = computeOrder(lineItems, settings);
@@ -970,6 +971,14 @@ export function paymentsPublicRoutes(pool) {
       // hold. They are 'pending' exactly as the buyer is: settlement confirms
       // the party, the expire-holds sweep cancels it, and both already act on
       // order_id — which is why neither needed teaching about groups.
+      // After a lapsed attempt's own unpaid guests were cleared above, so the
+      // same colleagues can be named again on the retry.
+      const taken = await partyTaken(client, ev.id, group.members);
+      if (taken) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ party: true,
+          error: `${tr(req.lang, 'Person')} ${taken.index}: ${tf(req.lang, '{email} is already registered for this event.', { email: taken.email })}` });
+      }
       if (group.members.length) {
         await createParty(client, ev, { ...reg, ticket_id: lineItems[0].ticket_id }, group.members,
           { status: 'pending', paymentStatus: 'pending', orderId: order.id });

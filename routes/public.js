@@ -7,10 +7,10 @@ import { linkInvitationOnRegister } from '../invitations.js';
 import { readToken, isEmail } from '../auth.js';
 import { validateSubmission } from '../form-renderer.js';
 import { bookFromRegistration, meetingSettings } from '../meetings.js';
-import { t } from '../i18n.js';
+import { t, tf } from '../i18n.js';
 import { rateLimitMiddleware, looksAutomated } from '../bot-protection.js';
 import { fireWebhooks, registrantPayload } from '../webhooks.js';
-import { normalizeParty, createParty } from '../group-registration.js';
+import { normalizeParty, createParty, partyTaken } from '../group-registration.js';
 import { groupLinkFor } from './group.js';
 import multer from 'multer';
 import { validatePrivateFile, uploadPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
@@ -211,9 +211,10 @@ export default function publicRoutes(pool) {
       // written so a duplicate address on person 14 costs nothing, and checked
       // here rather than after the insert so the whole party is one decision.
       const group = normalizeParty(party, { leaderEmail: email });
+      // party: true sends the form back to the step where the names are typed.
       if (group.error) {
         await client.query('ROLLBACK');
-        return res.status(422).json({ error: group.error });
+        return res.status(422).json({ error: group.error, party: true });
       }
       const partySize = 1 + group.members.length;
 
@@ -321,6 +322,12 @@ export default function publicRoutes(pool) {
       // leaving sixteen registered and a coordinator who thinks they failed.
       // They inherit the coordinator's attendee type and status — an event that
       // approves registrations approves the party, not just whoever typed it.
+      const taken = await partyTaken(client, req.event.id, group.members);
+      if (taken) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ party: true,
+          error: `${t(req.lang, 'Person')} ${taken.index}: ${tf(req.lang, '{email} is already registered for this event.', { email: taken.email })}` });
+      }
       const members = group.members.length
         ? await createParty(client, req.event, reg, group.members, { status: initialStatus })
         : [];

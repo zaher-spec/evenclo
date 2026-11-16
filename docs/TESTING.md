@@ -36,6 +36,8 @@ node scripts/test-email-lang.mjs     # each sender family, to an Arabic recipien
                                      # Arabic, right to left, Arabic links
 node scripts/test-email-template-keys.mjs  # every editable email: in email-defaults.js
                                      # and the editor, Arabic present, same tags
+node scripts/test-group-registration-db.mjs # (DB) a free delegation really inserts (payment_status
+                                     # 'free'); a registered colleague is a named 409, party: true
 node scripts/test-checkout-retry.mjs # (DB) a declined/expired payment can be retried with the
                                      # same email; in-hold is 409; reminders resume after a failure
 node scripts/test-email-failures.mjs # (DB) a failed ticket email is logged, listed on the

@@ -93,12 +93,31 @@ export function partySizeError(quantity, memberCount) {
   return `You selected ${q} ticket${q === 1 ? '' : 's'} but entered ${people} ${people === 1 ? 'person' : 'people'} including yourself. They have to match.`;
 }
 
+// The first colleague already registered for this event, as { index, email }
+// (index counts the coordinator as person 1, like the form), or null. Asked
+// before createParty, whose INSERT would otherwise hit UNIQUE (event_id, email):
+// a 500 on the paid door and an unnamed "already registered" on the free one,
+// leaving the coordinator to guess which of twenty addresses it meant.
+export async function partyTaken(db, eventId, members) {
+  if (!members.length) return null;
+  const keys = members.map(m => String(m.email).trim().toLowerCase());
+  const { rows } = await db.query(
+    `SELECT lower(email) AS k FROM registrants WHERE event_id = $1 AND lower(email) = ANY($2::text[])`, [eventId, keys]);
+  if (!rows.length) return null;
+  const hit = new Set(rows.map(r => r.k));
+  const i = keys.findIndex(k => hit.has(k));
+  return { index: i + 2, email: members[i].email };
+}
+
 // ── the insert ──────────────────────────────────────────────
 // Runs on the CALLER'S client, inside the caller's transaction, on purpose: a
 // duplicate address on person 17 has to take persons 1-16 and the coordinator
 // down with it. Half a delegation is not a smaller delegation, it is a support
 // ticket.
-export async function createParty(client, event, leader, members, { status, paymentStatus = null, orderId = null } = {}) {
+// paymentStatus defaults to the column's own default. It was null, and the
+// column is NOT NULL DEFAULT 'free', so every FREE group registration (the only
+// caller that leaves it out) answered 500 and registered nobody.
+export async function createParty(client, event, leader, members, { status, paymentStatus = 'free', orderId = null } = {}) {
   const out = [];
   for (const m of members) {
     const { rows } = await client.query(

@@ -273,6 +273,17 @@ The organizer sees it as **`registered_by`** in the attendee CSV and a "Booked
 by" line in the list, which is the column a ministry asks for when reconciling
 one invoice against twenty badges.
 
+**Every refusal about a person in the party carries `party: true`** (both doors), and the form
+answers it by reopening the names step with what was typed, the server's message on top. It used
+to land on the pay step, where `partyCache` stopped the names step ever reopening: a delegation
+with one bad address had no way forward but a reload. `partyTaken()` names the first colleague
+already registered before `createParty` inserts, which on the paid door was a 500. The step also
+checks each address as it is left (format, duplicates, the type's email domains).
+
+`createParty`'s `paymentStatus` defaults to `'free'`, the column's own default. It was `null`
+against a `NOT NULL` column, so every free group registration answered 500 and wrote nobody;
+`scripts/test-group-registration-db.mjs` now drives the real insert.
+
 ## Timezones
 
 **Every schedule and timing in an event is the venue's clock**, never the

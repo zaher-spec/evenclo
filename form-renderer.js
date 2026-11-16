@@ -385,6 +385,9 @@ ${SHARE_CSS}
 .erf-type-card.selected { border-color: var(--erf-accent); background: color-mix(in srgb, var(--erf-accent) 8%, var(--erf-surface)); }
 .erf-type-card-name { font-size: 14px; font-weight: 700; color: var(--erf-text); margin-bottom: 3px; }
 .erf-type-card-desc { font-size: 12px; color: var(--erf-muted); }
+.erf-party-row-err { font-size: 12px; color: #ff5e7e; margin: 4px 0 0; }
+.erf-party-row-err:empty { display: none; }
+.erf-party-row.has-error input[data-p=email] { border-color: #ff5e7e; }
 .erf-type-card-note { font-size: 11.5px; color: var(--erf-muted); margin-top: 6px; }
 .erf-type-card-full { color: #ff5e7e; font-weight: 700; }
 .erf-type-card.erf-type-full { opacity: .55; cursor: not-allowed; }
@@ -1126,13 +1129,16 @@ ${FORM_LOGIC_SRC}
     if (ticketPhaseEl) ticketPhaseEl.style.display = 'none';
     if (payPhaseEl) payPhaseEl.style.display = 'none';
     var rows = '';
+    // Reopened after the server refused a name: what was typed comes back.
+    var prev = partyDraft || [];
     for (var i = 2; i <= selQty; i++) {
+      var pv = prev[i - 2] || {};
       rows += '<div class="erf-party-row" data-party-row>'
         + '<div class="erf-party-n">' + ${J('Person')} + ' ' + i + '</div>'
         + '<div class="erf-party-grid">'
-        + '<input type="text" data-p="full_name" placeholder="' + ${J('Full name')} + '" autocomplete="off" />'
-        + '<input type="email" data-p="email" placeholder="' + ${J('Email')} + '" autocomplete="off" />'
-        + '</div></div>';
+        + '<input type="text" data-p="full_name" placeholder="' + ${J('Full name')} + '" autocomplete="off" value="' + escHtml(pv.full_name || '') + '" />'
+        + '<input type="email" data-p="email" placeholder="' + ${J('Email')} + '" autocomplete="off" value="' + escHtml(pv.email || '') + '" />'
+        + '</div><p class="erf-party-row-err" role="alert" aria-live="polite"></p></div>';
     }
     partyPhaseEl.innerHTML = '<div class="erf-step-title">' + ${J('Who else are you registering?')} + '</div>'
       + '<p class="erf-helper" style="margin:-6px 0 14px">' + ${J('Each person needs their own email address — it is where their ticket and QR code go.')} + '</p>'
@@ -1141,6 +1147,40 @@ ${FORM_LOGIC_SRC}
       + '<div class="erf-nav"><button type="button" class="erf-btn erf-btn-primary erf-btn-block" id="' + formId + '_party_cont">' + ${J('Continue →')} + '</button></div>';
     partyPhaseEl.style.display = '';
     qs('#' + formId + '_party_cont').addEventListener('click', onPartyContinue);
+    // Each address is checked when it is left, so a mistake on row 14 shows on
+    // row 14 rather than as one refusal for the whole group at the end.
+    qsa('[data-party-row] [data-p=email]', partyPhaseEl).forEach(function(inp){
+      inp.addEventListener('change', function(){ partyRowError(inp.closest('[data-party-row]'), partyCheck(inp.value, inp)); });
+    });
+    if (partyNotice) { var pe = qs('#' + formId + '_party_err'); if (pe) { pe.textContent = partyNotice; pe.style.display = 'block'; } partyNotice = ''; }
+  }
+  var partyDraft = null, partyNotice = '';
+  // The server's rules (group-registration.js#normalizeParty and the type's
+  // email proof), asked here first. The server still decides.
+  function partyCheck(mail, self){
+    var m = String(mail || '').trim().toLowerCase();
+    if (!m) return '';
+    // No backslashes: this sits in a template literal, which would eat them.
+    var at = m.indexOf('@'), dot = m.lastIndexOf('.');
+    if (m.indexOf(' ') >= 0 || at < 1 || at !== m.lastIndexOf('@') || dot < at + 2 || dot === m.length - 1) return ${J('that is not a valid email address.')};
+    var mine = String((buyerCache && buyerCache.email) || '').trim().toLowerCase();
+    var dup = m === mine || qsa('[data-party-row] [data-p=email]', partyPhaseEl).some(function(o){
+      return o !== self && String(o.value || '').trim().toLowerCase() === m; });
+    if (dup) return ${J('this address is already used by someone else in this group.')};
+    return proofMiss(m);
+  }
+  function partyRowError(row, msg){
+    if (!row) return;
+    var out = qs('.erf-party-row-err', row);
+    row.classList.toggle('has-error', !!msg);
+    if (out) out.textContent = msg || '';
+  }
+  // The server refused a name (already registered, a duplicate it caught):
+  // back to the names, with them kept, instead of a dead end on the pay step.
+  function reopenParty(message){
+    partyDraft = partyCache; partyCache = null; partyNotice = message || '';
+    if (payPhaseEl) payPhaseEl.style.display = 'none';
+    showPartyPhase();
   }
 
   function onPartyContinue(){
@@ -1155,6 +1195,13 @@ ${FORM_LOGIC_SRC}
       // here so the buyer is not sent to a gateway to be told about row 14.
       if (!name.trim() || !mail.trim()) {
         if (err) { err.textContent = ${J('Person')} + ' ' + (i + 2) + ': ' + ${J('enter a name and an email address.')}; err.style.display = 'block'; }
+        return;
+      }
+      var bad = partyCheck(mail, qs('[data-p=email]', rows[i]));
+      partyRowError(rows[i], bad);
+      if (bad) {
+        if (err) { err.textContent = ${J('Person')} + ' ' + (i + 2) + ': ' + bad; err.style.display = 'block'; }
+        var bi = qs('[data-p=email]', rows[i]); if (bi) bi.focus();
         return;
       }
       people.push({ full_name: name.trim(), email: mail.trim() });
@@ -1258,6 +1305,7 @@ ${FORM_LOGIC_SRC}
         if (appliedCode) { linkCode = appliedCode; appliedCode = ''; discountAmt = 0; }
         showPayPhase(); return;
       }
+      if (!res.ok && res.data && res.data.party && partyCache) { reopenParty(res.data.error); return; }
       if (!res.ok) throw new Error(res.data.error || ${J('Could not start payment')}); window.location.href = res.data.redirect_url; })
     .catch(function(e){ if (err){ err.textContent = e.message + ' ' + ${J('Please try again.')}; err.style.display = 'block'; } if (btn){ btn.disabled = false; btn.textContent = ${J('Retry payment')}; } });
   }
@@ -1327,6 +1375,11 @@ ${FORM_LOGIC_SRC}
         form_elapsed_ms: (Date.now() - (window.__ERF_T0 || Date.now())) })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
+      if (!result.ok && result.data && result.data.party && partyCache) {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = ${JSON.stringify(submitLabelText)}; }
+        if (formEl) formEl.style.display = 'none';
+        reopenParty(result.data.error); return;
+      }
       // capacity_full is a code, not a sentence: it was shown to the attendee as is.
       if (result.data && result.data.error === 'capacity_full') throw new Error(result.data.seats_left > 0
         ? fillT(${J('Only {n} places are left for this registration type.')}, { n: result.data.seats_left })
