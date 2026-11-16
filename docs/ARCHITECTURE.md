@@ -153,6 +153,14 @@ branding. `test-skin.mjs` covers both sheets.
 
 `payments/index.js` is a provider registry (`paymob`, deprecated `paymob_legacy`, `manual_transfer`, plus unimplemented stubs) behind a common adapter interface (`validateConfig`, `testConnection`, `createCheckout`, `verifyWebhook`, `refund`) so checkout/UI code never special-cases a provider. Gateway credentials are stored encrypted (`crypto-util.js`, AES-256-GCM keyed by `PAYMENT_ENC_KEY`) — never log or return plaintext credentials, use `maskSecret()` for display.
 
+**The type picker says what will be refused before anyone types.** `/register` counts each
+capped attendee type with `routes/public.js#typeSeatsTaken`, the same `HOLDS_TYPE_SEAT` rule
+the free registration endpoint enforces (cancelled people no longer hold a seat): a full type
+is greyed out, a nearly full one says how many places are left, and a type with
+`proof_email_domains` names its domains. The form checks the domain as the address is typed and
+again before submit, with a client copy of `emailMeetsProof`; the server still decides.
+`capacity_full` from the endpoint is now a sentence, not the raw code.
+
 **A failed payment never locks the address out.** `registrants` is `UNIQUE (event_id, email)`
 and checkout writes a pending registrant before the gateway, so a retry used to hit the
 constraint and 500. Checkout now looks for that row first: the buyer's own attempt whose order

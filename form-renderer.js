@@ -15,6 +15,7 @@ import { parseNationalId } from './national-id.js';
 import { PROVIDER_ICONS } from './share-card.js';
 import { FREEMAIL_DOMAINS } from './payments/pricing.js';
 import { settingsOf } from './personalize.js';
+import { scriptJson } from './script-json.js';
 
 // The same evaluator, as text, for the browser. Read once at module load and
 // stripped of its `export` keywords — there is no bundler here, and shipping a
@@ -44,6 +45,8 @@ function T(s) { return t(LANG, s); }
 // dictionary stays on the server; only the resolved strings ship. JSON.stringify
 // handles the quoting, so Arabic text containing an apostrophe can't break out.
 function J(s) { return JSON.stringify(T(s)); }
+// A member/student type's email domains (payments/pricing.js#emailMeetsProof).
+const proofOf = (t) => (Array.isArray(t.proof_email_domains) ? t.proof_email_domains : []).filter(Boolean);
 
 // The "I'm attending" buttons (routes/share.js). One client function for both
 // thank-you screens — the free form's and the paid return page's — so they
@@ -382,6 +385,11 @@ ${SHARE_CSS}
 .erf-type-card.selected { border-color: var(--erf-accent); background: color-mix(in srgb, var(--erf-accent) 8%, var(--erf-surface)); }
 .erf-type-card-name { font-size: 14px; font-weight: 700; color: var(--erf-text); margin-bottom: 3px; }
 .erf-type-card-desc { font-size: 12px; color: var(--erf-muted); }
+.erf-type-card-note { font-size: 11.5px; color: var(--erf-muted); margin-top: 6px; }
+.erf-type-card-full { color: #ff5e7e; font-weight: 700; }
+.erf-type-card.erf-type-full { opacity: .55; cursor: not-allowed; }
+.erf-type-card.erf-type-full:hover { border-color: var(--erf-border); transform: none; }
+.erf-type-closed { font-size: 14px; font-weight: 700; color: #ff5e7e; margin: 0 0 16px; }
 .erf-type-card-price { font-size: 13px; font-weight: 700; color: var(--erf-accent); margin-top: 4px; }
 .erf-ticket-phase, .erf-pay-phase { margin-top: 4px; }
 .erf-ticket-card { border: 2px solid var(--erf-border); border-radius: 12px; padding: 14px 16px; margin-bottom: 10px; cursor: pointer; display: flex; align-items: center; gap: 14px; transition: border-color .12s; }
@@ -431,7 +439,7 @@ function whatsappConsentHtml(event, fields, formId) {
       </div>`;
 }
 
-export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null, resume = null, currency = 'EGP' }) {
+export function renderFormHtml({ event, types, steps, fields, preview = false, previewApiBase = '', embed = false, invite = null, query = {}, lang = 'en', share = null, resume = null, currency = 'EGP', typeTaken = null }) {
   // The Exhibitor category belongs to the exhibitor portal's staff-badge flow,
   // never to the attendee form — otherwise a brand-new event whose only
   // category is Exhibitor silently registers every attendee as one. Filtered
@@ -541,18 +549,34 @@ export function renderFormHtml({ event, types, steps, fields, preview = false, p
   const css = rootCss + FORM_CSS + displayCss + extraCss + customCss;
 
   // ---- attendee type selector ----
+  // What decides an answer before anyone types: a type that is full, nearly
+  // full, or only for addresses at certain domains. Each used to surface only
+  // as a refusal after the whole form was filled in. typeTaken is null in the
+  // editor preview, which then shows no counts.
+  const seatsLeft = (t) => (typeTaken && t.capacity != null) ? Math.max(0, t.capacity - (typeTaken[t.id] || 0)) : null;
+  const typeNote = (t) => {
+    const left = seatsLeft(t);
+    const doms = proofOf(t);
+    return [
+      left === 0 ? `<div class="erf-type-card-note erf-type-card-full">${esc(T('Full'))}</div>`
+        : left != null && left <= 10 ? `<div class="erf-type-card-note">${esc(T('{n} places left').replace('{n}', left))}</div>` : '',
+      doms.length ? `<div class="erf-type-card-note">${esc(T('For email addresses at {domains}').replace('{domains}', doms.join(', ')))}</div>` : '',
+    ].join('');
+  };
+  const onlyTypeFull = types.length === 1 && seatsLeft(types[0]) === 0;
   const typeSelector = types.length > 1 ? `
     <div id="${formId}_type_section">
       <div class="erf-step-title">${esc(T('Select your registration type'))}</div>
       <div class="erf-type-selector" id="${formId}_types">
         ${types.map(raw => { const t2 = localize(raw, LANG, ['name', 'description']); return `
-          <div class="erf-type-card" data-type-id="${escAttr(raw.id)}" data-type-name="${escAttr(raw.name)}" role="button" tabindex="0">
+          <div class="erf-type-card${seatsLeft(raw) === 0 ? ' erf-type-full' : ''}" data-type-id="${escAttr(raw.id)}" data-type-name="${escAttr(raw.name)}" role="button" tabindex="0"${seatsLeft(raw) === 0 ? ' aria-disabled="true"' : ''}>
             <div class="erf-type-card-name">${esc(t2.name)}</div>
             ${t2.description ? `<div class="erf-type-card-desc">${esc(t2.description)}</div>` : ''}
             <div class="erf-type-card-price">${Number(raw.price) > 0
               // The event's currency, as the ticket cards show it. This printed "$"
               // on every event, EGP ones included.
               ? `${esc(currency)} ${Number(raw.price).toLocaleString('en', { maximumFractionDigits: 2 })}` : esc(T('Free'))}</div>
+            ${typeNote(raw)}
           </div>`; }).join('')}
       </div>
     </div>` : '';
@@ -656,6 +680,7 @@ ${asideCfg ? '<div class="erf-page">' + asideHtml : ''}
 <div class="${shellClasses}">
   <h1 class="erf-title">${esc(event.title)}</h1>
   ${typeSelector}
+  ${onlyTypeFull ? `<p class="erf-type-closed" role="status">${esc(T('Registration is full.'))}</p>` : ''}
   <form id="${formId}" novalidate style="${types.length > 1 ? 'display:none;' : ''}">
     <div aria-hidden="true" style="position:absolute;left:-9999px;top:-9999px;height:0;width:0;overflow:hidden;">
       <!-- Nothing here autofill recognises: Chrome ignores autocomplete=off and filled a "Company website" trap, silently dropping real registrations. -->
@@ -736,7 +761,7 @@ function buildClientJs({ formId, fields, types, isMulti, steps, preview, preview
   return `
 (function() {
   var FIELDS = ${JSON.stringify(fieldData)};
-  var TYPES  = ${JSON.stringify(types.map(t => ({id:t.id, name:t.name})))};
+  var TYPES  = ${scriptJson(types.map(t => ({id:t.id, name:localize(t, LANG, ['name']).name, proof: proofOf(t)})))};
   var IS_MULTI = ${isMulti};
   var STEPS = ${JSON.stringify((steps||[]).map(s=>({id:s.id, title:s.title})))};
   var PREVIEW = ${preview};
@@ -832,6 +857,7 @@ ${FORM_LOGIC_SRC}
   if (typeSection) {
     qsa('.erf-type-card', typeSection).forEach(function(card) {
       card.addEventListener('click', function() {
+        if (card.classList.contains('erf-type-full')) return;
         qsa('.erf-type-card', typeSection).forEach(function(c){c.classList.remove('selected');});
         card.classList.add('selected');
         selectedTypeId = card.dataset.typeId;
@@ -1301,6 +1327,10 @@ ${FORM_LOGIC_SRC}
         form_elapsed_ms: (Date.now() - (window.__ERF_T0 || Date.now())) })
     }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, data:d}; }); })
     .then(function(result){
+      // capacity_full is a code, not a sentence: it was shown to the attendee as is.
+      if (result.data && result.data.error === 'capacity_full') throw new Error(result.data.seats_left > 0
+        ? fillT(${J('Only {n} places are left for this registration type.')}, { n: result.data.seats_left })
+        : ${J('This registration type is full.')});
       if (!result.ok) throw new Error(result.data.error || ${J('Registration failed')});
       showSuccess();
       evcShare(qs('#' + formId + '_share'), result.data.share_grant);
@@ -1313,12 +1343,39 @@ ${FORM_LOGIC_SRC}
     });
   }
 
+  // ---- email domain proof (a member or student type) ----
+  // The same rule payments/pricing.js#emailMeetsProof enforces on submit,
+  // checked as the address is typed so the answer comes before the form ends.
+  function proofMiss(email){
+    var ty = null; for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === selectedTypeId) ty = TYPES[i];
+    if (!ty || !ty.proof || !ty.proof.length) return '';
+    var host = String(email || '').toLowerCase().trim().split('@')[1] || '';
+    if (!host) return '';
+    var ok = ty.proof.some(function(d){
+      var bare = String(d || '').toLowerCase().trim().replace(/^@/, '');
+      if (bare.charAt(0) === '.') bare = bare.slice(1);
+      return bare && (host === bare || host.slice(-(bare.length + 1)) === '.' + bare);
+    });
+    return ok ? '' : fillT(${J('{type} needs an email address at {domains}.')}, { type: ty.name, domains: ty.proof.join(', ') });
+  }
+  function emailInput(){ return formEl && (qs('[name=email]', formEl) || qs('input[type=email]', formEl)); }
+  function showProof(msg){
+    var el = emailInput(); var wrap = el && el.closest('.erf-field'); if (!wrap) return;
+    var out = qs('.erf-error', wrap);
+    if (msg) { wrap.classList.add('has-error'); if (out) out.textContent = msg; }
+    else if (out && out.dataset.proof) { wrap.classList.remove('has-error'); out.textContent = ''; }
+    if (out) out.dataset.proof = msg ? '1' : '';
+  }
+  (function(){ var el = emailInput(); if (el) el.addEventListener('change', function(){ showProof(proofMiss(el.value)); }); })();
+
   // ---- form submission ----
   if (formEl) {
     formEl.addEventListener('submit', function(e) {
       e.preventDefault();
       var errEl = qs('#' + formId + '_global_err'); if (errEl) errEl.style.display = 'none';
       buyerCache = gatherBuyer();
+      var miss = proofMiss(buyerCache.email);
+      if (miss) { showProof(miss); var em = emailInput(); if (em) em.focus(); return; }
       if (!payActive) { doRegister(); return; }
       var pos = (CFG && CFG.ticket_step_position) || 'before';
       if (pos === 'before') proceedToPayOrRegister();

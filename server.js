@@ -146,7 +146,7 @@ import { createMetaReadRouter } from './routes/meta-read.js';
 import { createMetaWriteRouter } from './routes/meta-write.js';
 import { makeRequireMetaEnabled } from './lib/meta/require-meta-enabled.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
-import publicRoutes from './routes/public.js';
+import publicRoutes, { typeSeatsTaken } from './routes/public.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPageHtml, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
@@ -699,9 +699,12 @@ app.get('/register', async (req, res, next) => {
       pool.query(`SELECT * FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order`, [req.event.id]),
     ]);
     const pay = (await pool.query(`SELECT currency FROM event_payment_settings WHERE event_id=$1`, [req.event.id])).rows[0];
+    // Only counted when a type is capped: the picker says "Full" or "3 left"
+    // before anyone fills the form, rather than refusing them at the end.
+    const typeTaken = types.rows.some(t => t.capacity != null) ? await typeSeatsTaken(pool, req.event.id) : null;
     if (!preview) trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows,
+    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, typeTaken,
       preview, embed: req.query.embed === '1', query: req.query, lang: req.lang, share: shareOffer(req.event),
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null,
       resume: draft ? { email: draft.email, ...draft.data } : null, currency: (pay && pay.currency) || 'EGP' }));

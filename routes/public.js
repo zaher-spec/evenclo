@@ -19,6 +19,20 @@ import { emailMeetsProof, proofError } from '../payments/pricing.js';
 import { linkVisitor } from '../personalize.js';
 import { completeDraft } from '../recovery.js';
 
+// Who holds an attendee-type capacity seat. Cancelled people did too, so a
+// seat never came back when the organizer cancelled someone or a payment
+// lapsed. The /register type picker counts with the same rule, so "3 left"
+// on the card is the number this endpoint enforces.
+export const HOLDS_TYPE_SEAT = `status NOT IN ('rejected','waitlisted','cancelled')`;
+
+export async function typeSeatsTaken(db, eventId) {
+  const { rows } = await db.query(
+    `SELECT attendee_type_id AS id, COUNT(*)::int AS n FROM registrants
+      WHERE event_id = $1 AND attendee_type_id IS NOT NULL AND ${HOLDS_TYPE_SEAT}
+      GROUP BY attendee_type_id`, [eventId]);
+  return Object.fromEntries(rows.map(r => [r.id, r.n]));
+}
+
 // Access to an event's attendee data on the public router.
 //
 // This used to also accept a platform-wide `x-admin-password` header, which
@@ -248,8 +262,7 @@ export default function publicRoutes(pool) {
         if (type.capacity != null) {
           const { rows: countRows } = await client.query(
             `SELECT COUNT(*) FROM registrants
-             WHERE event_id=$1 AND attendee_type_id=$2
-             AND status NOT IN ('rejected','waitlisted')`,
+             WHERE event_id=$1 AND attendee_type_id=$2 AND ${HOLDS_TYPE_SEAT}`,
             [req.event.id, attendee_type_id]
           );
           const count = parseInt(countRows[0].count, 10);

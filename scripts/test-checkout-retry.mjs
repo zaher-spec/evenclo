@@ -29,6 +29,7 @@ delete process.env.MANDRILL_API_KEY;
 const { paymentsPublicRoutes, settlePaidOrder, expireHolds } = await import('../routes/tickets.js');
 const { encryptJson } = await import('../crypto-util.js');
 const { saveDraft, runRecovery } = await import('../recovery.js');
+const { typeSeatsTaken } = await import('../routes/public.js');
 
 const pool = process.env.DATABASE_URL
   ? new pg.Pool({ connectionString: process.env.DATABASE_URL })
@@ -128,8 +129,10 @@ try {
     eq(r1.status, 200, JSON.stringify(r1.data));
     await pool.query(`UPDATE registrants SET attendee_type_id = $2 WHERE order_id = $1`, [r1.data.order_id, type.id]);
     await pool.query(`UPDATE orders SET status = 'failed' WHERE id = $1`, [r1.data.order_id]);
+    eq((await typeSeatsTaken(pool, ev.id))[type.id], 1, 'pending holds the seat');
     await expireHolds(pool);
     eq((await regsFor(C))[0].status, 'cancelled');
+    eq((await typeSeatsTaken(pool, ev.id))[type.id], undefined, 'the seat is free again');
   });
 
   // Abandoned-registration reminders (recovery.js): a buyer who ticked "email
