@@ -1462,6 +1462,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     const box = document.getElementById('ov-mailfail');
     const list = (data && data.failures) || [];
     if (!list.length) { box.style.display = 'none'; return; }
+    box.style.display = '';
     const people = new Set(list.map(f => f.registrant_id)).size;
     const tickets = [...new Set(list.filter(f => f.template === 'confirmation').map(f => f.registrant_id))];
     document.getElementById('ov-mailfail-h').textContent =

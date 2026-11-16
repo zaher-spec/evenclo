@@ -54,9 +54,9 @@
     { key: 'invitations', label: 'Invitations', href: ev => `/invitations?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Attendee Management' },
     // `career` is the label at a career fair: the same page, the same tables,
     // the word the organizer and their employers actually use there.
-    { key: 'exhibits',  label: 'Exhibitors',   career: 'Employers', href: ev => `/exhibits?event=${ev.id}`,                       roles: ['owner','admin'] },
-    { key: 'sponsors',  label: 'Sponsors',     href: ev => `/sponsors?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
-    { key: 'leads',     label: 'Leads',        career: 'Candidates', href: ev => `/leads?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'] },
+    { key: 'exhibits',  label: 'Exhibitors',   career: 'Employers', href: ev => `/exhibits?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Exhibitors' },
+    { key: 'sponsors',  label: 'Sponsors',     href: ev => `/sponsors?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'], group: 'Exhibitors' },
+    { key: 'leads',     label: 'Leads',        career: 'Candidates', href: ev => `/leads?event=${ev.id}`,                          roles: ['owner','admin','finance','viewer'], group: 'Exhibitors' },
     { key: 'leaderboard', label: 'Leaderboard', href: ev => `/leaderboard?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'store',       label: 'Rewards',     href: ev => `/store?event=${ev.id}`,                          roles: ['owner','admin','viewer'], group: 'Engagement' },
     { key: 'activities',  label: 'Activity queues', href: ev => `/activities?event=${ev.id}`,              roles: ['owner','admin','viewer'], group: 'Engagement' },
@@ -68,11 +68,11 @@
     { key: 'matchmaking', label: 'Matchmaking', href: ev => `/matchmaking?event=${ev.id}`,                   roles: ['owner','admin','viewer'], group: 'Networking' },
     { key: 'meetings',    label: 'Meetings',    href: ev => `/meetings?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Networking' },
     { key: 'chat',        label: 'Chat',        href: ev => `/chat?event=${ev.id}`,                           roles: ['owner','admin'], group: 'Networking' },
-    { key: 'program',   label: 'Program',      href: ev => `/program?event=${ev.id}`,                        roles: ['owner','admin'] },
+    { key: 'program',   label: 'Program',      href: ev => `/program?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Program' },
     // The only surface `scientific` can reach. That role exists so a congress
     // can hand the abstract call to a professor without handing them refunds.
-    { key: 'submissions', label: 'Submissions', href: ev => `/submissions?event=${ev.id}`,                   roles: ['owner','admin','scientific'] },
-    { key: 'presenter', label: 'Live session', href: ev => `/presenter?event=${ev.id}`,                      roles: ['owner','admin','viewer'] },
+    { key: 'submissions', label: 'Submissions', href: ev => `/submissions?event=${ev.id}`,                   roles: ['owner','admin','scientific'], group: 'Program' },
+    { key: 'presenter', label: 'Live session', href: ev => `/presenter?event=${ev.id}`,                      roles: ['owner','admin','viewer'], group: 'Program' },
     // Where things ARE. The venue map is the building; the floor plan is the
     // booths inside a hall; seating is the chairs inside a room. They were three
     // unrelated places to click before this group existed, and the floor plan
@@ -84,20 +84,20 @@
     // After registration (docs/FOLLOW_UPS.md): who is who, and what to sell them.
     { key: 'segments',    label: 'Segments',    href: ev => `/segments?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'offers',      label: 'Offers',      href: ev => `/offers?event=${ev.id}`,                         roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
-    { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin?event=${ev.id}`,                        roles: ['owner','admin','checkin'] },
-    { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer?event=${ev.id}`,                roles: ['owner','admin'] },
-    { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin#email',     roles: ['owner','admin'] },
-    { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp?event=${ev.id}`,                        roles: ['owner','admin'] },
-    { key: 'announcements', label: 'App alerts', href: ev => `/announcements?event=${ev.id}`,                 roles: ['owner','admin'] },
-    { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings?event=${ev.id}`,                    roles: ['owner','admin'] },
+    { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin?event=${ev.id}`,                        roles: ['owner','admin','checkin'], group: 'On site' },
+    { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer?event=${ev.id}`,                roles: ['owner','admin'], group: 'On site' },
+    { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin#email',     roles: ['owner','admin'], group: 'Messages' },
+    { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Messages' },
+    { key: 'announcements', label: 'App alerts', href: ev => `/announcements?event=${ev.id}`,                 roles: ['owner','admin'], group: 'Messages' },
+    { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Messages' },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     // `when` hides a surface the event does not use. Only career fairs have
     // hiring outcomes to report (migration 094).
     { key: 'career',    label: 'Career report', href: ev => `/career-report?event=${ev.id}`,                 roles: ['owner','admin','finance','viewer'], when: ev => !!ev.career_fair },
-    { key: 'team',      label: 'Team',         href: ev => `/team?event=${ev.id}`,                           roles: ['owner','admin'] },
-    { key: 'webhooks',  label: 'Webhooks',     href: ev => `/webhooks?event=${ev.id}`,                       roles: ['owner','admin'] },
-    { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads?event=${ev.id}`,                       roles: ['owner','admin'] },
-    { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate?event=${ev.id}`,                   roles: ['owner','admin'] },
+    { key: 'team',      label: 'Team',         href: ev => `/team?event=${ev.id}`,                           roles: ['owner','admin'], group: 'Settings' },
+    { key: 'webhooks',  label: 'Webhooks',     href: ev => `/webhooks?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Settings' },
+    { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Settings' },
+    { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate?event=${ev.id}`,                   roles: ['owner','admin'], group: 'Settings' },
   ];
   function currentKey() {
     const p = location.pathname.replace(/^(\/[\w-]+)$/, '$1.html'); // /x and /x.html are the same page
@@ -292,6 +292,9 @@
   }
 
   const ICON = {"insights": "<path d=\"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5\"/><path d=\"M9 18h6\"/><path d=\"M10 22h4\"/>", "overview": "<rect width=\"7\" height=\"9\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"9\" x=\"14\" y=\"12\" rx=\"1\"/><rect width=\"7\" height=\"5\" x=\"3\" y=\"16\" rx=\"1\"/>", "page": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\"/><path d=\"M3 9h18\"/><path d=\"M9 21V9\"/>", "exhibits": "<path d=\"m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7\"/><path d=\"M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8\"/><path d=\"M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4\"/><path d=\"M2 7h20\"/><path d=\"M22 7v3a2 2 0 0 1-2 2a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7\"/>", "sponsors": "<path d=\"m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526\"/><circle cx=\"12\" cy=\"8\" r=\"6\"/>", "leads": "<circle cx=\"12\" cy=\"12\" r=\"10\"/><circle cx=\"12\" cy=\"12\" r=\"6\"/><circle cx=\"12\" cy=\"12\" r=\"2\"/>", "program": "<path d=\"M8 2v4\"/><path d=\"M16 2v4\"/><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M3 10h18\"/><path d=\"M8 14h.01\"/><path d=\"M12 14h.01\"/><path d=\"M16 14h.01\"/><path d=\"M8 18h.01\"/><path d=\"M12 18h.01\"/><path d=\"M16 18h.01\"/>", "submissions": "<path d=\"M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z\"/><path d=\"M14 2v4a2 2 0 0 0 2 2h4\"/><path d=\"M10 9H8\"/><path d=\"M16 13H8\"/><path d=\"M16 17H8\"/>", "presenter": "<path d=\"M2 3h20\"/><path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\"/><path d=\"m7 21 5-5 5 5\"/>", "checkin": "<path d=\"M3 7V5a2 2 0 0 1 2-2h2\"/><path d=\"M17 3h2a2 2 0 0 1 2 2v2\"/><path d=\"M21 17v2a2 2 0 0 1-2 2h-2\"/><path d=\"M7 21H5a2 2 0 0 1-2-2v-2\"/><path d=\"M7 12h10\"/>", "badges": "<path d=\"M16 10h2\"/><path d=\"M16 14h2\"/><path d=\"M6.17 15a3 3 0 0 1 5.66 0\"/><circle cx=\"9\" cy=\"11\" r=\"2\"/><rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\"/>", "email": "<rect width=\"20\" height=\"16\" x=\"2\" y=\"4\" rx=\"2\"/><path d=\"m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7\"/>", "whatsapp": "<path d=\"M7.9 20A9 9 0 1 0 4 16.1L2 22Z\"/>", "announcements": "<path d=\"m3 11 18-5v12L3 14v-3z\"/><path d=\"M11.6 16.8a3 3 0 1 1-5.8-1.6\"/>", "app": "<rect width=\"14\" height=\"20\" x=\"5\" y=\"2\" rx=\"2\" ry=\"2\"/><path d=\"M12 18h.01\"/>", "reports": "<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M18 17V9\"/><path d=\"M13 17V5\"/><path d=\"M8 17v-3\"/>", "career": "<path d=\"M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16\"/><rect width=\"20\" height=\"14\" x=\"2\" y=\"6\" rx=\"2\"/>", "team": "<circle cx=\"18\" cy=\"15\" r=\"3\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M10 15H6a4 4 0 0 0-4 4v2\"/><path d=\"m21.7 16.4-.9-.3\"/><path d=\"m15.2 13.9-.9-.3\"/><path d=\"m16.6 18.7.3-.9\"/><path d=\"m19.1 12.2.3-.9\"/><path d=\"m19.6 18.7-.4-1\"/><path d=\"m16.8 12.3-.4-1\"/><path d=\"m14.3 16.6 1-.4\"/><path d=\"m20.7 13.8 1-.4\"/>", "webhooks": "<path d=\"M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2\"/><path d=\"m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06\"/><path d=\"m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8\"/>", "meta-ads": "<rect width=\"18\" height=\"18\" x=\"3\" y=\"3\" rx=\"2\" ry=\"2\"/><circle cx=\"9\" cy=\"9\" r=\"2\"/><path d=\"m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21\"/>", "real-estate": "<path d=\"M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z\"/><path d=\"M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2\"/><path d=\"M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2\"/><path d=\"M10 6h4\"/><path d=\"M10 10h4\"/><path d=\"M10 14h4\"/><path d=\"M10 18h4\"/>", "g:Registration": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\"/><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\"/><path d=\"M12 11h4\"/><path d=\"M12 16h4\"/><path d=\"M8 11h.01\"/><path d=\"M8 16h.01\"/>", "g:Attendee Management": "<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/>", "g:Engagement": "<path d=\"M6 9H4.5a2.5 2.5 0 0 1 0-5H6\"/><path d=\"M18 9h1.5a2.5 2.5 0 0 0 0-5H18\"/><path d=\"M4 22h16\"/><path d=\"M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22\"/><path d=\"M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22\"/><path d=\"M18 2H6v7a6 6 0 0 0 12 0V2Z\"/>", "g:Networking": "<path d=\"m11 17 2 2a1 1 0 1 0 3-3\"/><path d=\"m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4\"/><path d=\"m21 3 1 11h-2\"/><path d=\"M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3\"/><path d=\"M3 4h8\"/>", "g:Venue": "<path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\"/><path d=\"M15 5.764v15\"/><path d=\"M9 3.236v15\"/>", "search": "<circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/>", "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>", "moon": "<path d=\"M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z\"/>", "system": "<rect width=\"20\" height=\"14\" x=\"2\" y=\"3\" rx=\"2\"/><line x1=\"8\" x2=\"16\" y1=\"21\" y2=\"21\"/><line x1=\"12\" x2=\"12\" y1=\"17\" y2=\"21\"/>", "out": "<path d=\"M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4\"/><polyline points=\"16 17 21 12 16 7\"/><line x1=\"21\" x2=\"9\" y1=\"12\" y2=\"12\"/>", "chev": "<path d=\"m9 18 6-6-6-6\"/>", "enter": "<polyline points=\"9 10 4 15 9 20\"/><path d=\"M20 4v7a4 4 0 0 1-4 4H4\"/>", "back": "<path d=\"m12 19-7-7 7-7\"/><path d=\"M19 12H5\"/>", "cog": "<path d=\"M20 7h-9\"/><path d=\"M14 17H5\"/><circle cx=\"17\" cy=\"17\" r=\"3\"/><circle cx=\"7\" cy=\"7\" r=\"3\"/>"};
+  // The newer groups wear their main page's icon.
+  Object.assign(ICON, { 'g:Exhibitors': ICON.exhibits, 'g:Program': ICON.program, 'g:On site': ICON.checkin,
+    'g:Messages': ICON.email, 'g:Settings': ICON.cog });
   const svg = (k, cls) => ICON[k] ? `<svg class="${cls || 'es-i'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[k]}</svg>` : '';
   const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const hl = (s, toks) => esc(s).replace(/[A-Za-z0-9؀-ۿ]+/g, w => {
@@ -606,7 +609,9 @@
       if (n.children) {
         const open = n.children.some(c => c.key === cur);
         const kids = n.children.map(c => `<a href="${dash(c.href(eventObj))}" class="es-child ${cur === c.key ? 'es-active' : ''}">${c.label}</a>`).join('');
-        return `<div class="es-group ${open ? 'es-open' : ''}"><button class="es-group-head" type="button" aria-expanded="${open}">${svg('g:' + n.group)}${n.group}${svg('chev', 'es-caret')}</button><div class="es-group-body">${kids}</div></div>`;
+        // At a career fair the exhibitors are employers, as their pages say.
+        const head = n.group === 'Exhibitors' && eventObj.career_fair ? 'Employers' : n.group;
+        return `<div class="es-group ${open ? 'es-open' : ''}"><button class="es-group-head" type="button" aria-expanded="${open}">${svg('g:' + n.group)}${head}${svg('chev', 'es-caret')}</button><div class="es-group-body">${kids}</div></div>`;
       }
       return `<a href="${dash(n.href(eventObj))}" class="${cur === n.key ? 'es-active' : ''}">${svg(n.key)}${n.label}</a>`;
     }).join('');
