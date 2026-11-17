@@ -90,7 +90,8 @@ export default function invitationsRoutes(pool) {
           WHERE i.event_id=$1 ORDER BY i.created_at DESC`, [ev.id]);
       const wa = !!ev.whatsapp_enabled && (await whatsappAvailability(pool, ev)).available;
       res.json({
-        invitation_mode: ev.invitation_mode || 'auto_confirm',
+        // A stored value outside MODES (older seeds wrote 'open') reads as the default.
+        invitation_mode: MODES.includes(ev.invitation_mode) ? ev.invitation_mode : 'auto_confirm',
         whatsapp_enabled: wa,
         // What a type can pick for its WhatsApp invitation.
         wa_templates: wa ? (await pool.query(

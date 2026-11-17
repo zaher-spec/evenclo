@@ -231,6 +231,9 @@ const isEmail = v => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v||'').trim());
     types = await api(`/events/${eventId}/attendee-types2`);
     $('f-type').innerHTML += types.map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');
     wire();
+    // Linked from the overview ("6 waiting for approval → Review").
+    const st = new URLSearchParams(location.search).get('status');
+    if (st && [...$('f-status').options].some(o => o.value === st)) $('f-status').value = st;
     await load();
   } catch (err) {
     document.body.innerHTML = `<div class="empty">Couldn't load: ${esc(err.message)}<br/><a href="/admin.html" style="color:var(--purple);">Back to admin</a></div>`;

@@ -99,6 +99,13 @@
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Settings' },
     { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate?event=${ev.id}`,                   roles: ['owner','admin'], group: 'Settings' },
   ];
+  // The section heading each top-level row sits under (groups as 'g:<name>').
+  const SECTION_OF = {
+    overview: 'Main', insights: 'Main', page: 'Main',
+    'g:Registration': 'People', 'g:Attendee Management': 'People', 'g:Exhibitors': 'People',
+    'g:Engagement': 'Event', 'g:Networking': 'Event', 'g:Program': 'Event', 'g:Venue': 'Event', 'g:On site': 'Event',
+    'g:Messages': 'More', app: 'More', reports: 'More', career: 'More', 'g:Settings': 'More',
+  };
   function currentKey() {
     const p = location.pathname.replace(/^(\/[\w-]+)$/, '$1.html'); // /x and /x.html are the same page
     if (/page-editor\.html/.test(p)) return 'page';
@@ -212,7 +219,7 @@
     { s: 'overview', find: 'Timezone', t: 'Event timezone', k: 'timezone time zone clock gmt utc' },
     { s: 'overview', find: 'How exhibitors sign in', t: 'Exhibitor sign-in', k: 'exhibitor login password otp code portal' },
     { s: 'overview', find: 'Attendee types', t: 'Attendee types', k: 'categories delegate vip speaker press types' },
-    { s: 'overview', find: 'Setup checklist', t: 'Setup checklist', k: 'setup onboarding checklist getting started' },
+    { s: 'overview', find: 'Finish setup', t: 'Setup checklist', k: 'setup onboarding checklist getting started' },
     { s: 'email', find: 'Scheduled emails', t: 'Scheduled emails', k: 'reminder schedule email automation' },
     { s: 'email', find: 'Email editor', t: 'Email templates', k: 'email template confirmation qr ticket design' },
     { s: 'form', find: 'Form settings', t: 'Registration form settings', k: 'form success message redirect' },
@@ -305,58 +312,67 @@
   css.textContent = `
     /* The sidebar's size, for the few pages that lay themselves out with
        position:fixed (venue.html, checkin.html) and so cannot lean on the padding. */
-    :root { --es-w: 240px; --es-h: 50px; }
+    :root { --es-w: 248px; --es-h: 50px; }
     @media (max-width: 760px) { :root { --es-w: 0px; } }
     body.evenshell-on { padding-inline-start: var(--es-w); }
-    #evenshell { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: 240px; z-index: 500;
-      display: flex; flex-direction: column; gap: 1px; padding: 14px 12px 12px; box-sizing: border-box;
-      background: var(--cd, #fff); border-inline-end: 1px solid var(--bd, rgba(26,21,35,.1));
-      font: 400 13px/1.2 var(--sans, 'Geist', 'IBM Plex Sans Arabic', -apple-system, 'Segoe UI', Roboto, sans-serif);
-      color: var(--tx2, #575069); overflow-y: auto; scrollbar-width: none; }
+    #evenshell { position: fixed; top: 0; bottom: 0; inset-inline-start: 0; width: 248px; z-index: 500;
+      display: flex; flex-direction: column; gap: 2px; padding: 18px 14px 12px; box-sizing: border-box;
+      background: var(--cd, #fff); border-inline-end: 1px solid var(--bd2, rgba(40,28,70,.06));
+      font: 400 14px/1.2 var(--sans, 'Geist', 'IBM Plex Sans Arabic', -apple-system, 'Segoe UI', Roboto, sans-serif);
+      color: var(--tx2, #5B5470); overflow-y: auto; scrollbar-width: none; }
     #evenshell::-webkit-scrollbar { display: none; }
     #evenshell a, #evenshell button { color: inherit; text-decoration: none;
-      display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; flex: none;
-      border-radius: 8px; white-space: nowrap; background: none; border: 0;
+      display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; flex: none;
+      border-radius: 10px; white-space: nowrap; background: none; border: 0;
       font: inherit; text-align: start; cursor: pointer; position: relative;
       transition: color .15s cubic-bezier(.22,1,.36,1), background .15s cubic-bezier(.22,1,.36,1); }
-    #evenshell a:hover, #evenshell button:hover { color: var(--tx, #18141F); background: var(--wl, #F6F5F8); }
+    #evenshell a:hover, #evenshell button:hover { color: var(--tx, #1B1626); background: var(--wl, #F4F2F8); }
     #evenshell a:focus-visible, #evenshell button:focus-visible { outline: 2px solid var(--pu, #624185); outline-offset: -2px; }
-    #evenshell .es-i { width: 17px; height: 17px; flex: none; opacity: .85; }
-    #evenshell a.es-active { color: var(--tx, #18141F); font-weight: 500; background: var(--cd, #fff);
-      box-shadow: 0 1px 2px rgba(26,21,35,.1), 0 0 0 1px var(--bd, rgba(26,21,35,.1)); }
+    #evenshell .es-i { width: 18px; height: 18px; flex: none; opacity: .9; }
+    /* the page you are on: purple on a purple tint, no raised box */
+    #evenshell a.es-active { color: var(--pu, #624185); font-weight: 500; background: var(--tint, #F1ECF8); }
     #evenshell a.es-active .es-i { color: var(--pu, #624185); opacity: 1; }
-    html[data-theme=dark] #evenshell a.es-active { background: var(--tint); box-shadow: none; }
+    html[data-theme=dark] #evenshell a.es-active { color: #E3D2F5; }
     html[data-theme=dark] #evenshell a.es-active .es-i { color: #C9AEE8; }
-    #evenshell .es-brand { gap: 0; font-weight: 600; font-size: 19px; letter-spacing: -.045em; height: auto;
-      color: var(--tx, #18141F); padding: 4px 10px 12px; }
+    /* a group holding the page you are on says so too, more quietly */
+    #evenshell .es-group.es-has .es-group-head { color: var(--tx, #1B1626); font-weight: 500; }
+    #evenshell .es-group.es-has .es-group-head .es-i { color: var(--pu, #624185); opacity: 1; }
+    html[data-theme=dark] #evenshell .es-group.es-has .es-group-head .es-i { color: #C9AEE8; }
+    #evenshell .es-brand { gap: 0; font-weight: 600; font-size: 22px; letter-spacing: -.045em; height: auto;
+      color: var(--tx, #1B1626); padding: 2px 12px 14px; }
     #evenshell .es-brand:hover { background: none; }
     #evenshell .es-brand span { color: var(--em, #FFA345); }
-    #evenshell .es-event { display: block; height: auto; color: var(--tx3, #857E94); font-size: 12px; padding: 0 10px 12px;
-      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #evenshell .es-find { height: 36px; margin: 0 0 12px; padding: 0 8px 0 10px; color: var(--tx3, #857E94);
-      background: var(--wl, #F6F5F8); border: 1px solid var(--bd3, rgba(26,21,35,.17));
-      box-shadow: var(--inset, inset 0 1px 2px rgba(26,21,35,.07)); }
-    #evenshell .es-find:hover { background: var(--wl, #F6F5F8); color: var(--tx2, #575069); }
+    /* the event you are in, and the way back to all of them */
+    #evenshell .es-event { height: auto; min-height: 36px; color: var(--tx, #1B1626); font-size: 14.5px; font-weight: 600;
+      letter-spacing: -.01em; padding: 0 8px 0 12px; margin-bottom: 10px; }
+    #evenshell .es-event .es-ev-t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #evenshell .es-event .es-i { width: 16px; height: 16px; opacity: .55; }
+    #evenshell .es-event:empty { display: none; }
+    #evenshell .es-find { height: 40px; margin: 0 0 8px; padding: 0 8px 0 12px; color: var(--tx3, #8A8399);
+      background: var(--cd, #fff); border: 1px solid var(--bd3, rgba(40,28,70,.15)); }
+    #evenshell .es-find:hover { background: var(--cd2, #FBFAFD); color: var(--tx2, #5B5470); }
     #evenshell .es-find kbd { margin-inline-start: auto; }
-    #evenshell .es-event:hover { background: none; text-decoration: underline; text-underline-offset: 3px; }
+    /* MAIN / PEOPLE / EVENT / MORE */
+    #evenshell .es-sec { flex: none; padding: 18px 12px 6px; font-size: 11px; font-weight: 600; letter-spacing: .08em;
+      text-transform: uppercase; color: var(--tx3, #8A8399); }
     #evenshell .es-spacer { flex: 1; min-height: 12px; }
     #evenshell .es-group-head { width: 100%; }
     #evenshell .es-caret { width: 14px; height: 14px; margin-inline-start: auto; opacity: .5; transition: transform .15s; }
     html[dir=rtl] #evenshell .es-caret { transform: scaleX(-1); }
     #evenshell .es-group.es-open .es-caret { transform: rotate(90deg); }
-    #evenshell .es-group-body { display: none; margin: 1px 0 4px; padding-inline-start: 27px; }
+    #evenshell .es-group-body { display: none; margin: 2px 0 6px; padding-inline-start: 30px; }
     #evenshell .es-group.es-open .es-group-body { display: block; }
-    #evenshell a.es-child { height: 30px; }
-    #evenshell .es-me { height: auto; padding: 8px; gap: 10px; border-top: 1px solid var(--bd2, rgba(26,21,35,.07));
-      border-radius: 0; margin-top: 4px; width: 100%;
+    #evenshell a.es-child { height: 34px; font-size: 13.5px; }
+    #evenshell .es-me { height: auto; padding: 12px 8px 4px; gap: 12px; border-top: 1px solid var(--bd2, rgba(40,28,70,.06));
+      border-radius: 0; margin-top: 8px; width: 100%;
       position: sticky; bottom: -12px; background: var(--cd, #fff); }
     #evenshell .es-me:hover { background: var(--cd, #fff); }
-    #evenshell .es-av { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center;
-      background: var(--pu, #624185); color: #fff; font-size: 11.5px; font-weight: 600; letter-spacing: .02em;
-      box-shadow: inset 0 1px 0 rgba(255,255,255,.2); }
-    #evenshell .es-who { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-    #evenshell .es-who b { font-weight: 500; color: var(--tx, #18141F); overflow: hidden; text-overflow: ellipsis; }
-    #evenshell .es-who small { font-size: 11.5px; color: var(--tx3, #857E94); text-transform: capitalize; }
+    #evenshell .es-me .es-caret { opacity: .45; }
+    #evenshell .es-av { width: 38px; height: 38px; border-radius: 50%; flex: none; display: grid; place-items: center;
+      background: var(--pu, #624185); color: #fff; font-size: 13px; font-weight: 600; letter-spacing: .02em; }
+    #evenshell .es-who { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    #evenshell .es-who b { font-weight: 600; color: var(--tx, #1B1626); overflow: hidden; text-overflow: ellipsis; }
+    #evenshell .es-who small { font-size: 12.5px; color: var(--tx3, #8A8399); text-transform: capitalize; }
 
     /* the user menu */
     #es-menu { position: fixed; z-index: 520; bottom: 64px; inset-inline-start: 12px; width: 216px; box-sizing: border-box;
@@ -413,7 +429,7 @@
         inset-inline-end: 0; padding: 0 8px; overflow-x: auto; overflow-y: hidden;
         border-inline-end: 0; border-bottom: 1px solid var(--bd, rgba(26,21,35,.1)); }
       #evenshell .es-brand { padding: 0 8px; font-size: 16px; }
-      #evenshell .es-event, #evenshell .es-spacer, #evenshell .es-who { display: none; }
+      #evenshell .es-event, #evenshell .es-spacer, #evenshell .es-who, #evenshell .es-sec, #evenshell .es-me .es-caret { display: none; }
       #evenshell .es-find { margin: 0; width: 36px; padding: 0; justify-content: center; }
       #evenshell .es-find span, #evenshell .es-find kbd { display: none; }
       #evenshell .es-me { border: 0; margin: 0; width: auto; padding: 0 4px; }
@@ -442,7 +458,7 @@
     <button class="es-find" id="es-find" type="button" aria-label="Search settings" style="display:none;">${svg('search')}<span>Search settings</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'}</kbd></button>
     <div id="es-links" style="display:contents;"></div>
     <div class="es-spacer"></div>
-    <button class="es-me" id="es-me" type="button" aria-haspopup="menu" aria-expanded="false"><span class="es-av" id="es-av"></span><span class="es-who"><b id="es-name"></b><small id="es-role"></small></span></button>`;
+    <button class="es-me" id="es-me" type="button" aria-haspopup="menu" aria-expanded="false"><span class="es-av" id="es-av"></span><span class="es-who"><b id="es-name"></b><small id="es-role"></small></span>${svg('chev', 'es-caret')}</button>`;
 
   const menu = document.createElement('div');
   menu.id = 'es-menu'; menu.hidden = true; menu.setAttribute('role', 'menu');
@@ -580,7 +596,7 @@
       document.getElementById('es-role').textContent = me.role || '';
       document.getElementById('es-av').textContent = (name.split(/\s+/).map(w => w[0]).join('').slice(0, 2) || '?').toUpperCase();
     }
-    document.getElementById('es-event').textContent = eventObj ? eventObj.title : '';
+    document.getElementById('es-event').innerHTML = eventObj ? `<span class="es-ev-t">${esc(eventObj.title)}</span>${svg('chev', 'es-i')}` : '';
     document.getElementById('es-find').style.display = eventObj ? '' : 'none';
     const links = document.getElementById('es-links');
     const role = me ? me.role : 'admin';
@@ -604,15 +620,21 @@
         groups[s.group].children.push(s);
       } else nodes.push(s);
     }
+    // The nav reads in four sections. A node not listed keeps the section of
+    // the one before it, so a surface added to SURFACES lands somewhere sane.
+    let section = '';
     links.innerHTML = nodes.map(n => {
+      const sec = SECTION_OF[n.children ? 'g:' + n.group : n.key] || section;
+      const headHtml = sec !== section ? `<div class="es-sec" role="presentation">${sec}</div>` : '';
+      section = sec;
       if (n.children) {
         const open = n.children.some(c => c.key === cur);
         const kids = n.children.map(c => `<a href="${dash(c.href(eventObj))}" class="es-child ${cur === c.key ? 'es-active' : ''}">${c.label}</a>`).join('');
         // At a career fair the exhibitors are employers, as their pages say.
         const head = n.group === 'Exhibitors' && eventObj.career_fair ? 'Employers' : n.group;
-        return `<div class="es-group ${open ? 'es-open' : ''}"><button class="es-group-head" type="button" aria-expanded="${open}">${svg('g:' + n.group)}${head}${svg('chev', 'es-caret')}</button><div class="es-group-body">${kids}</div></div>`;
+        return headHtml + `<div class="es-group ${open ? 'es-open es-has' : ''}"><button class="es-group-head" type="button" aria-expanded="${open}">${svg('g:' + n.group)}${head}${svg('chev', 'es-caret')}</button><div class="es-group-body">${kids}</div></div>`;
       }
-      return `<a href="${dash(n.href(eventObj))}" class="${cur === n.key ? 'es-active' : ''}">${svg(n.key)}${n.label}</a>`;
+      return headHtml + `<a href="${dash(n.href(eventObj))}" class="${cur === n.key ? 'es-active' : ''}">${svg(n.key)}${n.label}</a>`;
     }).join('');
     links.querySelectorAll('.es-group-head').forEach(h => h.addEventListener('click', () => {
       h.parentElement.classList.toggle('es-open');

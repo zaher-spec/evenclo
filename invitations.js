@@ -163,7 +163,7 @@ export async function inviteModeFor(pool, event, invite) {
       `SELECT invitation_mode FROM event_attendee_types WHERE id=$1 AND event_id=$2`, [invite.attendee_type_id, event.id]);
     if (rows[0] && rows[0].invitation_mode) return rows[0].invitation_mode;
   }
-  return event.invitation_mode || 'auto_confirm';
+  return event.invitation_mode === 'redirect_form' ? 'redirect_form' : 'auto_confirm';
 }
 
 export async function sendInvitationEmail(pool, event, invite) {
