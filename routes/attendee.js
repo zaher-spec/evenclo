@@ -293,7 +293,10 @@ export async function loadBootstrap(pool, event) {
   // exist as soon as somebody starts drawing, and GET /api/venue 404s until
   // `venue_map_public` is on.
   // A Venue Maps 2.0 package (091) is the same tab, reached with no 081 rows.
-  const venue = (f.venue || f.venue_v2) && !!event.venue_map_public;
+  // So is a published floor plan on its own: the app draws its halls as the
+  // new map (/api/floorplan/package), the way the web's /floorplan does.
+  const venue2 = (!!f.venue_v2 && !!event.venue_map_public) || floorplan;
+  const venue = (!!f.venue && !!event.venue_map_public) || venue2;
 
   // The e-poster hall, asked separately because `submission_calls` arrives with
   // migration 066 and is not on every environment yet — a missing table has to
@@ -419,12 +422,13 @@ export async function loadBootstrap(pool, event) {
       ...derived,
       push: !!process.env.FCM_PROJECT_ID,
     },
-    // Venue Maps 2.0 (091). v2 = a built package exists, so the app draws the
-    // new map instead of the 081 one. The other three are the organizer's
+    // Venue Maps 2.0 (091). v2 = there is a package to draw (a published venue,
+    // or the published floor plan's halls), so the app draws the new map
+    // instead of the 081 one. The other three are the organizer's
     // switches for things that collect or share something; each still needs
     // the attendee's own consent, which the app asks for separately.
     venue: {
-      v2: venue && !!f.venue_v2,
+      v2: venue2,
       analytics: !!event.venue_analytics_enabled,
       proximity: !!event.venue_proximity_enabled,
       sharing: !!event.venue_sharing_enabled,

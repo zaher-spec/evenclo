@@ -689,7 +689,8 @@ function marker(kind, place, flag) {
 // An open card's place gets the flag; a route's end gets the pin.
 function drawMarkers() {
   marker('me', st.from);
-  marker('dest', st.dest, st.view === 'place');
+  // The flag names the open place; the single-stand preview is small and already about one stand.
+  marker('dest', st.dest, st.view === 'place' && !C.focus);
 }
 
 function select(place) {
@@ -762,14 +763,17 @@ function focusOn(place) {
   // every later fit would add its own on top of it.
   map.easeTo({ center: c, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 300 });
 }
-// Zoom to a place, for a shared link only: a visitor's own tap never zooms.
-function frameOn(place) {
+// Zoom to a place, for a shared link and the single-stand preview only: a
+// visitor's own tap never zooms. `margin` is how many stand-widths of floor to
+// keep around it on each side.
+function frameOn(place, margin) {
   if (!mapOk) return;
   const fid = place.booth_id ? 'booth:' + place.booth_id : place.feature_id;
   const f = fid && (st.feats || []).find((x) => x.properties.id === fid && x.geometry.type === 'Polygon');
   if (!f) return;
-  const bb = bboxOf(f.geometry.coordinates[0]), mx = (bb[1][0] - bb[0][0]) * 2.5, my = (bb[1][1] - bb[0][1]) * 2.5;
-  fitTo([[bb[0][0] - mx, bb[0][1] - my], [bb[1][0] + mx, bb[1][1] + my]], false, 3);
+  const k = margin || 2.5;
+  const bb = bboxOf(f.geometry.coordinates[0]), mx = (bb[1][0] - bb[0][0]) * k, my = (bb[1][1] - bb[0][1]) * k;
+  fitTo([[bb[0][0] - mx, bb[0][1] - my], [bb[1][0] + mx, bb[1][1] + my]], false, C.focus ? 8 : 3);
 }
 // Where a place is drawn: the middle of its outline when it has one (or the
 // middle of its top edge, for a flag that points down at it), else its point.
@@ -1031,7 +1035,7 @@ function pickHtml(p) {
   const b = p.b;
   if (!b || p.kind !== 'booth') return '';
   const label = canPick(b) ? S.pick.choose : b.status === 'available' ? S.pick.other : b.status === 'reserved' ? S.status.reserved : S.pick.taken;
-  return '<div class="vv-acts"><button type="button" class="vv-btn pri" data-act="choose"' + (canPick(b) ? '' : ' disabled') + '>' + esc(label) + '</button></div>';
+  return '<button type="button" class="vv-btn pri vv-wide" data-act="choose"' + (canPick(b) ? '' : ' disabled') + '>' + esc(label) + '</button>';
 }
 
 // "Hall 4.1 · Booth 21 · Level 1": each part named, not a code to decode.
@@ -1578,7 +1582,7 @@ export async function boot(config) {
       // on the plan leaves the frame empty rather than a whole hall.
       const p = (pkg.places || []).find((x) => x.booth_id === C.focus);
       if (!p) { $('vv').hidden = true; return; }
-      openPlace(p);
+      openPlace(p); frameOn(p, 1.2);   // the preview IS that stand: framed, unlike a tap
       if (C.can3d && p.b && p.b.geometry && p.b.geometry.w) show3d(true, p.b);
       return;
     }

@@ -20,7 +20,7 @@ export async function loadPortal(pool, exhibitor, event) {
   const packages = (await pool.query(
     `SELECT xp.id, xp.status, xp.acquisition, xp.charged_price, xp.currency,
             p.id AS catalog_id, p.name, p.kind,
-            u.code AS booth_code, h.name AS hall_name,
+            u.id AS booth_id, u.code AS booth_code, h.name AS hall_name,
             -- What the stand editor needs: the layout, the footprint it has
             -- to fit inside, and how the stand is built.
             xp.stand_config, u.geometry AS booth_geometry,
@@ -146,7 +146,9 @@ export async function loadPortal(pool, exhibitor, event) {
       // What the organizer offers to pick from (121).
       offered_categories: (Array.isArray(event.exhibitor_categories) ? event.exhibitor_categories : []).map(c => c.name),
     },
-    event: { title: event.title, starts_at: event.starts_at, slug: event.slug },
+    event: { title: event.title, starts_at: event.starts_at, slug: event.slug,
+      // Which view of the venue map the portal may show a booth on (/floorplan's own gates).
+      floorplan_public: !!event.floorplan_public, floorplan_in_apply: !!event.floorplan_in_apply },
     packages, tasks,
     badges: { allowance: badgeAllowance, used: staff.length, staff },
     entitlements: ents,

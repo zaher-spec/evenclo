@@ -1344,6 +1344,26 @@ start, or asks for one: the map still never guesses a position.
 - **Point icons** come from `venue-icons.js` (import-free, drawn by us), the
   same set the venue editor's point tool offers as a palette.
 
+**One map everywhere** (2026-11-17). Wherever a booth is shown it is this
+viewer or the apps' drawing of the same package, never a second plan:
+
+- **Attendee app:** the Venue tab exists and draws the new map whenever there
+  is a package to draw: a published venue, or a published floor plan's halls
+  (`routes/attendee.js#loadBootstrap` sets `venue.v2`; the app falls back from
+  `/api/venue/package` to `/api/floorplan/package`). The exhibitor screen's
+  "Find them" opens that map on the stand; its small embedded plan is gone, as
+  is Explore's. The 081 screen remains only for an event with an 081 map and
+  neither of those.
+- **Staff app:** `GET /events/:id/venue-staff` answers the halls package when
+  no venue is pinned (unfenced, for build-up), so the hub draws the new map.
+- **Selling a booth:** the apply form's picker (`/floorplan?pick=`) and stand
+  preview (`?booth=`) were already this viewer. The exhibitor portal now shows
+  each booked stand in the preview and links the full map opened on it, each
+  behind `/floorplan`'s own gate. The organizer's Floor plan tab is the layout
+  tool (inline plan, 3D, Designer) and is not a viewer.
+- **The stand preview frames its stand** (`frameOn`) and draws no flag: a tap
+  never zooms, but a page that is about one stand should.
+
 **The programme is on the map too.** The viewer reads `/api/agenda` (the loader
 the agenda page and the app share) and matches each session's free-text `room`
 to a room drawn on the map by name, through search's own `norm()`, in either

@@ -20,7 +20,7 @@ const PORTAL_STRINGS = [
   'Sign out', 'Loading…', 'Cancel', 'Save', 'Submit', 'Send', 'Add', 'Edit', 'Remove',
   'approved', 'in review', 'needs changes', 'optional', 'to do',
   'confirmed', 'awaiting payment',
-  'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.',
+  'What you have', 'Your booking for', 'Booth', 'Send transfer receipt', 'Nothing yet.', 'See it on the venue map',
   'Capture leads', 'Open lead capture',
   // The same cards at a career fair, in the words recruiters use (D.career_fair).
   'Scan candidates', 'Open the candidate scanner', 'total candidates', 'candidates scanned',
@@ -143,6 +143,8 @@ button { font:inherit; cursor:pointer; }
 .pk-main { flex:1; min-width:0; }
 .pk-name { font-weight:700; font-size:14.5px; }
 .pk-meta { font-size:12px; color:var(--muted); margin-top:3px; }
+.pk-map { display:block; width:100%; height:220px; border:1px solid var(--border, #e0d9ec); border-radius:10px; margin-top:10px; background:#f5f3f9; }
+.pk-maplink { display:inline-block; margin-top:8px; text-decoration:none; }
 .chip { display:inline-block; font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; padding:2px 8px; border-radius:20px; }
 .chip-ok { background:color-mix(in srgb,#2e7d5b 40%,transparent); color:#8fe3ba; }
 .chip-wait { background:color-mix(in srgb,var(--a) 26%,transparent); color:var(--a); }
@@ -519,8 +521,19 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
         stand = '<div style="margin-top:9px"><button class="ghost" data-stand="' + esc(p.id) + '">' +
                 esc(S['Design your stand']) + '</button></div>';
       }
+      // Where the stand is, on the venue map visitors use: its single-stand view
+      // (/floorplan?booth=), and the whole map opened on it once the plan is
+      // public. Each only behind the gate /floorplan itself applies.
+      var where = '';
+      var ev = d.event || {};
+      if (p.booth_id && p.booth_geometry && (ev.floorplan_public || ev.floorplan_in_apply)) {
+        where = '<iframe class="pk-map" src="/floorplan?booth=' + encodeURIComponent(p.booth_id) + (ev.floorplan_public ? '' : '&pick=any') + '&embed=1&lang=' + document.documentElement.lang +
+                '" title="' + esc(S['Booth']) + ' ' + esc(p.booth_code) + '" loading="lazy"></iframe>' +
+                (ev.floorplan_public ? '<a class="ghost pk-maplink" href="/floorplan?to=' + encodeURIComponent('booth:' + p.booth_id) + '&lang=' + document.documentElement.lang +
+                  '" target="_blank" rel="noopener">' + esc(S['See it on the venue map']) + ' →</a>' : '');
+      }
       return '<div class="pk"><div class="pk-main"><div class="pk-name">' + esc(p.name) + ' ' + chip + '</div>' +
-             '<div class="pk-meta">' + meta.join(' · ') + '</div>' + pay + stand + '</div></div>';
+             '<div class="pk-meta">' + meta.join(' · ') + '</div>' + pay + stand + where + '</div></div>';
     }).join('') : '<div class="empty">' + esc(S['Nothing yet.']) + '</div>';
     h += '</div>';
 

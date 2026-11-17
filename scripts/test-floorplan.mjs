@@ -75,7 +75,7 @@ const booths = [
 
   const solo = renderVenueViewerHtml({ event: { ...event, floorplan_3d: true }, focus: 'b2', pick: 'any', embed: true });
   assert.ok(solo.includes('type="importmap"'), 'the 3D hall needs its import map');
-  assert.ok(solo.includes('<body class="vv-solo"'), 'the stand preview has no chrome');
+  assert.ok(/<body class="[^"]*\bvv-solo\b/.test(solo), 'the stand preview has no chrome');
   assert.strictEqual(cfg(solo).focus, 'b2');
   assert.strictEqual(cfg(solo).can3d, true);
 

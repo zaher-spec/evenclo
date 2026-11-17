@@ -467,6 +467,8 @@ dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: brea
 .vv-solo .vv-panel, .vv-solo .vv-chips, .vv-solo .vv-ctrl, .vv-solo .vv-banner, .vv-solo .vv-strip, .vv-solo .vv-nav { display: none !important; }
 .vv-solo .vv { inset: 0; }
 @media (max-width: 560px) { .vv-brand { display: none; } }
+/* Embedded (the apply form's picker, a CMS page): the host page already names the event. */
+.vv-embed .vv-brand { display: none; }
 
 /* Kiosk: a portrait screen read from a step back. No browser chrome is ours to
    hide, so "kiosk" means bigger type, no selection and no stray menus. */
@@ -557,7 +559,7 @@ ${event.floorplan_3d ? `<script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.161.0/examples/jsm/"}}
 </script>` : ''}
 </head>
-<body class="${focus ? 'vv-solo' : ''}"${kiosk ? ' oncontextmenu="return false"' : ''}>
+<body class="${[focus ? 'vv-solo' : '', embed ? 'vv-embed' : ''].filter(Boolean).join(' ')}"${kiosk ? ' oncontextmenu="return false"' : ''}>
 <nav class="vv-nav" id="vv-nav" aria-label="${esc(S.title)}">
   <div class="vv-brand"><bdi>${esc(title || S.title)}</bdi></div>
   <div class="vv-search">

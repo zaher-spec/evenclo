@@ -22,6 +22,8 @@ import { roleGate, ownRoutes } from '../auth.js';
 import { assetBucketName, assetUrl } from '../lib/deployment.js';
 import { uploadEventImage, validateImageFile } from '../image-upload.js';
 import { buildForEvent, rebuildEventPackage, STAFF_BEACON_UUID } from '../venue-build.js';
+import { hallsPackage } from '../venue-package.js';
+import { loadFloorPlan } from './floorplan.js';
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -88,8 +90,17 @@ export default function venueStaffRoutes(pool) {
              FROM booth_co_exhibitors c JOIN exhibitors x ON x.id = c.exhibitor_id
             WHERE c.event_id = $1 AND x.status = 'active' ORDER BY c.sort_order`, [ev.id]),
       ]);
+      // No venue pinned: the halls on their own, as the public /floorplan draws
+      // them (venue-package.js#hallsPackage), so staff still get the new map
+      // rather than the old 081 screen. Unfenced like the rest of this route:
+      // staff need it during build-up, before the plan is published.
+      let out = pkg;
+      if (!out) {
+        const { halls, booths } = await loadFloorPlan(pool, ev);
+        if (halls.length && booths.some((b) => b.geometry && Number(b.geometry.w) > 0)) out = hallsPackage({ event: ev, halls, booths });
+      }
       res.json({
-        package: pkg, anchors: anchors.rows, reports: reports.rows, beacons: beacons.rows,
+        package: out, anchors: anchors.rows, reports: reports.rows, beacons: beacons.rows,
         staff_beacons: staffBeacons.rows, staff_beacon_uuid: STAFF_BEACON_UUID, co_exhibitors: shared.rows,
       });
     } catch (e) { next(e); }

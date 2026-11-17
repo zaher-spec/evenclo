@@ -92,4 +92,20 @@ function poolWhere(postersAnswer) {
   assert.equal(b.modules.leaderboard.on, true, 'the leaderboard has its own switch');
 }
 
+// ── the venue map tab (2026-11-17) ─────────────────────────────────────
+// A published floor plan alone is enough for the new map: the app draws its
+// halls from /api/floorplan/package. An unpublished one is not.
+{
+  const pool = (flags) => ({ query: async (sql) => (sql.includes('submission_calls') ? { rows: [{ on: false }] } : { rows: [{ ...FLAGS_OFF, ...flags }] }) });
+  let b = await loadBootstrap(pool({ floorplan: true }), EVENT);
+  assert.equal(b.features.venue, true, 'a published floor plan gives the Venue map tab');
+  assert.equal(b.venue.v2, true, 'drawn as the new map');
+  b = await loadBootstrap(pool({ floorplan: true }), { ...EVENT, floorplan_public: false });
+  assert.equal(b.features.venue, false, 'an unpublished one does not');
+  b = await loadBootstrap(pool({ venue: true }), { ...EVENT, floorplan_public: false, venue_map_public: true });
+  assert.equal(b.venue.v2, false, 'an 081 map with no package and no floor plan stays the old screen');
+  b = await loadBootstrap(pool({ venue_v2: true }), { ...EVENT, floorplan_public: false, venue_map_public: true });
+  assert.equal(b.venue.v2, true, 'a published venue package is the new map');
+}
+
 console.log('test-app-bootstrap: ok');

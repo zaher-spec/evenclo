@@ -590,6 +590,7 @@ const AR = {
   'Video link': 'رابط الفيديو',
   'YouTube or Vimeo': 'يوتيوب أو فيميو',
   'How attendees reach you': 'كيف يتواصل معكم الزوار',
+  'See it on the venue map': 'عرض جناحكم على مخطط المكان',
   'Shown on your card on the map. Leave a field empty to hide it.': 'تظهر في بطاقتكم على الخريطة. اتركوا أي حقل فارغًا لإخفائه.',
   'Public email': 'البريد الإلكتروني للتواصل',
   'Public phone': 'رقم الهاتف للتواصل',
