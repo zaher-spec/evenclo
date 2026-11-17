@@ -48,8 +48,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 <body class="tx">
 <div class="topbar"><div class="tx-head"><h1 class="tx-title">Sponsors</h1><p class="tx-sub">The sponsors shown in the attendee app, grouped by tier.</p></div></div>
 <div class="wrap">
-  <div class="card">
-    <h3>Add a sponsor</h3>
+  <div class="card" id="s-card">
+    <h3 id="s-head">Add a sponsor</h3>
     <p class="sub">Sponsors appear in the attendee app, grouped by tier in the order below. This is separate
       from your exhibitor list — a sponsor with no stand belongs here, and one who exhibits can be in both.</p>
     <div class="row">
@@ -63,7 +63,8 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
     </div>
     <div class="send-row">
       <span class="hint">A logo on a light background reads best — the app shows it on white.</span>
-      <button class="btn btn-primary" id="add-sponsor">Add sponsor</button>
+      <span><button class="btn" id="cancel-edit" hidden>Cancel</button>
+      <button class="btn btn-primary" id="add-sponsor">Add sponsor</button></span>
     </div>
   </div>
 
@@ -156,6 +157,7 @@ function render(){
       + '<div class="m">'+(s.description ? esc(s.description) : '<i>No description</i>')
         + (s.link_url ? ' · '+esc(s.link_url) : '')+'</div></div>'
       + '<select data-smove="'+esc(s.id)+'" style="max-width:130px;">'+tierOptions(s.tier_id)+'</select>'
+      + '<button class="link" data-sedit="'+esc(s.id)+'">Edit</button>'
       + '<button class="link link-danger" data-sdel="'+esc(s.id)+'">Remove</button></div>').join('')
       : '<div class="empty">Nothing in this tier yet.</div>';
     return '<div class="tier">'+head+'<div class="tier-body">'+body+'</div></div>';
@@ -170,6 +172,7 @@ function render(){
   on('data-trename', el => patch('sponsor-tiers', el.dataset.trename, { name: el.value.trim() }));
   on('data-smove',   el => patch('sponsors', el.dataset.smove, { tier_id: el.value || null }));
   on('data-tdel',    el => del('sponsor-tiers', el.dataset.tdel, 'Delete this tier? Its sponsors stay, untiered.'));
+  on('data-sedit',   el => startEdit(el.dataset.sedit));
   on('data-sdel',    el => del('sponsors', el.dataset.sdel, 'Remove this sponsor from the app?'));
 }
 
@@ -213,16 +216,45 @@ async function uploadLogo(){
   return data.logo_url;
 }
 
+// Editing reuses the add form: same fields, same checks, PATCH instead of POST.
+let editingId = null;
+function startEdit(id){
+  const s = SPONSORS.find(r => String(r.id) === String(id));
+  if(!s) return;
+  editingId = s.id;
+  $('s-name').value = s.name || ''; $('s-desc').value = s.description || '';
+  $('s-link').value = s.link_url || ''; $('s-logo').value = '';
+  $('s-tier').innerHTML = tierOptions(s.tier_id);
+  $('s-head').textContent = 'Edit ' + s.name;
+  $('add-sponsor').textContent = 'Save changes';
+  $('cancel-edit').hidden = false;
+  $('s-card').scrollIntoView({ behavior:'smooth' });
+  $('s-name').focus();
+}
+function resetForm(){
+  editingId = null;
+  $('s-name').value=''; $('s-desc').value=''; $('s-link').value=''; $('s-logo').value='';
+  $('s-head').textContent = 'Add a sponsor';
+  $('add-sponsor').textContent = 'Add sponsor';
+  $('cancel-edit').hidden = true;
+}
+
 async function addSponsor(){
   const name = $('s-name').value.trim();
   if(!name){ toast('Give the sponsor a name', true); return; }
   $('add-sponsor').disabled = true;
   try {
     const logo_url = await uploadLogo();
-    await api('/events/'+eventId+'/sponsors', { method:'POST', body:{
-      name, tier_id: $('s-tier').value || null, description: $('s-desc').value.trim() || null,
-      link_url: $('s-link').value.trim() || null, logo_url } });
-    $('s-name').value=''; $('s-desc').value=''; $('s-link').value=''; $('s-logo').value='';
+    const body = { name, tier_id: $('s-tier').value || null, description: $('s-desc').value.trim() || null,
+      link_url: $('s-link').value.trim() || null };
+    if(editingId){
+      if(logo_url) body.logo_url = logo_url; // no new file keeps the current logo
+      await api('/sponsors/'+editingId, { method:'PATCH', body });
+      toast('Sponsor saved');
+    } else {
+      await api('/events/'+eventId+'/sponsors', { method:'POST', body:{ ...body, logo_url } });
+    }
+    resetForm();
     load();
   } catch(e){ toast(e.message, true); }
   finally { $('add-sponsor').disabled = false; }
@@ -233,6 +265,7 @@ async function addSponsor(){
   try { const all = await api('/events'); const ev=(all||[]).find(e=>e.id===eventId); if(ev) document.title = ev.title+' — Sponsors'; } catch(e){}
   $('add-tier').addEventListener('click', addTier);
   $('add-sponsor').addEventListener('click', addSponsor);
+  $('cancel-edit').addEventListener('click', resetForm);
   load();
 })();
 </script>
