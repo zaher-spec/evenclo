@@ -884,20 +884,6 @@
           <button class="btn btn-primary" id="ov-exsignin-save" style="margin-top:14px;">Save sign-in</button>
           <span id="ov-exsignin-msg" class="sub" style="margin-inline-start:10px;"></span>
         </div>
-        <div class="ov-card">
-          <h3>Attendee app home screen</h3>
-          <p class="sub" style="margin-bottom:10px;">Which rows appear on the app's first screen. A row you leave
-            on still only shows once there is something in it — an event with no speakers never shows an empty
-            speakers row.</p>
-          <label class="ov-check-row"><input type="checkbox" id="ov-app-sessions" /> <span>Sessions</span></label>
-          <label class="ov-check-row"><input type="checkbox" id="ov-app-speakers" /> <span>Speakers</span></label>
-          <label class="ov-check-row"><input type="checkbox" id="ov-app-exhibitors" /> <span>Exhibitors</span></label>
-          <label class="ov-check-row"><input type="checkbox" id="ov-app-sponsors" /> <span>Sponsors</span></label>
-          <p class="sub" style="margin-top:8px;">Switching a row off only hides it from the home screen — the tab
-            and the full list stay open.</p>
-          <button class="btn btn-primary" id="ov-app-save" style="margin-top:14px;">Save home screen</button>
-          <span id="ov-app-msg" class="sub" style="margin-inline-start:10px;"></span>
-        </div>
         </div>
       </div>
     </div>
@@ -917,6 +903,7 @@
           <div id="em-list"><p class="sub">Loading…</p></div>
           <p class="sub" style="margin-top:10px;">Merge tags: {{first_name}} {{full_name}} {{email}} {{ticket_type}} {{seat}} {{event_title}} {{event_date}} {{event_venue}} {{qr_image}} {{qr_code}}</p>
           <p class="sub">{{seat}} is empty until the attendee is given a seat, so it belongs in a campaign or a scheduled email rather than the confirmation that goes out at registration.</p>
+          <p class="sub" id="em-field-tags"></p>
         </div>
         <div class="ov-card">
           <h3 id="em-edit-title">Edit template</h3>
@@ -1394,31 +1381,6 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     } catch (err) { msg.textContent = err.message; }
   });
 
-  // Which carousels the attendee app's home screen shows. Plain event columns
-  // (migrations/043), so they ride the same PATCH /events/:id as every other
-  // switch on this page. `!== false` on read because a row that predates the
-  // migration has no value and the app treats that as on.
-  const APP_HOME = {
-    'ov-app-sessions': 'app_show_sessions', 'ov-app-speakers': 'app_show_speakers',
-    'ov-app-exhibitors': 'app_show_exhibitors', 'ov-app-sponsors': 'app_show_sponsors',
-  };
-  function setAppHome(ev) {
-    for (const [id, col] of Object.entries(APP_HOME)) {
-      document.getElementById(id).checked = ev[col] !== false;
-    }
-  }
-  document.getElementById('ov-app-save').addEventListener('click', async () => {
-    const msg = document.getElementById('ov-app-msg');
-    const body = {};
-    for (const [id, col] of Object.entries(APP_HOME)) body[col] = document.getElementById(id).checked;
-    try {
-      const updated = await api(`/events/${currentEvent.id}`, { method: 'PATCH', body });
-      currentEvent = { ...currentEvent, ...updated };
-      msg.textContent = 'Saved ✓';
-      setTimeout(() => { msg.textContent = ''; }, 2000);
-    } catch (err) { msg.textContent = err.message; }
-  });
-
   // Held locally so the logo saves with the rest of the details on one button
   // rather than being a second, invisible save. '' means "clear it".
   let ovLogoUrl = '';
@@ -1500,7 +1462,6 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     document.getElementById('ov-city').value    = ev.venue_city || '';
     document.getElementById('ov-address').value = ev.venue_address || '';
     setExSignin(ev.exhibitor_signin_mode || 'password');
-    setAppHome(ev);
 
     paintOverviewHead(ev);
     const grab = (p, fb) => api(p).catch(() => fb);
@@ -1666,6 +1627,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     survey_link: 'Personal survey link (only filled in on a survey send)',
     offer_link: 'Personal link to buy from an offer (only filled in on an offer send)',
     agenda_link: 'Personal link to their agenda',
+    group_link: 'Personal link to their group page (their own registration if they came alone)',
     share_link: 'Personal link to share that they are attending on LinkedIn or X (blank unless Share card is on)',
     accept_url: 'Invitation accept link (the Accept button uses this too)',
     decline_url: 'Invitation decline link',
@@ -1705,7 +1667,16 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     to_score_line: 'A sentence saying how many reviews they still owe, and by when',
   };
   const REGISTRANT_TAGS = ['first_name', 'full_name', 'email', 'ticket_type', 'event_title', 'event_date',
-    'event_venue', 'qr_image', 'qr_code', 'seat', 'survey_link', 'offer_link', 'agenda_link', 'share_link'];
+    'event_venue', 'qr_image', 'qr_code', 'seat', 'survey_link', 'offer_link', 'agenda_link', 'group_link', 'share_link'];
+  // The form's answer tags, {{field:<merge_key>}}, from GET merge-tags. Every
+  // email that goes through renderMergeTags (REGISTRANT_TAGS) can use them.
+  let emFieldTags = [];
+  const tagsFor = (b) => {
+    const base = (b ? b.tags : REGISTRANT_TAGS) || [];
+    return base === REGISTRANT_TAGS ? [...base, ...emFieldTags.map(f => 'field:' + f.key)] : base;
+  };
+  const tagDoc = (t) => TAG_DOCS[t] || (t.startsWith('field:')
+    ? `Their answer to “${(emFieldTags.find(f => 'field:' + f.key === t) || {}).label || t.slice(6)}” on the form` : '');
   const MEETING_TAGS = ['event_title', 'details', 'other_name', 'when', 'where_line',
     'note_line', 'proposed_line', 'response_note_line'];
 
@@ -1734,8 +1705,8 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       hint: 'Sent from the Invitations page. Add Button blocks and use the accept_url / decline_url tags to design your own Accept and Decline buttons — if you don’t, a standard pair is added automatically.',
       tags: ['full_name', 'event_title', 'accept_url', 'decline_url'] },
     { key: 'invited_confirmation', name: 'Invitation confirmed', group: EM_INV,
-      hint: 'Sent when an invitee accepts (auto-confirm mode). The QR code is added automatically.',
-      tags: ['full_name', 'event_title'] },
+      hint: 'Sent when an invitee accepts and is confirmed straight away. The QR code is added below unless you place {{qr_image}} yourself. An attendee type with its own confirmation (under Registration) uses that instead.',
+      tags: REGISTRANT_TAGS },
     { key: 'attendee_signin_code', name: 'Attendee app sign-in code', group: EM_APP,
       hint: 'Sent when an attendee asks the mobile app to email them a sign-in code. The 6-digit code itself is added automatically below your text — use {{code}} in the subject.',
       tags: ['code', 'event_title'] },
@@ -1828,7 +1799,22 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       tags: ['event_title', 'subject_lead', 'to_score_line'] },
   ];
   const EM_GROUPS = [EM_REG, EM_INV, EM_APP, EM_MTG, EM_EXH, EM_SPK, EM_SUB, EM_OWN];
-  const builtinByKey = k => BUILTIN_TEMPLATES.find(b => b.key === k);
+  // One invitation and one confirmation per attendee type (key '<base>:<type
+  // id>', invitations.js#typeTemplateKey), built from the event's types. Until
+  // saved, each starts from the event's own copy of its base email.
+  let emTypeTemplates = [];
+  const setTypeTemplates = (types) => {
+    emTypeTemplates = types.filter(t => !t.is_exhibitor).flatMap(t => [
+      { key: ['invitation', t.id].join(':'), base: 'invitation', name: `Invitation: ${t.name}`, group: EM_INV,
+        hint: `The invitation people of type “${t.name}” get. Until you save it they get the event's Invitation.`,
+        tags: builtinByKey('invitation').tags },
+      { key: ['invited_confirmation', t.id].join(':'), base: 'invited_confirmation', name: `Confirmation: ${t.name}`, group: EM_REG,
+        hint: `Replaces the Confirmation / QR ticket for everyone of type “${t.name}”: invited or not, free or paid, and resends. The QR code is added below unless you place {{qr_image}} yourself. Reset it to go back to the usual ticket.`,
+        tags: REGISTRANT_TAGS },
+    ]);
+  };
+  const allBuiltins = () => [...BUILTIN_TEMPLATES, ...emTypeTemplates];
+  const builtinByKey = k => allBuiltins().find(b => b.key === k);
   const EM_LANGS = { en: 'English', ar: 'العربية' };
   let emTemplates = [], emDefaults = {}, emCurrent = null;
   const emFilter = { cat: '', q: '' };
@@ -1860,8 +1846,9 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     for (const group of EM_GROUPS) {
       const rows = group === EM_OWN
         ? ownTemplates().filter(t => shown(group, t.name)).map(t => row(t.id, t.name, false, ''))
-        : BUILTIN_TEMPLATES.filter(bt => bt.group === group && shown(group, bt.name))
-            .map(bt => row('__builtin:' + bt.key, bt.name, isCustomized(bt), isCustomized(bt) ? 'customized' : 'default'));
+        : allBuiltins().filter(bt => bt.group === group && shown(group, bt.name))
+            .map(bt => row('__builtin:' + bt.key, bt.name, isCustomized(bt),
+              bt.base ? (isCustomized(bt) ? 'own copy' : 'uses the event’s') : isCustomized(bt) ? 'customized' : 'default'));
       if (rows.length) html += `<div class="sub" style="margin:${html ? '10px' : '0'} 2px 4px;font-weight:600;">${escapeHtml(group)}</div>${rows.join('')}`;
     }
     listEl.innerHTML = html || '<p class="sub">No template matches. Clear the search or pick another category.</p>';
@@ -1877,6 +1864,13 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       const d = await api(`/events/${currentEvent.id}/email-templates`);
       emTemplates = d.templates;
       emDefaults = d.defaults || {};
+      // Answer tags and the per-type emails, before the list draws.
+      const [mt, types] = await Promise.all([
+        api(`/events/${currentEvent.id}/merge-tags`).catch(() => ({ fields: [] })),
+        api(`/events/${currentEvent.id}/attendee-types2`).catch(() => []),
+      ]);
+      emFieldTags = mt.fields || [];
+      setTypeTemplates(types);
       const cat = document.getElementById('em-cat');
       if (!cat.options.length) {
         cat.innerHTML = '<option value="">All categories</option>' + EM_GROUPS.map(g => `<option>${escapeHtml(g)}</option>`).join('');
@@ -1889,7 +1883,10 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       sel.innerHTML = '<option value="">Choose…</option>' +
         ownTemplates().map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('') +
         (confRow ? `<option value="${confRow.id}">Confirmation / QR ticket</option>` : '');
-      const types = await api(`/events/${currentEvent.id}/attendee-types2`).catch(() => []);
+      document.getElementById('em-field-tags').innerHTML = emFieldTags.length
+        ? 'Form answers: ' + emFieldTags.map(f => `<span title="${escapeHtml(f.label)}">${escapeHtml(f.tag)}</span>`).join(' ')
+          + '. Blank when the person left that question empty.'
+        : '';
       document.getElementById('cp-type').innerHTML = '<option value="">Any</option>' + types.map(t => `<option value="${t.id}">${escapeHtml(t.name)}</option>`).join('');
     } catch (err) { document.getElementById('em-list').innerHTML = `<p class="sub">${escapeHtml(err.message)}</p>`; }
   }
@@ -1904,7 +1901,10 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       const key = id.slice('__builtin:'.length);
       builtin = builtinByKey(key);
       const existing = emTemplates.find(t => t.key === key && t.lang === lang);
-      const dflt = emDefault(key, lang);
+      // A per-type email starts from the event's own copy of its base email.
+      const dflt = builtin && builtin.base
+        ? (emTemplates.find(t => t.key === builtin.base && t.lang === lang) || emDefault(builtin.base, lang))
+        : emDefault(key, lang);
       emCurrent = existing ? { ...existing } : { key, lang, name: builtin.name, subject: dflt.subject, body_html: dflt.body_html, isDefault: true };
     }
     else {
@@ -1953,12 +1953,12 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     // ── Merge-tag reference, click to copy ──
     // A free-form campaign template goes through renderMergeTags, so it gets the
     // registrant set; a built-in only lists what its own sender actually fills.
-    const emTags = (builtin ? builtin.tags : REGISTRANT_TAGS) || [];
+    const emTags = tagsFor(builtin);
     const tagsPanel = document.getElementById('em-tags');
     document.getElementById('em-tags-list').innerHTML = emTags.map(t => `
       <button type="button" class="em-tag" data-tag="${escapeHtml(t)}" style="display:flex;gap:8px;align-items:baseline;text-align:left;width:100%;border:none;background:none;padding:4px 6px;border-radius:6px;cursor:pointer;font:inherit;">
         <code style="font-size:12px;color:var(--purple);white-space:nowrap;">{{${escapeHtml(t)}}}</code>
-        <span class="sub" style="flex:1;">${escapeHtml(TAG_DOCS[t] || '')}</span>
+        <span class="sub" style="flex:1;">${escapeHtml(tagDoc(t))}</span>
         <span class="sub em-tag-copied" style="visibility:hidden;color:#1f9d68;">Copied</span>
       </button>`).join('');
     document.getElementById('em-tags-btn').addEventListener('click', () => {
@@ -2427,6 +2427,7 @@ document.getElementById('fb-close').addEventListener('click', () => document.get
         <div style="display:flex;align-items:center;gap:8px;"><span class="fb-save-status" id="fb-ss"></span><button class="fb-btn fb-btn-primary fb-btn-xs" id="fb-fld-save">Save</button></div>
       </div>
       <div class="fb-field-group"><label class="fb-field-label">Label</label><input type="text" id="fb-fs-lbl" value="${escapeHtml(field.label)}" ${field.is_built_in&&field.field_type==='email'?'readonly':''}/></div>
+      ${field.merge_key ? `<div class="fb-field-group"><label class="fb-field-label">Email merge tag</label><code style="font-size:12px;user-select:all;">{{field:${escapeHtml(field.merge_key)}}}</code><div class="fb-hint" style="font-size:11px;color:var(--tx3);margin-top:3px;">Puts this answer in any email. It stays the same if you rename the field.</div></div>` : ''}
       ${field.field_type!=='heading'&&field.field_type!=='hidden'?`<div class="fb-field-group"><label class="fb-field-label">Placeholder</label><input type="text" id="fb-fs-ph" value="${escapeHtml(field.placeholder||'')}"/></div>`:''}
       <div class="fb-field-group"><label class="fb-field-label">${field.field_type==='consent'?'Consent text':'Helper text'}</label><textarea id="fb-fs-hlp" rows="2">${escapeHtml(field.helper_text||'')}</textarea></div>
       ${field.field_type!=='heading'?`<div class="fb-toggle-row"><span class="fb-toggle-label">Required</span><label class="fb-toggle"><input type="checkbox" id="fb-fs-req" ${field.required?'checked':''} ${field.is_built_in?'disabled':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div>`:''}
@@ -2523,7 +2524,7 @@ document.getElementById('fb-close').addEventListener('click', () => document.get
   // Attendee types
   function fbRenderTypesPanel(){
     const grid=document.getElementById('fb-types-grid');
-    grid.innerHTML=`${fbTypes.map(t=>`<div class="fb-type-card" data-type-id="${escapeHtml(t.id)}"><div class="fb-type-header"><span class="fb-type-dot" style="background:${escapeHtml(t.color||'#6c47ff')};"></span><span class="fb-type-name">${escapeHtml(t.name)}</span><div class="fb-type-actions"><button class="fb-btn fb-btn-xs fb-btn-secondary fb-ts">Save</button><button class="fb-btn fb-btn-xs fb-btn-secondary fb-td">Delete</button></div></div><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" class="fb-tn" value="${escapeHtml(t.name)}"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" class="fb-tc" value="${escapeHtml(t.color||'#6c47ff')}"/></div><div class="fb-field-group"><label class="fb-field-label">Price (blank=free)</label><input type="number" class="fb-tp" value="${escapeHtml(String(t.price??''))}" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity (blank=∞)</label><input type="number" class="fb-tca" value="${escapeHtml(String(t.capacity??''))}" placeholder="∞" min="1"/></div><div class="fb-field-group" style="grid-column:1/-1;"><label class="fb-field-label">Description</label><input type="text" class="fb-td2" value="${escapeHtml(t.description||'')}" placeholder="Shown on form"/></div><div class="fb-field-group" style="grid-column:1/-1;"><div class="fb-toggle-row" style="padding:0;"><span class="fb-toggle-label">Requires approval</span><label class="fb-toggle"><input type="checkbox" class="fb-ta" ${t.requires_approval?'checked':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div></div></div></div>`).join('')}
+    grid.innerHTML=`${fbTypes.map(t=>`<div class="fb-type-card" data-type-id="${escapeHtml(t.id)}"><div class="fb-type-header"><span class="fb-type-dot" style="background:${escapeHtml(t.color||'#6c47ff')};"></span><span class="fb-type-name">${escapeHtml(t.name)}</span><div class="fb-type-actions"><a class="fb-btn fb-btn-xs fb-btn-secondary" title="This type's own confirmation email (and invitation)" href="${escapeHtml(`${location.protocol}//dashboard.${BASE_DOMAIN}${location.port ? ':' + location.port : ''}/invitations?event=${eventId}#type=${t.id}`)}">Confirmation email</a><button class="fb-btn fb-btn-xs fb-btn-secondary fb-ts">Save</button><button class="fb-btn fb-btn-xs fb-btn-secondary fb-td">Delete</button></div></div><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" class="fb-tn" value="${escapeHtml(t.name)}"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" class="fb-tc" value="${escapeHtml(t.color||'#6c47ff')}"/></div><div class="fb-field-group"><label class="fb-field-label">Price (blank=free)</label><input type="number" class="fb-tp" value="${escapeHtml(String(t.price??''))}" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity (blank=∞)</label><input type="number" class="fb-tca" value="${escapeHtml(String(t.capacity??''))}" placeholder="∞" min="1"/></div><div class="fb-field-group" style="grid-column:1/-1;"><label class="fb-field-label">Description</label><input type="text" class="fb-td2" value="${escapeHtml(t.description||'')}" placeholder="Shown on form"/></div><div class="fb-field-group" style="grid-column:1/-1;"><div class="fb-toggle-row" style="padding:0;"><span class="fb-toggle-label">Requires approval</span><label class="fb-toggle"><input type="checkbox" class="fb-ta" ${t.requires_approval?'checked':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div></div></div></div>`).join('')}
     <div class="fb-type-add"><h4>+ New attendee type</h4><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" id="fb-ntn" placeholder="General"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" id="fb-ntc" value="#6c47ff"/></div><div class="fb-field-group"><label class="fb-field-label">Price</label><input type="number" id="fb-ntp" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity</label><input type="number" id="fb-ntca" placeholder="∞" min="1"/></div></div><button class="fb-btn fb-btn-primary fb-btn-sm" id="fb-create-type" style="margin-top:8px;">Create type</button><p class="fb-error-msg" id="fb-nte"></p></div>`;
     grid.querySelectorAll('.fb-type-card[data-type-id]').forEach(card=>{
       const tid=card.dataset.typeId,type=fbTypes.find(t=>t.id===tid);

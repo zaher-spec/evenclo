@@ -8,6 +8,7 @@ import { requireTenantUser , roleGate, adminOrReadOnly, ownRoutes } from '../aut
 import { renderFormHtml } from '../form-renderer.js';
 import { eventOrigin } from '../lib/deployment.js';
 import { GOVERNORATES } from '../national-id.js';
+import { fieldMergeTags, ensureMergeKeys } from '../email-templates.js';
 
 const opts = (list) => list.map(([value, label]) => ({ value, label }));
 
@@ -132,13 +133,34 @@ export default function formsRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // Type names are unique per event, ignoring case and outer spaces: invitation
+  // CSVs and reports pick a type by its name, so two "VIP"s is a coin toss.
+  // shortcut: checked here, not by a unique index, because events made before
+  // the rule may already hold duplicates; add the index once those are renamed.
+  const nameTaken = async (eventId, name, exceptId = null) => (await pool.query(
+    `SELECT 1 FROM event_attendee_types WHERE event_id=$1 AND lower(btrim(name)) = lower(btrim($2))
+       AND ($3::uuid IS NULL OR id <> $3::uuid) LIMIT 1`, [eventId, name, exceptId])).rows.length > 0;
+  const takenError = (name) => ({ error: `There is already an attendee type called "${String(name).trim()}" on this event.` });
+
+  // GET /events/:eventId/merge-tags — the {{field:...}} tag of every form
+  // field, for the email editors' tag lists.
+  router.get('/events/:eventId/merge-tags', requireTenantUser, async (req, res, next) => {
+    try {
+      const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      res.json({ fields: await fieldMergeTags(pool, ev.id) });
+    } catch (err) { next(err); }
+  });
+
   // POST /events/:eventId/attendee-types
   router.post('/events/:eventId/attendee-types', requireTenantUser, async (req, res, next) => {
     try {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { name, description, color, price, early_price, early_cutoff, capacity, requires_approval, is_default } = req.body;
+      const { description, color, price, early_price, early_cutoff, capacity, requires_approval, is_default } = req.body;
+      const name = String(req.body.name || '').trim();
       if (!name) return res.status(400).json({ error: 'name is required' });
+      if (await nameTaken(ev.id, name)) return res.status(409).json(takenError(name));
 
       // Only one type can be default
       if (is_default) {
@@ -194,6 +216,11 @@ export default function formsRoutes(pool) {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
 
+      if (req.body.name !== undefined) {
+        req.body.name = String(req.body.name || '').trim();
+        if (!req.body.name) return res.status(400).json({ error: 'name is required' });
+        if (await nameTaken(ev.id, req.body.name, req.params.typeId)) return res.status(409).json(takenError(req.body.name));
+      }
       const allowed = ['name','description','color','price','early_price','early_cutoff',
                        'capacity','requires_approval','is_default','sort_order','i18n','proof_email_domains'];
       const sets = []; const vals = []; let i = 1;
@@ -440,6 +467,9 @@ export default function formsRoutes(pool) {
       const ev = await assertEventOwner(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       await ensureContactFields(ev.id);
+      // Every field the builder shows has its permanent {{field:...}} key,
+      // including ones made by templates or imports before keys existed.
+      await ensureMergeKeys(pool, ev.id);
       const { rows } = await pool.query(
         `SELECT * FROM event_registration_fields WHERE event_id = $1 ORDER BY sort_order`,
         [ev.id]
@@ -544,7 +574,10 @@ export default function formsRoutes(pool) {
           [12, 6, 4, 3].includes(Number(width)) ? Number(width) : 12,
         ]
       );
-      res.status(201).json(rows[0]);
+      // The key is fixed now, from the label it was created with.
+      await ensureMergeKeys(pool, ev.id);
+      const { rows: [made] } = await pool.query(`SELECT * FROM event_registration_fields WHERE id=$1`, [rows[0].id]);
+      res.status(201).json(made || rows[0]);
     } catch (err) { next(err); }
   });
 
@@ -599,6 +632,7 @@ export default function formsRoutes(pool) {
            updated_at = now()`,
         [ev.id, String(ids.cv)]);
       await client.query('COMMIT');
+      await ensureMergeKeys(pool, ev.id);
       res.status(201).json({ added, career_fair: true });
     } catch (err) { await client.query('ROLLBACK').catch(() => {}); next(err); }
     finally { client.release(); }

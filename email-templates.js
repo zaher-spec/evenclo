@@ -9,7 +9,10 @@ import { offerLinkFor } from './addons.js';
 import { agendaLinkFor } from './routes/agenda.js';
 import { groupLinkFor } from './routes/group.js';
 import { shareLinkFor } from './routes/share.js';
-import { localeFor, dirFor } from './i18n.js';
+import { localeFor, dirFor, emailLang } from './i18n.js';
+// Circular (invitations.js imports this file too); safe because both sides
+// only call each other's functions at send time, never while loading.
+import { typeHasOwnCopy, sendInvitedConfirmation } from './invitations.js';
 
 export function renderMergeTags(str, reg, ev) {
   const first = (reg.full_name || '').split(/\s+/)[0] || '';
@@ -53,7 +56,80 @@ export function renderMergeTags(str, reg, ev) {
     .replace(/\{\{\s*group_link\s*\}\}/gi, reg.qr_code ? groupLinkFor(ev, reg.qr_code, lang) : '')
     // Empty unless the event offers sharing (routes/share.js#shareOffer), so a
     // template that uses it reads fine on an event that never switched it on.
-    .replace(/\{\{\s*share_link\s*\}\}/gi, shareLinkFor(ev, reg.qr_code) || '');
+    .replace(/\{\{\s*share_link\s*\}\}/gi, shareLinkFor(ev, reg.qr_code) || '')
+    // A registration-form answer, {{field:<merge_key>}} (ensureMergeKeys).
+    // Blank unless the sender ran attachAnswers, or the person left it empty.
+    .replace(/\{\{\s*field:([^}]*?)\s*\}\}/gi, (m, k) => (reg.answers && reg.answers[fieldTagKey(k)]) || '');
+}
+
+// The shape of a {{field:...}} key: lower-cased, every run of non-letters/
+// digits collapsed to "_" (Arabic letters kept). "Company name" ->
+// company_name, so {{field:Company Name}} finds that key as well.
+export function fieldTagKey(label) {
+  return String(label || '').trim().toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+}
+const usesFieldTags = (templates) => templates.some(s => /\{\{\s*field:/i.test(String(s || '')));
+
+// Gives every field of the event that lacks one its permanent merge_key, made
+// from its label at that moment and suffixed _2, _3... on a clash. Called when
+// a field is created and before anything reads keys, so rows from before the
+// column existed are filled the first time they matter. Never renames a key.
+export async function ensureMergeKeys(pool, eventId) {
+  const { rows } = await pool.query(
+    `SELECT id, label, merge_key FROM event_registration_fields WHERE event_id=$1 ORDER BY sort_order, id`, [eventId]);
+  const taken = new Set(rows.filter(f => f.merge_key).map(f => f.merge_key));
+  for (const f of rows.filter(f => !f.merge_key)) {
+    const base = fieldTagKey(f.label) || 'field';
+    for (let n = 1; n < 50; n++) {
+      const key = n === 1 ? base : `${base}_${n}`;
+      if (taken.has(key)) continue;
+      try {
+        await pool.query(`UPDATE event_registration_fields SET merge_key=$2 WHERE id=$1 AND merge_key IS NULL`, [f.id, key]);
+        taken.add(key); break;
+      } catch (e) { if (e.code !== '23505') throw e; taken.add(key); } // a concurrent writer took it; try the next
+    }
+  }
+}
+
+// The event's fields as tags; what the email editors list, so they show
+// exactly what renderMergeTags resolves.
+export async function fieldMergeTags(pool, eventId) {
+  await ensureMergeKeys(pool, eventId);
+  const { rows } = await pool.query(
+    `SELECT label, field_type, merge_key FROM event_registration_fields
+      WHERE event_id=$1 AND merge_key IS NOT NULL ORDER BY sort_order`, [eventId]);
+  return rows.map(f => ({ tag: `{{field:${f.merge_key}}}`, key: f.merge_key, label: f.label, field_type: f.field_type }));
+}
+
+// Gives each registrant `answers` ({ key: text }), in one query for the whole
+// batch, and only when a template asks for a {{field:...}} tag. Answers are the
+// attendee's own typing going into an HTML email, so < and > are dropped.
+export async function attachAnswers(pool, eventId, regs, ...templates) {
+  const list = (regs || []).filter(r => r && r.id && r.answers === undefined);
+  if (!list.length || !usesFieldTags(templates)) return regs;
+  await ensureMergeKeys(pool, eventId);
+  const { rows } = await pool.query(
+    `SELECT rr.registrant_id, f.merge_key, rr.value, rr.file_url
+       FROM registration_responses rr JOIN event_registration_fields f ON f.id = rr.field_id AND f.event_id = $1
+      WHERE rr.registrant_id = ANY($2::uuid[]) AND f.merge_key IS NOT NULL`, [eventId, list.map(r => r.id)]);
+  const by = new Map(list.map(r => [String(r.id), {}]));
+  for (const row of rows) {
+    const a = by.get(String(row.registrant_id)), key = row.merge_key;
+    if (!a || key in a) continue;
+    let v = row.value;
+    try { const j = JSON.parse(v); if (Array.isArray(j)) v = j.join(', '); } catch (e) { /* plain text */ }
+    a[key] = String(v ?? row.file_url ?? '').replace(/[<>]/g, '');
+  }
+  for (const r of list) r.answers = by.get(String(r.id));
+  return regs;
+}
+
+// Everything one send needs that the registrant row may not carry: the seat
+// and the form answers, each fetched only if a template uses it.
+export async function withMergeData(pool, ev, reg, ...templates) {
+  reg = await withSeat(pool, reg, ...templates);
+  if (reg.answers === undefined && usesFieldTags(templates)) { reg = { ...reg }; await attachAnswers(pool, ev.id, [reg], ...templates); }
+  return reg;
 }
 
 // {{seat}} is resolved here rather than by every caller that loads a registrant:
@@ -166,6 +242,7 @@ export async function sendRegistrationStatusEmail(pool, ev, reg, status) {
   if (!dflt || !reg.email) return null;
   const lang = reg.lang === 'ar' ? 'ar' : 'en';
   const tpl = await getEventTemplate(pool, ev.id, dflt.key, dflt, lang);
+  reg = await withMergeData(pool, ev, reg, tpl.subject, tpl.body_html);
   return sendRawEmail({
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
     subject: renderMergeTags(tpl.subject, reg, ev),
@@ -221,8 +298,14 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
 // one, the built-in template otherwise. Never throws. Free registration, paid
 // settlement and the organizer's resend all came through three hand-copied
 // versions of this, and only the resend left a trace the organizer could see.
+// An attendee type with its own confirmation (written on the invitations page,
+// key 'invited_confirmation:<type id>') wins over both, invited or not.
 export async function sendTicketEmail(pool, ev, reg, { groupLink = null, groupSize = 0, shareLink = null } = {}) {
   try {
+    // A failed lookup falls through to the usual ticket rather than no email.
+    if (await typeHasOwnCopy(pool, ev.id, 'invited_confirmation', reg.attendee_type_id, emailLang(ev, reg.lang)).catch(() => false)) {
+      return await sendInvitedConfirmation(pool, ev, reg, { groupLink, groupSize, shareLink });
+    }
     const viaOverride = await sendConfirmationViaOverride(pool, ev, reg);
     if (viaOverride) return viaOverride;
     return await sendConfirmationEmail({
@@ -255,7 +338,7 @@ export async function sendConfirmationViaOverride(pool, ev, reg) {
   const lang = reg.lang === 'ar' ? 'ar' : 'en';
   const tpl = await getConfirmationOverride(pool, ev.id, lang);
   if (!tpl) return null;
-  reg = await withSeat(pool, reg, tpl.subject, tpl.body_html);
+  reg = await withMergeData(pool, ev, reg, tpl.subject, tpl.body_html);
   return sendRawEmail({
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
     subject: renderMergeTags(tpl.subject, reg, ev),
@@ -331,6 +414,7 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
           recipients = regs.filter(r => !had.has(r.id));
         }
         let sent = job.sent_count || 0, failed = job.failed_count || 0;
+        await attachAnswers(pool, ev.id, recipients, job.tpl_subject, job.tpl_body, ...(variants || []), ...sibs.flatMap(s => [s.subject, s.body_html]));
         for (const reg0 of recipients) {
           // {{survey_link}} is personal, so it is resolved per recipient here
           // rather than being baked into the template.

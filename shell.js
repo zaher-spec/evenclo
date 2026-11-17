@@ -89,7 +89,7 @@
     { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin#email',     roles: ['owner','admin'], group: 'Messages' },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Messages' },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements?event=${ev.id}`,                 roles: ['owner','admin'], group: 'Messages' },
-    { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Messages' },
+    { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'reports',   label: 'Reports',      href: ev => `/reports?event=${ev.id}`,                        roles: ['owner','admin','finance','viewer'] },
     // `when` hides a surface the event does not use. Only career fairs have
     // hiring outcomes to report (migration 094).
@@ -211,7 +211,6 @@
     { s: 'overview', find: 'Event details', t: 'Event details', k: 'event name venue dates address' },
     { s: 'overview', find: 'Timezone', t: 'Event timezone', k: 'timezone time zone clock gmt utc' },
     { s: 'overview', find: 'How exhibitors sign in', t: 'Exhibitor sign-in', k: 'exhibitor login password otp code portal' },
-    { s: 'overview', find: 'Attendee app home screen', t: 'App home screen', k: 'mobile app home screen' },
     { s: 'overview', find: 'Attendee types', t: 'Attendee types', k: 'categories delegate vip speaker press types' },
     { s: 'overview', find: 'Setup checklist', t: 'Setup checklist', k: 'setup onboarding checklist getting started' },
     { s: 'email', find: 'Scheduled emails', t: 'Scheduled emails', k: 'reminder schedule email automation' },

@@ -3,7 +3,7 @@ import { auditLog } from '../audit.js';
 import { toCsv } from '../csv-util.js';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, isEmail, ownRoutes } from '../auth.js';
-import { renderMergeTags, sendRawEmail, sendTicketEmail, logEmail, sendRegistrationStatusEmail, qrImagesFor, dirWrap } from '../email-templates.js';
+import { renderMergeTags, sendRawEmail, sendTicketEmail, logEmail, sendRegistrationStatusEmail, qrImagesFor, dirWrap, attachAnswers } from '../email-templates.js';
 import { SEAT_LABEL_SQL } from './seating-admin.js';
 import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
@@ -1110,7 +1110,14 @@ export default function registrantsRoutes(pool) {
       if (!name || !subject || !body_html) return res.status(400).json({ error: 'name, subject and body are required' });
       // Built-in, keyed templates the email editor can manage: every key in
       // email-defaults.js. Each language is its own row.
-      if (key && !Object.hasOwn(BUILTIN_EMAIL_DEFAULTS, key)) return res.status(400).json({ error: 'Unknown built-in key' });
+      // …plus one invitation and one confirmation per attendee type of this
+      // event ('<base>:<type id>', invitations.js#typeTemplateKey).
+      if (key && !Object.hasOwn(BUILTIN_EMAIL_DEFAULTS, key)) {
+        const typed = /^(invitation|invited_confirmation):([0-9a-f-]{36})$/i.exec(key);
+        const { rows: ok } = typed ? await pool.query(
+          `SELECT 1 FROM event_attendee_types WHERE id=$1::uuid AND event_id=$2 AND NOT is_exhibitor`, [typed[2], ev.id]) : { rows: [] };
+        if (!ok.length) return res.status(400).json({ error: 'Unknown built-in key' });
+      }
       let row;
       if (key) {
         const { rows } = await pool.query(
@@ -1192,6 +1199,7 @@ export default function registrantsRoutes(pool) {
       const { rows: sibs } = await pool.query(
         `SELECT lang, subject, body_html FROM email_templates WHERE event_id = $1 AND name = $2`, [ev.id, tpl.name]);
       const arTpl = sibs.find(s => s.lang === 'ar');
+      await attachAnswers(pool, ev.id, regs, tpl.subject, tpl.body_html, arTpl && arTpl.subject, arTpl && arTpl.body_html);
       let sent = 0, failed = 0;
       for (const reg of regs) {
         const lang = reg.lang === 'ar' && arTpl ? 'ar' : 'en';

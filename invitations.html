@@ -36,10 +36,14 @@ label { display:block; font-size:11px; font-weight:600; color:var(--muted); marg
 .pill-accepted { background:rgba(30,123,69,.09); color:var(--ok); }
 .pill-declined { background:var(--wl); color:var(--muted); }
 .pill-failed { background:rgba(179,38,30,.08); color:var(--danger); }
-.rep { display:flex; gap:16px; flex-wrap:wrap; margin-top:4px; }
-.rep b { display:block; font-size:16px; line-height:1.1; }
-.rep span { font-size:10px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
-.rep .r-pending b{color:var(--dim);} .rep .r-sent b{color:var(--in);} .rep .r-accepted b{color:var(--ok);} .rep .r-declined b{color:var(--muted);} .rep .r-failed b{color:var(--danger);}
+/* The Overview tab's .tx-kpi cards, one size down. */
+.tx-kpis.sm { grid-template-columns:repeat(auto-fit, minmax(118px, 1fr)); gap:10px; }
+.tx-kpis.sm .tx-kpi { padding:10px 14px; gap:2px; border-radius:10px; }
+.tx-kpis.sm .k-l { font-size:11.5px; }
+.tx-kpis.sm .k-v { font-size:21px; }
+.tx-kpis.sm .r-sent .k-v{color:var(--in);} .tx-kpis.sm .r-accepted .k-v{color:var(--ok);} .tx-kpis.sm .r-failed .k-v{color:var(--danger);}
+.types td { padding:8px; } .types select { max-width:220px; }
+.tdot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-inline-end:6px; vertical-align:middle; }
 .mode { display:flex; gap:10px; margin-top:6px; }
 .mode-opt { flex:1; border:1.5px solid var(--border); border-radius:10px; padding:12px 13px; cursor:pointer; }
 .mode-opt.on { border-color:var(--purple2); background:var(--surface2); }
@@ -75,28 +79,38 @@ tr:last-child td { border-bottom:none; }
 </div>
 
 <div class="wrap">
-  <div class="card">
-    <div class="rep" id="counts"></div>
-  </div>
+  <div class="tx-kpis sm" id="counts"></div>
 
   <div class="card">
     <h3>What happens when someone accepts?</h3>
-    <p class="sub">Applies to every invitation for this event.</p>
+    <p class="sub">The event default. An attendee type below can choose its own.</p>
     <div class="mode" id="mode"></div>
   </div>
 
   <div class="card">
+    <h3>By attendee type</h3>
+    <p class="sub">Each type can have its own invitation email and its own accept flow. The types are the ones on
+      your registration form; a type left on "Event default" follows the setting above.</p>
+    <div id="types"></div>
+  </div>
+
+  <div class="card">
     <h3>Add people</h3>
-    <p class="sub">Add one, or paste a list below — one per line as <code>Name, email, phone</code> (email is the only required part).</p>
+    <p class="sub">Add one person, or upload a CSV of many. Only email is required.</p>
     <div class="row">
-      <div><label>Full name</label><input id="one-name" placeholder="Ahmed Hassan" /></div>
-      <div><label>Email</label><input id="one-email" type="email" placeholder="ahmed@example.com" /></div>
-      <div><label>Phone (for WhatsApp)</label><input id="one-phone" placeholder="+20 100 111 2222" /></div>
+      <div><label for="one-name">Full name</label><input id="one-name" /></div>
+      <div><label for="one-email">Email</label><input id="one-email" type="email" /></div>
+      <div><label for="one-phone">Phone (for WhatsApp)</label><input id="one-phone" /></div>
+      <div><label for="one-type">Attendee type</label><select id="one-type"></select></div>
       <div style="flex:0 0 auto; display:flex; align-items:flex-end;"><button class="btn btn-primary" id="add-one">Add</button></div>
     </div>
-    <label style="margin-top:16px;">Or paste a list</label>
-    <textarea id="bulk" rows="4" placeholder="Ahmed Hassan, ahmed@example.com, +201001112222&#10;sara@example.com&#10;Mona Ali, mona@example.com"></textarea>
-    <div style="margin-top:8px;"><button class="btn" id="add-bulk">Add list</button></div>
+    <label for="csv-file" style="margin-top:16px;">Or upload a list</label>
+    <div class="row" style="align-items:center;">
+      <div><input id="csv-file" type="file" accept=".csv,text/csv" /></div>
+      <div style="flex:0 0 auto;"><button class="btn" id="add-csv">Upload list</button></div>
+      <div style="flex:0 0 auto;"><button class="link" id="csv-template">Download the template</button></div>
+    </div>
+    <p class="hint" id="csv-hint">Columns: full_name, email, phone, attendee_type.</p>
   </div>
 
   <div class="card">
@@ -118,7 +132,9 @@ tr:last-child td { border-bottom:none; }
 <script>
 const EVENT_ID = new URLSearchParams(location.search).get('event');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const state = { mode:'auto_confirm', wa:false, counts:{}, invitations:[], sel:new Set() };
+const state = { mode:'auto_confirm', wa:false, counts:{}, types:[], waTemplates:[], invitations:[], sel:new Set() };
+const MODE_LABEL = { auto_confirm:'Confirm immediately', redirect_form:'Send to the form' };
+const typeName = id => (state.types.find(t => t.id === id) || {}).name;
 let toastT;
 function showToast(msg, err) {
   const el = document.getElementById('toast');
@@ -141,8 +157,40 @@ document.getElementById('modal-bg').addEventListener('click', e => { if (e.targe
 function renderCounts() {
   const c = state.counts;
   document.getElementById('counts').innerHTML = [
-    ['pending','Pending'],['sent','Sent'],['accepted','Accepted'],['declined','Declined'],['failed','Failed']
-  ].map(([k,l]) => `<div class="r-${k}"><b>${c[k]||0}</b><span>${l}</span></div>`).join('');
+    ['total','Invited'],['pending','Not sent'],['sent','Sent'],['accepted','Accepted'],['declined','Declined'],['failed','Failed']
+  ].map(([k,l]) => `<div class="tx-kpi r-${k}${k==='total'?' hero':''}"><span class="k-l">${l}</span><span class="k-v">${c[k]||0}</span></div>`).join('');
+}
+function renderTypes() {
+  const el = document.getElementById('types');
+  const opts = '<option value="">No type (event default)</option>' + state.types.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');
+  const one = document.getElementById('one-type'); const keep = one.value; one.innerHTML = opts; one.value = keep;
+  document.getElementById('csv-hint').innerHTML = 'Columns: full_name, email, phone, attendee_type. '
+    + (state.types.length ? 'attendee_type must be one of: ' + state.types.map(t => `<b>${esc(t.name)}</b>`).join(', ') + ', or left empty.'
+                          : 'This event has no attendee types yet, so leave attendee_type empty.');
+  if (!state.types.length) { el.innerHTML = '<div class="empty">No attendee types yet. Add them on the registration form.</div>'; return; }
+  const dflt = MODE_LABEL[state.mode] || '';
+  const own = (yes) => yes ? 'its own' : "the event's";
+  const waSel = t => `<select data-twa="${esc(t.id)}"><option value="">Event's "invitation" template</option>${
+    state.waTemplates.map(w => `<option value="${esc(w.id)}" ${t.invitation_wa_template_id===w.id?'selected':''}>${esc(w.name)}${w.status==='approved'?'':' ('+esc(w.status)+')'}</option>`).join('')}</select>`;
+  el.innerHTML = `<table class="types"><thead><tr><th>Type</th><th>When they accept</th><th>Emails</th>${state.wa?'<th>WhatsApp invitation</th>':''}</tr></thead><tbody>${
+    state.types.map(t => `<tr>
+      <td><span class="tdot" style="background:${esc(t.color || 'var(--dim)')}"></span><b>${esc(t.name)}</b></td>
+      <td><select data-tmode="${esc(t.id)}">
+        <option value="">Event default (${esc(dflt)})</option>
+        ${Object.entries(MODE_LABEL).map(([v,l]) => `<option value="${v}" ${t.invitation_mode===v?'selected':''}>${l}</option>`).join('')}
+      </select></td>
+      <td><div class="iemail">Invitation: ${own(t.has_template)}<br>Confirmation: ${own(t.has_confirmation)}</div>
+        <button class="link" data-ttpl="${esc(t.id)}">Edit</button></td>
+      ${state.wa ? `<td>${waSel(t)}</td>` : ''}</tr>`).join('')}</tbody></table>
+    ${state.wa ? '<p class="hint">A WhatsApp template must be approved by Meta, and needs the same parts as the event\'s: the name and event title as its two variables, then Accept and Decline URL buttons.</p>' : ''}`;
+  const saveType = async (id, body) => {
+    try { await api(`/events/${EVENT_ID}/invitations/types/${id}`, { method:'PATCH', body }); showToast('Saved'); }
+    catch (e) { showToast(e.message, true); }
+    await load();
+  };
+  el.querySelectorAll('[data-tmode]').forEach(s => s.addEventListener('change', () => saveType(s.dataset.tmode, { invitation_mode: s.value || null })));
+  el.querySelectorAll('[data-twa]').forEach(s => s.addEventListener('change', () => saveType(s.dataset.twa, { invitation_wa_template_id: s.value || null })));
+  el.querySelectorAll('[data-ttpl]').forEach(b => b.addEventListener('click', () => openTemplates(b.dataset.ttpl)));
 }
 function renderMode() {
   const opts = [
@@ -156,6 +204,7 @@ function renderMode() {
     const prev = state.mode; state.mode = m; renderMode();
     try { await api(`/events/${EVENT_ID}/invitations/settings`, { method:'PATCH', body:{ invitation_mode:m } }); showToast('Saved'); }
     catch (e) { state.mode = prev; renderMode(); showToast(e.message, true); }
+    renderTypes(); // the "Event default (...)" labels name this setting
   }));
 }
 function statusPill(s) { return `<span class="pill pill-${s}">${s}</span>`; }
@@ -164,10 +213,11 @@ function renderList() {
   if (!state.invitations.length) { el.innerHTML = '<div class="empty">No one invited yet. Add people above.</div>'; return; }
   el.innerHTML = `<table><thead><tr>
       <th style="width:26px;"><input type="checkbox" id="sel-all" /></th>
-      <th>Name</th><th>Status</th><th>Channel</th><th></th></tr></thead><tbody>${
+      <th>Name</th><th>Type</th><th>Status</th><th>Channel</th><th></th></tr></thead><tbody>${
     state.invitations.map(i => `<tr>
       <td><input type="checkbox" class="rsel" data-id="${i.id}" ${state.sel.has(i.id)?'checked':''} /></td>
       <td><div class="iname">${esc(i.full_name || '—')}</div><div class="iemail">${esc(i.email)}${i.phone?' · '+esc(i.phone):''}</div></td>
+      <td class="iemail">${esc(typeName(i.attendee_type_id) || '—')}</td>
       <td>${statusPill(i.status)}${i.registrant_id?' <span class="hint" style="display:inline;">registered</span>':''}</td>
       <td class="iemail">${i.channel || '—'}</td>
       <td><div class="tools">
@@ -192,24 +242,39 @@ async function addOne() {
   const full_name = document.getElementById('one-name').value.trim();
   const email = document.getElementById('one-email').value.trim();
   const phone = document.getElementById('one-phone').value.trim();
+  const attendee_type_id = document.getElementById('one-type').value || null;
   if (!email) return showToast('Enter an email', true);
   try {
-    const r = await api(`/events/${EVENT_ID}/invitations`, { method:'POST', body:{ full_name, email, phone } });
+    const r = await api(`/events/${EVENT_ID}/invitations`, { method:'POST', body:{ full_name, email, phone, attendee_type_id } });
+    if (r.skipped && r.skipped.length && !r.added && !r.updated) return showToast(r.skipped[0].reason, true);
     document.getElementById('one-name').value = document.getElementById('one-email').value = document.getElementById('one-phone').value = '';
     showToast(r.added ? 'Added' : 'Already on the list — updated');
     await load();
   } catch (e) { showToast(e.message, true); }
 }
-async function addBulk() {
-  const bulk = document.getElementById('bulk').value.trim();
-  if (!bulk) return showToast('Paste at least one line', true);
+function downloadTemplate() {
+  // Header only: the admin fills in real people, so no sample rows to delete.
+  const blob = new Blob(['﻿full_name,email,phone,attendee_type\r\n'], { type:'text/csv;charset=utf-8' });
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'invitations-template.csv' });
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+async function addCsv() {
+  const file = document.getElementById('csv-file').files[0];
+  if (!file) return showToast('Choose a CSV file first', true);
+  const btn = document.getElementById('add-csv'); btn.disabled = true;
   try {
-    const r = await api(`/events/${EVENT_ID}/invitations`, { method:'POST', body:{ bulk } });
-    document.getElementById('bulk').value = '';
-    const skip = r.skipped && r.skipped.length ? `, ${r.skipped.length} skipped` : '';
-    showToast(`${r.added} added${r.updated?`, ${r.updated} updated`:''}${skip}`);
+    const r = await api(`/events/${EVENT_ID}/invitations`, { method:'POST', body:{ csv: await file.text() } });
+    document.getElementById('csv-file').value = '';
     await load();
+    if (r.skipped && r.skipped.length) {
+      openModal(`<h3>${r.added} added${r.updated?`, ${r.updated} updated`:''}, ${r.skipped.length} skipped</h3>
+        <table><thead><tr><th>Email</th><th>Why</th></tr></thead><tbody>${
+          r.skipped.map(s => `<tr><td>${esc(s.email || '(empty)')}</td><td class="iemail">${esc(s.reason)}</td></tr>`).join('')}</tbody></table>
+        <div class="mfoot"><button class="btn btn-primary" id="m-close">OK</button></div>`);
+      document.getElementById('m-close').addEventListener('click', closeModal);
+    } else showToast(`${r.added} added${r.updated?`, ${r.updated} updated`:''}`);
   } catch (e) { showToast(e.message, true); }
+  finally { btn.disabled = false; }
 }
 async function send(channel) {
   const ids = [...state.sel];
@@ -236,28 +301,41 @@ async function delOne(id) {
 }
 
 // ── templates modal ─────────────────────────────────────
-async function openTemplates() {
+// With a typeId the modal edits that type's two emails; saving gives the type
+// its own copies (they start from the event's).
+async function openTemplates(typeId) {
   let tpls;
-  try { tpls = await api(`/events/${EVENT_ID}/invitations/templates`); } catch (e) { return showToast(e.message, true); }
+  const q = typeId ? `?type=${encodeURIComponent(typeId)}` : '';
+  try { tpls = await api(`/events/${EVENT_ID}/invitations/templates${q}`); } catch (e) { return showToast(e.message, true); }
+  const keys = ['invitation','invited_confirmation'];
+  // The confirmation goes to a registrant, so it takes every registrant tag
+  // plus the form answers; the invitation goes to someone not registered yet.
+  const mt = await api(`/events/${EVENT_ID}/merge-tags`).catch(() => ({ fields: [] }));
+  const code = s => `<code>${esc(s)}</code>`;
+  const regTags = ['{{full_name}}','{{first_name}}','{{email}}','{{ticket_type}}','{{event_title}}','{{event_date}}','{{event_venue}}',
+    '{{seat}}','{{qr_image}}','{{agenda_link}}','{{group_link}}','{{share_link}}'].map(code).join(', ')
+    + (mt.fields.length ? '. Form answers: ' + mt.fields.map(f => code(f.tag)).join(', ') : '');
   const field = (key, t) => `
     <div style="border:1px solid var(--border); border-radius:10px; padding:12px; margin-bottom:12px;">
       <div style="font-weight:700; margin-bottom:2px;">${key==='invitation'?'Invitation':'Confirmation (with QR)'}</div>
-      <div class="hint" style="margin-bottom:8px;">Tags: <code>{{full_name}}</code>, <code>{{event_title}}</code>.${key==='invitation'?' Accept / Decline buttons are added automatically.':' The QR code is added automatically.'}</div>
+      <div class="hint" style="margin-bottom:8px;">Tags: ${key==='invitation' ? code('{{full_name}}') + ', ' + code('{{event_title}}') : regTags}.${key==='invitation'?' Accept / Decline buttons are added automatically.':(typeId ? ' The QR code is added below unless you place {{qr_image}} yourself. Every ticket for this type uses it: invited or not, free or paid, and resends.'
+             : ' The QR code is added automatically. Sent when Accept confirms them straight away; finishing the form sends the usual ticket unless their type has its own confirmation.')}</div>
       <label>Subject</label><input data-sub="${key}" value="${esc(t.subject)}" />
       <label>Body (HTML)</label><textarea data-body="${key}" rows="4">${esc(t.body_html)}</textarea>
     </div>`;
-  openModal(`<h3>Invitation emails</h3>${field('invitation', tpls.invitation)}${field('invited_confirmation', tpls.invited_confirmation)}
+  const title = typeId ? `Emails for ${esc(typeName(typeId))}` : 'Invitation emails';
+  openModal(`<h3>${title}</h3>${keys.map(k => field(k, tpls[k])).join('')}
     <div class="mfoot"><button class="btn" id="m-cancel">Cancel</button><button class="btn btn-primary" id="m-save">Save</button></div>`);
   document.getElementById('m-cancel').addEventListener('click', closeModal);
   document.getElementById('m-save').addEventListener('click', async () => {
     try {
-      for (const key of ['invitation','invited_confirmation']) {
+      for (const key of keys) {
         const subject = document.querySelector(`[data-sub="${key}"]`).value.trim();
         const body_html = document.querySelector(`[data-body="${key}"]`).value.trim();
         if (!subject || !body_html) { showToast('Subject and body are required', true); return; }
-        await api(`/events/${EVENT_ID}/invitations/templates/${key}`, { method:'PUT', body:{ subject, body_html } });
+        await api(`/events/${EVENT_ID}/invitations/templates/${key}${q}`, { method:'PUT', body:{ subject, body_html } });
       }
-      closeModal(); showToast('Templates saved');
+      closeModal(); showToast('Templates saved'); if (typeId) await load();
     } catch (e) { showToast(e.message, true); }
   });
 }
@@ -265,25 +343,32 @@ async function openTemplates() {
 // ── load ────────────────────────────────────────────────
 async function load() {
   const d = await api(`/events/${EVENT_ID}/invitations`);
-  state.mode = d.invitation_mode; state.wa = d.whatsapp_enabled; state.counts = d.counts; state.invitations = d.invitations;
+  state.mode = d.invitation_mode; state.wa = d.whatsapp_enabled; state.counts = d.counts; state.invitations = d.invitations; state.types = d.types || []; state.waTemplates = d.wa_templates || [];
   document.getElementById('send-wa').style.display = state.wa ? '' : 'none';
-  renderCounts(); renderMode(); renderList();
+  renderCounts(); renderMode(); renderTypes(); renderList();
 }
 
 document.getElementById('add-one').addEventListener('click', addOne);
-document.getElementById('add-bulk').addEventListener('click', addBulk);
+document.getElementById('add-csv').addEventListener('click', addCsv);
+document.getElementById('csv-template').addEventListener('click', downloadTemplate);
 document.getElementById('send-email').addEventListener('click', () => send('email'));
 document.getElementById('send-wa').addEventListener('click', () => send('whatsapp'));
-document.getElementById('tpl-btn').addEventListener('click', openTemplates);
+document.getElementById('tpl-btn').addEventListener('click', () => openTemplates());
 
 (async () => {
   if (!EVENT_ID) { document.querySelector('.wrap').innerHTML = '<div class="empty">No event selected.</div>'; return; }
   // Render the shell first (toggle, counts, list) with defaults so the page is
   // never blank, then hydrate from the API. If the API can't be reached, the
   // toggle still shows and we say what's wrong.
-  renderCounts(); renderMode(); renderList();
+  renderCounts(); renderMode(); renderTypes(); renderList();
   try {
     await load();
+    // The form builder's "Confirmation email" link lands here as #type=<id>.
+    const m = /^#type=([\w-]+)$/.exec(location.hash);
+    if (m && state.types.some(t => t.id === m[1])) {
+      document.getElementById('types').scrollIntoView({ block:'start' });
+      openTemplates(m[1]);
+    }
   } catch (e) {
     const msg = /404/.test(e.message)
       ? 'The invitations API isn\'t responding (404). If you just deployed, the server may need the new backend and a restart.'

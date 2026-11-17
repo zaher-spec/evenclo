@@ -4,6 +4,10 @@
 import express from 'express'; import pg from 'pg'; import jwt from 'jsonwebtoken';
 import invitationsRoutes from '../routes/invitations.js';
 import publicRoutes from '../routes/public.js';
+import formsRoutes from '../routes/forms.js';
+import registrantsRoutes from '../routes/registrants.js';
+import { typeHasOwnCopy } from '../invitations.js';
+import { attachAnswers, renderMergeTags, fieldTagKey } from '../email-templates.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill } from '../invitations.js';
 import { renderFormHtml } from '../form-renderer.js';
 
@@ -21,6 +25,8 @@ const pool = new pg.Pool({ host: '/tmp', port: 5433, user: 'postgres', database:
 
 const app = express(); app.use(express.json());
 app.use('/dashboard/api', invitationsRoutes(pool));
+app.use('/dashboard/api', formsRoutes(pool));
+app.use('/dashboard/api', registrantsRoutes(pool));
 const { rows: [ev] } = await pool.query(`SELECT * FROM events WHERE slug='payment-test'`);
 // public router mounted with a fixed req.event for the register-with-invite test
 app.use('/api', (req, _res, next) => { req.event = ev; req.isEventSubdomain = true; next(); }, publicRoutes(pool, 'admin'));
@@ -114,6 +120,137 @@ t('invitation now linked to the completed registration', inv3.registrant_id === 
 console.log('\ndecline');
 t('decline marks declined', (await declineInvitation(pool, ev, byEmail('sara@x.com').token)).status === 'declined');
 t('unknown token → notfound', (await acceptInvitation(pool, ev, 'nope', {})).status === 'notfound');
+
+console.log('\nby attendee type: CSV, per-type email + accept flow');
+await reset();
+await pool.query(`DELETE FROM email_templates WHERE event_id=$1 AND key LIKE 'invitation:%'`, [ev.id]);
+const { rows: [vip] } = await pool.query(
+  `INSERT INTO event_attendee_types (event_id, name, invitation_mode) VALUES ($1,'TestVIP','auto_confirm') RETURNING *`, [ev.id]);
+const { rows: [regT] } = await pool.query(
+  `INSERT INTO event_attendee_types (event_id, name, invitation_mode) VALUES ($1,'TestRegular','redirect_form') RETURNING *`, [ev.id]);
+r = await api('POST', `/events/${ev.id}/invitations`, { csv:
+  '﻿full_name,email,phone,attendee_type\r\n"Vee, Ip",vip@x.com,,testvip\r\nReg Ular,reg@x.com,,TestRegular\r\nNo Type,none@x.com,,\r\nBad,bad@x.com,,Nope\r\n' });
+t('csv: 3 added, unknown type skipped', r.data.added === 3 && r.data.skipped.some(s => s.email === 'bad@x.com' && /unknown attendee type/.test(s.reason)));
+r = await api('GET', `/events/${ev.id}/invitations`);
+const typedInvs = r.data.invitations;
+const tv = e => typedInvs.find(i => i.email === e);
+t('csv: quoted name kept, type matched by name', tv('vip@x.com').full_name === 'Vee, Ip' && tv('vip@x.com').attendee_type_id === vip.id
+  && tv('reg@x.com').attendee_type_id === regT.id && tv('none@x.com').attendee_type_id === null);
+t('list returns the event types', r.data.types.some(x => x.id === vip.id && x.invitation_mode === 'auto_confirm'));
+r = await api('POST', `/events/${ev.id}/invitations`, { email: 'x@x.com', attendee_type_id: '00000000-0000-0000-0000-000000000000' });
+t('single add with a foreign type id is refused', r.data.added === 0 && r.data.skipped.length === 1);
+r = await api('PUT', `/events/${ev.id}/invitations/templates/invitation?type=${vip.id}`, { subject: 'VIP only {{event_title}}', body_html: '<p>VIP body</p>' });
+t('type template saved', r.status === 200);
+globalThis.__sent = [];
+await api('POST', `/events/${ev.id}/invitations/send`, { channel: 'email' });
+const mailTo = e => globalThis.__sent.find(m => m.to[0].email === e);
+t('VIP gets the VIP email', mailTo('vip@x.com').subject.startsWith('VIP only') && mailTo('vip@x.com').html.includes('VIP body'));
+t("Regular gets the event's email", !mailTo('reg@x.com').subject.startsWith('VIP only'));
+r = await api('PUT', `/events/${ev.id}/invitations/templates/invited_confirmation?type=${vip.id}`, { subject: 'VIP confirmed', body_html: '<p>VIP lane</p>' });
+t('type confirmation saved', r.status === 200);
+r = await api('GET', `/events/${ev.id}/invitations/templates?type=${regT.id}`);
+t("a type with no copies reads the event's", r.data.invitation.subject !== 'VIP only {{event_title}}' && r.data.invited_confirmation.subject !== 'VIP confirmed');
+const evD = { ...ev, invitation_mode: 'redirect_form' }; // event default says form; VIP type overrides
+globalThis.__sent = [];
+const av = await acceptInvitation(pool, evD, tv('vip@x.com').token, { sendConfirmation: reg => sendInvitedConfirmation(pool, evD, reg) });
+t('VIP confirmed immediately, as a VIP', av.status === 'confirmed' && av.reg.attendee_type_id === vip.id);
+for (let i = 0; i < 60 && !globalThis.__sent.length; i++) await new Promise(z => setTimeout(z, 50));
+t('VIP gets the VIP confirmation', globalThis.__sent[0] && globalThis.__sent[0].subject === 'VIP confirmed' && globalThis.__sent[0].html.includes('VIP lane'));
+const { rows: [waT] } = await pool.query(
+  `INSERT INTO whatsapp_templates (event_id, key, name, meta_template_name, body_text) VALUES ($1,NULL,'TestVIPInvite','test_vip_invite_'||floor(random()*1e9)::text,'Hi {{1}}') RETURNING id`, [ev.id]);
+r = await api('PATCH', `/events/${ev.id}/invitations/types/${vip.id}`, { invitation_wa_template_id: waT.id });
+t('type WhatsApp template picked', r.status === 200 && r.data.invitation_wa_template_id === waT.id && r.data.invitation_mode === 'auto_confirm');
+r = await api('PATCH', `/events/${ev.id}/invitations/types/${vip.id}`, { invitation_wa_template_id: '00000000-0000-0000-0000-000000000000' });
+t('a foreign WhatsApp template is refused', r.status === 400);
+const ar = await acceptInvitation(pool, { ...ev, invitation_mode: 'auto_confirm' }, tv('reg@x.com').token, {});
+t('Regular sent to the form despite event default', ar.status === 'redirect');
+await api('PUT', `/events/${ev.id}/invitations/templates/invited_confirmation?type=${regT.id}`, { subject: 'Regular confirmed', body_html: '<p>Regular lane</p>' });
+globalThis.__sent = [];
+const regPost = await fetch('http://localhost:4802/api/registrants', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ invite_token: tv('reg@x.com').token, attendee_type_id: vip.id,
+    responses: [{ field_id: FN_ID, value: 'Reg Ular' }, { field_id: EM_ID, value: 'reg@x.com' }] }) });
+const regMade = await regPost.json();
+const { rows: [rr2] } = await pool.query(`SELECT attendee_type_id FROM registrants WHERE id=$1`, [regMade.id]);
+t('form registration keeps the invite type, not the posted one', regPost.status === 201 && rr2.attendee_type_id === regT.id);
+for (let i = 0; i < 60 && !globalThis.__sent.length; i++) await new Promise(z => setTimeout(z, 50));
+t('form sends the type confirmation, with the QR', globalThis.__sent.length === 1 && globalThis.__sent[0].subject === 'Regular confirmed'
+  && (globalThis.__sent[0].images || []).some(i => i.name === 'qrcode'));
+// Registrant tags and form answers in the type confirmation.
+const CO_ID = '33333333-3333-3333-3333-333333333333';
+await pool.query(`INSERT INTO event_registration_fields (id,event_id,label,field_type,required,sort_order) VALUES ($1,$2,'Company name','text',false,2)`, [CO_ID, ev.id]);
+await api('PUT', `/events/${ev.id}/invitations/templates/invited_confirmation?type=${regT.id}`, { subject: 'Regular confirmed',
+  body_html: '<p>{{first_name}} / {{email}} / {{ticket_type}} / {{field:company_name}} / {{field:Company Name}} / [{{field:nope}}]</p>' });
+r = await api('GET', `/events/${ev.id}/merge-tags`);
+t('merge-tags lists the form field', r.data.fields.some(f => f.tag === '{{field:company_name}}' && f.label === 'Company name'));
+globalThis.__sent = [];
+const plainPost = await fetch('http://localhost:4802/api/registrants', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ attendee_type_id: regT.id, full_name: 'Walk In', email: 'walkin@x.com',
+    responses: [{ field_id: FN_ID, value: 'Walk In' }, { field_id: EM_ID, value: 'walkin@x.com' }, { field_id: CO_ID, value: 'Nile <b>Labs</b>' }] }) });
+for (let i = 0; i < 60 && !globalThis.__sent.length; i++) await new Promise(z => setTimeout(z, 50));
+t('an uninvited registration of that type gets the type confirmation too', plainPost.status === 201
+  && globalThis.__sent.length === 1 && globalThis.__sent[0].subject === 'Regular confirmed');
+const walkHtml = (globalThis.__sent[0] || {}).html || '';
+t('type confirmation fills registrant tags', walkHtml.includes('Walk / walkin@x.com / TestRegular /'));
+t('…and form answers, either spelling, markup stripped, unknown blank',
+  walkHtml.includes('/ Nile bLabs/b / Nile bLabs/b / []'));
+// The batch path (campaigns, scheduled emails) loads answers in one query.
+const { rows: walkRegs } = await pool.query(`SELECT * FROM registrants WHERE email='walkin@x.com'`);
+await attachAnswers(pool, ev.id, walkRegs, 'Hi {{field:company_name}}');
+t('attachAnswers + renderMergeTags for a campaign row', renderMergeTags('Hi {{field:company_name}}', walkRegs[0], ev) === 'Hi Nile bLabs/b');
+t('fieldTagKey: labels to keys', fieldTagKey(' Company  name? ') === 'company_name' && fieldTagKey('اسم الشركة') === 'اسم_الشركة');
+
+console.log('\npermanent merge keys');
+r = await api('GET', `/events/${ev.id}/fields`);
+t('every field the builder loads has a merge key', r.data.length > 0 && r.data.every(f => f.merge_key) && r.data.find(f => f.id === CO_ID).merge_key === 'company_name');
+r = await api('PATCH', `/events/${ev.id}/fields/${CO_ID}`, { label: 'Organisation', merge_key: 'hijack' });
+t('renaming keeps the key, and the key cannot be set', r.status === 200 && r.data.merge_key === 'company_name');
+r = await api('POST', `/events/${ev.id}/fields`, { label: 'Company name', field_type: 'text' });
+t('a new field with a taken label gets a suffixed key', r.status === 201 && r.data.merge_key === 'company_name_2');
+const dupField = r.data.id;
+walkRegs[0].answers = undefined;
+await attachAnswers(pool, ev.id, walkRegs, '{{field:company_name}}');
+t('the renamed field still answers to its key', renderMergeTags('{{field:company_name}}', walkRegs[0], ev) === 'Nile bLabs/b');
+await pool.query(`DELETE FROM event_registration_fields WHERE id=$1`, [dupField]);
+
+console.log('\nemail editor: per-type keys');
+r = await api('POST', `/events/${ev.id}/email-templates`, { key: `invited_confirmation:${regT.id}`, name: 'Confirmation: TestRegular', subject: 'ع', body_html: '<p>ع</p>', lang: 'ar' });
+t('editor saves a per-type Arabic confirmation', r.status === 201 && r.data.key === `invited_confirmation:${regT.id}` && r.data.lang === 'ar');
+r = await api('POST', `/events/${ev.id}/email-templates`, { key: 'invitation:00000000-0000-0000-0000-000000000000', name: 'x', subject: 'x', body_html: 'x' });
+t("a type key for a type that isn't this event's is refused", r.status === 400);
+await pool.query(`DELETE FROM email_templates WHERE event_id=$1 AND key=$2 AND lang='ar'`, [ev.id, `invited_confirmation:${regT.id}`]);
+t('own copy is per language', await typeHasOwnCopy(pool, ev.id, 'invited_confirmation', regT.id, 'en')
+  && !(await typeHasOwnCopy(pool, ev.id, 'invited_confirmation', regT.id, 'ar')));
+globalThis.__sent = [];
+await fetch('http://localhost:4802/api/registrants', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ full_name: 'No Type', email: 'notype@x.com',
+    responses: [{ field_id: FN_ID, value: 'No Type' }, { field_id: EM_ID, value: 'notype@x.com' }] }) });
+for (let i = 0; i < 60 && !globalThis.__sent.length; i++) await new Promise(z => setTimeout(z, 50));
+t('a type without its own copy still gets the usual ticket', globalThis.__sent.length === 1 && globalThis.__sent[0].subject !== 'Regular confirmed');
+r = await api('PATCH', `/events/${ev.id}/invitations/types/${regT.id}`, { invitation_mode: null });
+t('type flow can go back to the event default', r.status === 200 && r.data.invitation_mode === null);
+
+globalThis.__sent = [];
+const linked = await sendInvitedConfirmation(pool, ev, { ...rr2, email: 'reg@x.com', full_name: 'Reg Ular', qr_code: 'q-1', lang: 'en', attendee_type_id: regT.id },
+  { groupLink: 'https://example.com/group/q-1', groupSize: 3, shareLink: 'https://example.com/share/q-1' });
+t('type confirmation carries the group + share links', linked.ok && globalThis.__sent[0].html.includes('https://example.com/group/q-1')
+  && globalThis.__sent[0].html.includes('3 people') && globalThis.__sent[0].html.includes('https://example.com/share/q-1'));
+
+console.log('\nattendee type names are unique per event');
+r = await api('POST', `/events/${ev.id}/attendee-types`, { name: '  testvip ' });
+t('creating a second "TestVIP" (any case/spacing) is refused', r.status === 409 && /already an attendee type/.test(r.data.error));
+r = await api('PATCH', `/events/${ev.id}/attendee-types/${regT.id}`, { name: 'TESTVIP' });
+t('renaming onto another type\'s name is refused', r.status === 409);
+r = await api('PATCH', `/events/${ev.id}/attendee-types/${regT.id}`, { name: 'testregular' });
+t('a type may change the case of its own name', r.status === 200 && r.data.name === 'testregular');
+// A duplicate from before the rule: the CSV refuses to guess between them.
+const { rows: [dupe] } = await pool.query(`INSERT INTO event_attendee_types (event_id, name) VALUES ($1,'TestVIP') RETURNING id`, [ev.id]);
+r = await api('POST', `/events/${ev.id}/invitations`, { csv: 'email,attendee_type\r\ndupe@x.com,TestVIP\r\n' });
+t('csv row naming a shared type is skipped', r.data.added === 0 && /two attendee types/.test(r.data.skipped[0].reason));
+await pool.query(`DELETE FROM event_attendee_types WHERE id=$1`, [dupe.id]);
+await reset();
+await pool.query(`DELETE FROM email_templates WHERE event_id=$1 AND key LIKE 'invitation:%'`, [ev.id]);
+await pool.query(`DELETE FROM event_attendee_types WHERE id = ANY($1::uuid[])`, [[vip.id, regT.id]]);
+await pool.query(`DELETE FROM whatsapp_templates WHERE id=$1`, [waT.id]);
 
 console.log('\ntenant isolation');
 const { rows: [o] } = await pool.query(`SELECT id, tenant_id FROM users WHERE tenant_id <> $1 LIMIT 1`, [ev.tenant_id]);

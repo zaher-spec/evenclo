@@ -177,7 +177,10 @@ export default function publicRoutes(pool) {
         const { rows: iv } = await client.query(
           `SELECT * FROM event_invitations WHERE event_id=$1 AND token=$2`, [req.event.id, invite_token]);
         invite = iv[0] || null;
-        if (invite) { email = invite.email; if (invite.full_name) full_name = invite.full_name; }
+        if (invite) {
+          email = invite.email; if (invite.full_name) full_name = invite.full_name;
+          if (invite.attendee_type_id) attendee_type_id = invite.attendee_type_id;
+        }
       }
 
       // Load fields for server-side validation
@@ -372,6 +375,7 @@ export default function publicRoutes(pool) {
       // twenty of them in the coordinator's inbox is twenty forwards they have
       // to do by hand.
       if (initialStatus === 'confirmed') {
+        // sendTicketEmail picks the type's own confirmation when it has one.
         for (const r of [reg, ...members]) sendTicket(req.event, r, r.id === reg.id ? 1 + members.length : 0)
           .catch(e => console.error('ticket email', r.id, e.message));
       } else {

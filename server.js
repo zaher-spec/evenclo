@@ -706,7 +706,10 @@ app.get('/register', async (req, res, next) => {
     const typeTaken = types.rows.some(t => t.capacity != null) ? await typeSeatsTaken(pool, req.event.id) : null;
     if (!preview) trackView(req, 'register');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.send(renderFormHtml({ event: req.event, types: types.rows, steps: steps.rows, fields: fields.rows, typeTaken,
+    // An invite with a type offers only that type; the POST enforces it anyway.
+    const formTypes = invite && invite.attendee_type_id
+      ? types.rows.filter(ty => ty.id === invite.attendee_type_id) : types.rows;
+    res.send(renderFormHtml({ event: req.event, types: formTypes, steps: steps.rows, fields: fields.rows, typeTaken,
       preview, embed: req.query.embed === '1', query: req.query, lang: req.lang, share: shareOffer(req.event),
       invite: invite ? { token: invite.token, full_name: invite.full_name, email: invite.email } : null,
       resume: draft ? { email: draft.email, ...draft.data } : null, currency: (pay && pay.currency) || 'EGP' }));

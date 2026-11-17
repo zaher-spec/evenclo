@@ -2,7 +2,8 @@
 //
 // Invitees are people the organizer wants at the event who aren't attendees yet.
 // They receive an email (or WhatsApp) with Accept / Decline buttons. Accept runs
-// one of two flows, an event-level toggle (events.invitation_mode):
+// one of two flows: the invite's attendee type's invitation_mode, else the
+// event-level toggle (events.invitation_mode):
 //   auto_confirm  — become a confirmed attendee immediately, get the QR email;
 //   redirect_form — land on /register with name + email prefilled and locked.
 //
@@ -12,11 +13,11 @@
 import { randomUUID, randomBytes } from 'crypto';
 import { fireWebhooks, registrantPayload } from './webhooks.js';
 import { isEmail } from './auth.js';
-import { sendRawEmail, getEventTemplate } from './email-templates.js';
+import { sendRawEmail, getEventTemplate, renderMergeTags, withMergeData } from './email-templates.js';
 import { normalizePhone, sendTemplate } from './whatsapp.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 import { eventOrigin } from './lib/deployment.js';
-import { t, dirFor, emailLang } from './i18n.js';
+import { t, tf, dirFor, emailLang } from './i18n.js';
 
 // ── default templates ───────────────────────────────────────
 // Editable per event via email_templates (keys below); these are the fallback
@@ -114,28 +115,60 @@ export async function createInvitations(pool, eventId, list, createdBy) {
     const email = String(raw.email || '').trim().toLowerCase();
     const full_name = (raw.full_name || raw.name || '').trim() || null;
     const phone = raw.phone ? (normalizePhone(raw.phone) || String(raw.phone).trim()) : null;
+    // The caller has already checked the type belongs to this event.
+    const typeId = raw.attendee_type_id || null;
     if (!isEmail(email)) { skipped.push({ email: raw.email || '', reason: 'invalid email' }); continue; }
     if (seen.has(email)) { skipped.push({ email, reason: 'duplicate in list' }); continue; }
     seen.add(email);
     const token = randomBytes(24).toString('base64url');
     const { rows } = await pool.query(
-      `INSERT INTO event_invitations (event_id, full_name, email, phone, token, status, created_by)
-       VALUES ($1,$2,$3,$4,$5,'pending',$6)
+      `INSERT INTO event_invitations (event_id, full_name, email, phone, token, status, created_by, attendee_type_id)
+       VALUES ($1,$2,$3,$4,$5,'pending',$6,$7)
        ON CONFLICT (event_id, lower(email)) DO UPDATE
          SET full_name = COALESCE(EXCLUDED.full_name, event_invitations.full_name),
              phone     = COALESCE(EXCLUDED.phone, event_invitations.phone),
+             attendee_type_id = COALESCE(EXCLUDED.attendee_type_id, event_invitations.attendee_type_id),
              updated_at = now()
        RETURNING *, (xmax = 0) AS inserted`,
-      [eventId, full_name, email, phone, token, createdBy || null]);
+      [eventId, full_name, email, phone, token, createdBy || null, typeId]);
     (rows[0].inserted ? created : updated).push(rows[0]);
   }
   return { created, updated, skipped };
 }
 
 // ── send ────────────────────────────────────────────────────
+// A type's own copy ('<key>:<type id>') wins; otherwise the event's.
+const DEFAULTS = { invitation: DEFAULT_INVITATION_TEMPLATE, invited_confirmation: DEFAULT_INVITED_CONFIRMATION_TEMPLATE };
+export const typeTemplateKey = (typeId, key = 'invitation') => `${key}:${typeId}`;
+export async function inviteTemplateFor(pool, eventId, key, typeId, lang = 'en') {
+  const base = await getInviteTemplate(pool, eventId, key, DEFAULTS[key], lang);
+  return typeId ? getInviteTemplate(pool, eventId, typeTemplateKey(typeId, key), base, lang) : base;
+}
+// Whether a type wrote its own copy of `key` (as opposed to inheriting the
+// event's), in `lang` when given: an English-only VIP copy does not stand in
+// for the Arabic ticket.
+export async function typeHasOwnCopy(pool, eventId, key, typeId, lang = null) {
+  if (!typeId) return false;
+  const { rows } = await pool.query(
+    `SELECT 1 FROM email_templates WHERE event_id=$1 AND key=$2 AND ($3::text IS NULL OR lang=$3) LIMIT 1`,
+    [eventId, typeTemplateKey(typeId, key), lang]);
+  return rows.length > 0;
+}
+export const invitationTemplateFor =(pool, eventId, typeId, lang) => inviteTemplateFor(pool, eventId, 'invitation', typeId, lang);
+
+// What Accept does for this invite: the type's flow if it set one, else the event's.
+export async function inviteModeFor(pool, event, invite) {
+  if (invite.attendee_type_id) {
+    const { rows } = await pool.query(
+      `SELECT invitation_mode FROM event_attendee_types WHERE id=$1 AND event_id=$2`, [invite.attendee_type_id, event.id]);
+    if (rows[0] && rows[0].invitation_mode) return rows[0].invitation_mode;
+  }
+  return event.invitation_mode || 'auto_confirm';
+}
+
 export async function sendInvitationEmail(pool, event, invite) {
   const L = emailLang(event);
-  const tpl = await getInviteTemplate(pool, event.id, 'invitation', DEFAULT_INVITATION_TEMPLATE, L);
+  const tpl = await invitationTemplateFor(pool, event.id, invite.attendee_type_id, L);
   const urls = inviteUrls(event, invite.token, L);
   const vars = { full_name: invite.full_name || t(L, 'there'), event_title: event.title, accept_url: urls.accept, decline_url: urls.decline };
   const html = renderInvitationEmailHtml(event, mergeInvite(tpl.body_html, vars), urls, L);
@@ -153,7 +186,13 @@ export async function sendInvitationWhatsApp(pool, event, invite) {
   if (!creds.ok) return { ok: false, error: creds.error };
   const to = normalizePhone(invite.phone);
   if (!to) return { ok: false, error: 'This invitee has no phone number.' };
-  const { rows } = await pool.query(
+  // The invite's type may name its own template; it must still be approved.
+  const { rows: pick } = invite.attendee_type_id ? await pool.query(
+    `SELECT w.meta_template_name, w.language_code, w.status, w.name FROM event_attendee_types t
+       JOIN whatsapp_templates w ON w.id = t.invitation_wa_template_id AND (w.event_id = t.event_id OR w.event_id IS NULL)
+      WHERE t.id=$1 AND t.event_id=$2`, [invite.attendee_type_id, event.id]) : { rows: [] };
+  if (pick[0] && pick[0].status !== 'approved') return { ok: false, error: `The WhatsApp template "${pick[0].name}" for this attendee type is not approved yet.` };
+  const { rows } = pick[0] ? { rows: pick } : await pool.query(
     `SELECT meta_template_name, language_code FROM whatsapp_templates
      WHERE event_id=$1 AND key='invitation' AND status='approved' LIMIT 1`, [event.id]);
   if (!rows.length) return { ok: false, error: 'No approved WhatsApp "invitation" template. Create and get one approved, or invite by email.' };
@@ -179,35 +218,52 @@ export async function sendInvitation(pool, event, invite, channel) {
   return r;
 }
 
-// The QR confirmation an accepted invitee receives (auto_confirm flow, or after
-// they finish the form). Uses the editable invited_confirmation template.
-export async function sendInvitedConfirmation(pool, event, reg) {
+// The QR confirmation an accepted invitee receives in the auto_confirm flow,
+// and, through email-templates.js#sendTicketEmail, every ticket for a type
+// that has its own copy. The type's own confirmation if it has one, else the
+// event's invited_confirmation.
+// The links are the usual ticket's (email.js#buildConfirmationHtml), same copy.
+export async function sendInvitedConfirmation(pool, event, reg, { groupLink = null, groupSize = 0, shareLink = null } = {}) {
   const L = emailLang(event, reg.lang);
-  const tpl = await getInviteTemplate(pool, event.id, 'invited_confirmation', DEFAULT_INVITED_CONFIRMATION_TEMPLATE, L);
-  const vars = { full_name: reg.full_name || t(L, 'there'), event_title: event.title };
+  const tpl = await inviteTemplateFor(pool, event.id, 'invited_confirmation', reg.attendee_type_id, L);
+  // This one goes to a registrant, so it takes every registrant tag
+  // (renderMergeTags: {{seat}}, {{ticket_type}}, {{field:...}}, ...).
+  if (reg.attendee_type_name === undefined && reg.attendee_type_id && /\{\{\s*ticket_type/i.test(tpl.subject + tpl.body_html)) {
+    const { rows } = await pool.query(`SELECT name FROM event_attendee_types WHERE id=$1`, [reg.attendee_type_id]);
+    reg = { ...reg, attendee_type_name: rows[0] ? rows[0].name : '' };
+  }
+  reg = await withMergeData(pool, event, reg, tpl.subject, tpl.body_html);
+  const named = { ...reg, full_name: reg.full_name || t(L, 'there') };
+  const merge = (s) => renderMergeTags(s, named, event);
   // The QR sits outside the editable body: it IS the ticket, so no edit can drop
   // it, and sendRawEmail attaches the image only when the html asks for cid:qrcode.
   const qr = reg.qr_code
     ? `<img src="cid:qrcode" alt="${esc(t(L, 'QR code'))}" width="220" height="220" style="display:block;margin:20px 0 0;border-radius:6px;" />` : '';
-  const inner = `<div style="font-size:15px;line-height:1.6;">${mergeInvite(tpl.body_html, vars)}</div>${qr}`;
+  const link = (href, label) => `<a href="${esc(href)}" style="color:#624185;font-weight:600;">${esc(label)}</a>`;
+  const links = (groupLink ? `<p style="margin:18px 0 0;color:#6b6478;font-size:13px;line-height:1.7;">${esc(tf(L, 'You registered {n} people.', { n: groupSize }))} ${link(groupLink, t(L, 'Manage your group'))}</p>` : '')
+    + (shareLink ? `<p style="margin:18px 0 0;font-size:13px;line-height:1.7;">${link(shareLink, t(L, 'Tell your network you are going'))}</p>` : '');
+  // A body that places {{qr_image}} itself doesn't get a second QR below it.
+  const ownQr = /\{\{\s*qr_image\s*\}\}/i.test(tpl.body_html);
+  const inner = `<div style="font-size:15px;line-height:1.6;">${merge(tpl.body_html)}</div>${ownQr ? '' : qr}${links}`;
   const dir = dirFor(L);
   const html = `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
     <div dir="${dir}" style="max-width:560px;margin:0 auto;padding:32px 20px;text-align:${L === 'ar' ? 'right' : 'left'};"><div style="background:#fff;border-radius:16px;padding:32px;">
       <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6b6478;margin-bottom:6px;">${esc(event.title)}</div>
       ${inner}
     </div></div></body></html>`;
+  const subject = merge(tpl.subject);
   const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name || '', fromName: event.title,
-    subject: mergeInvite(tpl.subject, vars), html, qrCodeValue: reg.qr_code });
-  return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
+    subject, html, qrCodeValue: reg.qr_code });
+  return r && r.ok === false ? { ok: false, error: r.error, subject } : { ok: true, subject, id: r && r.id };
 }
 
 // ── the registrant an accepted invite becomes ───────────────
-// Confirmed, with a QR code, mirroring the public register insert. Default
-// attendee type if the event has one.
+// Confirmed, with a QR code, mirroring the public register insert. The
+// invitation's attendee type, else the event's default type if it has one.
 export async function createRegistrantFromInvitation(client, event, invite) {
   const { rows: dft } = await client.query(
     `SELECT id FROM event_attendee_types WHERE event_id=$1 AND is_default=true LIMIT 1`, [event.id]);
-  const typeId = dft[0]?.id || null;
+  const typeId = invite.attendee_type_id || dft[0]?.id || null;
   const { rows } = await client.query(
     `INSERT INTO registrants (event_id, email, full_name, phone, attendee_type_id, status, qr_code, lang)
      VALUES ($1,$2,$3,$4,$5,'confirmed',$6,$7)
@@ -238,7 +294,7 @@ export async function acceptInvitation(pool, event, token, { sendConfirmation } 
   }
 
   // redirect_form: mark that they said yes, then send them to the form to finish.
-  if (event.invitation_mode === 'redirect_form') {
+  if (await inviteModeFor(pool, event, invite) === 'redirect_form') {
     await pool.query(
       `UPDATE event_invitations SET status='accepted', responded_at=COALESCE(responded_at, now()), updated_at=now() WHERE id=$1`,
       [invite.id]);
@@ -308,6 +364,6 @@ export function renderInviteResultPage(event, kind, opts = {}) {
 export async function inviteForPrefill(pool, eventId, token) {
   if (!token) return null;
   const { rows } = await pool.query(
-    `SELECT full_name, email, token FROM event_invitations WHERE event_id=$1 AND token=$2`, [eventId, token]);
+    `SELECT full_name, email, token, attendee_type_id FROM event_invitations WHERE event_id=$1 AND token=$2`, [eventId, token]);
   return rows[0] || null;
 }
