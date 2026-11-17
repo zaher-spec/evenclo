@@ -55,6 +55,11 @@ gcloud secrets versions add anthropic-api-key --project=evenclo-app --data-file=
 # --update-secrets touches only the one named, unlike --set-env-vars, which
 # replaces the whole set (see the comment on that line in cloudbuild.yaml).
 gcloud run services update evenclo-api --region=me-central1 --project=evenclo-app   --update-secrets=ANTHROPIC_API_KEY=anthropic-api-key:latest
+
+The dashboard assistant uses the same `ANTHROPIC_API_KEY`. Optional env, none required:
+`ASSISTANT_MODEL` (default `claude-opus-5-5`), `ASSISTANT_EFFORT` (`low`),
+`ASSISTANT_TENANT_DAILY` (300 messages per tenant per day), `ASSISTANT_DAILY_CAP` (3000 overall).
+Migration 126 creates its tables.
 ```
 
 Staging reads its own suffixed secret (`anthropic-api-key-dev`) on service

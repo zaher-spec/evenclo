@@ -649,7 +649,18 @@
     }
     render();
     findOnArrival();
+    if (eventObj) loadAssistant(eventObj.id, currentKey());
   }
+  // The assistant panel (assistant-panel.js), loaded once a user and an event
+  // are known. admin.html mounts it itself for the overview.
+  function loadAssistant(id, key) {
+    if (window.EvencloAssistant) return window.EvencloAssistant.mount(id, key);
+    const sc = document.createElement('script');
+    sc.src = '/assistant-panel.js';
+    sc.onload = () => window.EvencloAssistant && window.EvencloAssistant.mount(id, key);
+    document.head.appendChild(sc);
+  }
+  window.evencloLoadAssistant = loadAssistant;
 
   window.EvenShell = {
     // dashboard.html signs in without a reload; this is how the sidebar finds out.

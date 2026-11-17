@@ -1922,6 +1922,41 @@ silently never filed. `effort: 'low'` is the cost and latency lever.
 `ANTHROPIC_API_KEY` comes from Secret Manager like every other secret; without
 it the endpoint answers "unavailable" and the rest of the API is unaffected.
 
+## The dashboard assistant
+
+`routes/assistant.js` (server), `assistant-tools.js` (what it can see and suggest),
+`assistant-panel.js` (the panel shell.js loads on every dashboard page with an event
+open, and admin.html mounts for the overview), migration 126. The site chatbot is the
+other LLM caller; this one follows its shape (server-owned transcript, spend gates,
+thinking left on, one error sink) for a signed-in organiser instead of a stranger.
+
+**It never changes anything itself.** Read tools run on the server and are scoped to
+the event the request was authorised for: the model picks ids, never the event. A
+`propose_` tool validates its arguments against that event and returns the exact
+dashboard request (method, path, body) with a one-line description; the panel shows a
+card, and **Confirm makes that request from the browser with the user's own session**.
+So the role check, validation, timezone handling and audit line are the page's own,
+and a model mistake costs a click on Cancel. Talking to it is excluded from the audit
+log (`audit.js` SKIP); the confirmed request is not. The outcome (confirmed, cancelled,
+the route's answer) goes back into the transcript as the user's note.
+
+Today it proposes two things: sending an existing campaign template to an audience
+(the same three filters the campaign route takes, count shown) and changing a session's
+start, end or room in venue time. Design help (site, emails, badges) is advice on what
+exists plus a link to the editor. A new action is a `propose_` tool whose `path` is an
+existing dashboard route; `scripts/test-assistant.mjs` sends each proposal's request to
+the real route, which is the check that keeps the two from drifting.
+
+**Cost.** Opus 5.5 at effort `low` by default (`ASSISTANT_MODEL`, `ASSISTANT_EFFORT`),
+server-side refusal fallbacks on. The cached prefix is the tool list plus the
+instructions and the help-centre index (titles only; articles are read on demand);
+the event, venue clock and current page go in a second system block after the
+breakpoint. Automatic caching covers the conversation across tool rounds. Gates: 12
+messages a minute per user, `ASSISTANT_TENANT_DAILY` (300) per tenant,
+`ASSISTANT_DAILY_CAP` (3000) overall, 2,000 characters, 40 turns, 8 model calls per
+message, the last 30 transcript rows replayed. Every chat row carries input, output,
+cache-read and cache-write tokens, so the real cost per tenant is a query.
+
 ## "I'm attending" share cards
 
 Migration 093. After registering, an attendee presses **Share on LinkedIn** or

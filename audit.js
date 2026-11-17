@@ -60,6 +60,9 @@ const SKIP = [
   // explicit success/failure calls in routes/tenant.js -- richer than a route
   // template, and written on FAILURE too, which the middleware never sees.
   /^\/(login|account\/forgot-password|account\/reset-password|account\/check-reset-token)/,
+  // Talking to the assistant changes nothing. What it proposes is applied by
+  // the browser through the real route, and that request is audited.
+  /^\/events\/[^/]+\/assistant(\/|$)/,
 ];
 
 const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);

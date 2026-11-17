@@ -1519,6 +1519,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       grab(`/events/${ev.id}/email-failures`, null),
     ]);
     paintMailFailures(ev, mailFail);
+    if (window.evencloLoadAssistant) window.evencloLoadAssistant(ev.id, 'overview');
     if (stats) {
       document.getElementById('ov-regs').textContent = fmtN(stats.total);
       document.getElementById('ov-conf').textContent = fmtN(stats.confirmed);

@@ -147,6 +147,7 @@ import { createMetaWriteRouter } from './routes/meta-write.js';
 import { makeRequireMetaEnabled } from './lib/meta/require-meta-enabled.js';
 import { acceptInvitation, declineInvitation, sendInvitedConfirmation, inviteForPrefill, renderInviteResultPage } from './invitations.js';
 import publicRoutes, { typeSeatsTaken } from './routes/public.js';
+import assistantRoutes from './routes/assistant.js';
 import { renderLandingPage } from './landing-template.js';
 import { renderPageHtml, hasSectionPages, loadPage, loadProgramData, loadExhibitData } from './section-renderer.js';
 import { renderFormHtml, renderPaymentReturnHtml } from './form-renderer.js';
@@ -322,6 +323,7 @@ app.use('/dashboard/api', webhooksAdminRoutes(pool));
 app.use('/dashboard/api', submissionsAdminRoutes(pool));
 app.use('/dashboard/api', reviewAdminRoutes(pool));
 app.use('/dashboard/api', submissionsProgramRoutes(pool));
+app.use('/dashboard/api', assistantRoutes(pool));        // the dashboard assistant: reads, and proposes changes the user confirms
 
 // Meta (Facebook/Instagram) ads integration — only mounts if the Meta app
 // secrets are configured (lib/meta/config.js#assertMetaConfig); missing
