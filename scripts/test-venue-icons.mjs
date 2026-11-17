@@ -39,4 +39,14 @@ t('the palette SVG is one svg element per icon', () => {
   assert.strictEqual(iconSvg('nope'), '');
 });
 
+// Vendored into the attendee app byte-identical (line endings aside), like
+// wayfind.js: edited here, copied there. Skipped when the app repo is absent.
+import { existsSync, readFileSync } from 'fs';
+const norm = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
+for (const copy of ['../evenclo-attendee/src/venue-icons.js']) {
+  const p = new URL('../' + copy, import.meta.url);
+  if (!existsSync(p)) { console.log('  skip ' + copy + ' (repo not here)'); continue; }
+  t(copy + ' is byte-identical', () => assert.strictEqual(norm(p), norm(new URL('../venue-icons.js', import.meta.url))));
+}
+
 console.log(`\n${pass} passed${process.exitCode ? ', some FAILED' : ''}`);
