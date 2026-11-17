@@ -93,28 +93,23 @@ function bufferSegment(p, q, halfW) {
 export function walkableArea(level, features) {
   const feats = Array.isArray(features) ? features : [];
 
-  // "No units" means the organiser has not traced any rooms at all yet, so the
-  // whole plan defaults to walkable. That is a DIFFERENT question from "some
-  // units exist but none of them are walkable" (e.g. the only thing drawn is
-  // a back-of-house store) -- that case must produce an empty area, not fall
-  // back to treating the untraced plan as open floor, or excluding a category
-  // would have no effect the moment it is the only unit on the level.
-  const allUnits = feats.filter((f) => f && f.feature_type === 'unit');
-  let base;
-  if (allUnits.length) {
-    const walkableUnits = allUnits.filter((f) => !NON_WALKABLE_UNIT_CATEGORIES.has(f.category));
-    base = unionAll(walkableUnits.map((f) => toMultiPolygon(f.geometry)).filter(Boolean));
-  } else {
-    const w = Number(level && level.width_m) || 0;
-    const h = Number(level && level.height_m) || (w && level && level.plan_aspect ? w / Number(level.plan_aspect) : 0);
-    base = (w > 0 && h > 0) ? [[[[0, 0], [w, 0], [w, h], [0, h], [0, 0]]]] : [];
-  }
+  // The level itself is the floor: anywhere inside its rectangle can be walked
+  // to unless something is in the way, so nobody has to trace corridors for a
+  // route to exist (the organizer asked for exactly that, 2026-11-17). Units
+  // are rooms people walk INTO and add nothing; a unit of a non-walkable
+  // category (a store, a back-of-house corridor) is carved out like an
+  // obstacle. Shapes drawn only to look at (an image) are ignored.
+  const w = Number(level && level.width_m) || 0;
+  const h = Number(level && level.height_m) || (w && level && level.plan_aspect ? w / Number(level.plan_aspect) : 0);
+  const base = (w > 0 && h > 0) ? [[[[0, 0], [w, 0], [w, h], [0, h], [0, 0]]]] : [];
   if (!base.length) return [];
 
   const subtract = [];
   for (const f of feats) {
     if (!f) continue;
-    if (f.feature_type === 'obstacle' || f.feature_type === 'closure' || f.feature_type === 'booth' || f.feature_type === 'seat_group') {
+    const blocked = f.feature_type === 'obstacle' || f.feature_type === 'closure' || f.feature_type === 'booth' || f.feature_type === 'seat_group'
+      || (f.feature_type === 'unit' && NON_WALKABLE_UNIT_CATEGORIES.has(f.category));
+    if (blocked) {
       const mp = toMultiPolygon(f.geometry);
       if (mp) subtract.push(mp);
     } else if (f.feature_type === 'wall') {

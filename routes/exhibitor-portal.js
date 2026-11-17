@@ -267,13 +267,14 @@ export default function exhibitorPortalRoutes(pool) {
            links = COALESCE($6, links), handouts = COALESCE($7, handouts),
            hero_url = COALESCE($8, hero_url), video_url = COALESCE($9, video_url),
            gallery = COALESCE($10, gallery), categories = COALESCE($11, categories),
+           public_contact = COALESCE($12::jsonb, public_contact),
            updated_at = now()
          WHERE id = $1
          RETURNING company_name, company_tax_id, commercial_register, logo_url, description, links, handouts,
-                   hero_url, video_url, gallery, categories`,
+                   hero_url, video_url, gallery, categories, public_contact`,
         [req.exhibitor.id, company_tax_id ?? null, commercial_register ?? null,
          p.logo_url, p.description, p.links, p.handouts,
-         p.hero_url, p.video_url, p.gallery, categories]);
+         p.hero_url, p.video_url, p.gallery, categories, p.public_contact]);
       // Carry the logo/blurb forward so next year's event seeds from it.
       if (p.logo_url || p.description) {
         await pool.query(

@@ -61,10 +61,16 @@ t('two adjacent units union into one walkable region', () => {
   assert.strictEqual(area.length, 1, 'one merged region, not two separate ones');
 });
 
-t('a restricted-category unit does not count as walkable floor', () => {
-  const feats = [polyRow('unit', rect(0, 0, 10, 10), { category: 'back_of_house' })];
+t('a restricted-category unit is carved out of the floor', () => {
+  const feats = [polyRow('unit', rect(4, 4, 6, 6), { category: 'back_of_house' })];
   const area = walkableArea({ width_m: 10, height_m: 10 }, feats);
-  assert.deepStrictEqual(area, [], 'the only unit drawn is back-of-house, so nothing is walkable');
+  assert.strictEqual(area[0].length, 2, 'the store is a hole in the floor');
+});
+
+t('the level is the floor: a unit drawn in it does not shrink where people can walk', () => {
+  const area = walkableArea({ width_m: 30, height_m: 10 }, [polyRow('unit', rect(0, 0, 10, 10))]);
+  const mesh = buildNavmesh(area);
+  assert.ok(mesh.v.some(([x]) => x === 30), 'the floor still reaches the far edge of the level');
 });
 
 t('a wall is buffered into a solid strip and subtracted', () => {
@@ -164,14 +170,15 @@ t('a georeference with a real RMSE above the threshold warns', () => {
   assert.ok(issues.some((i) => i.code === 'georef_rmse' && i.level === 'warning'));
 });
 
-t('a place stranded on an island with no entrance is unreachable', () => {
+t('a place walled off from every entrance is unreachable', () => {
   const level = levelEntry('L1', { width_m: 50, height_m: 20 });
   const unitA = polyFeature('a', 'L1', 'unit', rect(0, 0, 20, 20));
-  const unitB = polyFeature('b', 'L1', 'unit', rect(30, 0, 50, 20));   // never touches A
+  const unitB = polyFeature('b', 'L1', 'unit', rect(30, 0, 50, 20));
   const entrance = feature('e1', 'L1', 'opening', { type: 'LineString', coordinates: [[0, 8], [0, 12]] }, { category: 'entrance' });
   const feats = [unitA, unitB, entrance];
   const mesh = buildNavmesh(walkableArea(level, [
     polyRow('unit', rect(0, 0, 20, 20)),
+    polyRow('obstacle', rect(20, 0, 30, 20)),   // a solid block across the whole level between them
     polyRow('unit', rect(30, 0, 50, 20)),
   ]));
   const pkg = {

@@ -44,10 +44,20 @@ const GLYPHS = '/glyphs/{fontstack}/{range}.pbf';
 const STRINGS = {
   en: {
     title: 'Venue map',
-    search: 'Search the venue',
+    search: 'Search exhibitors, booths, products',
     whereTo: 'Where to?',
     pickSearch: 'Search for a sign or place near you',
-    cats: { food: 'Food', wc: 'WC', prayer: 'Prayer', info: 'Info', rooms: 'Halls & rooms' },
+    cats: { wc: 'Toilets', food: 'Food', lounge: 'Lounges', hotel: 'Hotels', rooms: 'Meeting rooms', prayer: 'Prayer rooms', info: 'Information' },
+    amenities: 'Amenities',
+    level: 'Level',
+    booth: 'Booth {n}',
+    findMe: 'Find me',
+    readMore: 'Read more',
+    readLess: 'Show less',
+    shareText: 'Find {name} at {where}',
+    copy: 'Copy link',
+    moreShare: 'More options',
+    email: 'Email',
     kinds: { booth: 'Booth', room: 'Hall or room', amenity: 'Facility', anchor: 'Sign', seat: 'Seating', place: 'Place' },
     places: 'Places',
     signs: 'Signs',
@@ -105,10 +115,20 @@ const STRINGS = {
   },
   ar: {
     title: 'مخطط المكان',
-    search: 'ابحث في المكان',
+    search: 'ابحث عن العارضين والأجنحة والمنتجات',
     whereTo: 'إلى أين؟',
     pickSearch: 'ابحث عن لافتة أو مكان قريب منك',
-    cats: { food: 'الطعام', wc: 'دورات المياه', prayer: 'المصلى', info: 'الاستعلامات', rooms: 'القاعات والغرف' },
+    cats: { wc: 'دورات المياه', food: 'الطعام', lounge: 'الاستراحات', hotel: 'الفنادق', rooms: 'قاعات الاجتماعات', prayer: 'المصليات', info: 'الاستعلامات' },
+    amenities: 'المرافق',
+    level: 'الطابق',
+    booth: 'جناح {n}',
+    findMe: 'موقعي',
+    readMore: 'اقرأ المزيد',
+    readLess: 'عرض أقل',
+    shareText: 'تجدون {name} في {where}',
+    copy: 'نسخ الرابط',
+    moreShare: 'خيارات أخرى',
+    email: 'البريد الإلكتروني',
     kinds: { booth: 'جناح', room: 'قاعة أو غرفة', amenity: 'مرفق', anchor: 'لافتة', seat: 'مقاعد', place: 'مكان' },
     places: 'الأماكن',
     signs: 'اللافتات',
@@ -179,34 +199,50 @@ bdi { unicode-bidi: isolate; }
 
 /* The map has the whole screen; the panel, the chips and the controls float
    on it. The layout a trade-show visitor already knows from other floor plans. */
-.vv-strip { position: fixed; inset: 0 0 auto 0; height: 56px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 0 12px;
+/* The navigation bar: the event, the one search box, the level. */
+.vv-nav { position: fixed; inset: 0 0 auto 0; height: var(--vv-nav); z-index: 6; display: flex; align-items: center; gap: 20px; padding: 0 20px;
+  background: var(--vv-surface); border-bottom: 1px solid var(--vv-line); box-shadow: 0 1px 6px rgba(26,21,35,.06); }
+.vv-brand { flex: 0 1 auto; max-width: 28%; font-size: 20px; font-weight: 700; color: var(--vv-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-nav .vv-search { flex: 1; max-width: 800px; margin-inline: auto; }
+.vv-nav .vv-search input { border-radius: 24px; border-color: transparent; background: var(--vv-overlay); padding-inline: 48px 18px; }
+.vv-nav .vv-search svg { inset-inline-start: 18px; }
+.vv-lvl { flex: none; display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--vv-muted); }
+.vv-lvl:empty { display: none; }
+.vv-sel { height: 44px; min-width: 150px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--vv-line); background: var(--vv-surface); color: var(--vv-text); font-weight: 600; font-size: 15px; }
+.vv-strip { position: fixed; inset: var(--vv-nav) 0 auto 0; height: 56px; z-index: 5; display: flex; align-items: center; gap: 4px; padding: 0 12px;
   overflow-x: auto; background: var(--vv-surface); border-bottom: 1px solid var(--vv-line); scrollbar-width: none; }
 .vv-strip[hidden] { display: none; }
 .vv-strip::-webkit-scrollbar { display: none; }
 .vv-strip button { flex: none; height: 48px; padding: 6px 10px; border: 0; background: none; border-radius: 8px; }
 .vv-strip button:hover { background: var(--vv-overlay); }
 .vv-strip img { display: block; height: 36px; max-width: 120px; object-fit: contain; }
-.vv { position: fixed; inset: var(--vv-strip, 0px) 0 0 0; }
+.vv { position: fixed; inset: calc(var(--vv-nav) + var(--vv-strip, 0px)) 0 0 0; }
 .vv-map-wrap { position: absolute; inset: 0; background: var(--vv-bg); }
-.vv-panel { position: absolute; top: 12px; inset-inline-start: 12px; width: 390px; max-height: calc(100% - 24px); display: flex; flex-direction: column;
+.vv-panel { position: absolute; top: 16px; inset-inline-start: 16px; width: 400px; max-height: calc(100% - 32px); display: flex; flex-direction: column;
   min-height: 0; background: var(--vv-surface); border-radius: 16px; box-shadow: 0 6px 24px rgba(26,21,35,.18); overflow: hidden; z-index: 3; }
-.vv-x { display: none; position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 50%;
-  background: none; font-size: 20px; line-height: 1; color: var(--vv-muted); }
+.vv-x { position: absolute; inset-inline-end: 10px; top: 10px; z-index: 2; width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: none; font-size: 26px; line-height: 1; color: var(--vv-text); }
 .vv-x:hover { background: var(--vv-overlay); }
+/* Desktop: with nothing open the panel is gone and the map has the screen. */
 @media (min-width: 900px) {
-  .vv-panel[data-idle="0"] .vv-x { display: block; }
-  .vv-panel[data-idle="0"] .vv-search input { padding-inline-end: 44px; }
-  .vv-panel[data-idle="1"] { border-radius: 28px; }
-  .vv-panel[data-idle="1"] .vv-head, .vv-panel[data-idle="1"] .vv-body, .vv-panel[data-idle="1"] .vv-foot, .vv-panel[data-idle="1"] #vv-chip:has(.off) { display: none; }
-  .vv-panel[data-idle="1"] .vv-top { padding: 4px; }
-  .vv-panel[data-idle="1"] .vv-search input { border-color: transparent; background: transparent; border-radius: 24px; }
+  .vv-panel[data-idle="1"] { display: none; }
+  .vv-panel[data-idle="1"] ~ .vv-map-wrap :is(.vv-chips, .vv-banner, .vv-attr) { inset-inline-start: 16px; }
 }
-.vv-chips { position: absolute; top: 12px; inset-inline: 414px 12px; z-index: 2; display: flex; gap: 8px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; }
+.vv-chips { position: absolute; top: 16px; inset-inline: 432px 16px; z-index: 2; display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; scrollbar-width: none; }
 .vv-chips::-webkit-scrollbar { display: none; }
-.vv-chips .vv-cat { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; border-color: transparent; box-shadow: 0 2px 8px rgba(26,21,35,.16); }
-.vv-cat i { font-style: normal; font-size: 11px; font-weight: 600; min-width: 20px; padding: 1px 6px; border-radius: 9999px; text-align: center;
-  background: var(--vv-overlay); color: var(--vv-muted); }
-.vv-cat[aria-pressed="true"] i { background: rgba(255,255,255,.24); color: #fff; }
+/* The four filters: icon, label, and the count inside the button. */
+.vv-chips .vv-cat { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border-radius: 12px;
+  border: 1px solid var(--vv-line); background: var(--vv-surface); font-size: 15px; font-weight: 600; box-shadow: 0 2px 8px rgba(26,21,35,.12); }
+.vv-cat svg { flex: none; }
+.vv-cat i { font-style: normal; font-size: 12px; font-weight: 600; min-width: 24px; padding: 1px 8px; border-radius: 9999px; text-align: center;
+  background: color-mix(in srgb, var(--vv-text) 45%, var(--vv-surface)); color: #fff; }
+.vv-cat[aria-pressed="true"] i { background: rgba(255,255,255,.28); }
+.vv-menu { position: absolute; z-index: 4; min-width: 230px; padding: 6px; background: var(--vv-surface); border-radius: 12px; box-shadow: 0 8px 28px rgba(26,21,35,.2); }
+.vv-menu[hidden] { display: none; }
+.vv-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 10px; border: 0; border-radius: 8px; background: none; text-align: start; font-size: 15px; }
+.vv-menu button:hover, .vv-menu button[aria-pressed="true"] { background: var(--vv-overlay); }
+.vv-menu i { margin-inline-start: auto; font-style: normal; font-size: 13px; color: var(--vv-muted); }
+.vv-mi { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--vv-primary); color: #fff; }
 /* The plan is a building: its north door is where it is, so the map never
    mirrors. Only the chrome does (VENUE_MAPS_2.md section 5). */
 #vv-map { position: absolute; inset: 0; direction: ltr; }
@@ -287,6 +323,25 @@ bdi { unicode-bidi: isolate; }
 .vv-rnd[aria-pressed="true"] svg { fill: currentColor; }
 .vv-tick { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; opacity: .55; }
 [aria-pressed="true"] > .vv-tick { opacity: 1; background: currentColor; box-shadow: inset 0 0 0 2px var(--vv-surface); }
+/* The stand's card: who, where, then what to do. */
+.vv-ehead { display: flex; gap: 16px; align-items: center; padding-inline-end: 40px; margin: 10px 0 18px; }
+.vv-tile { flex: none; width: 88px; height: 88px; border-radius: 10px; border: 1px solid var(--vv-line); background: #fff; object-fit: contain; padding: 6px; }
+div.vv-tile { display: grid; place-items: center; padding: 0; border: 0; font-size: 30px; font-weight: 700; background: var(--vv-primary); color: #fff; }
+.vv-ehead h2 { margin: 0; font-size: 22px; font-weight: 700; line-height: 1.25; }
+.vv-where { margin-top: 4px; font-size: 15px; color: var(--vv-muted); }
+.vv-wide { width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; font-size: 16px; font-weight: 600; }
+.vv-acts3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0 16px; }
+.vv-acts3 .vv-btn { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 10px 6px; border-color: var(--vv-line); color: var(--vv-text); font-size: 14px; }
+.vv-acts3 .vv-btn[aria-pressed="true"] { border-color: var(--vv-primary); color: var(--vv-primary); background: var(--vv-overlay); }
+.vv-acts3 .vv-btn[aria-pressed="true"] svg { fill: currentColor; fill-opacity: .18; }
+.vv-desc { margin: 14px 0 0; color: var(--vv-text); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.vv-desc.open { display: block; }
+.vv-more { border: 0; background: none; padding: 8px 0; color: var(--vv-link); font-weight: 600; }
+.vv-contact { list-style: none; margin: 14px 0 0; padding: 12px 0 0; border-top: 1px solid var(--vv-line); }
+.vv-contact a { display: flex; align-items: center; gap: 14px; min-height: 46px; color: var(--vv-link); text-decoration: none; word-break: break-word; }
+.vv-contact a:hover { text-decoration: underline; }
+.vv-addr { display: flex; align-items: center; gap: 14px; min-height: 46px; white-space: pre-line; }
+.vv-ci { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--vv-overlay); color: var(--vv-link); }
 .vv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .vv-tag { display: inline-block; font-size: 12px; font-weight: 500; line-height: 1.5; padding: 3px 10px; border: 0; border-radius: 9999px; background: var(--vv-overlay); color: var(--vv-text); }
 button.vv-tag:hover, .vv-tag.on { background: color-mix(in srgb, var(--vv-primary) 16%, var(--vv-surface)); }
@@ -322,10 +377,17 @@ li.vv-item { cursor: default; }
 .vv-steps button { display: block; width: 100%; min-height: 44px; margin: -6px 0; padding: 6px 0; text-align: start; border: 0; background: none; }
 .vv-steps button span { display: block; color: var(--vv-primary); font-size: 13px; font-weight: 600; }
 
-/* The map's own chrome: levels and zoom on the trailing edge, 44px targets. */
-.vv-ctrl { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 68px); bottom: 24px; inset-inline-end: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; z-index: 2; pointer-events: none; }
+/* The map's own chrome, together in the bottom corner: level, zoom, find me. */
+.vv-ctrl { position: absolute; bottom: 24px; inset-inline-end: 16px; display: flex; align-items: flex-end; gap: 12px; z-index: 2; pointer-events: none; }
 .vv-stack { display: flex; flex-direction: column; background: var(--vv-surface); border-radius: 12px; box-shadow: 0 4px 12px rgba(26,21,35,.14); overflow: hidden; pointer-events: auto; }
-.vv-zoom { margin-top: auto; }
+.vv-lvcard { pointer-events: auto; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: var(--vv-surface); border-radius: 12px;
+  box-shadow: 0 4px 12px rgba(26,21,35,.14); font-size: 14px; color: var(--vv-muted); }
+/* The open stand's flag: its name and number, pinned above it. */
+.vv-flag { position: relative; margin-bottom: 10px; max-width: 240px; padding: 8px 12px 8px 30px; border-radius: 10px; background: var(--vv-primary); color: #fff;
+  font-size: 12.5px; line-height: 1.35; box-shadow: 0 4px 14px rgba(0,0,0,.25); pointer-events: none; font-family: var(--vv-font); }
+.vv-flag b { display: block; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vv-flag::before { content: ''; position: absolute; left: 11px; top: 50%; width: 9px; height: 9px; margin-top: -4.5px; border-radius: 50%; background: #fff; }
+.vv-flag::after { content: ''; position: absolute; left: 50%; bottom: -8px; margin-left: -8px; border: 8px solid transparent; border-bottom: 0; border-top-color: var(--vv-primary); }
 .vv-stack button { min-width: 44px; min-height: 44px; max-width: 132px; padding: 4px 10px; border: 0; background: transparent; font-size: 13px; font-weight: 600;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; transition: background 150ms ease; }
 .vv-stack button + button { border-top: 1px solid var(--vv-line); }
@@ -363,6 +425,11 @@ dialog.vv-qr h2 { margin: 0 0 6px; font-size: 22px; }
 dialog.vv-qr p { margin: 0 0 16px; color: var(--vv-muted); }
 dialog.vv-qr .vv-code { width: 280px; height: 280px; margin: 0 auto 12px; background: #fff; border-radius: 8px; padding: 8px; }
 dialog.vv-qr .vv-code svg { width: 100%; height: 100%; display: block; }
+dialog.vv-qr .vv-copy { display: flex; gap: 8px; margin-bottom: 14px; }
+dialog.vv-qr .vv-copy input { flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--vv-line); border-radius: 8px; background: var(--vv-bg); direction: ltr; font-size: 13px; }
+dialog.vv-qr .vv-copy .vv-btn { flex: none; display: inline-flex; align-items: center; gap: 8px; }
+dialog.vv-qr .vv-social { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+dialog.vv-qr .vv-social .vv-btn { display: flex; align-items: center; justify-content: center; padding: 10px 6px; font-size: 14px; text-decoration: none; border-color: var(--vv-line); color: var(--vv-text); }
 dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: break-all; direction: ltr; margin-bottom: 16px; }
 
 /* < 900px: full-bleed map and a persistent bottom sheet (peek / half / full).
@@ -379,8 +446,12 @@ dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: brea
   .vv-body { padding: 0 16px 12px; }
   .vv-foot { padding: 10px 16px; }
   .vv-panel[data-snap="peek"] .vv-body, .vv-panel[data-snap="peek"] .vv-foot { display: none; }
-  .vv-ctrl { inset-inline-end: 10px; bottom: auto; }
-  .vv-zoom { margin-top: 0; }
+  .vv-ctrl { inset-inline-end: 10px; bottom: calc(var(--vv-sheet, 168px) + 12px); }
+  .vv-nav { gap: 10px; padding: 0 12px; }
+  .vv-nav .vv-lvl { display: none; }
+  .vv-brand { max-width: 34%; font-size: 16px; }
+  .vv-chips .vv-cat { min-height: 42px; padding: 6px 12px; font-size: 14px; gap: 6px; }
+  .vv-x { display: none; }
   .vv-banner { inset-inline-start: 10px; }
   .vv-chips { top: calc(env(safe-area-inset-top, 0px) + 8px); inset-inline: 10px; }
   .vv-attr { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 62px); inset-inline-start: 10px; }
@@ -393,8 +464,9 @@ dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: brea
 .vv-3d .vv-mapmsg { pointer-events: none; }
 /* The single-stand preview (?booth=): the stand and nothing else to read or press. */
 .vv-solo { background: transparent; }
-.vv-solo .vv-panel, .vv-solo .vv-chips, .vv-solo .vv-ctrl, .vv-solo .vv-banner, .vv-solo .vv-strip { display: none !important; }
+.vv-solo .vv-panel, .vv-solo .vv-chips, .vv-solo .vv-ctrl, .vv-solo .vv-banner, .vv-solo .vv-strip, .vv-solo .vv-nav { display: none !important; }
 .vv-solo .vv { inset: 0; }
+@media (max-width: 560px) { .vv-brand { display: none; } }
 
 /* Kiosk: a portrait screen read from a step back. No browser chrome is ours to
    hide, so "kiosk" means bigger type, no selection and no stray menus. */
@@ -407,7 +479,23 @@ dialog.vv-qr .vv-url { font-size: 12px; color: var(--vv-muted); word-break: brea
 .kiosk .vv-stack button { min-width: 56px; min-height: 56px; font-size: 15px; }
 `;
 
-export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = null, to = null, kiosk = false, embed = false, appLink = null, pick = null, focus = null, pkgUrl = '/api/venue/package' }) {
+// The link preview (Open Graph / Twitter card). A shared stand gets its own:
+// "Coppice Biotech · Hall 1 · Booth A2", its description and its picture;
+// the plain map gets the event's.
+function shareMeta(S, title, event, share) {
+  const where = share ? [share.hall, S.booth.replace('{n}', share.code || '')].filter(Boolean).join(' · ') : '';
+  const t = share ? [share.name, where].filter(Boolean).join(' · ') + (title ? ' — ' + title : '') : [S.title, title].filter(Boolean).join(' · ');
+  const d = share ? (share.description || (share.name ? S.shareText.replace('{name}', share.name).replace('{where}', where) : where)) : '';
+  const img = (share && share.image) || (/^https:\/\//i.test(event.logo_url || '') ? event.logo_url : '');
+  return `<meta property="og:type" content="website" />
+<meta property="og:title" content="${esc(t)}" />
+${d ? `<meta property="og:description" content="${esc(d)}" /><meta name="description" content="${esc(d)}" />` : ''}
+${img ? `<meta property="og:image" content="${esc(img)}" /><meta name="twitter:image" content="${esc(img)}" />` : ''}
+<meta name="twitter:card" content="${share && share.wide ? 'summary_large_image' : 'summary'}" />
+<meta name="twitter:title" content="${esc(t)}" />`;
+}
+
+export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = null, to = null, kiosk = false, embed = false, appLink = null, pick = null, focus = null, pkgUrl = '/api/venue/package', share = null }) {
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const S = STRINGS[L];
   const primary = colour(event.primary_color, '#624185');
@@ -443,9 +531,10 @@ export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = 
     S,
   };
 
-  const vars = `:root { --vv-primary: ${primary}; --vv-accent: ${accent}; --vv-bg: ${bg}; --vv-surface: ${surface}; --vv-text: ${text};
+  const vars = `:root { --vv-nav: ${focus ? '0px' : '72px'}; --vv-primary: ${primary}; --vv-accent: ${accent}; --vv-bg: ${bg}; --vv-surface: ${surface}; --vv-text: ${text};
   --vv-muted: color-mix(in srgb, ${text} 60%, ${surface}); --vv-line: color-mix(in srgb, ${text} 13%, ${surface});
-  --vv-overlay: color-mix(in srgb, ${primary} 6%, ${surface}); --vv-font: '${font.replace(/'/g, '')}', system-ui, sans-serif; }`;
+  --vv-overlay: color-mix(in srgb, ${primary} 6%, ${surface});
+  --vv-link: color-mix(in srgb, ${primary} 62%, ${text}); --vv-font: '${font.replace(/'/g, '')}', system-ui, sans-serif; }`;
 
   const skeleton = '<span class="vv-sk" style="width:40%"></span><span class="vv-sk" style="width:85%"></span><span class="vv-sk" style="width:70%"></span><span class="vv-sk" style="width:78%"></span>';
 
@@ -455,7 +544,8 @@ export function renderVenueViewerHtml({ event, page = null, lang = 'en', from = 
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="${surface}" />
-<title>${esc(S.title)}${title ? ' · ' + esc(title) : ''}</title>
+<title>${share && share.name ? esc(share.name) + ' · ' : ''}${esc(S.title)}${title ? ' · ' + esc(title) : ''}</title>
+${shareMeta(S, title, event, share)}
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
@@ -468,25 +558,27 @@ ${event.floorplan_3d ? `<script type="importmap">
 </script>` : ''}
 </head>
 <body class="${focus ? 'vv-solo' : ''}"${kiosk ? ' oncontextmenu="return false"' : ''}>
+<nav class="vv-nav" id="vv-nav" aria-label="${esc(S.title)}">
+  <div class="vv-brand"><bdi>${esc(title || S.title)}</bdi></div>
+  <div class="vv-search">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="vv-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="${esc(from ? S.whereTo : S.search)}" aria-label="${esc(S.search)}" disabled />
+  </div>
+  <div class="vv-lvl" id="vv-lvl"></div>
+</nav>
 <div class="vv-strip" id="vv-strip" hidden></div>
 <div class="vv" id="vv">
   <section class="vv-panel" id="vv-panel" data-snap="peek" data-idle="1" aria-label="${esc(S.title)}">
     <button class="vv-handle" id="vv-handle" type="button" aria-label="${esc(S.resize)}"><span></span></button>
-    <header class="vv-head"><h1>${esc(title || S.title)}</h1><p id="vv-venue">${esc(S.title)}</p></header>
-    <div class="vv-top">
-      <div class="vv-search">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input id="vv-q" type="search" autocomplete="off" enterkeyhint="search" placeholder="${esc(from ? S.whereTo : S.search)}" aria-label="${esc(S.search)}" disabled />
-        <button type="button" class="vv-x" data-act="close" aria-label="${esc(S.closePanel)}">×</button>
-      </div>
-      <div id="vv-chip"></div>
-    </div>
+    <button type="button" class="vv-x" data-act="close" aria-label="${esc(S.closePanel)}">×</button>
+    <div class="vv-top"><div id="vv-chip"></div></div>
     <div class="vv-body" id="vv-body" aria-live="polite"><p class="vv-empty">${esc(S.loading)}</p>${skeleton}</div>
     <div class="vv-foot" id="vv-foot"></div>
   </section>
-  <div class="vv-map-wrap">
+  <div class="vv-map-wrap" id="vv-map-wrap">
     <div id="vv-map" role="region" aria-label="${esc(S.title)}"></div>
     <div class="vv-chips" id="vv-chips" role="group"></div>
+    <div class="vv-menu" id="vv-menu" hidden></div>
     <div class="vv-banner" id="vv-banner" role="status"></div>
     <div class="vv-ctrl" id="vv-ctrl"></div>
     <a class="vv-attr" id="vv-attr" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© OpenStreetMap</a>

@@ -103,7 +103,7 @@ real `buildPageSnapshot` over live pages when you want them refreshed.
 
 ## Frontend
 
-No SPA/bundler — each dashboard feature is its own static HTML file (`attendees.html`, `tickets.html`, `form-editor.html`, etc.) plus vanilla JS, calling `/dashboard/api`. `shell.js` injects the shared left-nav sidebar into these pages (`admin.html` has its own sidebar and opts out); its `SURFACES` list is the authoritative map of feature -> URL -> required roles and is the place to register a new dashboard page in nav. Every page but Overview, Insights, Page editor and Reports sits in a `group` (Registration, Attendee Management, Exhibitors, Engagement, Networking, Program, Venue, On site, Messages, Settings): fifteen rows instead of twenty-five, and a group springs open when one of its pages is current. A new page joins a group; a new group needs a `g:<name>` icon. Branding/design tokens (CSS custom properties for the tenant-themeable color/spacing/typography system) are documented in `CSS_CUSTOM_PROPERTIES.md`; default brand is primary `#624185`, accent `#FFA345`.
+No SPA/bundler — each dashboard feature is its own static HTML file (`attendees.html`, `tickets.html`, `form-editor.html`, etc.) plus vanilla JS, calling `/dashboard/api`. `shell.js` injects the shared left-nav sidebar into these pages, `admin.html` included (its Overview and Email editor panels are addressed by `#hash`); its `SURFACES` list is the authoritative map of feature -> URL -> required roles and is the place to register a new dashboard page in nav. Every page but Overview, Insights, Page editor, Mobile app and Reports sits in a `group` (Registration, Attendee Management, Exhibitors, Engagement, Networking, Program, Venue, On site, Messages, Settings): fifteen rows instead of twenty-five, and a group springs open when one of its pages is current. A new page joins a group; a new group needs a `g:<name>` icon. The rows sit under four headings, Main / People / Event / More, from `shell.js#SECTION_OF` (keyed by surface key, or `g:<group>` for a group); a row it does not list keeps the heading of the row before it, so add a new top-level row there or it lands under whatever precedes it. Branding/design tokens (CSS custom properties for the tenant-themeable color/spacing/typography system) are documented in `CSS_CUSTOM_PROPERTIES.md`; default brand is primary `#624185`, accent `#FFA345`.
 
 **The backend's own look is `dashboard-skin.css`**, linked last in the `<head>`
 of every dashboard page so it lands after that page's inline `<style>`. Each
@@ -114,20 +114,53 @@ touching their layout. Put **tokens, type, radius, borders, focus rings** there;
 leave `display`/`position`/`width` to the page, or you will break a page nobody
 re-opened. Settings checkboxes are rendered as switches by that sheet alone —
 no markup, no JS — and checkboxes inside a `table` are reverted to real
-checkboxes because those are row selection. The dark left rail lives in
+checkboxes because those are row selection. The sidebar lives in
 `shell.js`'s injected CSS, not here. `scripts/test-skin.mjs` asserts the sheet
 parses and that no page has quietly stopped loading it. The kiosk/touch tools
 (`checkin`, `badge-kiosk`, `presenter`) and every tenant-facing page are
 deliberately **not** skinned.
 
-The look is "Tactile" (raised buttons, recessed fields, a knob switch; Geist
-with IBM Plex Sans Arabic). Dark mode is `html[data-theme=dark]`, a token swap
+The look (v3.44.0, refined from the earlier "Tactile" pass against the
+organiser's two reference screens, `sample 1.png` / `sample 2.png` beside the
+repos): white cards with a soft shadow on a pale lavender canvas (`--pg`), flat
+buttons (solid brand purple or white; `.btn-soft` for a quiet row action), open
+white fields, status as a rounded pill with a dot, and the knob switch kept;
+Geist with IBM Plex Sans Arabic. Status hues come as pairs: the hue
+(`--ok-c`, `--wn`, `--er`, `--in`, `--pu`) and its tint (`--t-ok`, `--t-wn`,
+`--t-er`, `--t-in`, `--t-pu`, `--t-mu`); use the pair, never a literal, so dark
+mode follows. Dark mode is `html[data-theme=dark]`, a token swap
 set by `shell.js` from the user menu — so a page that hardcodes `#fff` shows a
 white patch in the dark; fix the page to use a token. **A page reworked onto
 the new layout opts in with `<body class="tx">`**: its `.topbar` becomes a title
-row (`.tx-head` > `.tx-title` + `.tx-sub`, then `.tx-actions`), its `.tabs` a
-segmented control, its `.wrap` the content column, and it may use `.tx-kpis`,
-`.tx-meter`, `.tx-chart`, `.tx-more` and `.tx-tablecard`. The full-screen
+row (`.tx-head` > `.tx-title` + `.tx-sub` or `.tx-meta` with `.tx-chip`s, then
+`.tx-actions`), its `.tabs` a segmented control, its `.wrap` the content column.
+
+The shared pieces, all in the skin and all usable on any page (Overview and
+Invitations are the reference uses):
+
+- `.tx-kpis` / `.tx-kpi`: a KPI card; give it a `.tx-ico` first child for the
+  icon-tile layout. As a `<button class="tx-kpi" aria-pressed>` it is a filter
+  card (Invitations' status cards). `.hero` is still accepted but no longer
+  draws a purple slab.
+- `.tx-ico` (`.ok/.wn/.er/.in/.mu`): an icon in a tinted square.
+- `.tx-banner` (`.er/.wn`): one line of news, its action, and a `.tx-x` close;
+  `.tx-progress` for a bar inside one.
+- `.tx-choices` / `.tx-choice[role=radio][aria-checked]`: a radio group drawn as
+  cards, with `.c-tx` and the `.c-mk` check.
+- `.tx-steps` / `.tx-step(.on|.done)` with `.s-line`: a stepper.
+- `.tx-utabs` / `.tx-utab[aria-selected]`: underline tabs inside a card (the
+  page-level `.tabs` stay a segmented control).
+- `.tx-status` (`.ok/.wn/.er/.in/.pu`): a status pill for new markup. The old
+  `.chip.confirmed/.pending/...` classes get the same dot.
+- `.tx-av` (`.h1`–`.h4` hues) and `.tx-who`: initials in a circle, beside a name.
+- `.tx-selbar`: the "3 selected · action · action" bar over a table.
+- `.tx-search`: a search field with its magnifier drawn in.
+- `.tx-meter`, `.tx-chart` (an `.area.fade` path uses the chart's own
+  `<linearGradient id="txAreaFade">`), `.tx-more` / `.tx-menu`, `.tx-tablecard`.
+
+These components set their own `display`, so the skin makes `[hidden]` win for
+the banner, selection bar, steps, choices and KPI row. Anything new that sets
+`display` needs the same line, or `hidden` stops hiding it. The full-screen
 editors (page, form, badge, seating, venue, real estate) use the lighter
 `<body class="tx-tool">` instead: their bar stays a toolbar, and their canvases
 keep the tenant's own colours. Those two gates are the only places the skin
@@ -209,6 +242,57 @@ because somebody already registered and simply unpaid is the same sale. A
 registrant whose order is already `paid` is refused with a 409 rather than
 charged twice, which is what a desk pressing the button twice on a moving queue
 would otherwise do.
+
+## Invitations
+
+`invitations.js` (data and flow), `routes/invitations.js` (admin API),
+`invitations.html`. An invitee is someone not yet registered; they get an email
+or WhatsApp with Accept and Decline, and Accept either confirms them on the spot
+(`auto_confirm`) or sends them to `/register?invite=<token>` with name and email
+locked (`redirect_form`).
+
+**By attendee type** (migration 127). An invitation carries `attendee_type_id`,
+one of the registration form's types (never the exhibitor-staff type). Each
+type may set its own:
+
+- accept flow, `event_attendee_types.invitation_mode`; NULL follows
+  `events.invitation_mode`. `invitations.js#inviteModeFor` is the one place
+  that decides, and a stored event value outside the two modes (old seeds wrote
+  `'open'`) reads as `auto_confirm`, in the API as well;
+- invitation email, `email_templates` key `invitation:<type id>`;
+- confirmation email, key `invited_confirmation:<type id>` (see the email
+  section: it replaces the ticket email for that type everywhere);
+- WhatsApp template, `invitation_wa_template_id`; it must be approved, and an
+  unapproved pick fails the send by name rather than falling back silently.
+
+Per-type copy falls back per language: `inviteTemplateFor(key, typeId, lang)`
+reads the type's row in that language, then the event's, then the built-in.
+The type is enforced, not suggested: an invited registrant is created with the
+invite's type, `/register` offers only that type, and `POST /api/registrants`
+overrides whatever type the browser posts.
+
+**Adding people.** One at a time, or a CSV upload (`csv` in the POST body,
+parsed by `csv-util.js#parseCsv`) against a header-only template the page
+downloads: `full_name, email, phone, attendee_type`. The type is matched by
+name, case-insensitively; a row naming a type the event does not have, or a
+name two types share, is skipped with its reason, never filed untyped. The old
+`bulk` paste text is still accepted by the API (tests, scripts) but the page no
+longer offers it.
+
+**Type names are unique per event**, case and outer spaces ignored, because
+CSV rows and reports find a type by name. `routes/forms.js` refuses a
+duplicate on create and rename (409). It is a route check, not an index:
+events from before the rule may hold duplicates, and the CSV refuses to guess
+between them. The types the system makes itself (`attendee-types.js`) are not
+checked.
+
+The page: stepper (add, settle, send), status cards that filter the list, a
+failure banner whose Retry all resends each failed invite on the channel it
+last used, choice cards for the event's accept flow, the per-type table
+(flow, emails, WhatsApp), Single / Upload CSV tabs, and the people table with
+search and a selection bar (send by email or WhatsApp, remove). The form
+builder's per-type "Confirmation email" button lands here as `#type=<id>` and
+opens that type's editor. `scripts/test-invitations.mjs` holds all of it.
 
 ## Group / delegation registration
 
@@ -1033,6 +1117,42 @@ is one step, not one per vertex. A locked shape (`props.locked`) selects but
 takes no handles, and is skipped by delete, nudge and every arrange verb. Save
 reloads the level from the server and clears the selection, as it always did.
 
+**Drawing by hand** (2026-11-17, `venue-shapes.js`, import-free, held by
+`test-venue-shapes`). Everything it makes is stored as a plain GeoJSON
+geometry, so the navmesh, the package and the apps never learn that a polygon
+was once a circle or a curve.
+
+- **The transform box.** A selection gets eight scale handles and a rotate
+  knob (Shift: proportional / 15° steps). One shape keeps its own angle in
+  `props.rot`, so a turned rectangle keeps a tight box; that is the only thing
+  `rot` is for. Terra Draw still owns the vertices (reshape) and the drag of a
+  single shape; the box's handles sit a few pixels outside it so the two never
+  overlap. Halls and seating rooms keep their own move/turn handles, now with
+  a scale knob on every corner.
+- **Shapes** (circle, ellipse, half/quarter circle, leaf, …) are dragged out
+  as a box; **the pen** is the desktop pen tool: click a corner, drag a smooth
+  point, click the first point to close (a shape) or Enter (a wall). Curves are
+  sampled into points on finish; they are not re-editable as curves.
+- **Colours**: `props.fill` / `props.text_color` on a shape, `venue_levels.background`
+  (128) for the floor, all `#rrggbb` (the server drops anything else) and drawn
+  by the public viewer too.
+- **Images** are `feature_type 'image'`: a 4-corner ring in the picture's own
+  order plus `props.crop` fractions. The URL must be one of ours
+  (`POST /venue-levels/:id/images`, checked against `assetUrlBase()`), because
+  every visitor's browser fetches it. A crop is a canvas copy made in the
+  browser; nothing is re-uploaded. Images do not block routes.
+- **Test a route** (venue mode): `POST /venue-levels/:id/navmesh` builds the
+  mesh from the shapes on screen, saved or not, with the publish code; A* and
+  the funnel run in the page through `wayfind.js#meshRoute`, and the route
+  redraws as shapes move.
+
+**The level is the floor** (same day, the organizer's call): `walkableArea`
+starts from the level's whole rectangle; walls, obstacles, booths, seat groups,
+closures and units of a non-walkable category are carved out. Units no longer
+bound where people can walk, so a level needs no traced corridors to route. A
+venue that relied on units as its outline routes across untraced space after
+its next publish unless walls or obstacles close it.
+
 ## The venue map and wayfinding
 
 Migration 081. The building itself, above the two plans that were already here:
@@ -1196,12 +1316,49 @@ and routes. Fences worth knowing:
 - **Never pass `padding` to `easeTo`.** It stays on the map and every later
   `fitBounds` adds its own on top; `focusOn` uses `offset`.
 
+**The viewer's layout** (2026-11-17, after a reference screen the organizer
+supplied): a navigation bar with the event, one search box (exhibitors, booths
+and product names) and a level picker; four filters (Exhibitors, Sessions,
+Saved, an Amenities menu) with the count inside each; level, zoom and "Find
+me" together bottom-right. "Find me" goes to the visitor's chosen or scanned
+start, or asks for one: the map still never guesses a position.
+
+- **Opening a place never zooms.** The map slides only if the place is off
+  screen or under the panel. A tap on empty floor closes the card.
+- **The open place** is filled in the event colour under a flag naming it
+  ("Hall 1 · Booth A2"); the rest fades towards the page colour.
+- **Contact rows** are `exhibitors.public_contact` (migration 129: email,
+  phone, website, address, each checked for shape in `normalizeProfile`), then
+  the profile's links. Entered for the public by the exhibitor (portal) or the
+  organizer (listing modal). The applicant's `contact_email`/`contact_phone`
+  stay private and are never copied into it.
+- **Sharing a stand** gives `/venue?to=booth:<id>` (or `/floorplan?to=`, plus
+  `&co=` on a shared stand): the map opens framed on it with its card open,
+  the one time the map zooms by itself. A sheet offers Copy and the usual
+  networks; nothing is fetched from those networks until the visitor clicks.
+  The server answers the same URL with a preview card
+  (`routes/floorplan.js#boothShareMeta`, same reveal rule as `loadFloorPlan`),
+  and `/floorplan?to=` skips the CMS wrapper, which would drop `to`.
+- **Sizes follow the floor.** Logos are always drawn, in metres; text and
+  point icons scale from the fit zoom and drop out when too small to read.
+- **Point icons** come from `venue-icons.js` (import-free, drawn by us), the
+  same set the venue editor's point tool offers as a palette.
+
 **The programme is on the map too.** The viewer reads `/api/agenda` (the loader
 the agenda page and the app share) and matches each session's free-text `room`
 to a room drawn on the map by name, through search's own `norm()`, in either
 language. A session whose room is not on the map is left out: a row that cannot
 be walked to has no business in a map's list. Times use the event's timezone,
 never the phone's. Not in pick mode.
+
+The organizer picks them in the venue editor (opened from an event): a named
+room's inspector lists the event's tracks and sessions, any session type, and
+ticking one PATCHes that session's `room` to the room's name through the
+normal `/sessions/:id` route. There is deliberately no second table: `room` is
+what the agenda, the apps, the room card and `venue-fixes.js` already read. A
+track is a shortcut for its sessions as they are now, not a standing rule.
+Renaming the room offers to move its sessions to the new name, because the
+match is by name.
 
 **Several exhibitors on one stand** (migration 124, `booth_co_exhibitors`): a
 pavilion, a distributor and its brands. Its own table, never a second
@@ -2343,6 +2500,44 @@ uses the same merge tags in both languages, and that every tag is documented.
 
 Fixed chrome (headings, buttons, footnotes) is not editable and goes through the
 `i18n.js` dictionary; `emailShell` takes `lang` for direction, font and dates.
+
+**A type's own confirmation.** `email-templates.js#sendTicketEmail` is the one
+ticket sender (free form, paid settlement, approval, resend, ticket desk), and
+it checks first whether the registrant's attendee type has its own
+`invited_confirmation:<type id>` row **in the recipient's language**
+(`typeHasOwnCopy`). If so that email goes instead, through
+`invitations.js#sendInvitedConfirmation`, with the same group and share links
+the usual ticket carries and every registrant merge tag. Otherwise: the event's
+`confirmation` override, then the built-in. A failed lookup falls through to
+the usual ticket, never to no email. The import between `email-templates.js`
+and `invitations.js` is circular on purpose; both only call each other at send
+time, so keep it that way (no top-level use of the other's exports).
+
+**Form answers as merge tags.** `{{field:<merge_key>}}` puts a registration
+answer in any registrant email (ticket, override, status emails, campaigns,
+scheduled sends, the type confirmations). `event_registration_fields.merge_key`
+(127, unique per event) is set once from the label by
+`email-templates.js#ensureMergeKeys` (suffixed `_2`, `_3` on a clash) and never
+changed by a rename, so a template keeps working when the question is
+relabelled. It is filled when a field is created through the form builder and,
+for fields from anywhere else, the first time the builder, the tag list or a
+send needs it — so a field made by a page template and renamed before then gets
+its key from the new name. The field PATCH route does not accept `merge_key`.
+The lookup normalises what was typed with `fieldTagKey`, so
+`{{field:Company Name}}` finds `company_name`. Answers load only when a
+template uses a field tag, in one query per batch (`attachAnswers`), and lose
+`<` and `>` on the way in, because they are the attendee's own typing going
+into HTML. `GET /events/:id/merge-tags` lists the tags, so the editors show
+exactly what resolves; the form builder shows each field's tag.
+
+**The editor.** The category dropdown has no "All" and opens on Registration;
+the list keeps one height and scrolls. Besides `BUILTIN_TEMPLATES` it lists two
+rows per attendee type (`Invitation: <type>` under Invitations,
+`Confirmation: <type>` under Registration), built from the event's types and
+starting from the event's own copy until saved; Reset deletes the row and the
+type goes back to the event's email. The save route accepts those keys only
+for a non-exhibitor type of the same event. Registrant emails list
+`REGISTRANT_TAGS` plus the field tags.
 
 **Status emails.** `registration_pending` goes out when a public registration
 needs approval; `registration_waitlisted` and `registration_rejected` when the

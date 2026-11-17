@@ -980,11 +980,12 @@ export default function exhibitAdminRoutes(pool) {
            categories  = COALESCE($9, categories),
            featured    = COALESCE($10, featured),
            advertise   = COALESCE($11, advertise),
+           public_contact = COALESCE($12::jsonb, public_contact),
            updated_at  = now()
          WHERE id = $1 RETURNING id, company_name, logo_url, description, links, handouts,
-                                 hero_url, video_url, gallery, categories, featured, advertise`,
+                                 hero_url, video_url, gallery, categories, featured, advertise, public_contact`,
         [x.id, p.logo_url, p.description, p.links, p.handouts,
-         p.hero_url, p.video_url, p.gallery, p.categories, flag(req.body.featured), flag(req.body.advertise)]);
+         p.hero_url, p.video_url, p.gallery, p.categories, flag(req.body.featured), flag(req.body.advertise), p.public_contact]);
       res.json(rows[0]);
     } catch (e) { next(e); }
   });

@@ -176,6 +176,18 @@ const booths = [
   assert.equal(card.ok, true);
   assert.deepEqual(JSON.parse(card.gallery), ['https://x/a.jpg']);
   assert.deepEqual(JSON.parse(card.categories), ['Robotics'], 'categories are trimmed and de-duplicated');
+
+  // Public contact (129): each field is shown as a link, so each is checked.
+  const pc = normalizeProfile({ public_contact: { email: ' sales@acme.test ', phone: '+20 (2) 555-0100', website: 'acme.test', address: ' 1 Nile St \n Cairo ', extra: 'x' } });
+  assert.equal(pc.ok, true);
+  assert.deepEqual(JSON.parse(pc.public_contact), { email: 'sales@acme.test', phone: '+20 (2) 555-0100', website: 'https://acme.test/', address: '1 Nile St \n Cairo' },
+    'trimmed, a bare domain gets https://, unknown keys dropped');
+  assert.equal(normalizeProfile({ public_contact: { email: 'not-an-email' } }).ok, false, 'a bad email is refused');
+  assert.equal(normalizeProfile({ public_contact: { phone: 'call us' } }).ok, false, 'a bad phone is refused');
+  assert.equal(normalizeProfile({ public_contact: { website: 'javascript:alert(1)' } }).ok, false, 'a script URL is refused');
+  assert.equal(normalizeProfile({ public_contact: { email: '' } }).public_contact, '{}', 'empty fields clear');
+  assert.equal(normalizeProfile({}).public_contact, null, 'not sent: left alone');
+  console.log('ok  public contact: shapes checked, empties clear');
   assert.equal(normalizeProfile({}).categories, null, 'absent categories leave the column alone');
   assert.deepEqual(cleanCategories([{ name: ' Sponsors / Gold ', colour: '#c9a227' }, { name: 'sponsors/gold' }, { name: 'X', colour: 'red;}' }, 'Plain']),
     [{ name: 'Sponsors/Gold', colour: '#c9a227' }, { name: 'X', colour: null }, { name: 'Plain', colour: null }]);

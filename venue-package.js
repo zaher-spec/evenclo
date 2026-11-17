@@ -221,6 +221,8 @@ export function buildVenueVersion({ venue, buildings, levels, features, halls, p
       // The opening view (migration 125), or null to fit the whole level.
       viewbox: Array.isArray(level.viewbox) && level.viewbox.length === 4 && level.viewbox.every((n) => Number.isFinite(Number(n)))
         ? level.viewbox.map(Number) : null,
+      // The floor colour (migration 128), or null for the map's own.
+      background: /^#[0-9a-f]{6}$/i.test(level.background || '') ? level.background : null,
     };
     outLevels.push(outLevel);
 

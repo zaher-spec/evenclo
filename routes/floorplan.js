@@ -30,7 +30,7 @@ export async function loadFloorPlan(pool, event) {
             ep.id AS event_package_id, ep.price AS package_price, ep.currency, ep.sales_mode,
             p.name AS package_name, pe.config AS booth_config,
             x.exhibitor_id, x.company_name, x.logo_url, x.description, x.links, x.handouts, x.stand_config,
-            x.products, x.categories, x.featured, x.advertise, x.hero_url, x.gallery, x.video_url,
+            x.products, x.categories, x.featured, x.advertise, x.hero_url, x.gallery, x.video_url, x.public_contact,
             co.list AS co_exhibitors
      FROM event_booth_units u
      LEFT JOIN event_packages ep ON ep.id = u.event_package_id
@@ -39,7 +39,7 @@ export async function loadFloorPlan(pool, event) {
      LEFT JOIN LATERAL (
        SELECT ex.id AS exhibitor_id, ex.company_name, ex.logo_url, ex.description,
               ex.links, ex.handouts, xp.stand_config,
-              ex.categories, ex.featured, ex.advertise, ex.hero_url, ex.gallery, ex.video_url,
+              ex.categories, ex.featured, ex.advertise, ex.hero_url, ex.gallery, ex.video_url, ex.public_contact,
               -- What they sell (migration 062). Same reveal rule as the rest of
               -- the company block below: an available stand shows nothing.
               COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -61,7 +61,7 @@ export async function loadFloorPlan(pool, event) {
                 'id', ex.id, 'name', ex.company_name, 'logo_url', ex.logo_url, 'description', ex.description,
                 'links', ex.links, 'handouts', ex.handouts, 'categories', ex.categories,
                 'featured', ex.featured, 'advertise', ex.advertise, 'hero_url', ex.hero_url,
-                'gallery', ex.gallery, 'video_url', ex.video_url,
+                'gallery', ex.gallery, 'video_url', ex.video_url, 'contact', ex.public_contact,
                 'products', COALESCE((SELECT jsonb_agg(jsonb_build_object(
                                  'id', pr.id, 'name', pr.name, 'sku', pr.sku,
                                  'price', pr.price, 'currency', pr.currency, 'image_url', pr.image_url)
@@ -115,6 +115,8 @@ export async function loadFloorPlan(pool, event) {
       categories: Array.isArray(r.categories) ? r.categories : [],
       featured: !!r.featured, advertise: !!r.advertise,
       hero_url: r.hero_url || null, video_url: r.video_url || null,
+      // How attendees reach them (129): only what was entered for the public.
+      contact: r.public_contact && typeof r.public_contact === 'object' ? r.public_contact : null,
       gallery: Array.isArray(r.gallery) ? r.gallery : [],
     } : null,
     // Everyone else listed on the stand, same public shape as `company`.
@@ -130,6 +132,34 @@ export async function loadFloorPlan(pool, event) {
     halls.push({ id: null, name: halls.length ? 'Unassigned' : 'Floor plan', plan_image_url: null, plan_aspect: 1.5, plan_width_m: 60 });
   }
   return { halls, booths, categories: Array.isArray(event.exhibitor_categories) ? event.exhibitor_categories : [] };
+}
+
+// The preview card for a shared stand link (/venue?to=booth:<id>, /floorplan?to=…):
+// what WhatsApp, LinkedIn and the rest show when the link is posted. Same reveal
+// rule as loadFloorPlan: only with the floor plan published, and a company only
+// on a stand that is actually taken. Scoped to the event; anything else is null.
+export async function boothShareMeta(pool, event, to) {
+  const m = /^booth:([0-9a-f-]{36})$/i.exec(String(to || ''));
+  if (!m || !event.floorplan_public) return null;
+  const { rows: [r] } = await pool.query(
+    `SELECT u.code, u.status, h.name AS hall, x.company_name, x.description, x.logo_url, x.hero_url
+       FROM event_booth_units u
+       LEFT JOIN tenant_venue_halls h ON h.id = u.hall_id
+       LEFT JOIN LATERAL (
+         SELECT ex.company_name, ex.description, ex.logo_url, ex.hero_url
+           FROM exhibitor_packages xp JOIN exhibitors ex ON ex.id = xp.exhibitor_id
+          WHERE xp.event_booth_unit_id = u.id AND xp.status <> 'cancelled'
+          ORDER BY xp.created_at DESC LIMIT 1) x ON true
+      WHERE u.id = $1 AND u.event_id = $2`, [m[1], event.id]);
+  if (!r) return null;
+  const taken = r.company_name && r.status !== 'available' && r.status !== 'blocked';
+  const https = (u) => (/^https:\/\//i.test(u || '') ? u : null);
+  return {
+    name: taken ? r.company_name : null, code: r.code, hall: r.hall || null,
+    description: taken && r.description ? String(r.description).slice(0, 200) : null,
+    image: taken ? https(r.hero_url) || https(r.logo_url) : null,
+    wide: !!(taken && https(r.hero_url)),   // a cover photo gets the big card, a logo the small one
+  };
 }
 
 export default function floorPlanRoutes(pool) {

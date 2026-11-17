@@ -60,9 +60,9 @@ distanceM(a, b) -> metres                   // level metres
 ### `navmesh.js` (server only; may import `earcut` and `polygon-clipping`)
 ```
 walkableArea(level, features) -> MultiPolygon coords (level metres)
-   // union of feature_type 'unit' (category not in NON_WALKABLE), or the whole
-   // plan rectangle when the level has no units; minus 'obstacle', 'closure',
-   // 'booth', 'seat_group' polygons and 'wall' lines buffered by props.thickness||0.2
+   // the whole plan rectangle (since 2026-11-17; units no longer bound it), minus
+   // 'obstacle', 'closure', 'booth', 'seat_group' polygons, units whose category is
+   // in NON_WALKABLE, and 'wall' lines buffered by props.thickness||0.2
 buildNavmesh(multiPolygon) -> { v:[[x,y]..], t:[[a,b,c]..], n:[[t0,t1,t2]..] }
    // n[i][k] = the triangle across edge k (v[t[i][k]] -> v[t[i][(k+1)%3]]), or -1
 validateVenue(pkg) -> [{ level: 'error'|'warning', code, message, level_id, x, y }]

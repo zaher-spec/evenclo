@@ -10,27 +10,35 @@
 // positioning beyond anchors (VENUE_MAPS_2.md section 5.2).
 import { applyAffine, levelAffine, applyPlacement } from '/georef.js';
 import { venueRoute, directions } from '/wayfind.js';
+import { imageCorners, croppedImageUrl } from '/venue-shapes.js';
+import { ICONS, iconSvg, iconImageData } from '/venue-icons.js';
 
-// The five chips. A category is a set of package categories, because an
-// importer may say 'toilet' where the editor says 'wc'.
+// The Amenities menu, in the order a visitor looks for them. A group is a set
+// of package categories, because an importer may say 'toilet' where the editor
+// says 'wc'. A lounge can be a point or a drawn area, so it is not a room.
+const LOUNGE = /^(lounge|seating|rest_area|vip_lounge)$/;
 const CATS = [
-  ['food',   (p) => p.kind === 'amenity' && /^(food|cafe|coffee|restaurant|catering)$/.test(p.category || '')],
-  ['wc',     (p) => p.kind === 'amenity' && /^(wc|toilet|toilets|restroom)$/.test(p.category || '')],
-  ['prayer', (p) => p.kind === 'amenity' && /^(prayer|prayer_room|mosque)$/.test(p.category || '')],
-  ['info',   (p) => p.kind === 'amenity' && /^(info|information|registration|help_desk|first_aid)$/.test(p.category || '')],
-  ['rooms',  (p) => p.kind === 'room'],
+  ['wc',     (p) => p.kind === 'amenity' && /^(wc|wc_men|wc_women|wc_accessible|baby|toilet|toilets|restroom)$/.test(p.category || ''), 'wc'],
+  ['food',   (p) => p.kind === 'amenity' && /^(food|cafe|coffee|restaurant|catering|water)$/.test(p.category || ''), 'food'],
+  ['lounge', (p) => (p.kind === 'amenity' || p.kind === 'room') && LOUNGE.test(p.category || ''), 'lounge'],
+  ['hotel',  (p) => /^(hotel|accommodation)$/.test(p.category || ''), 'hotel'],
+  ['rooms',  (p) => p.kind === 'room' && !LOUNGE.test(p.category || ''), 'door'],
+  ['prayer', (p) => p.kind === 'amenity' && /^(prayer|prayer_room|mosque)$/.test(p.category || ''), 'prayer'],
+  ['info',   (p) => p.kind === 'amenity' && /^(info|information|registration|help_desk|first_aid)$/.test(p.category || ''), 'info'],
 ];
+const isAmen = (cat) => CATS.some((c) => c[0] === cat);
 // A glyph drawn in a circle. Drawn on a canvas with the browser's own fonts the
 // first time the map asks for it (styleimagemissing): the map's glyph PBFs
 // carry none of these symbols, and a canvas needs no sprite to host.
 const GLYPH = { wc: 'WC', toilet: 'WC', prayer: '☾', food: '☕', cafe: '☕', info: 'i', information: 'i', first_aid: '+', atm: '$',
   entrance: '⇥', exit: '⇤', parking: 'P', registration: '✎', stairs: '⋰', elevator: '⇅', escalator: '↗', ramp: '◢' };
 const STAFF = /^(restricted|back_of_house|storage|staff_only|void)$/;
+const HEX = /^#[0-9a-f]{6}$/i;
 const KIND_ORDER = { room: 0, amenity: 1, booth: 2, seat: 3, place: 4, anchor: 5 };
 
 let C, S, L, pkg, map = null, mapOk = false;
-// cat: the pressed chip (an amenity category, or 'exh' / 'xcats' / 'saved' /
-// 'visited'). xcat: the exhibitor category the list and the map are narrowed
+// cat: the pressed filter (an amenity group, or 'exh' / 'sessions' / 'saved').
+// menu: the Amenities menu is open. xcat: the exhibitor category the list and the map are narrowed
 // to. open: the desktop panel is showing its list rather than just the search pill.
 const st = { level: null, from: null, dest: null, route: null, accessible: false, view: 'explore', q: '', cat: null, xcat: null, open: false, snap: 'peek', sel: null, loadedAt: new Date() };
 const markers = { me: null, dest: null };
@@ -66,7 +74,7 @@ export function norm(s) {
 }
 
 function hay(p) {
-  if (!p._h) p._h = norm([p.label, p.label_ar, p.sub, p.category, (S.kinds[p.kind] || '')].concat((p.cos || []).map((x) => [x.name, x.description, x.categories.join(' ')].join(' '))).join(' '));
+  if (!p._h) p._h = norm([p.label, p.label_ar, p.sub, p.category, (S.kinds[p.kind] || '')].concat((p.cos || []).map((x) => [x.name, x.description, x.categories.join(' '), (x.products || []).map((r) => r && r.name).join(' ')].join(' '))).join(' '));
   return p._h;
 }
 
@@ -184,7 +192,8 @@ const catColour = (name) => { const c = dir.cats.find((x) => x.name === name); r
 const coOf = (p) => (p && p.cos ? (st.dest === p && st.cosel && p.cos.find((x) => x.key === st.cosel)) || p.co : null);
 const ttl = (p) => (coOf(p) ? coOf(p).name : lbl(p));
 // One company's own search text, so a shared stand matches each of its exhibitors separately.
-const coHay = (x) => x._h || (x._h = norm([x.name, x.description, x.categories.join(' '), x.places.map(lbl).join(' ')].join(' ')));
+const coHay = (x) => x._h || (x._h = norm([x.name, x.description, x.categories.join(' '), x.places.map(lbl).join(' '),
+  (x.products || []).map((r) => r && r.name).join(' ')].join(' ')));   // "Search exhibitors, booths, products"
 
 // ── the programme on the map ────────────────────────────────────────────
 // A session knows its room only as the text the organizer typed. It is matched
@@ -210,7 +219,7 @@ function linkAgenda(d) {
   for (const s of d.sessions) {
     const p = s.room && rooms.get(norm(s.room));
     if (!p || !s.title) continue;
-    const row = { id: s.id, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, speakers: s.speaker_names || '', place: p };
+    const row = { id: s.id, title: s.title, starts_at: s.starts_at, ends_at: s.ends_at, speakers: s.speaker_names || '', track: s.track_name || '', place: p };
     prog.sessions.push(row);
     if (!prog.byPlace.has(p.id)) prog.byPlace.set(p.id, []);
     prog.byPlace.get(p.id).push(row);
@@ -232,7 +241,7 @@ function sessionsNow(list) {
 }
 function sessionRow(s, withRoom) {
   return '<li><button type="button" class="vv-item" data-session="' + esc(s.id) + '"><span class="vv-ico" aria-hidden="true">◷</span>' +
-    '<span><bdi class="vv-t">' + esc(s.title) + '</bdi><span class="vv-s">' + [when(s), withRoom ? lbl(s.place) : s.speakers].filter(Boolean).map(esc).join(' · ') + '</span></span></button></li>';
+    '<span><bdi class="vv-t">' + esc(s.title) + '</bdi><span class="vv-s">' + [when(s), withRoom ? lbl(s.place) : s.track, s.speakers].filter(Boolean).map(esc).join(' · ') + '</span></span></button></li>';
 }
 
 // Saved and Visited: two lists of stands kept in this browser. Ids only, no
@@ -292,6 +301,9 @@ function style() {
   const bl = (k, ...more) => ['all', ['==', ['get', 'k'], k], ...more];
   const zGE = (p) => ['>=', ['zoom'], ['get', p]], zLT = (p) => ['<', ['zoom'], ['get', p]];
   const over = { 'text-allow-overlap': true, 'text-ignore-placement': true };
+  // A shape the organizer coloured (props.fill) wears it, nearly solid.
+  const own = (base) => ['case', ['has', 'fc'], ['to-color', ['get', 'fc']], base];
+  const ownO = (base) => ['case', ['has', 'fc'], 0.85, base];
   return {
     version: 8,
     // MapLibre wants an absolute template; new URL() would escape its braces.
@@ -316,12 +328,12 @@ function style() {
       { id: 'osm-stop', type: 'symbol', source: 'osm', filter: osmK('t'),
         layout: { 'text-field': ['format', '●', { 'font-scale': 0.8 }, ['concat', ' ', ['coalesce', osmName, '']], {}], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-anchor': 'left', 'text-optional': true },
         paint: { 'text-color': c.primary, 'text-halo-color': c.bg, 'text-halo-width': 1.4 } },
-      { id: 'floor', type: 'fill', source: 'floor', paint: { 'fill-color': c.surface } },
+      { id: 'floor', type: 'fill', source: 'floor', paint: { 'fill-color': ['case', ['has', 'bg'], ['to-color', ['get', 'bg']], c.surface] } },
       { id: 'floor-line', type: 'line', source: 'floor', paint: { 'line-color': c.text, 'line-opacity': 0.3, 'line-width': 1.5 } },
-      { id: 'unit-fill', type: 'fill', source: 'feat', filter: isT('unit'), paint: { 'fill-color': ['case', ['get', 'nw'], c.text, c.primary], 'fill-opacity': ['case', ['get', 'nw'], 0.1, 0.05] } },
+      { id: 'unit-fill', type: 'fill', source: 'feat', filter: isT('unit'), paint: { 'fill-color': own(['case', ['get', 'nw'], c.text, c.primary]), 'fill-opacity': ownO(['case', ['get', 'nw'], 0.1, 0.05]) } },
       { id: 'unit-line', type: 'line', source: 'feat', filter: isT('unit'), paint: { 'line-color': c.text, 'line-opacity': 0.4, 'line-width': 1.2 } },
-      { id: 'obst-fill', type: 'fill', source: 'feat', filter: isT('obstacle', 'fixture'), paint: { 'fill-color': c.text, 'fill-opacity': 0.12 } },
-      { id: 'closure-fill', type: 'fill', source: 'feat', filter: isT('closure'), paint: { 'fill-color': '#ef4444', 'fill-opacity': 0.18 } },
+      { id: 'obst-fill', type: 'fill', source: 'feat', filter: isT('obstacle', 'fixture'), paint: { 'fill-color': own(c.text), 'fill-opacity': ownO(0.12) } },
+      { id: 'closure-fill', type: 'fill', source: 'feat', filter: isT('closure'), paint: { 'fill-color': own('#ef4444'), 'fill-opacity': ownO(0.18) } },
       { id: 'seat-fill', type: 'fill', source: 'feat', filter: isT('seat_group'), paint: { 'fill-color': c.accent, 'fill-opacity': 0.22 } },
       // A taken stand wears its category's colour when it has one, else the
       // event's. With no directory `st` is absent and every booth is the event's.
@@ -334,11 +346,13 @@ function style() {
       { id: 'opening', type: 'line', source: 'feat', filter: isT('opening'), paint: { 'line-color': c.accent, 'line-width': 3 } },
       { id: 'unit-label', type: 'symbol', source: 'feat', filter: ['all', isT('unit'), ['has', 'lbl']],
         layout: { 'text-field': ['get', 'lbl'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-max-width': 8 },
-        paint: Object.assign({ 'text-color': c.text }, halo) },
-      { id: 'booth-label', type: 'symbol', source: 'blab', filter: bl('c', zGE('mzc'), zLT('mzl')),
+        paint: Object.assign({}, halo, { 'text-color': ['case', ['has', 'tc'], ['to-color', ['get', 'tc']], c.text] }) },
+      // A stand with a logo shows the logo at every zoom (it scales with the floor);
+      // the number alone is for a stand without one, until its name fits.
+      { id: 'booth-label', type: 'symbol', source: 'blab', filter: bl('c', zGE('mzc'), zLT('mzl'), ['!', ['has', 'img']]),
         layout: { 'text-field': ['get', 'code'], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-max-width': 7 },
         paint: Object.assign({ 'text-color': c.text }, halo) },
-      { id: 'booth-logo', type: 'symbol', source: 'blab', filter: bl('c', zGE('mzl'), ['has', 'img']),
+      { id: 'booth-logo', type: 'symbol', source: 'blab', filter: bl('c', ['has', 'img']),
         layout: { 'icon-image': ['get', 'img'], 'icon-size': 1, 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
         paint: { 'icon-opacity': ['case', ['boolean', ['get', 'off'], false], 0.25, 1] } },
       { id: 'booth-name', type: 'symbol', source: 'blab', filter: bl('c', zGE('mzl'), ['!', ['has', 'img']], ['has', 'nm']),
@@ -349,9 +363,11 @@ function style() {
         paint: Object.assign({ 'text-color': c.text }, halo) },
       // Opening a stand dims everything but that stand: a mask with the stand
       // cut out of it, so its own logo underneath stays at full strength.
-      { id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': '#000000', 'fill-opacity': 0.42 } },
-      { id: 'sel-fill', type: 'fill', source: 'feat', filter: ['==', ['get', 'id'], '__none'], paint: { 'fill-color': c.accent, 'fill-opacity': 0.18 } },
-      { id: 'sel-line', type: 'line', source: 'feat', filter: ['==', ['get', 'id'], '__none'], paint: { 'line-color': c.accent, 'line-width': 3 } },
+      // Faded, not darkened: the rest of the floor washes out towards the page.
+      { id: 'dim', type: 'fill', source: 'dim', paint: { 'fill-color': c.bg, 'fill-opacity': 0.62 } },
+      // The open place in the event's colour, solid enough to find at a glance.
+      { id: 'sel-fill', type: 'fill', source: 'feat', filter: ['==', ['get', 'id'], '__none'], paint: { 'fill-color': c.primary, 'fill-opacity': 0.78 } },
+      { id: 'sel-line', type: 'line', source: 'feat', filter: ['==', ['get', 'id'], '__none'], paint: { 'line-color': c.primary, 'line-width': 2.5 } },
       { id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 10 } },
       { id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.primary, 'line-width': 5.5 } },
       { id: 'pt-circle', type: 'symbol', source: 'pts', filter: ['!=', ['get', 'k'], 'anchor'],
@@ -385,7 +401,9 @@ function initMap() {
   map.on('error', () => {});
   map.on('styleimagemissing', (e) => {
     const m = /^vv:([a-z]+):(.*)$/.exec(e.id);
-    if (m) map.addImage(e.id, iconImage(m[2], m[1] === 'conn' ? C.colors.text : C.colors.primary), { pixelRatio: 2 });
+    // The organizer's pictogram (venue-icons.js) when the point has one, else the old letter glyph.
+    const fill = m && (m[1] === 'conn' ? C.colors.text : C.colors.primary);
+    if (m && !map.hasImage(e.id)) map.addImage(e.id, (ICONS[m[2]] && iconImageData(m[2], fill, '#ffffff')) || iconImage(m[2], fill), { pixelRatio: 2 });
   });
   map.on('click', onMapClick);
   map.on('mousemove', (e) => {
@@ -405,6 +423,28 @@ function iconImage(g, fill) {
   x.font = '600 ' + (g.length > 1 ? 17 : 22) + 'px system-ui, "Segoe UI Symbol", sans-serif';
   x.fillText(g, d / 2, d / 2 + 1);
   return x.getImageData(0, 0, d, d);
+}
+
+// Pictures the organizer placed on the level (feature_type 'image'): each its
+// own image source above the plan and under the shapes, cropped as the editor
+// cropped it. Redrawn whole on a level change.
+let imgIds = [];
+function drawImages(lv, aff) {
+  for (const id of imgIds) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
+  imgIds = [];
+  const want = st.level;
+  for (const f of (pkg.features && pkg.features.features) || []) {
+    const p = f.properties || {};
+    if (p.level_id !== lv.id || p.feature_type !== 'image' || !p.url || !f.geometry || f.geometry.type !== 'Polygon') continue;
+    const id = 'img:' + p.id;
+    imgIds.push(id);
+    const corners = imageCorners(f.geometry.coordinates[0]).map(([x, y]) => ll(aff, x, y));
+    croppedImageUrl(p.url, p.crop).then((url) => {
+      if (st.level !== want || map.getSource(id)) return;
+      map.addSource(id, { type: 'image', url, coordinates: corners });
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0 } }, 'unit-fill');
+    });
+  }
 }
 
 function convert(aff, coords) {
@@ -506,6 +546,8 @@ function drawFeat() {
   st.feats = feats.map((f) => {
     const p = f.properties;
     const props = { id: p.id, ft: p.feature_type, nw: STAFF.test(p.category || '') };
+    if (HEX.test(p.fill || '')) props.fc = p.fill;            // the organizer's colours (venue editor)
+    if (HEX.test(p.text_color || '')) props.tc = p.text_color;
     const l = nm(p) || (p.feature_type === 'seat_group' ? p.label : '');
     if (l && p.feature_type !== 'obstacle' && p.feature_type !== 'wall') props.lbl = l;
     if (p.feature_type === 'booth') {
@@ -550,7 +592,7 @@ function drawLevel(fit) {
   const k = 512 / 360, sec = 1 / Math.cos(aff[3] * Math.PI / 180);
   const ppm0 = st.ppm0 = Math.hypot(aff[1] * k, aff[4] * k * sec) || 1;
 
-  map.getSource('floor').setData({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [box.corners.concat([box.corners[0]])] } });
+  map.getSource('floor').setData({ type: 'Feature', properties: HEX.test(lv.background || '') ? { bg: lv.background } : {}, geometry: { type: 'Polygon', coordinates: [box.corners.concat([box.corners[0]])] } });
   // The dim mask's outer edge: far enough out that no pan reaches it.
   const bb = bboxOf(box.corners), dx = (bb[1][0] - bb[0][0]) * 30, dy = (bb[1][1] - bb[0][1]) * 30;
   st.far = [[bb[0][0] - dx, bb[0][1] - dy], [bb[1][0] + dx, bb[0][1] - dy], [bb[1][0] + dx, bb[1][1] + dy], [bb[0][0] - dx, bb[1][1] + dy], [bb[0][0] - dx, bb[0][1] - dy]];
@@ -559,7 +601,7 @@ function drawLevel(fit) {
   const pts = [];
   for (const p of pkg.places || []) {
     if (p.level_id !== lv.id || p.kind !== 'amenity' || !Number.isFinite(p.x)) continue;
-    pts.push({ type: 'Feature', properties: { k: 'amenity', pid: p.id, g: GLYPH[p.category] || '•', lbl: lbl(p) }, geometry: { type: 'Point', coordinates: ll(aff, p.x, p.y) } });
+    pts.push({ type: 'Feature', properties: { k: 'amenity', pid: p.id, g: ICONS[p.category] ? p.category : GLYPH[p.category] || '•', lbl: lbl(p) }, geometry: { type: 'Point', coordinates: ll(aff, p.x, p.y) } });
   }
   for (const a of pkg.anchors || []) {
     if (a.level_id !== lv.id) continue;
@@ -567,7 +609,7 @@ function drawLevel(fit) {
   }
   for (const c of pkg.connectors || []) {
     if (c.level_id !== lv.id) continue;
-    pts.push({ type: 'Feature', properties: { k: 'conn', g: GLYPH[c.kind] || '⇅' }, geometry: { type: 'Point', coordinates: ll(aff, c.x, c.y) } });
+    pts.push({ type: 'Feature', properties: { k: 'conn', g: ICONS[c.kind] ? c.kind : GLYPH[c.kind] || '⇅' }, geometry: { type: 'Point', coordinates: ll(aff, c.x, c.y) } });
   }
   map.getSource('pts').setData({ type: 'FeatureCollection', features: pts });
 
@@ -578,6 +620,7 @@ function drawLevel(fit) {
     map.addSource('plan', { type: 'image', url: lv.plan_image_url, coordinates: box.corners });
     map.addLayer({ id: 'plan', type: 'raster', source: 'plan', paint: { 'raster-fade-duration': 0 } }, 'unit-fill');
   }
+  drawImages(lv, aff);
 
   // Zoom is relative to the level's own scale: labels follow metres on
   // screen, not an absolute zoom that means something different per venue.
@@ -599,6 +642,14 @@ function drawLevel(fit) {
     // level like everything else drawn in metres.
     const s0 = ppm0 / LOGO_W;
     map.setLayoutProperty('booth-logo', 'icon-size', ['interpolate', ['exponential', 2], ['zoom'], 0, ['*', ['get', 'lw'], s0], 24, ['*', ['get', 'lw'], s0 * 16777216]]);
+    // Everything else drawn in pixels follows the floor too: as designed when the
+    // whole level fits, shrinking with it below that and growing (more gently)
+    // above. Words that would be too small to read drop out; pictures stay.
+    const grow = (base, lo) => ['interpolate', ['exponential', 2], ['zoom'], z0 - 2, base * (lo || 0.25), z0, base, z0 + 3, base * 2.2];
+    for (const [id, size] of [['unit-label', 13], ['booth-label', 11], ['booth-name', 11], ['booth-code', 10], ['pt-name', 11]]) map.setLayoutProperty(id, 'text-size', grow(size));
+    map.setLayoutProperty('pt-circle', 'icon-size', grow(1, 0.45));
+    map.setLayoutProperty('anchor', 'text-size', grow(14, 0.45));
+    map.setLayerZoomRange('unit-label', Math.max(0, z0 - 1), 24);
   }
   // The organizer's opening view (venue editor, "Set as opening view"), else the whole level.
   const vb = Array.isArray(lv.viewbox) && lv.viewbox.length === 4 ? lv.viewbox : null;
@@ -623,19 +674,22 @@ function drawRoute() {
   map.getSource('route').setData({ type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: lines } });
 }
 
-function marker(kind, place) {
+function marker(kind, place, flag) {
   if (markers[kind]) { markers[kind].remove(); markers[kind] = null; }
   if (!mapOk || !place || place.level_id !== st.level || !Number.isFinite(place.x)) return;
   const el = document.createElement('div');
-  el.className = kind === 'me' ? 'vv-me' : 'vv-pin';
+  if (flag) {
+    // The open place's flag: its name and where it is, over the place itself.
+    el.className = 'vv-flag'; el.dir = 'auto';
+    el.innerHTML = '<b>' + esc(ttl(place)) + '</b>' + esc(whereOf(place));
+  } else el.className = kind === 'me' ? 'vv-me' : 'vv-pin';
   markers[kind] = new window.maplibregl.Marker({ element: el, anchor: kind === 'me' ? 'center' : 'bottom' })
-    .setLngLat(ll(affOf(levelOf(st.level)), place.x, place.y)).addTo(map);
+    .setLngLat(flag ? placeCentre(place, true) : ll(affOf(levelOf(st.level)), place.x, place.y)).addTo(map);
 }
-// An open card's stand or room is already outlined and the rest dimmed; the
-// pin is for a route's end and for places that are only a point.
+// An open card's place gets the flag; a route's end gets the pin.
 function drawMarkers() {
   marker('me', st.from);
-  marker('dest', st.view === 'place' && st.dest && (st.dest.booth_id || st.dest.kind === 'room') ? null : st.dest);
+  marker('dest', st.dest, st.view === 'place');
 }
 
 function select(place) {
@@ -664,6 +718,7 @@ function anchorFromPid(pid) {
 
 function onMapClick(e) {
   if (C.focus) return;   // the single-stand preview: nothing to press
+  if (st.menu) { st.menu = false; renderMenu(); renderChips(visiblePlaces()); return; }
   const hits = map.queryRenderedFeatures(e.point, { layers: ['pt-circle', 'anchor', 'booth-fill', 'unit-fill'] });
   for (const f of hits) {
     const p = placeForFeature(f);
@@ -673,6 +728,13 @@ function onMapClick(e) {
       return openPlace(p);
     }
   }
+  // A tap on nothing closes an open card, and leaves the view where it is.
+  if (st.view === 'place') closeCard();
+}
+function closeCard() {
+  st.dest = null; st.cosel = null; st.route = null; st.view = 'explore';
+  select(null); drawRoute(); drawMarkers(); render(); renderCtrl();
+  if (narrow()) snap('peek');
 }
 
 function setLevel(id, fitBounds) {
@@ -690,19 +752,32 @@ function focusOn(place) {
   if (!mapOk) return;
   // A stand or a room is framed by its own outline, so the card opens on the
   // thing itself rather than on the point of the aisle a route would end at.
-  const fid = place.booth_id ? 'booth:' + place.booth_id : place.feature_id;
-  const f = fid && (st.feats || []).find((x) => x.properties.id === fid && x.geometry.type === 'Polygon');
-  if (f) {
-    const bb = bboxOf(f.geometry.coordinates[0]), mx = (bb[1][0] - bb[0][0]) * 1.5, my = (bb[1][1] - bb[0][1]) * 1.5;
-    return fitTo([[bb[0][0] - mx, bb[0][1] - my], [bb[1][0] + mx, bb[1][1] + my]], true, 3);
-  }
-  const lv = levelOf(st.level), aff = affOf(lv);
-  const c = ll(aff, place.x, place.y);
-  const z = Math.max(map.getZoom(), map.getMinZoom() + 2);
+  // Never a zoom: the visitor keeps the view they chose. The map only slides
+  // when the place is off screen (or under the panel), so it comes into view.
+  const c = placeCentre(place);
+  const pad = mapPadding(), q = map.project(c), cv = map.getCanvas();
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (q.x >= pad.left && q.x <= w - pad.right && q.y >= pad.top + 40 && q.y <= h - pad.bottom) return;
   // `offset`, not `padding`: easeTo's padding stays on the map afterwards and
   // every later fit would add its own on top of it.
-  const pad = mapPadding();
-  map.easeTo({ center: c, zoom: Math.min(z, map.getMaxZoom()), offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 300 });
+  map.easeTo({ center: c, offset: [(pad.left - pad.right) / 2, (pad.top - pad.bottom) / 2], duration: 300 });
+}
+// Zoom to a place, for a shared link only: a visitor's own tap never zooms.
+function frameOn(place) {
+  if (!mapOk) return;
+  const fid = place.booth_id ? 'booth:' + place.booth_id : place.feature_id;
+  const f = fid && (st.feats || []).find((x) => x.properties.id === fid && x.geometry.type === 'Polygon');
+  if (!f) return;
+  const bb = bboxOf(f.geometry.coordinates[0]), mx = (bb[1][0] - bb[0][0]) * 2.5, my = (bb[1][1] - bb[0][1]) * 2.5;
+  fitTo([[bb[0][0] - mx, bb[0][1] - my], [bb[1][0] + mx, bb[1][1] + my]], false, 3);
+}
+// Where a place is drawn: the middle of its outline when it has one (or the
+// middle of its top edge, for a flag that points down at it), else its point.
+function placeCentre(place, top) {
+  const fid = place.booth_id ? 'booth:' + place.booth_id : place.feature_id;
+  const f = fid && (st.feats || []).find((x) => x.properties.id === fid && x.geometry.type === 'Polygon');
+  if (f) { const bb = bboxOf(f.geometry.coordinates[0]); return [(bb[0][0] + bb[1][0]) / 2, top ? bb[1][1] : (bb[0][1] + bb[1][1]) / 2]; }
+  return ll(affOf(levelOf(place.level_id) || levelOf(st.level)), place.x, place.y);
 }
 
 // The organizer's paid placements: a strip of logos above the map, each one a
@@ -720,22 +795,32 @@ function renderStrip() {
 function renderCtrl() {
   const levels = (pkg.levels || []).slice().sort((a, b) => (b.ordinal || 0) - (a.ordinal || 0));
   const onRoute = new Set(st.route ? st.route.legs.map((g) => g.level_id) : []);
-  const lvHtml = levels.length > 1
-    ? '<div class="vv-stack" role="group" aria-label="' + esc(S.levels) + '">' + levels.map((l) =>
-      '<button type="button" data-level="' + esc(l.id) + '" aria-pressed="' + (l.id === st.level) + '"' +
-      (onRoute.has(l.id) ? ' class="on-route"' : '') + ' title="' + esc(nm(l)) + '">' + esc(nm(l)) + '</button>').join('') + '</div>'
-    : '';
+  // One level picker, drawn twice: in the navigation bar and beside the zoom.
+  // A level the route passes through is marked with a dot.
+  const pick = (id) => '<select class="vv-sel" data-levelsel id="' + id + '" aria-label="' + esc(S.level) + '">' + levels.map((l) =>
+    '<option value="' + esc(l.id) + '"' + (l.id === st.level ? ' selected' : '') + '>' + esc(nm(l)) + (onRoute.has(l.id) && st.route.legs.length > 1 ? ' •' : '') + '</option>').join('') + '</select>';
+  const multi = levels.length > 1;
+  $('vv-lvl').innerHTML = multi && !C.focus ? '<span>' + esc(S.level) + '</span>' + pick('vv-lvsel-top') : '';
+  const lvCard = multi ? '<label class="vv-lvcard" for="vv-lvsel">' + esc(S.level) + pick('vv-lvsel') + '</label>' : '';
   const zoom = mapOk
     ? '<div class="vv-stack vv-zoom"><button type="button" class="vv-z" data-zoom="1" aria-label="' + esc(S.zoomIn) + '">+</button>' +
       '<button type="button" class="vv-z" data-zoom="-1" aria-label="' + esc(S.zoomOut) + '">−</button>' +
-      (document.fullscreenEnabled && !C.kiosk && !C.embed && !narrow() ? '<button type="button" class="vv-z" data-act="fs" aria-label="' + esc(S.fullscreen) + '">⛶</button>' : '') + '</div>'
+      (document.fullscreenEnabled && !C.kiosk && !C.embed && !narrow() ? '<button type="button" class="vv-z" data-act="fs" aria-label="' + esc(S.fullscreen) + '">⛶</button>' : '') +
+      (C.pick ? '' : '<button type="button" data-act="me" aria-label="' + esc(S.findMe) + '" title="' + esc(S.findMe) + '">' + ICON.me + '</button>') + '</div>'
     : '';
   // The 3D hall is a view of the same stands, offered once the directory has them.
   const v = C.can3d && !C.focus && dir.booths.size
     ? '<div class="vv-stack" role="group"><button type="button" data-act="2d" aria-pressed="' + !v3.on + '">' + esc(S.view2d) + '</button>' +
       '<button type="button" data-act="3d" aria-pressed="' + v3.on + '">' + esc(S.view3d) + '</button></div>'
     : '';
-  $('vv-ctrl').innerHTML = v + lvHtml + (v3.on ? '' : zoom);
+  $('vv-ctrl').innerHTML = v + lvCard + (v3.on ? '' : zoom);
+}
+// "Find me": this map cannot see the visitor, so it goes to where they said
+// they are (a scanned sign or a chosen place), or asks them.
+function findMe() {
+  if (!st.from) { st.view = 'pick'; st.q = ''; $('vv-q').value = ''; render(); if (narrow()) snap('half'); return; }
+  if (st.from.level_id !== st.level) setLevel(st.from.level_id);
+  if (mapOk && Number.isFinite(st.from.x)) map.easeTo({ center: ll(affOf(levelOf(st.from.level_id)), st.from.x, st.from.y), duration: 300 });
 }
 
 // ── the 3D hall (floorplan_3d) ──────────────────────────────────────────
@@ -875,34 +960,46 @@ function itemHtml(p, act, x) {
 // ── chips, lists and the card ───────────────────────────────────────────
 const visiblePlaces = () => (pkg.places || []).filter((p) => (p.label || p.label_ar) && !STAFF.test(p.category || ''));
 
+// Four filters: Exhibitors, Sessions, Saved, and one Amenities menu holding
+// toilets, food, lounges, hotels, meeting rooms (and prayer rooms and
+// information where the plan has them). Each count sits inside its button.
+const CHIP_ICON = {
+  exh: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.5a6.5 6.5 0 0 1 3 5.5"/></svg>',
+  sessions: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>',
+  chev: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+};
 function renderChips(all) {
   const defs = [];
-  if (C.pick) { const n = all.filter((p) => canPick(p.b)).length; if (n) defs.push(['free', S.pick.free, n]); }
-  if (dir.cos.length) defs.push(['exh', S.chips.exh, dir.cos.length]);
-  if (prog.sessions.length) defs.push(['sessions', S.chips.sessions, sessionsNow(prog.sessions).length]);
-  if (dir.cats.length) defs.push(['xcats', S.chips.cats, dir.cats.length]);
-  if (!C.kiosk && !C.pick) defs.push(['saved', S.chips.saved, marks.saved.size], ['visited', S.chips.visited, marks.visited.size]);
-  for (const c of CATS) { const n = all.filter(c[1]).length; if (n) defs.push([c[0], S.cats[c[0]], n]); }
-  $('vv-chips').innerHTML = defs.map((d) => '<button type="button" class="vv-cat" data-cat="' + d[0] + '" aria-pressed="' + (st.cat === d[0]) + '">' +
-    esc(d[1]) + (d[2] ? '<i>' + d[2] + '</i>' : '') + '</button>').join('');
+  if (C.pick) { const n = all.filter((p) => canPick(p.b)).length; if (n) defs.push(['free', S.pick.free, n, '']); }
+  if (dir.cos.length) defs.push(['exh', S.chips.exh, dir.cos.length, CHIP_ICON.exh]);
+  if (prog.sessions.length) defs.push(['sessions', S.chips.sessions, sessionsNow(prog.sessions).length, CHIP_ICON.sessions]);
+  if (!C.kiosk && !C.pick) defs.push(['saved', S.chips.saved, marks.saved.size + marks.visited.size, ICON.save]);
+  st.amen = CATS.map((c) => [c[0], all.filter(c[1]).length, c[2]]).filter((c) => c[1]);
+  let h = defs.map((d) => '<button type="button" class="vv-cat" data-cat="' + d[0] + '" aria-pressed="' + (st.cat === d[0]) + '">' +
+    d[3] + esc(d[1]) + (d[2] ? '<i>' + d[2] + '</i>' : '') + '</button>').join('');
+  if (st.amen.length) {
+    const on = isAmen(st.cat);
+    h += '<button type="button" class="vv-cat" id="vv-amen" data-act="amen" aria-haspopup="true" aria-expanded="' + !!st.menu + '" aria-pressed="' + on + '">' +
+      iconSvg(on ? CATS.find((c) => c[0] === st.cat)[2] : 'cafe', 20) + esc(on ? S.cats[st.cat] : S.amenities) + CHIP_ICON.chev + '</button>';
+  }
+  $('vv-chips').innerHTML = h;
+  renderMenu();
+}
+function renderMenu() {
+  const m = $('vv-menu'), b = $('vv-amen');
+  if (!st.menu || !b) { m.hidden = true; return; }
+  m.innerHTML = st.amen.map(([k, n, ic]) => '<button type="button" data-cat="' + k + '" aria-pressed="' + (st.cat === k) + '"><span class="vv-mi">' + iconSvg(ic, 18) + '</span>' +
+    esc(S.cats[k]) + '<i>' + n + '</i></button>').join('');
+  const r = b.getBoundingClientRect(), w = $('vv-map-wrap').getBoundingClientRect();
+  m.style.top = (r.bottom - w.top + 6) + 'px';
+  m.style.left = Math.min(r.left - w.left, w.width - 246) + 'px';
+  m.hidden = false;
 }
 
 function exhibitorPlaces() {
   const toks = norm(st.q).split(' ').filter(Boolean);
   return dir.cos.filter((x) => (!st.xcat || x.categories.includes(st.xcat)) && toks.every((t) => coHay(x).includes(t)))
     .map((x) => [x.places[0], x]);
-}
-
-function categoriesHtml() {
-  const groups = new Map();
-  for (const c of dir.cats) {
-    const i = c.name.indexOf('/'), g = i < 0 ? '' : c.name.slice(0, i);
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push({ name: c.name, short: i < 0 ? c.name : c.name.slice(i + 1), n: dir.cos.filter((x) => x.categories.includes(c.name)).length, colour: catColour(c.name) });
-  }
-  return [...groups].map(([g, list]) => (g ? '<div class="vv-h">' + esc(g) + '</div>' : '') + '<ul class="vv-list">' + list.map((c) =>
-    '<li><button type="button" class="vv-item" data-xcat="' + esc(c.name) + '"><span class="vv-ico"' + (c.colour ? ' style="background:' + c.colour + ';color:#fff"' : '') + '>' + c.n + '</span>' +
-    '<span><bdi class="vv-t">' + esc(c.short) + '</bdi></span></button></li>').join('') + '</ul>').join('');
 }
 
 function embedUrl(u) {
@@ -916,6 +1013,14 @@ const ICON = {
   go: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V10a4 4 0 0 1 4-4h10"/><path d="m15 2 4 4-4 4"/></svg>',
   save: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg>',
   share: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5.5" r="2.5"/><circle cx="18" cy="18.5" r="2.5"/><path d="m8.2 10.8 7.6-4.1M8.2 13.2l7.6 4.1"/></svg>',
+  tick: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg>',
+  web: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  mail: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 6.5 8.5 7 8.5-7"/></svg>',
+  phone: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M5 3h3.5l1.5 5-2.2 1.4a11 11 0 0 0 6.8 6.8L16 14l5 1.5V19a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>',
+  pin: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  copy: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
+  file: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>',
+  me: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
 };
 
 // Pick mode (the apply widget's iframe): the card's one action is choosing the
@@ -929,18 +1034,48 @@ function pickHtml(p) {
   return '<div class="vv-acts"><button type="button" class="vv-btn pri" data-act="choose"' + (canPick(b) ? '' : ' disabled') + '>' + esc(label) + '</button></div>';
 }
 
+// "Hall 4.1 · Booth 21 · Level 1": each part named, not a code to decode.
+function whereOf(p) {
+  const bits = [];
+  if (p.kind === 'booth') {
+    const h = p.b && dir.halls.find((x) => (x.id || null) === (p.b.hall_id || null));
+    if (h && h.name) bits.push(h.name);
+    bits.push(fmt(S.booth, { n: lbl(p) }));
+  } else bits.push(S.kinds[p.kind] || S.kinds.place);
+  if ((pkg.levels || []).length > 1) bits.push(nm(levelOf(p.level_id)));
+  return bits.filter(Boolean).join(' · ');
+}
+// Contact rows: the public contact the exhibitor or organizer entered (129),
+// then the profile's links. The applicant's own email and phone are private
+// and never sent here.
+function contactHtml(x) {
+  const rows = [], c = x.contact || {};
+  if (c.address) rows.push([null, ICON.pin, c.address]);
+  if (c.phone) rows.push(['tel:' + c.phone.replace(/[^\d+]/g, ''), ICON.phone, c.phone]);
+  if (c.email) rows.push(['mailto:' + c.email, ICON.mail, c.email]);
+  if (http(c.website)) rows.push([c.website, ICON.web, c.website.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''), true]);
+  for (const l of x.links || []) {
+    const u = String((l && l.url) || '').trim();
+    const kind = /^mailto:/i.test(u) ? 'mail' : /^tel:/i.test(u) ? 'phone' : http(u) ? 'web' : null;
+    if (!kind) continue;
+    const text = l.label || (kind === 'web' ? u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '') : u.replace(/^(mailto|tel):/i, ''));
+    rows.push([u, ICON[kind], text, kind === 'web']);
+  }
+  for (const d of x.handouts || []) if (http(d.url)) rows.push([d.url, ICON.file, d.name || S.download, true]);
+  return rows.length ? '<ul class="vv-contact">' + rows.map((r) => '<li>' + (r[0] ? '<a href="' + esc(r[0]) + '"' + (r[3] ? ' target="_blank" rel="noopener"' : '') + '>' : '<span class="vv-addr">') +
+    '<span class="vv-ci">' + r[1] + '</span><bdi>' + esc(r[2]) + '</bdi>' + (r[0] ? '</a>' : '</span>') + '</li>').join('') + '</ul>' : '';
+}
 function cardHtml(p) {
-  const x = coOf(p), b = p.b, multi = (pkg.levels || []).length > 1;
-  const where = (p.kind === 'booth' ? S.kinds.booth + ' ' + (x ? x.places.map(lbl).join(', ') : lbl(p)) : S.kinds[p.kind] || S.kinds.place) +
-    (multi ? ' · ' + nm(levelOf(p.level_id)) : '');
+  const x = coOf(p), b = p.b;
   const k = markKey(p);
-  const acts = C.pick ? pickHtml(p) : '<div class="vv-acts"><button type="button" class="vv-btn pri" data-act="go">' + ICON.go + esc(S.directions) + '</button>' +
-    (C.kiosk ? '' :
-      '<button type="button" class="vv-pill" data-act="visited" aria-pressed="' + marks.visited.has(k) + '"><span class="vv-tick"></span>' + esc(S.chips.visited) + '</button>' +
-      '<button type="button" class="vv-rnd" data-act="saved" aria-pressed="' + marks.saved.has(k) + '" aria-label="' + esc(S.save) + '" title="' + esc(S.save) + '">' + ICON.save + '</button>' +
-      '<button type="button" class="vv-rnd" data-act="share" aria-label="' + esc(S.share) + '" title="' + esc(S.share) + '">' + ICON.share + '</button>') + '</div>';
-  let h = (x && http(x.hero_url) ? '<img class="vv-hero" src="' + esc(x.hero_url) + '" alt="" />' : '') +
-    '<div class="vv-card"><div class="vv-kind">' + esc(where) + '</div><h2><bdi>' + esc(ttl(p)) + '</bdi></h2>' + acts;
+  const acts = C.pick ? pickHtml(p) : '<button type="button" class="vv-btn pri vv-wide" data-act="go">' + ICON.go + esc(S.directions) + '</button>' +
+    (C.kiosk ? '' : '<div class="vv-acts3">' +
+      '<button type="button" class="vv-btn" data-act="saved" aria-pressed="' + marks.saved.has(k) + '">' + ICON.save + esc(S.save) + '</button>' +
+      '<button type="button" class="vv-btn" data-act="visited" aria-pressed="' + marks.visited.has(k) + '">' + ICON.tick + esc(S.chips.visited) + '</button>' +
+      '<button type="button" class="vv-btn" data-act="share">' + ICON.share + esc(S.share) + '</button></div>');
+  const tile = x && http(x.logo_url) ? '<img class="vv-tile" src="' + esc(x.logo_url) + '" alt="" />'
+    : '<div class="vv-tile" aria-hidden="true">' + esc((ttl(p) || '•').trim().charAt(0).toUpperCase()) + '</div>';
+  let h = '<div class="vv-card"><div class="vv-ehead">' + tile + '<div><h2><bdi>' + esc(ttl(p)) + '</bdi></h2><div class="vv-where">' + esc(whereOf(p)) + '</div></div></div>' + acts;
   if (!x) {
     // An empty stand says what it is and what it costs; nothing about who
     // nearly took it (routes/floorplan.js never sends that).
@@ -956,18 +1091,18 @@ function cardHtml(p) {
   const tags = (x.featured ? ['<span class="vv-tag feat">' + esc(S.featured) + '</span>'] : [])
     .concat(x.categories.map((c) => '<button type="button" class="vv-tag" data-xcat="' + esc(c) + '">' + esc(c) + '</button>'));
   if (tags.length) h += '<div class="vv-tags">' + tags.join('') + '</div>';
-  if (x.description || http(x.logo_url)) {
-    h += '<div class="vv-about"><p>' + esc(x.description || '') + '</p>' + (http(x.logo_url) ? '<img src="' + esc(x.logo_url) + '" alt="" />' : '') + '</div>';
+  // A short description: four lines, then "Read more".
+  if (x.description) {
+    h += '<p class="vv-desc" id="vv-desc">' + esc(x.description) + '</p>' +
+      (x.description.length > 220 || x.description.split('\n').length > 4 ? '<button type="button" class="vv-more" data-act="more">' + esc(S.readMore) + '</button>' : '');
   }
+  h += contactHtml(x);
+  if (http(x.hero_url)) h += '<img class="vv-gal-hero" src="' + esc(x.hero_url) + '" alt="" style="width:100%;border-radius:10px;margin-top:14px" loading="lazy" />';
   const emb = embedUrl(x.video_url);
   if (emb) h += '<iframe class="vv-video" src="' + esc(emb) + '" title="' + esc(x.name) + '" loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>';
+  else if (http(x.video_url)) h += '<ul class="vv-links"><li><a href="' + esc(x.video_url) + '" target="_blank" rel="noopener">' + esc(S.video) + '</a></li></ul>';
   const gal = (x.gallery || []).filter(http);
   if (gal.length) h += '<div class="vv-gal">' + gal.map((u) => '<img src="' + esc(u) + '" alt="" loading="lazy" />').join('') + '</div>';
-  const rows = [];
-  if (!emb && http(x.video_url)) rows.push([x.video_url, S.video]);
-  for (const l of x.links || []) if (http(l.url)) rows.push([l.url, l.label || l.url]);
-  for (const d of x.handouts || []) if (http(d.url)) rows.push([d.url, '↓ ' + (d.name || S.download)]);
-  if (rows.length) h += '<ul class="vv-links">' + rows.map((r) => '<li><a href="' + esc(r[0]) + '" target="_blank" rel="noopener"><bdi>' + esc(r[1]) + '</bdi></a></li>').join('') + '</ul>';
   const prods = x.products || [];
   if (prods.length) {
     h += '<div class="vv-h">' + esc(S.products) + '</div><ul class="vv-list">' + prods.map((r) => '<li class="vv-item">' +
@@ -1033,7 +1168,6 @@ function render() {
 
   // explore
   foot.innerHTML = '';
-  if (st.cat === 'xcats') { body.innerHTML = categoriesHtml(); return; }
   if (st.cat === 'sessions') {
     const tk = norm(st.q).split(' ').filter(Boolean);
     const list = sessionsNow(prog.sessions).filter((s) => tk.every((t) => norm(s.title + ' ' + s.speakers + ' ' + lbl(s.place)).includes(t)));
@@ -1043,6 +1177,15 @@ function render() {
   }
   const marked = st.cat === 'saved' || st.cat === 'visited';
   const toks = norm(st.q).split(' ').filter(Boolean);
+  // Saved holds both shortlists: what was saved, then what was visited.
+  if (st.cat === 'saved') {
+    const rows = (k) => dir.cos.filter((x) => marks[k].has(x.key) && toks.every((t) => coHay(x).includes(t))).map((x) => itemHtml(x.places[0], 'place', x))
+      .concat(all.filter((p) => !p.cos && marks[k].has(p.id) && toks.every((t) => hay(p).includes(t))).map((p) => itemHtml(p, 'place', null)));
+    const s = rows('saved'), v = rows('visited');
+    body.innerHTML = (s.length ? '<ul class="vv-list">' + s.join('') + '</ul>' : '<p class="vv-empty">' + esc(S.empty.saved) + '</p>') +
+      (v.length ? '<div class="vv-h">' + esc(S.chips.visited) + '</div><ul class="vv-list">' + v.join('') + '</ul>' : '');
+    return;
+  }
   // Rows are [place, company]: a shared stand gives each of its exhibitors a row.
   const matches = (x) => toks.every((t) => coHay(x).includes(t));
   const expand = (list) => {
@@ -1059,8 +1202,10 @@ function render() {
     : marked ? dir.cos.filter((x) => marks[st.cat].has(x.key) && matches(x)).map((x) => [x.places[0], x])
         .concat(all.filter((p) => !p.cos && marks[st.cat].has(p.id) && toks.every((t) => hay(p).includes(t))).map((p) => [p, null]))
       : expand(search(all, st.q, st.cat)).slice(0, 80);
-  const narrowed = st.cat === 'exh' && st.xcat
-    ? '<div class="vv-tags"><button type="button" class="vv-tag on" data-xcat="">' + esc(st.xcat) + ' ✕</button></div>' : '';
+  // The organizer's exhibitor categories, as tags above the list; the picked one again clears it.
+  const narrowed = st.cat === 'exh' && dir.cats.length
+    ? '<div class="vv-tags">' + dir.cats.map((c) => '<button type="button" class="vv-tag' + (st.xcat === c.name ? ' on' : '') + '" data-xcat="' +
+      esc(st.xcat === c.name ? '' : c.name) + '">' + esc(c.name.slice(c.name.indexOf('/') + 1)) + (st.xcat === c.name ? ' ✕' : '') + '</button>').join('') + '</div>' : '';
   const none = st.q ? fmt(S.noMatch, { q: st.q }) : marked ? S.empty[st.cat] : fmt(S.noMatch, { q: st.xcat || S.cats[st.cat] || '' });
   body.innerHTML = narrowed + (res.length ? '<ul class="vv-list">' + res.map((r) => itemHtml(r[0], 'place', r[1])).join('') + '</ul>'
     : '<p class="vv-empty">' + esc(none) + '</p>');
@@ -1142,13 +1287,38 @@ function note(text) {
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { el.textContent = was; }, 2200);
 }
-async function sharePlace(p) {
-  const url = location.origin + '/venue?to=' + encodeURIComponent(p.id) + (C.langQ || '');
-  try {
-    if (navigator.share) return await navigator.share({ title: ttl(p), url });
-    await navigator.clipboard.writeText(url);
-    note(S.copied);
-  } catch (e) { /* the visitor closed the share sheet, or the clipboard is blocked */ }
+// The link opens this same map, framed on the stand with its card open (and on
+// the right company when a stand is shared). The server reads ?to= too, to give
+// the link a preview card when it is posted (routes/floorplan.js#boothShareMeta).
+function placeUrl(p) {
+  const co = coOf(p), path = /^\/(venue|floorplan)$/.test(location.pathname) ? location.pathname : '/venue';
+  return location.origin + path + '?to=' + encodeURIComponent(p.id) + (co && p.cos && p.cos.length > 1 ? '&co=' + encodeURIComponent(co.key) : '') + (C.langQ || '');
+}
+function sharePlace(p) {
+  const url = placeUrl(p), title = ttl(p), text = fmt(S.shareText, { name: title, where: whereOf(p) });
+  const u = encodeURIComponent(url), t = encodeURIComponent(text);
+  const nets = [
+    ['WhatsApp', 'https://wa.me/?text=' + t + '%20' + u],
+    ['LinkedIn', 'https://www.linkedin.com/sharing/share-offsite/?url=' + u],
+    ['Facebook', 'https://www.facebook.com/sharer/sharer.php?u=' + u],
+    ['X', 'https://twitter.com/intent/tweet?url=' + u + '&text=' + t],
+    ['Telegram', 'https://t.me/share/url?url=' + u + '&text=' + t],
+    [S.email, 'mailto:?subject=' + encodeURIComponent(title) + '&body=' + t + '%0A' + u],
+  ];
+  const dlg = $('vv-qr');
+  dlg.innerHTML = '<h2>' + esc(S.share) + '</h2><p><bdi>' + esc(title) + '</bdi> · ' + esc(whereOf(p)) + '</p>' +
+    '<div class="vv-copy"><input id="vv-link" readonly value="' + esc(url) + '" aria-label="' + esc(S.share) + '" /><button type="button" class="vv-btn pri" data-act="copy">' + ICON.copy + esc(S.copy) + '</button></div>' +
+    '<div class="vv-social">' + nets.map((n) => '<a class="vv-btn" href="' + esc(n[1]) + '"' + (n[1].startsWith('mailto:') ? '' : ' target="_blank" rel="noopener"') + '>' + esc(n[0]) + '</a>').join('') +
+    (navigator.share ? '<button type="button" class="vv-btn" data-act="native">' + esc(S.moreShare) + '</button>' : '') + '</div>' +
+    '<form method="dialog"><button class="vv-btn ghost" style="width:100%">' + esc(S.close) + '</button></form>';
+  dlg.dataset.url = url; dlg.dataset.title = title;
+  if (!dlg.open) dlg.showModal();
+}
+async function copyLink(btn) {
+  const url = $('vv-qr').dataset.url;
+  try { await navigator.clipboard.writeText(url); }
+  catch (e) { const i = $('vv-link'); i.select(); try { document.execCommand('copy'); } catch (e2) { /* nothing more to try: the link is selected to copy by hand */ } }
+  btn.innerHTML = ICON.tick + esc(S.copied);
 }
 
 function reset() {
@@ -1203,7 +1373,10 @@ function snap(name) {
   const panel = $('vv-panel');
   st.snap = name;
   panel.dataset.snap = name;
-  panel.style.height = narrow() ? snapHeights()[name] + 'px' : '';
+  const hgt = narrow() ? snapHeights()[name] : 0;
+  panel.style.height = narrow() ? hgt + 'px' : '';
+  // The map's controls ride above the sheet on a phone.
+  document.documentElement.style.setProperty('--vv-sheet', Math.min(hgt, window.innerHeight * 0.55) + 'px');
 }
 const ORDER = ['peek', 'half', 'full'];
 function wireSheet() {
@@ -1265,8 +1438,21 @@ function wire() {
   });
 
   document.addEventListener('click', (e) => {
+    if (st.menu && !e.target.closest('#vv-menu,#vv-amen')) { st.menu = false; renderChips(visiblePlaces()); }
     const t = e.target.closest('[data-act],[data-place],[data-from],[data-cat],[data-xcat],[data-level],[data-zoom],[data-session]');
     if (!t) return;
+    if (t.dataset.act === 'amen') { st.menu = !st.menu; return renderChips(visiblePlaces()); }
+    if (t.dataset.act === 'me') return findMe();
+    if (t.dataset.act === 'copy') return copyLink(t);
+    if (t.dataset.act === 'native') {
+      const d = $('vv-qr');
+      return navigator.share({ title: d.dataset.title, url: d.dataset.url }).catch(() => { /* closed the phone's share sheet */ });
+    }
+    if (t.dataset.act === 'more') {
+      const d = $('vv-desc'), open = d.classList.toggle('open');
+      t.textContent = open ? S.readLess : S.readMore;
+      return;
+    }
     if (t.dataset.session) { const s = prog.sessions.find((x) => String(x.id) === t.dataset.session); return s && openPlace(s.place); }
     if (t.dataset.place) { st.cosel = t.dataset.co || null; return openPlace((pkg.places || []).find((p) => p.id === t.dataset.place)); }
     if (t.dataset.from) {
@@ -1274,6 +1460,7 @@ function wire() {
       return chooseFrom((pkg.places || []).find((p) => p.id === id) || anchorFromPid(id));
     }
     if (t.dataset.cat) {
+      st.menu = false;
       st.cat = st.cat === t.dataset.cat ? null : t.dataset.cat;
       if (st.xcat && st.cat !== 'exh') { st.xcat = null; drawFeat(); }
       return toList();
@@ -1316,6 +1503,7 @@ function wire() {
     if (act === 'fs') return document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen().catch(() => {});
   });
   document.addEventListener('change', (e) => {
+    if (e.target.dataset && e.target.dataset.levelsel != null) return setLevel(e.target.value);
     if (e.target.dataset && e.target.dataset.act === 'acc') {
       st.accessible = e.target.checked;
       computeRoute();
@@ -1362,7 +1550,7 @@ export async function boot(config) {
   linkAgenda(await agenda);
   loadMarks();
   renderStrip();
-  $('vv-venue').textContent = nm(pkg.venue) || S.title;
+  if (nm(pkg.venue)) $('vv-nav').setAttribute('aria-label', nm(pkg.venue));
 
   st.from = resolveFrom(C.from);
   st.dest = resolveTo(C.to);
@@ -1395,7 +1583,13 @@ export async function boot(config) {
       return;
     }
     if (st.from && st.dest) return computeRoute();
-    if (st.dest) return openPlace(st.dest);
+    if (st.dest) {
+      // A shared link: the map opens framed on that stand, its card open (on
+      // the shared company when the stand holds several).
+      st.cosel = new URLSearchParams(location.search).get('co') || null;
+      openPlace(st.dest);
+      return frameOn(st.dest);
+    }
     render();
     // Arriving from a sign: one question, "where to?", already asked.
     if (st.from && !narrow()) $('vv-q').focus({ preventScroll: true });

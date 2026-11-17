@@ -85,6 +85,8 @@ const PORTAL_STRINGS = [
   'Links', 'one per line: Label | https://…', 'Handouts', 'brochures attendees can download',
   'Categories', 'Cover image', 'the wide photo at the top of your card on the map', 'Photos',
   'up to 8', 'Remove all photos', 'Video link', 'YouTube or Vimeo',
+  'How attendees reach you', 'Shown on your card on the map. Leave a field empty to hide it.',
+  'Public email', 'Public phone', 'Website', 'Address',
   'Send your transfer receipt', 'Reference', 'Receipt', 'Amount sent', 'Transfer date',
   'Reference you quoted', 'Attach the receipt.',
   "We'll check it against our bank statement and confirm by email. Your space stays held meanwhile.",
@@ -1347,7 +1349,7 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
   // "Label | https://…" per line is the whole UI, and a vendor filling this in
   // once a year doesn't need a drag-reorder list.
   function profileModal(){
-    var x = D.exhibitor;
+    var x = D.exhibitor, pc = x.public_contact || {};
     var lines = function(arr, k){ return arr.map(function(i){ return (i[k]||'') + ' | ' + i.url; }).join('\\n'); };
     open('<h3>' + esc(S['Your stand listing']) + '</h3><p class="sub">' + esc(S['This is public — attendees see it on the floor plan.']) + '</p>' +
       '<label>' + esc(S['Logo']) + '</label>' +
@@ -1372,6 +1374,11 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       '<input type="file" id="gal" accept="image/png,image/jpeg,image/webp" multiple />' +
       '<label>' + esc(S['Video link']) + ' <span class="note" style="font-weight:400">' + esc(S['YouTube or Vimeo']) + '</span></label>' +
       '<input type="url" id="vid" value="' + esc(x.video_url || '') + '" placeholder="https://" />' +
+      '<label>' + esc(S['How attendees reach you']) + ' <span class="note" style="font-weight:400">' + esc(S['Shown on your card on the map. Leave a field empty to hide it.']) + '</span></label>' +
+      '<input type="email" id="pc-email" value="' + esc(pc.email || '') + '" placeholder="' + esc(S['Public email']) + '" aria-label="' + esc(S['Public email']) + '" style="margin-bottom:6px" />' +
+      '<input type="tel" id="pc-phone" value="' + esc(pc.phone || '') + '" placeholder="' + esc(S['Public phone']) + '" aria-label="' + esc(S['Public phone']) + '" dir="ltr" style="margin-bottom:6px" />' +
+      '<input type="url" id="pc-web" value="' + esc(pc.website || '') + '" placeholder="' + esc(S['Website']) + '" aria-label="' + esc(S['Website']) + '" dir="ltr" style="margin-bottom:6px" />' +
+      '<textarea id="pc-addr" rows="2" placeholder="' + esc(S['Address']) + '" aria-label="' + esc(S['Address']) + '">' + esc(pc.address || '') + '</textarea>' +
       '<div class="err" id="e"></div>' +
       '<div style="display:flex;gap:8px;margin-top:16px"><button class="ghost" data-close>' + esc(S['Cancel']) + '</button>' +
       '<button class="btn" id="go" style="flex:1">' + esc(S['Save']) + '</button></div>');
@@ -1393,6 +1400,8 @@ export function renderExhibitorPortalHtml({ event, lang = 'en' }) {
       var logoFile = qs('#logo').files[0], docFile = qs('#doc').files[0];
       var heroFile = qs('#hero').files[0], galFiles = [].slice.call(qs('#gal').files);
       body.video_url = qs('#vid').value.trim();
+      body.public_contact = { email: qs('#pc-email').value.trim(), phone: qs('#pc-phone').value.trim(),
+        website: qs('#pc-web').value.trim(), address: qs('#pc-addr').value.trim() };
       if (qs('#cats')) body.categories = [].map.call(document.querySelectorAll('#cats input:checked'), function(i){ return i.value; });
       var kept = qs('#galx') && qs('#galx').checked ? [] : (x.gallery || []);
       if (kept.length !== (x.gallery || []).length) body.gallery = kept;

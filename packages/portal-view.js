@@ -142,6 +142,7 @@ export async function loadPortal(pool, exhibitor, event) {
       links: exhibitor.links || [], handouts: exhibitor.handouts || [],
       hero_url: exhibitor.hero_url || null, video_url: exhibitor.video_url || null,
       gallery: exhibitor.gallery || [], categories: exhibitor.categories || [],
+      public_contact: exhibitor.public_contact || {},
       // What the organizer offers to pick from (121).
       offered_categories: (Array.isArray(event.exhibitor_categories) ? event.exhibitor_categories : []).map(c => c.name),
     },

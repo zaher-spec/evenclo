@@ -44,6 +44,11 @@ node scripts/test-checkout-retry.mjs # (DB) a declined/expired payment can be re
                                      # same email; in-hold is 409; reminders resume after a failure
 node scripts/test-email-failures.mjs # (DB) a failed ticket email is logged, listed on the
                                      # overview until a resend succeeds; tenant-scoped
+node scripts/test-invitations.mjs    # (DB) invitations end to end: CSV with types, per-type
+                                     # accept flow / emails / WhatsApp pick, the form keeps the
+                                     # invite's type, a type's confirmation replaces every ticket
+                                     # (per language), {{field:...}} answers and permanent merge
+                                     # keys, unique type names, tenant isolation
 node scripts/test-registrants-columns.mjs  # no query reads a column `registrants`
                                      # does not have (it is registered_at, never
                                      # created_at)
@@ -61,6 +66,8 @@ node scripts/test-venue-map.mjs      # venue pins: where a link goes, and the
                                      # hidden-but-clickable rule
 node scripts/test-georef.mjs         # Venue Maps 2.0: fits, RMSE, frame round trips
 node scripts/test-navmesh.mjs        # walkable area, mesh adjacency, publish checks
+node scripts/test-venue-shapes.mjs   # venue editor: shapes, transform box, image crop, pen curves
+node scripts/test-venue-icons.mjs    # venue pictograms: every palette entry drawn, paths parse
 node scripts/test-venue-package.mjs  # placed booths, the publish fence, stable sha
 node scripts/test-locate.mjs         # particle filter; replay a walk with
                                      # scripts/replay-locate.mjs <pkg> <log.jsonl>

@@ -33,13 +33,13 @@ import { Storage } from '@google-cloud/storage';
 import QRCode from 'qrcode';
 import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { safeTz, applyLocalFields } from '../tz.js';
-import { assetBucketName, assetUrl, eventOrigin } from '../lib/deployment.js';
+import { assetBucketName, assetUrl, assetUrlBase, eventOrigin } from '../lib/deployment.js';
 import { validateImageFile } from '../image-upload.js';
 import { fitGeoref, knownDimensionWidth, pctToMetres, invertPlacement, metresToPct } from '../georef.js';
 import { surroundingsBbox, fetchSurroundings } from '../venue-surroundings.js';
 import { locate, footprintAt, placement, controlPoints, bboxAround } from '../venue-locate.js';
 import { buildVenueVersion, sha256Of } from '../venue-package.js';
-import { validateVenue } from '../navmesh.js';
+import { validateVenue, walkableArea, buildNavmesh } from '../navmesh.js';
 import { buildForEvent, rebuildEventPackage } from '../venue-build.js';
 import {
   importConfigured, startImportJob, readImportResult, layerMapToFeatures, boothCandidates,
@@ -98,8 +98,21 @@ function cleanAccessibility(a) {
   return (a && typeof a === 'object' && !Array.isArray(a)) ? a : null;
 }
 
-const VENUE_FEATURE_TYPES = new Set(['unit', 'obstacle', 'wall', 'opening', 'amenity', 'connector', 'label']);
-const EVENT_FEATURE_TYPES = new Set(['closure', 'obstacle', 'wall', 'amenity', 'unit', 'label']);
+const VENUE_FEATURE_TYPES = new Set(['unit', 'obstacle', 'wall', 'opening', 'amenity', 'connector', 'label', 'image']);
+const EVENT_FEATURE_TYPES = new Set(['closure', 'obstacle', 'wall', 'amenity', 'unit', 'label', 'image']);
+const HEX = /^#[0-9a-f]{6}$/i;
+// A colour reaches the public map inside a paint expression: '#rrggbb' or nothing.
+// A placed image is fetched by every visitor's browser, so it must be one of
+// OUR uploads (POST /venue-levels/:id/images), never a third-party URL.
+function cleanStyleProps(featureType, props) {
+  const p = { ...props };
+  for (const k of ['fill', 'text_color']) if (p[k] != null && !HEX.test(String(p[k]))) delete p[k];
+  if (featureType !== 'image') return p;
+  if (typeof p.url !== 'string' || p.url.length > 500 || !p.url.startsWith(assetUrlBase())) return null;
+  const f = (v) => Math.min(0.95, Math.max(0, Number(v) || 0));
+  p.crop = { l: f(p.crop && p.crop.l), t: f(p.crop && p.crop.t), r: f(p.crop && p.crop.r), b: f(p.crop && p.crop.b) };
+  return p;
+}
 
 // A feature or null. `parent_feature_id` is deliberately dropped here: a bulk
 // replace deletes every id on the level first, so a parent named from the
@@ -110,13 +123,15 @@ function cleanFeatureInput(f, allowedTypes) {
   if (!f || typeof f !== 'object' || !allowedTypes.has(f.feature_type)) return null;
   const geometry = cleanFeatureGeometry(f.geometry);
   if (!geometry) return null;
+  const props = cleanStyleProps(f.feature_type, cleanProps(f.props));
+  if (!props || (f.feature_type === 'image' && (geometry.type !== 'Polygon' || geometry.coordinates[0].length !== 5))) return null;
   return {
     feature_type: f.feature_type,
     category: str(f.category, 64),
     geometry,
     name: str(f.name, 160),
     name_ar: str(f.name_ar, 160),
-    props: cleanProps(f.props),
+    props,
     accessibility: cleanAccessibility(f.accessibility),
   };
 }
@@ -434,6 +449,10 @@ export default function venueStudioRoutes(pool) {
       if (b.elevation_m !== undefined) put('elevation_m', num(b.elevation_m, 0));
       if (b.outdoor !== undefined) put('outdoor', !!b.outdoor);
       if (b.plan_image_url !== undefined) put('plan_image_url', str(b.plan_image_url, 500));
+      if (b.background !== undefined) {   // 128: '#rrggbb' or null
+        if (b.background !== null && !HEX.test(String(b.background))) return res.status(400).json({ error: 'background must be a colour like #f4f1ea' });
+        put('background', b.background);
+      }
       // The opening view (125): four finite numbers in level metres, ordered,
       // with some area to it. Anything else is refused; null clears it.
       if (b.viewbox !== undefined) {
@@ -570,6 +589,42 @@ export default function venueStudioRoutes(pool) {
       const { rows } = await pool.query(
         `UPDATE venue_levels SET plan_image_url=$1, plan_aspect=$2 WHERE id=$3 RETURNING *`, [url, aspect, level.id]);
       res.json(rows[0]);
+    } catch (e) { next(e); }
+  });
+
+  // A picture to place on the level (a logo, a sponsor board, a render). Only
+  // stores it and answers the URL; the image FEATURE that shows it is saved
+  // with the rest of the level, and cleanStyleProps only accepts our URLs.
+  router.post('/venue-levels/:id/images', requireTenantUser, uploadImage.single('file'), uploadErrors(5 * 1024 * 1024), async (req, res, next) => {
+    try {
+      const level = await ownLevel(req.params.id, req.user.tenant_id);
+      if (!level) return res.status(404).json({ error: 'Level not found' });
+      const v = validateImageFile(req.file);
+      if (!v.ok) return res.status(400).json({ error: v.error });
+      const ext = path.extname(req.file.originalname) || '.png';
+      const objectName = `tenants/${req.user.tenant_id}/venues/${level.tenant_venue_id}/levels/${level.id}/images/${crypto.randomUUID()}${ext}`;
+      res.json({ url: await putObject(objectName, req.file.buffer, req.file.mimetype) });
+    } catch (e) { next(e); }
+  });
+
+  // The walkable mesh of a level AS DRAWN NOW, saved or not, for the editor's
+  // "Test a route" tool: the same walkableArea + buildNavmesh publish runs, so
+  // the route drawn is the one visitors will get. The browser sends the
+  // level's shapes and the booths/seats on screen; nothing is stored.
+  router.post('/venue-levels/:id/navmesh', requireTenantUser, async (req, res, next) => {
+    try {
+      const level = await ownLevel(req.params.id, req.user.tenant_id);
+      if (!level) return res.status(404).json({ error: 'Level not found' });
+      const b = req.body || {};
+      const types = new Set([...VENUE_FEATURE_TYPES, 'booth', 'seat_group', 'closure']);
+      const feats = (Array.isArray(b.features) ? b.features.slice(0, MAX_FEATURES_PER_LEVEL) : [])
+        .map((f) => cleanFeatureInput(f, types)).filter(Boolean);
+      const w = Number(level.width_m) || 100;   // venue.html draws an unscaled level 100 m wide
+      try {
+        res.json({ navmesh: buildNavmesh(walkableArea({ width_m: w, height_m: w / (Number(level.plan_aspect) || 1.5) }, feats)) });
+      } catch (e) {
+        res.status(400).json({ error: 'Those shapes could not be turned into a walkable floor: ' + e.message });
+      }
     } catch (e) { next(e); }
   });
 

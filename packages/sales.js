@@ -117,9 +117,25 @@ export function normalizeProfile(body = {}) {
   const categories = body.categories === undefined ? null
     : JSON.stringify([...new Set((Array.isArray(body.categories) ? body.categories : [])
         .map(c => String(c ?? '').trim().slice(0, 80)).filter(Boolean))].slice(0, 8));
+  // Public contact (129): what attendees may use to reach the stand. Each one
+  // is shown as a link (mailto:, tel:, https:), so each is checked for shape.
+  let public_contact = null;
+  if (body.public_contact !== undefined) {
+    const c = body.public_contact && typeof body.public_contact === 'object' ? body.public_contact : {};
+    const out = {};
+    const email = String(c.email ?? '').trim().slice(0, 200);
+    if (email) { if (/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(email)) out.email = email; else bad = bad || `“${email}” isn't a valid email address`; }
+    const phone = String(c.phone ?? '').trim().slice(0, 40);
+    if (phone) { if (/^\+?[\d\s().-]{6,40}$/.test(phone)) out.phone = phone; else bad = bad || `“${phone}” isn't a valid phone number`; }
+    const web = String(c.website ?? '').trim();
+    if (web) { const u = safeUrl(/^https?:\/\//i.test(web) ? web : 'https://' + web); if (u) out.website = u; else bad = bad || `“${web}” isn't a valid web address`; }
+    const address = String(c.address ?? '').trim().slice(0, 300);
+    if (address) out.address = address;
+    public_contact = JSON.stringify(out);
+  }
   if (bad) return { ok: false, error: bad };
   return { ok: true, logo_url: logo, description: text(body.description, 2000), links, handouts,
-           hero_url: hero, video_url: video, gallery, categories };
+           hero_url: hero, video_url: video, gallery, categories, public_contact };
 }
 
 // The event's own category list: [{ name, colour }]. Cleaned, never refused --

@@ -1830,6 +1830,7 @@ function addContactModal(x) {
 function listingModal(x) {
   const lines = (arr, k) => (arr || []).map(i => `${i[k] || ''} | ${i.url}`).join('\n');
   const offered = (state.ev && state.ev.exhibitor_categories) || [];
+  const pc = x.public_contact || {};
   openModal(`<h3>${esc(x.company_name)} — public listing</h3>
     <p class="sub">What attendees see when they tap this stand. The exhibitor edits this themselves too; whatever is saved last wins.</p>
     ${x.logo_url ? `<img src="${esc(x.logo_url)}" style="max-width:140px;max-height:70px;object-fit:contain;display:block;margin-bottom:8px;" />` : ''}
@@ -1845,6 +1846,13 @@ function listingModal(x) {
     <textarea id="m-gal" rows="2">${esc((x.gallery || []).join('\n'))}</textarea>
     <label>Video URL <span class="opt">YouTube or Vimeo plays on the card; anything else is a link</span></label>
     <input id="m-video" value="${esc(x.video_url || '')}" placeholder="https://…" />
+    <label>Public contact <span class="opt">shown on their card on the map; leave empty to hide. Not their application email.</span></label>
+    <div class="row" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <input id="m-pc-email" type="email" value="${esc(pc.email || '')}" placeholder="Email" aria-label="Public email" />
+      <input id="m-pc-phone" type="tel" value="${esc(pc.phone || '')}" placeholder="Phone" aria-label="Public phone" />
+      <input id="m-pc-web" value="${esc(pc.website || '')}" placeholder="Website" aria-label="Website" />
+      <input id="m-pc-addr" value="${esc(pc.address || '')}" placeholder="Address" aria-label="Address" />
+    </div>
     <label>Categories <span class="opt">${offered.length ? 'from the list on the Floor plan tab' : 'add a list on the Floor plan tab first'}</span></label>
     <div class="m-cats">${offered.map(c => `<label style="display:inline-flex;gap:6px;margin:0 12px 6px 0;font-weight:400;"><input type="checkbox" value="${esc(c.name)}" ${(x.categories || []).includes(c.name) ? 'checked' : ''} /> ${esc(c.name)}</label>`).join('')}</div>
     <label style="font-weight:400;"><input type="checkbox" id="m-feat" ${x.featured ? 'checked' : ''} /> <b>Featured</b> <span class="opt">listed first, with a tag</span></label>
@@ -1866,6 +1874,8 @@ function listingModal(x) {
         hero_url: document.getElementById('m-hero').value.trim(),
         gallery: document.getElementById('m-gal').value.split('\n').map(v => v.trim()).filter(Boolean),
         video_url: document.getElementById('m-video').value.trim(),
+        public_contact: { email: document.getElementById('m-pc-email').value.trim(), phone: document.getElementById('m-pc-phone').value.trim(),
+          website: document.getElementById('m-pc-web').value.trim(), address: document.getElementById('m-pc-addr').value.trim() },
         categories: [...document.querySelectorAll('.m-cats input:checked')].map(i => i.value),
         featured: document.getElementById('m-feat').checked,
         advertise: document.getElementById('m-adv').checked,

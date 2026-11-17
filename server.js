@@ -33,7 +33,7 @@ import packagesRoutes from './routes/packages.js';
 import exhibitRoutes from './routes/exhibit.js';
 import exhibitAdminRoutes from './routes/exhibit-admin.js';
 import realEstateRoutes, { loadRealEstateProjects } from './routes/real-estate.js';
-import floorPlanRoutes from './routes/floorplan.js';
+import floorPlanRoutes, { boothShareMeta } from './routes/floorplan.js';
 import realEstateAdminRoutes from './routes/real-estate-admin.js';
 import seatingAdminRoutes from './routes/seating-admin.js';
 import { auditTrail } from './audit.js';
@@ -783,7 +783,9 @@ app.get('/floorplan', async (req, res, next) => {
     if (pick ? !req.event.floorplan_in_apply : !req.event.floorplan_public) {
       return res.status(404).send('No floor plan is published for this event.');
     }
-    if (!pick && !focus && req.query.embed !== '1') {
+    // A shared stand link lands on the map itself: the CMS wrapper iframes
+    // ?embed=1 and would drop ?to (same reason /venue skips it).
+    if (!pick && !focus && !req.query.to && req.query.embed !== '1') {
       if (await serveCmsPage(req, res, 'floorplan')) return;
       // No CMS 'floorplan' page — fall through to the bare plan below.
     }
@@ -802,6 +804,7 @@ app.get('/floorplan', async (req, res, next) => {
     res.send(renderVenueViewerHtml({ event: req.event, lang: req.lang,
       embed: req.query.embed === '1' || !!pick || !!focus,
       pick: pick ? String(pick) : null, focus: focus ? String(focus) : null, to: req.query.to || null, appLink,
+      share: req.query.to ? await boothShareMeta(pool, req.event, req.query.to) : null,
       pkgUrl: v2 ? '/api/venue/package' : '/api/floorplan/package' + (pick ? '?pick=1' : '') }));
   } catch (err) { next(err); }
 });
@@ -861,6 +864,7 @@ app.get('/venue', async (req, res, next) => {
         event: req.event, page: null, lang: req.lang,
         from: req.query.from || null, to: req.query.to || null,
         kiosk: req.query.kiosk === '1', embed: req.query.embed === '1', appLink,
+        share: req.query.to ? await boothShareMeta(pool, req.event, req.query.to) : null,
       }));
     }
     const data = await loadVenueMap(pool, req.event);
