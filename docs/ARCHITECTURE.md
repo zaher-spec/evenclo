@@ -1512,6 +1512,26 @@ live event, and that is how a georeference sat unseen on version 6.
 - **Seating rooms show in both tabs.** They belong to the event, but an organizer
   laying out the building wants them in view, so the Venue tab offers the same
   Seating panel when it is opened from an event.
+- **A room can carry its own icon** (`props.icon`, a `venue-icons.js` key; the
+  server keeps a plain word only). The viewer and the app draw it on the room's
+  area centre with the name under it, a third of the room's short side across
+  (0.5–6 m, times `size`), so it zooms with the room. The disc wears the room's
+  `stroke`, else the event colour. The app's rule is `model.js#roomIcon`.
+- **The editor works in screen axes** (`screenRot()`: the screen's "right" as an angle
+  in the level). A selection's box, new rectangles, shapes and images, flip, align,
+  nudge, paste offset and Shift-snapping follow what the organizer sees, because
+  the map may be turned (streets) and the plan's own axes, or north, are not "up".
+  The rectangle tool is our own shape drag, not Terra Draw's, which is upright to
+  north. A new shape on a turned screen stores that angle as `props.rot`, so its
+  box stays tight. A shape that has its own `rot` keeps it.
+- **`background`** is a polygon kind in both tabs. It is drawn above the plan and
+  under everything else. The navmesh doesn't carve it out, so it is walkable, and
+  the public map and the app never take a tap on it (in the app it's a separate
+  source with no press handler). In the editor it's picked only where nothing
+  above it is hit.
+- **An icon with no name is still drawn.** Only a named amenity becomes a place,
+  so the viewer and the app also draw every amenity or opening point that has no
+  place, as an icon you cannot open.
 
 Routers: `venue-studio.js` (authoring, owner/admin), `venue-staff.js` (staff
 app: walk-test reports, sign posting, beacon installs; checkin role too),

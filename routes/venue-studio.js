@@ -98,8 +98,8 @@ function cleanAccessibility(a) {
   return (a && typeof a === 'object' && !Array.isArray(a)) ? a : null;
 }
 
-const VENUE_FEATURE_TYPES = new Set(['unit', 'obstacle', 'wall', 'opening', 'amenity', 'connector', 'label', 'image']);
-const EVENT_FEATURE_TYPES = new Set(['closure', 'obstacle', 'wall', 'amenity', 'unit', 'label', 'image']);
+const VENUE_FEATURE_TYPES = new Set(['unit', 'obstacle', 'wall', 'opening', 'amenity', 'connector', 'label', 'image', 'background']);
+const EVENT_FEATURE_TYPES = new Set(['closure', 'obstacle', 'wall', 'amenity', 'unit', 'label', 'image', 'background']);
 const HEX = /^#[0-9a-f]{6}$/i;
 // A colour reaches the public map inside a paint expression: '#rrggbb' or nothing.
 // A placed image is fetched by every visitor's browser, so it must be one of
@@ -107,6 +107,8 @@ const HEX = /^#[0-9a-f]{6}$/i;
 function cleanStyleProps(featureType, props) {
   const p = { ...props };
   for (const k of ['fill', 'text_color', 'stroke']) if (p[k] != null && !HEX.test(String(p[k]))) delete p[k];
+  // A room's icon is a venue-icons.js key; it ends up inside an image name, so a plain word or nothing.
+  if (p.icon != null && !/^[a-z_]{1,32}$/.test(String(p.icon))) delete p.icon;
   // Numbers that reach a paint expression: clamped, or dropped when not a number.
   for (const [k, lo, hi] of [['opacity', 0, 1], ['stroke_opacity', 0, 1], ['stroke_width', 0, 20], ['size', 0.3, 6]]) {
     if (p[k] == null) continue;

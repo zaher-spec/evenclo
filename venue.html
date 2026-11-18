@@ -262,8 +262,9 @@ const C = { pu:'#6B3FA0', puL:'#9A6BD0', em:'#E8722C', tx:'#1A1523', tx2:'#5C547
 // Every point an organizer can drop has a pictogram (venue-icons.js), shared with the public map.
 const AMENITIES = ICON_LIST.map(([k, l]) => [k, l, '•']);
 const CONNECTOR_KINDS = [['stairs','Stairs'], ['elevator','Lift'], ['escalator','Escalator'], ['ramp','Ramp']];
-const POLY_KINDS = { venue: [['unit','Unit (hall, room, corridor)'], ['obstacle','Obstacle (not walkable)']],
-                     event: [['closure','Closure'], ['obstacle','Temporary obstacle'], ['unit','Lounge / area']] };
+// A background is drawn under everything, walkable, and never clicked on the public map.
+const POLY_KINDS = { venue: [['unit','Unit (hall, room, corridor)'], ['obstacle','Obstacle (not walkable)'], ['background','Background (walkable, not clickable)']],
+                     event: [['closure','Closure'], ['obstacle','Temporary obstacle'], ['unit','Lounge / area'], ['background','Background (walkable, not clickable)']] };
 const TOOLS = {
   select:    ['Select and edit', '<path d="M5 3l12 7-5 1.5L9.5 17z"/>'],
   polygon:   ['Polygon', '<path d="M4 8l6-5 8 4-2 10H6z"/>'],
@@ -526,6 +527,7 @@ function addLayers() {
   const opM = (e) => ['*', ['coalesce', ['get', 'op'], 1], e];
   const fillO = (o) => opM(['case', ['!=', ['get', 'fc'], ''], dimO(.85), dimO(o)]);
   const ptSz = ['coalesce', ['get', 'sz'], 1];
+  L({ id:'f-bg', type:'fill', source:'feat', filter:['all', isPoly, byFt('background')], paint:{ 'fill-color':fillC(C.tx3), 'fill-opacity':fillO(.12) } });
   L({ id:'f-unit', type:'fill', source:'feat', filter:['all', isPoly, byFt('unit')], paint:{ 'fill-color':fillC(C.pu), 'fill-opacity':fillO(.07) } });
   L({ id:'f-obst', type:'fill', source:'feat', filter:['all', isPoly, byFt('obstacle', 'fixture')], paint:{ 'fill-color':fillC(C.tx2), 'fill-opacity':fillO(.28) } });
   L({ id:'f-closure', type:'fill', source:'feat', filter:['all', isPoly, byFt('closure')], paint:{ 'fill-color':fillC(C.er), 'fill-opacity':fillO(.22) } });
@@ -564,10 +566,13 @@ function addLayers() {
   L({ id:'f-icon', type:'symbol', source:'feat', filter:['all', isPt, ['!=', ['get', 'icon'], '']], layout:{ 'icon-allow-overlap':true, 'icon-ignore-placement':true, 'icon-size':['*', .95, ptSz],
       'icon-image':['concat', 'vi:', ['get', 'icon'], ':', ['case', ['any', ['==', ['get', 'sel'], 1], ['!=', ['get', 'fc'], ''], ['==', ['get', 'ft'], 'connector'], ['==', ['get', 'ft'], 'opening']], 'w', 'p']] },
       paint:{ 'icon-opacity':opM(dimO(1)) } });
+  // A room's own icon, above its name (the viewer draws it to the room's size).
+  L({ id:'f-ricon', type:'symbol', source:'feat', filter:['all', isPoly, ['!=', ['get', 'ricon'], '']], layout:{ 'icon-image':['concat', 'vi:', ['get', 'ricon'], ':p'], 'icon-size':1.3, 'icon-anchor':'bottom', 'icon-allow-overlap':true, 'icon-ignore-placement':true },
+      paint:{ 'icon-opacity':opM(dimO(1)) } });
   L({ id:'f-glyph', type:'symbol', source:'feat', filter:['all', isPt, ['!=', ['get', 'ft'], 'label'], ['==', ['get', 'icon'], '']], layout:{ 'text-field':['get', 'glyph'], 'text-font':FONT, 'text-size':9.5, 'text-allow-overlap':true, 'text-ignore-placement':true },
       paint:{ 'text-color':['match', ['get', 'ft'], 'connector', '#fff', 'opening', '#fff', C.pu] } });
   L({ id:'f-name', type:'symbol', source:'feat', layout:{ 'text-field':['get', 'name'], 'text-font':FONT, 'text-size':['match', ['get', 'ft'], 'label', 13, 11.5],
-      'text-offset':['case', ['all', isPt, ['!=', ['get', 'ft'], 'label']], ['literal', [0, 1.4]], ['literal', [0, 0]]], 'text-anchor':['case', ['all', isPt, ['!=', ['get', 'ft'], 'label']], 'top', 'center'], 'text-optional':true, 'text-max-width':9 },
+      'text-offset':['case', ['all', isPt, ['!=', ['get', 'ft'], 'label']], ['literal', [0, 1.4]], ['!=', ['get', 'ricon'], ''], ['literal', [0, 0.2]], ['literal', [0, 0]]], 'text-anchor':['case', ['any', ['all', isPt, ['!=', ['get', 'ft'], 'label']], ['!=', ['get', 'ricon'], '']], 'top', 'center'], 'text-optional':true, 'text-max-width':9 },
       paint:{ 'text-color':['to-color', ['get', 'tc'], C.tx], 'text-halo-color':'#fff', 'text-halo-width':1.5 } });
   L({ id:'b-label', type:'symbol', source:'booths', minzoom:19.5, layout:{ 'text-field':['step', ['zoom'], ['get', 'label'], 21.5, ['case', ['!=', ['get', 'company'], ''], ['get', 'company'], ['get', 'label']]], 'text-font':FONT, 'text-size':10.5, 'text-max-width':6, 'text-optional':true },
       paint:{ 'text-color':C.tx, 'text-halo-color':'#fff', 'text-halo-width':1.2 } });
@@ -586,7 +591,7 @@ function addLayers() {
       'circle-color':['match', ['get', 'role'], 'rot', C.pu, 'grot', C.pu, 'heading', C.pu, 'fx-rot', C.pu, '#fff'],
       'circle-stroke-color':['match', ['get', 'role'], 'rot', '#fff', 'grot', '#fff', 'heading', '#fff', 'fx-rot', '#fff', C.em], 'circle-stroke-width':['match', ['get', 'role'], 'fx-rot', 3, 'rot', 3, 'grot', 3, 'heading', 3, 2.5] } });
 }
-const PICK = ['f-pt', 'f-wall', 'f-line', 'f-unit', 'f-obst', 'f-closure', 'f-img'];
+const PICK = ['f-pt', 'f-wall', 'f-line', 'f-unit', 'f-obst', 'f-closure', 'f-img', 'f-bg'];   // a background is hit only where nothing above it is
 
 let planKey = '', onionKey = '';
 function setImage(id, url, l, before, opacity) {
@@ -660,7 +665,7 @@ function renderMap() {
     type:'Feature', geometry:toLngLatGeometry(f.geometry, c),
     properties:{ id:f.id, ft:f.feature_type, cat:f.category || '', name:f.name || '', scope:f.scope,
       sel:S.sel.has(f.id) ? 1 : 0, dim:f.scope === S.mode ? 0 : 1, glyph:glyphOf(f),
-      fc:(f.props && f.props.fill) || '', tc:(f.props && f.props.text_color) || '', icon:iconKey(f), ...styleOf(f.props),
+      fc:(f.props && f.props.fill) || '', tc:(f.props && f.props.text_color) || '', icon:iconKey(f), ricon:f.feature_type === 'unit' && f.props && ICONS[f.props.icon] ? f.props.icon : '', ...styleOf(f.props),
       w0:(Number(f.props && f.props.thickness) || (f.feature_type === 'opening' ? 0.3 : 0.2)) * w0k },
   })));
   set('booths', S.layers.booths ? boothFeatures().map(f => ({ ...f, geometry:toLngLatGeometry(f.geometry, c),
@@ -733,7 +738,7 @@ function renderMap() {
   const lls = pts => pts.map(p => ll(c, { x:p[0], y:p[1] }));
   if (S.shapeDraft) {
     const d = S.shapeDraft;
-    tf.push({ type:'Feature', geometry:{ type:'LineString', coordinates:lls(shapeRing(S.opt.shape, shapeBox(d.a, d.b, d.sq))) }, properties:{ role:'path' } });
+    tf.push({ type:'Feature', geometry:{ type:'LineString', coordinates:lls(screenShape(d.kind || S.opt.shape, d.a, d.b, d.sq)) }, properties:{ role:'path' } });
   }
   if (S.pen && S.pen.anchors.length) {
     const A = S.pen.anchors, last = A[A.length - 1];
@@ -820,7 +825,8 @@ function snapCustom(ev, ctx) {
   if (!prev) return undefined;
   const l = lvl(), c = affineOf(l);
   const a = toLevel(c, { lng:prev[0], lat:prev[1] }), b = toLevel(c, { lng:ev.lng, lat:ev.lat });
-  const ang = Math.round(Math.atan2(b.y - a.y, b.x - a.x) / (Math.PI / 4)) * (Math.PI / 4);
+  const sr = screenRot() * Math.PI / 180;   // 45°/90° as seen on screen
+  const ang = Math.round((Math.atan2(b.y - a.y, b.x - a.x) - sr) / (Math.PI / 4)) * (Math.PI / 4) + sr;
   const len = Math.hypot(b.x - a.x, b.y - a.y);
   return ll(c, { x:a.x + Math.cos(ang) * len, y:a.y + Math.sin(ang) * len });
 }
@@ -990,6 +996,22 @@ function mapGeom(geom, fn) {
   const m = a => typeof a[0] === 'number' ? fn(a) : a.map(m);
   return { type:geom.type, coordinates:m(geom.coordinates) };
 }
+// The screen's "right" as an angle in the level (degrees, clockwise, like a frame's rot).
+// Boxes, rectangles, shapes, flips, aligns, nudges and Shift-snapping follow what
+// the organizer sees, not the plan's axes or north: the map may be turned to the streets.
+function screenRot() {
+  if (!S.mapReady || !lvl()) return 0;
+  const el = map.getContainer(), cx = el.clientWidth / 2, cy = el.clientHeight / 2;
+  const a = lngLatToLevel(map.unproject([cx, cy])), b = lngLatToLevel(map.unproject([cx + 100, cy]));
+  const d = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+  return Math.abs(d) < 0.05 ? 0 : Math.round(d * 100) / 100;
+}
+const rotP = (p, deg) => { const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; };
+// A shape dragged from a to b (level points), upright on screen.
+function screenShape(kind, a, b, sq) {
+  const r = screenRot(), A = rotP([a.x, a.y], -r), B = rotP([b.x, b.y], -r);
+  return shapeRing(kind, shapeBox({ x:A[0], y:A[1] }, { x:B[0], y:B[1] }, sq)).map(p => { const q = rotP(p, r); return [r2(q[0]), r2(q[1])]; });
+}
 function boxOf(rows) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const r of rows) for (const [x, y] of coordsOf(r.geometry)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
@@ -1000,25 +1022,29 @@ function transform(each) {
   const rows = movable();
   if (!rows.length) return toast(own().length ? 'Those are locked. Unlock them first.' : 'Select a shape first', true);
   remember(); stopEdit();
-  const all = boxOf(rows);
-  for (const r of rows) {
-    const fn = each(r, boxOf([r]), all);
-    if (!fn) continue;
-    r.geometry = mapGeom(r.geometry, p => { const q = fn(p); return [r2(q[0]), r2(q[1])]; });
+  // Worked in screen axes: left, up and "flip horizontally" mean what they look like.
+  const sr = screenRot(), to = p => rotP(p, -sr), from = p => rotP(p, sr);
+  const scr = rows.map(r => ({ geometry:mapGeom(r.geometry, to) }));
+  const all = boxOf(scr);
+  rows.forEach((r, i) => {
+    const fn = each(r, boxOf([scr[i]]), all);
+    if (!fn) return;
+    r.geometry = mapGeom(r.geometry, p => { const q = from(fn(to(p))); return [r2(q[0]), r2(q[1])]; });
     markDirty(r);
-  }
+  });
   renderAll();
 }
 const shift = (dx, dy) => p => [p[0] + dx, p[1] + dy];
 function turn(deg) {
   const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
   const one = movable().length === 1 ? movable()[0] : null;   // keeps its own box upright to itself
-  if (one) one.props = { ...one.props, rot:((Number(one.props && one.props.rot) || 0) + deg) % 360 };
+  if (one) { const base = one.props && one.props.rot != null ? Number(one.props.rot) || 0 : screenRot(); one.props = { ...one.props, rot:(base + deg) % 360 }; }
   transform((r, b, all) => p => [all.cx + (p[0] - all.cx) * c - (p[1] - all.cy) * s, all.cy + (p[0] - all.cx) * s + (p[1] - all.cy) * c]);
 }
 function flip(axis) {
   const one = movable().length === 1 ? movable()[0] : null;
-  if (one && one.props && one.props.rot) one.props = { ...one.props, rot:-one.props.rot };
+  // A mirror about a screen axis turns a shape's own angle ρ into 2·screen − ρ.
+  if (one && one.props && one.props.rot != null) { const sr = screenRot(); one.props = { ...one.props, rot:((2 * sr - Number(one.props.rot)) % 360 + 360) % 360 }; }
   transform((r, b, all) => p => axis === 'h' ? [2 * all.cx - p[0], p[1]] : [p[0], 2 * all.cy - p[1]]); }
 function align(how) {
   if (movable().length < 2) return toast('Select two or more shapes to align', true);
@@ -1039,9 +1065,10 @@ function copySel() {
 function pasteClip() {
   if (!clip.length || !lvl() || S.readonly) return;
   remember(); stopEdit();
-  // Pasted 1 m down and right, onto the level being looked at, in the mode in use.
+  // Pasted 1 m down and right on screen, onto the level being looked at, in the mode in use.
+  const off = rotP([1, 1], screenRot());
   const made = clip.map(r => ({ ...JSON.parse(JSON.stringify(r)), id:uid(), level_id:S.levelId, scope:S.mode,
-    geometry:mapGeom(r.geometry, shift(1, 1)), props:{ ...(r.props || {}), locked:false } }));
+    geometry:mapGeom(r.geometry, shift(off[0], off[1])), props:{ ...(r.props || {}), locked:false } }));
   S.features.push(...made);
   for (const r of made) markDirty(r);
   S.sel = new Set(made.map(r => r.id));
@@ -1068,7 +1095,9 @@ function selFrame() {
   if (S.readonly || S.tool !== 'select' || S.place) return null;
   const rows = movable();
   if (!rows.length) return null;
-  const rot = rows.length === 1 ? Number(rows[0].props && rows[0].props.rot) || 0 : 0;
+  // One shape with its own turn keeps it; anything else is boxed upright on screen.
+  const own1 = rows.length === 1 && rows[0].props && rows[0].props.rot != null ? Number(rows[0].props.rot) : NaN;
+  const rot = Number.isFinite(own1) ? own1 : screenRot();
   const fr = frameOf(rows.flatMap(r => coordsOf(r.geometry)), rot);
   return fr.w < 0.05 && fr.h < 0.05 ? null : fr;
 }
@@ -1102,7 +1131,7 @@ function beginTransform(role, startLL, shift) {
     }
     renderMap();
   }, () => {
-    if (turned && rows.length === 1) rows[0].props = { ...rows[0].props, rot:Math.round(((Number(rows[0].props.rot) || 0) + turned) * 10) / 10 % 360 };
+    if (turned && rows.length === 1) rows[0].props = { ...rows[0].props, rot:Math.round((fr.rot + turned) * 10) / 10 % 360 };
     rows.forEach(markDirty);
     if (rows.length === 1 && !isImage(rows[0])) startEdit(rows[0]); else renderAll();
   });
@@ -1143,7 +1172,7 @@ function syncImages(l, c) {
       const now = imageCorners((S.features.find(x => x.id === f.id) || f).geometry.coordinates[0]).map(p => ll(affineOf(lvl()), { x:p[0], y:p[1] }));
       const s = map.getSource(id);
       if (s) s.updateImage({ url, coordinates:now });
-      else { const o = (S.features.find(x => x.id === f.id) || f).props.opacity; map.addSource(id, { type:'image', url, coordinates:now }); map.addLayer({ id, type:'raster', source:id, paint:{ 'raster-fade-duration':0, 'raster-opacity':Number.isFinite(o) ? o : 1 } }, 'f-unit'); }
+      else { const o = (S.features.find(x => x.id === f.id) || f).props.opacity; map.addSource(id, { type:'image', url, coordinates:now }); map.addLayer({ id, type:'raster', source:id, paint:{ 'raster-fade-duration':0, 'raster-opacity':Number.isFinite(o) ? o : 1 } }, 'f-unit'); }   // above a background, under the rest
     });
   }
   for (const id of [...imgOn.keys()]) if (!want.has(id)) {
@@ -1165,7 +1194,9 @@ async function addImage() {
       // Born a fifth of the screen wide, in the middle of what is on screen.
       const b = map.getBounds(), mid = lngLatToLevel(b.getCenter());
       const w = r2(Math.max(2, pxToM(map.getContainer().clientWidth / 5))), h = r2(w / aspect);
-      const row = addFeature({ feature_type:'image', geometry:{ type:'Polygon', coordinates:[imageRing(mid.x - w / 2, mid.y - h / 2, w, h)] }, props:{ url, crop:{ l:0, t:0, r:0, b:0 } } });
+      // Upright on screen: the ring is turned about its centre to the screen's angle.
+      const sr = screenRot(), ring = imageRing(-w / 2, -h / 2, w, h).map(p => { const q = rotP(p, sr); return [r2(mid.x + q[0]), r2(mid.y + q[1])]; });
+      const row = addFeature({ feature_type:'image', geometry:{ type:'Polygon', coordinates:[ring] }, props:{ url, crop:{ l:0, t:0, r:0, b:0 }, ...(sr ? { rot:sr } : {}) } });
       await setTool('select');
       S.sel = new Set([row.id]); renderAll();
     } catch (e) { toast(e.message, true); }
@@ -1299,7 +1330,7 @@ async function setTool(t) {
   if (t === 'pen') map.doubleClickZoom.disable(); else map.doubleClickZoom.enable();
   S.measure = t === 'scale' ? S.measure : [];
   if (t !== 'hall' && t !== 'room') S.place = null;
-  if (['polygon', 'rectangle', 'line'].includes(t)) {
+  if (['polygon', 'line'].includes(t)) {
     try { const d = await ensureDraw(); d.setMode(t === 'line' ? 'linestring' : t); } catch (e) { S.tool = 'select'; }
   } else if (draw) draw.setMode('static');
   // One finger belongs to the active tool on a touch screen; two fingers
@@ -1319,7 +1350,7 @@ function hintHtml() {
   const ev = S.mode === 'event';
   switch (S.tool) {
     case 'polygon': return `Draw ${sel('opt-poly', POLY_KINDS[S.mode], ev ? S.opt.polyEvent : S.opt.poly)} <span>Tap each corner; tap the first one to close. Snaps to corners; Shift holds 45°/90°.</span>`;
-    case 'rectangle': return `Draw ${sel('opt-poly', POLY_KINDS[S.mode], ev ? S.opt.polyEvent : S.opt.poly)} <span>Tap one corner, then the opposite one.</span>`;
+    case 'rectangle': return `Draw ${sel('opt-poly', POLY_KINDS[S.mode], ev ? S.opt.polyEvent : S.opt.poly)} <span>Drag from one corner to the opposite one; Shift for a square. A tap places a 6 m one.</span>`;
     case 'line': return `Wall <input id="opt-thick" type="number" min="0.05" max="3" step="0.05" value="${S.opt.thickness}" style="width:70px"> m thick <span>Tap along the wall; tap the last point again to finish. Shift holds 45°/90°.</span>`;
     case 'point': return `<span>Place <b>${esc((AMENITIES.find(a => a[0] === S.opt.amenity) || ['', ''])[1])}</b>: pick one, then tap where it is.</span>
       <span class="vs-icons" role="group" aria-label="Icons">${ICON_LIST.map(([k, l]) => `<button type="button" data-amenity="${k}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${k === S.opt.amenity}">${iconSvg(k, 18)}</button>`).join('')}</span>`;
@@ -1456,14 +1487,16 @@ function onDown(e) {
     });
   }
   if (S.tool === 'pen' && lvl()) { e.preventDefault(); return penDown(e); }
-  if (S.tool === 'shape' && lvl()) {
+  // A rectangle is a shape too, so it is drawn upright on screen (Terra Draw's would be upright to north).
+  if ((S.tool === 'shape' || S.tool === 'rectangle') && lvl()) {
     e.preventDefault();
-    const a = lngLatToLevel(e.lngLat);
-    S.shapeDraft = { a, b:a, sq:S.opt.shape === 'circle' };
-    return beginDrag((ll2, oe) => { S.shapeDraft = { a, b:lngLatToLevel(ll2), sq:S.opt.shape === 'circle' || !!(oe && oe.shiftKey) }; renderMap(); }, async () => {
+    const a = lngLatToLevel(e.lngLat), kind = S.tool === 'rectangle' ? 'rect' : S.opt.shape;
+    S.shapeDraft = { a, b:a, sq:kind === 'circle', kind };
+    return beginDrag((ll2, oe) => { S.shapeDraft = { a, b:lngLatToLevel(ll2), sq:kind === 'circle' || !!(oe && oe.shiftKey), kind }; renderMap(); }, async () => {
       const d = S.shapeDraft; S.shapeDraft = null;
+      const sr = screenRot();
       const row = addFeature({ feature_type:S.mode === 'event' ? S.opt.polyEvent : S.opt.poly, name:null,
-        geometry:{ type:'Polygon', coordinates:[shapeRing(S.opt.shape, shapeBox(d.a, d.b, d.sq))] }, props:{ shape:S.opt.shape } });
+        geometry:{ type:'Polygon', coordinates:[screenShape(kind, d.a, d.b, d.sq)] }, props:{ ...(kind === 'rect' ? {} : { shape:kind }), ...(sr ? { rot:sr } : {}) } });
       await setTool('select');
       selectFeature(row.id);
     });
@@ -2302,6 +2335,7 @@ const P_RENDER = {
     const slider = (k, label, v, lo, hi, step, unit = '') => `<label for="fx-${k}">${label} <span class="hint" style="margin:0">${esc(String(v))}${unit}</span></label>
       <input id="fx-${k}" type="range" min="${lo}" max="${hi}" step="${step}" data-fxp="${k}" value="${esc(v)}"${dis}>`;
     if (f.geometry.type === 'Polygon' && !isImage(f)) html += colour('fill', 'Fill colour', f.props.fill, '#9A6BD0');
+    if (f.feature_type === 'unit' && f.geometry.type === 'Polygon' && !ro) html += `<label>Icon <span class="hint" style="margin:0">optional, shown above the name</span></label><span class="vs-icons vs-icons-lt" role="group" aria-label="Room icon"><button type="button" data-fx-ricon="" title="No icon" aria-label="No icon" aria-pressed="${!f.props.icon}">–</button>${ICON_LIST.map(([k, l]) => `<button type="button" data-fx-ricon="${k}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${k === f.props.icon}">${iconSvg(k, 18)}</button>`).join('')}</span>`;
     if (isPtF && (f.feature_type === 'amenity' || f.feature_type === 'opening') && !ro) html += `<label>Icon</label><span class="vs-icons vs-icons-lt" role="group" aria-label="Icon">${ICON_LIST.map(([k, l]) => `<button type="button" data-fx-icon="${k}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${k === f.category}">${iconSvg(k, 18)}</button>`).join('')}</span>`;
     if (isPtF) html += colour('fill', 'Icon colour', f.props.fill, '#ffffff') + slider('size', 'Icon size', f.props.size ?? 1, 0.3, 6, 0.1, '×');
     if (f.geometry.type !== 'Point' || isPtF) html += colour('stroke', f.feature_type === 'wall' || f.feature_type === 'opening' && f.geometry.type !== 'Point' ? 'Colour' : 'Outline colour', f.props.stroke, f.feature_type === 'wall' ? '#1A1523' : '#6B3FA0');
@@ -2846,6 +2880,8 @@ $('insp-body').addEventListener('click', e => {
   }
   const ic = e.target.closest('[data-fx-icon]');
   if (ic) { const r = own()[0]; if (r && !isLocked(r)) { remember(); r.category = ic.dataset.fxIcon; markDirty(r); renderAll(); } return; }
+  const ri = e.target.closest('[data-fx-ricon]');
+  if (ri) { const r = own()[0]; if (r && !isLocked(r)) { remember(); r.props = { ...r.props }; if (ri.dataset.fxRicon) r.props.icon = ri.dataset.fxRicon; else delete r.props.icon; markDirty(r); renderAll(); } return; }
   const j = e.target.closest('[data-level-jump]');
   if (j) selectLevel(j.dataset.levelJump);
 });
