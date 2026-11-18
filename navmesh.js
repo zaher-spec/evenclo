@@ -101,7 +101,9 @@ export function walkableArea(level, features) {
   // obstacle. Shapes drawn only to look at (an image) are ignored.
   const w = Number(level && level.width_m) || 0;
   const h = Number(level && level.height_m) || (w && level && level.plan_aspect ? w / Number(level.plan_aspect) : 0);
-  const base = (w > 0 && h > 0) ? [[[[0, 0], [w, 0], [w, h], [0, h], [0, 0]]]] : [];
+  // A level drawn with its own floor outline (migration 130) walks inside that shape instead.
+  const outline = Array.isArray(level && level.outline) && level.outline.length >= 4 ? level.outline : null;
+  const base = outline ? [[outline]] : (w > 0 && h > 0) ? [[[[0, 0], [w, 0], [w, h], [0, h], [0, 0]]]] : [];
   if (!base.length) return [];
 
   const subtract = [];

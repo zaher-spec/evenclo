@@ -1489,6 +1489,30 @@ After **Publish version** the editor offers to pin the new version when this
 event shows an older one of the same venue: publishing alone never moves a
 live event, and that is how a georeference sat unseen on version 6.
 
+**Styling, floor shape and chairs** (2026-11-18, migration 130):
+
+- **Every shape, line, picture and icon has its own look** in `venue_features.props`:
+  `stroke` (outline or line colour), `stroke_width` (px, 0–20), `stroke_opacity`,
+  `opacity` (fill, picture or icon), and on a point `fill` (disc colour) and
+  `size` (×0.3–6). `cleanStyleProps` keeps hex colours and clamped numbers only,
+  because each lands in a paint expression. Unset means the map's own default,
+  so an untouched venue draws byte-for-byte as before. The viewer reads an icon's
+  look from its feature through the place's `feature_id`.
+- **A level's floor can be any shape** (`venue_levels.outline`, a closed ring in
+  level metres). It is made by drawing the shape with any tool and pressing "Use
+  the selected shape" in the Level tab, and that shape stops being a feature. The
+  navmesh walks inside it (`walkableArea`'s `outline`), the viewer fills it, and
+  rescaling a level scales it. The apps still draw the rectangle.
+- **A seating room is 20 m wide before its placement's scale**, in both the editor
+  (`roomWidth`) and the package (`ROOM_LOCAL_WIDTH`). The package said 100, so every
+  room's seats came out five times the size of the box the organizer had placed.
+  Each placed group also brings its chairs, one `feature_type:'chairs'` MultiPoint
+  per group from `seat-layout.js#seatPositions` (the seating plan's own positions),
+  behind `seating_public` like the group. They are drawn but never route targets.
+- **Seating rooms show in both tabs.** They belong to the event, but an organizer
+  laying out the building wants them in view, so the Venue tab offers the same
+  Seating panel when it is opened from an event.
+
 Routers: `venue-studio.js` (authoring, owner/admin), `venue-staff.js` (staff
 app: walk-test reports, sign posting, beacon installs; checkin role too),
 `venue-runtime.js` (public/attendee), `beacon-fleet-admin.js` (employees,

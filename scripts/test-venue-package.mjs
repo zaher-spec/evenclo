@@ -116,11 +116,35 @@ t('a seat group is placed through its room, and its place sits on the group\'s o
   assert.ok(place);
   assert.strictEqual(place.kind, 'seat');
   assert.strictEqual(place.label, 'S');
-  // Room-local metres treat the room's own canvas as 100 units wide (no
-  // plan_width_m column on seating_rooms); at aspect 2 that is 50 units tall.
-  // % box (40,40,20,10) -> local metres (40,20)-(60,25), then +5,+5 placed.
-  near(place.x, 55, 0.05);
-  assert.ok(Math.abs(place.y - 25) < 0.05 || Math.abs(place.y - 30) < 0.05, `expected the near edge of the row, got y=${place.y}`);
+  // Room-local metres treat the room's own canvas as 20 m wide, the venue
+  // editor's roomWidth() (no plan_width_m on seating_rooms); at aspect 2 that
+  // is 10 m deep. % box (40,40,20,10) -> local metres (8,4)-(12,5), then +5,+5.
+  near(place.x, 15, 0.05);
+  assert.ok(Math.abs(place.y - 9) < 0.05 || Math.abs(place.y - 10) < 0.05, `expected the near edge of the row, got y=${place.y}`);
+});
+
+t('a placed row draws one chair per seat, inside its box, in level metres', () => {
+  const base = makeBase();
+  const row = { ...group, kind: 'row', seat_count: 4 };
+  const pkg = buildEventPackage(base, { event: {}, groups: [row], seatingRooms, seatingPlacements, fenced: false });
+  const ch = pkg.features.features.find((f) => f.properties.feature_type === 'chairs');
+  assert.ok(ch, 'a chairs feature');
+  assert.strictEqual(ch.geometry.type, 'MultiPoint');
+  assert.strictEqual(ch.geometry.coordinates.length, 4);
+  // Box (8,4)-(12,5) placed +5,+5: chairs along y=9.5, x between 13 and 17.
+  for (const [x, y] of ch.geometry.coordinates) { assert.ok(x > 13 && x < 17, `x=${x}`); near(y, 9.5, 0.01); }
+  const off = buildEventPackage(base, { event: { seating_public: false }, groups: [row], seatingRooms, seatingPlacements, fenced: true });
+  assert.ok(!off.features.features.some((f) => f.properties.feature_type === 'chairs'), 'chairs follow seating_public');
+});
+
+t('a level outline is carried, and the navmesh walks inside it', () => {
+  const ring = [[0, 0], [50, 0], [0, 50], [0, 0]];
+  const base = buildVenueVersion({ venue, buildings, levels: [{ ...levels[0], outline: ring }], features, halls: [], placements: [] });
+  assert.deepStrictEqual(base.levels[0].outline, ring);
+  const v = base.navmesh.L1.v;
+  assert.ok(v.length >= 3);
+  for (const p of v) { const [x, y] = Array.isArray(p) ? p : [p.x, p.y]; assert.ok(x + y <= 50.01, `vertex ${x},${y} is outside the triangle`); }
+  assert.strictEqual(makeBase().levels[0].outline, null);
 });
 
 console.log('\nfencing');

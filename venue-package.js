@@ -34,7 +34,7 @@
 //   booths           = [{ id, code, hall_id, geometry, status, company_name,
 //                          exhibitor_id }]                 -- event_booth_units,
 //                        already joined to the exhibitor's company name
-//   groups           = [{ id, room_id, label, geometry, kind }]  -- seating_groups
+//   groups           = [{ id, room_id, label, geometry, kind, seat_count, style }]  -- seating_groups
 //   seatingRooms     = [{ id, name, plan_aspect }]               -- seating_rooms
 //                        (no plan_width_m column exists on this table -- see
 //                        the note by ROOM_LOCAL_WIDTH below)
@@ -52,6 +52,7 @@ import crypto from 'node:crypto';
 import { walkableArea, buildNavmesh, nearest as nearestOnMesh } from './navmesh.js';
 import { pctToMetres, applyPlacement, levelAffine } from './georef.js';
 import { boothOutline, cleanCut } from './booth-shape.js';
+import { seatPositions } from './seat-layout.js';
 
 const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
 const finite = (v) => Number.isFinite(num(v));
@@ -59,12 +60,15 @@ const deg2rad = (d) => (Number(d) || 0) * Math.PI / 180;
 
 // seating_rooms carries no plan_width_m (unlike tenant_venue_halls, which
 // does) -- a room has no physical size of its own until it is placed. So a
-// room's own percent canvas is treated as a 100-unit-wide local frame, and the
-// PLACEMENT's `scale` is what carries the whole conversion to real metres.
-// That mirrors what an organiser actually does: drag the room onto the level
-// and stretch it to the right size, exactly as today's hall placement does
-// the same job with a real plan_width_m as its starting point.
-const ROOM_LOCAL_WIDTH = 100;
+// room's own percent canvas is treated as a 20 m-wide local frame, and the
+// PLACEMENT's `scale` is what carries it to real metres. 20 is the venue
+// editor's `roomWidth()`: the outline the organiser drags there must be the
+// box the seats land in (it was 100 here, and every room's seats came out
+// five times the size of the room the organiser placed).
+const ROOM_LOCAL_WIDTH = 20;
+// A chair drawn on the map, in metres across (the seating plan's own chair is
+// a dot; this is its size on the floor).
+const CHAIR_M = 0.5;
 
 function pctBox(g) {
   const x = num(g && g.x) || 0, y = num(g && g.y) || 0;
@@ -134,6 +138,23 @@ function snapToMesh(mesh, candidates) {
 
 function featureCollection(features) {
   return { type: 'FeatureCollection', features };
+}
+
+function cleanOutline(o) {
+  return Array.isArray(o) && o.length >= 4 && o.every((p) => Array.isArray(p) && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1])))
+    ? o.map((p) => [Number(p[0]), Number(p[1])]) : null;
+}
+// The chairs of one placed group, as level-metre points: seat-layout.js's
+// percent-of-box positions laid on the group's (rotated, placed) box.
+function chairPoints(g, aspect, transform) {
+  const [tl, tr, , bl] = boxCornersLocalMetres(g.geometry, aspect, ROOM_LOCAL_WIDTH, false);
+  const box = pctBox(g.geometry);
+  const boxAspect = box.w && box.h ? (box.w * aspect) / box.h : 1;
+  return seatPositions(g.kind, g.seat_count, g.style, boxAspect).map((s) => {
+    const u = s.x / 100, v = s.y / 100;
+    const p = applyPlacement(transform, { x: tl.x + u * (tr.x - tl.x) + v * (bl.x - tl.x), y: tl.y + u * (tr.y - tl.y) + v * (bl.y - tl.y) });
+    return [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100];
+  });
 }
 
 function levelHeightM(level) {
@@ -223,10 +244,12 @@ export function buildVenueVersion({ venue, buildings, levels, features, halls, p
         ? level.viewbox.map(Number) : null,
       // The floor colour (migration 128), or null for the map's own.
       background: /^#[0-9a-f]{6}$/i.test(level.background || '') ? level.background : null,
+      // The floor's own shape (migration 130), a closed ring in level metres, or null for the rectangle.
+      outline: cleanOutline(level.outline),
     };
     outLevels.push(outLevel);
 
-    const mesh = buildNavmesh(walkableArea({ width_m: outLevel.width_m, height_m: heightM }, levelFeats));
+    const mesh = buildNavmesh(walkableArea({ width_m: outLevel.width_m, height_m: heightM, outline: outLevel.outline }, levelFeats));
     navmesh[level.id] = mesh;
 
     for (const f of levelFeats) allFeatures.push(toFeature(f));
@@ -338,6 +361,12 @@ export function buildEventPackage(base, opts) {
       type: 'Feature', geometry: polygon,
       properties: { id: `group:${g.id}`, level_id: placement.level_id, feature_type: 'seat_group', category: null, group_id: g.id, room_id: g.room_id, label: g.label },
     });
+    // Its chairs, one MultiPoint per group; size_m lets a viewer draw them in metres.
+    const chairs = chairPoints(g, (room && room.plan_aspect) || 1.5, placement.transform);
+    if (chairs.length) outFeatures.push({
+      type: 'Feature', geometry: { type: 'MultiPoint', coordinates: chairs },
+      properties: { id: `chairs:${g.id}`, level_id: placement.level_id, feature_type: 'chairs', category: null, group_id: g.id, size_m: CHAIR_M * ((placement.transform && Number(placement.transform.scale)) || 1) },
+    });
     outPlaces.push({
       id: `group:${g.id}`, kind: 'seat', label: g.label || null, label_ar: null, sub: null,
       category: null, level_id: placement.level_id, x: null, y: null,
@@ -355,7 +384,7 @@ export function buildEventPackage(base, opts) {
     const baseFeats = base.features.features
       .filter((f) => f.properties.level_id === levelId)
       .map((f) => ({ feature_type: f.properties.feature_type, category: f.properties.category, geometry: f.geometry, props: f.properties }));
-    outNavmesh[levelId] = buildNavmesh(walkableArea({ width_m: level.width_m, height_m: level.height_m }, baseFeats.concat(extras)));
+    outNavmesh[levelId] = buildNavmesh(walkableArea({ width_m: level.width_m, height_m: level.height_m, outline: level.outline }, baseFeats.concat(extras)));
   }
 
   // Now that every level's final mesh exists, snap the booth/seat places onto

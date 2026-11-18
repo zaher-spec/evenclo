@@ -106,7 +106,13 @@ const HEX = /^#[0-9a-f]{6}$/i;
 // OUR uploads (POST /venue-levels/:id/images), never a third-party URL.
 function cleanStyleProps(featureType, props) {
   const p = { ...props };
-  for (const k of ['fill', 'text_color']) if (p[k] != null && !HEX.test(String(p[k]))) delete p[k];
+  for (const k of ['fill', 'text_color', 'stroke']) if (p[k] != null && !HEX.test(String(p[k]))) delete p[k];
+  // Numbers that reach a paint expression: clamped, or dropped when not a number.
+  for (const [k, lo, hi] of [['opacity', 0, 1], ['stroke_opacity', 0, 1], ['stroke_width', 0, 20], ['size', 0.3, 6]]) {
+    if (p[k] == null) continue;
+    const n = Number(p[k]);
+    if (Number.isFinite(n)) p[k] = Math.min(hi, Math.max(lo, n)); else delete p[k];
+  }
   if (featureType !== 'image') return p;
   if (typeof p.url !== 'string' || p.url.length > 500 || !p.url.startsWith(assetUrlBase())) return null;
   const f = (v) => Math.min(0.95, Math.max(0, Number(v) || 0));
@@ -466,6 +472,20 @@ export default function venueStudioRoutes(pool) {
         }
       }
 
+      // The floor outline (130): 3 to 500 [x,y] level-metre points, stored closed; null clears it.
+      if (b.outline !== undefined) {
+        if (b.outline === null) put('outline', null);
+        else {
+          const ring = Array.isArray(b.outline) ? b.outline.slice(0, 501).map((p) => (Array.isArray(p) ? [Number(p[0]), Number(p[1])] : [NaN, NaN])) : [];
+          if (ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1]) ring.pop();
+          if (ring.length < 3 || ring.length > 500 || !ring.every((p) => p.every((n) => Number.isFinite(n) && Math.abs(n) < 1e6))) {
+            return res.status(400).json({ error: 'outline must be 3 to 500 [x, y] points in metres' });
+          }
+          const r = ring.map((p) => p.map((n) => Math.round(n * 100) / 100));
+          put('outline', JSON.stringify([...r, r[0]]));
+        }
+      }
+
       const aspect = b.plan_aspect !== undefined ? Math.min(6, Math.max(0.2, num(b.plan_aspect, 1.5))) : Number(level.plan_aspect) || 1.5;
       if (b.plan_aspect !== undefined) put('plan_aspect', aspect);
 
@@ -621,7 +641,7 @@ export default function venueStudioRoutes(pool) {
         .map((f) => cleanFeatureInput(f, types)).filter(Boolean);
       const w = Number(level.width_m) || 100;   // venue.html draws an unscaled level 100 m wide
       try {
-        res.json({ navmesh: buildNavmesh(walkableArea({ width_m: w, height_m: w / (Number(level.plan_aspect) || 1.5) }, feats)) });
+        res.json({ navmesh: buildNavmesh(walkableArea({ width_m: w, height_m: w / (Number(level.plan_aspect) || 1.5), outline: level.outline }, feats)) });
       } catch (e) {
         res.status(400).json({ error: 'Those shapes could not be turned into a walkable floor: ' + e.message });
       }
@@ -967,7 +987,7 @@ export default function venueStudioRoutes(pool) {
         pool.query(`SELECT id, name FROM tenant_venues WHERE tenant_id=$1 ORDER BY name`, [req.user.tenant_id]),
         pool.query(`SELECT * FROM event_map_features WHERE event_id=$1 ORDER BY sort_order, created_at`, [ev.id]),
         pool.query(`SELECT * FROM venue_anchors WHERE event_id=$1 ORDER BY created_at`, [ev.id]),
-        pool.query(`SELECT id, name FROM seating_rooms WHERE event_id=$1 ORDER BY name`, [ev.id]),
+        pool.query(`SELECT id, name, plan_aspect FROM seating_rooms WHERE event_id=$1 ORDER BY name`, [ev.id]),
         pool.query(`SELECT * FROM seating_placements WHERE event_id=$1`, [ev.id]),
         pool.query(`SELECT * FROM venue_route_reports WHERE event_id=$1 ORDER BY created_at DESC`, [ev.id]),
       ]);

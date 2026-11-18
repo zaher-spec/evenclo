@@ -303,7 +303,10 @@ function style() {
   const over = { 'text-allow-overlap': true, 'text-ignore-placement': true };
   // A shape the organizer coloured (props.fill) wears it, nearly solid.
   const own = (base) => ['case', ['has', 'fc'], ['to-color', ['get', 'fc']], base];
-  const ownO = (base) => ['case', ['has', 'fc'], 0.85, base];
+  const ownO = (base) => ['*', ['coalesce', ['get', 'op'], 1], ['case', ['has', 'fc'], 0.85, base]];
+  // Outline knobs (venue editor): colour, thickness, opacity; unset keeps the map's own.
+  const oc = (base) => ['case', ['has', 'oc'], ['to-color', ['get', 'oc']], base];
+  const oo = (base) => ['coalesce', ['get', 'oo'], ['case', ['has', 'oc'], 1, base]];
   return {
     version: 8,
     // MapLibre wants an absolute template; new URL() would escape its braces.
@@ -331,7 +334,8 @@ function style() {
       { id: 'floor', type: 'fill', source: 'floor', paint: { 'fill-color': ['case', ['has', 'bg'], ['to-color', ['get', 'bg']], c.surface] } },
       { id: 'floor-line', type: 'line', source: 'floor', paint: { 'line-color': c.text, 'line-opacity': 0.3, 'line-width': 1.5 } },
       { id: 'unit-fill', type: 'fill', source: 'feat', filter: isT('unit'), paint: { 'fill-color': own(['case', ['get', 'nw'], c.text, c.primary]), 'fill-opacity': ownO(['case', ['get', 'nw'], 0.1, 0.05]) } },
-      { id: 'unit-line', type: 'line', source: 'feat', filter: isT('unit'), paint: { 'line-color': c.text, 'line-opacity': 0.4, 'line-width': 1.2 } },
+      { id: 'unit-line', type: 'line', source: 'feat', filter: ['all', isT('unit', 'obstacle', 'fixture', 'closure', 'image'), ['any', isT('unit'), ['has', 'oc'], ['has', 'ow']]],
+        paint: { 'line-color': oc(c.text), 'line-opacity': oo(0.4), 'line-width': ['coalesce', ['get', 'ow'], 1.2] } },
       { id: 'obst-fill', type: 'fill', source: 'feat', filter: isT('obstacle', 'fixture'), paint: { 'fill-color': own(c.text), 'fill-opacity': ownO(0.12) } },
       { id: 'closure-fill', type: 'fill', source: 'feat', filter: isT('closure'), paint: { 'fill-color': own('#ef4444'), 'fill-opacity': ownO(0.18) } },
       { id: 'seat-fill', type: 'fill', source: 'feat', filter: isT('seat_group'), paint: { 'fill-color': c.accent, 'fill-opacity': 0.22 } },
@@ -342,8 +346,10 @@ function style() {
         // pk: in pick mode, a stand this vendor can take is the brightest thing on the floor.
         'fill-opacity': ['case', ['boolean', ['get', 'off'], false], 0.04, ['boolean', ['get', 'pk'], false], 0.6, ['match', ['get', 'st'], 'blocked', 0.07, 'sold', 0.2, 0.14]] } },
       { id: 'booth-line', type: 'line', source: 'feat', filter: isT('booth', 'obstacle', 'seat_group'), paint: { 'line-color': c.text, 'line-opacity': 0.45, 'line-width': 1 } },
-      { id: 'wall', type: 'line', source: 'feat', filter: isT('wall'), paint: { 'line-color': c.text, 'line-opacity': 0.75, 'line-width': 2.5 } },
-      { id: 'opening', type: 'line', source: 'feat', filter: isT('opening'), paint: { 'line-color': c.accent, 'line-width': 3 } },
+      { id: 'wall', type: 'line', source: 'feat', filter: isT('wall'), paint: { 'line-color': oc(c.text), 'line-opacity': oo(0.75), 'line-width': 2.5 } },
+      { id: 'opening', type: 'line', source: 'feat', filter: ['all', isT('opening'), ['!=', ['geometry-type'], 'Point']], paint: { 'line-color': oc(c.accent), 'line-opacity': oo(1), 'line-width': 3 } },
+      // Each chair of a placed seating room; its radius (cr, metres) is set to the floor's scale in drawLevel.
+      { id: 'chair', type: 'circle', source: 'feat', filter: isT('chairs'), paint: { 'circle-color': c.text, 'circle-opacity': 0.55, 'circle-radius': 2 } },
       { id: 'unit-label', type: 'symbol', source: 'feat', filter: ['all', isT('unit'), ['has', 'lbl']],
         layout: { 'text-field': ['get', 'lbl'], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-max-width': 8 },
         paint: Object.assign({}, halo, { 'text-color': ['case', ['has', 'tc'], ['to-color', ['get', 'tc']], c.text] }) },
@@ -371,7 +377,8 @@ function style() {
       { id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 10 } },
       { id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': c.primary, 'line-width': 5.5 } },
       { id: 'pt-circle', type: 'symbol', source: 'pts', filter: ['!=', ['get', 'k'], 'anchor'],
-        layout: { 'icon-image': ['concat', 'vv:', ['get', 'k'], ':', ['get', 'g']], 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
+        layout: { 'icon-image': ['concat', 'vv:', ['get', 'k'], ':', ['get', 'g'], ':', ['coalesce', ['get', 'fc'], '']], 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+        paint: { 'icon-opacity': ['coalesce', ['get', 'op'], 1] } },
       { id: 'pt-name', type: 'symbol', source: 'pts', filter: ['all', ['!=', ['get', 'k'], 'conn'], ['has', 'lbl']], minzoom: 24,
         layout: { 'text-field': ['get', 'lbl'], 'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-offset': [0, 1.5], 'text-anchor': 'top', 'text-optional': true },
         paint: Object.assign({ 'text-color': c.text }, halo) },
@@ -400,9 +407,10 @@ function initMap() {
   // a broken page: the vector layers still draw.
   map.on('error', () => {});
   map.on('styleimagemissing', (e) => {
-    const m = /^vv:([a-z]+):(.*)$/.exec(e.id);
-    // The organizer's pictogram (venue-icons.js) when the point has one, else the old letter glyph.
-    const fill = m && (m[1] === 'conn' ? C.colors.text : C.colors.primary);
+    const m = /^vv:([a-z]+):([^:]*):(#[0-9a-f]{6})?$/i.exec(e.id);
+    // The organizer's pictogram (venue-icons.js) when the point has one, else the old letter glyph;
+    // on the disc colour the organizer picked, else the event's.
+    const fill = m && (m[3] || (m[1] === 'conn' ? C.colors.text : C.colors.primary));
     if (m && !map.hasImage(e.id)) map.addImage(e.id, (ICONS[m[2]] && iconImageData(m[2], fill, '#ffffff')) || iconImage(m[2], fill), { pixelRatio: 2 });
   });
   map.on('click', onMapClick);
@@ -442,7 +450,7 @@ function drawImages(lv, aff) {
     croppedImageUrl(p.url, p.crop).then((url) => {
       if (st.level !== want || map.getSource(id)) return;
       map.addSource(id, { type: 'image', url, coordinates: corners });
-      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0 } }, 'unit-fill');
+      map.addLayer({ id, type: 'raster', source: id, paint: { 'raster-fade-duration': 0, 'raster-opacity': Number.isFinite(p.opacity) ? p.opacity : 1 } }, 'unit-fill');
     });
   }
 }
@@ -548,6 +556,9 @@ function drawFeat() {
     const props = { id: p.id, ft: p.feature_type, nw: STAFF.test(p.category || '') };
     if (HEX.test(p.fill || '')) props.fc = p.fill;            // the organizer's colours (venue editor)
     if (HEX.test(p.text_color || '')) props.tc = p.text_color;
+    if (HEX.test(p.stroke || '')) props.oc = p.stroke;
+    for (const [k, a] of [['stroke_width', 'ow'], ['stroke_opacity', 'oo'], ['opacity', 'op']]) if (Number.isFinite(p[k])) props[a] = p[k];
+    if (p.feature_type === 'chairs') props.cr = (Number(p.size_m) || 0.5) / 2;
     const l = nm(p) || (p.feature_type === 'seat_group' ? p.label : '');
     if (l && p.feature_type !== 'obstacle' && p.feature_type !== 'wall') props.lbl = l;
     if (p.feature_type === 'booth') {
@@ -592,16 +603,20 @@ function drawLevel(fit) {
   const k = 512 / 360, sec = 1 / Math.cos(aff[3] * Math.PI / 180);
   const ppm0 = st.ppm0 = Math.hypot(aff[1] * k, aff[4] * k * sec) || 1;
 
-  map.getSource('floor').setData({ type: 'Feature', properties: HEX.test(lv.background || '') ? { bg: lv.background } : {}, geometry: { type: 'Polygon', coordinates: [box.corners.concat([box.corners[0]])] } });
+  const floorRing = Array.isArray(lv.outline) && lv.outline.length >= 4 ? lv.outline.map(([x, y]) => ll(aff, x, y)) : box.corners.concat([box.corners[0]]);
+  map.getSource('floor').setData({ type: 'Feature', properties: HEX.test(lv.background || '') ? { bg: lv.background } : {}, geometry: { type: 'Polygon', coordinates: [floorRing] } });
   // The dim mask's outer edge: far enough out that no pan reaches it.
   const bb = bboxOf(box.corners), dx = (bb[1][0] - bb[0][0]) * 30, dy = (bb[1][1] - bb[0][1]) * 30;
   st.far = [[bb[0][0] - dx, bb[0][1] - dy], [bb[1][0] + dx, bb[0][1] - dy], [bb[1][0] + dx, bb[1][1] + dy], [bb[0][0] - dx, bb[1][1] + dy], [bb[0][0] - dx, bb[0][1] - dy]];
   drawFeat();
 
   const pts = [];
+  const fprops = new Map(((pkg.features && pkg.features.features) || []).map((f) => [f.properties && f.properties.id, f.properties || {}]));
   for (const p of pkg.places || []) {
     if (p.level_id !== lv.id || p.kind !== 'amenity' || !Number.isFinite(p.x)) continue;
-    pts.push({ type: 'Feature', properties: { k: 'amenity', pid: p.id, g: ICONS[p.category] ? p.category : GLYPH[p.category] || '•', lbl: lbl(p) }, geometry: { type: 'Point', coordinates: ll(aff, p.x, p.y) } });
+    const fp = fprops.get(p.feature_id) || {};
+    pts.push({ type: 'Feature', properties: { k: 'amenity', pid: p.id, g: ICONS[p.category] ? p.category : GLYPH[p.category] || '•', lbl: lbl(p),
+      fc: HEX.test(fp.fill || '') ? fp.fill : '', sz: Number.isFinite(fp.size) ? fp.size : 1, op: Number.isFinite(fp.opacity) ? fp.opacity : 1 }, geometry: { type: 'Point', coordinates: ll(aff, p.x, p.y) } });
   }
   for (const a of pkg.anchors || []) {
     if (a.level_id !== lv.id) continue;
@@ -647,7 +662,8 @@ function drawLevel(fit) {
     // above. Words that would be too small to read drop out; pictures stay.
     const grow = (base, lo) => ['interpolate', ['exponential', 2], ['zoom'], z0 - 2, base * (lo || 0.25), z0, base, z0 + 3, base * 2.2];
     for (const [id, size] of [['unit-label', 13], ['booth-label', 11], ['booth-name', 11], ['booth-code', 10], ['pt-name', 11]]) map.setLayoutProperty(id, 'text-size', grow(size));
-    map.setLayoutProperty('pt-circle', 'icon-size', grow(1, 0.45));
+    map.setLayoutProperty('pt-circle', 'icon-size', ['interpolate', ['exponential', 2], ['zoom'], z0 - 2, ['*', ['coalesce', ['get', 'sz'], 1], 0.45], z0, ['coalesce', ['get', 'sz'], 1], z0 + 3, ['*', ['coalesce', ['get', 'sz'], 1], 2.2]]);
+    map.setPaintProperty('chair', 'circle-radius', ['interpolate', ['exponential', 2], ['zoom'], 0, ['*', ['get', 'cr'], ppm0], 24, ['*', ['get', 'cr'], ppm0 * 16777216]]);
     map.setLayoutProperty('anchor', 'text-size', grow(14, 0.45));
     map.setLayerZoomRange('unit-label', Math.max(0, z0 - 1), 24);
   }

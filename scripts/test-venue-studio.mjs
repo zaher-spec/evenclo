@@ -150,6 +150,20 @@ await t('georef fit is stored with an RMSE', async () => {
   level = r.data;
 });
 
+await t('a floor outline is stored closed, refused when malformed, and cleared by null', async () => {
+  let r = await call(token, 'PATCH', `/venue-levels/${level.id}`, { outline: [[0, 0], [40, 0], [0, 26.6]] });
+  eq(r.status, 200);
+  eq(JSON.stringify(r.data.outline), JSON.stringify([[0, 0], [40, 0], [0, 26.6], [0, 0]]));
+  for (const bad of [[[0, 0], [1, 1]], [[0, 0], [1, 'x'], [2, 2]], 'square']) {
+    r = await call(token, 'PATCH', `/venue-levels/${level.id}`, { outline: bad });
+    eq(r.status, 400, `refuses ${JSON.stringify(bad)}`);
+  }
+  r = await call(token, 'PATCH', `/venue-levels/${level.id}`, { outline: null });
+  eq(r.status, 200);
+  eq(r.data.outline, null);
+  level = r.data;
+});
+
 await t('a rev-mismatched feature save 409s', async () => {
   const r = await call(token, 'PUT', `/venue-levels/${level.id}/features`, { rev: 999, features: [] });
   eq(r.status, 409);
@@ -160,7 +174,8 @@ await t('bulk feature save cleans and stores geometry, bumps rev', async () => {
   const r = await call(token, 'PUT', `/venue-levels/${level.id}/features`, {
     rev: level.rev,
     features: [
-      { feature_type: 'unit', geometry: { type: 'Polygon', coordinates: [[[0, 0], [40, 0], [40, 26.6], [0, 26.6], [0, 0]]] }, name: 'Hall A' },
+      { feature_type: 'unit', geometry: { type: 'Polygon', coordinates: [[[0, 0], [40, 0], [40, 26.6], [0, 26.6], [0, 0]]] }, name: 'Hall A',
+        props: { stroke: 'red;x', stroke_width: 99, opacity: 'lots', stroke_opacity: 0.5, size: 0 } },
       { feature_type: 'opening', category: 'entrance', geometry: { type: 'LineString', coordinates: [[0, 10], [0, 12]] } },
       { feature_type: 'not_a_real_type', geometry: { type: 'Point', coordinates: [1, 1] } },
       { feature_type: 'wall', geometry: { type: 'LineString', coordinates: [[NaN, 0], [1, 1]] } },
@@ -169,6 +184,9 @@ await t('bulk feature save cleans and stores geometry, bumps rev', async () => {
   eq(r.status, 200);
   eq(r.data.rev, level.rev + 1);
   eq(r.data.features.length, 2, 'the bogus type and the NaN geometry were dropped');
+  const hall = r.data.features.find((f) => f.name === 'Hall A');
+  const sorted = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).sort()));   // jsonb reorders keys
+  eq(sorted(hall.props), sorted({ stroke_width: 20, stroke_opacity: 0.5, size: 0.3 }), 'style props are hex or clamped numbers, nothing else');
   featRev = r.data.rev;
 });
 

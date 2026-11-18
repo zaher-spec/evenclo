@@ -88,6 +88,10 @@ section.blk h3 { font-size:12.5px; font-weight:600; margin-bottom:4px; }
 .vs-icons button { width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; border:1px solid rgba(255,255,255,.18); border-radius:7px; background:rgba(255,255,255,.06); color:#F1EDF3; cursor:pointer; }
 .vs-icons button:hover { background:rgba(255,255,255,.16); }
 .vs-icons button[aria-pressed="true"] { background:#F1EDF3; color:#3a2451; border-color:#F1EDF3; }
+.vs-icons-lt { margin:4px 0 2px; }
+.vs-icons-lt button { border-color:var(--border); background:var(--surface); color:var(--text); }
+.vs-icons-lt button:hover { background:var(--surface2); }
+.vs-icons-lt button[aria-pressed="true"] { background:var(--purple2); color:#fff; border-color:var(--purple2); }
 .vs-banner { display:none; position:absolute; top:10px; inset-inline:10px; z-index:3; }
 .vs-ctx { position:absolute; z-index:6; background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:0 10px 30px rgba(20,16,27,.2); padding:4px; min-width:190px; }
 .vs-ctx button { display:flex; width:100%; min-height:44px; align-items:center; padding:0 12px; border:0; background:none; font:inherit; text-align:start; border-radius:7px; cursor:pointer; color:var(--text); }
@@ -279,10 +283,10 @@ const TOOLS = {
   room:      ['Place a seating room', '<rect x="3" y="3" width="14" height="14" rx="1"/><circle cx="7.5" cy="8" r="1"/><circle cx="12.5" cy="8" r="1"/><circle cx="7.5" cy="12.5" r="1"/><circle cx="12.5" cy="12.5" r="1"/>'],
   routepin:  ['Drop a route start', '<path d="M10 18s5-5 5-9a5 5 0 00-10 0c0 4 5 9 5 9z"/><circle cx="10" cy="9" r="1.6"/>'],
 };
-const TOOLBAR = { venue: ['select','polygon','rectangle','shape','pen','line','image','point','connector','label','route','|','hall','scale','georef'],
+const TOOLBAR = { venue: ['select','polygon','rectangle','shape','pen','line','image','point','connector','label','route','|','hall','room','scale','georef'],
                   event: ['select','polygon','rectangle','shape','pen','line','image','point','label','|','anchor','room','routepin'] };
 const PANELS = {
-  venue: [['inspect','Selection'], ['level','Level'], ['place','Halls'], ['scale','Scale'], ['georef','Georeference'], ['import','Import'], ['checks','Checks']],
+  venue: [['inspect','Selection'], ['level','Level'], ['place','Halls'], ['rooms','Seating'], ['scale','Scale'], ['georef','Georeference'], ['import','Import'], ['checks','Checks']],
   event: [['package','Package'], ['inspect','Selection'], ['closures','Event features'], ['rooms','Seating'], ['signs','Signs'], ['route','Route tester'], ['issues','Issues'], ['footfall','Footfall']],
 };
 const READONLY_PANELS = { venue: ['checks'], event: ['signs', 'issues'] };
@@ -427,6 +431,7 @@ function boothFeatures() {
     const pr = f.properties || {};
     if (pr.level_id !== S.levelId) continue;
     if (pr.feature_type === 'seat_group') out.push({ type:'Feature', geometry:f.geometry, properties:{ kind:'seat', label:pr.label || '' } });
+    else if (pr.feature_type === 'chairs') out.push({ type:'Feature', geometry:f.geometry, properties:{ kind:'chair', size_m:Number(pr.size_m) || 0.5 } });
     else if (pr.feature_type === 'booth' && !S.booths.length) out.push({ type:'Feature', geometry:f.geometry, properties:{ kind:'booth', label:pr.code || '', status:pr.status || '', company:pr.company_name || '' } });
   }
   return out;
@@ -460,7 +465,7 @@ function allPlacements() {
     const t = hallTransform(h);
     if (t) out.push({ kind:'hall', id:h.id, name:h.name, t, W:Number(h.plan_width_m) || 60, A:Number(h.plan_aspect) || 1.5 });
   }
-  if (S.mode === 'event' && S.eventData) {
+  if (S.eventData) {
     for (const r of S.eventData.seating_rooms || []) {
       const live = S.place && S.place.kind === 'room' && S.place.id === r.id ? S.place.t : null;
       const sp = (S.eventData.seating_placements || []).find(x => x.seating_room_id === r.id);
@@ -517,7 +522,10 @@ function addLayers() {
   L({ id:'heat', type:'heatmap', source:'heat', paint:{ 'heatmap-weight':['get', 'w'], 'heatmap-radius':['interpolate', ['linear'], ['zoom'], 16, 12, 22, 60], 'heatmap-opacity':.7 } });
   // A shape's own colour (props.fill) when it has one, drawn nearly solid.
   const fillC = (base) => selC(['to-color', ['get', 'fc'], base]);
-  const fillO = (o) => ['case', ['!=', ['get', 'fc'], ''], dimO(.85), dimO(o)];
+  // props.opacity scales whatever the shape draws; outline props (stroke, stroke_width, stroke_opacity) are their own.
+  const opM = (e) => ['*', ['coalesce', ['get', 'op'], 1], e];
+  const fillO = (o) => opM(['case', ['!=', ['get', 'fc'], ''], dimO(.85), dimO(o)]);
+  const ptSz = ['coalesce', ['get', 'sz'], 1];
   L({ id:'f-unit', type:'fill', source:'feat', filter:['all', isPoly, byFt('unit')], paint:{ 'fill-color':fillC(C.pu), 'fill-opacity':fillO(.07) } });
   L({ id:'f-obst', type:'fill', source:'feat', filter:['all', isPoly, byFt('obstacle', 'fixture')], paint:{ 'fill-color':fillC(C.tx2), 'fill-opacity':fillO(.28) } });
   L({ id:'f-closure', type:'fill', source:'feat', filter:['all', isPoly, byFt('closure')], paint:{ 'fill-color':fillC(C.er), 'fill-opacity':fillO(.22) } });
@@ -525,16 +533,21 @@ function addLayers() {
   L({ id:'f-img', type:'fill', source:'feat', filter:['all', isPoly, byFt('image')], paint:{ 'fill-color':C.em, 'fill-opacity':['case', ['==', ['get', 'sel'], 1], .12, .002] } });
   L({ id:'b-fill', type:'fill', source:'booths', filter:['==', ['get', 'kind'], 'booth'],
       paint:{ 'fill-color':['match', ['get', 'status'], 'sold', C.pu, 'held', C.wn, 'awaiting_payment', C.wn, 'blocked', C.tx3, C.em], 'fill-opacity':.22 } });
-  L({ id:'b-line', type:'line', source:'booths', paint:{ 'line-color':['case', ['==', ['get', 'kind'], 'seat'], C.tx2, C.em], 'line-width':1.2 } });
+  // Chairs are metres across, so their radius doubles per zoom like a wall's width.
+  L({ id:'b-chair', type:'circle', source:'booths', filter:['==', ['get', 'kind'], 'chair'], paint:{ 'circle-color':C.tx2, 'circle-stroke-color':'#fff', 'circle-stroke-width':.6,
+      'circle-radius':['interpolate', ['exponential', 2], ['zoom'], ...[12, 14, 16, 18, 20, 22, 24].flatMap(z => [z, ['max', 1, ['*', ['get', 'r0'], Math.pow(2, z)]]])] } });
+  L({ id:'b-line', type:'line', source:'booths', filter:['!=', ['get', 'kind'], 'chair'], paint:{ 'line-color':['case', ['==', ['get', 'kind'], 'seat'], C.tx2, C.em], 'line-width':1.2 } });
   L({ id:'x-feat', type:'fill-extrusion', source:'feat', minzoom:18, filter:['all', isPoly, byFt('obstacle', 'fixture')], layout:{ visibility:'none' },
       paint:{ 'fill-extrusion-color':C.tx2, 'fill-extrusion-height':1.2, 'fill-extrusion-opacity':.7 } });
   L({ id:'x-booth', type:'fill-extrusion', source:'booths', minzoom:18, filter:['==', ['get', 'kind'], 'booth'], layout:{ visibility:'none' },
       paint:{ 'fill-extrusion-color':C.em, 'fill-extrusion-height':2.5, 'fill-extrusion-opacity':.6 } });
   L({ id:'p-fill', type:'fill', source:'place', paint:{ 'fill-color':C.pu, 'fill-opacity':['case', ['==', ['get', 'active'], 1], .1, .03] } });
   L({ id:'p-line', type:'line', source:'place', paint:{ 'line-color':['case', ['==', ['get', 'active'], 1], C.em, C.pu], 'line-width':['case', ['==', ['get', 'active'], 1], 2.5, 1.5], 'line-dasharray':[3, 2] } });
-  L({ id:'f-line', type:'line', source:'feat', filter:['all', isPoly], paint:{ 'line-color':selC(['match', ['get', 'ft'], 'closure', C.er, 'obstacle', C.tx2, C.pu]), 'line-width':['case', ['==', ['get', 'sel'], 1], 2.5, 1.3], 'line-opacity':dimO(1) } });
+  L({ id:'f-line', type:'line', source:'feat', filter:['all', isPoly, ['any', ['!=', ['get', 'ft'], 'image'], ['==', ['get', 'sel'], 1]]], paint:{ 'line-color':selC(['to-color', ['get', 'oc'], ['match', ['get', 'ft'], 'closure', C.er, 'obstacle', C.tx2, C.pu]]),
+      'line-width':['case', ['==', ['get', 'sel'], 1], ['max', 2.5, ['coalesce', ['get', 'ow'], 1.3]], ['coalesce', ['get', 'ow'], 1.3]], 'line-opacity':['*', ['coalesce', ['get', 'oo'], 1], dimO(1)] } });
+  L({ id:'f-img-line', type:'line', source:'feat', filter:['all', isPoly, byFt('image'), ['>', ['coalesce', ['get', 'ow'], 0], 0]], paint:{ 'line-color':['to-color', ['get', 'oc'], C.tx], 'line-width':['coalesce', ['get', 'ow'], 0], 'line-opacity':['coalesce', ['get', 'oo'], 1] } });
   L({ id:'f-wall', type:'line', source:'feat', filter:['all', isLine], layout:{ 'line-cap':'round', 'line-join':'round' },
-      paint:{ 'line-color':selC(['match', ['get', 'ft'], 'opening', C.ok, C.tx]), 'line-width':wallWidth, 'line-opacity':dimO(.9) } });
+      paint:{ 'line-color':selC(['to-color', ['get', 'oc'], ['match', ['get', 'ft'], 'opening', C.ok, C.tx]]), 'line-width':wallWidth, 'line-opacity':['*', ['coalesce', ['get', 'oo'], 1], opM(dimO(.9))] } });
   L({ id:'prop-fill', type:'fill', source:'proposal', filter:isPoly, paint:{ 'fill-color':C.em, 'fill-opacity':.08 } });
   L({ id:'prop-line', type:'line', source:'proposal', filter:notPt, paint:{ 'line-color':C.em, 'line-width':1.6, 'line-dasharray':[2, 2] } });
   L({ id:'prop-pt', type:'circle', source:'proposal', filter:isPt, paint:{ 'circle-radius':6, 'circle-color':'#fff', 'circle-stroke-color':C.em, 'circle-stroke-width':2 } });
@@ -544,13 +557,13 @@ function addLayers() {
   L({ id:'places', type:'circle', source:'places', paint:{ 'circle-radius':4, 'circle-color':C.pu, 'circle-stroke-color':'#fff', 'circle-stroke-width':1.5 } });
   L({ id:'places-l', type:'symbol', source:'places', minzoom:19, layout:{ 'text-field':['get', 'label'], 'text-font':FONT, 'text-size':11, 'text-offset':[0, 1.1], 'text-anchor':'top', 'text-optional':true }, paint:{ 'text-color':C.tx2, 'text-halo-color':'#fff', 'text-halo-width':1.4 } });
   L({ id:'f-pt', type:'circle', source:'feat', filter:isPt, paint:{
-      'circle-radius':['match', ['get', 'ft'], 'label', 4, 11],
-      'circle-color':['case', ['==', ['get', 'sel'], 1], C.em, ['match', ['get', 'ft'], 'connector', C.pu, 'opening', C.ok, 'label', C.tx3, '#fff']],
-      'circle-stroke-color':['match', ['get', 'ft'], 'connector', '#fff', 'opening', '#fff', C.pu], 'circle-stroke-width':1.8, 'circle-opacity':dimO(1), 'circle-stroke-opacity':dimO(1) } });
+      'circle-radius':['*', ptSz, ['match', ['get', 'ft'], 'label', 4, 11]],
+      'circle-color':['case', ['==', ['get', 'sel'], 1], C.em, ['to-color', ['get', 'fc'], ['match', ['get', 'ft'], 'connector', C.pu, 'opening', C.ok, 'label', C.tx3, '#fff']]],
+      'circle-stroke-color':['to-color', ['get', 'oc'], ['match', ['get', 'ft'], 'connector', '#fff', 'opening', '#fff', C.pu]], 'circle-stroke-width':['coalesce', ['get', 'ow'], 1.8], 'circle-opacity':opM(dimO(1)), 'circle-stroke-opacity':['*', ['coalesce', ['get', 'oo'], 1], opM(dimO(1))] } });
   // A point with a pictogram draws it on its disc; white on a filled disc, purple on a white one.
-  L({ id:'f-icon', type:'symbol', source:'feat', filter:['all', isPt, ['!=', ['get', 'icon'], '']], layout:{ 'icon-allow-overlap':true, 'icon-ignore-placement':true, 'icon-size':.95,
-      'icon-image':['concat', 'vi:', ['get', 'icon'], ':', ['case', ['any', ['==', ['get', 'sel'], 1], ['==', ['get', 'ft'], 'connector'], ['==', ['get', 'ft'], 'opening']], 'w', 'p']] },
-      paint:{ 'icon-opacity':dimO(1) } });
+  L({ id:'f-icon', type:'symbol', source:'feat', filter:['all', isPt, ['!=', ['get', 'icon'], '']], layout:{ 'icon-allow-overlap':true, 'icon-ignore-placement':true, 'icon-size':['*', .95, ptSz],
+      'icon-image':['concat', 'vi:', ['get', 'icon'], ':', ['case', ['any', ['==', ['get', 'sel'], 1], ['!=', ['get', 'fc'], ''], ['==', ['get', 'ft'], 'connector'], ['==', ['get', 'ft'], 'opening']], 'w', 'p']] },
+      paint:{ 'icon-opacity':opM(dimO(1)) } });
   L({ id:'f-glyph', type:'symbol', source:'feat', filter:['all', isPt, ['!=', ['get', 'ft'], 'label'], ['==', ['get', 'icon'], '']], layout:{ 'text-field':['get', 'glyph'], 'text-font':FONT, 'text-size':9.5, 'text-allow-overlap':true, 'text-ignore-placement':true },
       paint:{ 'text-color':['match', ['get', 'ft'], 'connector', '#fff', 'opening', '#fff', C.pu] } });
   L({ id:'f-name', type:'symbol', source:'feat', layout:{ 'text-field':['get', 'name'], 'text-font':FONT, 'text-size':['match', ['get', 'ft'], 'label', 13, 11.5],
@@ -600,6 +613,14 @@ map.on('styleimagemissing', e => {
   const img = m && iconImageData(m[1], null, m[2] === 'w' ? '#ffffff' : C.pu);
   if (img && !map.hasImage(e.id)) map.addImage(e.id, img, { pixelRatio:2 });
 });
+// The organizer's outline, opacity and size knobs, only when set (an unset one keeps the layer's own default).
+function styleOf(p) {
+  const o = {};
+  if (!p) return o;
+  if (p.stroke) o.oc = p.stroke;
+  for (const [k, a] of [['stroke_width', 'ow'], ['stroke_opacity', 'oo'], ['opacity', 'op'], ['size', 'sz']]) if (Number.isFinite(p[k])) o[a] = p[k];
+  return o;
+}
 function glyphOf(f) {
   if (f.feature_type === 'connector') return (CONNECTOR_KINDS.find(k => k[0] === (f.props && f.props.kind)) || ['', 'ST'])[1].slice(0, 2).toUpperCase();
   const a = AMENITIES.find(k => k[0] === f.category);
@@ -613,7 +634,7 @@ function renderMap() {
   const c = affineOf(l), W = widthOf(l), H = heightOf(l);
   const lat = applyAffine(c, { x:W / 2, y:H / 2 }).lat;
   const w0k = 1 / (78271.517 * Math.cos(lat * Math.PI / 180));
-  const box = [[0, 0], [W, 0], [W, H], [0, H], [0, 0]].map(([x, y]) => ll(c, { x, y }));
+  const box = (Array.isArray(l.outline) && l.outline.length >= 4 ? l.outline : [[0, 0], [W, 0], [W, H], [0, H], [0, 0]]).map(([x, y]) => ll(c, { x, y }));
   set('frame', [{ type:'Feature', geometry:{ type:'Polygon', coordinates:[box] }, properties:{} }]);
   if (map.getLayer('frame-fill')) map.setPaintProperty('frame-fill', 'fill-color', l.background || C.paper);
   // Real lng/lat only on a georeferenced level; elsewhere the frame is synthetic and streets would float.
@@ -634,14 +655,16 @@ function renderMap() {
     if (ft === 'wall' || ft === 'opening') return S.layers.walls;
     return S.layers.units;
   };
-  set('feat', levelFeats().filter(f => f.id !== S.editing && f.geometry && show(f)).map(f => ({
+  // A shape being edited is drawn by Terra Draw instead; a point stays, so its icon's size and colour show while it is picked.
+  set('feat', levelFeats().filter(f => f.geometry && (f.id !== S.editing || f.geometry.type === 'Point') && show(f)).map(f => ({
     type:'Feature', geometry:toLngLatGeometry(f.geometry, c),
     properties:{ id:f.id, ft:f.feature_type, cat:f.category || '', name:f.name || '', scope:f.scope,
       sel:S.sel.has(f.id) ? 1 : 0, dim:f.scope === S.mode ? 0 : 1, glyph:glyphOf(f),
-      fc:(f.props && f.props.fill) || '', tc:(f.props && f.props.text_color) || '', icon:iconKey(f),
+      fc:(f.props && f.props.fill) || '', tc:(f.props && f.props.text_color) || '', icon:iconKey(f), ...styleOf(f.props),
       w0:(Number(f.props && f.props.thickness) || (f.feature_type === 'opening' ? 0.3 : 0.2)) * w0k },
   })));
-  set('booths', S.layers.booths ? boothFeatures().map(f => ({ ...f, geometry:toLngLatGeometry(f.geometry, c) })) : []);
+  set('booths', S.layers.booths ? boothFeatures().map(f => ({ ...f, geometry:toLngLatGeometry(f.geometry, c),
+    properties:f.properties.kind === 'chair' ? { ...f.properties, r0:f.properties.size_m / 2 * w0k } : f.properties })) : []);
   const pl = allPlacements();
   set('place', pl.map(p => ({ type:'Feature', geometry:toLngLatGeometry({ type:'Polygon', coordinates:[placeRing(p)] }, c),
     properties:{ id:p.id, kind:p.kind, name:p.name, active:S.place && S.place.id === p.id ? 1 : 0 } })));
@@ -823,6 +846,8 @@ function ensureDraw() {
                    selectedPointColor:C.em, selectionPointColor:'#ffffff', selectionPointOutlineColor:C.em, selectionPointWidth:coarse ? 9 : 6, midPointColor:C.puL } }),
         new td.TerraDrawPolygonMode({ snapping, styles:{ fillColor:C.pu, fillOpacity:.12, outlineColor:C.pu, outlineWidth:2, closingPointColor:C.em, snappingPointColor:C.em } }),
         new td.TerraDrawRectangleMode({ styles:{ fillColor:C.pu, fillOpacity:.12, outlineColor:C.pu, outlineWidth:2 } }),
+        // Never a drawing tool (points are placed by our own click); select mode needs it to hold and drag one.
+        new td.TerraDrawPointMode({ styles:{ pointColor:C.em, pointWidth:4, pointOutlineColor:'#fff', pointOutlineWidth:1.5 } }),
         new td.TerraDrawLineStringMode({ snapping, styles:{ lineStringColor:C.tx, lineStringWidth:3, closingPointColor:C.em, snappingPointColor:C.em } }),
       ],
     });
@@ -1110,6 +1135,7 @@ function syncImages(l, c) {
     const coords = imageCorners(f.geometry.coordinates[0]).map(p => ll(c, { x:p[0], y:p[1] }));
     const key = f.props.url + '|' + JSON.stringify(f.props.crop || {});
     const src = map.getSource(id);
+    if (map.getLayer(id)) map.setPaintProperty(id, 'raster-opacity', Number.isFinite(f.props.opacity) ? f.props.opacity : 1);
     if (src && imgOn.get(id) === key) { src.setCoordinates(coords); continue; }
     imgOn.set(id, key);
     croppedImageUrl(f.props.url, f.props.crop).then(url => {
@@ -1117,7 +1143,7 @@ function syncImages(l, c) {
       const now = imageCorners((S.features.find(x => x.id === f.id) || f).geometry.coordinates[0]).map(p => ll(affineOf(lvl()), { x:p[0], y:p[1] }));
       const s = map.getSource(id);
       if (s) s.updateImage({ url, coordinates:now });
-      else { map.addSource(id, { type:'image', url, coordinates:now }); map.addLayer({ id, type:'raster', source:id, paint:{ 'raster-fade-duration':0 } }, 'f-unit'); }
+      else { const o = (S.features.find(x => x.id === f.id) || f).props.opacity; map.addSource(id, { type:'image', url, coordinates:now }); map.addLayer({ id, type:'raster', source:id, paint:{ 'raster-fade-duration':0, 'raster-opacity':Number.isFinite(o) ? o : 1 } }, 'f-unit'); }
     });
   }
   for (const id of [...imgOn.keys()]) if (!want.has(id)) {
@@ -1157,7 +1183,7 @@ function scheduleRoute() { if (S.vr && S.vr.b) { clearTimeout(vrT); vrT = setTim
 function vrPayload() {
   const out = levelFeats(S.vr.level_id).filter(f => f.scope === 'venue')
     .map(f => ({ feature_type:f.feature_type, category:f.category, geometry:f.geometry, props:f.feature_type === 'wall' ? { thickness:(f.props || {}).thickness } : {} }));
-  for (const b of boothFeatures()) out.push({ feature_type:b.properties.kind === 'seat' ? 'seat_group' : 'booth', geometry:b.geometry, props:{} });
+  for (const b of boothFeatures().filter(b => b.properties.kind !== 'chair')) out.push({ feature_type:b.properties.kind === 'seat' ? 'seat_group' : 'booth', geometry:b.geometry, props:{} });
   return out;
 }
 async function routeNow() {
@@ -1577,6 +1603,7 @@ async function savePlace() {
       const i = list.findIndex(x => x.seating_room_id === p.id);
       const row = { seating_room_id:p.id, level_id:S.levelId, transform:{ ...p.t } };
       if (i >= 0) list[i] = row; else list.push(row);
+      await refreshPreview();
     }
     p.dirty = false; toast('Placement saved'); renderAll();
   } catch (e) { toast(e.message, true); }
@@ -1589,6 +1616,7 @@ async function unplace(kind, id) {
     } else {
       await api(`/events/${EVENT_ID}/seating-placements/${id}`, { method:'DELETE' });
       S.eventData.seating_placements = (S.eventData.seating_placements || []).filter(x => x.seating_room_id !== id);
+      await refreshPreview();
     }
     if (S.place && S.place.id === id) S.place = null;
     toast('Removed from this level'); renderAll();
@@ -1619,6 +1647,7 @@ async function rescaleLevel(f, body) {
       body = { ...body, georef:{ model:l.georef.model || 'similarity', control_points:cps.map(p => ({ ...p, x:r2(p.x * f), y:r2(p.y * f) })) } };
     }
     if (body.viewbox === undefined && Array.isArray(l.viewbox) && l.viewbox.length === 4) body = { ...body, viewbox:l.viewbox.map(n => r2(n * f)) };
+    if (body.outline === undefined && Array.isArray(l.outline)) body = { ...body, outline:l.outline.map(p => [r2(p[0] * f), r2(p[1] * f)]) };
   }
   try {
     const next = await api(`/venue-levels/${l.id}`, { method:'PATCH', body });
@@ -2079,6 +2108,12 @@ async function loadOsm() {
   try { const d = await api(`/tenant-venues/${id}/surroundings`); if (S.venueId === id) { S.osm = d; renderMap(); } }
   catch (e) { /* no street map yet, or offline: the plan works without it */ }
 }
+// The preview package alone (its seats and booths), so unsaved edits on the page survive.
+async function refreshPreview() {
+  if (!EVENT_ID || DEMO || !S.eventData) return;
+  try { const d = await api(`/events/${EVENT_ID}/venue-event`); S.eventData.preview = d.preview; }
+  catch (e) { /* the placement is saved; the seats show on the next load */ }
+}
 async function loadEvent() {
   if (!EVENT_ID) return;
   const d = await api(`/events/${EVENT_ID}/venue-event`);
@@ -2263,12 +2298,21 @@ const P_RENDER = {
         ${ro ? '' : `<div class="row" style="margin-top:10px"><button class="btn${S.crop ? ' btn-primary' : ''}" data-act="crop-toggle" aria-pressed="${S.crop}">${S.crop ? 'Done cropping' : 'Crop'}</button>${cut ? '<button class="btn" data-act="crop-reset">Show the whole image</button>' : ''}</div>
         ${S.crop ? '<div class="hint">Drag an edge or a corner inward to cut the picture; the picture itself stays put.</div>' : ''}`}`;
     }
+    const isPtF = f.geometry.type === 'Point' && f.feature_type !== 'label';
+    const slider = (k, label, v, lo, hi, step, unit = '') => `<label for="fx-${k}">${label} <span class="hint" style="margin:0">${esc(String(v))}${unit}</span></label>
+      <input id="fx-${k}" type="range" min="${lo}" max="${hi}" step="${step}" data-fxp="${k}" value="${esc(v)}"${dis}>`;
     if (f.geometry.type === 'Polygon' && !isImage(f)) html += colour('fill', 'Fill colour', f.props.fill, '#9A6BD0');
+    if (isPtF && (f.feature_type === 'amenity' || f.feature_type === 'opening') && !ro) html += `<label>Icon</label><span class="vs-icons vs-icons-lt" role="group" aria-label="Icon">${ICON_LIST.map(([k, l]) => `<button type="button" data-fx-icon="${k}" title="${esc(l)}" aria-label="${esc(l)}" aria-pressed="${k === f.category}">${iconSvg(k, 18)}</button>`).join('')}</span>`;
+    if (isPtF) html += colour('fill', 'Icon colour', f.props.fill, '#ffffff') + slider('size', 'Icon size', f.props.size ?? 1, 0.3, 6, 0.1, '×');
+    if (f.geometry.type !== 'Point' || isPtF) html += colour('stroke', f.feature_type === 'wall' || f.feature_type === 'opening' && f.geometry.type !== 'Point' ? 'Colour' : 'Outline colour', f.props.stroke, f.feature_type === 'wall' ? '#1A1523' : '#6B3FA0');
+    if (f.geometry.type === 'Polygon' || isPtF) html += slider('stroke_width', 'Outline thickness', f.props.stroke_width ?? (isImage(f) ? 0 : isPtF ? 1.8 : 1.3), 0, 20, 0.5, ' px');
+    if (f.geometry.type !== 'Point' || isPtF) html += slider('stroke_opacity', f.geometry.type === 'LineString' ? 'Line opacity' : 'Outline opacity', f.props.stroke_opacity ?? 1, 0, 1, 0.05);
+    if (f.geometry.type !== 'LineString') html += slider('opacity', isImage(f) ? 'Picture opacity' : isPtF ? 'Icon opacity' : 'Fill opacity', f.props.opacity ?? 1, 0, 1, 0.05);
     if ((f.name || f.feature_type === 'label' || f.geometry.type === 'Polygon') && !isImage(f)) html += colour('text_color', 'Text colour', f.props.text_color, '#1A1523');
     if (f.geometry.type === 'Polygon' && !ro && !isImage(f)) html += `<label for="fx-ft">Kind</label><select id="fx-ft" data-fx="feature_type">${POLY_KINDS[f.scope].map(o => `<option value="${o[0]}"${o[0] === f.feature_type ? ' selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
     if ((f.geometry.type === 'Polygon' && !isImage(f)) || f.geometry.type === 'LineString') html += fld('category', 'Category', f.category, 'placeholder="e.g. hall, corridor, toilets"');
     if (f.feature_type === 'wall') html += `<label for="fx-th">Thickness (m)</label><input id="fx-th" type="number" step="0.05" min="0.05" data-fxp="thickness" value="${esc(f.props.thickness ?? 0.2)}"${dis}>`;
-    if (f.feature_type === 'amenity' || f.feature_type === 'opening') html += `<label for="fx-cat">What it is</label><select id="fx-cat" data-fx="category"${dis}>${AMENITIES.map(a => `<option value="${a[0]}"${a[0] === f.category ? ' selected' : ''}>${esc(a[1])}</option>`).join('')}</select>`;
+    if ((f.feature_type === 'amenity' || f.feature_type === 'opening') && f.geometry.type === 'Point') html += `<label for="fx-cat">What it is</label><select id="fx-cat" data-fx="category"${dis}>${AMENITIES.map(a => `<option value="${a[0]}"${a[0] === f.category ? ' selected' : ''}>${esc(a[1])}</option>`).join('')}</select>`;
     if (f.feature_type === 'connector') {
       const p = f.props;
       html += `<label for="fx-g">Group</label><input id="fx-g" list="dl-groups" data-fxp="group" value="${esc(p.group || '')}"${dis}>
@@ -2297,6 +2341,9 @@ const P_RENDER = {
       <label for="lv-bg">Floor colour</label><div class="row" style="align-items:center">
         <input id="lv-bg" type="color" data-lv="background" value="${esc(l.background || '#ffffff')}" style="flex:0 0 56px;padding:2px"${dis}>
         <span class="hint" style="margin:0">${l.background ? esc(l.background) : 'default'}</span>${l.background && !S.readonly ? '<button class="btn btn-sm" data-act="lv-bg-reset" style="flex:0 0 auto">Default</button>' : ''}</div></section>
+    <section class="blk hide-ro"><h3>Floor shape</h3>
+      <div class="hint">${Array.isArray(l.outline) ? `Drawn as your own shape (${l.outline.length - 1} corners). Routes stay inside it.` : 'A rectangle the size of the level.'} To change it, draw the floor with any tool (polygon, shape, pen), select it, then use it here. It can stick out past the plan.</div>
+      <div class="row" style="margin-top:8px"><button class="btn btn-sm" data-act="lv-outline"${S.mode !== 'venue' ? ' disabled title="Switch to the Venue tab"' : ''}>Use the selected shape</button>${Array.isArray(l.outline) ? '<button class="btn btn-sm" data-act="lv-outline-clear">Back to a rectangle</button>' : ''}</div></section>
     <section class="blk"><h3>Scale</h3>
       ${scaled(l) ? `<div class="note good">${fmtM(widthOf(l))} wide × ${fmtM(heightOf(l))} deep · from ${esc((l.scale_source || 'unknown').replace('_', ' '))}${anchored(l) ? ` · anchored, ${fmtM(l.georef.rmse_m ?? 0)} RMSE` : ' · not on the earth (fine unless you need GPS)'}</div>`
         : `<div class="note warn">This level has no scale, so distances and walking times on it are guesses and it cannot be published. Use <b>Scale</b> (tap two ends of something you know the length of) or <b>Georeference</b>.</div>`}
@@ -2321,6 +2368,7 @@ const P_RENDER = {
       }).join('')}${placeControls('hall')}`;
   },
   rooms() {
+    if (!EVENT_ID && !DEMO) return '<div class="empty">Seating rooms belong to an event. Open the venue editor from an event (Venue → Venue map) to place its rooms here.</div>';
     const rooms = (S.eventData && S.eventData.seating_rooms) || [];
     if (!rooms.length) return '<div class="empty">This event has no seating rooms. Create them in Seating, then place them here.</div>';
     return rooms.map(r => {
@@ -2622,6 +2670,22 @@ const ACT = {
     try { await api(`/venue-levels/${l.id}`, { method:'PATCH', body:{ background:null } }); l.background = null; renderAll(); }
     catch (e) { toast(e.message, true); }
   },
+  // The selected shape becomes the level's floor (and stops being a shape on it).
+  'lv-outline': async () => {
+    const l = lvl(), r = own()[0];
+    if (!r || own().length !== 1 || r.geometry.type !== 'Polygon' || isImage(r)) return toast('Select one drawn shape first', true);
+    try {
+      const next = await api(`/venue-levels/${l.id}`, { method:'PATCH', body:{ outline:r.geometry.coordinates[0] } });
+      Object.assign(l, next && next.id ? next : { outline:r.geometry.coordinates[0] });
+      remember(); stopEdit(); markDirty(r); S.features = S.features.filter(x => x.id !== r.id); S.sel = new Set();
+      toast('That shape is now the floor. Save to keep the level as drawn.'); renderAll();
+    } catch (e) { toast(e.message, true); }
+  },
+  'lv-outline-clear': async () => {
+    const l = lvl();
+    try { await api(`/venue-levels/${l.id}`, { method:'PATCH', body:{ outline:null } }); l.outline = null; renderAll(); }
+    catch (e) { toast(e.message, true); }
+  },
   'delete-sel': deleteSelected,
   'validate': validate,
   'measure-reset': () => { S.measure = []; renderAll(); },
@@ -2780,6 +2844,8 @@ $('insp-body').addEventListener('click', e => {
       const fn = ACT[t.dataset.act]; if (fn) fn(t, e);
     }
   }
+  const ic = e.target.closest('[data-fx-icon]');
+  if (ic) { const r = own()[0]; if (r && !isLocked(r)) { remember(); r.category = ic.dataset.fxIcon; markDirty(r); renderAll(); } return; }
   const j = e.target.closest('[data-level-jump]');
   if (j) selectLevel(j.dataset.levelJump);
 });
@@ -2792,7 +2858,7 @@ $('insp-body').addEventListener('input', e => {
   const el = e.target;
   const row = S.features.find(f => f.id === [...S.sel][0]);
   if (el.dataset.fx && row) { row[el.dataset.fx] = el.value || null; markDirty(row); if (el.dataset.fx === 'name') renderMap(); return; }
-  if (el.dataset.fxp && row) { row.props = { ...row.props, [el.dataset.fxp]:el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : (el.value || null) }; markDirty(row); renderMap(); return; }
+  if (el.dataset.fxp && row) { row.props = { ...row.props, [el.dataset.fxp]:el.type === 'checkbox' ? el.checked : el.type === 'number' || el.type === 'range' ? Number(el.value) : (el.value || null) }; markDirty(row); renderMap(); return; }
   if (el.dataset.pl && S.place) {
     const v = Number(el.value); if (!Number.isFinite(v)) return;
     if (el.dataset.pl === 'rot') setAboutCentre(S.place, v, Number(S.place.t.scale) || 1);
@@ -2818,7 +2884,7 @@ $('insp-body').addEventListener('change', async e => {
   const row = S.features.find(f => f.id === [...S.sel][0]);
   if ((el.dataset.fx === 'feature_type' || el.dataset.fx === 'category') && row) { renderAll(); return; }
   if (el.dataset.roomTrack != null || el.dataset.roomSession) { setRoomProgramme(el); return; }
-  if (el.dataset.fxp === 'fill' || el.dataset.fxp === 'text_color') { renderInspector(); return; }
+  if (['fill', 'text_color', 'stroke', 'stroke_width', 'stroke_opacity', 'opacity', 'size'].includes(el.dataset.fxp)) { renderInspector(); return; }
   if (el.dataset.fxp === 'kind' || el.dataset.fxp === 'accessible') { if (row) { if (el.dataset.fxp === 'kind') row.category = el.value; markDirty(row); } renderMap(); return; }
   if (el.dataset.lv) {
     const l = lvl(), k = el.dataset.lv;

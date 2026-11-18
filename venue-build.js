@@ -32,7 +32,7 @@ export async function loadOverlayRows(pool, eventId) {
          ) x ON true
         WHERE u.event_id = $1 AND u.hall_id IS NOT NULL AND u.geometry IS NOT NULL
         ORDER BY u.sort_order, u.code`, [eventId]),
-    pool.query(`SELECT id, room_id, label, geometry, kind FROM seating_groups
+    pool.query(`SELECT id, room_id, label, geometry, kind, seat_count, style FROM seating_groups
                  WHERE event_id = $1 AND geometry IS NOT NULL ORDER BY sort_order, label`, [eventId]),
     pool.query(`SELECT id, name, plan_aspect FROM seating_rooms WHERE event_id = $1`, [eventId]),
     pool.query(`SELECT seating_room_id, level_id, transform FROM seating_placements WHERE event_id = $1`, [eventId]),
