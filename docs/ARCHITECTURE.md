@@ -1153,6 +1153,14 @@ bound where people can walk, so a level needs no traced corridors to route. A
 venue that relied on units as its outline routes across untraced space after
 its next publish unless walls or obstacles close it.
 
+**Rooms are entered through doors** (2026-11-18): a walkable unit's outline is
+a 0.2 m wall in `walkableArea`, with a gap wherever an opening (a door line,
+or a door point, 1.2 m) crosses it, so routes go round rooms and in at a door.
+A unit with no door is solid (the route stops at its edge) unless a booth, seat
+group or another unit sits inside it: that is a hall drawn without doors and
+stays open floor. The viewer's Amenities menu lists amenities and rooms whose
+category or icon is one (a toilets room with the WC icon), never plain rooms.
+
 ## The venue map and wayfinding
 
 Migration 081. The building itself, above the two plans that were already here:

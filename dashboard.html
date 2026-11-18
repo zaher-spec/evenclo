@@ -821,6 +821,11 @@ function openEditEventModal(ev) {
       </div>
       <label for="ee-address">Address</label>
       <input id="ee-address" value="${escapeHtml(ev.venue_address || '')}" />
+      <div class="field-row">
+        <div><label for="ee-primary">Primary colour</label><input id="ee-primary" type="color" value="${escapeHtml(/^#[0-9a-f]{6}$/i.test(ev.primary_color || '') ? ev.primary_color : '#6c47ff')}" /></div>
+        <div><label for="ee-accent">Accent colour</label><input id="ee-accent" type="color" value="${escapeHtml(/^#[0-9a-f]{6}$/i.test(ev.accent_color || '') ? ev.accent_color : '#ffa345')}" /></div>
+      </div>
+      <p class="sub" style="margin:4px 0 0;">Buttons and highlights on the event site, emails and the app. Background, text and fonts are in the page editor's Style panel.</p>
       <label style="display:flex; align-items:center; gap:8px; margin-top:16px;">
         <input id="ee-published" type="checkbox" style="width:auto;" ${ev.status === 'published' ? 'checked' : ''} />
         <span>Published: the event page is live</span>
@@ -868,6 +873,11 @@ function openEditEventModal(ev) {
       venue_address: modal.querySelector('#ee-address').value.trim() || null,
       arabic_enabled: modal.querySelector('#ee-arabic').checked,
     };
+    // Only on change, so an event with no colour set keeps following its theme.
+    for (const [k, id] of [['primary_color', '#ee-primary'], ['accent_color', '#ee-accent']]) {
+      const inp = modal.querySelector(id);
+      if (inp.value !== inp.defaultValue) body[k] = inp.value;
+    }
     // Only on change, so a status other than draft/published survives a save.
     const pub = modal.querySelector('#ee-published').checked;
     if (pub !== (ev.status === 'published')) body.status = pub ? 'published' : 'draft';

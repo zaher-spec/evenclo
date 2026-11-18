@@ -54,6 +54,38 @@ function lineStringsOf(geometry) {
   return [];
 }
 
+// A room's outline is walled this thick (metres); a door cuts a gap this wide.
+const UNIT_WALL = 0.2, DOOR_W = 1.2;
+// The patch each opening clears from a room's wall: a drawn door line, widened
+// across the wall, or a door point, a square one door wide.
+function doorGaps(feats) {
+  const out = [];
+  for (const f of feats) {
+    if (!f || f.feature_type !== 'opening' || !f.geometry) continue;
+    if (f.geometry.type === 'Point') {
+      const [x, y] = f.geometry.coordinates.map(num), r = DOOR_W / 2;
+      if (Number.isFinite(x) && Number.isFinite(y)) out.push([[[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r], [x - r, y - r]]]);
+    }
+    for (const line of lineStringsOf(f.geometry)) {
+      for (let i = 1; i < line.length; i++) out.push(bufferSegment({ x: line[i - 1][0], y: line[i - 1][1] }, { x: line[i][0], y: line[i][1] }, 0.4));
+    }
+  }
+  return out;
+}
+function firstPoint(g) {
+  let c = g && g.coordinates;
+  while (Array.isArray(c) && Array.isArray(c[0])) c = c[0];
+  return Array.isArray(c) && finite(c[0]) && finite(c[1]) ? { x: num(c[0]), y: num(c[1]) } : null;
+}
+function inRing(ring, p) {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > p.y) !== (yj > p.y) && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
 function unionAll(polys) {
   const list = polys.filter((p) => Array.isArray(p) && p.length);
   if (!list.length) return [];
@@ -107,6 +139,24 @@ export function walkableArea(level, features) {
   if (!base.length) return [];
 
   const subtract = [];
+  // A room is walked INTO through its doors, never across: its outline becomes
+  // a wall with a gap at each opening on it. A room with no door is solid (a
+  // route goes round it and stops at its edge) unless a booth or seat group
+  // (or another room) sits inside it, which makes it a hall drawn without doors: open floor.
+  const doors = doorGaps(feats);
+  const inside = feats.filter((f) => f && (f.feature_type === 'booth' || f.feature_type === 'seat_group' || f.feature_type === 'unit')).map((f) => ({ f, p: firstPoint(f.geometry) })).filter((o) => o.p);
+  for (const f of feats) {
+    if (!f || f.feature_type !== 'unit' || NON_WALKABLE_UNIT_CATEGORIES.has(f.category)) continue;
+    const mp = toMultiPolygon(f.geometry);
+    if (!mp) continue;
+    const strip = [];
+    for (const poly of mp) for (const ring of poly) for (let i = 1; i < ring.length; i++) strip.push(bufferSegment({ x: ring[i - 1][0], y: ring[i - 1][1] }, { x: ring[i][0], y: ring[i][1] }, UNIT_WALL / 2));
+    const outline = unionAll(strip);
+    const gaps = doors.length ? pc.intersection(outline, unionAll(doors)) : [];
+    if (gaps.length) subtract.push(pc.difference(outline, gaps));
+    else if (inside.some((o) => o.f !== f && mp.some((poly) => inRing(poly[0], o.p)))) continue;
+    else subtract.push(mp);
+  }
   for (const f of feats) {
     if (!f) continue;
     const blocked = f.feature_type === 'obstacle' || f.feature_type === 'closure' || f.feature_type === 'booth' || f.feature_type === 'seat_group'

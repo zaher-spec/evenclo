@@ -15,16 +15,18 @@ import { ICONS, iconSvg, iconImageData } from '/venue-icons.js';
 
 // The Amenities menu, in the order a visitor looks for them. A group is a set
 // of package categories, because an importer may say 'toilet' where the editor
-// says 'wc'. A lounge can be a point or a drawn area, so it is not a room.
+// says 'wc'. A room joins a group by its category or its icon (a toilets room
+// drawn with the WC icon is a WC); a plain room is no amenity and stays out,
+// found by search instead.
 const LOUNGE = /^(lounge|seating|rest_area|vip_lounge)$/;
+const amen = (re) => (p) => (p.kind === 'amenity' || p.kind === 'room') && (re.test(p.category || '') || re.test(p.icon || ''));
 const CATS = [
-  ['wc',     (p) => p.kind === 'amenity' && /^(wc|wc_men|wc_women|wc_accessible|baby|toilet|toilets|restroom)$/.test(p.category || ''), 'wc'],
-  ['food',   (p) => p.kind === 'amenity' && /^(food|cafe|coffee|restaurant|catering|water)$/.test(p.category || ''), 'food'],
-  ['lounge', (p) => (p.kind === 'amenity' || p.kind === 'room') && LOUNGE.test(p.category || ''), 'lounge'],
-  ['hotel',  (p) => /^(hotel|accommodation)$/.test(p.category || ''), 'hotel'],
-  ['rooms',  (p) => p.kind === 'room' && !LOUNGE.test(p.category || ''), 'door'],
-  ['prayer', (p) => p.kind === 'amenity' && /^(prayer|prayer_room|mosque)$/.test(p.category || ''), 'prayer'],
-  ['info',   (p) => p.kind === 'amenity' && /^(info|information|registration|help_desk|first_aid)$/.test(p.category || ''), 'info'],
+  ['wc',     amen(/^(wc|wc_men|wc_women|wc_accessible|baby|toilet|toilets|restroom)$/), 'wc'],
+  ['food',   amen(/^(food|cafe|coffee|restaurant|catering|water)$/), 'food'],
+  ['lounge', amen(LOUNGE), 'lounge'],
+  ['hotel',  amen(/^(hotel|accommodation)$/), 'hotel'],
+  ['prayer', amen(/^(prayer|prayer_room|mosque)$/), 'prayer'],
+  ['info',   amen(/^(info|information|registration|help_desk|first_aid)$/), 'info'],
 ];
 const isAmen = (cat) => CATS.some((c) => c[0] === cat);
 // A glyph drawn in a circle. Drawn on a canvas with the browser's own fonts the

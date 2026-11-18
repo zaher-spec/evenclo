@@ -52,13 +52,29 @@ t('an obstacle in the middle of the plan carves a hole', () => {
   assert.strictEqual(area[0].length, 2, 'outer ring plus one hole for the pillar');
 });
 
-t('two adjacent units union into one walkable region', () => {
+t('two adjacent rooms with a door between them are one walkable region', () => {
   const feats = [
     polyRow('unit', rect(0, 0, 10, 10)),
     polyRow('unit', rect(10, 0, 20, 10)),
+    row('opening', { type: 'LineString', coordinates: [[10, 4], [10, 6]] }),
   ];
   const area = walkableArea({ width_m: 20, height_m: 10 }, feats);
-  assert.strictEqual(area.length, 1, 'one merged region, not two separate ones');
+  assert.strictEqual(area.length, 1, 'one region joined at the door');
+});
+
+t('a room is walked into through its door, not across its walls', () => {
+  const door = row('opening', { type: 'Point', coordinates: [10, 5] });
+  const room = polyRow('unit', rect(10, 2, 20, 8));
+  const walled = walkableArea({ width_m: 30, height_m: 10 }, [room]);
+  assert.strictEqual(walled[0].length, 2, 'a doorless room is a solid block in the floor');
+  const withDoor = walkableArea({ width_m: 30, height_m: 10 }, [room, door]);
+  assert.strictEqual(withDoor.length, 1, 'the inside joins the floor through the door');
+  assert.ok(withDoor[0].length >= 2, 'the rest of the outline is still a wall');
+});
+
+t('a doorless room holding booths is a hall: open floor', () => {
+  const area = walkableArea({ width_m: 30, height_m: 10 }, [polyRow('unit', rect(5, 1, 25, 9)), polyRow('booth', rect(10, 4, 12, 6))]);
+  assert.strictEqual(area[0].length, 2, 'only the booth is carved');
 });
 
 t('a restricted-category unit is carved out of the floor', () => {
@@ -175,11 +191,14 @@ t('a place walled off from every entrance is unreachable', () => {
   const unitA = polyFeature('a', 'L1', 'unit', rect(0, 0, 20, 20));
   const unitB = polyFeature('b', 'L1', 'unit', rect(30, 0, 50, 20));
   const entrance = feature('e1', 'L1', 'opening', { type: 'LineString', coordinates: [[0, 8], [0, 12]] }, { category: 'entrance' });
+  const backDoor = { feature_type: 'opening', category: null, geometry: { type: 'LineString', coordinates: [[30, 8], [30, 12]] }, props: {} };
   const feats = [unitA, unitB, entrance];
   const mesh = buildNavmesh(walkableArea(level, [
     polyRow('unit', rect(0, 0, 20, 20)),
     polyRow('obstacle', rect(20, 0, 30, 20)),   // a solid block across the whole level between them
     polyRow('unit', rect(30, 0, 50, 20)),
+    row('opening', entrance.geometry),
+    backDoor,   // unit B has a door, but it opens onto the block
   ]));
   const pkg = {
     levels: [level],
