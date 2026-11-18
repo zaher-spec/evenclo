@@ -230,7 +230,7 @@ table.tbl td, table.tbl th { padding:5px 4px; text-align:start; }
 import { levelAffine, applyAffine, toLevel, fitGeoref, knownDimensionWidth, metresToPct,
          pctToMetres, applyPlacement, invertPlacement, distanceM, enuFromLngLat, lngLatFromEnu } from '/georef.js';
 import { venueRoute, stepText, meshNearest, meshRoute, WALK_MPS } from '/wayfind.js';
-import { SHAPES, shapeBox, shapeRing, frameOf, frameHandles, frameRing, scaleFn, rotateFn,
+import { SHAPES, shapeBox, shapeRing, frameOf, fitRot, frameHandles, frameRing, scaleFn, rotateFn,
          imageRing, imageCorners, cropDrag, uncrop, croppedImageUrl, penPath } from '/venue-shapes.js';
 import { ICONS, ICON_LIST, iconSvg, iconImageData } from '/venue-icons.js';
 
@@ -1089,16 +1089,16 @@ function toggleLock() {
   renderAll();
 }
 // ── free transform: the box round the selection ────────────────────────
-// One shape keeps its own turn (props.rot) so a rotated rectangle keeps a
-// tight box; several shapes share an upright one. A lone point has no box.
 function selFrame() {
   if (S.readonly || S.tool !== 'select' || S.place) return null;
   const rows = movable();
   if (!rows.length) return null;
-  // One shape with its own turn keeps it; anything else is boxed upright on screen.
-  const own1 = rows.length === 1 && rows[0].props && rows[0].props.rot != null ? Number(rows[0].props.rot) : NaN;
-  const rot = Number.isFinite(own1) ? own1 : screenRot();
-  const fr = frameOf(rows.flatMap(r => coordsOf(r.geometry)), rot);
+  // An image keeps its own turn (its crop handles are its own sides). A single shape
+  // is boxed at the angle that hugs it, read off its edges; several are boxed upright on screen.
+  const pts = rows.flatMap(r => coordsOf(r.geometry));
+  const own1 = rows.length === 1 && isImage(rows[0]) && rows[0].props.rot != null ? Number(rows[0].props.rot) : NaN;
+  const rot = Number.isFinite(own1) ? own1 : rows.length === 1 ? fitRot(pts, screenRot()) : screenRot();
+  const fr = frameOf(pts, rot);
   return fr.w < 0.05 && fr.h < 0.05 ? null : fr;
 }
 const isImage = r => r && r.feature_type === 'image';

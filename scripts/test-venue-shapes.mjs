@@ -5,7 +5,7 @@
 //   node scripts/test-venue-shapes.mjs
 
 import assert from 'assert';
-import { SHAPES, shapeBox, shapeRing, frameOf, frameHandles, scaleFn, rotateFn, imageRing, cropDrag, cleanCrop, uncrop, penPath } from '../venue-shapes.js';
+import { SHAPES, shapeBox, shapeRing, frameOf, fitRot, frameHandles, scaleFn, rotateFn, imageRing, cropDrag, cleanCrop, uncrop, penPath } from '../venue-shapes.js';
 
 let pass = 0;
 function t(name, fn) {
@@ -86,6 +86,19 @@ t('the pen: straight spans stay one piece, curved spans bend through their handl
   const closed = penPath([{ p: [0, 0] }, { p: [10, 0] }, { p: [5, 8] }], true);
   assert.deepStrictEqual(closed[0], closed[closed.length - 1]);
   assert.strictEqual(closed.length, 4);
+});
+
+t('the box hugs the shape, not a stale stored angle', () => {
+  const rect = [[0, 0], [10, 0], [10, 2], [0, 2], [0, 0]];
+  assert.strictEqual(fitRot(rect, 0), 0, 'upright on an upright screen');
+  // the same rectangle turned 30 degrees: the box follows its edges
+  const turned = rect.map(([x, y]) => [x * Math.cos(Math.PI / 6) - y * Math.sin(Math.PI / 6), x * Math.sin(Math.PI / 6) + y * Math.cos(Math.PI / 6)]);
+  assert.ok(Math.abs(fitRot(turned, 0) - 30) < 0.01);
+  // a quarter-turn away is the same box; it is taken nearest the screen, so the knob stays on top
+  assert.ok(Math.abs(fitRot(turned, 80) - 120) < 0.01);
+  // a shape with no straight edges stays upright on screen
+  const circle = Array.from({ length: 49 }, (_, i) => [Math.cos(i * Math.PI / 24), Math.sin(i * Math.PI / 24)]);
+  assert.strictEqual(fitRot(circle, 12), 12);
 });
 
 console.log(`\n${pass} passed${process.exitCode ? ', some FAILED' : ''}`);

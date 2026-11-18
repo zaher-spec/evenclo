@@ -84,6 +84,24 @@ export function frameOf(points, rot = 0) {
   const c = rotAbout([(x0 + x1) / 2, (y0 + y1) / 2], [0, 0], a);
   return { rot, cx: c[0], cy: c[1], w: x1 - x0, h: y1 - y0 };
 }
+// The turn whose box hugs a shape best: the screen's own angle (`prefer`) unless
+// one of the shape's edges gives a box clearly smaller (a rectangle turned on
+// screen). An edge angle is taken a quarter-turn at a time nearest `prefer`, so
+// the rotate knob stays on the side that looks like the top. Read off the shape
+// itself, so a stale stored angle can never draw a box across it.
+export function fitRot(points, prefer = 0) {
+  const area = (rot) => { const f = frameOf(points, rot); return f.w * f.h; };
+  let best = prefer, bestA = area(prefer) * 0.98;   // within 2%, the screen's upright box wins
+  for (let i = 1; i < points.length; i++) {
+    const dx = points[i][0] - points[i - 1][0], dy = points[i][1] - points[i - 1][1];
+    if (Math.hypot(dx, dy) < 1e-6) continue;
+    let a = Math.atan2(dy, dx) * 180 / Math.PI;
+    a = prefer + ((((a - prefer) % 90) + 135) % 90) - 45;   // to (prefer-45, prefer+45]
+    const s = area(a);
+    if (s < bestA) { best = Math.round(a * 100) / 100; bestA = s; }
+  }
+  return best;
+}
 const SIDES = { nw: [-1, -1], n: [0, -1], ne: [1, -1], e: [1, 0], se: [1, 1], s: [0, 1], sw: [-1, 1], w: [-1, 0] };
 const toWorld = (fr, lx, ly) => rotAbout([fr.cx + lx, fr.cy + ly], [fr.cx, fr.cy], fr.rot * Math.PI / 180);
 const toLocal = (fr, p) => { const q = rotAbout(p, [fr.cx, fr.cy], -fr.rot * Math.PI / 180); return [q[0] - fr.cx, q[1] - fr.cy]; };
