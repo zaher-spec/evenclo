@@ -239,3 +239,29 @@ export function penPath(anchors, closed, steps = 16) {
   if (closed && ring.length > 2 && !same(ring[0], ring[ring.length - 1])) ring.push(ring[0].slice());
   return ring;
 }
+
+// ── alignment guides while dragging ─────────────────────────────────────
+// Boxes are {x0,y0,x1,y1} in screen axes. Edges and centres of `box` are
+// matched against those of each of `others`; the nearest within `tol` on each
+// axis wins and, with `snap`, the drag is moved onto it. Every edge or centre
+// that then lines up gets a guide spanning both boxes. -> { dx, dy, lines }
+export function alignGuides(box, others, tol, snap = true, eps = 0.02) {
+  const xs = (b) => [b.x0, (b.x0 + b.x1) / 2, b.x1], ys = (b) => [b.y0, (b.y0 + b.y1) / 2, b.y1];
+  const nearest = (mine, theirs) => {
+    let best = null;
+    for (const o of others) for (const a of mine(box)) for (const t of theirs(o)) {
+      const d = t - a;
+      if (Math.abs(d) <= tol && (best === null || Math.abs(d) < Math.abs(best))) best = d;
+    }
+    return best;
+  };
+  const dx = snap ? nearest(xs, xs) || 0 : 0, dy = snap ? nearest(ys, ys) || 0 : 0;
+  const m = { x0: box.x0 + dx, y0: box.y0 + dy, x1: box.x1 + dx, y1: box.y1 + dy };
+  const lines = new Map();   // one guide per line, stretched over every box on it
+  const add = (k, a, b) => { const l = lines.get(k); if (!l) lines.set(k, [a, b]); else { l[0] = [Math.min(l[0][0], a[0]), Math.min(l[0][1], a[1])]; l[1] = [Math.max(l[1][0], b[0]), Math.max(l[1][1], b[1])]; } };
+  for (const o of others) {
+    for (const a of xs(m)) for (const t of xs(o)) if (Math.abs(t - a) <= eps) add('x' + r2(t), [t, Math.min(m.y0, o.y0)], [t, Math.max(m.y1, o.y1)]);
+    for (const a of ys(m)) for (const t of ys(o)) if (Math.abs(t - a) <= eps) add('y' + r2(t), [Math.min(m.x0, o.x0), t], [Math.max(m.x1, o.x1), t]);
+  }
+  return { dx, dy, lines: [...lines.values()] };
+}

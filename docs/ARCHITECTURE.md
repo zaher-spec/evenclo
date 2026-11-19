@@ -1532,6 +1532,19 @@ live event, and that is how a georeference sat unseen on version 6.
   The rectangle tool is our own shape drag, not Terra Draw's, which is upright to
   north. A new shape on a turned screen stores that angle as `props.rot`, so its
   box stays tight. A shape that has its own `rot` keeps it.
+- **Alignment guides** (`venue-shapes.js#alignGuides`, like Canva's): while a
+  selection or a placed hall/room is dragged, its screen-axis box's edges and
+  centres line up with every other shape's, every other placement's and the
+  level's own, and a magenta line spans the boxes that line up. The magnet
+  button turns the snapping off (on by default, not saved); with it off, a guide
+  shows only where things already line up. A single shape's body is dragged by
+  our own loop (`beginMove`), not Terra Draw's (`feature.draggable:false`), so it
+  gets the guides; its vertices and midpoints stay Terra Draw's (`onVertex`).
+  Points still drag through Terra Draw and get no guides.
+- **The grid** (toolbar toggle, off by default, `S.layers.grid`) is drawn over the
+  level square to the screen, above the plan image and under the shapes. Its step
+  follows the zoom (0.5 m up to 100 m, at least 14 px apart, at most 2000 lines),
+  every fifth line bolder. It is only a visual aid: nothing snaps to it.
 - **`background`** is a polygon kind in both tabs. It is drawn above the plan and
   under everything else. The navmesh doesn't carve it out, so it is walkable, and
   the public map and the app never take a tap on it (in the app it's a separate

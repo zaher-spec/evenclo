@@ -231,7 +231,7 @@ import { levelAffine, applyAffine, toLevel, fitGeoref, knownDimensionWidth, metr
          pctToMetres, applyPlacement, invertPlacement, distanceM, enuFromLngLat, lngLatFromEnu } from '/georef.js';
 import { venueRoute, stepText, meshNearest, meshRoute, WALK_MPS } from '/wayfind.js';
 import { SHAPES, shapeBox, shapeRing, frameOf, fitRot, frameHandles, frameRing, scaleFn, rotateFn,
-         imageRing, imageCorners, cropDrag, uncrop, croppedImageUrl, penPath } from '/venue-shapes.js';
+         imageRing, imageCorners, cropDrag, uncrop, croppedImageUrl, penPath, alignGuides } from '/venue-shapes.js';
 import { ICONS, ICON_LIST, iconSvg, iconImageData } from '/venue-icons.js';
 
 // ── constants ─────────────────────────────────────────────────────────
@@ -258,7 +258,7 @@ const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.0.379/build/';
 // is something to trace on. Publishing refuses it until it has a real scale,
 // and scaling rescales whatever was traced in the meantime.
 const PROVISIONAL_W = 100;
-const C = { pu:'#6B3FA0', puL:'#9A6BD0', em:'#E8722C', tx:'#1A1523', tx2:'#5C5470', tx3:'#9B93A8', bd:'#D6D1E0', er:'#EF4444', wn:'#F59E0B', ok:'#22C55E', paper:'#FFFFFF', bg:'#F3F0F6' };
+const C = { pu:'#6B3FA0', puL:'#9A6BD0', em:'#E8722C', tx:'#1A1523', tx2:'#5C5470', tx3:'#9B93A8', bd:'#D6D1E0', er:'#EF4444', wn:'#F59E0B', ok:'#22C55E', paper:'#FFFFFF', bg:'#F3F0F6', gd:'#E0359B' };
 // Every point an organizer can drop has a pictogram (venue-icons.js), shared with the public map.
 const AMENITIES = ICON_LIST.map(([k, l]) => [k, l, '•']);
 const CONNECTOR_KINDS = [['stairs','Stairs'], ['elevator','Lift'], ['escalator','Escalator'], ['ramp','Ramp']];
@@ -304,15 +304,16 @@ const S = {
   dirty:new Set(), dirtyEvent:new Set(), eventRev:0,
   eventData:null, booths:[],
   mode:'venue', panel:'level', tool:'select', sel:new Set(), editing:null,
-  opt:{ poly:'unit', polyEvent:'closure', amenity:'wc', thickness:0.2, shape:'circle', conn:{ group:'', kind:'stairs', direction:'', accessible:false } },
+  opt:{ poly:'unit', polyEvent:'closure', amenity:'wc', thickness:0.2, shape:'circle', snap:true, conn:{ group:'', kind:'stairs', direction:'', accessible:false } },
   shapeDraft:null,        // {a, b, sq} while a shape is being dragged out
   pen:null,               // {anchors:[{p,i,o}], hover:[x,y]} while the pen is drawing
   vr:null,                // venue-mode route test {level_id, a, b, mesh, key, res}
   crop:false,             // the selected image's handles crop instead of scale
   place:null,             // {kind:'hall'|'room', id, t:{x,y,rot,scale}, W, A}
+  guides:[],              // alignment guides shown while dragging, level metres [[a,b]...]
   measure:[], geo:null, route:null, routeFrom:null, routeTo:null, accessible:false,
   proposal:null, issues:null, heat:null, anchorSel:null, signSel:new Set(),
-  layers:{ plan:true, planOpacity:.85, units:true, walls:true, points:true, booths:true, onion:false, extrude:false, anchors:true, reports:true, heat:true },
+  layers:{ plan:true, planOpacity:.85, units:true, walls:true, points:true, booths:true, onion:false, extrude:false, anchors:true, reports:true, heat:true, grid:false },
   readonly:false, mapReady:false,
 };
 
@@ -492,7 +493,7 @@ map.addControl(new maplibregl.NavigationControl({ showCompass:false }), 'top-rig
 const coarse = matchMedia('(pointer: coarse)').matches;
 
 const EMPTY = { type:'FeatureCollection', features:[] };
-const SRC = ['osm','frame','onion','feat','booths','place','handles','proposal','route','places','anchors','reports','issues','tool','heat'];
+const SRC = ['osm','frame','onion','feat','booths','place','handles','proposal','route','places','anchors','reports','issues','tool','heat','guides','grid'];
 const byFt = (...ft) => ['in', ['get', 'ft'], ['literal', ft]];
 const isPt = ['==', ['geometry-type'], 'Point'];
 const notPt = ['!=', ['geometry-type'], 'Point'];
@@ -519,6 +520,8 @@ function addLayers() {
       layout:{ 'symbol-placement':'line', 'text-field':['coalesce', ['get', 'ne'], ['get', 'n']], 'text-font':FONT, 'text-size':10.5 }, paint:{ 'text-color':C.tx2, 'text-halo-color':'#fff', 'text-halo-width':1.2 } });
   L({ id:'frame-fill', type:'fill', source:'frame', paint:{ 'fill-color':C.paper } });
   L({ id:'frame-line', type:'line', source:'frame', paint:{ 'line-color':C.bd, 'line-width':1 } });
+  // Above the plan image (inserted before onion-line), under every shape.
+  L({ id:'grid', type:'line', source:'grid', paint:{ 'line-color':C.tx3, 'line-width':['case', ['==', ['get', 'major'], 1], .9, .5], 'line-opacity':['case', ['==', ['get', 'major'], 1], .55, .3] } });
   L({ id:'onion-line', type:'line', source:'onion', paint:{ 'line-color':C.tx2, 'line-opacity':.25, 'line-width':1.2 } });
   L({ id:'heat', type:'heatmap', source:'heat', paint:{ 'heatmap-weight':['get', 'w'], 'heatmap-radius':['interpolate', ['linear'], ['zoom'], 16, 12, 22, 60], 'heatmap-opacity':.7 } });
   // A shape's own colour (props.fill) when it has one, drawn nearly solid.
@@ -583,6 +586,7 @@ function addLayers() {
   L({ id:'reports', type:'circle', source:'reports', paint:{ 'circle-radius':9, 'circle-color':['case', ['==', ['get', 'resolved'], 1], C.tx3, C.er], 'circle-stroke-color':'#fff', 'circle-stroke-width':2.5 } });
   L({ id:'reports-n', type:'symbol', source:'reports', layout:{ 'text-field':'!', 'text-font':FONT, 'text-size':12, 'text-allow-overlap':true }, paint:{ 'text-color':'#fff' } });
   L({ id:'issues', type:'circle', source:'issues', paint:{ 'circle-radius':11, 'circle-color':'rgba(0,0,0,0)', 'circle-stroke-color':['match', ['get', 'level'], 'error', C.er, C.wn], 'circle-stroke-width':3 } });
+  L({ id:'guides', type:'line', source:'guides', paint:{ 'line-color':C.gd, 'line-width':1.2 } });
   L({ id:'tool-line', type:'line', source:'tool', filter:['all', isLine, ['!=', ['get', 'role'], 'path']], paint:{ 'line-color':C.em, 'line-width':1.6, 'line-dasharray':[2, 1] } });
   L({ id:'tool-path', type:'line', source:'tool', filter:['all', isLine, ['==', ['get', 'role'], 'path']], layout:{ 'line-cap':'round', 'line-join':'round' }, paint:{ 'line-color':C.pu, 'line-width':2.5 } });
   L({ id:'tool-pt', type:'circle', source:'tool', filter:isPt, paint:{ 'circle-radius':['case', ['has', 'n'], 11, 7], 'circle-color':['match', ['get', 'role'], 'cp-open', '#fff', C.em], 'circle-stroke-color':['match', ['get', 'role'], 'cp-open', C.em, '#fff'], 'circle-stroke-width':2.5 } });
@@ -764,14 +768,35 @@ function renderMap() {
   if (S.geo && S.geo.levelId === l.id && S.panel === 'georef') S.geo.cps.forEach((p, i) => tf.push({ type:'Feature',
     geometry:{ type:'Point', coordinates:ll(c, p) }, properties:{ n:i + 1, role:Number.isFinite(p.lat) ? 'cp' : 'cp-open' } }));
   set('tool', tf);
+  set('guides', S.guides.map(g => ({ type:'Feature', geometry:{ type:'LineString', coordinates:lls(g) }, properties:{} })));
   set('heat', S.heat && S.heat.level_id === l.id && S.layers.heat ? S.heat.cells.map(h => ({ type:'Feature',
     geometry:{ type:'Point', coordinates:ll(c, h) }, properties:{ w:h.devices / (S.heat.max || 1) } })) : []);
 
   vis('x-feat', S.layers.extrude); vis('x-booth', S.layers.extrude);
   syncImages(l, c);
+  renderGrid();
   refreshSnapCache();
   if (satMap) renderSat();
 }
+
+// The placement grid over the level, square to the screen like every other editor
+// axis. Its step follows the zoom (at least 14 px apart); every fifth line is bolder.
+const GRID_STEPS = [0.5, 1, 2, 5, 10, 25, 50, 100];
+function renderGrid() {
+  const l = lvl();
+  if (!S.mapReady || !l || !S.layers.grid) return set('grid', []);
+  const c = affineOf(l), sr = screenRot(), W = widthOf(l), H = heightOf(l);
+  const pts = [[0, 0], [W, 0], [W, H], [0, H]].map(p => rotP(p, -sr));
+  const x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+  // a big level close up would be thousands of lines: coarser until it is at most 2000
+  const step = GRID_STEPS.find(v => v >= pxToM(14) && (x1 - x0 + y1 - y0) / v <= 2000) || 100;
+  const out = [], line = (a, b, v) => out.push({ type:'Feature', properties:{ major:Math.round(v / step) % 5 === 0 ? 1 : 0 },
+    geometry:{ type:'LineString', coordinates:[a, b].map(q => { const r = rotP(q, sr); return ll(c, { x:r[0], y:r[1] }); }) } });
+  for (let v = Math.ceil(x0 / step) * step; v <= x1; v += step) line([v, y0], [v, y1], v);
+  for (let v = Math.ceil(y0 / step) * step; v <= y1; v += step) line([x0, v], [x1, v], v);
+  set('grid', out);
+}
+map.on('zoomend', renderGrid);
 
 // Plan-up for a georeferenced level: its x axis points right on screen.
 function bearingOf(l) {
@@ -841,7 +866,7 @@ function ensureDraw() {
   if (drawLoading) return drawLoading;
   drawLoading = Promise.all([import(TD_URL), import(TD_ADAPTER_URL)]).then(([td, ad]) => {
     const snapping = { toCustom:snapCustom };
-    const edit = { feature:{ draggable:true, coordinates:{ draggable:true, midpoints:true, deletable:true, snappable:snapping } } };
+    const edit = { feature:{ draggable:false, coordinates:{ draggable:true, midpoints:true, deletable:true, snappable:snapping } } };
     draw = new td.TerraDraw({
       adapter:new ad.TerraDrawMapLibreGLAdapter({ map }),
       idStrategy:{ isValidId:id => typeof id === 'string' && id.length > 0, getId:() => uid() },
@@ -1143,11 +1168,34 @@ function beginMove(startLL) {
   remember(); stopEdit();
   const orig = rows.map(r => JSON.parse(JSON.stringify(r.geometry)));
   const a = lngLatToLevel(startLL);
+  const guide = guideDrag(orig.flatMap(coordsOf), new Set(rows.map(r => r.id)));
   beginDrag(ll2 => {
-    const b = lngLatToLevel(ll2), dx = b.x - a.x, dy = b.y - a.y;
+    const b = lngLatToLevel(ll2), [dx, dy] = guide(b.x - a.x, b.y - a.y);
     rows.forEach((r, i) => { r.geometry = mapGeom(orig[i], p => [r2(p[0] + dx), r2(p[1] + dy)]); });
     renderMap();
-  }, () => { rows.forEach(markDirty); renderAll(); });
+  }, () => {
+    S.guides = []; rows.forEach(markDirty);
+    if (rows.length === 1 && !isImage(rows[0]) && rows[0].geometry.type !== 'Point') startEdit(rows[0]); else renderAll();
+  });
+}
+// Canva-style guides: a dragged selection or placed plan lines its edges and
+// centres up with every other shape, placed plan and the level's own edges,
+// as seen on screen. Targets are read once, when the drag starts.
+// -> (dx, dy) in level metres -> the delta to use, with S.guides set.
+function guideDrag(pts, skip) {
+  const l = lvl(), sr = screenRot(), to = p => rotP(p, -sr), from = p => rotP(p, sr);
+  const box = ps => boxOf([{ geometry:{ type:'MultiPoint', coordinates:ps.map(to) } }]);
+  const W = widthOf(l), H = heightOf(l);
+  const targets = [box([[0, 0], [W, 0], [W, H], [0, H]])];
+  for (const f of levelFeats()) if (!skip.has(f.id) && f.geometry && f.geometry.type !== 'Point') targets.push(box(coordsOf(f.geometry)));
+  for (const p of allPlacements()) if (!skip.has(p.id)) targets.push(box(placeRing(p)));
+  const b0 = box(pts), tol = pxToM(coarse ? 10 : 6), eps = Math.max(0.02, tol / 6);
+  return (dx, dy) => {
+    const d = to([dx, dy]);
+    const g = alignGuides({ x0:b0.x0 + d[0], y0:b0.y0 + d[1], x1:b0.x1 + d[0], y1:b0.y1 + d[1] }, targets, tol, S.opt.snap, eps);
+    S.guides = g.lines.map(ln => ln.map(from));
+    return from([d[0] + g.dx, d[1] + g.dy]);
+  };
 }
 
 // ── images on the map ───────────────────────────────────────────────────
@@ -1303,6 +1351,8 @@ const EDIT_BTNS = [
   ['fliph', 'Flip left to right', '<path d="M10 2v16"/><path d="M7 5L3 10l4 5z"/><path d="M13 5l4 5-4 5z"/>'],
   ['flipv', 'Flip top to bottom', '<path d="M2 10h16"/><path d="M5 7l5-4 5 4z"/><path d="M5 13l5 4 5-4z"/>'],
   'align',
+  ['grid', 'Show a grid', '<path d="M3 3h14v14H3zM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14"/>'],
+  ['snap', 'Snap to alignment guides', '<path d="M5 3v7a5 5 0 0010 0V3"/><path d="M5 6h3M12 6h3"/>'],
   ['lock', 'Lock or unlock', '<rect x="4" y="9" width="12" height="9" rx="1.5"/><path d="M7 9V6a3 3 0 016 0v3"/>'],
   ['viewbox', 'Set the current view as the opening view of the public map', '<path d="M3 7V3h4M17 7V3h-4M3 13v4h4M17 13v4h-4"/><circle cx="10" cy="10" r="2"/>'],
 ];
@@ -1314,6 +1364,8 @@ function editButtonsHtml() {
     : b === 'align' ? `<select class="tool-sel" data-align title="Align" aria-label="Align"${n < 2 ? ' disabled' : ''}><option value="">Align…</option>` +
         [['left', 'Left edges'], ['hcentre', 'Centres, across'], ['right', 'Right edges'], ['top', 'Top edges'], ['vmiddle', 'Middles, down'], ['bottom', 'Bottom edges']]
           .map(o => `<option value="${o[0]}">${o[1]}</option>`).join('') + '</select>'
+    : b[0] === 'grid' ? `<button class="tool${S.layers.grid ? ' on' : ''}" data-act="grid" title="${S.layers.grid ? 'Grid: on' : 'Grid: off'}" aria-label="${esc(b[1])}" aria-pressed="${S.layers.grid}"><svg viewBox="0 0 20 20" aria-hidden="true">${b[2]}</svg></button>`
+    : b[0] === 'snap' ? `<button class="tool${S.opt.snap ? ' on' : ''}" data-act="snap" title="${S.opt.snap ? 'Snapping to guides: on' : 'Snapping to guides: off'}" aria-label="${esc(b[1])}" aria-pressed="${S.opt.snap}"><svg viewBox="0 0 20 20" aria-hidden="true">${b[2]}</svg></button>`
     : `<button class="tool" data-act="${b[0]}" title="${esc(b[1])}" aria-label="${esc(b[1])}"${off[b[0]] ? ' disabled' : ''}><svg viewBox="0 0 20 20" aria-hidden="true">${b[2]}</svg></button>`).join('') +
     (lvl().viewbox ? '<button class="tool" data-act="viewbox-clear" title="Clear the opening view" aria-label="Clear the opening view" style="width:auto;padding:0 8px;font-size:11px">Clear view</button>' : '');
 }
@@ -1464,6 +1516,12 @@ function beginDrag(onMove, onEnd) {
   map.on('mousemove', move); map.on('touchmove', move);
   map.on('mouseup', up); map.on('touchend', up);
 }
+// Within reach of a vertex or an edge's midpoint of the shape being edited (Terra Draw's handles)?
+function onVertex(row, pt) {
+  const c = affineOf(lvl()), r = coarse ? 22 : 12, cs = coordsOf(row.geometry);
+  const near = q => { const s = map.project(ll(c, { x:q[0], y:q[1] })); return Math.hypot(s.x - pt.x, s.y - pt.y) < r; };
+  return cs.some((q, i) => near(q) || (i && near([(q[0] + cs[i - 1][0]) / 2, (q[1] + cs[i - 1][1]) / 2])));
+}
 function onDown(e) {
   if (S.readonly || (e.points && e.points.length !== 1)) return;
   const h = map.queryRenderedFeatures(e.point, { layers:['handles'] })[0];
@@ -1502,6 +1560,10 @@ function onDown(e) {
     });
   }
   // The body of an image, or of a multi-selection, drags it (Terra Draw drags a single shape itself).
+  if (S.tool === 'select' && S.editing && draw) {
+    const row = S.features.find(f => f.id === S.editing);
+    if (row && row.geometry.type !== 'Point' && !onVertex(row, e.point) && draw.getFeaturesAtPointerEvent(e.originalEvent).length) { e.preventDefault(); return beginMove(e.lngLat); }
+  }
   if (S.tool === 'select' && S.sel.size && !S.editing) {
     const id = pickAt(e.point), rows = movable();
     if (id && S.sel.has(id) && rows.some(r => r.id === id) && (rows.length > 1 || isImage(rows[0]))) { e.preventDefault(); return beginMove(e.lngLat); }
@@ -1516,7 +1578,11 @@ function onDown(e) {
     if (!hit) return;
     e.preventDefault();
     const start = lngLatToLevel(e.lngLat), t0 = { ...S.place.t };
-    return beginDrag(ll2 => { const q = lngLatToLevel(ll2); S.place.t = { ...t0, x:r2(t0.x + q.x - start.x), y:r2(t0.y + q.y - start.y) }; S.place.dirty = true; renderMap(); renderInspector(); });
+    const guide = guideDrag(placeRing(S.place), new Set([S.place.id]));
+    return beginDrag(ll2 => {
+      const q = lngLatToLevel(ll2), [dx, dy] = guide(q.x - start.x, q.y - start.y);
+      S.place.t = { ...t0, x:r2(t0.x + dx), y:r2(t0.y + dy) }; S.place.dirty = true; renderMap(); renderInspector();
+    }, () => { S.guides = []; renderMap(); });
   }
   if (S.mode === 'event' && S.tool === 'select' && S.anchorSel) {
     const a = map.queryRenderedFeatures(e.point, { layers:['anchors'] }).find(f => f.properties.id === S.anchorSel);
@@ -2685,7 +2751,8 @@ function guessRole(name) {
 const ACT = {
   'undo': undo, 'redo': redo, 'copy': copySel, 'paste': pasteClip,
   'rotl': () => turn(-15), 'rotr': () => turn(15), 'fliph': () => flip('h'), 'flipv': () => flip('v'),
-  'lock': toggleLock, 'viewbox': () => setViewbox(false), 'viewbox-clear': () => setViewbox(true),
+  'lock': toggleLock, 'snap': () => { S.opt.snap = !S.opt.snap; renderTools(); },
+  'grid': () => { S.layers.grid = !S.layers.grid; renderTools(); renderGrid(); }, 'viewbox': () => setViewbox(false), 'viewbox-clear': () => setViewbox(true),
   'clear-sel': clearSelection,
   'pen-line': () => finishPen(false),
   'pen-close': () => finishPen(true),

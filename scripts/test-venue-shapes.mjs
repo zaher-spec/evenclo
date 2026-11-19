@@ -5,7 +5,7 @@
 //   node scripts/test-venue-shapes.mjs
 
 import assert from 'assert';
-import { SHAPES, shapeBox, shapeRing, frameOf, fitRot, frameHandles, scaleFn, rotateFn, imageRing, cropDrag, cleanCrop, uncrop, penPath } from '../venue-shapes.js';
+import { SHAPES, shapeBox, shapeRing, frameOf, fitRot, frameHandles, scaleFn, rotateFn, imageRing, cropDrag, cleanCrop, uncrop, penPath, alignGuides } from '../venue-shapes.js';
 
 let pass = 0;
 function t(name, fn) {
@@ -99,6 +99,29 @@ t('the box hugs the shape, not a stale stored angle', () => {
   // a shape with no straight edges stays upright on screen
   const circle = Array.from({ length: 49 }, (_, i) => [Math.cos(i * Math.PI / 24), Math.sin(i * Math.PI / 24)]);
   assert.strictEqual(fitRot(circle, 12), 12);
+});
+
+t('alignment guides: snap to the nearest edge or centre, draw a guide only where it lines up', () => {
+  const other = { x0: 10, y0: 0, x1: 20, y1: 5 };
+  // left edge 0.3 m short of the other's right edge; nothing in reach down
+  const box = { x0: 19.7, y0: 10.2, x1: 24.7, y1: 15.2 };
+  const g = alignGuides(box, [other], 0.5, true);
+  assert.ok(near(g.dx, 0.3) && g.dy === 0);
+  assert.strictEqual(g.lines.length, 1);
+  assert.deepStrictEqual(g.lines[0].map((p) => p.map((v) => Math.round(v * 100) / 100)), [[20, 0], [20, 15.2]]);
+  // a middle 0.1 m off the other's middle snaps onto it
+  const c = alignGuides({ x0: 40, y0: 2.3, x1: 45, y1: 2.9 }, [other], 0.5, true);
+  assert.ok(near(c.dy, -0.1) && c.dx === 0);
+  // snap off: nothing moves, no guide for a near miss, an exact line still shows
+  const off = alignGuides(box, [other], 0.5, false);
+  assert.ok(off.dx === 0 && off.dy === 0 && off.lines.length === 0);
+  assert.strictEqual(alignGuides({ x0: 20, y0: 9, x1: 25, y1: 12 }, [other], 0.5, false).lines.length, 1);
+  assert.deepStrictEqual(alignGuides({ x0: 30, y0: 30, x1: 31, y1: 31 }, [other], 0.5, true), { dx: 0, dy: 0, lines: [] });
+  // two boxes on one line: one guide stretched over all three
+  const two = alignGuides({ x0: 0, y0: 10, x1: 5, y1: 15 }, [{ x0: 0, y0: 0, x1: 3, y1: 2 }, { x0: 0, y0: 20, x1: 4, y1: 22 }], 0.5, true);
+  const left = two.lines.filter((l) => l[0][0] === 0 && l[1][0] === 0);
+  assert.strictEqual(left.length, 1);
+  assert.deepStrictEqual([left[0][0][1], left[0][1][1]], [0, 22]);
 });
 
 console.log(`\n${pass} passed${process.exitCode ? ', some FAILED' : ''}`);
