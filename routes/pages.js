@@ -2,6 +2,7 @@ import express from 'express';
 import { requireTenantUser , roleGate, ownRoutes } from '../auth.js';
 import { renderPageHtml, loadProgramData, loadExhibitData } from '../section-renderer.js';
 import { SECTION_TYPES } from '../section-registry.js';
+import { eventOrigin } from '../lib/deployment.js';
 
 // One list, three consumers: this validator, the editor's palette, and the
 // renderer's SECTION_RENDERERS. See section-registry.js.
@@ -390,7 +391,10 @@ export default function pagesRoutes(pool) {
       // Exhibit section looks empty in preview and populated in production.
       [event.program, event.exhibit] = await Promise.all([
         loadProgramData(pool, req.params.eventId), loadExhibitData(pool, req.params.eventId)]);
-      const html = renderPageHtml(page, event, parsed, { editorMode: req.query.editor === '1', lang: req.query.lang });
+      // This route is served from the dashboard host, so embedded widgets load
+      // from the event's own origin, in preview mode (no real registrations).
+      const html = renderPageHtml(page, event, parsed, {
+        editorMode: req.query.editor === '1', lang: req.query.lang, preview: true, embedOrigin: eventOrigin(event) });
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.send(html);
     } catch (err) { next(err); }

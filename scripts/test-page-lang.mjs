@@ -66,6 +66,10 @@ assert.ok(ar.includes('>English</a>'));
 // asked for the same language explicitly.
 assert.ok(ar.includes('/register?embed=1&amp;lang=ar'), 'embedded form inherits the language');
 assert.ok(en.includes('/register?embed=1&amp;lang=en'));
+// The editor preview is served from the dashboard host: embeds load from the event's origin.
+const fromDash = renderPageHtml(page, event, sections, { lang: 'en', preview: true, embedOrigin: 'https://cts.evenclo.com' });
+assert.ok(fromDash.includes('src="https://cts.evenclo.com/register?embed=1&amp;lang=en&amp;preview=1"'), 'preview embeds use the event origin');
+assert.ok(renderPageHtml(page, event, sections, { lang: 'en' }).includes('src="/register?embed=1'), 'origin does not leak into the next render');
 
 // ── Opting out of Arabic ─────────────────────────────────────────────
 const optedOut = { ...event, arabic_enabled: false };
@@ -176,5 +180,15 @@ assert.ok(!progEn.includes('الكلمة الافتتاحية'), 'no arabic leak
 const plainProg = { tracks: [], sessions: [{ id: 'x2', title: 'Closing', description: '', room: '', speaker_names: '' }], speakers: [] };
 const plainAr = renderPageHtml(page, { ...event, program: plainProg }, progSections, { lang: 'ar' });
 assert.ok(plainAr.includes('Closing'), 'untranslated row still renders');
+
+// ── Pasted code: a whole Arabic copy at content.i18n.ar.override_html ──
+const pasted = [{ id: 'c1', type: 'custom', sort_order: 0, visible: true, override_html: '<p>Hello there</p>',
+  content: { i18n: { ar: { override_html: '<p>أهلاً بك</p>' } } } }];
+const pastedAr = renderPageHtml(page, event, pasted, { lang: 'ar' });
+const pastedEn = renderPageHtml(page, event, pasted, { lang: 'en' });
+assert.ok(pastedAr.includes('أهلاً بك') && !pastedAr.includes('Hello there'), 'arabic copy of pasted code is used');
+assert.ok(pastedEn.includes('Hello there') && !pastedEn.includes('أهلاً بك'), 'english keeps the original');
+const noCopy = renderPageHtml(page, event, [{ ...pasted[0], content: {} }], { lang: 'ar' });
+assert.ok(noCopy.includes('Hello there'), 'no arabic copy falls back to the original');
 
 console.log('page-lang: all assertions passed');

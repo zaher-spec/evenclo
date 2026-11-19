@@ -718,8 +718,9 @@ export function paymentsPublicRoutes(pool) {
           // and how many are left at this price, so a price is never a
           // surprise and never changes for a reason the page does not show.
           const p = resolvePrice(t, t.phases, { now, sold: taken.get(t.id) || 0 });
+          const tl = localize(t, req.lang, ['name', 'description']);
           return {
-            id: t.id, public_id: t.public_id, name: t.name, description: t.description, kind: t.kind,
+            id: t.id, public_id: t.public_id, name: tl.name, description: tl.description, kind: t.kind,
             currency: t.currency || null, price: p.unit, step: p.lines.find(l => l.kind === 'step') || null,
             group_rate: t.group_min_qty ? { min: t.group_min_qty, unit: Number(t.group_unit_price) } : null,
             group_enabled: t.group_enabled, per_order_min: t.per_order_min, per_order_max: t.per_order_max,
@@ -1346,8 +1347,9 @@ export async function loadOffer(pool, event, { id, req = null, lang = 'en' } = {
       : x.sold_as === 'addon' && held.has(x.id) ? T('You already have this.')
       : buyer && x.type_ids.length && !x.type_ids.includes(buyer.attendee_type_id) ? T('Not available for your registration type.')
       : null;
+    const xl = localize(x, L, ['name', 'description']);
     return {
-      id: x.id, name: x.name, description: x.description, sold_as: x.sold_as, currency: x.currency || null,
+      id: x.id, name: xl.name, description: xl.description, sold_as: x.sold_as, currency: x.currency || null,
       price: p.unit, left, per_order_max: x.sold_as === 'addon' ? 1 : x.per_order_max,
       unlocks: x.unlocks, owned: held.has(x.id), available: !unavailable, unavailable,
     };

@@ -51,6 +51,10 @@ function T(s) { return t(LANG, s); }
 // event. renderFormHtml/renderExhibitHtml already implement the actual guard;
 // this only carries the flag across the page -> section -> widget boundary.
 let PREVIEW = false;
+// Where embedded widgets (/register, /exhibit, /jobs...) load from. Empty on the
+// event's own host; the editor preview is served from the dashboard host, which
+// has none of those routes, so it passes the event's origin.
+let EMBED_ORIGIN = '';
 
 function escapeCssFont(value, fallback) {
   // Allow letters, digits, spaces, commas, dashes, plus signs for Google Fonts
@@ -872,7 +876,7 @@ function renderRegistrationForm(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/register?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T("Registration form"))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/register?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T("Registration form"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -917,7 +921,7 @@ function renderAbstractSubmission(content, event) {
   return `<section class="evc-section evc-abstract-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/submit/${encodeURIComponent(slug)}?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Abstract submission"))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/submit/${encodeURIComponent(slug)}?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Abstract submission"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -947,7 +951,7 @@ function renderJobBoard(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/jobs?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('Jobs'))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/jobs?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('Jobs'))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -983,7 +987,7 @@ function renderExhibitApply(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/exhibit?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T("Exhibitor application"))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/exhibit?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T("Exhibitor application"))}"
             loading="lazy" scrolling="no"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -1016,7 +1020,7 @@ function renderFloorPlan(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/floorplan?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Floor plan"))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/floorplan?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Floor plan"))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:720px;"></iframe>
   </div>
@@ -1037,7 +1041,7 @@ function renderSeatingPlan(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/seating?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Seating plan"))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/seating?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Seating plan"))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:720px;"></iframe>
   </div>
@@ -1056,7 +1060,7 @@ function renderVenueMap(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/venue?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Venue map"))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/venue?embed=1&amp;lang=${LANG}" title="${escapeAttr(T("Venue map"))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:720px;"></iframe>
   </div>
@@ -1074,7 +1078,7 @@ function renderMeetings(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/meetings?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('Meetings'))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/meetings?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('Meetings'))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:760px;"></iframe>
   </div>
@@ -1097,7 +1101,7 @@ function renderMyAgenda(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/agenda?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('My agenda'))}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/agenda?embed=1&amp;lang=${LANG}" title="${escapeAttr(T('My agenda'))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:760px;"></iframe>
   </div>
@@ -1125,7 +1129,7 @@ function renderSurvey(content, event) {
   return `<section class="evc-section evc-reg-form-section" id="${id}">
   <div class="evc-container evc-reg-form-inner">
     ${heading}
-    <iframe class="evc-reg-frame" src="/survey/${escapeAttr(content.survey_id)}?embed=1&amp;lang=${LANG}"
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/survey/${escapeAttr(content.survey_id)}?embed=1&amp;lang=${LANG}"
             title="${escapeAttr(T('Survey'))}" loading="lazy"
             style="width:100%;border:0;display:block;min-height:520px;"></iframe>
   </div>
@@ -1185,7 +1189,7 @@ function renderRealEstateExplorer(content, event) {
   return `<section class="evc-section evc-reg-form-section${full ? ' evc-re-full' : ''}" id="${id}">
   <div class="${full ? 'evc-re-bleed' : 'evc-container'}">
     ${heading}
-    <iframe class="evc-reg-frame" id="${id}-f" src="/explore?embed=1&amp;lang=${LANG}${scene}" title="${escapeAttr(T("3D property explorer"))}"
+    <iframe class="evc-reg-frame" id="${id}-f" src="${EMBED_ORIGIN}/explore?embed=1&amp;lang=${LANG}${scene}" title="${escapeAttr(T("3D property explorer"))}"
             loading="lazy"
             style="width:100%;border:0;display:block;height:${height};"></iframe>
   </div>
@@ -3061,6 +3065,9 @@ button.evc-sp-case { cursor: pointer; }
 /* ── Shared detail modal (speakers + board sessions) ────── */
 dialog.evc-modal {
   width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px); overflow: auto;
+  /* the global *{margin:0} reset strips the UA margin:auto that centres a modal dialog */
+  margin: auto;
   padding: 0; border: 1px solid var(--ev-border);
   border-radius: var(--ev-radius-lg);
   background: var(--ev-surface); color: var(--ev-text);
@@ -3856,6 +3863,7 @@ export function renderPageHtml(page, event, sections, opts = {}) {
   // switching it on, and nobody but them can see it.
   LANG = opts.lang === 'ar' && (EDITOR_MODE || event.arabic_enabled !== false) ? 'ar' : 'en';
   PREVIEW = !!opts.preview;
+  EMBED_ORIGIN = opts.embedOrigin || '';
   // Colours, type roles and the rest of the design tokens, as one generated
   // :root block. A Latin face renders Arabic as tofu, so an Arabic page falls
   // back to an Arabic-capable family — handled per role inside resolveFonts.
@@ -3875,7 +3883,11 @@ export function renderPageHtml(page, event, sections, opts = {}) {
     const ccId = String(section.id || `s${idx}`);
     const ccScope = `.evc-cc[data-cc="${ccId.replace(/["\\]/g, '')}"]`;
     if (section.override_html != null) {
-      const code = EDITOR_MODE ? annotate(section.override_html) : section.override_html;
+      // Pasted code has no fields to translate, so its other-language copy is a
+      // whole second document at content.i18n.<lang>.override_html.
+      const ovr = LANG !== 'en' ? parseMaybeJson(section.content)?.i18n?.[LANG]?.override_html : null;
+      const html = typeof ovr === 'string' && ovr.trim() ? ovr : section.override_html;
+      const code = EDITOR_MODE ? annotate(html) : html;
       inner = `<div class="evc-cc" data-cc="${escapeAttr(ccId)}">${scopeStyles(cleanDocument(code), ccScope)}</div>`;
     } else {
       const renderer = SECTION_RENDERERS[section.type];
@@ -3988,6 +4000,7 @@ ${EDITOR_MODE ? `<script>${EDITOR_BRIDGE_SCRIPT}</script>` : ''}
   EDITOR_MODE = false;
   LANG = 'en';
   PREVIEW = false;
+  EMBED_ORIGIN = '';
   return html;
 }
 

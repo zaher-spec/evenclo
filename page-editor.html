@@ -36,6 +36,8 @@ textarea { resize: vertical; min-height: 60px; }
 .page-tab { border: 1px solid var(--border); background: var(--bg2); color: var(--text-muted); padding: 5px 12px; border-radius: 20px; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .page-tab.active { background: var(--purple); border-color: var(--purple); color: #fff; }
 .page-tab.ghost { opacity: .65; }
+.page-tab-del { padding: 5px 9px; margin-left: -2px; }
+.page-tab-del:hover { color: var(--danger); border-color: var(--danger); }
 .spacer { flex: 1; }
 .device-toggle { display: flex; background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .device-toggle button { border: none; background: transparent; color: var(--text-dim); padding: 6px 10px; cursor: pointer; font-size: 13px; }
@@ -469,7 +471,11 @@ function renderPageTabs() {
   wrap.innerHTML = pages.map(p => `
     <button class="page-tab ${p.id === activePage.id ? 'active' : ''}" data-page="${p.id}">
       ${escapeHtml(p.title)}${p.is_homepage ? '' : ` <span style="opacity:.55">/${escapeHtml(p.slug)}</span>`}
-    </button>`).join('') + `<button class="page-tab ghost" id="add-page-tab">+ Page</button>`;
+    </button>${p.id === activePage.id && !p.is_homepage
+      ? `<button class="page-tab page-tab-del" id="page-tab-del" title="Delete this page" aria-label="Delete page ${escapeHtml(p.title)}">×</button>` : ''}`).join('')
+    + `<button class="page-tab ghost" id="add-page-tab">+ Page</button>`;
+  const delTab = $('page-tab-del');
+  if (delTab) delTab.addEventListener('click', deleteActivePage);
   wrap.querySelectorAll('[data-page]').forEach(btn => btn.addEventListener('click', async () => {
     activePage = pages.find(p => p.id === btn.dataset.page);
     lastScrollY = 0;
@@ -1694,17 +1700,19 @@ function openPageSettingsDrawer() {
     } catch (err) { toast(err.message, true); }
   });
   const del = $('pg-delete');
-  if (del) del.addEventListener('click', async () => {
-    if (!confirm(`Delete the page “${activePage.title}” and all its sections? This cannot be undone.`)) return;
-    try {
-      await api(`/pages/${activePage.id}`, { method: 'DELETE' });
-      pages = pages.filter(p => p.id !== activePage.id);
-      activePage = pages.find(p => p.is_homepage) || pages[0];
-      closeDrawer(); renderPageTabs();
-      await loadSections();
-      toast('Page deleted');
-    } catch (err) { toast(err.message, true); }
-  });
+  if (del) del.addEventListener('click', deleteActivePage);
+}
+
+async function deleteActivePage() {
+  if (!confirm(`Delete the page “${activePage.title}” and all its sections? This cannot be undone.`)) return;
+  try {
+    await api(`/pages/${activePage.id}`, { method: 'DELETE' });
+    pages = pages.filter(p => p.id !== activePage.id);
+    activePage = pages.find(p => p.is_homepage) || pages[0];
+    closeDrawer(); renderPageTabs();
+    await loadSections();
+    toast('Page deleted');
+  } catch (err) { toast(err.message, true); }
 }
 
 // Starter recipes for the pages that back a built-in route: /exhibit, /register
