@@ -10,18 +10,18 @@
 const SITE = 'https://evenclo.com';
 
 export const TRACKS = [
-  { key: 'org', steps: ['org-template', 'org-section', 'org-field', 'org-ticket', 'org-publish'],
-    name: { en: 'Setting up an event', ar: 'إعداد الفعالية' },
-    links: [['event-pages', 'Event pages', 'صفحات الفعالية'], ['registration-forms', 'Registration forms', 'نماذج التسجيل']] },
-  { key: 'att', steps: ['att-register', 'att-ticket', 'att-agenda', 'att-meet'],
-    name: { en: 'The attendee side', ar: 'تجربة الزائر' },
-    links: [['networking', 'Networking and matchmaking', 'التواصل والمطابقة'], ['meetings', '1:1 meetings', 'اجتماعات ثنائية']] },
-  { key: 'day', steps: ['day-scan', 'day-badge', 'day-live', 'day-room'],
+  { key: 'org', steps: ['org-section', 'org-arabic', 'org-field', 'org-logic', 'org-ticket', 'org-discount', 'org-invite', 'org-publish'],
+    name: { en: 'Site, forms and tickets', ar: 'الموقع والنماذج والتذاكر' },
+    links: [['event-pages', 'Event pages', 'صفحات الفعالية'], ['registration-forms', 'Registration forms', 'نماذج التسجيل'], ['tickets-payments', 'Tickets and payments', 'التذاكر والمدفوعات']] },
+  { key: 'day', steps: ['day-scan', 'day-offline', 'day-badge', 'day-kiosk', 'day-door', 'day-live', 'day-insights', 'day-room'],
     name: { en: 'Event day', ar: 'يوم الفعالية' },
-    links: [['check-in', 'Check-in', 'تسجيل الحضور'], ['badges-print-kiosk', 'Badges and the print kiosk', 'الشارات وكشك الطباعة']] },
-  { key: 'exh', steps: ['exh-book', 'exh-portal', 'exh-scan', 'exh-leads'],
-    name: { en: 'Exhibitors and the floor plan', ar: 'العارضون والمخطط الأرضي' },
-    links: [['floor-plan', 'Floor plan', 'المخطط الأرضي'], ['lead-capture', 'Lead capture', 'التقاط العملاء']] },
+    links: [['check-in', 'Check-in', 'تسجيل الحضور'], ['badges-print-kiosk', 'Badges and the print kiosk', 'الشارات وكشك الطباعة'], ['door-sales', 'Door sales', 'البيع عند الباب']] },
+  { key: 'exh', steps: ['exh-package', 'exh-floor', 'exh-book', 'exh-approve', 'exh-portal', 'exh-scan', 'exh-map', 'exh-leads'],
+    name: { en: 'Exhibitors and venue', ar: 'العارضون والمكان' },
+    links: [['floor-plan', 'Floor plan', 'المخطط الأرضي'], ['lead-capture', 'Lead capture', 'التقاط العملاء'], ['venue-maps', 'Venue maps', 'خرائط المكان']] },
+  { key: 'eng', steps: ['eng-segment', 'eng-whatsapp', 'eng-app', 'eng-match', 'eng-meet', 'eng-points', 'eng-trivia', 'eng-report'],
+    name: { en: 'Engagement and messaging', ar: 'التفاعل والرسائل' },
+    links: [['whatsapp-campaigns', 'WhatsApp campaigns', 'حملات واتساب'], ['networking', 'Networking and matchmaking', 'التواصل والمطابقة'], ['engagement', 'Engagement and points', 'التفاعل والنقاط']] },
 ];
 
 const ALL_STEPS = new Set(TRACKS.flatMap(t => t.steps));

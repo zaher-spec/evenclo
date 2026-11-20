@@ -26,17 +26,18 @@ t('only known steps are accepted', () => {
 });
 
 t('summary counts each track, ignoring junk and repeats', () => {
-  const s = tourSummary(['day-scan', 'day-scan', 'day-badge', 'day-live', 'day-room', 'org-template', 'nope']);
-  eq(s.map(r => [r.track.key, r.done, r.total]), [['org', 1, 5], ['att', 0, 4], ['day', 4, 4], ['exh', 0, 4]]);
+  const day = TRACKS.find(t => t.key === 'day').steps;
+  const s = tourSummary([...day, day[0], 'org-section', 'nope']);
+  eq(s.map(r => [r.track.key, r.done, r.total]), [['org', 1, 8], ['day', 8, 8], ['exh', 0, 8], ['eng', 0, 8]]);
   eq(tourSummary(null).map(r => r.done), [0, 0, 0, 0]);
 });
 
 t('recap lists what was seen, names what was not, links the solution pages', () => {
-  const { subject, html } = recapEmail({ name: 'Mona Adel', lang: 'en', steps: ['day-scan', 'day-badge', 'day-live', 'day-room', 'org-template'] });
+  const { subject, html } = recapEmail({ name: 'Mona Adel', lang: 'en', steps: [...TRACKS.find(t => t.key === 'day').steps, 'org-section'] });
   ok(subject.includes('tour'));
   ok(html.includes('Hi Mona,') && html.includes('Zaher Asaker'));
-  ok(html.includes('Event day</b> (finished)') && html.includes('(1 of 5 steps)'));
-  ok(html.includes('Not opened yet: The attendee side, Exhibitors and the floor plan'));
+  ok(html.includes('Event day</b> (finished)') && html.includes('(1 of 8 steps)'));
+  ok(html.includes('Not opened yet: Exhibitors and venue, Engagement and messaging'));
   ok(html.includes('https://evenclo.com/solutions/check-in/'));
 });
 
@@ -60,9 +61,9 @@ t('welcome links back to the tour in the lead\'s language', () => {
 });
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const tourFile = path.join(ROOT, '..', 'evenclo-landing', 'landing', 'tour.js');
+const tourFile = path.join(ROOT, '..', 'evenclo-landing', 'landing', 'tour-screens.js');
 if (fs.existsSync(tourFile)) {
-  t('landing/tour.js uses exactly the API\'s step keys, in the same order', () => {
+  t('landing/tour-screens.js uses exactly the API\'s step keys, in the same order', () => {
     const src = fs.readFileSync(tourFile, 'utf8');
     const keys = [...src.matchAll(/\{ key: '([a-z]+-[a-z]+)'/g)].map(m => m[1]);
     eq(keys, TRACKS.flatMap(tr => tr.steps));

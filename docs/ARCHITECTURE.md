@@ -2167,10 +2167,15 @@ it the endpoint answers "unavailable" and the rest of the API is unaffected.
 ## The evenclo.com tour
 
 `../evenclo-landing/landing/tour.js` is a modal that walks a visitor through four
-short tracks (setting up an event, the attendee side, event day, exhibitors). It
-loads on demand from any `[data-tour]` control or `#tour`. The screens are HTML
-recreations, not screenshots, so they mirror for Arabic and reflow on a phone.
-Each step is one control marked `[data-act]`; clicking it adds `.done` to the stage.
+tracks of eight steps (site, forms and tickets; event day; exhibitors and venue;
+engagement and messaging). It loads on demand from any `[data-tour]` control or
+`#tour`. The screens live in `landing/tour-screens.js`: copies of the real pages
+(the shell.js sidebar, page heads, cards, dashboard-skin.css tokens, the app's
+theme.js colours) drawn at full size and scaled to the stage, so they reflow on a
+phone. The dashboard is English-only, so its screens stay English in the Arabic
+tour; the site, app, WhatsApp and badge follow the visitor's language. When a
+dashboard page changes shape, its tour screen should change with it. Each step is
+one control marked `[data-act]`; clicking it adds `.done` to the stage.
 
 **A tour lead is an ordinary demo request** with `source = 'tour'`, filed through
 `/api/demo-request` like the form, so it lands in the same admin queue. Its gate
