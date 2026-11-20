@@ -643,7 +643,7 @@ export default function venueStudioRoutes(pool) {
         .map((f) => cleanFeatureInput(f, types)).filter(Boolean);
       const w = Number(level.width_m) || 100;   // venue.html draws an unscaled level 100 m wide
       try {
-        res.json({ navmesh: buildNavmesh(walkableArea({ width_m: w, height_m: w / (Number(level.plan_aspect) || 1.5), outline: level.outline }, feats)) });
+        res.json({ navmesh: buildNavmesh(walkableArea({ width_m: w, height_m: w / (Number(level.plan_aspect) || 1.5), outline: level.outline }, feats), feats) });
       } catch (e) {
         res.status(400).json({ error: 'Those shapes could not be turned into a walkable floor: ' + e.message });
       }

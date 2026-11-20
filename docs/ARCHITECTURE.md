@@ -1158,7 +1158,13 @@ a 0.2 m wall in `walkableArea`, with a gap wherever an opening (a door line,
 or a door point, 1.2 m) crosses it, so routes go round rooms and in at a door.
 A unit with no door is solid (the route stops at its edge) unless a booth, seat
 group or another unit sits inside it: that is a hall drawn without doors and
-stays open floor. The viewer's Amenities menu lists amenities and rooms whose
+stays open floor. `buildNavmesh(area, features)` tags each triangle with the
+walled room its centre is in (`mesh.r`, innermost; `mesh.rp` is each room's
+enclosing room), and `meshRoute` crosses only the rooms the walk starts or
+ends in and their enclosing rooms: never another room, door or not. When that
+finds nothing (a room reachable only through another), it falls back to the
+unrestricted route. The mesh also splits T-junctions, so a doorway in a wall
+always connects to the corridor triangle beside it. The viewer's Amenities menu lists amenities and rooms whose
 category or icon is one (a toilets room with the WC icon), never plain rooms.
 
 ## The venue map and wayfinding

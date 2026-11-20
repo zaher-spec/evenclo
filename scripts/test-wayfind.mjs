@@ -319,6 +319,27 @@ t('meshRoute refuses bad input rather than crashing', () => {
   eq(meshRoute(rectMesh(0, 0, 10, 10), { x: 1, y: 1 }, { x: 'no', y: 1 }), null);
 });
 
+t('a route leaves its room by a door and never crosses another room, even one with doors', () => {
+  // A corridor along the top (y 0..4) and three rooms in a row below it, each
+  // with a door onto the corridor; A, B and C also open into each other.
+  const room = (x0) => ({ feature_type: 'unit', category: null, geometry: { type: 'Polygon', coordinates: [[[x0, 4], [x0 + 10, 4], [x0 + 10, 14], [x0, 14], [x0, 4]]] }, props: {} });
+  const door = (x, y) => ({ feature_type: 'opening', category: null, geometry: { type: 'Point', coordinates: [x, y] }, props: {} });
+  const feats = [room(0), room(10), room(20), door(5, 4), door(15, 4), door(25, 4), door(10, 9), door(20, 9)];
+  const mesh = buildNavmesh(walkableArea({ width_m: 30, height_m: 14 }, feats), feats);
+  const r = meshRoute(mesh, { x: 2, y: 9 }, { x: 28, y: 9 });
+  assert.ok(r && r.points.length > 2, 'a route exists');
+  for (let i = 1; i < r.points.length; i++) {
+    for (let k = 0; k <= 20; k++) {
+      const x = r.points[i - 1].x + (r.points[i].x - r.points[i - 1].x) * k / 20, y = r.points[i - 1].y + (r.points[i].y - r.points[i - 1].y) * k / 20;
+      assert.ok(!(x > 10.3 && x < 19.7 && y > 4.3), 'the route cut through room B at ' + x.toFixed(1) + ',' + y.toFixed(1));
+    }
+  }
+  assert.ok(r.points.some((p) => p.y < 4), 'it goes out to the corridor');
+  // Starting in B, B is allowed: the short way out through its side door is fine.
+  const fromB = meshRoute(mesh, { x: 15, y: 9 }, { x: 28, y: 9 });
+  assert.ok(fromB.points.every((p) => p.y > 4), 'starting in B, it walks straight through the side door');
+});
+
 console.log('\nmulti-level: connectors, accessible mode, escalator direction');
 
 function twoLevelPkg(extraConnectors) {

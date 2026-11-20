@@ -450,7 +450,7 @@ function edgeMidpoint(mesh, i, k) {
 // centroid, as the task calls for -- close enough to the true walking
 // distance to guide the search well, and the funnel step afterwards computes
 // the real, taut distance regardless of how this estimate was made.
-function triAstar(mesh, startT, goalT) {
+function triAstar(mesh, startT, goalT, allowed) {
   if (startT === goalT) return [startT];
   const goalC = triCentroid(mesh, goalT);
   const g = new Map([[startT, 0]]);
@@ -473,6 +473,7 @@ function triAstar(mesh, startT, goalT) {
     for (let k = 0; k < 3; k++) {
       const nb = neighbours[k];
       if (nb === -1 || closed.has(nb)) continue;
+      if (allowed && mesh.r[nb] !== -1 && !allowed.has(mesh.r[nb])) continue;
       const portal = edgeMidpoint(mesh, cur.t, k);
       const stepCost = distM(triCentroid(mesh, cur.t), portal) + distM(portal, triCentroid(mesh, nb));
       const tentative = g.get(cur.t) + stepCost;
@@ -576,7 +577,17 @@ export function meshRoute(mesh, a, b) {
 
   if (ta === tb) return { points: [start, end], len: distM(start, end) };
 
-  const path = triAstar(mesh, ta, tb);
+  // Only the rooms the walk starts and ends in (and the halls around them)
+  // may be crossed; every other room is walked round, door or not.
+  // shortcut: a room reachable only through another room falls back to the
+  // unrestricted route; give such suites a nesting unit if one ever needs it.
+  let path = null;
+  if (Array.isArray(mesh.r) && mesh.r.length === mesh.t.length) {
+    const allowed = new Set();
+    for (const t of [ta, tb]) for (let r = mesh.r[t], i = 0; r !== -1 && r != null && i < 64; r = mesh.rp ? mesh.rp[r] : -1, i++) allowed.add(r);
+    path = triAstar(mesh, ta, tb, allowed);
+  }
+  if (!path) path = triAstar(mesh, ta, tb);
   if (!path) return null;
   const portals = trianglePortals(mesh, path);
   if (!portals) return null;

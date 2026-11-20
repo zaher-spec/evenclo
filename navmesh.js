@@ -86,6 +86,60 @@ function inRing(ring, p) {
   return hit;
 }
 
+// What each walkable room does to the floor. walled: its outline is a wall
+// with door gaps (block = that wall). solid: no door, so the whole room is
+// carved out and a route stops at its edge. open: no door but a booth, seat
+// group or another room sits inside, so it is a hall drawn without doors and
+// stays floor (block = null).
+function unitPlan(feats) {
+  const doors = doorGaps(feats);
+  const inside = feats.filter((f) => f && (f.feature_type === 'booth' || f.feature_type === 'seat_group' || f.feature_type === 'unit')).map((f) => ({ f, p: firstPoint(f.geometry) })).filter((o) => o.p);
+  const out = [];
+  for (const f of feats) {
+    if (!f || f.feature_type !== 'unit' || NON_WALKABLE_UNIT_CATEGORIES.has(f.category)) continue;
+    const mp = toMultiPolygon(f.geometry);
+    if (!mp) continue;
+    const strip = [];
+    for (const poly of mp) for (const ring of poly) for (let i = 1; i < ring.length; i++) strip.push(bufferSegment({ x: ring[i - 1][0], y: ring[i - 1][1] }, { x: ring[i][0], y: ring[i][1] }, UNIT_WALL / 2));
+    const outline = unionAll(strip);
+    const gaps = doors.length ? pc.intersection(outline, unionAll(doors)) : [];
+    if (gaps.length) out.push({ mp, kind: 'walled', block: pc.difference(outline, gaps) });
+    else if (inside.some((o) => o.f !== f && mp.some((poly) => inRing(poly[0], o.p)))) out.push({ mp, kind: 'open', block: null });
+    else out.push({ mp, kind: 'solid', block: mp });
+  }
+  return out;
+}
+function ringArea(ring) {
+  let a = 0;
+  for (let i = 1; i < ring.length; i++) a += ring[i - 1][0] * ring[i][1] - ring[i][0] * ring[i - 1][1];
+  return Math.abs(a) / 2;
+}
+const inMp = (mp, p) => mp.some((poly) => inRing(poly[0], p));
+
+// mesh.r[t]: the walled room triangle t lies in (innermost), or -1 for open
+// floor; mesh.rp[i]: the room that encloses room i, or -1. A triangle belongs
+// to the room its centre is in: corners are no test, since a triangle crossing
+// a room between two of its doors has every corner in the doorways.
+function tagRooms(mesh, feats) {
+  const rooms = unitPlan(feats).filter((u) => u.kind === 'walled').map((u) => ({ mp: u.mp, area: u.mp.reduce((s, poly) => s + ringArea(poly[0]), 0) }));
+  if (!rooms.length) return mesh;
+  const order = rooms.map((_, i) => i).sort((a, b) => rooms[a].area - rooms[b].area);
+  const innermost = (pts, skip) => { for (const i of order) if (i !== skip && pts.every((p) => inMp(rooms[i].mp, p))) return i; return -1; };
+  mesh.r = mesh.t.map((tri) => {
+    const c = tri.reduce((s, k) => ({ x: s.x + mesh.v[k][0] / 3, y: s.y + mesh.v[k][1] / 3 }), { x: 0, y: 0 });
+    return innermost([c], -1);
+  });
+  mesh.rp = rooms.map((room, i) => {
+    const ring = room.mp[0][0];
+    const m = ring.slice(0, -1).reduce((s, [x, y], _, l) => ({ x: s.x + x / l.length, y: s.y + y / l.length }), { x: 0, y: 0 });
+    // nudged inward so a room sharing a wall with its hall still reads as inside it
+    const pts = ring.slice(0, -1).map(([x, y]) => ({ x: 0.98 * x + 0.02 * m.x, y: 0.98 * y + 0.02 * m.y }));
+    for (const j of order) if (j !== i && rooms[j].area > room.area && pts.every((p) => inMp(rooms[j].mp, p))) return j;
+    return -1;
+  });
+  return mesh;
+}
+
 function unionAll(polys) {
   const list = polys.filter((p) => Array.isArray(p) && p.length);
   if (!list.length) return [];
@@ -140,23 +194,9 @@ export function walkableArea(level, features) {
 
   const subtract = [];
   // A room is walked INTO through its doors, never across: its outline becomes
-  // a wall with a gap at each opening on it. A room with no door is solid (a
-  // route goes round it and stops at its edge) unless a booth or seat group
-  // (or another room) sits inside it, which makes it a hall drawn without doors: open floor.
-  const doors = doorGaps(feats);
-  const inside = feats.filter((f) => f && (f.feature_type === 'booth' || f.feature_type === 'seat_group' || f.feature_type === 'unit')).map((f) => ({ f, p: firstPoint(f.geometry) })).filter((o) => o.p);
-  for (const f of feats) {
-    if (!f || f.feature_type !== 'unit' || NON_WALKABLE_UNIT_CATEGORIES.has(f.category)) continue;
-    const mp = toMultiPolygon(f.geometry);
-    if (!mp) continue;
-    const strip = [];
-    for (const poly of mp) for (const ring of poly) for (let i = 1; i < ring.length; i++) strip.push(bufferSegment({ x: ring[i - 1][0], y: ring[i - 1][1] }, { x: ring[i][0], y: ring[i][1] }, UNIT_WALL / 2));
-    const outline = unionAll(strip);
-    const gaps = doors.length ? pc.intersection(outline, unionAll(doors)) : [];
-    if (gaps.length) subtract.push(pc.difference(outline, gaps));
-    else if (inside.some((o) => o.f !== f && mp.some((poly) => inRing(poly[0], o.p)))) continue;
-    else subtract.push(mp);
-  }
+  // a wall with a gap at each opening on it (and buildNavmesh tags its inside,
+  // so a route never passes through a room it neither starts nor ends in).
+  for (const u of unitPlan(feats)) if (u.block) subtract.push(u.block);
   for (const f of feats) {
     if (!f) continue;
     const blocked = f.feature_type === 'obstacle' || f.feature_type === 'closure' || f.feature_type === 'booth' || f.feature_type === 'seat_group'
@@ -184,6 +224,42 @@ export function walkableArea(level, features) {
 
 // ── triangulation ───────────────────────────────────────────────────────
 
+// earcut can lay one long edge along a row of collinear hole corners (a wall
+// with door gaps in it), so the triangles in each doorway share no edge with
+// it and the doorway is cut off. Split every triangle at any vertex lying
+// inside one of its edges until no such vertex is left.
+function splitTJunctions(v, t) {
+  const EPS = 1e-6;
+  const onEdge = (p, q, w) => {
+    const dx = q[0] - p[0], dy = q[1] - p[1], len2 = dx * dx + dy * dy;
+    if (len2 < EPS) return false;
+    const u = ((w[0] - p[0]) * dx + (w[1] - p[1]) * dy) / len2;
+    if (u <= 1e-4 || u >= 1 - 1e-4) return false;
+    return Math.abs((w[0] - p[0]) * dy - (w[1] - p[1]) * dx) / Math.sqrt(len2) < 1e-4;
+  };
+  const queue = t.splice(0, t.length);
+  let guard = queue.length * 50 + 1000;
+  while (queue.length && guard-- > 0) {
+    const tri = queue.pop();
+    let split = false;
+    for (let k = 0; k < 3 && !split; k++) {
+      const a = tri[k], b = tri[(k + 1) % 3], c = tri[(k + 2) % 3];
+      const p = v[a], q = v[b];
+      const x0 = Math.min(p[0], q[0]) - 1e-4, x1 = Math.max(p[0], q[0]) + 1e-4, y0 = Math.min(p[1], q[1]) - 1e-4, y1 = Math.max(p[1], q[1]) + 1e-4;
+      for (let w = 0; w < v.length; w++) {
+        if (w === a || w === b || w === c) continue;
+        const pw = v[w];
+        if (pw[0] < x0 || pw[0] > x1 || pw[1] < y0 || pw[1] > y1 || !onEdge(p, q, pw)) continue;
+        queue.push([a, w, c], [w, b, c]);
+        split = true;
+        break;
+      }
+    }
+    if (!split) t.push(tri);
+  }
+  for (const tri of queue) t.push(tri);
+}
+
 // multiPolygon -> { v:[[x,y]..], t:[[a,b,c]..], n:[[t0,t1,t2]..] }
 //
 // Each Polygon in the MultiPolygon is triangulated on its own (earcut
@@ -193,7 +269,7 @@ export function walkableArea(level, features) {
 // two regions that touch along an edge land on the exact same vertex indices
 // -- which is what lets the neighbour table below match a shared edge by
 // vertex identity rather than by proximity.
-export function buildNavmesh(multiPolygon) {
+export function buildNavmesh(multiPolygon, features) {
   const polys = Array.isArray(multiPolygon) ? multiPolygon : [];
 
   const v = [];
@@ -227,6 +303,8 @@ export function buildNavmesh(multiPolygon) {
     }
   }
 
+  splitTJunctions(v, t);
+
   // An edge is walked in one direction by the triangle that owns it and the
   // opposite direction by whatever triangle sits across it (a property of any
   // consistently-wound planar mesh, and both earcut and polygon-clipping wind
@@ -255,7 +333,7 @@ export function buildNavmesh(multiPolygon) {
     n[i1][k1] = i0;
   }
 
-  return { v, t, n };
+  return features ? tagRooms({ v, t, n }, features) : { v, t, n };
 }
 
 // ── point queries used by venue-package.js to snap a place onto the mesh ──

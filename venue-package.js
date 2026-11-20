@@ -249,7 +249,7 @@ export function buildVenueVersion({ venue, buildings, levels, features, halls, p
     };
     outLevels.push(outLevel);
 
-    const mesh = buildNavmesh(walkableArea({ width_m: outLevel.width_m, height_m: heightM, outline: outLevel.outline }, levelFeats));
+    const mesh = buildNavmesh(walkableArea({ width_m: outLevel.width_m, height_m: heightM, outline: outLevel.outline }, levelFeats), levelFeats);
     navmesh[level.id] = mesh;
 
     for (const f of levelFeats) allFeatures.push(toFeature(f));
@@ -384,7 +384,7 @@ export function buildEventPackage(base, opts) {
     const baseFeats = base.features.features
       .filter((f) => f.properties.level_id === levelId)
       .map((f) => ({ feature_type: f.properties.feature_type, category: f.properties.category, geometry: f.geometry, props: f.properties }));
-    outNavmesh[levelId] = buildNavmesh(walkableArea({ width_m: level.width_m, height_m: level.height_m, outline: level.outline }, baseFeats.concat(extras)));
+    outNavmesh[levelId] = buildNavmesh(walkableArea({ width_m: level.width_m, height_m: level.height_m, outline: level.outline }, baseFeats.concat(extras)), baseFeats.concat(extras));
   }
 
   // Now that every level's final mesh exists, snap the booth/seat places onto
