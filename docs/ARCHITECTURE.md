@@ -2164,6 +2164,29 @@ silently never filed. `effort: 'low'` is the cost and latency lever.
 `ANTHROPIC_API_KEY` comes from Secret Manager like every other secret; without
 it the endpoint answers "unavailable" and the rest of the API is unaffected.
 
+## The evenclo.com tour
+
+`../evenclo-landing/landing/tour.js` is a modal that walks a visitor through four
+short tracks (setting up an event, the attendee side, event day, exhibitors). It
+loads on demand from any `[data-tour]` control or `#tour`. The screens are HTML
+recreations, not screenshots, so they mirror for Arabic and reflow on a phone.
+Each step is one control marked `[data-act]`; clicking it adds `.done` to the stage.
+
+**A tour lead is an ordinary demo request** with `source = 'tour'`, filed through
+`/api/demo-request` like the form, so it lands in the same admin queue. Its gate
+asks for name, email and company. `createDemoRequest` also sends the visitor a
+welcome email with a link back to the tour. The returned row id is kept in the
+browser's localStorage and acts as the credential for
+`POST /api/demo-request/tour-step` (a text/plain beacon, always 204).
+`recordTourStep` accepts only keys in `demo-tour.js#TRACKS`, only on tour leads
+under a week old, and only until the recap goes out.
+
+**Recap:** the `tour-recaps` cron job sends one email about 30 minutes after the
+last step (migration 132). Setting `tour_recap_sent_at` is the claim, so two
+sweeps that race still send it once. The emails go in the lead's language, with
+links to the solution page for each track. The step keys live in two repos;
+`test-demo-tour` fails when they drift.
+
 ## The dashboard assistant
 
 `routes/assistant.js` (server), `assistant-tools.js` (what it can see and suggest),

@@ -15,7 +15,7 @@
 
 import express from 'express';
 import { rateLimitMiddleware, looksAutomated, clientIp } from '../bot-protection.js';
-import { normalizeLead, createDemoRequest, clamp, UUID_RE } from '../demo-requests.js';
+import { normalizeLead, createDemoRequest, recordTourStep, clamp, UUID_RE } from '../demo-requests.js';
 import { allowedOrigin, parseExtraOrigins } from '../lib/cors-origin.js';
 
 export default function marketingRoutes(pool) {
@@ -38,6 +38,19 @@ export default function marketingRoutes(pool) {
       const id = await createDemoRequest(pool, lead, clientIp(req));
       res.json({ ok: true, id });
     } catch (err) { next(err); }
+  });
+
+  // A step finished in the tour (landing/tour.js). Sent as a text/plain beacon
+  // like /site-visit, so it skips the CORS preflight and leaves a closing tab.
+  // Always 204; recordTourStep ignores anything that is not a known step on a
+  // recent tour lead.
+  const tourLimiter = rateLimitMiddleware(pool, { name: 'tour-step', limit: 200, windowSec: 3600 });
+  router.post('/demo-request/tour-step', express.text({ type: '*/*', limit: '2kb' }), tourLimiter, async (req, res) => {
+    res.status(204).end();
+    let b;
+    try { b = JSON.parse(req.body); } catch { return; }
+    try { await recordTourStep(pool, b?.id, b?.step); }
+    catch (err) { console.error('tour-step failed:', err.message); }
   });
 
   // Page views from landing/track.js (migration 092). Sent with sendBeacon as

@@ -132,6 +132,9 @@ node scripts/test-cv-fence.mjs       # THE CV fence: who may name
                                      # registration_uploads, and CV_VISIBLE's clauses
 node scripts/test-chat.mjs           # site chatbot: the gates, the lead, the prompt
                                      # (live smoke only when ANTHROPIC_API_KEY is set)
+node scripts/test-demo-tour.mjs      # evenclo.com tour: step keys match landing/tour.js,
+                                     # both emails in both languages; with DATABASE_URL,
+                                     # step recording and the once-only recap claim
 node scripts/test-rate-keys.mjs      # attendee-facing limits key on the PERSON:
                                      # a hall's wifi is one IP; a forged ?t= on a
                                      # public route is still the IP's bucket

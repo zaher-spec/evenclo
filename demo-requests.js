@@ -11,6 +11,7 @@
 
 import { isEmail } from './auth.js';
 import { sendRawEmail } from './email-templates.js';
+import { isTourStep, welcomeEmail, recapEmail } from './demo-tour.js';
 
 // Long enough for a real message, short enough that nobody posts a novel into
 // the table. Trimmed first so trailing whitespace can't push a value over.
@@ -74,5 +75,44 @@ export async function createDemoRequest(pool, lead, ip) {
     html: notifyHtml(lead),
   }).catch(e => console.error('demo notify failed:', e.message));
 
+  // The tour's gate: the visitor gets their own link back. Not awaited, same
+  // reason as the notification; sendRawEmail reports its own failures.
+  if (lead.source === 'tour') sendRawEmail({ toEmail: lead.email, toName: lead.name, ...welcomeEmail(lead) }).catch(() => {});
+
   return rows[0].id;
+}
+
+// One completed tour step. The row id is the credential: only the browser that
+// filed the lead was handed it. Unknown steps, other sources and leads older
+// than a week change nothing.
+export async function recordTourStep(pool, id, step) {
+  if (!UUID_RE.test(id || '') || !isTourStep(step)) return false;
+  const { rowCount } = await pool.query(
+    `UPDATE demo_requests
+        SET tour_steps = CASE WHEN tour_steps ? $2 THEN tour_steps ELSE tour_steps || to_jsonb($2::text) END,
+            tour_last_at = now()
+      WHERE id = $1 AND source = 'tour' AND created_at > now() - interval '7 days'
+        AND tour_recap_sent_at IS NULL`,
+    [id, step]);
+  return rowCount > 0;
+}
+
+// The recap, ~30 minutes after the last step. The UPDATE is the claim, so a
+// Scheduler run racing the request-traffic fallback still sends it once.
+export async function sendDueTourRecaps(pool) {
+  const { rows } = await pool.query(
+    `UPDATE demo_requests SET tour_recap_sent_at = now()
+      WHERE id IN (SELECT id FROM demo_requests
+                    WHERE source = 'tour' AND tour_recap_sent_at IS NULL
+                      AND tour_last_at < now() - interval '30 minutes'
+                      AND jsonb_array_length(tour_steps) > 0
+                    ORDER BY tour_last_at LIMIT 25
+                    FOR UPDATE SKIP LOCKED)
+      RETURNING name, email, lang, tour_steps`);
+  let sent = 0;
+  for (const r of rows) {
+    const res = await sendRawEmail({ toEmail: r.email, toName: r.name, ...recapEmail({ name: r.name, lang: r.lang, steps: r.tour_steps }) });
+    if (res?.ok) sent++;
+  }
+  return sent;
 }

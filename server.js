@@ -24,6 +24,7 @@ import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
 import { ticketsAdminRoutes, paymentsPublicRoutes, expireHolds, loadOffer } from './routes/tickets.js';
+import { sendDueTourRecaps } from './demo-requests.js';
 import { personalizeAdminRoutes, personalizePublicRoutes } from './routes/personalize.js';
 import insightsAdminRoutes from './routes/insights.js';
 import { settingsOf, withConsentBanner, visitorContext, recordExposure, isCrawler, pruneVisitorEvents } from './personalize.js';
@@ -430,6 +431,7 @@ const CRON_JOBS = [
   { path: 'drafts-recover',                run: async () => { await pruneVisitorEvents(pool); return runRecovery(pool); } },
   { path: 'venue-retention',               run: () => runVenueRetention(pool) },
   { path: 'expire-holds',                  run: () => expireHolds(pool) },
+  { path: 'tour-recaps',                   run: async () => ({ sent: await sendDueTourRecaps(pool) }) },
 ];
 
 // When each job last ran, per job. One shared stamp let Scheduler calling two
