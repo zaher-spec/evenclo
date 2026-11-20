@@ -46,7 +46,7 @@ export function welcomeEmail({ name, lang }) {
       p('شكرًا لتجربة الجولة. يمكنك الرجوع إليها في أي وقت من الرابط التالي، وستفتح من حيث توقفت:') +
       p(a(`${home('ar')}#tour`, 'افتح الجولة')) +
       p(`إذا أردت أن ترى evenclo على فعاليتك أنت، احجز معنا ثلاثين دقيقة: ${a(`${home('ar')}#demo`, 'احجز عرضًا توضيحيًا')}`) +
-      p('فريق evenclo')),
+      p('زاهر عساكر<br>evenclo')),
   };
   return {
     subject: 'Your evenclo tour',
@@ -55,7 +55,7 @@ export function welcomeEmail({ name, lang }) {
       p('Thanks for trying the tour. You can go back to it any time, and it opens where you left off:') +
       p(a(`${home('en')}#tour`, 'Open the tour')) +
       p(`When you want to see evenclo on your own event, book thirty minutes with us: ${a(`${home('en')}#demo`, 'book a demo')}.`) +
-      p('The evenclo team')),
+      p('Zaher Asaker<br>evenclo')),
   };
 }
 
@@ -92,7 +92,7 @@ export function recapEmail({ name, lang, steps }) {
       p('هذا ملخص ما مررت به في الجولة:') + list +
       (unseen.length ? p(`لم تفتح بعد: ${unseen.map(r => esc(r.track.name.ar)).join('، ')}. ${a(`${home('ar')}#tour`, 'تابع الجولة')}`) : '') +
       p(`إذا أردت أن نمر على فعاليتك أنت خطوة بخطوة، احجز ثلاثين دقيقة: ${a(`${home('ar')}#demo`, 'احجز عرضًا توضيحيًا')}`) +
-      p('فريق evenclo')),
+      p('زاهر عساكر<br>evenclo')),
   };
   return {
     subject: 'What you saw in the evenclo tour',
@@ -101,6 +101,6 @@ export function recapEmail({ name, lang, steps }) {
       p('Here is what you went through in the tour:') + list +
       (unseen.length ? p(`Not opened yet: ${unseen.map(r => esc(r.track.name.en)).join(', ')}. ${a(`${home('en')}#tour`, 'Pick up the tour')}`) : '') +
       p(`If you want to walk through your own event, book thirty minutes: ${a(`${home('en')}#demo`, 'book a demo')}.`) +
-      p('The evenclo team')),
+      p('Zaher Asaker<br>evenclo')),
   };
 }

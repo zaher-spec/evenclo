@@ -34,7 +34,7 @@ t('summary counts each track, ignoring junk and repeats', () => {
 t('recap lists what was seen, names what was not, links the solution pages', () => {
   const { subject, html } = recapEmail({ name: 'Mona Adel', lang: 'en', steps: ['day-scan', 'day-badge', 'day-live', 'day-room', 'org-template'] });
   ok(subject.includes('tour'));
-  ok(html.includes('Hi Mona,'));
+  ok(html.includes('Hi Mona,') && html.includes('Zaher Asaker'));
   ok(html.includes('Event day</b> (finished)') && html.includes('(1 of 5 steps)'));
   ok(html.includes('Not opened yet: The attendee side, Exhibitors and the floor plan'));
   ok(html.includes('https://evenclo.com/solutions/check-in/'));
