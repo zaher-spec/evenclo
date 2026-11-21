@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zone check-in — evenclo.</title>
+<!-- A kiosk screen for a tablet at one zone: the QR staff scan to clock in.
+     The code is an HMAC of the zone's secret and the minute (workforce-live.js),
+     fetched fresh from the dashboard API; the secret never reaches this page. -->
+<style>
+* { box-sizing:border-box; }
+html, body { margin:0; height:100%; }
+body { background:var(--pg); color:var(--tx); display:flex; align-items:center; justify-content:center; font-size:15px; }
+.box { text-align:center; padding:24px 16px; max-width:520px; width:100%; }
+.ev { color:var(--tx2); font-size:14px; margin:0 0 4px; }
+h1 { font-size:34px; margin:0 0 4px; }
+h1 small { display:block; font-size:22px; color:var(--tx2); font-weight:600; margin-top:2px; }
+.qr { background:#fff; border-radius:18px; padding:14px; display:inline-block; margin:18px 0 10px; border:1px solid var(--bd); }
+.qr img { width:min(70vw, 360px); height:auto; display:block; }
+.code { font-size:38px; font-weight:800; letter-spacing:8px; font-variant-numeric:tabular-nums; margin:4px 0; }
+.hint { color:var(--tx2); font-size:14px; line-height:1.5; }
+.bar { height:6px; border-radius:3px; background:var(--bd2); overflow:hidden; margin:12px auto 0; max-width:360px; }
+.bar i { display:block; height:100%; background:var(--pu); transition:width 1s linear; }
+.err { color:var(--er); font-weight:600; }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body>
+<div class="box" id="box"><p class="hint">Loading…</p></div>
+<script>
+(function () {
+  var q = new URLSearchParams(location.search), ev = q.get('event'), zone = q.get('zone');
+  var box = document.getElementById('box'), left = 60, timer = null;
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function load() {
+    fetch('/dashboard/api/events/' + encodeURIComponent(ev) + '/workforce/live/zones/' + encodeURIComponent(zone) + '/code', { credentials: 'include' })
+      .then(function (r) { return r.json().then(function (d) { if (!r.ok) throw new Error(d.error || 'HTTP ' + r.status); return d; }); })
+      .then(function (d) {
+        left = d.expires_in;
+        box.innerHTML = '<p class="ev">' + esc(d.event) + '</p><h1>' + esc(d.zone.name) + (d.zone.name_ar ? '<small dir="rtl">' + esc(d.zone.name_ar) + '</small>' : '') + '</h1>'
+          + '<div class="qr"><img alt="Clock-in code for ' + esc(d.zone.name) + '" src="' + d.qr + '" /></div>'
+          + '<div class="code">' + esc(d.code) + '</div>'
+          + '<p class="hint">Staff: scan with your phone camera to clock in, or type the code in your staff app.<br><span dir="rtl">امسح الرمز بكاميرا الجوال لتسجيل حضورك، أو اكتبه في تطبيق فريق العمل.</span></p>'
+          + '<div class="bar"><i id="bar" style="width:' + (left / 60 * 100) + '%"></i></div>';
+        clearTimeout(timer); timer = setTimeout(load, left * 1000 + 300);
+      })
+      .catch(function (e) { box.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; clearTimeout(timer); timer = setTimeout(load, 10000); });
+  }
+  setInterval(function () { var b = document.getElementById('bar'); if (b && left > 0) { left--; b.style.width = (left / 60 * 100) + '%'; } }, 1000);
+  if (!ev || !zone) box.innerHTML = '<p class="err">Open this screen from Workforce → Live.</p>'; else load();
+})();
+</script>
+</body>
+</html>

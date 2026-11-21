@@ -37,6 +37,12 @@ export function decryptJson(blob) {
   return JSON.parse(pt.toString('utf8'));
 }
 
+// A keyed hash for finding a duplicate without decrypting (staff ID numbers).
+// Same key as above, so it is only as secret as the stored values themselves.
+export function lookupHash(value) {
+  return crypto.createHmac('sha256', getKey()).update('lookup:' + String(value)).digest('hex');
+}
+
 // Masks a secret for display, e.g. "sk_live_…â€¦4242" -> "••••4242".
 export function maskSecret(v) {
   const s = String(v || '');

@@ -140,7 +140,12 @@ export function requireEmployee(pool) {
 //             team. Its own role because a congress hands this to a professor
 //             who must never be able to issue a refund, and handing them
 //             `admin` to run the abstract call is how that happens.
-export const TENANT_ROLES = ['owner', 'admin', 'finance', 'checkin', 'viewer', 'scientific'];
+//   staff_manager — the Workforce module (routes/workforce.js): the staff pool,
+//             roles, zones, shifts. Nothing else, and the only role besides
+//             owner/admin that may see a decrypted ID number.
+//   supervisor — runs a zone on the day: reads the Workforce module, changes
+//             nothing in Phase 1 (live-board actions arrive in Phase 3).
+export const TENANT_ROLES = ['owner', 'admin', 'finance', 'checkin', 'viewer', 'scientific', 'staff_manager', 'supervisor'];
 
 // Capability helpers routers compose with roleGate:
 // finance has no write capability of its own: it reads the money view through
@@ -157,6 +162,10 @@ export const can = {
   // clinical cases, patient-derived data, so read access here is a deliberate
   // grant rather than the usual read-only spill.
   scientific:   (role) => role === 'owner' || role === 'admin' || role === 'scientific',
+  workforce:    (role) => role === 'owner' || role === 'admin' || role === 'staff_manager',
+  workforceRead: (role) => role === 'owner' || role === 'admin' || role === 'staff_manager' || role === 'supervisor' || role === 'viewer',
+  // Live actions on the day: clock-ins, no-shows, tasks, incidents, scans, ratings.
+  workforceLive: (role) => role === 'owner' || role === 'admin' || role === 'staff_manager' || role === 'supervisor',
 };
 
 // A router-wide gate that applies to THIS router's routes only.

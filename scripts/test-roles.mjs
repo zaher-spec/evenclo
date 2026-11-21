@@ -39,7 +39,9 @@ const call = async (tok, m, p, b) => (await fetch('http://localhost:4835/dashboa
   method: m, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` }, body: b ? JSON.stringify(b) : undefined })).status;
 
 console.log('\ncapability matrix');
-t('roles list', TENANT_ROLES.join(',') === 'owner,admin,finance,checkin,viewer,scientific');
+t('roles list', TENANT_ROLES.join(',') === 'owner,admin,finance,checkin,viewer,scientific,staff_manager,supervisor');
+t('workforce roles reach nothing else', ['staff_manager', 'supervisor'].every((r) => !can.read(r) && !can.admin(r) && !can.checkin(r) && !can.scientific(r)));
+t('only owner/admin/staff_manager change the workforce', can.workforce('staff_manager') && !can.workforce('supervisor') && !can.workforce('viewer') && can.workforceRead('supervisor'));
 t('finance reads, cannot admin', can.read('finance') && !can.admin('finance'));
 t('viewer can read only', can.read('viewer') && !can.admin('viewer'));
 t('only owner manages team', can.manageTeam('owner') && !can.manageTeam('admin'));

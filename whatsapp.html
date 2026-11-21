@@ -263,6 +263,7 @@ function composer(tpl) {
     <label>Used for</label>
     <select id="c-key">
       <option value="confirmation" ${t.key==='confirmation'?'selected':''}>Registration confirmation — sent automatically</option>
+      <option value="staff_broadcast" ${t.key==='staff_broadcast'?'selected':''}>Workforce broadcast — points staff to their inbox</option>
       <option value="" ${!t.key?'selected':''}>Something else</option>
     </select>
     <label>Message</label>

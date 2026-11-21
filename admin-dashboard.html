@@ -289,6 +289,9 @@
       <div class="section-title">WhatsApp</div>
       <div id="wa-shared-wrap"></div>
 
+      <div class="section-title">Workforce</div>
+      <div id="workforce-wrap"></div>
+
       <div class="section-title">Single sign-on</div>
       <!-- The IdP config itself lives in the WorkOS dashboard; a row here maps
            a WorkOS connection id to this tenant and an email domain. Created
@@ -574,6 +577,7 @@ async function openTenantDetail(tenantId) {
     loadSsoConnections();
     renderEventsTable();
     renderWhatsAppShared();
+    renderWorkforce();
   } catch (err) {
     showToast(`Couldn't load tenant details: ${err.message}`);
   }
@@ -602,6 +606,30 @@ function renderWhatsAppShared() {
       if (t) t.whatsapp_shared_number_allowed = r.whatsapp_shared_number_allowed;
       showToast(allowed ? 'Shared number allowed' : 'Shared number revoked');
     } catch (err) { e.target.checked = !allowed; showToast(err.message); }
+  });
+}
+
+// The Workforce module (staff pool, shifts) is a paid add-on, switched per tenant.
+function renderWorkforce() {
+  const wrap = document.getElementById('workforce-wrap');
+  const on = !!activeTenant.workforce_enabled;
+  wrap.innerHTML = `
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;">
+      <input type="checkbox" id="workforce-on" ${on ? 'checked' : ''} />
+      <span>Turn on the Workforce module for this tenant</span>
+    </label>
+    <p style="font-size:12.5px;color:#6f6591;margin:0;">
+      Adds Workforce to every event's sidebar and the Staff manager and Supervisor roles. Turning it off hides the module; no data is deleted.
+    </p>`;
+  document.getElementById('workforce-on').addEventListener('change', async (e) => {
+    const enabled = e.target.checked;
+    try {
+      const r = await api(`/tenants/${activeTenant.id}/workforce`, { method: 'PATCH', body: { enabled } });
+      activeTenant.workforce_enabled = r.workforce_enabled;
+      const t = tenants.find(x => x.id === activeTenant.id);
+      if (t) t.workforce_enabled = r.workforce_enabled;
+      showToast(enabled ? 'Workforce on' : 'Workforce off');
+    } catch (err) { e.target.checked = !enabled; showToast(err.message); }
   });
 }
 

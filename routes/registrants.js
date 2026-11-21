@@ -1515,10 +1515,10 @@ export default function registrantsRoutes(pool) {
       if (!v.ok) return res.status(400).json({ error: v.errors[0], errors: v.errors, warnings: v.warnings });
       const { rows } = await pool.query(
         `UPDATE whatsapp_templates SET name=$2, meta_template_name=$3, language_code=$4, category=$5,
-           header_type=$6, body_text=$7, variable_map=$8, status='draft', reject_reason=NULL, updated_at=now()
+           header_type=$6, body_text=$7, variable_map=$8, key=$9, status='draft', reject_reason=NULL, updated_at=now()
          WHERE id=$1 RETURNING *`,
         [own[0].id, merged.name, merged.meta_template_name, merged.language_code, merged.category,
-         merged.header_type, merged.body_text, JSON.stringify(merged.variable_map || [])]);
+         merged.header_type, merged.body_text, JSON.stringify(merged.variable_map || []), merged.key || null]);
       res.json({ ...rows[0], warnings: v.warnings, preview: previewBody(merged.body_text, merged.variable_map) });
     } catch (err) { next(err); }
   });

@@ -74,6 +74,11 @@ import steeringAdminRoutes from './routes/steering-admin.js';
 import announcementsRoutes, { announcementsAdminRoutes } from './routes/announcements.js';
 import triviaRoutes, { triviaAdminRoutes, dispatchDueTrivia } from './routes/trivia.js';
 import competitionRoutes, { competitionsAdminRoutes } from './routes/competitions.js';
+import { workforceRoutes, runWorkforceRetention } from './routes/workforce.js';
+import { workforcePublicRoutes } from './routes/workforce-public.js';
+import { renderStaffApplyHtml, renderStaffAppHtml, renderAgencyHtml, staffManifest, STAFF_SW } from './workforce-renderer.js';
+import { workforceOpsRoutes, runWorkforceDocAlerts } from './routes/workforce-ops.js';
+import { runWorkforceAlerts } from './workforce-live.js';
 import photoHubRoutes from './routes/photo-hub.js';
 import activityRoutes from './routes/activities.js';
 import activitiesAdminRoutes from './routes/activities-admin.js';
@@ -128,7 +133,7 @@ import { generateQrCodePng } from './email.js';
 import { listExhibitPackages } from './routes/exhibit.js';
 import { decryptJson } from './crypto-util.js';
 import { accountFor } from './payments/manual-transfer.js';
-import { processScheduledEmails } from './email-templates.js';
+import { processScheduledEmails, sendRawEmail } from './email-templates.js';
 import { sendDueRequirementReminders } from './exhibitor-emails.js';
 import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
 import { verifyWebhookSignature as waVerifyWebhookSignature } from './lib/whatsapp/onboarding.js';
@@ -316,6 +321,8 @@ app.use('/dashboard/api', huntAdminRoutes(pool));       // treasure hunts (steer
 app.use('/dashboard/api', announcementsAdminRoutes(pool));
 app.use('/dashboard/api', triviaAdminRoutes(pool));
 app.use('/dashboard/api', competitionsAdminRoutes(pool));
+app.use('/dashboard/api', workforceRoutes(pool));
+app.use('/dashboard/api', workforceOpsRoutes(pool));       // live board, payroll, agencies, training, documents          // staff pool, shifts (per tenant switch)
 app.use('/dashboard/api', photoHubAdminRoutes(pool));
 app.use('/dashboard/api', storeAdminRoutes(pool));
 app.use('/dashboard/api', activitiesAdminRoutes(pool));
@@ -432,6 +439,9 @@ const CRON_JOBS = [
   { path: 'venue-retention',               run: () => runVenueRetention(pool) },
   { path: 'expire-holds',                  run: () => expireHolds(pool) },
   { path: 'tour-recaps',                   run: async () => ({ sent: await sendDueTourRecaps(pool) }) },
+  { path: 'workforce-retention',           run: () => runWorkforceRetention(pool) },
+  { path: 'workforce-alerts',              run: () => runWorkforceAlerts(pool) },
+  { path: 'workforce-documents',           run: () => runWorkforceDocAlerts(pool, sendRawEmail) },
 ];
 
 // When each job last ran, per job. One shared stamp let Scheduler calling two
@@ -547,6 +557,7 @@ app.use('/api', judgingRoutes(pool));
 // (accepted, notified, gallery on) lives in its own queries.
 app.use('/api', postersRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
+app.use('/api', workforcePublicRoutes(pool));       // staff application form + staff inbox
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
 app.use('/api', seatingRoutes(pool));
@@ -742,6 +753,43 @@ app.get('/exhibit', async (req, res, next) => {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderExhibitHtml({ event: req.event, packages, preview, embed: req.query.embed === '1', lang: req.lang }));
   } catch (err) { next(err); }
+});
+
+// Workforce: the staff application form (CMS 'staff-apply' page first, like
+// /exhibit; ?embed=1 is always the bare widget the staff_apply section iframes)
+// and a person's own inbox at /staff?t=. Both fetch from
+// routes/workforce-public.js, which holds the module and token fences.
+app.get('/staff-apply', async (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  try {
+    const preview = req.query.preview === '1';
+    if (req.query.embed !== '1' && await serveCmsPage(req, res, 'staff-apply', { preview })) return;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(renderStaffApplyHtml({ event: req.event, embed: req.query.embed === '1', preview, lang: req.lang }));
+  } catch (err) { next(err); }
+});
+// The staff app, and the page a zone QR opens (/staff/clock?z=&c=), which is
+// the same app clocking in on arrival. Token checks live in the API.
+app.get(['/staff', '/staff/clock'], (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const clock = req.path === '/staff/clock' && req.query.z && req.query.c ? { z: String(req.query.z), c: String(req.query.c) } : null;
+  res.send(renderStaffAppHtml({ event: req.event, token: req.query.t, lang: req.lang, clock }));
+});
+app.get('/staff.webmanifest', (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  res.type('application/manifest+json').send(staffManifest(req.event));
+});
+app.get('/staff-sw.js', (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  res.type('application/javascript').set('Service-Worker-Allowed', '/staff').set('Cache-Control', 'no-cache').send(STAFF_SW);
+});
+app.get('/agency', (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.send(renderAgencyHtml({ event: req.event, token: req.query.t, lang: req.lang }));
 });
 
 // Public 3D compound/unit explorer. Same subdomain rule and CMS-page-first

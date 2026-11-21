@@ -52,6 +52,8 @@ export function buildVariables(variableMap, reg, ev) {
     // Needs nothing from the caller, so it resolves on every campaign.
     agenda_link: reg.qr_code ? agendaLinkFor(ev, reg.qr_code, reg.lang) : '',
     group_link: reg.qr_code ? groupLinkFor(ev, reg.qr_code, reg.lang) : '',
+    // Only a Workforce broadcast sets this (workforce-broadcast.js).
+    staff_link: reg.staff_link || '',
   };
   const map = typeof variableMap === 'string' ? JSON.parse(variableMap) : (variableMap || []);
   return map

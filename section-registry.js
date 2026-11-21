@@ -311,6 +311,11 @@ export const SECTIONS = {
     note:'This shows the real job board exactly as candidates see it at /jobs. Employers add their own jobs in their exhibitor portal; the board only appears once the event is a career fair (the Career fair fields button in the Registration Form turns that on).',
     fields:[
       { key:'heading', label:'Heading above the board (optional)', type:'text' } ] },
+  staff_apply: { label:'Staff Application', icon:'🦺', desc:'Embeds your Workforce application form, for ushers, registration staff and volunteers to apply.',
+    defaults:{ heading:'' },
+    note:'This shows the real staff application form exactly as applicants see it at /staff-apply. Its questions are set in the Registration Form page (Staff application), and it only takes applications while "Applications open" is on in Workforce → Setup.',
+    fields:[
+      { key:'heading', label:'Heading above the form (optional)', type:'text' } ] },
   floor_plan: { label:'Floor Plan', icon:'🗺️', desc:'Embeds your live interactive floor plan — attendees click a booth to see who is standing there, with their logo, links and handouts.',
     defaults:{ heading:'' },
     note:'This shows the real floor plan exactly as attendees see it at /floorplan. Booths are laid out in the Exhibits page — and the plan only goes live once you switch "Show the floor plan publicly" on there.',
@@ -418,7 +423,7 @@ export const SECTIONS = {
 // Default is all of them. These sections are an iframe of another live page, so
 // the knobs that reshape cards, grids and type have nothing to act on inside
 // them — showing the controls would just be a lie.
-for (const k of ['registration_form', 'exhibit_apply', 'job_board', 'floor_plan', 'seating_plan',
+for (const k of ['registration_form', 'exhibit_apply', 'job_board', 'staff_apply', 'floor_plan', 'seating_plan',
                  'venue_map', 'my_agenda', 'meetings', 'survey', 'real_estate_explorer',
                  'abstract_submission']) {
   SECTIONS[k].knobs = ['decor'];
@@ -557,7 +562,7 @@ export const SECTION_ORDER = [
   'navbar','hero','cover','webgl_hero','countdown','about_event','stats_social_proof','speakers',
   'schedule_agenda','workshops_services','pricing_tickets','exhibit_packages','sponsors','testimonials',
   'gallery','venue_location','registration_cta','faq_accordion','registration_form','abstract_submission','exhibit_apply',
-  'job_board','floor_plan','seating_plan','venue_map','my_agenda','meetings','survey','real_estate_explorer','custom','footer',
+  'job_board','staff_apply','floor_plan','seating_plan','venue_map','my_agenda','meetings','survey','real_estate_explorer','custom','footer',
 ];
 
 export const SECTION_TYPES = Object.keys(SECTIONS);

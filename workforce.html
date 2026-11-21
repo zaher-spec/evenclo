@@ -1,0 +1,1206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Workforce — evenclo.</title>
+<style>
+* { box-sizing:border-box; }
+body { margin:0; background:var(--pg); color:var(--tx); font-size:13px; }
+.wrap { padding:20px 16px 60px; }
+.card { background:var(--cd); border:1px solid var(--bd); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { margin:0 0 4px; font-size:14px; }
+.card .sub { color:var(--tx2); font-size:12px; margin:0 0 12px; line-height:1.55; }
+label.f { display:block; font-size:11px; font-weight:600; color:var(--tx2); margin:0 0 4px; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+.row > div { flex:1; min-width:130px; }
+.row > div.narrow { flex:0 0 100px; min-width:90px; }
+input, select { width:100%; }
+.hint { font-size:11.5px; color:var(--tx3); line-height:1.5; }
+.pane { display:none; } .pane.on { display:block; }
+table.t { width:100%; border-collapse:collapse; font-size:12.5px; }
+table.t th { text-align:left; font-size:11px; color:var(--tx2); font-weight:600; padding:8px; background:var(--wl); }
+table.t td { padding:7px 8px; border-top:1px solid var(--bd2); vertical-align:middle; }
+table.t td input, table.t td select { min-width:80px; }
+.tscroll { overflow-x:auto; }
+.pill { display:inline-block; font-size:10.5px; font-weight:600; padding:1px 8px; border-radius:10px; background:var(--t-mu); color:var(--tx2); margin:1px 2px 1px 0; }
+.pill.ok { background:var(--t-ok); color:var(--ok-c); } .pill.wn { background:var(--t-wn); color:var(--wn); } .pill.er { background:var(--t-er); color:var(--er); }
+.link { background:none; border:0; color:var(--pu); font-weight:600; cursor:pointer; font-size:12px; padding:2px 4px; }
+.link.danger { color:var(--er); }
+.empty { color:var(--tx3); padding:14px 0; }
+/* the shift builder */
+.builder { display:flex; gap:14px; align-items:flex-start; }
+.people { flex:0 0 220px; max-height:70vh; overflow:auto; }
+.chip { display:block; padding:6px 9px; margin-bottom:5px; border:1px solid var(--bd3); border-radius:8px; background:var(--cd2); cursor:grab; font-size:12px; }
+.chip small { color:var(--tx3); display:block; font-size:10.5px; }
+.grid { flex:1; overflow:auto; border:1px solid var(--bd); border-radius:10px; max-height:70vh; }
+.gh, .gr { display:flex; min-width:max-content; }
+.gh { position:sticky; top:0; background:var(--wl); z-index:2; }
+.zl { flex:0 0 140px; position:sticky; left:0; background:var(--cd); z-index:1; padding:8px; font-weight:600; font-size:12px; border-right:1px solid var(--bd); }
+.gh .zl { background:var(--wl); }
+.hr { flex:0 0 var(--hw); font-size:10.5px; color:var(--tx3); padding:6px 4px; border-left:1px solid var(--bd2); }
+.lane { position:relative; flex:0 0 calc(var(--hw) * 24); min-height:58px; border-top:1px solid var(--bd2);
+  background-image:repeating-linear-gradient(90deg, var(--bd2) 0 1px, transparent 1px var(--hw)); }
+.lane.over { background-color:var(--tint); }
+.blk { position:absolute; top:5px; bottom:5px; border-radius:7px; padding:4px 6px; font-size:11px; overflow:hidden; cursor:move;
+  background:var(--t-pu); border:1px solid var(--bd3); border-left:4px solid var(--c, var(--pu)); color:var(--tx); user-select:none; touch-action:none; }
+.blk.gap { box-shadow:inset 0 0 0 1px var(--er); }
+.blk.drop { outline:2px solid var(--pu); }
+.blk b { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.blk span { color:var(--tx2); }
+.panel { position:fixed; right:0; top:0; bottom:0; width:min(420px, 100%); background:var(--cd); border-left:1px solid var(--bd); box-shadow:var(--sh2);
+  padding:18px; overflow:auto; z-index:50; display:none; }
+.panel.on { display:block; }
+.panel h3 { margin:0 0 4px; font-size:15px; }
+.who { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:6px 0; border-top:1px solid var(--bd2); font-size:12.5px; }
+.who .m { color:var(--tx3); font-size:11px; }
+.cov td { text-align:center; font-variant-numeric:tabular-nums; font-size:11.5px; min-width:46px; }
+.cov td.g { background:var(--t-er); color:var(--er); font-weight:600; } .cov td.k { background:var(--t-ok); color:var(--ok-c); }
+.cov td:first-child { text-align:left; font-weight:600; position:sticky; left:0; background:var(--cd); }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(80px); background:var(--tx); color:var(--pg); padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:60; max-width:90vw; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--er); color:#fff; }
+/* live, payroll */
+.stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:16px; }
+.stat { background:var(--cd); border:1px solid var(--bd); border-radius:12px; padding:12px 14px; }
+.stat b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+.stat span { font-size:11.5px; color:var(--tx2); }
+.stat.er b { color:var(--er); } .stat.wn b { color:var(--wn); } .stat.ok b { color:var(--ok-c); }
+.cols { display:flex; gap:16px; align-items:flex-start; }
+.col-main { flex:1; min-width:0; } .col-side { flex:0 0 320px; }
+.zone-h { font-weight:700; font-size:12.5px; margin:14px 0 4px; display:flex; gap:8px; align-items:baseline; }
+.zone-h:first-child { margin-top:0; }
+.prow { display:flex; align-items:center; gap:8px; padding:7px 0; border-top:1px solid var(--bd2); font-size:12.5px; flex-wrap:wrap; }
+.prow .nm { flex:1; min-width:140px; } .prow .nm small { display:block; color:var(--tx3); font-size:11px; }
+.alarm { background:var(--t-er); color:var(--er); border:1px solid var(--er); border-radius:12px; padding:12px 16px; margin-bottom:16px; font-weight:600; font-size:13px; }
+.scan-out { margin-top:10px; font-size:13px; font-weight:600; min-height:1.2em; }
+.scan-out.ok { color:var(--ok-c); } .scan-out.no { color:var(--er); }
+.card.sos { border-color:var(--er); }
+.btn.danger { color:var(--er); }
+.num { text-align:right; font-variant-numeric:tabular-nums; }
+@media (max-width: 1100px) { .cols { flex-direction:column; } .col-side { flex:none; width:100%; } }
+@media (max-width: 760px) { .builder { flex-direction:column; } .people { flex:none; width:100%; max-height:none; } }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Workforce</h1><p class="tx-sub">Your staff pool, and this event's applications, shifts, messages and badges.</p></div></div>
+<div class="tabs" id="tabs">
+  <button class="tab on" data-tab="shifts">Shifts</button>
+  <button class="tab" data-tab="coverage">Coverage</button>
+  <button class="tab" data-tab="live">Live</button>
+  <button class="tab" data-tab="staff">Event staff</button>
+  <button class="tab" data-tab="messages">Messages</button>
+  <button class="tab" data-tab="payroll">Payroll</button>
+  <button class="tab" data-tab="reports">Reports</button>
+  <button class="tab" data-tab="pool">Pool</button>
+  <button class="tab" data-tab="setup">Setup</button>
+  <button class="tab" data-tab="rules">Labour rules</button>
+</div>
+<div class="wrap">
+
+  <section class="pane on" id="p-shifts">
+    <div class="card" data-edit>
+      <h3>Add a shift</h3>
+      <div class="row">
+        <div><label class="f" for="s-role">Role</label><select id="s-role"></select></div>
+        <div><label class="f" for="s-zone">Zone</label><select id="s-zone"></select></div>
+        <div><label class="f" for="s-start">Starts</label><input id="s-start" type="datetime-local" /></div>
+        <div><label class="f" for="s-end">Ends</label><input id="s-end" type="datetime-local" /></div>
+        <div class="narrow"><label class="f" for="s-count">People</label><input id="s-count" type="number" min="1" max="500" value="1" /></div>
+        <div class="narrow"><button class="btn btn-primary" id="s-add">Add</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:12px;">
+        <div style="flex:0 0 auto;"><label class="f" for="day">Day</label><select id="day" style="min-width:180px;"></select></div>
+        <p class="hint" style="flex:1;" data-edit>Drag a person onto a shift to assign them. Drag a shift to move it in time or to another zone. Click a shift for details. Times are the venue's clock.</p>
+      </div>
+      <div class="builder">
+        <div class="people" data-edit><input id="ppl-q" placeholder="Find a person" style="margin-bottom:8px;" /><div id="ppl"></div></div>
+        <div class="grid" id="grid" style="--hw:64px;"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-coverage">
+    <div class="card">
+      <h3>Coverage by zone and hour</h3>
+      <p class="sub">People on shift against people planned, for the day picked on the Shifts tab. Red is a gap.</p>
+      <div class="tscroll" id="cov"></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-live">
+    <div class="stats" id="lv-stats"></div>
+    <div id="lv-alarm"></div>
+    <div class="cols">
+      <div class="col-main">
+        <div class="card"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px;"><h3 style="flex:1;">On the floor</h3>
+          <span class="hint" id="lv-time" style="flex:0 0 auto;"></span></div><div id="lv-board"></div></div>
+        <div class="card"><h3>Tasks</h3>
+          <div class="row" style="margin-bottom:10px;" data-live>
+            <div><input id="tk-title" placeholder="New task, e.g. Restock badges at Gate A" /></div>
+            <div class="narrow" style="flex:0 0 150px;"><select id="tk-who" aria-label="Who"></select></div>
+            <div class="narrow" style="flex:0 0 130px;"><select id="tk-zone" aria-label="Where"></select></div>
+            <div class="narrow" style="flex:0 0 auto;"><button class="btn" id="tk-add">Add task</button></div>
+          </div><div id="lv-tasks"></div></div>
+        <div class="card"><h3>Incidents</h3><div class="row" style="margin-bottom:10px;" data-live>
+            <div class="narrow" style="flex:0 0 140px;"><select id="in-cat"><option>Security</option><option>Medical</option><option>Crowd</option><option>Facility</option><option>Lost item</option><option>Other</option></select></div>
+            <div class="narrow" style="flex:0 0 110px;"><select id="in-sev"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+            <div class="narrow" style="flex:0 0 130px;"><select id="in-zone" aria-label="Where"></select></div>
+            <div><input id="in-note" placeholder="What happened" /></div>
+            <div class="narrow" style="flex:0 0 auto;"><button class="btn" id="in-add">Log it</button></div>
+          </div><div id="lv-incidents"></div></div>
+      </div>
+      <div class="col-side">
+        <div class="card" data-live><h3>Scan a badge</h3><p class="sub">Type or scan the code on a staff badge.</p>
+          <input id="sc-code" placeholder="STF-…" autocomplete="off" style="margin-bottom:8px;" />
+          <select id="sc-act" style="margin-bottom:8px;"></select>
+          <button class="btn btn-primary" id="sc-go" style="width:100%;">Go</button><div id="sc-out" class="scan-out"></div></div>
+        <div class="card"><h3>Zone screens</h3><p class="sub">Open one on a tablet at each zone. Staff scan its code to clock in; it changes every minute.</p><div id="lv-zones"></div></div>
+        <div class="card"><h3>Standby</h3><p class="sub">When someone is a no-show, the slot is offered to these people, and the first to accept takes it.</p>
+          <div data-live><select id="sb-who" style="margin-bottom:6px;"></select>
+          <div class="row"><div><input id="sb-from" type="datetime-local" aria-label="From" /></div><div><input id="sb-to" type="datetime-local" aria-label="To" /></div></div>
+          <button class="btn" id="sb-add" style="margin-top:6px;">Add to standby</button></div><div id="lv-standby" style="margin-top:8px;"></div></div>
+        <div class="card"><h3>Equipment</h3><div class="row" data-live style="margin-bottom:8px;">
+            <div class="narrow" style="flex:0 0 90px;"><input id="eq-type" placeholder="Radio" /></div><div><input id="eq-label" placeholder="Label, e.g. R-12" /></div>
+            <div class="narrow" style="flex:0 0 auto;"><button class="btn" id="eq-add">Add</button></div></div><div id="lv-equipment"></div></div>
+        <div class="card sos" data-live><h3>Emergency alert</h3><p class="sub">Every approved staff member gets it full-screen in their app, by email and WhatsApp, and must acknowledge it.</p>
+          <input id="em-title" placeholder="Evacuate Hall 1" style="margin-bottom:6px;" /><textarea id="em-body" rows="3" placeholder="Where to go and what to do" style="width:100%;margin-bottom:6px;"></textarea>
+          <textarea id="em-body-ar" rows="2" dir="rtl" placeholder="بالعربية (اختياري)" style="width:100%;margin-bottom:6px;"></textarea>
+          <button class="btn danger" id="em-send" style="width:100%;">Send emergency alert</button></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-payroll">
+    <div class="stats" id="pr-stats"></div>
+    <div class="card">
+      <div class="row" style="align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <h3 style="flex:1;" id="pr-h">Payroll</h3>
+        <div class="narrow" style="flex:0 0 auto;" data-edit><button class="btn" id="pr-run">Build from clock times</button></div>
+        <div class="narrow" style="flex:0 0 auto;" data-edit><button class="btn btn-primary" id="pr-sign">Sign off</button></div>
+        <div class="narrow" style="flex:0 0 auto;" data-edit><button class="btn" id="pr-export">Export for Mudad</button></div>
+      </div>
+      <p class="hint" style="margin:0 0 10px;">Hours come from clock-ins and clock-outs, breaks unpaid. Time past the daily limit is overtime at the multiplier on the Labour rules tab. Volunteers are paid nothing.
+        Correct a line before sign-off; the reason is kept. The export is a CSV in the column order of a Mudad wage file: check it against Mudad's current template before uploading. It includes ID numbers, and every export is logged.</p>
+      <div class="tscroll" id="pr-lines"></div>
+    </div>
+    <div class="card"><h3>Agencies</h3><p class="sub">Each agency's people and quota on this event, and its invoices against the payroll of its staff.</p>
+      <div class="tscroll" id="pr-agencies"></div>
+      <div class="row" style="margin-top:10px;" data-edit><div><input id="ag-name" placeholder="New agency, e.g. a staffing company" /></div><div><input id="ag-email" type="email" placeholder="Contact email" /></div><div class="narrow" style="flex:0 0 auto;"><button class="btn" id="ag-add">Add agency</button></div></div>
+    </div>
+    <div class="card" data-edit><h3>Budget</h3><div class="row">
+      <div><label class="f" for="bg-amount">Labour budget for this event</label><input id="bg-amount" type="number" min="0" step="0.01" /></div>
+      <div class="narrow"><label class="f" for="bg-cur">Currency</label><input id="bg-cur" maxlength="3" /></div>
+      <div class="narrow" style="flex:0 0 auto;"><button class="btn" id="bg-save">Save</button></div></div></div>
+  </section>
+
+  <section class="pane" id="p-reports">
+    <div class="card"><h3>Saudization</h3><p class="sub">Approved staff on this event, Saudi against non-Saudi, with hours worked from clock times. People with no nationality recorded are counted apart.</p><div class="tscroll" id="rp-saudi"></div></div>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center;"><h3 style="flex:1;">Volunteer hours</h3><div class="narrow" style="flex:0 0 auto;"><a class="btn" id="rp-vol-csv">Download CSV</a></div></div><div class="tscroll" id="rp-vol"></div></div>
+  </section>
+
+  <section class="pane" id="p-staff">
+    <div class="card" data-edit>
+      <h3>Add people to this event</h3>
+      <p class="sub">Pick people from your pool, or import a CSV straight onto this event from the Pool tab.</p>
+      <div class="row">
+        <div><label class="f" for="add-q">From the pool</label><select id="add-q" multiple size="6"></select></div>
+        <div class="narrow" style="flex:0 0 150px;"><label class="f" for="add-src">As</label>
+          <select id="add-src"><option value="direct">Direct hire</option><option value="agency">Agency</option><option value="volunteer">Volunteer</option><option value="contractor">Contractor</option></select></div>
+        <div class="narrow"><button class="btn btn-primary" id="add-go">Add</button></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;align-items:center;">
+        <h3 id="staff-h" style="flex:1;">On this event</h3>
+        <div style="flex:0 0 160px;"><select id="stage-f" aria-label="Show stage"><option value="">Every stage</option><option value="applied">Applied</option><option value="shortlisted">Shortlisted</option><option value="approved">Approved</option><option value="onboarded">Onboarded</option></select></div>
+        <div style="flex:0 0 170px;"><select id="badge-tpl" aria-label="Badge template"><option value="">Each role's badge</option></select></div>
+        <div style="flex:0 0 auto;"><button class="btn" id="badge-go">Print badges</button></div>
+      </div>
+      <p class="hint" style="margin:0 0 10px;">Only approved and onboarded people can go on shifts. An approved person with all four checklist items ticked becomes onboarded. Badges print for the approved and onboarded people shown, using the badge of the role on their first shift.</p>
+      <div class="tscroll" id="staff"></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-messages">
+    <div class="card" data-edit>
+      <h3>Send a message to staff</h3>
+      <p class="sub">Everyone it reaches finds it in their own staff inbox. They also get it by email, or as a WhatsApp message that links to their inbox.
+        WhatsApp needs an approved template on the WhatsApp page, set to "Workforce broadcast", with the Staff inbox link field in it.</p>
+      <div class="row">
+        <div><label class="f" for="b-to">To</label><select id="b-to"></select></div>
+        <div class="narrow" style="flex:0 0 auto;"><span class="f">By</span>
+          <label style="display:inline-flex;gap:6px;align-items:center;margin-right:12px;"><input type="checkbox" id="b-email" checked style="width:auto;" /> Email</label>
+          <label style="display:inline-flex;gap:6px;align-items:center;"><input type="checkbox" id="b-wa" style="width:auto;" /> WhatsApp</label></div>
+      </div>
+      <div style="margin-top:10px;"><label class="f" for="b-subj">Subject</label><input id="b-subj" maxlength="200" /></div>
+      <div class="row" style="margin-top:10px;">
+        <div><label class="f" for="b-body">Message</label><textarea id="b-body" rows="5" style="width:100%;"></textarea></div>
+        <div><label class="f" for="b-body-ar">Message in Arabic (optional)</label><textarea id="b-body-ar" rows="5" dir="rtl" style="width:100%;"></textarea></div>
+      </div>
+      <div class="row" style="margin-top:10px;align-items:center;">
+        <label style="display:flex;gap:8px;align-items:center;flex:1;font-size:12.5px;"><input type="checkbox" id="b-ack" style="width:auto;" /> Ask them to acknowledge it</label>
+        <button class="btn btn-primary" id="b-send">Send</button>
+      </div>
+    </div>
+    <div class="card"><h3>Sent</h3><div class="tscroll" id="bcasts"></div><div id="bcast" style="margin-top:12px;"></div></div>
+  </section>
+
+  <section class="pane" id="p-pool">
+    <div class="card" id="docs-due" hidden><h3>Documents expiring</h3><p class="sub">Expired, or expiring in the next 30 days. Staff managers also get these by email once a day.</p><div id="docs-due-list"></div></div>
+    <div class="card" data-edit>
+      <h3>Add a person</h3>
+      <p class="sub">The pool is shared by all your events. ID numbers are stored encrypted, and every time one is shown it is logged.</p>
+      <div class="row">
+        <div><label class="f" for="m-name">Full name</label><input id="m-name" /></div>
+        <div><label class="f" for="m-name-ar">Name in Arabic</label><input id="m-name-ar" dir="rtl" /></div>
+        <div><label class="f" for="m-phone">Phone</label><input id="m-phone" placeholder="+966…" /></div>
+        <div><label class="f" for="m-email">Email</label><input id="m-email" type="email" /></div>
+      </div>
+      <div class="row" style="margin-top:10px;">
+        <div class="narrow"><label class="f" for="m-gender">Gender</label><select id="m-gender"><option value="">—</option><option value="male">Male</option><option value="female">Female</option></select></div>
+        <div class="narrow"><label class="f" for="m-nat">Nationality</label><input id="m-nat" maxlength="2" placeholder="SA" /></div>
+        <div class="narrow" style="flex:0 0 140px;"><label class="f" for="m-idtype">ID type</label><select id="m-idtype"><option value="national_id">National ID</option><option value="iqama">Iqama</option><option value="passport">Passport</option><option value="other">Other</option></select></div>
+        <div><label class="f" for="m-id">ID number</label><input id="m-id" autocomplete="off" /></div>
+        <div><label class="f" for="m-skills">Skills and languages</label><input id="m-skills" placeholder="Arabic; First aid" /></div>
+        <div class="narrow"><label class="f" for="m-size">Uniform</label><input id="m-size" placeholder="M" /></div>
+      </div>
+      <div class="row" style="margin-top:12px;align-items:center;">
+        <label style="display:flex;gap:8px;align-items:center;flex:1;font-size:12.5px;"><input type="checkbox" id="m-consent" /> This person agreed to their data being kept for staffing</label>
+        <button class="btn btn-primary" id="m-add">Add to pool</button>
+      </div>
+    </div>
+    <div class="card" data-edit>
+      <h3>Import a CSV</h3>
+      <p class="sub">Columns: <code>full_name, full_name_ar, phone, email, gender, nationality, id_type, id_number, languages, skills, certifications, uniform_size, notes</code>. Separate list entries with <code>;</code>.
+        A row with the same phone, or the same ID type and number, as someone already in the pool fills in their blanks rather than adding them twice. If any row has an error, nothing is imported.</p>
+      <div class="row" style="align-items:center;">
+        <div><input type="file" id="csv" accept=".csv,text/csv" /></div>
+        <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;flex:1;"><input type="checkbox" id="csv-event" checked /> Also add them to this event</label>
+        <label style="display:flex;gap:8px;align-items:center;font-size:12.5px;flex:1;"><input type="checkbox" id="csv-consent" /> Everyone in the file agreed to their data being kept</label>
+        <button class="btn" id="csv-tpl">Template</button>
+        <button class="btn btn-primary" id="csv-go">Import</button>
+      </div>
+      <div id="csv-out" class="hint" style="margin-top:10px;"></div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;"><h3 id="pool-h" style="flex:1;">Pool</h3><div style="flex:0 0 240px;"><input id="pool-q" placeholder="Search name, phone, email" /></div></div>
+      <div class="tscroll" id="pool"></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-setup">
+    <div class="card">
+      <h3>Applications</h3>
+      <p class="sub">People apply on the event site. Each application appears on the Event staff tab as Applied, and in your pool.
+        Someone already in your pool is matched by phone or ID, and their record is left as it is; what they typed shows with their application.</p>
+      <div class="row" style="align-items:center;">
+        <label style="display:flex;gap:8px;align-items:center;flex:0 0 auto;font-size:12.5px;"><input type="checkbox" id="ap-open" style="width:auto;" data-editctl /> Applications open</label>
+        <div id="ap-links" class="hint" style="flex:1;"></div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Briefing</h3>
+      <p class="sub">Shown in every staff member's inbox, with the briefing for each role they have a shift in. When they confirm they have read it, Briefing is ticked on their checklist.
+        Write plain text; <code>## Heading</code>, <code>- list</code>, <code>**bold**</code> and <code>[link](https://…)</code> work.</p>
+      <div class="row">
+        <div><label class="f" for="br-en">For everyone</label><textarea id="br-en" rows="7" style="width:100%;" data-editctl></textarea></div>
+        <div><label class="f" for="br-ar">In Arabic</label><textarea id="br-ar" rows="7" dir="rtl" style="width:100%;" data-editctl></textarea></div>
+      </div>
+      <div class="row" style="margin-top:10px;" data-edit><div></div><div class="narrow" style="flex:0 0 auto;"><button class="btn btn-primary" id="br-save">Save briefing</button></div></div>
+    </div>
+    <div class="card">
+      <h3>Training</h3>
+      <p class="sub">A module with a short quiz, for everyone or for one role. Nobody goes on a shift in that role until they pass it in their staff app. Passing everything they need ticks Training on their checklist.</p>
+      <div id="tr-list"></div>
+      <div data-edit style="margin-top:12px;border-top:1px solid var(--bd2);padding-top:12px;">
+        <div class="row"><div><label class="f" for="tr-title">New module</label><input id="tr-title" placeholder="Gate safety" /></div>
+          <div class="narrow" style="flex:0 0 160px;"><label class="f" for="tr-role">For</label><select id="tr-role"></select></div>
+          <div class="narrow"><label class="f" for="tr-pass">Pass mark %</label><input id="tr-pass" type="number" min="1" max="100" value="80" /></div></div>
+        <div class="row" style="margin-top:8px;">
+          <div><label class="f" for="tr-content">What they read</label><textarea id="tr-content" rows="5" style="width:100%;"></textarea></div>
+          <div><label class="f" for="tr-quiz">Quiz: a question, then answers, <code>*</code> before the right one; a blank line between questions</label>
+            <textarea id="tr-quiz" rows="5" style="width:100%;" placeholder="Where do you send a lost child?&#10;* The information desk&#10;- The car park&#10;&#10;Who can open Gate B?&#10;- Anyone&#10;* Security only"></textarea></div></div>
+        <button class="btn" id="tr-add" style="margin-top:8px;">Add module</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Contract</h3>
+      <p class="sub">If you write one, staff read and sign it in their app: their typed name, the time, and a fingerprint of the exact text are kept. Change the text and everyone is asked to sign again.</p>
+      <div class="row">
+        <div><label class="f" for="ct-en">Contract</label><textarea id="ct-en" rows="7" style="width:100%;" data-editctl></textarea></div>
+        <div><label class="f" for="ct-ar">In Arabic</label><textarea id="ct-ar" rows="7" dir="rtl" style="width:100%;" data-editctl></textarea></div>
+      </div>
+      <div class="row" style="margin-top:10px;" data-edit><div class="hint" id="ct-signed"></div><div class="narrow" style="flex:0 0 auto;"><button class="btn btn-primary" id="ct-save">Save contract</button></div></div>
+    </div>
+    <div class="card">
+      <h3>Roles</h3>
+      <p class="sub">A role is a template for shifts: its pay, the skills it needs, who may fill it, and the badge its staff get.</p>
+      <div class="tscroll" id="roles"></div>
+      <div class="row" style="margin-top:10px;" data-edit><div><input id="r-name" placeholder="New role, e.g. Usher" /></div><div class="narrow"><button class="btn" id="r-add">Add role</button></div></div>
+    </div>
+    <div class="card">
+      <h3>Zones</h3>
+      <p class="sub">The places staff work. Put a zone inside a hall to group them.</p>
+      <div class="tscroll" id="zones"></div>
+      <div class="row" style="margin-top:10px;" data-edit><div><input id="z-name" placeholder="New zone, e.g. Gate A" /></div><div class="narrow"><button class="btn" id="z-add">Add zone</button></div></div>
+    </div>
+  </section>
+
+  <section class="pane" id="p-rules">
+    <div class="card">
+      <h3>Labour rules for this event</h3>
+      <p class="sub">Checked every time someone is put on a shift. Going over an hours limit asks for a note, and the note is logged. The 12-hour limit and overlapping shifts cannot be overridden.
+        The defaults follow the Saudi Labor Law as summarised for this module; confirm them with your counsel.</p>
+      <div class="row" id="rules"></div>
+      <div class="row" style="margin-top:14px;" data-edit><div></div><div class="narrow" style="flex:0 0 auto;"><button class="btn" id="rules-reset">Back to defaults</button></div><div class="narrow" style="flex:0 0 auto;"><button class="btn btn-primary" id="rules-save">Save</button></div></div>
+    </div>
+  </section>
+</div>
+
+<aside class="panel" id="panel" aria-label="Shift details"></aside>
+<div id="toast" role="status"></div>
+<script src="/shell.js"></script>
+<script type="module">
+import { checkAssignment, coverage, mergeRules, breaksNeeded, LIVE_STATUSES, CSV_COLUMNS } from '/workforce-rules.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let D = null, me = null, CAN_EDIT = false, POOL = [], DAY = null, TZ = 'UTC';
+let toastT;
+function toast(msg, err) { const el = $('toast'); el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3600); }
+async function api(path, opts = {}) {
+  const res = await fetch('/dashboard/api' + path, { ...opts, credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    body: opts.body && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body });
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'HTTP ' + res.status), { status: res.status, data });
+  return data;
+}
+
+// ── venue clock ─────────────────────────────────────────────
+let PARTS;
+function local(at) {
+  const p = Object.fromEntries(PARTS.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, min: (+p.hour) * 60 + (+p.minute), wall: `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` };
+}
+// A venue day plus minutes (may run past midnight or before it) as 'YYYY-MM-DDTHH:MM'.
+function wallAt(day, min) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 0, min)).toISOString().slice(0, 16);
+}
+const hhmm = (min) => String(Math.floor(min / 60) % 24).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+
+const byId = (list) => Object.fromEntries((list || []).map((x) => [x.id, x]));
+const live = (a) => LIVE_STATUSES.includes(a.status);
+const staffById = () => Object.fromEntries(D.staff.map((s) => [s.event_staff_id, s]));
+
+// ── load ────────────────────────────────────────────────────
+async function load() {
+  [D] = await Promise.all([api('/events/' + eventId + '/workforce')]);
+  D.meals = (await api(`/events/${eventId}/workforce/meals`).catch(() => ({ meals: [] }))).meals;
+  TZ = D.event.timezone || 'UTC';
+  PARTS = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  document.title = D.event.title + ' — Workforce';
+  renderAll();
+}
+function renderAll() { renderSelects(); renderDays(); renderGrid(); renderPeople(); renderCoverage(); renderStaff(); renderMessages(); renderSetup(); renderApply(); renderTraining(); renderRules(); }
+
+function renderSelects() {
+  $('s-role').innerHTML = D.roles.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('') || '<option value="">Add a role first</option>';
+  $('s-zone').innerHTML = D.zones.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join('') || '<option value="">Add a zone first</option>';
+}
+
+function renderDays() {
+  const days = new Set(D.shifts.map((s) => local(s.starts_at).day));
+  if (D.event.starts_at) {
+    const a = local(D.event.starts_at).day, b = D.event.ends_at ? local(D.event.ends_at).day : a;
+    for (let d = a, i = 0; d <= b && i < 60; d = wallAt(d, 1440).slice(0, 10), i++) days.add(d);
+  }
+  if (!days.size) days.add(local(Date.now()).day);
+  const list = [...days].sort();
+  if (!DAY || !days.has(DAY)) DAY = list[0];
+  const f = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  $('day').innerHTML = list.map((d) => `<option value="${d}" ${d === DAY ? 'selected' : ''}>${f.format(new Date(d + 'T12:00:00Z'))}</option>`).join('');
+  if (!$('s-start').value) { $('s-start').value = DAY + 'T09:00'; $('s-end').value = DAY + 'T17:00'; }
+}
+
+// ── the shift builder ───────────────────────────────────────
+function filledOf(shiftId) { return D.assignments.filter((a) => a.shift_id === shiftId && live(a)).length; }
+
+function renderGrid() {
+  const roles = byId(D.roles), staff = staffById();
+  if (!D.zones.length) { $('grid').innerHTML = '<p class="empty" style="padding:14px;">Add zones and roles on the Roles and zones tab, then add shifts here.</p>'; return; }
+  const head = '<div class="gh"><div class="zl">Zone</div>' + Array.from({ length: 24 }, (_, h) => `<div class="hr">${String(h).padStart(2, '0')}:00</div>`).join('') + '</div>';
+  const rows = D.zones.map((z) => {
+    const blocks = D.shifts.filter((s) => s.zone_id === z.id && local(s.starts_at).day === DAY).map((s) => {
+      const a = local(s.starts_at).min, dur = (new Date(s.ends_at) - new Date(s.starts_at)) / 60000;
+      const w = Math.min(dur, 1440 - a), r = roles[s.role_id] || {}, n = filledOf(s.id);
+      const names = D.assignments.filter((x) => x.shift_id === s.id && live(x)).map((x) => staff[x.event_staff_id]?.full_name).filter(Boolean);
+      return `<div class="blk ${n < s.headcount ? 'gap' : ''}" data-shift="${s.id}" style="left:calc(var(--hw) * ${a / 60});width:calc(var(--hw) * ${w / 60} - 2px);--c:${esc(r.colour || '')}"
+        title="${esc(r.name)} ${hhmm(a)}–${hhmm(a + dur)}"><b>${esc(r.name || 'Role')} · ${n}/${s.headcount}</b><span>${hhmm(a)}–${hhmm(a + dur)}${names.length ? ' · ' + esc(names.join(', ')) : ''}</span></div>`;
+    }).join('');
+    const parent = z.parent_id && byId(D.zones)[z.parent_id];
+    return `<div class="gr"><div class="zl">${esc(z.name)}${parent ? `<div class="hint">${esc(parent.name)}</div>` : ''}</div><div class="lane" data-zone="${z.id}">${blocks}</div></div>`;
+  }).join('');
+  $('grid').innerHTML = head + rows;
+  wireGrid();
+}
+
+function renderPeople() {
+  const q = $('ppl-q').value.trim().toLowerCase();
+  const list = D.staff.filter((s) => !q || (s.full_name + ' ' + (s.skills || []).join(' ')).toLowerCase().includes(q));
+  $('ppl').innerHTML = list.map((s) => {
+    const n = D.assignments.filter((a) => a.event_staff_id === s.event_staff_id && live(a)).length;
+    return `<div class="chip" draggable="true" data-staff="${s.event_staff_id}">${esc(s.full_name)}<small>${esc([s.gender, (s.skills || []).join(', ')].filter(Boolean).join(' · ') || '—')} · ${n} shift${n === 1 ? '' : 's'}</small></div>`;
+  }).join('') || '<p class="empty">No one on this event yet. Add people on the Event staff tab.</p>';
+  $('ppl').querySelectorAll('.chip').forEach((c) => c.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/x-staff', c.dataset.staff); e.dataTransfer.effectAllowed = 'copy'; }));
+}
+
+function wireGrid() {
+  const hw = 64, SNAP = 15;
+  $('grid').querySelectorAll('.blk').forEach((el) => {
+    // A person dropped on a shift.
+    el.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/x-staff')) { e.preventDefault(); el.classList.add('drop'); } });
+    el.addEventListener('dragleave', () => el.classList.remove('drop'));
+    el.addEventListener('drop', (e) => { e.preventDefault(); el.classList.remove('drop'); assign(el.dataset.shift, e.dataTransfer.getData('text/x-staff')); });
+    // The shift itself dragged: across for time, down for zone. A click opens it.
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const x0 = e.clientX, y0 = e.clientY; let moved = false;
+      if (CAN_EDIT) el.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        if (!CAN_EDIT) return;
+        const dx = ev.clientX - x0, dy = ev.clientY - y0;
+        if (!moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+        moved = true; el.style.transform = `translate(${dx}px, ${dy}px)`; el.style.zIndex = 5;
+      };
+      const up = async (ev) => {
+        el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up);
+        if (!moved) return openShift(el.dataset.shift);
+        el.style.visibility = 'hidden';
+        const lane = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.lane');
+        el.style.visibility = ''; el.style.transform = ''; el.style.zIndex = '';
+        const s = D.shifts.find((x) => x.id === el.dataset.shift);
+        const delta = Math.round(((ev.clientX - x0) / hw) * 60 / SNAP) * SNAP;
+        const dur = (new Date(s.ends_at) - new Date(s.starts_at)) / 60000, a = local(s.starts_at).min + delta;
+        const body = { starts_at_local: wallAt(DAY, a), ends_at_local: wallAt(DAY, a + dur) };
+        if (lane && lane.dataset.zone !== s.zone_id) body.zone_id = lane.dataset.zone;
+        if (!delta && !body.zone_id) return;
+        try { Object.assign(s, await api(`/events/${eventId}/workforce/shifts/${s.id}`, { method: 'PATCH', body })); renderDays(); renderGrid(); renderCoverage(); recheck(s); }
+        catch (err) { toast(err.message, true); }
+      };
+      el.addEventListener('pointermove', move); el.addEventListener('pointerup', up);
+    });
+  });
+}
+
+// A moved shift can break the rules for people already on it; say so.
+function recheck(s) {
+  const bad = D.assignments.filter((a) => a.shift_id === s.id && live(a)).map((a) => [a, verdict(s, a.event_staff_id, true)])
+    .filter(([, v]) => v.blocks.length || v.warnings.length);
+  if (bad.length) toast(`${bad.length} person${bad.length === 1 ? '' : 's'} on this shift now break a rule. Open it to check.`, true);
+}
+
+function verdict(shift, esId, already) {
+  const p = staffById()[esId] || {};
+  const others = D.assignments.filter((a) => a.event_staff_id === esId && a.shift_id !== shift.id && live(a))
+    .map((a) => D.shifts.find((x) => x.id === a.shift_id)).filter(Boolean);
+  return checkAssignment({ shift, others, member: p, role: byId(D.roles)[shift.role_id], zone: byId(D.zones)[shift.zone_id],
+    filled: filledOf(shift.id) - (already ? 1 : 0), rules: D.rules, tz: TZ });
+}
+
+async function assign(shiftId, esId, note) {
+  if (!CAN_EDIT || !shiftId || !esId) return;
+  try {
+    const r = await api(`/events/${eventId}/workforce/assignments`, { method: 'POST', body: { shift_id: shiftId, event_staff_id: esId, override_note: note } });
+    D.assignments = D.assignments.filter((a) => a.id !== r.assignment.id).concat(r.assignment);
+    toast('Assigned' + (r.warnings.length ? ' with an override' : ''));
+    renderGrid(); renderPeople(); renderCoverage();
+    if ($('panel').classList.contains('on')) openShift(shiftId);
+  } catch (e) {
+    if (e.data?.needs_override) {
+      const why = prompt(e.data.warnings.map((w) => '• ' + w.msg).join('\n') + '\n\nAssign anyway? Give a reason (it is logged):');
+      if (why && why.trim()) return assign(shiftId, esId, why.trim());
+      return;
+    }
+    toast(e.message, true);
+  }
+}
+
+function openShift(id) {
+  const s = D.shifts.find((x) => x.id === id); if (!s) return;
+  const r = byId(D.roles)[s.role_id] || {}, z = byId(D.zones)[s.zone_id] || {}, staff = staffById();
+  const on = D.assignments.filter((a) => a.shift_id === s.id && live(a));
+  const onIds = new Set(on.map((a) => a.event_staff_id));
+  const st = local(s.starts_at), en = local(s.ends_at), brk = breaksNeeded(s, mergeRules(D.rules));
+  const tag = (v) => v.blocks.length ? `<span class="pill er" title="${esc(v.blocks.map((b) => b.msg).join('; '))}">${esc(v.blocks[0].msg)}</span>`
+    : v.warnings.length ? `<span class="pill wn" title="${esc(v.warnings.map((b) => b.msg).join('; '))}">${esc(v.warnings[0].msg)}</span>` : '<span class="pill ok">OK</span>';
+  const candidates = D.staff.filter((p) => !onIds.has(p.event_staff_id)).map((p) => ({ p, v: verdict(s, p.event_staff_id) }))
+    .sort((a, b) => (a.v.blocks.length - b.v.blocks.length) || (a.v.warnings.length - b.v.warnings.length) || a.p.full_name.localeCompare(b.p.full_name));
+  $('panel').innerHTML = `
+    <div class="row" style="justify-content:space-between;align-items:flex-start;"><div><h3>${esc(r.name)} · ${esc(z.name)}</h3>
+      <p class="hint">${st.day} ${hhmm(st.min)}–${hhmm(en.min)}${en.day !== st.day ? ' (next day)' : ''} · ${on.length}/${s.headcount} filled${brk ? ` · ${brk} unpaid break${brk === 1 ? '' : 's'} of ${mergeRules(D.rules).break_minutes} min` : ''}</p></div>
+      <button class="link" id="pn-x" aria-label="Close">Close</button></div>
+    ${CAN_EDIT ? `<div class="row" style="margin:12px 0;">
+      <div><label class="f">Starts</label><input id="pn-s" type="datetime-local" value="${st.wall}" /></div>
+      <div><label class="f">Ends</label><input id="pn-e" type="datetime-local" value="${en.wall}" /></div>
+      <div class="narrow" style="flex:0 0 80px;min-width:70px;"><label class="f">People</label><input id="pn-n" type="number" min="1" max="500" value="${s.headcount}" /></div></div>
+      <div class="row" style="margin-bottom:14px;"><button class="btn" id="pn-save">Save changes</button><button class="btn" id="pn-fill">Fill automatically</button><button class="btn danger" id="pn-del">Delete shift</button></div>` : ''}
+    <h4 style="margin:10px 0 4px;font-size:12px;">On this shift</h4>
+    ${on.map((a) => { const p = staff[a.event_staff_id] || {}; const v = verdict(s, a.event_staff_id, true);
+      return `<div class="who"><div>${esc(p.full_name)}<div class="m">${a.override_note ? 'Override: ' + esc(a.override_note) : esc((p.skills || []).join(', '))}</div></div><div>${tag(v)}${CAN_EDIT ? `<button class="link danger" data-un="${a.id}">Remove</button>` : ''}</div></div>`; }).join('') || '<p class="empty">No one yet.</p>'}
+    ${CAN_EDIT ? `<h4 style="margin:14px 0 4px;font-size:12px;">Who can take it</h4>
+    ${candidates.map(({ p, v }) => `<div class="who"><div>${esc(p.full_name)}<div class="m">${esc([p.gender, (p.skills || []).join(', ')].filter(Boolean).join(' · '))}</div></div><div>${tag(v)}${v.blocks.length ? '' : `<button class="link" data-as="${p.event_staff_id}">Assign</button>`}</div></div>`).join('') || '<p class="empty">Everyone on this event is already on it.</p>'}` : ''}`;
+  $('panel').classList.add('on');
+  $('pn-x').onclick = () => $('panel').classList.remove('on');
+  $('panel').querySelectorAll('[data-as]').forEach((b) => b.onclick = () => assign(s.id, b.dataset.as));
+  $('panel').querySelectorAll('[data-un]').forEach((b) => b.onclick = async () => {
+    try { await api(`/events/${eventId}/workforce/assignments/${b.dataset.un}`, { method: 'DELETE' }); D.assignments = D.assignments.filter((a) => a.id !== b.dataset.un); renderGrid(); renderPeople(); renderCoverage(); openShift(s.id); }
+    catch (e) { toast(e.message, true); }
+  });
+  if (!CAN_EDIT) return;
+  $('pn-save').onclick = async () => {
+    try { Object.assign(s, await api(`/events/${eventId}/workforce/shifts/${s.id}`, { method: 'PATCH', body: { starts_at_local: $('pn-s').value, ends_at_local: $('pn-e').value, headcount: +$('pn-n').value } }));
+      toast('Saved'); renderDays(); renderGrid(); renderCoverage(); openShift(s.id); recheck(s); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('pn-fill').onclick = async () => {
+    try { const r = await api(`/events/${eventId}/workforce/shifts/${s.id}/auto-fill`, { method: 'POST' });
+      D.assignments = D.assignments.concat(r.assignments.filter((a) => !D.assignments.some((x) => x.id === a.id)));
+      D.assignments = D.assignments.map((a) => r.assignments.find((x) => x.id === a.id) || a);
+      toast(r.added ? `Added ${r.added}, everyone within every rule` : 'Nobody left who meets every rule'); renderGrid(); renderPeople(); renderCoverage(); openShift(s.id); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('pn-del').onclick = async () => {
+    if (!confirm(on.length ? `Delete this shift? ${on.length} person${on.length === 1 ? '' : 's'} on it will be taken off.` : 'Delete this shift?')) return;
+    try { await api(`/events/${eventId}/workforce/shifts/${s.id}`, { method: 'DELETE' });
+      D.shifts = D.shifts.filter((x) => x.id !== s.id); D.assignments = D.assignments.filter((a) => a.shift_id !== s.id);
+      $('panel').classList.remove('on'); renderGrid(); renderCoverage(); renderPeople(); }
+    catch (e) { toast(e.message, true); }
+  };
+}
+
+// ── coverage ────────────────────────────────────────────────
+function renderCoverage() {
+  const c = coverage({ shifts: D.shifts, assignments: D.assignments, tz: TZ });
+  const hours = c.hours.filter((h) => h.startsWith(DAY));
+  if (!hours.length) { $('cov').innerHTML = '<p class="empty">No shifts on this day.</p>'; return; }
+  const zones = D.zones.filter((z) => c.cells[z.id]);
+  $('cov').innerHTML = `<table class="t cov"><thead><tr><th>Zone</th>${hours.map((h) => `<th>${h.slice(11)}:00</th>`).join('')}</tr></thead><tbody>`
+    + zones.map((z) => `<tr><td>${esc(z.name)}</td>${hours.map((h) => { const x = c.cells[z.id][h];
+      return x ? `<td class="${x.filled < x.required ? 'g' : 'k'}">${x.filled}/${x.required}</td>` : '<td></td>'; }).join('')}</tr>`).join('')
+    + '</tbody></table>';
+}
+
+// ── event staff ─────────────────────────────────────────────
+const SRC = { direct: 'Direct hire', agency: 'Agency', volunteer: 'Volunteer', contractor: 'Contractor' };
+const STG = { applied: 'Applied', shortlisted: 'Shortlisted', approved: 'Approved', onboarded: 'Onboarded' };
+const opts = (map, v) => Object.entries(map).map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('');
+
+const CHK = { briefing: 'Briefing', training: 'Training', uniform: 'Uniform', badge: 'Badge' };
+const shownStaff = () => D.staff.filter((s) => !$('stage-f').value || s.stage === $('stage-f').value);
+
+// An application's answers, labelled from the form's questions.
+function answersHtml(s) {
+  const fr = s.form_response || {}, labels = Object.fromEntries(D.form_fields.map((f) => [f.id, f.label]));
+  const show = (v) => Array.isArray(v) ? v.join(', ') : v === true ? 'Yes' : v === false ? 'No' : v;
+  const rows = Object.entries(fr.answers || {}).map(([k, v]) => `<div><b>${esc(labels[k] || 'Removed question')}:</b> ${esc(show(v))}</div>`);
+  if (fr._submitted) rows.push(`<div class="hint" style="margin-top:6px;">Already in your pool. On the form they typed: ${esc(Object.entries(fr._submitted).map(([k, v]) => `${k.replace(/_/g, ' ')} ${show(v)}`).join(' · '))}</div>`);
+  return rows.join('') || '<span class="hint">No application answers.</span>';
+}
+// The per-person details under a row: their application, logistics, permit, phone, contract, training.
+function detailsHtml(s) {
+  const dis = CAN_EDIT ? '' : 'disabled';
+  const need = (D.training || []).filter((m) => !m.role_id || D.assignments.some((a) => a.event_staff_id === s.event_staff_id && live(a) && byId(D.shifts)[a.shift_id]?.role_id === m.role_id));
+  const passed = need.filter((m) => (s.passed_modules || []).includes(m.id)).length;
+  const inp = (k, label, extra = '') => `<div><label class="f">${label}</label><input data-det="${k}" data-es="${s.event_staff_id}" value="${esc(s[k] || '')}" ${extra} ${dis} /></div>`;
+  return `<div class="row" style="margin-bottom:8px;">${inp('transport', 'Transport')}${inp('accommodation', 'Accommodation')}${inp('ajeer_permit_no', 'Ajeer permit')}${inp('ajeer_expires_at', 'Permit expires', 'type="date"')}</div>
+    <div class="hint" style="margin-bottom:6px;">${[
+      s.device_bound ? `Phone set up${CAN_EDIT ? ` <button class="link" data-reset="${s.event_staff_id}">Reset phone</button>` : ''}` : 'No phone set up yet',
+      s.contract_signed_at ? `Contract signed by ${esc(s.contract_signed_name)}, ${esc(new Date(s.contract_signed_at).toLocaleString())}` : D.event.contract ? 'Contract not signed' : '',
+      need.length ? `Training ${passed}/${need.length} passed` : '',
+      s.badge_ref ? `Badge code ${esc(s.badge_ref)}` : ''].filter(Boolean).join(' · ')}</div>${answersHtml(s)}`;
+}
+
+function renderStaff() {
+  const list = shownStaff();
+  $('staff-h').textContent = `On this event (${list.length}${list.length !== D.staff.length ? ' of ' + D.staff.length : ''})`;
+  const tplSel = $('badge-tpl').value;
+  $('badge-tpl').innerHTML = `<option value="">Each role's badge</option>` + D.badge_templates.map((b) => `<option value="${b.id}" ${b.id === tplSel ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+  const dis = CAN_EDIT ? '' : 'disabled';
+  $('staff').innerHTML = list.length ? `<table class="t"><thead><tr><th>Name</th><th>Phone</th><th>Gender</th><th>Skills</th><th>As</th><th>Stage</th><th>Checklist</th><th>Shifts</th><th></th></tr></thead><tbody>`
+    + list.map((s) => { const n = D.assignments.filter((a) => a.event_staff_id === s.event_staff_id && live(a)).length, ck = s.checklist || {};
+      return `<tr><td>${esc(s.full_name)}${s.do_not_rehire ? ' <span class="pill er">Do not rehire</span>' : ''}${s.form_response ? ' <span class="pill">Applied online</span>' : ''} <button class="link" data-ans="${s.event_staff_id}">Details</button></td><td>${esc(s.phone)}</td><td>${esc(s.gender)}</td><td>${(s.skills || []).map((k) => `<span class="pill">${esc(k)}</span>`).join('')}</td>
+        <td>${CAN_EDIT ? `<select data-es="${s.event_staff_id}" data-k="source">${opts(SRC, s.source)}</select>` : esc(SRC[s.source])}</td>
+        <td>${CAN_EDIT ? `<select data-es="${s.event_staff_id}" data-k="stage">${opts(STG, s.stage)}</select>` : esc(STG[s.stage])}</td>
+        <td><div style="display:grid;grid-template-columns:auto auto;gap:3px 12px;">${Object.entries(CHK).map(([k, l]) => `<label title="${ck[k] ? esc(new Date(ck[k]).toLocaleString()) : l}" style="display:flex;gap:5px;align-items:center;font-size:11.5px;white-space:nowrap;"><input type="checkbox" data-ck="${k}" data-es="${s.event_staff_id}" ${ck[k] ? 'checked' : ''} ${dis} style="width:auto;margin:0;" />${l}</label>`).join('')}</div></td>
+        <td>${n}</td><td>${CAN_EDIT ? `<button class="link danger" data-rm="${s.event_staff_id}">Remove</button>` : ''}</td></tr>
+        <tr data-ansrow="${s.event_staff_id}" hidden><td colspan="9">${detailsHtml(s)}</td></tr>`; }).join('') + '</tbody></table>'
+    : `<p class="empty">${D.staff.length ? 'No one at this stage.' : 'No one yet.'}</p>`;
+  $('staff').querySelectorAll('[data-ans]').forEach((b) => b.onclick = () => { const r = $('staff').querySelector(`[data-ansrow="${b.dataset.ans}"]`); r.hidden = !r.hidden; });
+  $('staff').querySelectorAll('input[data-det]').forEach((el) => el.onchange = async () => {
+    try { const row = await api(`/events/${eventId}/workforce/staff/${el.dataset.es}`, { method: 'PATCH', body: { [el.dataset.det]: el.value } });
+      Object.assign(D.staff.find((x) => x.event_staff_id === el.dataset.es), { [el.dataset.det]: row[el.dataset.det] }); toast('Saved'); }
+    catch (e) { toast(e.message, true); }
+  });
+  $('staff').querySelectorAll('[data-reset]').forEach((b) => b.onclick = async () => {
+    if (!confirm('Let this person set up their staff app on a different phone?')) return;
+    try { await api(`/events/${eventId}/workforce/staff/${b.dataset.reset}`, { method: 'PATCH', body: { reset_device: true } }); D.staff.find((x) => x.event_staff_id === b.dataset.reset).device_bound = false; toast('Phone reset'); renderStaff(); }
+    catch (e) { toast(e.message, true); }
+  });
+  const saved = (esId, row) => {
+    const s = D.staff.find((x) => x.event_staff_id === esId), was = s.stage;
+    Object.assign(s, { stage: row.stage, source: row.source, checklist: row.checklist });
+    toast(was !== row.stage ? `${s.full_name} is now ${STG[row.stage].toLowerCase()}` : 'Saved');
+    renderStaff(); renderPeople();
+  };
+  $('staff').querySelectorAll('select[data-es]').forEach((sel) => sel.onchange = async () => {
+    try { saved(sel.dataset.es, await api(`/events/${eventId}/workforce/staff/${sel.dataset.es}`, { method: 'PATCH', body: { [sel.dataset.k]: sel.value } })); }
+    catch (e) { toast(e.message, true); renderStaff(); }
+  });
+  $('staff').querySelectorAll('input[data-ck]').forEach((cb) => cb.onchange = async () => {
+    try { saved(cb.dataset.es, await api(`/events/${eventId}/workforce/staff/${cb.dataset.es}`, { method: 'PATCH', body: { checklist: { [cb.dataset.ck]: cb.checked } } })); }
+    catch (e) { toast(e.message, true); renderStaff(); }
+  });
+  $('staff').querySelectorAll('[data-rm]').forEach((b) => b.onclick = async () => {
+    const n = D.assignments.filter((a) => a.event_staff_id === b.dataset.rm && live(a)).length;
+    if (!confirm(n ? `Take them off this event and off ${n} shift${n === 1 ? '' : 's'}? They stay in your pool.` : 'Take them off this event? They stay in your pool.')) return;
+    try { await api(`/events/${eventId}/workforce/staff/${b.dataset.rm}`, { method: 'DELETE' }); await load(); }
+    catch (e) { toast(e.message, true); }
+  });
+  const onEvent = new Set(D.staff.map((s) => s.member_id));
+  $('add-q').innerHTML = POOL.filter((m) => !onEvent.has(m.id)).map((m) => `<option value="${m.id}">${esc(m.full_name)}${m.phone ? ' · ' + esc(m.phone) : ''}</option>`).join('');
+}
+
+// ── messages ────────────────────────────────────────────────
+const fmt = (at) => new Intl.DateTimeFormat(undefined, { timeZone: TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+function shiftName(x) { return (byId(D.roles)[x.role_id]?.name || 'Role') + ' · ' + (byId(D.zones)[x.zone_id]?.name || 'Zone') + ' · ' + fmt(x.starts_at); }
+function targetLabel(b) {
+  if (b.target_kind === 'all') return 'Everyone approved';
+  const x = ({ role: D.roles, zone: D.zones, shift: D.shifts }[b.target_kind] || []).find((y) => y.id === b.target_id);
+  if (!x) return `A ${b.target_kind} since deleted`;
+  return b.target_kind === 'shift' ? 'Shift: ' + shiftName(x) : (b.target_kind === 'role' ? 'Role: ' : 'Zone: ') + x.name;
+}
+function renderMessages() {
+  const group = (label, list, kind, name) => list.length ? `<optgroup label="${label}">` + list.map((x) => `<option value="${kind}:${x.id}">${esc(name(x))}</option>`).join('') + '</optgroup>' : '';
+  $('b-to').innerHTML = '<option value="all:">Everyone approved or onboarded</option>'
+    + group('Everyone on shifts in a role', D.roles, 'role', (x) => x.name) + group('Everyone on shifts in a zone', D.zones, 'zone', (x) => x.name)
+    + group('Everyone on one shift', D.shifts, 'shift', shiftName);
+  $('bcasts').innerHTML = D.broadcasts.length ? `<table class="t"><thead><tr><th>Sent</th><th>Subject</th><th>To</th><th>By</th><th>People</th><th>Delivered</th><th>Read</th><th>Acknowledged</th></tr></thead><tbody>`
+    + D.broadcasts.map((b) => `<tr><td>${esc(fmt(b.created_at))}</td><td><button class="link" data-bc="${b.id}">${esc(b.subject)}</button></td><td>${esc(targetLabel(b))}</td>
+      <td>${esc((b.channels || []).join(', ') || 'Inbox only')}</td><td>${b.recipients}</td><td>${b.delivered}</td><td>${b.read}</td><td>${b.require_ack ? b.acked + '/' + b.recipients : '—'}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="empty">Nothing sent yet.</p>';
+  $('bcasts').querySelectorAll('[data-bc]').forEach((b) => b.onclick = async () => {
+    try {
+      const r = await api(`/events/${eventId}/workforce/broadcasts/${b.dataset.bc}`);
+      const ch = (x) => Object.entries(x.channel_results || {}).map(([k, v]) => `<span class="pill ${v === 'sent' ? 'ok' : v.startsWith('failed') ? 'er' : ''}" title="${esc(v)}">${esc(k)}: ${esc(v.split(':')[0])}</span>`).join('');
+      $('bcast').innerHTML = `<h4 style="margin:0 0 6px;font-size:12.5px;">${esc(r.broadcast.subject)}</h4><p class="hint" style="white-space:pre-wrap;">${esc(r.broadcast.body)}</p>
+        <table class="t"><thead><tr><th>Person</th><th>Channels</th><th>Read</th><th>Acknowledged</th></tr></thead><tbody>`
+        + r.receipts.map((x) => `<tr><td>${esc(x.full_name)}</td><td>${ch(x) || '<span class="hint">Inbox only</span>'}</td><td>${x.read_at ? esc(fmt(x.read_at)) : '—'}</td>
+          <td>${x.acked_at ? esc(fmt(x.acked_at)) : r.broadcast.require_ack ? '<span class="pill wn">Not yet</span>' : '—'}</td></tr>`).join('') + '</tbody></table>';
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+// ── applications and briefing ───────────────────────────────
+function renderApply() {
+  $('ap-open').checked = !!D.event.apply_open;
+  $('ap-links').innerHTML = (D.event.apply_url ? `Form: <a href="${esc(D.event.apply_url)}" target="_blank" rel="noopener">${esc(D.event.apply_url)}</a> · ` : '')
+    + `<a href="/form-editor.html?event=${encodeURIComponent(eventId)}&type=staff">Edit its questions in the Form Builder</a> · put it on a page with the Staff Application section.`;
+  $('br-en').value = D.event.briefing || ''; $('br-ar').value = D.event.briefing_ar || '';
+}
+
+// ── live ────────────────────────────────────────────────────
+let LV = null, CAN_LIVE = false, lvTimer = null;
+const ST = { upcoming: ['Upcoming', ''], late: ['Late', 'wn'], missing: ['Not here', 'er'], on_shift: ['On shift', 'ok'], break_due: ['Break due', 'wn'],
+  on_break: ['On break', ''], done: ['Done', ''], no_show: ['No-show', 'er'], released: ['Released', ''], replaced: ['Replaced', ''] };
+const hm = (at) => new Intl.DateTimeFormat(undefined, { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+const hrs = (m) => (Math.round((m || 0) / 6) / 10) + ' h';
+async function loadLive() { LV = await api(`/events/${eventId}/workforce/live`); renderLive(); }
+function renderLive() {
+  if (!LV) return;
+  const c = LV.counts;
+  $('lv-stats').innerHTML = [['On shift', c.on_shift, 'ok'], ['On break', c.on_break, ''], ['Break due', c.break_due, c.break_due ? 'wn' : ''],
+    ['Late', c.late, c.late ? 'wn' : ''], ['Not here', c.missing, c.missing ? 'er' : ''], ['No-shows', c.no_show, c.no_show ? 'er' : '']]
+    .map(([l, n, k]) => `<div class="stat ${k}"><b>${n}</b><span>${l}</span></div>`).join('');
+  const hot = LV.incidents.filter((i) => i.status === 'open' && i.escalated_at);
+  $('lv-alarm').innerHTML = hot.map((i) => `<div class="alarm">⚠ ${esc(i.category)} · ${esc(byId(D.zones)[i.zone_id]?.name || 'no zone')} · ${esc(i.note || '')} · ${esc(i.reporter || '')} at ${esc(hm(i.created_at))}</div>`).join('');
+  $('lv-time').textContent = 'Updated ' + hm(LV.now) + ' · venue clock';
+  const act = (p) => {
+    if (!CAN_LIVE) return '';
+    const b = (k, l, cls = '') => `<button class="link ${cls}" data-lv="${k}" data-a="${p.assignment_id}" data-es="${p.event_staff_id}">${l}</button>`;
+    if (p.release_requested_at && ['upcoming', 'late', 'missing'].includes(p.state)) return `<span class="pill wn" title="${esc(p.release_note || '')}">Asked to be released</span>${b('release-yes', 'Release')}${b('release-no', 'Refuse')}`;
+    if (['upcoming', 'late', 'missing'].includes(p.state)) return b('in', 'Clock in') + (p.state !== 'upcoming' ? b('noshow', 'No-show', 'danger') : '');
+    if (p.state === 'on_shift' || p.state === 'break_due') return b('break_start', 'Break') + b('out', 'Clock out');
+    if (p.state === 'on_break') return b('break_end', 'End break');
+    if (p.state === 'done') return `<select data-rate="${p.assignment_id}" aria-label="Rate" style="width:auto;min-width:0;"><option value="">Rate</option>${[5, 4, 3, 2, 1].map((n) => `<option ${p.rating === n ? 'selected' : ''}>${n}</option>`).join('')}</select>`;
+    return '';
+  };
+  const zones = [...new Set(LV.shifts.map((s) => s.zone_id))];
+  $('lv-board').innerHTML = zones.length ? zones.map((zid) => {
+    const zs = LV.shifts.filter((s) => s.zone_id === zid);
+    return `<div class="zone-h">${esc(zs[0].zone)}</div>` + zs.map((s) => {
+      const ppl = LV.people.filter((p) => p.shift_id === s.id);
+      const here = ppl.filter((p) => ['on_shift', 'break_due', 'on_break'].includes(p.state)).length;
+      const offers = LV.offers.filter((o) => o.shift_id === s.id);
+      return `<div class="hint" style="margin:6px 0 2px;"><span class="pill" style="border-left:3px solid ${esc(s.colour || 'var(--pu)')}">${esc(s.role)}</span> ${hm(s.starts_at)}–${hm(s.ends_at)} · ${here}/${s.headcount} here${s.radio_channel ? ' · radio ' + esc(s.radio_channel) : ''}</div>`
+        + ppl.map((p) => { const [l, k] = ST[p.state] || [p.state, ''];
+          return `<div class="prow"><div class="nm">${esc(p.full_name)}<small>${p.first_in ? 'In ' + hm(p.first_in) + ' · ' + hrs(p.worked_minutes) : esc(p.badge_ref || '')}${p.outside_radius ? ' · <span style="color:var(--wn)">clocked in outside the zone</span>' : ''}</small></div>
+            <span class="pill ${k}">${l}</span><div>${act(p)}</div></div>`; }).join('')
+        + offers.map((o) => `<div class="prow"><div class="nm"><small>Offered to ${esc(o.full_name)}</small></div><span class="pill ${o.status === 'accepted' ? 'ok' : ''}">${esc(o.status)}</span></div>`).join('');
+    }).join('');
+  }).join('') : '<p class="empty">No shifts running now or in the next 12 hours.</p>';
+  $('lv-board').querySelectorAll('[data-lv]').forEach((b) => b.onclick = () => liveAction(b.dataset.lv, b.dataset.a, b.dataset.es));
+  $('lv-board').querySelectorAll('[data-rate]').forEach((sel) => sel.onchange = async () => {
+    try { await api(`/events/${eventId}/workforce/live/ratings`, { method: 'POST', body: { assignment_id: sel.dataset.rate, score: +sel.value } }); toast('Rated'); }
+    catch (e) { toast(e.message, true); }
+  });
+  // Tasks
+  const staffOpts = '<option value="">Anyone</option>' + D.staff.filter((s) => ['approved', 'onboarded'].includes(s.stage)).map((s) => `<option value="${s.event_staff_id}">${esc(s.full_name)}</option>`).join('');
+  const zoneOpts = '<option value="">Any zone</option>' + D.zones.map((z) => `<option value="${z.id}">${esc(z.name)}</option>`).join('');
+  for (const id of ['tk-who']) if (!$(id).options.length) $(id).innerHTML = staffOpts;
+  for (const id of ['tk-zone', 'in-zone']) if (!$(id).options.length) $(id).innerHTML = zoneOpts;
+  if (!$('sb-who').options.length) $('sb-who').innerHTML = staffOpts.replace('Anyone', 'Who');
+  $('lv-tasks').innerHTML = LV.tasks.length ? LV.tasks.map((t) => `<div class="prow"><div class="nm">${esc(t.title)}<small>${esc([t.assignee, byId(D.zones)[t.zone_id]?.name, t.due_at ? 'by ' + hm(t.due_at) : ''].filter(Boolean).join(' · '))}</small></div>
+      <span class="pill ${t.status === 'done' ? 'ok' : ''}">${t.status === 'done' ? 'Done' : 'Open'}</span>${CAN_LIVE ? `<button class="link" data-task="${t.id}" data-st="${t.status === 'done' ? 'open' : 'done'}">${t.status === 'done' ? 'Reopen' : 'Done'}</button>` : ''}</div>`).join('')
+    : '<p class="empty">No tasks.</p>';
+  $('lv-tasks').querySelectorAll('[data-task]').forEach((b) => b.onclick = () => liveCall(`tasks/${b.dataset.task}`, { status: b.dataset.st }, 'PATCH'));
+  $('lv-incidents').innerHTML = LV.incidents.length ? LV.incidents.map((i) => `<div class="prow"><div class="nm">${esc(i.category)}${i.note ? ': ' + esc(i.note) : ''}<small>${esc([byId(D.zones)[i.zone_id]?.name, i.reporter, hm(i.created_at)].filter(Boolean).join(' · '))}${i.has_photo ? ` · <a href="/dashboard/api/events/${eventId}/workforce/live/incidents/${i.id}/photo" target="_blank">photo</a>` : ''}</small></div>
+      <span class="pill ${i.severity === 'high' ? 'er' : i.severity === 'medium' ? 'wn' : ''}">${esc(i.severity)}</span><span class="pill ${i.status === 'resolved' ? 'ok' : ''}">${esc(i.status)}</span>
+      ${CAN_LIVE && i.status === 'open' ? `${i.escalated_at ? '' : `<button class="link" data-inc="${i.id}" data-esc="1">Escalate</button>`}<button class="link" data-inc="${i.id}">Resolve</button>` : ''}</div>`).join('')
+    : '<p class="empty">No incidents.</p>';
+  $('lv-incidents').querySelectorAll('[data-inc]').forEach((b) => b.onclick = () => liveCall(`incidents/${b.dataset.inc}`, b.dataset.esc ? { escalate: true } : { status: 'resolved' }, 'PATCH'));
+  $('lv-zones').innerHTML = D.zones.map((z) => `<div class="prow"><div class="nm">${esc(z.name)}</div><a class="link" href="/workforce-zone.html?event=${encodeURIComponent(eventId)}&zone=${z.id}" target="_blank" rel="noopener">Open screen</a></div>`).join('') || '<p class="empty">No zones yet.</p>';
+  $('lv-standby').innerHTML = LV.standby.map((s) => `<div class="prow"><div class="nm">${esc(s.full_name)}<small>${esc(fmt(s.window_start))} – ${esc(hm(s.window_end))}</small></div>${CAN_LIVE ? `<button class="link danger" data-sb="${s.id}">Remove</button>` : ''}</div>`).join('') || '<p class="empty">No one on standby.</p>';
+  $('lv-standby').querySelectorAll('[data-sb]').forEach((b) => b.onclick = () => liveCall(`standby/${b.dataset.sb}`, null, 'DELETE'));
+  $('lv-equipment').innerHTML = LV.equipment.map((it) => `<div class="prow"><div class="nm">${esc(it.type)} ${esc(it.label)}<small>${it.out_to ? 'With ' + esc(it.out_name) + ' since ' + hm(it.out_at) : 'In store'}</small></div>
+      ${CAN_LIVE ? (it.out_to ? `<button class="link" data-eqin="${it.id}">Returned</button>` : `<button class="link" data-eqout="${it.id}">Hand out</button>`) : ''}</div>`).join('') || '<p class="empty">No equipment listed.</p>';
+  $('lv-equipment').querySelectorAll('[data-eqin]').forEach((b) => b.onclick = () => { const c = prompt('Condition on return (optional)', 'Good'); if (c !== null) liveCall(`equipment/${b.dataset.eqin}/in`, { condition: c }); });
+  $('lv-equipment').querySelectorAll('[data-eqout]').forEach((b) => b.onclick = () => { const code = prompt('Badge code of the person taking it (STF-…)'); if (code) liveCall(`equipment/${b.dataset.eqout}/out`, { badge_ref: code.trim() }); });
+  const acts = [['in', 'Clock in'], ['out', 'Clock out']].concat([...new Set((D.meals || []).map((m) => m.meal))].map((m) => ['meal:' + m, 'Meal: ' + m]))
+    .concat(D.zones.map((z) => ['gate:' + z.id, 'Gate check: ' + z.name]));
+  const cur = $('sc-act').value;
+  $('sc-act').innerHTML = acts.map(([v, l]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(l)}</option>`).join('');
+}
+async function liveCall(path, body, method = 'POST') {
+  try { const r = await api(`/events/${eventId}/workforce/live/${path}`, { method, body: body || undefined }); await loadLive(); return r; }
+  catch (e) { toast(e.message, true); return null; }
+}
+async function liveAction(kind, aid, esId) {
+  if (kind === 'noshow') {
+    if (!confirm('Mark them a no-show? Their place is offered to people on standby.')) return;
+    const r = await liveCall('no-show', { assignment_id: aid }); if (r) toast(r.offered ? `Offered to ${r.offered} on standby` : 'No one on standby can take it');
+  } else if (kind === 'release-yes' || kind === 'release-no') {
+    const r = await liveCall('release', { assignment_id: aid, approve: kind === 'release-yes' }); if (r?.released) toast(r.offered ? `Released; offered to ${r.offered} on standby` : 'Released');
+  } else {
+    const r = await liveCall('clock', { event_staff_id: esId, kind }); if (r) toast(`${r.full_name}: ${{ in: 'clocked in', out: 'clocked out', break_start: 'on break', break_end: 'back from break' }[kind]}`);
+  }
+}
+
+// ── payroll ─────────────────────────────────────────────────
+let PR = null, AG = [];
+const money = (v) => (v == null ? '—' : Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+async function loadPayroll() {
+  [PR, AG] = await Promise.all([api(`/events/${eventId}/workforce/payroll`), api(`/events/${eventId}/workforce/agencies`).then((r) => r.agencies)]);
+  renderPayroll();
+}
+function renderPayroll() {
+  const cur = PR.currency, draft = PR.run?.status === 'draft';
+  const diff = PR.budget != null ? Number(PR.budget) - PR.actual : null;
+  $('pr-stats').innerHTML = [['Budget', PR.budget != null ? money(PR.budget) : 'Not set', ''], ['Planned from shifts', money(PR.planned), PR.budget != null && PR.planned > PR.budget ? 'wn' : ''],
+    [PR.run ? 'Payroll' : 'Worked so far', money(PR.actual), ''], ['Left in budget', diff == null ? '—' : money(diff), diff != null && diff < 0 ? 'er' : 'ok']]
+    .map(([l, v, k]) => `<div class="stat ${k}"><b>${v}</b><span>${l}${l !== 'Budget' || PR.budget != null ? ' · ' + esc(cur) : ''}</span></div>`).join('');
+  $('pr-h').textContent = PR.run ? `Payroll · ${PR.run.status === 'signed_off' ? 'signed off ' + new Date(PR.run.signed_off_at).toLocaleDateString() : 'draft'}` : 'Payroll';
+  $('pr-sign').disabled = !draft; $('pr-export').disabled = PR.run?.status !== 'signed_off';
+  $('pr-run').disabled = PR.run?.status === 'signed_off';
+  const ed = (l, k) => draft && CAN_EDIT ? `<input type="number" min="0" step="0.01" value="${l[k]}" data-line="${l.id}" data-k="${k}" style="width:90px;min-width:0;" />` : money(l[k]);
+  $('pr-lines').innerHTML = PR.lines.length ? `<table class="t"><thead><tr><th>Name</th><th>As</th><th class="num">Shifts</th><th class="num">Hours</th><th class="num">Overtime</th><th class="num">Basic</th><th class="num">Overtime pay</th><th class="num">Allowances</th><th class="num">Deductions</th><th class="num">Net</th><th>Note</th></tr></thead><tbody>`
+    + PR.lines.map((l) => `<tr><td>${esc(l.full_name)}</td><td>${esc(l.agency || SRC[l.source] || l.source)}</td><td class="num">${l.shifts}</td><td class="num">${(l.regular_minutes / 60).toFixed(1)}</td><td class="num">${(l.overtime_minutes / 60).toFixed(1)}</td>
+      <td class="num">${money(l.base_amount)}</td><td class="num">${money(l.overtime_amount)}</td><td class="num">${ed(l, 'allowances')}</td><td class="num">${ed(l, 'deductions')}</td><td class="num"><b>${money(l.total)}</b></td><td class="hint">${esc(l.adjust_note || '')}</td></tr>`).join('')
+    + `<tr><td colspan="9"><b>Total</b></td><td class="num"><b>${money(PR.lines.reduce((t, l) => t + Number(l.total), 0))}</b></td><td></td></tr></tbody></table>`
+    : `<p class="empty">${PR.preview_people ? `${PR.preview_people} people have clocked out so far. Build the payroll from their clock times when the event closes.` : 'Nobody has clocked out yet.'}</p>`;
+  $('pr-lines').querySelectorAll('input[data-line]').forEach((el) => el.onchange = async () => {
+    const why = prompt('Why does this line change? (kept with the payroll)'); if (!why) { renderPayroll(); return; }
+    try { await api(`/events/${eventId}/workforce/payroll/lines/${el.dataset.line}`, { method: 'PATCH', body: { [el.dataset.k]: el.value, adjust_note: why } }); await loadPayroll(); toast('Line corrected'); }
+    catch (e) { toast(e.message, true); renderPayroll(); }
+  });
+  const pay = {}; for (const l of PR.lines) if (l.agency) pay[l.agency] = (pay[l.agency] || 0) + Number(l.total);
+  $('pr-agencies').innerHTML = AG.length ? `<table class="t"><thead><tr><th>Agency</th><th>Quota</th><th class="num">Supplied</th><th class="num">Approved</th><th class="num">Payroll</th><th class="num">Invoiced</th><th class="num">Difference</th><th></th></tr></thead><tbody>`
+    + AG.map((a) => { const d = Number(a.invoiced) - (pay[a.name] || 0);
+      return `<tr><td>${esc(a.name)}<div class="hint">${esc(a.contact_email || '')}</div></td>
+      <td>${CAN_EDIT ? `<input type="number" min="0" value="${a.quota || ''}" data-quota="${a.id}" style="width:80px;min-width:0;" />` : esc(a.quota || '—')}</td>
+      <td class="num">${a.supplied}</td><td class="num">${a.approved}</td><td class="num">${money(pay[a.name] || 0)}</td><td class="num">${money(a.invoiced)}</td>
+      <td class="num" style="color:${Math.abs(d) > 0.005 ? 'var(--er)' : 'var(--ok-c)'}">${money(d)}</td>
+      <td>${CAN_EDIT ? `<button class="link" data-aglink="${a.id}">Copy portal link</button><button class="link" data-inv="${a.id}">Add invoice</button>` : ''}</td></tr>`; }).join('') + '</tbody></table>'
+    : '<p class="empty">No agencies yet.</p>';
+  $('pr-agencies').querySelectorAll('[data-quota]').forEach((el) => el.onchange = async () => {
+    try { await api(`/events/${eventId}/workforce/agencies/${el.dataset.quota}/quota`, { method: 'PUT', body: { quota: el.value } }); toast('Quota saved'); }
+    catch (e) { toast(e.message, true); }
+  });
+  $('pr-agencies').querySelectorAll('[data-aglink]').forEach((b) => b.onclick = async () => {
+    try { const { url } = await api(`/events/${eventId}/workforce/agencies/${b.dataset.aglink}/link`); await navigator.clipboard.writeText(url).catch(() => prompt('Portal link', url)); toast('Portal link copied'); }
+    catch (e) { toast(e.message, true); }
+  });
+  $('pr-agencies').querySelectorAll('[data-inv]').forEach((b) => b.onclick = async () => {
+    const amount = prompt('Invoice amount (' + cur + ')'); if (!amount) return;
+    const reference = prompt('Invoice number (optional)') || '';
+    try { await api(`/events/${eventId}/workforce/agencies/${b.dataset.inv}/invoices`, { method: 'POST', body: { amount, reference } }); await loadPayroll(); toast('Invoice added'); }
+    catch (e) { toast(e.message, true); }
+  });
+  $('bg-amount').value = PR.budget ?? ''; $('bg-cur').value = cur;
+}
+
+// ── reports ─────────────────────────────────────────────────
+async function loadReports() {
+  const r = await api(`/events/${eventId}/workforce/reports`);
+  const row = (name, g) => `<tr><td>${esc(name)}</td><td class="num">${g.saudi}</td><td class="num">${g.non_saudi}</td><td class="num">${g.unknown}</td><td class="num"><b>${g.saudi_share == null ? '—' : g.saudi_share + '%'}</b></td><td class="num">${g.saudi_hours}</td><td class="num">${g.non_saudi_hours}</td></tr>`;
+  $('rp-saudi').innerHTML = r.saudization.event ? `<table class="t"><thead><tr><th></th><th class="num">Saudi</th><th class="num">Non-Saudi</th><th class="num">Not recorded</th><th class="num">Saudi share</th><th class="num">Saudi hours</th><th class="num">Non-Saudi hours</th></tr></thead><tbody>`
+    + row('This event', r.saudization.event) + Object.entries(r.saudization.by_agency).map(([k, g]) => row(k, g)).join('') + '</tbody></table>' : '<p class="empty">No approved staff yet.</p>';
+  $('rp-vol').innerHTML = r.volunteers.length ? `<table class="t"><thead><tr><th>Volunteer</th><th class="num">Hours</th></tr></thead><tbody>${r.volunteers.map((v) => `<tr><td>${esc(v.full_name)}</td><td class="num">${v.hours}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No volunteers on this event.</p>';
+  $('rp-vol-csv').href = `/dashboard/api/events/${eventId}/workforce/reports?format=volunteers.csv`;
+}
+
+// ── training and contract ───────────────────────────────────
+// "Question\n* right\n- wrong\n\nNext question…" into [{ q, options, answer }].
+function parseQuiz(text) {
+  return text.split(/\n\s*\n/).map((b) => b.split('\n').map((l) => l.trim()).filter(Boolean)).filter((l) => l.length).map((lines) => {
+    const opts = lines.slice(1).map((l) => ({ right: l.startsWith('*'), text: l.replace(/^[*-]\s*/, '') }));
+    return { q: lines[0], options: opts.map((o) => o.text), answer: opts.findIndex((o) => o.right) };
+  });
+}
+function renderTraining() {
+  const roleName = (id) => (id ? byId(D.roles)[id]?.name || 'a deleted role' : 'Everyone');
+  $('tr-role').innerHTML = '<option value="">Everyone</option>' + D.roles.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('');
+  $('tr-list').innerHTML = (D.training || []).length ? `<table class="t"><thead><tr><th>Module</th><th>For</th><th class="num">Questions</th><th class="num">Pass mark</th><th class="num">Passed</th><th></th></tr></thead><tbody>`
+    + D.training.map((m) => `<tr><td>${esc(m.title)}</td><td>${esc(roleName(m.role_id))}</td><td class="num">${(m.quiz || []).length}</td><td class="num">${m.pass_mark}%</td>
+      <td class="num">${D.staff.filter((s) => (s.passed_modules || []).includes(m.id)).length}</td><td>${CAN_EDIT ? `<button class="link danger" data-trx="${m.id}">Delete</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="empty">No training modules.</p>';
+  $('tr-list').querySelectorAll('[data-trx]').forEach((b) => b.onclick = async () => {
+    if (!confirm('Delete this module and everyone\'s results in it?')) return;
+    try { await api(`/events/${eventId}/workforce/training/${b.dataset.trx}`, { method: 'DELETE' }); await load(); } catch (e) { toast(e.message, true); }
+  });
+  $('ct-en').value = D.event.contract || ''; $('ct-ar').value = D.event.contract_ar || '';
+  const signed = D.staff.filter((s) => s.contract_signed_at).length;
+  $('ct-signed').textContent = D.event.contract ? `${signed} of ${D.staff.filter((s) => ['approved', 'onboarded'].includes(s.stage)).length} approved staff have signed.` : '';
+}
+
+// ── pool ────────────────────────────────────────────────────
+async function loadPool() {
+  const q = $('pool-q').value.trim();
+  POOL = (await api('/workforce/members' + (q ? '?q=' + encodeURIComponent(q) : ''))).members;
+  $('pool-h').textContent = `Pool (${POOL.length})`;
+  $('pool').innerHTML = POOL.length ? `<table class="t"><thead><tr><th>Name</th><th>Phone</th><th>Gender</th><th>Nationality</th><th>ID</th><th>Skills</th><th>Consent</th><th>Events</th><th></th></tr></thead><tbody>`
+    + POOL.map((m) => `<tr><td>${esc(m.full_name)}${m.full_name_ar ? `<div class="hint" dir="rtl">${esc(m.full_name_ar)}</div>` : ''}</td><td>${esc(m.phone)}</td><td>${esc(m.gender)}</td><td>${esc(m.nationality)}</td>
+      <td>${m.id_last4 ? `${esc(m.id_type)} ••${esc(m.id_last4)} ${CAN_EDIT ? `<button class="link" data-id="${m.id}">Show</button>` : ''}` : '—'}</td>
+      <td>${(m.skills || []).concat(m.languages || []).map((k) => `<span class="pill">${esc(k)}</span>`).join('')}</td>
+      <td>${m.consent_at ? '<span class="pill ok">Yes</span>' : '<span class="pill wn">Not recorded</span>'}</td><td>${m.events}</td>
+      <td>${CAN_EDIT ? `<button class="link" data-docs="${m.id}">Documents</button><button class="link" data-dnr="${m.id}" data-v="${m.do_not_rehire ? '' : '1'}">${m.do_not_rehire ? 'Clear do-not-rehire' : 'Do not rehire'}</button><button class="link danger" data-del="${m.id}">Delete</button>` : ''}</td></tr>
+      <tr data-docrow="${m.id}" hidden><td colspan="9"></td></tr>`).join('') + '</tbody></table>'
+    : '<p class="empty">No one in the pool yet.</p>';
+  $('pool').querySelectorAll('[data-docs]').forEach((b) => b.onclick = () => openDocs(b.dataset.docs));
+  $('pool').querySelectorAll('[data-id]').forEach((b) => b.onclick = async () => {
+    try { const r = await api(`/workforce/members/${b.dataset.id}/id-number`); b.replaceWith(Object.assign(document.createElement('code'), { textContent: r.id_number })); }
+    catch (e) { toast(e.message, true); }
+  });
+  $('pool').querySelectorAll('[data-dnr]').forEach((b) => b.onclick = async () => {
+    try { await api(`/workforce/members/${b.dataset.dnr}`, { method: 'PATCH', body: { do_not_rehire: !!b.dataset.v } }); await loadPool(); }
+    catch (e) { toast(e.message, true); }
+  });
+  $('pool').querySelectorAll('[data-del]').forEach((b) => b.onclick = async () => {
+    if (!confirm('Delete this person from your pool and from every event they are on? This cannot be undone.')) return;
+    try { await api(`/workforce/members/${b.dataset.del}`, { method: 'DELETE' }); await loadPool(); await load(); }
+    catch (e) { toast(e.message, true); }
+  });
+  if (D) renderStaff();
+}
+
+// ── documents ───────────────────────────────────────────────
+async function openDocs(memberId) {
+  const row = $('pool').querySelector(`[data-docrow="${memberId}"]`), cell = row.firstElementChild;
+  if (!row.hidden) { row.hidden = true; return; }
+  row.hidden = false; cell.innerHTML = '<span class="hint">Loading…</span>';
+  try {
+    const { documents } = await api(`/workforce/members/${memberId}/documents`);
+    const today = new Date().toISOString().slice(0, 10);
+    cell.innerHTML = (documents.length ? documents.map((d) => `<div class="prow"><div class="nm">${esc(d.type)}<small>${d.expires_at ? 'Expires ' + esc(d.expires_at) : 'No expiry'}${d.file_name ? ' · ' + esc(d.file_name) : ''}</small></div>
+        ${d.expires_at && d.expires_at < today ? '<span class="pill er">Expired</span>' : ''}${d.verified_at ? '<span class="pill ok">Checked</span>' : `<button class="link" data-dverify="${d.id}">Mark checked</button>`}
+        ${d.has_file ? `<a class="link" href="/dashboard/api/workforce/documents/${d.id}/file" target="_blank">Open</a>` : ''}<button class="link danger" data-ddel="${d.id}">Delete</button></div>`).join('') : '<p class="hint">No documents.</p>')
+      + `<div class="row" style="margin-top:8px;"><div><input data-dtype placeholder="Iqama, passport, health certificate…" /></div><div class="narrow" style="flex:0 0 150px;"><input data-dexp type="date" aria-label="Expires" /></div>
+        <div><input data-dfile type="file" accept=".pdf,image/*" /></div><div class="narrow" style="flex:0 0 auto;"><button class="btn" data-dadd>Add</button></div></div>`;
+    cell.querySelector('[data-dadd]').onclick = async () => {
+      const fd = new FormData(); fd.append('type', cell.querySelector('[data-dtype]').value); fd.append('expires_at', cell.querySelector('[data-dexp]').value);
+      const f = cell.querySelector('[data-dfile]').files[0]; if (f) fd.append('file', f);
+      const res = await fetch(`/dashboard/api/workforce/members/${memberId}/documents`, { method: 'POST', body: fd, credentials: 'include' });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) return toast(j.error || 'Upload failed', true);
+      row.hidden = true; openDocs(memberId); loadDocsDue(); toast('Document added');
+    };
+    cell.querySelectorAll('[data-dverify]').forEach((b) => b.onclick = async () => { await api(`/workforce/documents/${b.dataset.dverify}/verify`, { method: 'POST' }); row.hidden = true; openDocs(memberId); });
+    cell.querySelectorAll('[data-ddel]').forEach((b) => b.onclick = async () => { if (!confirm('Delete this document?')) return; await api(`/workforce/documents/${b.dataset.ddel}`, { method: 'DELETE' }); row.hidden = true; openDocs(memberId); loadDocsDue(); });
+  } catch (e) { cell.innerHTML = `<span class="hint">${esc(e.message)}</span>`; }
+}
+async function loadDocsDue() {
+  try {
+    const { documents } = await api('/workforce/documents/expiring');
+    $('docs-due').hidden = !documents.length;
+    $('docs-due-list').innerHTML = documents.map((d) => `<div class="prow"><div class="nm">${esc(d.full_name)}<small>${esc(d.type)}</small></div><span class="pill ${d.expired ? 'er' : 'wn'}">${d.expired ? 'Expired' : 'Expires'} ${esc(d.expires_at)}</span></div>`).join('');
+  } catch (e) {}
+}
+
+// ── roles and zones ─────────────────────────────────────────
+const GR = { any: 'Anyone', male: 'Men only', female: 'Women only' };
+function renderSetup() {
+  const dis = CAN_EDIT ? '' : 'disabled';
+  $('roles').innerHTML = D.roles.length ? `<table class="t"><thead><tr><th>Name</th><th>Arabic</th><th>Per hour</th><th>Per shift</th><th>Skills needed</th><th>Who</th><th>Colour</th><th>Badge</th><th></th></tr></thead><tbody>`
+    + D.roles.map((r) => `<tr data-role="${r.id}">
+      <td><input data-k="name" value="${esc(r.name)}" ${dis} /></td><td><input data-k="name_ar" dir="rtl" value="${esc(r.name_ar)}" ${dis} /></td>
+      <td><input data-k="rate_hourly" type="number" min="0" step="0.01" value="${esc(r.rate_hourly)}" ${dis} /></td><td><input data-k="rate_shift" type="number" min="0" step="0.01" value="${esc(r.rate_shift)}" ${dis} /></td>
+      <td><input data-k="required_skills" value="${esc((r.required_skills || []).join('; '))}" placeholder="Arabic; First aid" ${dis} /></td>
+      <td><select data-k="gender_rule" ${dis}>${opts(GR, r.gender_rule)}</select></td>
+      <td><input data-k="colour" type="color" value="${esc(r.colour || '#624185')}" ${dis} /></td>
+      <td><select data-k="badge_template_id" ${dis}><option value="">—</option>${D.badge_templates.map((b) => `<option value="${b.id}" ${b.id === r.badge_template_id ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></td>
+      <td><button class="link" data-brief>More</button>${CAN_EDIT ? `<button class="link danger" data-x="roles">Delete</button>` : ''}</td></tr>
+      <tr data-role="${r.id}" hidden><td colspan="9"><div class="row">
+        <div><label class="f">Briefing for ${esc(r.name)}</label><textarea data-k="briefing" rows="4" style="width:100%;" ${dis}>${esc(r.briefing)}</textarea></div>
+        <div><label class="f">In Arabic</label><textarea data-k="briefing_ar" rows="4" dir="rtl" style="width:100%;" ${dis}>${esc(r.briefing_ar)}</textarea></div></div>
+        <div class="row" style="margin-top:8px;">
+          <div class="narrow" style="flex:0 0 130px;"><label class="f">Radio channel</label><input data-k="radio_channel" value="${esc(r.radio_channel)}" ${dis} /></div>
+          <div class="narrow" style="flex:0 0 130px;"><label class="f">Allowance per shift</label><input data-k="allowance_per_shift" type="number" min="0" step="0.01" value="${esc(r.allowance_per_shift)}" ${dis} /></div>
+          <div><label class="f">May also enter (gate checks)</label><select data-k="zone_access" multiple size="3" ${dis}>${D.zones.map((z) => `<option value="${z.id}" ${(r.zone_access || []).includes(z.id) ? 'selected' : ''}>${esc(z.name)}</option>`).join('')}</select></div>
+          <div><label class="f">Meals per shift</label><div class="hint">${(D.meals || []).filter((m) => m.role_id === r.id).map((m) => `${esc(m.meal)} × ${m.per_shift_count}${CAN_EDIT ? ` <button class="link danger" data-mealx="${m.id}">Remove</button>` : ''}`).join('<br>') || 'None'}</div>
+            ${CAN_EDIT ? `<div class="row" style="margin-top:4px;"><div><input data-meal-name placeholder="Lunch" /></div><div class="narrow" style="flex:0 0 60px;min-width:50px;"><input data-meal-n type="number" min="1" max="10" value="1" /></div><div class="narrow" style="flex:0 0 auto;"><button class="link" data-meal-add="${r.id}">Add</button></div></div>` : ''}</div>
+        </div></td></tr>`).join('') + '</tbody></table>'
+    : '<p class="empty">No roles yet.</p>';
+  $('zones').innerHTML = D.zones.length ? `<table class="t"><thead><tr><th>Name</th><th>Arabic</th><th>Inside</th><th>Who</th><th></th></tr></thead><tbody>`
+    + D.zones.map((z) => `<tr data-zone="${z.id}">
+      <td><input data-k="name" value="${esc(z.name)}" ${dis} /></td><td><input data-k="name_ar" dir="rtl" value="${esc(z.name_ar)}" ${dis} /></td>
+      <td><select data-k="parent_id" ${dis}><option value="">—</option>${D.zones.filter((x) => x.id !== z.id).map((x) => `<option value="${x.id}" ${x.id === z.parent_id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></td>
+      <td><select data-k="gender_rule" ${dis}>${opts(GR, z.gender_rule)}</select></td>
+      <td>${CAN_EDIT ? `<button class="link danger" data-x="zones">Delete</button>` : ''}</td></tr>`).join('') + '</tbody></table>'
+    : '<p class="empty">No zones yet.</p>';
+  for (const [wrap, kind, attr] of [['roles', 'roles', 'role'], ['zones', 'zones', 'zone']]) {
+    $(wrap).querySelectorAll('[data-brief]').forEach((b) => b.onclick = () => { const r = b.closest('tr').nextElementSibling; r.hidden = !r.hidden; });
+    $(wrap).querySelectorAll('[data-meal-add]').forEach((b) => b.onclick = async () => {
+      const row = b.closest('.row');
+      try { await api(`/events/${eventId}/workforce/meals`, { method: 'POST', body: { role_id: b.dataset.mealAdd, meal: row.querySelector('[data-meal-name]').value, per_shift_count: row.querySelector('[data-meal-n]').value } });
+        D.meals = (await api(`/events/${eventId}/workforce/meals`)).meals; renderSetup(); toast('Meal added'); }
+      catch (e) { toast(e.message, true); }
+    });
+    $(wrap).querySelectorAll('[data-mealx]').forEach((b) => b.onclick = async () => {
+      try { await api(`/events/${eventId}/workforce/meals/${b.dataset.mealx}`, { method: 'DELETE' }); D.meals = (await api(`/events/${eventId}/workforce/meals`)).meals; renderSetup(); }
+      catch (e) { toast(e.message, true); }
+    });
+    $(wrap).querySelectorAll('input[data-k], select[data-k], textarea[data-k]').forEach((el) => el.onchange = async () => {
+      const id = el.closest('tr').dataset[attr];
+      const value = el.multiple ? [...el.selectedOptions].map((o) => o.value) : el.value;
+      try { const row = await api(`/events/${eventId}/workforce/${kind}/${id}`, { method: 'PATCH', body: { [el.dataset.k]: value } });
+        if (kind === 'roles') row.required_modules = (D.training || []).filter((m) => !m.role_id || m.role_id === id).map((m) => m.id);
+        const list = D[kind]; list[list.findIndex((x) => x.id === id)] = row; toast('Saved'); renderSelects(); renderGrid(); }
+      catch (e) { toast(e.message, true); }
+    });
+    $(wrap).querySelectorAll('[data-x]').forEach((b) => b.onclick = async () => {
+      const id = b.closest('tr').dataset[attr];
+      const n = D.shifts.filter((s) => s[attr + '_id'] === id).length;
+      if (!confirm(n ? `Delete it and its ${n} shift${n === 1 ? '' : 's'}?` : 'Delete it?')) return;
+      try { await api(`/events/${eventId}/workforce/${kind}/${id}`, { method: 'DELETE' }); await load(); }
+      catch (e) { toast(e.message, true); }
+    });
+  }
+}
+
+// ── labour rules ────────────────────────────────────────────
+const RULE_LABELS = [
+  ['max_daily_hours', 'Paid hours a day'], ['max_weekly_hours', 'Paid hours in 7 days'], ['max_presence_hours', 'Hours at the venue a day (hard limit)'],
+  ['break_after_hours', 'Break after this many hours'], ['break_minutes', 'Break length (minutes)'], ['max_consecutive_days', 'Working days in a row'],
+  ['ramadan_daily_hours', 'Ramadan: hours a day'], ['ramadan_weekly_hours', 'Ramadan: hours in 7 days'],
+  ['overtime_multiplier', 'Overtime pay multiplier'], ['late_grace_minutes', 'Late after (minutes)'], ['no_show_minutes', 'No-show after (minutes)'],
+];
+function renderRules(rules = D.rules) {
+  const dis = CAN_EDIT ? '' : 'disabled';
+  $('rules').innerHTML = RULE_LABELS.map(([k, l]) => `<div><label class="f" for="r-${k}">${l}</label><input id="r-${k}" type="number" min="1" step="0.5" value="${rules[k]}" ${dis} /></div>`).join('')
+    + `<div><label class="f" for="r-ramadan_start">Ramadan from</label><input id="r-ramadan_start" type="date" value="${rules.ramadan_start || ''}" ${dis} /></div>`
+    + `<div><label class="f" for="r-ramadan_end">Ramadan to</label><input id="r-ramadan_end" type="date" value="${rules.ramadan_end || ''}" ${dis} /></div>`
+    + `<div style="flex:2;"><label style="display:flex;gap:8px;align-items:center;font-size:12.5px;margin-top:18px;"><input type="checkbox" id="r-ajeer" style="width:auto;" ${rules.ajeer_required ? 'checked' : ''} ${dis} /> Non-Saudis placed by an agency or contractor need a valid Ajeer permit</label></div>`;
+}
+
+// ── actions ─────────────────────────────────────────────────
+// The Live tab refreshes itself while it is open; Payroll and Reports load when opened.
+function showTab(name) {
+  $('tabs').querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
+  document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === 'p-' + name));
+  clearInterval(lvTimer);
+  const fail = (e) => toast(e.message, true);
+  if (name === 'live') { loadLive().catch(fail); lvTimer = setInterval(() => { if (document.visibilityState === 'visible') loadLive().catch(() => {}); }, 20000); }
+  if (name === 'payroll') loadPayroll().catch(fail);
+  if (name === 'reports') loadReports().catch(fail);
+  try { history.replaceState(null, '', `?event=${encodeURIComponent(eventId)}&tab=${name}`); } catch (e) {}
+}
+function wire() {
+  $('tabs').querySelectorAll('.tab').forEach((t) => t.onclick = () => showTab(t.dataset.tab));
+  // Live tab
+  $('tk-add').onclick = async () => { if (await liveCall('tasks', { title: $('tk-title').value, assignee_id: $('tk-who').value || null, zone_id: $('tk-zone').value || null })) { $('tk-title').value = ''; toast('Task added'); } };
+  $('in-add').onclick = async () => { if (await liveCall('incidents', { category: $('in-cat').value, severity: $('in-sev').value, zone_id: $('in-zone').value || null, note: $('in-note').value })) { $('in-note').value = ''; toast('Incident logged'); } };
+  $('sb-add').onclick = async () => { if (!$('sb-who').value) return toast('Pick a person', true);
+    if (await liveCall('standby', { event_staff_id: $('sb-who').value, window_start_local: $('sb-from').value, window_end_local: $('sb-to').value })) toast('On standby'); };
+  $('eq-add').onclick = async () => { if (await liveCall('equipment', { type: $('eq-type').value, label: $('eq-label').value })) { $('eq-label').value = ''; toast('Item added'); } };
+  $('em-send').onclick = async () => {
+    if (!$('em-title').value.trim() || !$('em-body').value.trim()) return toast('Give the alert a title and a message', true);
+    if (!confirm('Send this emergency alert to every approved staff member now?')) return;
+    const r = await liveCall('emergency', { subject: $('em-title').value, body: $('em-body').value, body_ar: $('em-body-ar').value });
+    if (r) { ['em-title', 'em-body', 'em-body-ar'].forEach((x) => $(x).value = ''); toast(`Alert sent to ${r.recipients}`); }
+  };
+  $('sc-go').onclick = async () => {
+    const code = $('sc-code').value.trim(), act = $('sc-act').value, out = $('sc-out');
+    if (!code) return $('sc-code').focus();
+    out.className = 'scan-out'; out.textContent = '…';
+    try {
+      let r, msg;
+      if (act === 'in' || act === 'out') { r = await api(`/events/${eventId}/workforce/live/clock`, { method: 'POST', body: { badge_ref: code, kind: act } }); msg = `${r.full_name}: clocked ${act}`; }
+      else if (act.startsWith('meal:')) { r = await api(`/events/${eventId}/workforce/live/meal`, { method: 'POST', body: { badge_ref: code, meal: act.slice(5) } }); msg = `${r.full_name}: ${act.slice(5)} OK`; }
+      else { r = await api(`/events/${eventId}/workforce/live/gate`, { method: 'POST', body: { badge_ref: code, zone_id: act.slice(5) } });
+        if (!r.ok) throw Object.assign(new Error(`${r.full_name}: ${r.reason}`), { data: r }); msg = `${r.full_name}: may enter ${r.zone}`; }
+      out.className = 'scan-out ok'; out.textContent = '✓ ' + msg; $('sc-code').value = ''; $('sc-code').focus(); loadLive().catch(() => {});
+    } catch (e) { out.className = 'scan-out no'; out.textContent = '✕ ' + (e.data?.full_name && !e.message.startsWith(e.data.full_name) ? e.data.full_name + ': ' : '') + e.message; }
+  };
+  $('sc-code').onkeydown = (e) => { if (e.key === 'Enter') $('sc-go').click(); };
+  // Payroll tab
+  $('pr-run').onclick = async () => {
+    if (PR?.run && !confirm('Rebuild the draft from the clock times? Corrections made to it are lost.')) return;
+    try { const r = await api(`/events/${eventId}/workforce/payroll/runs`, { method: 'POST' }); await loadPayroll(); toast(`Payroll built for ${r.lines} people`); } catch (e) { toast(e.message, true); }
+  };
+  $('pr-sign').onclick = async () => {
+    if (!confirm('Sign off this payroll? It cannot be changed afterwards.')) return;
+    try { await api(`/events/${eventId}/workforce/payroll/runs/${PR.run.id}/sign-off`, { method: 'POST' }); await loadPayroll(); toast('Signed off'); } catch (e) { toast(e.message, true); }
+  };
+  $('pr-export').onclick = () => { location.href = `/dashboard/api/events/${eventId}/workforce/payroll/runs/${PR.run.id}/export.csv`; };
+  $('ag-add').onclick = async () => {
+    try { await api('/workforce/agencies', { method: 'POST', body: { name: $('ag-name').value, contact_email: $('ag-email').value } }); $('ag-name').value = ''; $('ag-email').value = ''; await loadPayroll(); toast('Agency added'); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('bg-save').onclick = async () => {
+    try { Object.assign(D.event, await api(`/events/${eventId}/workforce/settings`, { method: 'PATCH', body: { budget: $('bg-amount').value, currency: $('bg-cur').value } })); await loadPayroll(); toast('Budget saved'); }
+    catch (e) { toast(e.message, true); }
+  };
+  // Setup: training, contract
+  $('tr-add').onclick = async () => {
+    const quiz = parseQuiz($('tr-quiz').value);
+    try { await api(`/events/${eventId}/workforce/training`, { method: 'POST', body: { title: $('tr-title').value, role_id: $('tr-role').value || null, pass_mark: $('tr-pass').value, content: $('tr-content').value, quiz } });
+      ['tr-title', 'tr-content', 'tr-quiz'].forEach((x) => $(x).value = ''); await load(); toast('Module added'); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('ct-save').onclick = async () => {
+    try { Object.assign(D.event, await api(`/events/${eventId}/workforce/settings`, { method: 'PATCH', body: { contract: $('ct-en').value, contract_ar: $('ct-ar').value } })); renderTraining(); toast('Contract saved'); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('day').onchange = () => { DAY = $('day').value; $('s-start').value = DAY + 'T09:00'; $('s-end').value = DAY + 'T17:00'; renderGrid(); renderCoverage(); };
+  $('ppl-q').oninput = renderPeople;
+  let pq; $('pool-q').oninput = () => { clearTimeout(pq); pq = setTimeout(() => loadPool().catch((e) => toast(e.message, true)), 250); };
+
+  $('s-add').onclick = async () => {
+    try {
+      const s = await api(`/events/${eventId}/workforce/shifts`, { method: 'POST', body: { role_id: $('s-role').value, zone_id: $('s-zone').value,
+        starts_at_local: $('s-start').value, ends_at_local: $('s-end').value, headcount: +$('s-count').value } });
+      D.shifts.push(s); DAY = local(s.starts_at).day; renderDays(); renderGrid(); renderCoverage(); toast('Shift added');
+    } catch (e) { toast(e.message, true); }
+  };
+  $('add-go').onclick = async () => {
+    const ids = [...$('add-q').selectedOptions].map((o) => o.value);
+    if (!ids.length) return toast('Pick at least one person', true);
+    try { const r = await api(`/events/${eventId}/workforce/staff`, { method: 'POST', body: { member_ids: ids, source: $('add-src').value } }); toast(`Added ${r.added}`); await load(); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('m-add').onclick = async () => {
+    const body = { full_name: $('m-name').value, full_name_ar: $('m-name-ar').value, phone: $('m-phone').value, email: $('m-email').value,
+      gender: $('m-gender').value, nationality: $('m-nat').value, uniform_size: $('m-size').value, skills: $('m-skills').value, consent: $('m-consent').checked };
+    if ($('m-id').value.trim()) { body.id_type = $('m-idtype').value; body.id_number = $('m-id').value; }
+    try { await api('/workforce/members', { method: 'POST', body });
+      ['m-name', 'm-name-ar', 'm-phone', 'm-email', 'm-nat', 'm-size', 'm-skills', 'm-id'].forEach((id) => $(id).value = ''); $('m-consent').checked = false;
+      toast('Added to the pool'); await loadPool(); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('csv-tpl').onclick = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([CSV_COLUMNS.join(',') + '\r\n'], { type: 'text/csv' }));
+    a.download = 'workforce-pool.csv'; a.click(); URL.revokeObjectURL(a.href);
+  };
+  $('csv-go').onclick = async () => {
+    const f = $('csv').files[0]; if (!f) return toast('Choose a CSV file first', true);
+    $('csv-out').textContent = 'Importing…';
+    try {
+      const r = await api('/workforce/members/import', { method: 'POST', body: { csv: await f.text(), consent: $('csv-consent').checked, event_id: $('csv-event').checked ? eventId : undefined } });
+      $('csv-out').textContent = `${r.created} added, ${r.merged} matched people already in the pool` + ($('csv-event').checked ? `, ${r.added_to_event} put on this event.` : '.');
+      await loadPool(); await load();
+    } catch (e) {
+      $('csv-out').innerHTML = esc(e.message) + (e.data?.errors ? '<br>' + e.data.errors.map((x) => `Line ${x.line}: ${esc(x.error)}`).join('<br>') : '');
+    }
+  };
+  for (const [btn, input, kind] of [['r-add', 'r-name', 'roles'], ['z-add', 'z-name', 'zones']]) {
+    $(btn).onclick = async () => {
+      try { D[kind].push(await api(`/events/${eventId}/workforce/${kind}`, { method: 'POST', body: { name: $(input).value } })); $(input).value = ''; renderAll(); }
+      catch (e) { toast(e.message, true); }
+    };
+  }
+  $('stage-f').onchange = renderStaff;
+  $('badge-go').onclick = async () => {
+    const ids = shownStaff().filter((s) => s.stage === 'approved' || s.stage === 'onboarded').map((s) => s.event_staff_id);
+    if (!ids.length) return toast('No approved or onboarded people shown', true);
+    const w = window.open('', '_blank');
+    try {
+      const res = await fetch(`/dashboard/api/events/${eventId}/workforce/badges.html?ids=${ids.join(',')}&template=${encodeURIComponent($('badge-tpl').value)}`, { credentials: 'include' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'HTTP ' + res.status);
+      w.location = URL.createObjectURL(new Blob([await res.text()], { type: 'text/html' }));
+    } catch (e) { if (w) w.close(); toast(e.message, true); }
+  };
+  $('b-send').onclick = async () => {
+    const [kind, id] = $('b-to').value.split(':');
+    const channels = [$('b-email').checked && 'email', $('b-wa').checked && 'whatsapp'].filter(Boolean);
+    const body = { target_kind: kind, target_id: id || null, channels, subject: $('b-subj').value, body: $('b-body').value, body_ar: $('b-body-ar').value, require_ack: $('b-ack').checked };
+    if (!confirm(`Send "${body.subject}" to ${$('b-to').selectedOptions[0].textContent}?`)) return;
+    try {
+      const r = await api(`/events/${eventId}/workforce/broadcasts`, { method: 'POST', body });
+      ['b-subj', 'b-body', 'b-body-ar'].forEach((x) => $(x).value = ''); $('b-ack').checked = false;
+      toast(`Sent to ${r.recipients} ${r.recipients === 1 ? 'person' : 'people'}`); await load();
+    } catch (e) { toast(e.message, true); }
+  };
+  $('ap-open').onchange = async () => {
+    try { const r = await api(`/events/${eventId}/workforce/settings`, { method: 'PATCH', body: { apply_open: $('ap-open').checked } });
+      D.event.apply_open = r.apply_open; toast(r.apply_open ? 'Applications open' : 'Applications closed'); }
+    catch (e) { toast(e.message, true); $('ap-open').checked = !$('ap-open').checked; }
+  };
+  $('br-save').onclick = async () => {
+    try { Object.assign(D.event, await api(`/events/${eventId}/workforce/settings`, { method: 'PATCH', body: { briefing: $('br-en').value, briefing_ar: $('br-ar').value } })); toast('Briefing saved'); }
+    catch (e) { toast(e.message, true); }
+  };
+  $('rules-reset').onclick = () => renderRules(D.defaults);
+  $('rules-save').onclick = async () => {
+    const body = {}; for (const [k] of RULE_LABELS) body[k] = $('r-' + k).value;
+    body.ramadan_start = $('r-ramadan_start').value; body.ramadan_end = $('r-ramadan_end').value; body.ajeer_required = $('r-ajeer').checked;
+    if (!!body.ramadan_start !== !!body.ramadan_end) return toast('Give both Ramadan dates, or neither', true);
+    try { D.rules = (await api(`/events/${eventId}/workforce/rules`, { method: 'PATCH', body })).rules; renderRules(); toast('Saved'); }
+    catch (e) { toast(e.message, true); }
+  };
+}
+
+(async function init() {
+  if (!eventId) { document.querySelector('.wrap').innerHTML = '<p class="empty">Open Workforce from an event.</p>'; return; }
+  try { me = await api('/me'); } catch (e) {}
+  CAN_EDIT = !!me && ['owner', 'admin', 'staff_manager'].includes(me.role);
+  // Hidden, not removed: the renderers still write into the selects inside.
+  if (!CAN_EDIT) document.querySelectorAll('[data-edit]').forEach((el) => { el.style.display = 'none'; });
+  if (!CAN_EDIT) document.querySelectorAll('[data-editctl]').forEach((el) => { el.disabled = true; });
+  // Supervisors act on the day (Live tab) but change nothing else.
+  CAN_LIVE = !!me && ['owner', 'admin', 'staff_manager', 'supervisor'].includes(me.role);
+  if (!CAN_LIVE) document.querySelectorAll('[data-live]').forEach((el) => { el.style.display = 'none'; });
+  wire();
+  try { await loadPool(); await load(); loadDocsDue(); }
+  catch (e) { document.querySelector('.wrap').innerHTML = `<div class="card"><p class="empty">${esc(e.message)}</p></div>`; return; }
+  const want = new URLSearchParams(location.search).get('tab');
+  if (want && $('p-' + want)) showTab(want);
+})();
+</script>
+</body>
+</html>

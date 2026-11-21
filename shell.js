@@ -86,6 +86,8 @@
     { key: 'offers',      label: 'Offers',      href: ev => `/offers?event=${ev.id}`,                         roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin?event=${ev.id}`,                        roles: ['owner','admin','checkin'], group: 'On site' },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer?event=${ev.id}`,                roles: ['owner','admin'], group: 'On site' },
+    // Per tenant (tenants.workforce_enabled, read off /me), not per event.
+    { key: 'workforce',    label: 'Workforce',   href: ev => `/workforce?event=${ev.id}`,                     roles: ['owner','admin','staff_manager','supervisor','viewer'], group: 'On site', when: (ev, me) => !!(me && me.workforce_enabled) },
     { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin#email',     roles: ['owner','admin'], group: 'Messages' },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Messages' },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements?event=${ev.id}`,                 roles: ['owner','admin'], group: 'Messages' },
@@ -136,6 +138,7 @@
     if (/competitions\.html/.test(p)) return 'competitions';
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
+    if (/workforce\.html/.test(p)) return 'workforce';
     if (/photo-hub\.html/.test(p)) return 'photo_hub';
     if (/app-settings\.html/.test(p)) return 'app';
     if (/attendees\.html/.test(p)) return 'attendees';
@@ -281,7 +284,7 @@
     if (!eventObj) return [];
     const role = me ? me.role : 'admin';
     const vis = {};
-    for (const s of SURFACES) if (s.roles.includes(role) && (!s.when || s.when(eventObj))) vis[s.key] = s;
+    for (const s of SURFACES) if (s.roles.includes(role) && (!s.when || s.when(eventObj, me))) vis[s.key] = s;
     const label = (s) => (s.career && eventObj.career_fair ? s.career : s.label);
     const where = (s) => (s.group ? s.group + ' / ' : '') + label(s);
     // the pages themselves, so "tickets" goes to Tickets
@@ -611,7 +614,7 @@
       links.innerHTML = tenantItems.join('');
       return;
     }
-    const list = SURFACES.filter(s => s.roles.includes(role) && (!s.when || s.when(eventObj)))
+    const list = SURFACES.filter(s => s.roles.includes(role) && (!s.when || s.when(eventObj, me)))
       .map(s => (s.career && eventObj.career_fair ? { ...s, label: s.career } : s));
     const nodes = []; const groups = {};
     for (const s of list) {

@@ -944,6 +944,36 @@ function renderAbstractSubmission(content, event) {
 
 // The career fair's job board (jobs-renderer.js), iframed the way exhibit_apply
 // iframes /exhibit: one board, never a second copy in section HTML.
+// The Workforce staff application form (workforce-renderer.js), iframed the
+// way exhibit_apply is, so there is one form and never a drifted copy.
+function renderStaffApply(content, event) {
+  const id = `evc-sa-${Math.random().toString(36).slice(2, 8)}`;
+  const heading = content.heading
+    ? `<h2 class="evc-reg-heading"${ef('heading')}>${escapeHtml(T(content.heading))}</h2>` : '';
+  return `<section class="evc-section evc-reg-form-section" id="${id}">
+  <div class="evc-container evc-reg-form-inner">
+    ${heading}
+    <iframe class="evc-reg-frame" src="${EMBED_ORIGIN}/staff-apply?embed=1&amp;lang=${LANG}${PREVIEW ? '&amp;preview=1' : ''}" title="${escapeAttr(T('Apply to work at this event'))}"
+            loading="lazy" scrolling="no"
+            style="width:100%;border:0;display:block;min-height:520px;"></iframe>
+  </div>
+</section>
+<script>
+(function(){
+  var frame=document.getElementById('${id}').querySelector('.evc-reg-frame');
+  function fit(){
+    try{
+      var doc=frame.contentWindow.document;
+      var h=Math.max(doc.body.scrollHeight, doc.documentElement.scrollHeight);
+      if(h>0) frame.style.height=h+'px';
+    }catch(e){/* not ready yet */}
+  }
+  frame.addEventListener('load',function(){ fit(); setInterval(fit,600); });
+  window.addEventListener('resize',fit);
+})();
+</script>`;
+}
+
 function renderJobBoard(content, event) {
   const id = `evc-jb-${Math.random().toString(36).slice(2, 8)}`;
   const heading = content.heading
@@ -2262,6 +2292,7 @@ export const SECTION_RENDERERS = {
   abstract_submission: renderAbstractSubmission,
   exhibit_apply:      renderExhibitApply,
   job_board:          renderJobBoard,
+  staff_apply:        renderStaffApply,
   real_estate_explorer: renderRealEstateExplorer,
   floor_plan:         renderFloorPlan,
   seating_plan:       renderSeatingPlan,

@@ -107,6 +107,23 @@ node scripts/test-competitions.mjs   # competitions: THE attendee fence (no scor
 node scripts/test-competitions-flow.mjs  # competitions end to end on Postgres (DATABASE_URL):
                                      # live, judge, replay, close, publish, override, replace,
                                      # head to head, another tenant's 404
+node scripts/test-workforce-rules.mjs  # workforce-rules.js, no DB: breaks, labour limits on
+                                     # the venue day, Ramadan caps, coverage, CSV rows and merge,
+                                     # the stage gate, the onboarding checklist, Ajeer, training,
+                                     # clock entries, live states, quiz marking, payroll lines
+node scripts/test-workforce.mjs      # workforce routes on Postgres: the tenant switch, roles,
+                                     # another tenant's 404, encrypted + audited IDs, CSV merge
+                                     # all-or-nothing, blocks vs overrides, retention purge;
+                                     # Phase 2: the application form (closed, consent, a known
+                                     # phone never writes to that person), inbox token, read and
+                                     # ack, escaped briefing, broadcast audiences, badges;
+                                     # Phases 3–5: zone codes (wrong, stale, offline at the
+                                     # scanned time, future), one phone, entry order, late and
+                                     # no-show sweep, standby offer and accept, release,
+                                     # emergency, auto-fill, tasks, incidents, equipment, meals,
+                                     # gates, ratings, payroll overtime/sign-off/audited export,
+                                     # agency portal and quota, Ajeer, training gate, contract,
+                                     # documents and their alerts; another tenant's 404 each time
 node scripts/test-group-registration.mjs  # delegations: one address per person,
                                      # tickets == people
 node scripts/test-audience.mjs       # audience.js, no DB: sanitizing, placeholder

@@ -2686,6 +2686,170 @@ Spec and decisions: `docs/FOLLOW_UPS.md`. The fences that matter:
 - **Session gate**: `addons.js#sessionGate`, asked at every first session entry;
   offline sync records the scan and flags it.
 
+## Workforce (staff management)
+
+Migrations 133–137, one per phase of the build plan (Claude doc "Staff
+Management Module — Build Plan"). Phase 1: the tenant's pool of temporary event
+staff, and per event the roles, zones, shifts and assignments, with labour-rule
+checks and a coverage grid. Phase 2: the public application form, the pipeline
+and onboarding checklist, briefings, broadcasts with read and acknowledge
+receipts, and staff badges. Phase 3: the staff app, clock-in by rotating zone QR,
+breaks, the live board, late and no-show handling, standby offers, emergency
+alerts, auto-fill. Phase 4: tasks, incidents, equipment, meals, gate checks,
+ratings, payroll and its export, the agency portal, budget. Phase 5: documents
+with expiry alerts, contracts, training with quizzes, transport and
+accommodation, Ajeer permits, Saudization and volunteer reports.
+
+Files: rules in `workforce-rules.js` (pure, import-free, served to the browser);
+dashboard routes in `routes/workforce.js` (Phases 1–2) and
+`routes/workforce-ops.js` (3–5), both at `/dashboard/api`; staff- and
+agency-facing routes in `routes/workforce-public.js` at `/api`; the day's server
+logic (zone codes, clock entries, offers, the sweep) in `workforce-live.js`;
+sending in `workforce-broadcast.js`; the staff pages in `workforce-renderer.js`
+(`/staff-apply`, `/staff`, `/staff/clock`, `/agency`, the manifest and service
+worker); the page `workforce.html` (On site → Workforce) and the kiosk
+`workforce-zone.html`. Cron: `workforce-alerts`, `workforce-documents`,
+`workforce-retention`.
+
+Not built, on purpose: WhatsApp one-time-code sign-in (the link token is the
+credential, with one bound phone), SMS and push, a native supervisor tab in
+evenclo-mobile (supervisors use the Live tab on any browser), shift swaps
+between two people (release plus standby offer instead), Mudad/Qiwa APIs
+(file export only), money movement.
+
+- **Per tenant, not per event.** `tenants.workforce_enabled`, switched by an
+  employee in admin-dashboard.html (`PATCH /admin/api/tenants/:id/workforce`); it
+  is a paid add-on. Every route refuses with 403 while it is off. The nav reads it
+  from `/me` (`SURFACES` `when(ev, me)`), because the event objects the shell
+  caches do not carry tenant flags. The feature switches on `events`
+  (`networking_enabled` …) are per event; this one is not, because the pool
+  belongs to the tenant.
+- **One person, once per tenant.** `staff_members` (tenant-scoped) joins each
+  event through `event_staff`, so ratings and do-not-rehire carry across events.
+  Roles, zones, shifts and assignments are per event and every query matches
+  their `event_id` against an event the caller's tenant owns.
+- **Roles.** `staff_manager` (the module, nothing else; can see ID numbers) and
+  `supervisor` (reads the module; live actions come in Phase 3). `can.workforce`
+  / `can.workforceRead` in `auth.js`; migration 133 widens `users_role_check`.
+  Neither role is in `can.read`, so neither reaches any other dashboard surface.
+- **ID numbers.** Stored as `crypto-util.js#encryptJson({v})` in `id_number_enc`,
+  plus `id_number_hash` (`lookupHash`, HMAC on `id_type:number`, used only to find
+  duplicates) and `id_last4` for display. No list or detail response carries the
+  encrypted value or the hash. The decrypted number leaves only through
+  `GET /workforce/members/:id/id-number`, owner/admin/staff_manager, and each call
+  writes `workforce.id_view` to `audit_log` (it is a GET, so the auditTrail floor
+  does not see it). Saving an ID number without `PAYMENT_ENC_KEY` is a 503.
+- **Assignments are checked once, in `checkAssignment()`.** The shift builder
+  calls the same function to colour candidates, and the server re-runs it inside
+  a transaction holding the shift row `FOR UPDATE` (two managers cannot both take
+  the last slot). Blocks (409, no override): headcount full, gender rule on the
+  role or zone, gender unknown where a rule applies, do-not-rehire, overlapping
+  shifts, more than `max_presence_hours` at the venue in one day. Warnings (409
+  with `needs_override` until the request carries `override_note`): daily and
+  rolling-7-day paid hours (Ramadan caps inside `ramadan_start..end`), working
+  days in a row, missing skills. An override is stored on the assignment and
+  written to `audit_log` as `workforce.rule_override`.
+- **Labour rules are event settings.** `events.workforce_rules` over
+  `DEFAULT_RULES` (the KSA preset from the plan; Saudi counsel still has to
+  confirm the article text). A shift counts toward the venue day it starts on.
+  Breaks are derived, not stored: one unpaid `break_minutes` per
+  `break_after_hours` worked. Limits count this event's shifts only, not the same
+  person at another event of the tenant (a `shortcut:` in the file).
+- **Moving a shift does not re-check the people on it.** The page re-runs the
+  rules after a move and warns; the server accepts the move. Phase 3 should
+  decide whether a move that breaks a block is refused.
+- **CSV import** (`POST /workforce/members/import`, `csv-util.js#parseCsv`) is all
+  or nothing: any bad row returns every row's error and writes nothing. A row
+  matching someone by phone or by ID type + number fills their blanks and adds
+  list entries (`mergeMember`); it never overwrites. A person twice in one file
+  merges into the row the file just created. Optionally puts everyone on the
+  current event.
+- **PDPL.** Consent is recorded per person (`consent_at`, `consent_source =
+  'organiser'` when the organiser ticks it for a manual or CSV entry,
+  `'application'` when the person ticks it on the form). The `workforce-retention` cron
+  job deletes members with no event inside `tenants.workforce_retention_days`
+  (default 365) after their creation, cascading to their event rows.
+- **The application form** is a Form Builder mode (`FLAT_MODES.staff`,
+  `staff_form_fields`, same contract as `exhibitor_form_fields`) plus fixed
+  fields the form always asks (name, phone, ID, consent …). `/staff-apply` serves
+  a CMS `staff-apply` page first, like `/exhibit`; `?embed=1` is the bare widget
+  the `staff_apply` section iframes. It answers only while the tenant has the
+  module and `events.workforce_apply_open` is on, and is rate-limited per IP.
+- **An application never writes to someone already in the pool.** A match by
+  phone or ID gets an `event_staff` row (stage `applied`) and nothing else; what
+  they typed is kept as `form_response._submitted`. The reason: the inbox link
+  goes to the contact details on file, so letting a stranger fill a blank email
+  would hand them that person's messages. The answer is the same 201 whether or
+  not the person was known.
+- **Pipeline.** `applied → shortlisted → approved → onboarded`. `checkAssignment`
+  blocks (`stage`) anyone not approved or onboarded. The checklist (briefing,
+  training, uniform, badge; timestamps in `event_staff.checklist`) moves an
+  approved person to onboarded when complete and back when an item is cleared
+  (`applyChecklist`).
+- **The staff inbox** is `/staff?t=<event_staff.link_token>` (64 hex, unique,
+  matched on the subdomain's event too). Opening it marks every broadcast read;
+  the button acknowledges one; "I have read the briefing" ticks the checklist.
+  Briefings (event-wide and per role, English and Arabic) are tenant markdown
+  rendered by `kb-renderer.js#mdToHtml`, which escapes first.
+- **Broadcasts** go to everyone approved, or to whoever holds a live assignment
+  in a role, zone or shift. Receipts are written in the request; email and
+  WhatsApp go out after the response, ten at a time (a `shortcut:`), and each
+  channel's outcome lands in `broadcast_receipts.channel_results`. WhatsApp
+  needs an approved template with key `staff_broadcast`; its `staff_link` tag
+  is refused on any other key (`TEMPLATE_TAGS[...].only`), since nothing else
+  fills it. No SMS, no push: Phase 3.
+- **Badges** are `badge_templates` rows picked per role
+  (`staff_roles.badge_template_id`), printed through `badges.js#renderBadgeBatch`
+  (`GET …/workforce/badges.html`) with `event_staff.badge_ref` as the QR. A
+  person's role is that of their earliest live shift; one template per print.
+  The badge code is what supervisors scan for clock-ins, meals, gates and
+  equipment.
+- **Clock-in.** A zone screen (`workforce-zone.html`) shows a QR of
+  `/staff/clock?z=<zone>&c=<code>`; the code is `zoneCode(staff_zones.qr_secret,
+  minute)`, six characters, and the secret never leaves the server. The phone
+  camera opens the URL; the app (token kept in localStorage) posts it with the
+  time it was scanned. The server accepts the code for that minute or the one
+  before, at a time no more than 12 hours old and not in the future, so offline
+  scans queued on the phone still count (`captured_offline`). The first clock-in
+  binds `event_staff.device_id`; another phone is refused until a manager
+  resets it. Entries must follow in order (in, break, back, out). GPS only
+  flags `outside_radius`; it never blocks. Ajeer expiry blocks clock-in.
+- **Live states** come from `liveState()` over the entries: upcoming, late
+  (after `late_grace_minutes`), missing, on shift, break due (a stretch past
+  `break_after_hours`), on break, done. `runWorkforceAlerts` (cron) tells the
+  late person once, and at `no_show_minutes` marks a no-show and offers the slot
+  to standby people whose window covers the rest of the shift and who pass every
+  rule outright (`verdictFor`). The first to accept takes it inside a lock on the
+  shift; the old assignment becomes `replaced`. A no-show who arrives before
+  anyone accepts is put back. The sweep can lag one Scheduler tick.
+- **Supervisors** act only under `/events/:id/workforce/live/` (`can.workforceLive`):
+  clock people in and out, mark no-shows, approve releases, tasks, incidents,
+  equipment, meals, gates, ratings, emergency alerts. Everything else that writes
+  is owner/admin/staff_manager.
+- **Meals** are counted per shift, not per calendar day: entitled = the
+  `per_shift_count` of each live shift running now, used = scans since the
+  earliest of those began. (A calendar-day count refused overnight staff after
+  midnight.)
+- **Payroll** is built from clock entries (`payrollLines()`): minutes past the
+  daily cap (Ramadan cap in Ramadan) are overtime at `overtime_multiplier`,
+  plus the role's per-shift rate and allowance; volunteers are paid nothing. A
+  draft line can be corrected with a reason; sign-off freezes the run. The CSV
+  export is a Mudad-style column order (to be checked against Mudad's template),
+  carries decrypted ID numbers, is managers-only and audited.
+- **Agencies** reach `/agency?t=<staff_agencies.portal_token>` on the event's
+  subdomain: their quota, their people, a CSV upload. Uploads land as `applied`,
+  never modify a known person (the application rule), and are refused whole if
+  they would pass the quota.
+- **Training** modules gate a role (`checkAssignment` block `training`); the app
+  never receives the answers; passing every module the person needs ticks
+  Training. **Contracts** are signed in the app with a typed name, time, IP and
+  the sha256 of the exact text; a changed text asks again.
+- **Documents** live in the private bucket (`private-upload.js`), read back only
+  through an audited route; `workforce-documents` emails managers once about
+  documents expiring within 30 days.
+
+Tests: `test-workforce-rules.mjs` (no DB), `test-workforce.mjs` (Postgres).
+
 ## Scheduled work
 
 No queue system. Every job is one row of `CRON_JOBS` in `server.js`, which gives it both an `/internal/cron/<path>` endpoint (Cloud Scheduler, secret-gated) and a slot in the opportunistic fallback on request traffic. **Each job keeps its own last-run stamp**: the fallback runs any job not run in 5 minutes, so a job Scheduler calls stays off the serving path and a job it does not call still runs. (One shared stamp once let the two Scheduler jobs silence trivia, steering, recovery, retention and hold expiry entirely; a booth whose checkout was abandoned stayed `held` forever.) A new job is a new row, never a new handler. A worker library is not the next step here: the fallback is fire-and-forget and calls `next()` immediately, so it never adds latency to a request — the only cost is CPU and pool contention on the serving instance, which is what a Scheduler job per row removes. The WhatsApp campaign dispatcher claims rows with `FOR UPDATE SKIP LOCKED` and skips already-messaged recipients so concurrent/retried runs never double-send.

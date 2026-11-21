@@ -84,7 +84,11 @@ const ROLE_DESCRIPTIONS = {
   finance: 'Reads the money view — tickets, orders, refunds, discounts and reconciliation. Read-only everywhere.',
   checkin: 'The check-in page only: look up attendees, scan, fix details at the door.',
   viewer:  'Read-only everywhere. Can change nothing.',
+  scientific: 'The scientific committee: calls, submissions, reviewers and decisions. No money, no team.',
+  staff_manager: 'Workforce only: the staff pool, roles, zones and shifts. Can see ID numbers.',
+  supervisor: 'Workforce only, read-only for now: who is on which shift.',
 };
+const roleLabel = r => (r[0].toUpperCase() + r.slice(1)).replace(/_/g, ' ');
 
 let me=null, isOwner=false;
 
@@ -103,14 +107,14 @@ async function load(){
   let d;
   try{ d=await api('/team'); }catch(e){ $('team-list').innerHTML=`<p class="sub">${esc(e.message)}</p>`; return; }
   const assignable = d.roles.filter(r=>r!=='owner');
-  $('inv-role').innerHTML = assignable.map(r=>`<option value="${r}">${r[0].toUpperCase()+r.slice(1)}</option>`).join('');
+  $('inv-role').innerHTML = assignable.map(r=>`<option value="${r}">${roleLabel(r)}</option>`).join('');
   $('roles-help').innerHTML = assignable.map(r=>`<b>${esc(r)}</b><span class="hint">${esc(ROLE_DESCRIPTIONS[r]||'')}</span>`).join('');
   $('team-list').innerHTML = `<table><tbody>${d.members.map(m=>{
     const you = me && m.id===me.id;
     const name = [m.first_name,m.last_name].filter(Boolean).join(' ') || '—';
     const state = m.invite_pending ? '<span class="tag">invite pending</span>' : (!m.is_active ? '<span class="tag" style="color:var(--danger)">deactivated</span>' : '');
     const roleCell = (isOwner && m.role!=='owner')
-      ? `<select class="role-sel" data-role="${m.id}">${assignable.map(r=>`<option value="${r}" ${m.role===r?'selected':''}>${r[0].toUpperCase()+r.slice(1)}</option>`).join('')}</select>`
+      ? `<select class="role-sel" data-role="${m.id}">${assignable.map(r=>`<option value="${r}" ${m.role===r?'selected':''}>${roleLabel(r)}</option>`).join('')}</select>`
       : rolePill(m.role);
     const tools = [];
     if (isOwner && m.role!=='owner') {

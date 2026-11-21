@@ -335,7 +335,8 @@ export default function tenantRoutes(pool) {
   const meHandler = async (req, res, next) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id, tenant_id, email, first_name, last_name, role FROM users WHERE id = $1`,
+        `SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.role, t.workforce_enabled
+           FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`,
         [req.user.id]
       );
       if (!rows.length) return res.status(404).json({ error: 'Not found' });

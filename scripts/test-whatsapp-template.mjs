@@ -101,11 +101,19 @@ await t('allow_category_change is set so Meta moves rather than rejects', () => 
 });
 
 console.log('\nthe tags must match what actually gets sent');
+await t('the staff inbox link is refused outside a Workforce broadcast template', () => {
+  const tpl = { name: 'Staff', meta_template_name: 'staff_msg', language_code: 'en', category: 'UTILITY', header_type: 'none',
+    body_text: 'Hello {{1}}, there is a new message for you: {{2}} .', variable_map: [{ pos: 1, tag: 'full_name' }, { pos: 2, tag: 'staff_link' }] };
+  assert.ok(!validateTemplate({ ...tpl, key: 'confirmation' }).ok, 'a confirmation template would send "-" for the link');
+  assert.ok(validateTemplate({ ...tpl, key: 'staff_broadcast' }).ok, validateTemplate({ ...tpl, key: 'staff_broadcast' }).errors.join(' '));
+});
+
 await t('every TEMPLATE_TAG is a real tag buildVariables can fill', () => {
   const reg = { full_name:'Ahmed Hassan', email:'a@b.c', qr_code:'X1', attendee_type_name:'VIP' };
   const evx = { title:'Summit', starts_at:'2026-11-12', venue_name:'ICC', venue_city:'Cairo' };
   for (const tag of Object.keys(TEMPLATE_TAGS)) {
-    const out = buildVariables([{ pos:1, tag }], reg, evx);
+    // A tag kept to one template key is filled by that key's sender alone.
+    const out = buildVariables([{ pos:1, tag }], TEMPLATE_TAGS[tag].only ? { ...reg, staff_link: 'https://x.test/staff?t=1' } : reg, evx);
     eq(out.length, 1, tag + ' produced nothing');
     assert.ok(out[0].text && out[0].text !== '-', `tag "${tag}" is offered in the composer but buildVariables fills it with nothing`);
   }

@@ -31,6 +31,8 @@ export const TEMPLATE_TAGS = {
   event_venue: { label: 'Venue',         example: 'Cairo ICC, Cairo' },
   qr_code:     { label: 'Ticket code',   example: 'EVT-4471-QR' },
   agenda_link: { label: 'Agenda link',   example: 'https://summit.evenclo.com/agenda?t=EVT-4471-QR' },
+  // `only`: filled for one template key alone, so it is refused anywhere else.
+  staff_link:  { label: 'Staff inbox link (Workforce)', example: 'https://summit.evenclo.com/staff?t=4f1c9a', only: 'staff_broadcast' },
 };
 
 export const CATEGORIES = ['UTILITY', 'MARKETING', 'AUTHENTICATION'];
@@ -48,7 +50,7 @@ export function extractPlaceholders(body) {
   return [...String(body || '').matchAll(/\{\{\s*(\d+)\s*\}\}/g)].map(m => Number(m[1]));
 }
 
-export function validateTemplate({ name, meta_template_name, language_code, category, header_type, body_text, variable_map }) {
+export function validateTemplate({ name, key, meta_template_name, language_code, category, header_type, body_text, variable_map }) {
   const errors = [], warnings = [];
   const body = String(body_text || '').trim();
   const mtn = String(meta_template_name || '');
@@ -91,6 +93,7 @@ export function validateTemplate({ name, meta_template_name, language_code, cate
   for (const n of uniq) {
     if (!mapped.has(n)) errors.push(`{{${n}}} isn't mapped to anything — pick what it should be filled with.`);
     else if (!TEMPLATE_TAGS[mapped.get(n)]) errors.push(`{{${n}}} is mapped to "${mapped.get(n)}", which isn't a known field.`);
+    else if (TEMPLATE_TAGS[mapped.get(n)].only && TEMPLATE_TAGS[mapped.get(n)].only !== key) errors.push(`{{${n}}} is the ${TEMPLATE_TAGS[mapped.get(n)].label}, which only a "${TEMPLATE_TAGS[mapped.get(n)].only}" template can use.`);
   }
   for (const [pos] of mapped) {
     if (!uniq.includes(Number(pos))) warnings.push(`You've mapped {{${pos}}} but it doesn't appear in the message — it will be ignored.`);
