@@ -14,14 +14,18 @@ import pg from 'pg';
 import jwt from 'jsonwebtoken';
 import puppeteer from 'puppeteer';
 import { mkdirSync, existsSync } from 'node:fs';
+import http from 'node:http';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { SHOTS } from './kb-shots.manifest.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { captureList } from '../kb-renderer.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'kb', 'shots');
 const arg = (k, d) => (process.argv.includes(k) ? process.argv[process.argv.indexOf(k) + 1] : d);
+// --manifest scripts/landing-shots.manifest.mjs --out kb/landing-shots takes the
+// evenclo.com article screenshots with the same machinery.
+const MANIFEST = arg('--manifest', null);
+const OUT = join(ROOT, arg('--out', join('kb', 'shots')));
+const { SHOTS } = await import(MANIFEST ? pathToFileURL(join(ROOT, MANIFEST)).href : './kb-shots.manifest.mjs');
 const BASE = arg('--base', 'http://localhost:3999');
 const ONLY = arg('--only', '');
 const PROBE = arg('--probe', '');
@@ -83,15 +87,21 @@ async function newPage(width = 1440, height = 900, anon = false, as = null) {
     if (!OURS.test(req.url())) return req.continue();
     const u = new URL(req.url());
     try {
-      const r = await fetch(`http://127.0.0.1:${PORT}${u.pathname}${u.search}`, {
-        method: req.method(),
-        headers: { ...req.headers(), host: u.host },
-        body: ['GET', 'HEAD'].includes(req.method()) ? undefined : req.postData(),
-        redirect: 'manual',
+      // node:http rather than fetch: fetch drops a Host header, and Host is how
+      // the server knows an event's own pages from the dashboard.
+      const r = await new Promise((ok, fail) => {
+        const q = http.request({ host: '127.0.0.1', port: PORT, path: u.pathname + u.search, method: req.method(),
+          headers: { ...req.headers(), host: u.host } }, (res) => {
+          const chunks = []; res.on('data', c => chunks.push(c)); res.on('end', () => ok({ res, body: Buffer.concat(chunks) }));
+        });
+        q.on('error', fail);
+        const body = ['GET', 'HEAD'].includes(req.method()) ? null : req.postData();
+        if (body) q.write(body);
+        q.end();
       });
       const headers = {};
-      r.headers.forEach((v, k) => { if (k !== 'content-encoding' && k !== 'content-length') headers[k] = v; });
-      await req.respond({ status: r.status, headers, body: Buffer.from(await r.arrayBuffer()) });
+      for (const [k, v] of Object.entries(r.res.headers)) if (k !== 'content-length' && v != null) headers[k] = Array.isArray(v) ? v.join(', ') : v;
+      await req.respond({ status: r.res.statusCode, headers, body: r.body });
     } catch { req.abort().catch(() => {}); }
   });
   if (as === 'exhibitor') await page.setCookie({ name: 'evenclo_exhibitor', value: await exhibitorToken(), domain: `${SLUG}.evenclo.com`, path: '/' });
@@ -253,16 +263,18 @@ if (SHEET !== null) {
     }));
   }
 } else {
-  const wanted = new Set(captureList().map(s => s.file));
+  const wanted = new Set(MANIFEST ? Object.keys(SHOTS) : captureList().map(s => s.file));
   const missing = [...wanted].filter(f => !SHOTS[f]);
   let ok = 0; const failed = [];
   for (const [file, spec] of Object.entries(SHOTS)) {
-    if (ONLY && !file.includes(ONLY)) continue;
+    if (ONLY && !ONLY.split(',').some(o => file.includes(o))) continue;
     const page = await newPage(spec.width, spec.height, spec.anon, spec.as);
     const h = helpers(page);
     try {
       await page.goto(h.url(spec.url), { waitUntil: 'networkidle2', timeout: 30000 });
       await h.wait(spec.settle ?? 900);
+      // The floating assistant button sits over every page; only its own shots keep it.
+      if (MANIFEST && !spec.keepAssistant) await page.addStyleTag({ content: '#eva-btn{display:none!important}' }).catch(() => {});
       if (spec.do) await spec.do(page, h);
       await shoot(page, file, spec.clip, spec.maxH);
       ok++;
