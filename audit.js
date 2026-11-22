@@ -31,8 +31,15 @@ import { reportError } from './error-reporting.js';
 // must never be silent either -- one of the five old copies swallowed errors
 // with an empty catch, which is an audit trail that lies by omission.
 // reportError is the sink Cloud Error Reporting already watches.
+// audit_log.target_id is a uuid column. A target that is not one (a route's
+// ':action', a key, a slug) used to fail the whole INSERT, so the row was lost;
+// it is kept in meta.target instead.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export async function auditLog(pool, actor, { tenantId, eventId, action, targetType, targetId, meta } = {}) {
   try {
+    const target = targetId != null ? String(targetId) : null;
+    const isId = target != null && UUID.test(target);
     // A tenant user carries tenant_id; an employee (routes/admin.js sets
     // req.employee, not req.user) has none of their own -- their tenant_id is
     // whatever tenant the action TARGETS, passed explicitly by the caller.
@@ -46,8 +53,8 @@ export async function auditLog(pool, actor, { tenantId, eventId, action, targetT
         (actor && actor.id) ?? null,
         String(action || 'unknown'),
         targetType ?? null,
-        targetId != null ? String(targetId) : null,
-        JSON.stringify({ ...(meta || {}), ...(isEmployee ? { principal: 'employee' } : {}) }),
+        isId ? target : null,
+        JSON.stringify({ ...(meta || {}), ...(target != null && !isId ? { target } : {}), ...(isEmployee ? { principal: 'employee' } : {}) }),
       ]);
   } catch (e) {
     reportError(e, { kind: 'audit_log_write', action });
@@ -102,7 +109,9 @@ export function auditTrail(pool) {
         const template = mount + routePath;
         const params = req.params && Object.keys(req.params).length ? { ...req.params } : null;
         const keys = params ? Object.keys(params) : [];
-        const last = keys.length ? keys[keys.length - 1] : null;
+        // The target is the last param holding an id, not merely the last param:
+        // '/competition-rounds/:id/:action' ends in 'open', which is a verb.
+        const last = keys.filter(k => UUID.test(String(params[k]))).pop() ?? (keys.length ? keys[keys.length - 1] : null);
         auditLog(pool, actor, {
           action: `${req.method} ${template}`,
           eventId: params ? eventIdFrom(params, routePath) : null,

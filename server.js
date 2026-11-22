@@ -216,6 +216,9 @@ app.use(cors({
 // Dashboard saves carry whole pages and code overrides; the 100kb default 413s
 // them. Public endpoints keep the default. The first parser to run marks the body
 // as read, so the global one below skips these requests.
+// The audit trail is mounted first (test-audit-coverage holds this); it never
+// reads the body, so it does not care that the parser comes after it.
+app.use('/dashboard/api', auditTrail(pool));
 app.use('/dashboard/api', express.json({ limit: '2mb' }));
 // Keep the raw body for the Meta webhook only — its X-Hub-Signature-256 is an
 // HMAC over the exact bytes, so a re-serialized req.body would never match.
@@ -280,7 +283,7 @@ app.use('/admin/api', siteCopyAdminRoutes(pool));
 app.use('/admin/api', beaconFleetAdminRoutes(pool));
 
 // ---------- tenant dashboard (tenant-user-only) ----------
-app.use('/dashboard/api', auditTrail(pool));
+// (auditTrail is mounted on /dashboard/api above the body parser.)
 // SSO mounts only when the WorkOS keys exist -- the assertMetaConfig pattern.
 // Without them the login page simply never shows the SSO path, and this deploy
 // is inert.

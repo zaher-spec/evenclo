@@ -59,7 +59,7 @@ await t('a successful mutation by a tenant user writes one row with the route te
   const pool = stubPool();
   await drive(auditTrail(pool), {
     method: 'PATCH', baseUrl: '/dashboard/api',
-    route: { path: '/venue/pins/:id' }, params: { id: 'abc' },
+    route: { path: '/venue/pins/:id' }, params: { id: '0b5c1f8e-3d2a-4c6b-9e7f-1a2b3c4d5e6f' },
     user: { id: 'u1', tenant_id: 't1' },
   });
   assert.strictEqual(pool.calls.length, 1);
@@ -68,7 +68,27 @@ await t('a successful mutation by a tenant user writes one row with the route te
   assert.strictEqual(params[3], 'PATCH /dashboard/api/venue/pins/:id', 'action is the TEMPLATE, not the uuid');
   assert.strictEqual(params[0], 't1');
   assert.strictEqual(params[2], 'u1');
-  assert.strictEqual(params[5], 'abc', 'the concrete id is the target');
+  assert.strictEqual(params[5], '0b5c1f8e-3d2a-4c6b-9e7f-1a2b3c4d5e6f', 'the concrete id is the target');
+});
+
+await t('a verb after the id is not the target (target_id is a uuid column)', async () => {
+  const pool = stubPool();
+  const id = '7f3e2d1c-0b9a-4876-8543-210fedcba987';
+  await drive(auditTrail(pool), {
+    route: { path: '/competition-rounds/:id/:action(open|close|publish)' }, params: { id, action: 'open' },
+    user: { id: 'u1', tenant_id: 't1' },
+  });
+  const p = pool.calls[0].params;
+  assert.strictEqual(p[4], 'id');
+  assert.strictEqual(p[5], id, 'the round id is the target, not "open"');
+});
+
+await t('a target that is not a uuid is kept in meta, never in target_id', async () => {
+  const pool = stubPool();
+  await auditLog(pool, { id: 'u1', tenant_id: 't1' }, { action: 'x', targetType: 'key', targetId: 'staff_broadcast' });
+  const p = pool.calls[0].params;
+  assert.strictEqual(p[5], null);
+  assert.match(p[6], /"target":"staff_broadcast"/);
 });
 
 await t('an employee principal resolves too (routes/admin.js sets req.employee)', async () => {
