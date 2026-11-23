@@ -1370,6 +1370,12 @@ viewer or the apps' drawing of the same package, never a second plan:
   neither of those.
 - **Staff app:** `GET /events/:id/venue-staff` answers the halls package when
   no venue is pinned (unfenced, for build-up), so the hub draws the new map.
+- **`/floorplan` draws the whole venue** (2026-11-22) whenever one is pinned,
+  browsing and picking alike: `/api/floorplan/package` serves the stored
+  package, or builds one per request with the booths shown while
+  `floorplan_public` is off and a vendor is picking. It needs only the floor
+  plan's own switch; `venue_map_public` still gates `/venue` and
+  `/api/venue/package`. No venue pinned: the halls on their own, as before.
 - **Selling a booth:** the apply form's picker (`/floorplan?pick=`) and stand
   preview (`?booth=`) were already this viewer. The exhibitor portal now shows
   each booked stand in the preview and links the full map opened on it, each

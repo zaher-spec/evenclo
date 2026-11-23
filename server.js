@@ -845,12 +845,8 @@ app.get('/floorplan', async (req, res, next) => {
     // The floor plan IS the venue viewer: browsing, picking a stand (the URL
     // the apply widget iframes), the single-stand preview (?booth=) and the
     // 3D hall (floorplan_3d) are all its modes (docs/FLOORPLAN_PARITY_PLAN.md).
-    // It draws the event's PUBLISHED venue package when there is one and both
-    // of its switches are on; otherwise the halls on their own
-    // (/api/floorplan/package), which needs only this route's own switch.
-    const { rows: [v2] } = req.event.venue_map_public && req.event.floorplan_public
-      ? await pool.query('SELECT 1 FROM event_venues WHERE event_id = $1 AND package IS NOT NULL', [req.event.id])
-      : { rows: [] };
+    // /api/floorplan/package draws the whole venue when one is pinned, else
+    // the halls on their own, behind this route's own switch either way.
     // A stand preview is not someone visiting the floor plan.
     if (!pick && !focus) trackView(req, 'floorplan');
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -858,7 +854,7 @@ app.get('/floorplan', async (req, res, next) => {
       embed: req.query.embed === '1' || !!pick || !!focus,
       pick: pick ? String(pick) : null, focus: focus ? String(focus) : null, to: req.query.to || null, appLink,
       share: req.query.to ? await boothShareMeta(pool, req.event, req.query.to) : null,
-      pkgUrl: v2 ? '/api/venue/package' : '/api/floorplan/package' + (pick ? '?pick=1' : '') }));
+      pkgUrl: '/api/floorplan/package' + (pick ? '?pick=1' : '') }));
   } catch (err) { next(err); }
 });
 

@@ -8,6 +8,7 @@ import express from 'express';
 import { resolveEvent } from '../auth.js';
 import { clipPath } from '../booth-shape.js';
 import { hallsPackage, sha256Of } from '../venue-package.js';
+import { freshEventVenue, buildForEvent } from '../venue-build.js';
 
 // Everything the plan needs in one call — the same payload whether a vendor is
 // picking a stand or an attendee is browsing. A vendor picking a booth should
@@ -177,14 +178,29 @@ export default function floorPlanRoutes(pool) {
     } catch (e) { next(e); }
   });
 
-  // The halls as a venue package (venue-package.js#hallsPackage), for the venue
-  // viewer on an event with no published venue map. Same two switches as
-  // above. Not /api/venue/package, which the apps read: their venue screen
-  // stays a venue's.
+  // What /floorplan draws, browsing or picking a stand. An event with a venue
+  // pinned gets the whole venue, so the halls sit inside the building; one
+  // without gets its halls on their own (venue-package.js#hallsPackage). Only
+  // this route's own switch gates it: the floor plan is the venue's booths, and
+  // venue_map_public stays the switch for /venue and /api/venue/package.
   router.get('/floorplan/package', withEvent, async (req, res, next) => {
     try {
       if (req.query.pick ? !req.event.floorplan_in_apply : !req.event.floorplan_public) {
         return res.status(404).json({ error: 'No floor plan is published for this event' });
+      }
+      const ev = await freshEventVenue(pool, req.event.id);
+      if (ev && ev.venue_version_id) {
+        // The stored package drops booths while floorplan_public is off, which
+        // is exactly when a vendor may still be picking: build those per request.
+        const venue = ev.package && req.event.floorplan_public ? ev.package
+          : await buildForEvent(pool, { ...req.event, floorplan_public: true });
+        if (venue) {
+          const tag = `"${venue === ev.package && ev.sha256 ? ev.sha256 : sha256Of({ ...venue, built_at: null })}"`;
+          if (req.headers['if-none-match'] === tag) return res.status(304).end();
+          res.set('ETag', tag);
+          res.set('Cache-Control', 'no-cache');
+          return res.json(venue);
+        }
       }
       const { halls, booths } = await loadFloorPlan(pool, req.event);
       if (!halls.length) return res.status(404).json({ error: 'No floor plan is published for this event' });
