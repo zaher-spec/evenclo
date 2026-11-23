@@ -166,6 +166,13 @@ export const can = {
   workforceRead: (role) => role === 'owner' || role === 'admin' || role === 'staff_manager' || role === 'supervisor' || role === 'viewer',
   // Live actions on the day: clock-ins, no-shows, tasks, incidents, scans, ratings.
   workforceLive: (role) => role === 'owner' || role === 'admin' || role === 'staff_manager' || role === 'supervisor',
+  // Vendors (routes/suppliers.js). Writes are owner/admin; finance approves and
+  // records vendor payments (up to events.supplier_approval_limit, enforced in
+  // the route) and sets budgets; checkin checks vendor people in on the day.
+  suppliers:      (role) => role === 'owner' || role === 'admin',
+  supplierMoney:  (role) => role === 'owner' || role === 'admin' || role === 'finance',
+  supplierDoor:   (role) => role === 'owner' || role === 'admin' || role === 'checkin',
+  supplierRead:   (role) => ['owner', 'admin', 'finance', 'viewer', 'checkin'].includes(role),
 };
 
 // A router-wide gate that applies to THIS router's routes only.

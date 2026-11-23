@@ -214,6 +214,7 @@ textarea { resize: vertical; min-height: 60px; }
   <button class="tab" data-form-mode="survey">Survey</button>
   <!-- Shown once /me says the workspace has Workforce on. -->
   <button class="tab" data-form-mode="staff" hidden>Staff application</button>
+  <button class="tab" data-form-mode="vendor" hidden>Vendor details</button>
   <!-- Not a mode. An abstract form is sections with per-field character caps,
        prose-only enforcement and per-field blinding — a vocabulary none of the
        flat modes above has, and one submission-model.js already owns and the
@@ -1501,6 +1502,7 @@ function previewUrl() {
   if (formMode === 'leads')     return `/lead-capture.html?preview=${EVENT_ID}`;
   if (formMode === 'staff')     return `/dashboard/api/events/${EVENT_ID}/workforce/apply-preview${q}`;
   if (formMode === 'survey')    return activeParentId ? `/dashboard/api/surveys/${activeParentId}/preview${q}` : '';
+  if (formMode === 'vendor')    return '';   // the vendor portal needs a vendor's session; no preview here
   return `/dashboard/api/events/${EVENT_ID}/form/preview${q}`;
 }
 
@@ -1530,7 +1532,8 @@ async function refreshPreview() {
 // These two are simple, admin-configurable question lists — no steps, no
 // conditional logic, no attendee-type targeting — so they get a lighter
 // sibling view instead of being forced into the registration wizard above.
-const FLAT_KIND_LABELS = { text:'Free text', select:'Single choice', multiselect:'Multi choice', boolean:'Yes / No', rating:'Rating 1–5', nps:'NPS 0–10' };
+const FLAT_KIND_LABELS = { text:'Free text', select:'Single choice', multiselect:'Multi choice', boolean:'Yes / No', rating:'Rating 1–5', nps:'NPS 0–10',
+  number:'Number', date:'Date', file:'File upload', photo:'Photo proof' };
 // NPS only means something on a survey, and the other two modes' backends
 // reject the kind outright, so the offered list is per-mode.
 const FLAT_DEFAULT_KINDS = ['text', 'select', 'multiselect', 'boolean', 'rating'];
@@ -1601,6 +1604,22 @@ const FLAT_MODES = {
     createPath:  sid => `/surveys/${sid}/questions`,
     itemPath:    id  => `/survey-questions/${id}`,
     reorderPath: sid => `/surveys/${sid}/questions/reorder`,
+    builtins: [],
+  },
+  // Vendors: the details a vendor fills in on their portal. A set is one vendor
+  // on this event, or one of the workspace's own modules (copied on apply).
+  // Sets are made in Vendors, never here, so there is no createPath.
+  vendor: {
+    label: 'Vendor details',
+    parent: {
+      listPath: `/events/${EVENT_ID}/supplier-field-sets`, listKey: 'sets',
+      emptyLabel: 'No vendors or modules yet. Add one in Vendors.',
+    },
+    kinds: ['text', 'number', 'date', 'select', 'multiselect', 'boolean', 'file', 'photo'],
+    listPath:    sid => `/supplier-field-sets/${sid}/fields`, listKey: 'fields',
+    createPath:  sid => `/supplier-field-sets/${sid}/fields`,
+    itemPath:    id  => `/supplier-fields/${id}`,
+    reorderPath: sid => `/supplier-field-sets/${sid}/fields/reorder`,
     builtins: [],
   },
 };
@@ -1685,6 +1704,7 @@ function kindOptions(kinds, selected) {
 async function loadFlatParents(mode) {
   const p = FLAT_MODES[mode].parent;
   const sel = document.getElementById('flat-parent');
+  document.getElementById('flat-parent-new').hidden = !p.createPath;
   try {
     const d = await apiFetch(p.listPath);
     flatParents = d[p.listKey] || [];
@@ -1900,7 +1920,11 @@ document.getElementById('flat-parent-new').addEventListener('click', async () =>
   // Read before init(): its showStage() rewrites the URL to ?stage=… and drops ?type=.
   const params = new URLSearchParams(location.search);
   await init();
-  try { if ((await apiFetch('/me')).workforce_enabled) document.querySelector('[data-form-mode="staff"]').hidden = false; } catch (e) {}
+  try {
+    const me = await apiFetch('/me');
+    if (me.workforce_enabled) document.querySelector('[data-form-mode="staff"]').hidden = false;
+    if (me.suppliers_enabled) document.querySelector('[data-form-mode="vendor"]').hidden = false;
+  } catch (e) {}
   const wantMode = params.get('type');
   // surveys.html links straight at one survey's questions.
   if (params.get('survey')) activeParentId = params.get('survey');

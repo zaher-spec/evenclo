@@ -123,6 +123,17 @@ export default function adminRoutes(pool) {
     } catch (err) { next(err); }
   });
 
+  // Vendors, per tenant. Employee-only, like Workforce.
+  router.patch('/tenants/:id/suppliers', employeeGate, async (req, res, next) => {
+    try {
+      const { rows } = await pool.query(
+        `UPDATE tenants SET suppliers_enabled = $2 WHERE id = $1 RETURNING id, name, suppliers_enabled`,
+        [req.params.id, !!req.body.enabled]);
+      if (!rows.length) return res.status(404).json({ error: 'Tenant not found' });
+      res.json(rows[0]);
+    } catch (err) { next(err); }
+  });
+
   router.delete('/tenants/:id', employeeGate, async (req, res, next) => {
     try {
       await pool.query(`DELETE FROM tenants WHERE id = $1`, [req.params.id]);

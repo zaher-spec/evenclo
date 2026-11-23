@@ -2862,6 +2862,79 @@ between two people (release plus standby offer instead), Mudad/Qiwa APIs
 
 Tests: `test-workforce-rules.mjs` (no DB), `test-workforce.mjs` (Postgres).
 
+## Vendors (vendor management)
+
+Built 2026-11-23 from the Claude doc "Vendor Management Module: Plan" and the
+code check written into it. Migration 139. A per-tenant switch
+(`tenants.suppliers_enabled`, employee console), like Workforce.
+
+- **The code says supplier.** "Vendor" already meant an exhibitor picking a stand
+  (`/floorplan?pick=`, `exhibitor_tasks`), so tables, files and routes are
+  `supplier*`; the screens say Vendors (`/vendors` dashboard, `/vendor` portal).
+- **Shape.** A tenant's `suppliers` and `supplier_contacts` serve many events. Per
+  event: `event_suppliers` (contract, currency, seat cap, load-in, field values,
+  checklist ticks, rating) holding a **snapshot** of its module (`module_def`,
+  `module_ref` = `builtin:<type>` or `custom:<id>@<version>`), so editing a module
+  never moves a running event. Re-applying a module adds what is missing, keyed on
+  task/document/field keys, and deletes nothing.
+- **Vendor people are a separate principal** (`supplier-auth.js`, the exhibitor
+  pattern): own cookie, JWT audience `supplier`, magic links (60 days,
+  re-clickable) and six-digit codes (10 minutes, single use, one code covers every
+  role the email holds, then a picker). A session is one `event_supplier_people`
+  row, re-read every request: revoking, removing the supplier or switching the
+  module off ends it at once. The event comes from the session, never the URL.
+  Preview (`?p=`, 15 minutes) reads only and cannot pose as a session.
+- **Role slices** (`supplier-rules.js#ROLE_SEES`): vendor admin sees everything of
+  their own supplier and builds the team (never another admin; the organizer names
+  admins), finance sees payments only, supervisor assigned work plus unassigned
+  supervisor tasks, crew their own tasks. A vendor never sees budgets, the approval
+  limit or another vendor. Every vendor-side change writes `supplier.*` to
+  `audit_log` itself; the dashboard trail never sees those requests.
+- **Organizer roles**: owner/admin write; finance records and approves payments up
+  to `events.supplier_approval_limit` (VAT included) and sets budgets; checkin
+  checks people in and ticks the day-of checklist; viewer reads (`can.supplier*`).
+- **Tasks**: assigned → accepted → working ⇄ blocked → done, or rejected; proof
+  (file/photo) is a file on the task's thread and `done` needs one when asked;
+  `depends_on` holds work until the dependency is complete; the organizer signs
+  off or sends back with a note. Organizer-owned tasks (approve menu, lock
+  headcount) are completed by the organizer only.
+- **Requests**: change, extra cost, extension, information, issue. Approved change
+  or extra cost adds to `change_orders` (contract value + budget); an approved
+  extension moves the task. An issue on a task blocks it; a high open issue turns
+  the vendor red. Every decision is a line in the thread (the decision log).
+- **Payments are recorded, never moved**, in `supplier_payments`, never `orders`.
+  requested → approved → scheduled → paid (method + reference, proof optional) →
+  confirmed or disputed by the vendor. A milestone opens when the task it follows
+  is complete; percentages are per event (edit the snapshot). Currency: the
+  supplier's, else the event's (`lib/currency.js`).
+- **Readiness** (`supplier-rules.js#readiness`): a weighted score (tasks 40,
+  documents 25, confirmations 20, settled open milestones 15), the module's rules,
+  and flags (late, not accepted after 48 h, missing or expiring documents, unpaid
+  deposit within 30 days, one contact only, high issue). Red = a severe flag or
+  score under 50; green = every rule passes, no flags, score 85+.
+- **Fields go through the Form Builder**: mode "Vendor details", parent = a vendor
+  on this event (`v:<id>`) or a custom module (`m:<id>`); kinds add number, date,
+  file and photo. Built-in modules carry their fields in code and copy them on
+  apply.
+- **Default types** (`supplier-modules.js`): 38 in nine groups, catering in full
+  from the plan, the rest a common module plus per-type extras. Left out on
+  purpose: the People group (Workforce), event tech (evenclo), speakers (speaker
+  portal), sponsors (exhibitors).
+- **Notifications**: email only (`supplier-service.js#notifyVendor/notifyOrganizer`),
+  daily digest per person on request. Invites also give the organizer a wa.me link
+  to send from their own WhatsApp. Cron: `supplier-alerts` (not accepted, overdue
+  every 3 days, paid but unconfirmed after 3 days, documents expiring before the
+  event) and `supplier-digest`.
+- **Reports**: CSV (cost against budget by vendor and category, opens in Excel),
+  print-to-PDF of the Reports tab, scorecards, history across events per supplier.
+
+Not built, on purpose: WhatsApp sending (needs an approved template per tenant),
+Arabic strings for the portal (labels go through `i18n.js#t`, so it is dictionary
+entries), multi-currency budget totals (other currencies are listed apart), money
+movement, a native app screen.
+
+Tests: `test-supplier-rules.mjs` (no DB), `test-suppliers.mjs` (Postgres).
+
 ## Scheduled work
 
 No queue system. Every job is one row of `CRON_JOBS` in `server.js`, which gives it both an `/internal/cron/<path>` endpoint (Cloud Scheduler, secret-gated) and a slot in the opportunistic fallback on request traffic. **Each job keeps its own last-run stamp**: the fallback runs any job not run in 5 minutes, so a job Scheduler calls stays off the serving path and a job it does not call still runs. (One shared stamp once let the two Scheduler jobs silence trivia, steering, recovery, retention and hold expiry entirely; a booth whose checkout was abandoned stayed `held` forever.) A new job is a new row, never a new handler. A worker library is not the next step here: the fallback is fire-and-forget and calls `next()` immediately, so it never adds latency to a request — the only cost is CPU and pool contention on the serving instance, which is what a Scheduler job per row removes. The WhatsApp campaign dispatcher claims rows with `FOR UPDATE SKIP LOCKED` and skips already-messaged recipients so concurrent/retried runs never double-send.

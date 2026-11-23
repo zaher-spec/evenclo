@@ -79,6 +79,10 @@ import { workforcePublicRoutes } from './routes/workforce-public.js';
 import { renderStaffApplyHtml, renderStaffAppHtml, renderAgencyHtml, staffManifest, STAFF_SW } from './workforce-renderer.js';
 import { workforceOpsRoutes, runWorkforceDocAlerts } from './routes/workforce-ops.js';
 import { runWorkforceAlerts } from './workforce-live.js';
+import { supplierRoutes } from './routes/suppliers.js';
+import { supplierPublicRoutes } from './routes/suppliers-public.js';
+import { renderVendorHtml } from './supplier-renderer.js';
+import { runSupplierAlerts, runSupplierDigest } from './supplier-service.js';
 import photoHubRoutes from './routes/photo-hub.js';
 import activityRoutes from './routes/activities.js';
 import activitiesAdminRoutes from './routes/activities-admin.js';
@@ -325,6 +329,7 @@ app.use('/dashboard/api', announcementsAdminRoutes(pool));
 app.use('/dashboard/api', triviaAdminRoutes(pool));
 app.use('/dashboard/api', competitionsAdminRoutes(pool));
 app.use('/dashboard/api', workforceRoutes(pool));
+app.use('/dashboard/api', supplierRoutes(pool));          // vendors: suppliers, modules, tasks, payments (per tenant switch)
 app.use('/dashboard/api', workforceOpsRoutes(pool));       // live board, payroll, agencies, training, documents          // staff pool, shifts (per tenant switch)
 app.use('/dashboard/api', photoHubAdminRoutes(pool));
 app.use('/dashboard/api', storeAdminRoutes(pool));
@@ -445,6 +450,8 @@ const CRON_JOBS = [
   { path: 'workforce-retention',           run: () => runWorkforceRetention(pool) },
   { path: 'workforce-alerts',              run: () => runWorkforceAlerts(pool) },
   { path: 'workforce-documents',           run: () => runWorkforceDocAlerts(pool, sendRawEmail) },
+  { path: 'supplier-alerts',               run: () => runSupplierAlerts(pool) },
+  { path: 'supplier-digest',               run: () => runSupplierDigest(pool) },
 ];
 
 // When each job last ran, per job. One shared stamp let Scheduler calling two
@@ -560,6 +567,7 @@ app.use('/api', judgingRoutes(pool));
 // (accepted, notified, gallery on) lives in its own queries.
 app.use('/api', postersRoutes(pool));
 app.use('/api', exhibitRoutes(pool));
+app.use('/api', supplierPublicRoutes(pool));       // the vendor portal (/vendor)
 app.use('/api', workforcePublicRoutes(pool));       // staff application form + staff inbox
 app.use('/api', realEstateRoutes(pool));
 app.use('/api', floorPlanRoutes(pool));
@@ -779,6 +787,14 @@ app.get(['/staff', '/staff/clock'], (req, res, next) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   const clock = req.path === '/staff/clock' && req.query.z && req.query.c ? { z: String(req.query.z), c: String(req.query.c) } : null;
   res.send(renderStaffAppHtml({ event: req.event, token: req.query.t, lang: req.lang, clock }));
+});
+// The vendor portal. Sign-in, role and event fences live in routes/suppliers-public.js.
+app.get('/vendor', (req, res, next) => {
+  if (!req.isEventSubdomain) return next();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(renderVendorHtml({ event: req.event, lang: req.lang }));
 });
 app.get('/staff.webmanifest', (req, res, next) => {
   if (!req.isEventSubdomain) return next();

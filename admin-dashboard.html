@@ -620,7 +620,24 @@ function renderWorkforce() {
     </label>
     <p style="font-size:12.5px;color:#6f6591;margin:0;">
       Adds Workforce to every event's sidebar and the Staff manager and Supervisor roles. Turning it off hides the module; no data is deleted.
+    </p>
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;">
+      <input type="checkbox" id="suppliers-on" ${activeTenant.suppliers_enabled ? 'checked' : ''} />
+      <span>Turn on the Vendors module for this tenant</span>
+    </label>
+    <p style="font-size:12.5px;color:#6f6591;margin:0;">
+      Adds Vendors to every event's sidebar and opens the vendor portal at /vendor. Turning it off hides both; no data is deleted.
     </p>`;
+  document.getElementById('suppliers-on').addEventListener('change', async (e) => {
+    const enabled = e.target.checked;
+    try {
+      const r = await api(`/tenants/${activeTenant.id}/suppliers`, { method: 'PATCH', body: { enabled } });
+      activeTenant.suppliers_enabled = r.suppliers_enabled;
+      const t = tenants.find(x => x.id === activeTenant.id);
+      if (t) t.suppliers_enabled = r.suppliers_enabled;
+      showToast(enabled ? 'Vendors on' : 'Vendors off');
+    } catch (err) { e.target.checked = !enabled; showToast(err.message); }
+  });
   document.getElementById('workforce-on').addEventListener('change', async (e) => {
     const enabled = e.target.checked;
     try {

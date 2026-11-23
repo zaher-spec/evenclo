@@ -86,6 +86,7 @@
     { key: 'offers',      label: 'Offers',      href: ev => `/offers?event=${ev.id}`,                         roles: ['owner','admin','finance','viewer'], group: 'Attendee Management' },
     { key: 'checkin',   label: 'Check-in',     href: ev => `/checkin?event=${ev.id}`,                        roles: ['owner','admin','checkin'], group: 'On site' },
     { key: 'badges',       label: 'Badges',      href: ev => `/badge-designer?event=${ev.id}`,                roles: ['owner','admin'], group: 'On site' },
+    { key: 'vendors',      label: 'Vendors',     href: ev => `/vendors?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer','checkin'], group: 'On site', when: (ev, me) => !!(me && me.suppliers_enabled) },
     // Per tenant (tenants.workforce_enabled, read off /me), not per event.
     { key: 'workforce',    label: 'Workforce',   href: ev => `/workforce?event=${ev.id}`,                     roles: ['owner','admin','staff_manager','supervisor','viewer'], group: 'On site', when: (ev, me) => !!(me && me.workforce_enabled) },
     { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin#email',     roles: ['owner','admin'], group: 'Messages' },
@@ -139,6 +140,7 @@
     if (/whatsapp\.html/.test(p)) return 'whatsapp';
     if (/announcements\.html/.test(p)) return 'announcements';
     if (/workforce\.html/.test(p)) return 'workforce';
+    if (/vendors(\.html)?$/.test(p)) return 'vendors';
     if (/photo-hub\.html/.test(p)) return 'photo_hub';
     if (/app-settings\.html/.test(p)) return 'app';
     if (/attendees\.html/.test(p)) return 'attendees';

@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vendors — evenclo.</title>
+<style>
+* { box-sizing:border-box; }
+body { margin:0; background:var(--pg); color:var(--tx); font-size:13px; }
+.wrap { padding:20px 16px 60px; }
+.card { background:var(--cd); border:1px solid var(--bd); border-radius:12px; padding:18px; margin-bottom:16px; }
+.card h3 { margin:0 0 4px; font-size:14px; }
+.card .sub { color:var(--tx2); font-size:12px; margin:0 0 12px; line-height:1.55; }
+label.f { display:block; font-size:11px; font-weight:600; color:var(--tx2); margin:0 0 4px; }
+.row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:8px; }
+.row > div { flex:1; min-width:130px; }
+.row > div.narrow { flex:0 0 auto; min-width:0; }
+input, select, textarea { width:100%; }
+textarea { min-height:70px; }
+.hint { font-size:11.5px; color:var(--tx3); line-height:1.5; }
+.pane { display:none; } .pane.on { display:block; }
+table.t { width:100%; border-collapse:collapse; font-size:12.5px; }
+table.t th { text-align:left; font-size:11px; color:var(--tx2); font-weight:600; padding:8px; background:var(--wl); }
+table.t td { padding:7px 8px; border-top:1px solid var(--bd2); vertical-align:middle; }
+table.t tr.click { cursor:pointer; } table.t tr.click:hover td { background:var(--cd2); }
+.tscroll { overflow-x:auto; }
+.num { text-align:right; font-variant-numeric:tabular-nums; }
+.pill { display:inline-block; font-size:10.5px; font-weight:600; padding:1px 8px; border-radius:10px; background:var(--t-mu); color:var(--tx2); margin:1px 2px 1px 0; white-space:nowrap; }
+.pill.ok { background:var(--t-ok); color:var(--ok-c); } .pill.wn { background:var(--t-wn); color:var(--wn); } .pill.er { background:var(--t-er); color:var(--er); }
+.link { background:none; border:0; color:var(--pu); font-weight:600; cursor:pointer; font-size:12px; padding:2px 4px; }
+.link.danger { color:var(--er); }
+.empty { color:var(--tx3); padding:14px 0; }
+.stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(130px, 1fr)); gap:10px; margin-bottom:16px; }
+.stat { background:var(--cd); border:1px solid var(--bd); border-radius:12px; padding:12px 14px; }
+.stat b { display:block; font-size:22px; font-variant-numeric:tabular-nums; }
+.stat span { font-size:11.5px; color:var(--tx2); }
+.stat.er b { color:var(--er); } .stat.wn b { color:var(--wn); } .stat.ok b { color:var(--ok-c); }
+.rag { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; vertical-align:-1px; }
+.rag.red { background:var(--er); } .rag.amber { background:var(--wn); } .rag.green { background:var(--ok-c); }
+.bar { height:6px; border-radius:3px; background:var(--bd2); overflow:hidden; min-width:80px; }
+.bar i { display:block; height:100%; background:var(--pu); }
+.panel { position:fixed; right:0; top:0; bottom:0; width:min(760px, 100%); background:var(--cd); border-left:1px solid var(--bd); box-shadow:var(--sh2);
+  padding:18px; overflow:auto; z-index:50; display:none; }
+.panel.on { display:block; }
+.panel h3 { margin:0 0 4px; font-size:16px; }
+.panel h4 { margin:18px 0 6px; font-size:13px; border-top:1px solid var(--bd2); padding-top:14px; }
+.ph { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; }
+.msg { border-radius:10px; padding:8px 10px; margin:6px 0; background:var(--cd2); font-size:12.5px; line-height:1.45; }
+.msg.org { background:var(--t-pu); } .msg.sys { background:none; color:var(--tx3); text-align:center; padding:2px; }
+.msg small { display:block; color:var(--tx3); font-size:10.5px; }
+.edit-row td input, .edit-row td select { min-width:70px; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(80px); background:var(--tx); color:var(--pg); padding:10px 18px; border-radius:9px; font-size:12.5px; font-weight:600; opacity:0; transition:.25s; z-index:60; max-width:90vw; }
+#toast.on { transform:translateX(-50%) translateY(0); opacity:1; } #toast.err { background:var(--er); color:#fff; }
+.search { max-width:320px; }
+@media (max-width: 760px) { .panel { padding:14px; } }
+@media print { .tabs, .topbar .tx-actions, .noprint, #toast, .panel { display:none !important; } .pane { display:block !important; } }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Vendors</h1><p class="tx-sub">Your vendors on this event: their tasks, documents, payments and readiness.</p></div>
+  <div class="tx-actions"><input class="search" id="q" type="search" placeholder="Search messages, requests, tasks" aria-label="Search" /></div></div>
+<div class="tabs" id="tabs">
+  <button class="tab on" data-tab="board">Board</button>
+  <button class="tab" data-tab="vendors">Vendors</button>
+  <button class="tab" data-tab="requests">Requests</button>
+  <button class="tab" data-tab="payments">Payments</button>
+  <button class="tab" data-tab="budget">Budget</button>
+  <button class="tab" data-tab="dayof">Day of</button>
+  <button class="tab" data-tab="modules">Modules</button>
+  <button class="tab" data-tab="reports">Reports</button>
+</div>
+<div class="wrap">
+  <div class="pane" id="p-search"></div>
+  <div class="pane on" id="p-board"></div>
+  <div class="pane" id="p-vendors"></div>
+  <div class="pane" id="p-requests"></div>
+  <div class="pane" id="p-payments"></div>
+  <div class="pane" id="p-budget"></div>
+  <div class="pane" id="p-dayof"></div>
+  <div class="pane" id="p-modules"></div>
+  <div class="pane" id="p-reports"></div>
+</div>
+<aside class="panel" id="panel" aria-label="Vendor details"></aside>
+<div id="toast" role="status"></div>
+<script src="/shell.js"></script>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const eventId = new URLSearchParams(location.search).get('event');
+let D = null, CAT = null, ROLE = '', OPEN = null, DETAIL = null, TAB = 'board';
+let toastT;
+function toast(msg, err) { const el = $('toast'); el.textContent = msg; el.classList.toggle('err', !!err); el.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), 3600); }
+async function api(path, opts = {}) {
+  const isForm = opts.body instanceof FormData;
+  const res = await fetch('/dashboard/api' + path, { ...opts, credentials: 'include',
+    headers: isForm ? {} : { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+    body: opts.body && !isForm && typeof opts.body !== 'string' ? JSON.stringify(opts.body) : opts.body });
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'HTTP ' + res.status), { status: res.status, data });
+  return data;
+}
+const run = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, true); } };
+const canEdit = () => ROLE === 'owner' || ROLE === 'admin';
+const canMoney = () => canEdit() || ROLE === 'finance';
+const canDoor = () => canEdit() || ROLE === 'checkin';
+const TZ = () => D?.event?.timezone || 'UTC';
+const fmt = (at) => at ? new Date(at).toLocaleString(undefined, { timeZone: TZ(), day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+const day = (at) => at ? new Date(at).toLocaleDateString(undefined, { timeZone: TZ(), day: 'numeric', month: 'short', year: 'numeric' }) : '';
+// A venue-clock 'YYYY-MM-DDTHH:MM' for a datetime-local input.
+function wall(at) {
+  if (!at) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+const money = (n, c) => `${(Number(n) || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} ${c || D?.event?.currency || ''}`;
+const vat = (p) => Math.round(Number(p.amount) * (1 + Number(p.vat_rate || 0) / 100) * 100) / 100;
+const ROLE_L = { admin: 'Vendor admin', finance: 'Finance', supervisor: 'Supervisor', crew: 'Crew', organizer: 'Organizer' };
+const TASK_L = { assigned: 'Not accepted', accepted: 'Accepted', working: 'In progress', blocked: 'Blocked', done: 'Done', rejected: 'Declined' };
+const PAY_L = { requested: 'Requested', approved: 'Approved', scheduled: 'Scheduled', paid: 'Paid', confirmed: 'Received', disputed: 'Disputed', rejected: 'Rejected' };
+const REQ_L = { change: 'Change', extra_cost: 'Extra cost', extension: 'Extension', information: 'Information', issue: 'Issue' };
+const ST_L = { open: 'Open', approved: 'Approved', rejected: 'Rejected', needs_info: 'Needs info' };
+function taskPill(t) {
+  if (t.signed_off_at) return '<span class="pill ok">Signed off</span>';
+  if (t.status === 'done') return t.owner === 'organizer' ? '<span class="pill ok">Done</span>' : '<span class="pill wn">Sign off</span>';
+  if (t.status === 'blocked' || t.status === 'rejected') return `<span class="pill er">${TASK_L[t.status]}</span>`;
+  if (t.due_at && new Date(t.due_at) < new Date()) return '<span class="pill er">Late</span>';
+  return `<span class="pill">${TASK_L[t.status]}</span>`;
+}
+const payPill = (p) => `<span class="pill ${p.status === 'confirmed' ? 'ok' : ['disputed', 'rejected'].includes(p.status) ? 'er' : ['requested', 'paid'].includes(p.status) ? 'wn' : ''}">${PAY_L[p.status]}</span>`;
+const reqPill = (r) => `<span class="pill ${r.status === 'approved' ? 'ok' : r.status === 'rejected' ? 'er' : 'wn'}">${ST_L[r.status]}</span>`;
+const docPill = (d) => `<span class="pill ${d.status === 'approved' ? 'ok' : d.status === 'rejected' ? 'er' : d.status === 'submitted' ? 'wn' : ''}">${{ missing: 'Missing', submitted: 'To review', approved: 'Approved', rejected: 'Rejected' }[d.status]}</span>`;
+const typeOpts = (sel) => CAT.groups.map((g) => `<optgroup label="${esc(g.label)}">${g.types.map((t) => `<option value="${t.key}"${t.key === sel ? ' selected' : ''}>${esc(t.label)}</option>`).join('')}</optgroup>`).join('');
+const typeLabel = (k) => { for (const g of CAT.groups) for (const t of g.types) if (t.key === k) return t.label; return 'Ad hoc'; };
+const moduleOpts = (typeKey) => `<option value="">No module (ad hoc: tasks and payments only)</option>`
+  + (typeKey ? `<option value="builtin:${typeKey}" selected>${esc(typeLabel(typeKey))} (default module)</option>` : '')
+  + CAT.custom.map((m) => `<option value="custom:${m.id}">${esc(m.name)} (your module)</option>`).join('');
+
+// ── load ────────────────────────────────────────────────────
+async function load() {
+  [D, CAT] = await Promise.all([api(`/events/${eventId}/suppliers`), CAT ? Promise.resolve(CAT) : api('/suppliers/catalog')]);
+  ROLE = D.role;
+  document.title = D.event.title + ' — Vendors';
+  renderAll();
+}
+function renderAll() { renderBoard(); renderVendors(); renderRequests(); renderPayments(); renderBudget(); renderDayOf(); renderReports(); }
+$('tabs').addEventListener('click', (e) => {
+  const b = e.target.closest('.tab'); if (!b) return;
+  TAB = b.dataset.tab;
+  document.querySelectorAll('#tabs .tab').forEach((x) => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.pane').forEach((p) => p.classList.toggle('on', p.id === 'p-' + TAB));
+  if (TAB === 'modules') renderModules();
+});
+
+// ── board ───────────────────────────────────────────────────
+function renderBoard() {
+  const S = D.suppliers, n = (c) => S.filter((s) => s.readiness.color === c).length;
+  const cash = D.cash_due.reduce((a, p) => a + (p.currency === D.event.currency ? p.total : 0), 0);
+  $('p-board').innerHTML = `
+  <div class="stats">
+    <div class="stat"><b>${S.length}</b><span>Vendors</span></div>
+    <div class="stat er"><b>${n('red')}</b><span>Red</span></div>
+    <div class="stat wn"><b>${n('amber')}</b><span>Amber</span></div>
+    <div class="stat ok"><b>${n('green')}</b><span>Green</span></div>
+    <div class="stat ${D.overdue.length ? 'er' : ''}"><b>${D.overdue.length}</b><span>Overdue items</span></div>
+    <div class="stat"><b>${money(cash)}</b><span>Cash due this week</span></div>
+    <div class="stat ${D.open_requests ? 'wn' : ''}"><b>${D.open_requests}</b><span>Open requests</span></div>
+  </div>
+  <div class="card"><h3>Readiness</h3><p class="sub">Each vendor's score comes from tasks done, documents received, payments settled and confirmations. Green means every readiness rule passes and nothing is flagged.</p>
+  ${S.length ? `<div class="tscroll"><table class="t"><tr><th>Vendor</th><th>Type</th><th>Score</th><th>Rules</th><th>Flags</th></tr>
+  ${S.map((s) => `<tr class="click" data-es="${s.id}"><td><span class="rag ${s.readiness.color}"></span><b>${esc(s.name)}</b></td><td>${esc(typeLabel(s.type_key))}</td>
+    <td><div class="bar"><i style="width:${s.readiness.score}%"></i></div> ${s.readiness.score}%</td>
+    <td>${s.readiness.rules.filter((r) => r.ok).length}/${s.readiness.rules.length}</td>
+    <td>${s.readiness.flags.map((f) => `<span class="pill ${f.severe ? 'er' : 'wn'}">${esc(f.label)}</span>`).join('') || '<span class="hint">None</span>'}</td></tr>`).join('')}</table></div>`
+    : '<p class="empty">No vendors on this event yet. Add one on the Vendors tab.</p>'}</div>
+  <div class="card"><h3>Overdue</h3>${D.overdue.length ? `<table class="t"><tr><th>Task</th><th>Vendor</th><th>Due</th><th></th></tr>${D.overdue.map((t) =>
+    `<tr class="click" data-es="${t.event_supplier_id}"><td>${esc(t.title)}</td><td>${esc(t.supplier)}</td><td>${esc(fmt(t.due_at))}</td><td>${taskPill(t)}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing overdue.</p>'}</div>
+  <div class="card"><h3>Cash due this week</h3>${D.cash_due.length ? `<table class="t"><tr><th>Payment</th><th>Vendor</th><th class="num">Amount</th><th>When</th></tr>${D.cash_due.map((p) =>
+    `<tr class="click" data-es="${p.event_supplier_id}"><td>${esc(p.label)}</td><td>${esc(p.supplier)}</td><td class="num">${money(p.total, p.currency)}</td><td>${p.scheduled_for ? esc(day(p.scheduled_for)) : 'Approved, not scheduled'}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing due.</p>'}</div>`;
+  wireOpen('p-board');
+}
+function wireOpen(root) { $(root).querySelectorAll('[data-es]').forEach((r) => r.onclick = () => openVendor(r.dataset.es)); }
+
+// ── vendors list and add ────────────────────────────────────
+async function renderVendors() {
+  const all = (await api('/suppliers').catch(() => ({ suppliers: [] }))).suppliers.filter((s) => !s.archived_at);
+  const onEvent = new Set(D.suppliers.map((s) => s.supplier_id));
+  $('p-vendors').innerHTML = `
+  ${canEdit() ? `<div class="card noprint"><h3>Add a vendor</h3><p class="sub">Pick one you have worked with or add a new one. The module brings its tasks (dated from the event start), documents, details, payment milestones and readiness rules. You can change all of it for this event afterwards.</p>
+    <div class="row"><div><label class="f" for="av-pick">Vendor</label><select id="av-pick"><option value="">New vendor…</option>${all.filter((s) => !onEvent.has(s.id)).map((s) => `<option value="${s.id}" data-type="${s.type_key || ''}">${esc(s.name)}${s.rating ? ` · ★ ${s.rating}` : ''}</option>`).join('')}</select></div>
+      <div id="av-new-name"><label class="f" for="av-name">Name</label><input id="av-name" /></div>
+      <div><label class="f" for="av-type">Type</label><select id="av-type"><option value="">Other (ad hoc)</option>${typeOpts('catering')}</select></div></div>
+    <div class="row"><div><label class="f" for="av-mod">Module</label><select id="av-mod">${moduleOpts('catering')}</select></div>
+      <div><label class="f" for="av-amt">Contract value</label><input id="av-amt" type="number" min="0" step="0.01" /></div>
+      <div class="narrow"><label class="f" for="av-cur">Currency</label><select id="av-cur"><option value="">${esc(D.event.currency)} (event)</option>${CAT.currencies.filter((c) => c !== D.event.currency).map((c) => `<option>${c}</option>`).join('')}</select></div>
+      <div class="narrow"><button class="btn btn-primary" id="av-go">Add vendor</button></div></div></div>` : ''}
+  <div class="card"><h3>On this event</h3>${D.suppliers.length ? `<div class="tscroll"><table class="t"><tr><th>Vendor</th><th>Type</th><th>Module</th><th class="num">Contract</th><th>People</th><th>Readiness</th></tr>
+    ${D.suppliers.map((s) => `<tr class="click" data-es="${s.id}"><td><b>${esc(s.name)}</b></td><td>${esc(typeLabel(s.type_key))}</td><td>${esc(s.module_name || 'Ad hoc')}</td>
+      <td class="num">${s.contracted != null ? money(Number(s.contracted) + Number(s.change_orders || 0), s.currency) : '—'}</td><td>${s.people.filter((p) => !p.revoked_at).length}</td>
+      <td><span class="rag ${s.readiness.color}"></span>${s.readiness.score}%</td></tr>`).join('')}</table></div>` : '<p class="empty">None yet.</p>'}</div>`;
+  wireOpen('p-vendors');
+  if (!canEdit()) return;
+  const sync = () => { const o = $('av-pick').selectedOptions[0]; $('av-new-name').hidden = !!$('av-pick').value; if ($('av-pick').value) { $('av-type').value = o.dataset.type || ''; } $('av-mod').innerHTML = moduleOpts($('av-type').value); };
+  $('av-pick').onchange = sync; $('av-type').onchange = () => { $('av-mod').innerHTML = moduleOpts($('av-type').value); };
+  $('av-go').onclick = run(async () => {
+    const body = { module: $('av-mod').value, contracted: $('av-amt').value || null, currency: $('av-cur').value || null };
+    if ($('av-pick').value) body.supplier_id = $('av-pick').value; else { body.name = $('av-name').value; body.type_key = $('av-type').value || null; }
+    const d = await api(`/events/${eventId}/suppliers`, { method: 'POST', body });
+    toast('Vendor added'); await load(); openVendor(d.supplier.id);
+  });
+}
+
+// ── one vendor: the panel ───────────────────────────────────
+async function openVendor(id) {
+  OPEN = id;
+  DETAIL = await api(`/events/${eventId}/suppliers/${id}`);
+  renderPanel();
+  $('panel').classList.add('on');
+}
+function closePanel() { $('panel').classList.remove('on'); OPEN = null; }
+async function refresh() { await load(); if (OPEN) await openVendor(OPEN); }
+function renderPanel() {
+  const d = DETAIL, s = d.supplier, cur = d.currency, E = canEdit();
+  const people = d.people, live = people.filter((p) => !p.revoked_at);
+  const pname = (pid) => { const p = people.find((x) => x.id === pid); return p ? (p.name || p.email) : ''; };
+  $('panel').innerHTML = `
+  <div class="ph"><div><h3><span class="rag ${d.readiness.color}"></span>${esc(s.name)}</h3><p class="hint">${esc(typeLabel(s.type_key))} · ${esc(s.module_name || 'Ad hoc')} · readiness ${d.readiness.score}%</p></div>
+    <button class="btn" id="pn-x">Close</button></div>
+  <p>${d.readiness.rules.map((r) => `<span class="pill ${r.ok ? 'ok' : ''}">${r.ok ? '✓' : '·'} ${esc(r.label)}</span>`).join('')}</p>
+  <p>${d.readiness.flags.map((f) => `<span class="pill ${f.severe ? 'er' : 'wn'}">${esc(f.label)}</span>`).join('')}</p>
+
+  <h4>Contract</h4>
+  <div class="row"><div><label class="f" for="c-q">Quoted</label><input id="c-q" type="number" step="0.01" value="${s.quoted ?? ''}" ${E ? '' : 'disabled'} /></div>
+    <div><label class="f" for="c-c">Contracted</label><input id="c-c" type="number" step="0.01" value="${s.contracted ?? ''}" ${E ? '' : 'disabled'} /></div>
+    <div><label class="f">Change orders</label><input value="${s.change_orders}" disabled /></div>
+    <div class="narrow"><label class="f" for="c-cur">Currency</label><select id="c-cur" ${E ? '' : 'disabled'}><option value="">${esc(D.event.currency)} (event)</option>${CAT.currencies.filter((c) => c !== D.event.currency).map((c) => `<option${c === s.currency ? ' selected' : ''}>${c}</option>`).join('')}</select></div></div>
+  <div class="row"><div><label class="f" for="c-li">Load-in</label><input id="c-li" type="datetime-local" value="${wall(s.load_in_at)}" ${E ? '' : 'disabled'} /></div>
+    <div><label class="f" for="c-oc">On-site contact</label><input id="c-oc" value="${esc(s.onsite_contact || '')}" ${E ? '' : 'disabled'} /></div>
+    <div class="narrow"><label class="f" for="c-seat">Seats</label><input id="c-seat" type="number" min="1" value="${s.seat_cap ?? ''}" placeholder="${D.default_seat_cap}" style="width:80px" ${E ? '' : 'disabled'} /></div></div>
+  ${(d.milestones || []).length ? `<table class="t"><tr><th>Payment milestone</th><th>Opens after</th><th class="num">%</th><th class="num">Amount</th></tr>${d.milestones.map((m) =>
+    `<tr><td>${esc(m.label)}</td><td>${m.after ? esc(d.tasks.find((t) => t.task_key === m.after)?.title || m.after) : 'Signature'}${m.open ? ' <span class="pill ok">open</span>' : ''}</td>
+      <td class="num"><input data-ms="${esc(m.key)}" type="number" min="0" max="100" value="${m.pct}" style="width:64px" ${E ? '' : 'disabled'} /></td><td class="num">${m.amount != null ? money(m.amount, cur) : '—'}</td></tr>`).join('')}</table>` : ''}
+  ${E ? `<div class="row"><div class="narrow"><button class="btn btn-primary" id="c-save">Save contract</button></div>
+    <div><select id="c-mod">${moduleOpts(s.type_key)}</select></div><div class="narrow"><button class="btn" id="c-apply">Apply module</button></div></div>
+    <p class="hint">Applying a module adds the tasks, documents and fields it has and this vendor lacks; nothing already here is removed.</p>` : ''}
+
+  <h4>People <span class="hint">${live.length} / ${d.seats.cap} seats</span></h4>
+  <table class="t">${people.map((p) => `<tr><td>${esc(p.name || '')}<div class="hint">${esc(p.email)}${p.phone ? ' · ' + esc(p.phone) : ''}</div></td>
+    <td>${E && !p.revoked_at ? `<select data-prole="${p.id}">${CAT.roles.map((r) => `<option value="${r}"${r === p.role ? ' selected' : ''}>${ROLE_L[r]}</option>`).join('')}</select>` : ROLE_L[p.role]}</td>
+    <td>${p.revoked_at ? '<span class="pill er">Access ended</span>' : p.last_seen_at ? `<span class="hint">Seen ${esc(fmt(p.last_seen_at))}</span>` : p.invited_at ? '<span class="pill wn">Invited</span>' : '<span class="pill">Not invited</span>'}</td>
+    <td style="white-space:nowrap">${E ? (p.revoked_at ? `<button class="link" data-prestore="${p.id}">Restore</button>` : `<button class="link" data-pinv="${p.id}">Invite</button><button class="link" data-pprev="${p.id}">Preview</button><button class="link danger" data-prev="${p.id}">End access</button>`) : ''}</td></tr>`).join('') || '<tr><td class="empty">Nobody yet.</td></tr>'}</table>
+  ${E ? `<div class="row"><div><label class="f" for="np-n">Name</label><input id="np-n" /></div><div><label class="f" for="np-e">Email</label><input id="np-e" type="email" /></div>
+    <div><label class="f" for="np-p">Mobile</label><input id="np-p" type="tel" /></div>
+    <div class="narrow"><label class="f" for="np-r">Role</label><select id="np-r">${CAT.roles.map((r) => `<option value="${r}">${ROLE_L[r]}</option>`).join('')}</select></div>
+    <div class="narrow"><button class="btn" id="np-go">Add and invite</button></div></div><div id="inv-out" class="hint"></div>` : ''}
+
+  <h4>Tasks</h4>
+  <div class="tscroll"><table class="t"><tr><th>Task</th><th>Owner</th><th>Due</th><th>Status</th><th></th></tr>${d.tasks.map((t) => `<tr>
+    <td><b>${esc(t.title)}</b>${t.proof !== 'none' ? ` <span class="hint">· ${t.proof} proof</span>` : ''}${t.return_note ? `<div class="hint">Sent back: ${esc(t.return_note)}</div>` : ''}</td>
+    <td>${ROLE_L[t.owner]}${t.assignee_id ? `<div class="hint">${esc(pname(t.assignee_id))}</div>` : ''}</td>
+    <td>${E ? `<input type="datetime-local" data-tdue="${t.id}" value="${wall(t.due_at)}" style="min-width:170px" />` : esc(fmt(t.due_at))}</td><td>${taskPill(t)}</td>
+    <td style="white-space:nowrap"><button class="link" data-th="task:${t.id}">Thread</button>${E && !t.signed_off_at && (t.status === 'done' || t.owner === 'organizer') ? `<button class="link" data-tso="${t.id}">${t.owner === 'organizer' ? 'Mark done' : 'Sign off'}</button>` : ''}${E && t.owner !== 'organizer' && (t.status === 'done' || t.signed_off_at) ? `<button class="link" data-tret="${t.id}">Send back</button>` : ''}${E ? `<button class="link danger" data-tdel="${t.id}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td class="empty">No tasks.</td></tr>'}</table></div>
+  ${E ? `<div class="row"><div><label class="f" for="nt-t">New task</label><input id="nt-t" /></div>
+    <div class="narrow"><label class="f" for="nt-o">Owner</label><select id="nt-o">${CAT.owners.map((o) => `<option value="${o}"${o === 'admin' ? ' selected' : ''}>${ROLE_L[o]}</option>`).join('')}</select></div>
+    <div class="narrow"><label class="f" for="nt-a">Assign to</label><select id="nt-a"><option value="">Nobody</option>${live.map((p) => `<option value="${p.id}">${esc(p.name || p.email)}</option>`).join('')}</select></div>
+    <div><label class="f" for="nt-d">Due</label><input id="nt-d" type="datetime-local" /></div>
+    <div class="narrow"><label class="f" for="nt-p">Proof</label><select id="nt-p">${CAT.proofs.map((p) => `<option>${p}</option>`).join('')}</select></div>
+    <div class="narrow"><button class="btn" id="nt-go">Add task</button></div></div>` : ''}
+
+  <h4>Documents</h4>
+  <table class="t">${d.documents.map((x) => `<tr><td>${esc(x.label)}${x.required ? '' : ' <span class="hint">(optional)</span>'}${x.note ? `<div class="hint">${esc(x.note)}</div>` : ''}</td>
+    <td>${x.expires_at ? `<span class="${D.event.starts_at && new Date(x.expires_at) < new Date(D.event.starts_at) ? 'pill er' : 'hint'}">Expires ${esc(day(x.expires_at))}</span>` : ''}</td><td>${docPill(x)}</td>
+    <td style="white-space:nowrap">${x.has_file ? `<a class="link" href="/dashboard/api/supplier-documents/${x.id}/file" target="_blank" rel="noopener">View</a>` : ''}${E && x.status === 'submitted' ? `<button class="link" data-dok="${x.id}">Approve</button><button class="link danger" data-dno="${x.id}">Reject</button>` : ''}</td></tr>`).join('') || '<tr><td class="empty">No documents asked for.</td></tr>'}</table>
+  ${E ? `<div class="row"><div><label class="f" for="nd-l">Ask for a document</label><input id="nd-l" /></div><div class="narrow"><label class="f"><input type="checkbox" id="nd-x" style="width:auto" /> Has an expiry date</label></div><div class="narrow"><button class="btn" id="nd-go">Add</button></div></div>` : ''}
+
+  <h4>Details</h4>
+  ${d.fields.length ? `<table class="t">${d.fields.map((f) => { const v = s.field_values?.[f.id]; return `<tr><td>${esc(f.label)}</td><td>${v == null || v === '' ? '<span class="hint">Not filled</span>' : esc(typeof v === 'object' && !Array.isArray(v) ? v.file_name : Array.isArray(v) ? v.join(', ') : v === true ? 'Yes' : v === false ? 'No' : v)}</td></tr>`; }).join('')}</table>` : '<p class="hint">No details asked for.</p>'}
+  ${E ? `<p><a class="link" href="/form-editor?event=${eventId}&type=vendor&survey=v:${s.id}">Edit the questions in the Form Builder</a></p>` : ''}
+
+  <h4>Payments</h4>
+  ${paymentsTable(d.payments.map((p) => ({ ...p, supplier: s.name })), false)}
+  ${canMoney() ? `<div class="row"><div><label class="f" for="npy-l">Record a payment</label><select id="npy-m"><option value="">Other</option>${(d.milestones || []).map((m) => `<option value="${esc(m.key)}">${esc(m.label)}</option>`).join('')}</select></div>
+    <div><label class="f" for="npy-l">Label</label><input id="npy-l" /></div><div><label class="f" for="npy-a">Amount</label><input id="npy-a" type="number" step="0.01" min="0" /></div>
+    <div class="narrow"><label class="f" for="npy-v">VAT %</label><input id="npy-v" type="number" value="0" style="width:70px" /></div><div class="narrow"><button class="btn" id="npy-go">Add</button></div></div>` : ''}
+
+  <h4>Requests and issues</h4>
+  ${requestsTable(d.requests.map((r) => ({ ...r, supplier: s.name })), false)}
+
+  ${E ? `<h4>After the event</h4><div class="row"><div class="narrow"><label class="f" for="c-rt">Rating</label><select id="c-rt"><option value="">—</option>${[5, 4, 3, 2, 1].map((n) => `<option${n === s.rating ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div><label class="f" for="c-rn">Notes for next time</label><input id="c-rn" value="${esc(s.rating_note || '')}" /></div><div class="narrow"><button class="btn" id="c-rs">Save rating</button></div></div>
+    <p><button class="link danger" id="c-rm">Remove from this event</button></p>` : ''}
+  <div id="thread"></div>`;
+  wirePanel();
+}
+function wirePanel() {
+  const d = DETAIL, s = d.supplier, P = $('panel'), q = (sel, fn) => P.querySelectorAll(sel).forEach(fn);
+  $('pn-x').onclick = closePanel;
+  const put = (body) => api(`/events/${eventId}/suppliers/${s.id}`, { method: 'PATCH', body });
+  if ($('c-save')) $('c-save').onclick = run(async () => {
+    const ms = [...P.querySelectorAll('[data-ms]')].map((i) => ({ key: i.dataset.ms, pct: i.value }));
+    const total = ms.reduce((a, m) => a + Number(m.pct || 0), 0);
+    if (ms.length && total !== 100 && !confirm(`The milestones add to ${total}%, not 100%. Save anyway?`)) return;
+    await put({ quoted: $('c-q').value, contracted: $('c-c').value, currency: $('c-cur').value || null, load_in_at_local: $('c-li').value || null,
+      onsite_contact: $('c-oc').value, seat_cap: $('c-seat').value || null, milestones: ms });
+    toast('Saved'); await refresh();
+  });
+  if ($('c-apply')) $('c-apply').onclick = run(async () => { if (!$('c-mod').value) return; await api(`/events/${eventId}/suppliers/${s.id}/module`, { method: 'POST', body: { module: $('c-mod').value } }); toast('Module applied'); await refresh(); });
+  if ($('c-rs')) $('c-rs').onclick = run(async () => { await put({ rating: $('c-rt').value || null, rating_note: $('c-rn').value }); toast('Rating saved'); await refresh(); });
+  if ($('c-rm')) $('c-rm').onclick = run(async () => { if (!confirm(`Remove ${s.name} from this event? Their people lose access.`)) return; await put({ status: 'removed' }); closePanel(); await load(); });
+  const showInvite = (inv) => { $('inv-out').innerHTML = `${inv.emailed ? 'Invite emailed. ' : ''}Link: <input value="${esc(inv.url)}" readonly onclick="this.select()" /> <a class="link" href="${esc(inv.whatsapp)}" target="_blank" rel="noopener">Send on WhatsApp</a>`; };
+  if ($('np-go')) $('np-go').onclick = run(async () => {
+    const r = await api(`/events/${eventId}/suppliers/${s.id}/people`, { method: 'POST', body: { name: $('np-n').value, email: $('np-e').value, phone: $('np-p').value, role: $('np-r').value } });
+    await openVendor(s.id); showInvite(r.invite);
+  });
+  q('[data-pinv]', (b) => b.onclick = run(async () => { const r = await api(`/events/${eventId}/suppliers/${s.id}/people/${b.dataset.pinv}/invite`, { method: 'POST', body: {} }); showInvite(r.invite); toast('New link sent'); }));
+  q('[data-pprev]', (b) => b.onclick = run(async () => { const r = await api(`/events/${eventId}/suppliers/${s.id}/people/${b.dataset.pprev}/preview`); window.open(r.url, '_blank', 'noopener'); }));
+  q('[data-prev]', (b) => b.onclick = run(async () => { if (!confirm('End their access now?')) return; DETAIL = await api(`/events/${eventId}/suppliers/${s.id}/people/${b.dataset.prev}`, { method: 'PATCH', body: { revoked: true } }); renderPanel(); }));
+  q('[data-prestore]', (b) => b.onclick = run(async () => { DETAIL = { ...DETAIL, ...(await api(`/events/${eventId}/suppliers/${s.id}/people/${b.dataset.prestore}`, { method: 'PATCH', body: { revoked: false } })) }; await openVendor(s.id); }));
+  q('[data-prole]', (sel) => sel.onchange = run(async () => { await api(`/events/${eventId}/suppliers/${s.id}/people/${sel.dataset.prole}`, { method: 'PATCH', body: { role: sel.value } }); toast('Role changed'); await openVendor(s.id); }));
+  if ($('nt-go')) $('nt-go').onclick = run(async () => {
+    await api(`/events/${eventId}/suppliers/${s.id}/tasks`, { method: 'POST', body: { title: $('nt-t').value, owner: $('nt-o').value, assignee_id: $('nt-a').value || null,
+      due_at_local: $('nt-d').value || null, proof: $('nt-p').value } });
+    toast('Task added'); await refresh();
+  });
+  q('[data-tdue]', (i) => i.onchange = run(async () => { await api(`/supplier-tasks/${i.dataset.tdue}`, { method: 'PATCH', body: { due_at_local: i.value || null } }); toast('Due date changed'); }));
+  q('[data-tso]', (b) => b.onclick = run(async () => { await api(`/supplier-tasks/${b.dataset.tso}/sign-off`, { method: 'POST', body: {} }); toast('Signed off'); await refresh(); }));
+  q('[data-tret]', (b) => b.onclick = run(async () => { const note = prompt('What needs fixing?'); if (!note) return; await api(`/supplier-tasks/${b.dataset.tret}/return`, { method: 'POST', body: { note } }); toast('Sent back'); await refresh(); }));
+  q('[data-tdel]', (b) => b.onclick = run(async () => { if (!confirm('Delete this task?')) return; await api(`/supplier-tasks/${b.dataset.tdel}`, { method: 'DELETE' }); await refresh(); }));
+  q('[data-dok]', (b) => b.onclick = run(async () => { await api(`/supplier-documents/${b.dataset.dok}/review`, { method: 'POST', body: { status: 'approved' } }); toast('Approved'); await refresh(); }));
+  q('[data-dno]', (b) => b.onclick = run(async () => { const note = prompt('Why? They will see this.'); if (!note) return; await api(`/supplier-documents/${b.dataset.dno}/review`, { method: 'POST', body: { status: 'rejected', note } }); await refresh(); }));
+  if ($('nd-go')) $('nd-go').onclick = run(async () => { await api(`/events/${eventId}/suppliers/${s.id}/documents`, { method: 'POST', body: { label: $('nd-l').value, expires: $('nd-x').checked } }); await refresh(); });
+  if ($('npy-go')) $('npy-go').onclick = run(async () => {
+    await api(`/events/${eventId}/suppliers/${s.id}/payments`, { method: 'POST', body: { milestone_key: $('npy-m').value || null, label: $('npy-l').value, amount: $('npy-a').value, vat_rate: $('npy-v').value } });
+    toast('Payment added'); await refresh();
+  });
+  wireMoney(P);
+  q('[data-th]', (b) => b.onclick = () => { const [type, id] = b.dataset.th.split(':'); openThread(type, id, s.id); });
+}
+
+// Payments and requests tables, shared by the panel and their tabs.
+function paymentsTable(list, withVendor) {
+  if (!list.length) return '<p class="empty">No payments.</p>';
+  return `<div class="tscroll"><table class="t"><tr>${withVendor ? '<th>Vendor</th>' : ''}<th>Payment</th><th class="num">Amount</th><th>Status</th><th></th></tr>${list.map((p) => `<tr>
+    ${withVendor ? `<td class="click" data-es="${p.event_supplier_id}"><b>${esc(p.supplier)}</b></td>` : ''}
+    <td>${esc(p.label)}${p.method ? `<div class="hint">${esc(p.method)} · ${esc(p.reference || '')}</div>` : ''}${p.dispute_note ? `<div class="hint">Dispute: ${esc(p.dispute_note)}</div>` : ''}</td>
+    <td class="num">${money(vat(p), p.currency)}${Number(p.vat_rate) ? `<div class="hint">incl. ${p.vat_rate}% VAT</div>` : ''}</td><td>${payPill(p)}${p.scheduled_for ? `<div class="hint">${esc(day(p.scheduled_for))}</div>` : ''}</td>
+    <td style="white-space:nowrap">${p.has_invoice ? `<a class="link" href="/dashboard/api/supplier-payments/${p.id}/invoice" target="_blank" rel="noopener">Invoice</a>` : ''}${p.has_proof ? `<a class="link" href="/dashboard/api/supplier-payments/${p.id}/proof" target="_blank" rel="noopener">Proof</a>` : ''}
+      <button class="link" data-th="payment:${p.id}:${p.event_supplier_id}">Thread</button>
+      ${canMoney() ? ({ requested: [['approved', 'Approve'], ['disputed', 'Dispute'], ['rejected', 'Reject']], approved: [['scheduled', 'Schedule'], ['paid', 'Mark paid']], scheduled: [['paid', 'Mark paid']],
+        disputed: [['approved', 'Approve'], ['paid', 'Mark paid'], ['rejected', 'Reject']] }[p.status] || []).map(([to, l]) => `<button class="link${to === 'rejected' ? ' danger' : ''}" data-pay="${p.id}" data-to="${to}">${l}</button>`).join('') : ''}</td></tr>`).join('')}</table></div>`;
+}
+function requestsTable(list, withVendor) {
+  if (!list.length) return '<p class="empty">No requests.</p>';
+  return `<div class="tscroll"><table class="t"><tr>${withVendor ? '<th>Vendor</th>' : ''}<th>Request</th><th>Kind</th><th>Status</th><th></th></tr>${list.map((r) => `<tr>
+    ${withVendor ? `<td class="click" data-es="${r.event_supplier_id}"><b>${esc(r.supplier)}</b></td>` : ''}
+    <td><b>${esc(r.title)}</b>${r.body ? `<div class="hint">${esc(r.body)}</div>` : ''}${r.amount ? `<div class="hint">${money(r.amount)}</div>` : ''}${r.new_due_at ? `<div class="hint">New date ${esc(fmt(r.new_due_at))}</div>` : ''}</td>
+    <td>${esc(r.type_label || REQ_L[r.kind])}${r.severity ? ` <span class="pill ${r.severity === 'high' ? 'er' : r.severity === 'medium' ? 'wn' : ''}">${r.severity}</span>` : ''}</td><td>${reqPill(r)}</td>
+    <td style="white-space:nowrap"><button class="link" data-th="request:${r.id}:${r.event_supplier_id}">Thread</button>${canEdit() && ['open', 'needs_info'].includes(r.status) ? `<button class="link" data-req="${r.id}" data-to="approved">Approve</button><button class="link" data-req="${r.id}" data-to="needs_info">Ask</button><button class="link danger" data-req="${r.id}" data-to="rejected">Reject</button>` : ''}</td></tr>`).join('')}</table></div>`;
+}
+function wireMoney(root) {
+  root.querySelectorAll('[data-pay]').forEach((b) => b.onclick = run(async () => {
+    const to = b.dataset.to, fd = new FormData(); fd.append('status', to);
+    if (to === 'scheduled') { const d = prompt('Pay on which date? (YYYY-MM-DD)', new Date().toISOString().slice(0, 10)); if (!d) return; fd.append('scheduled_for', d); }
+    if (to === 'paid') {
+      const m = prompt('How was it paid? (bank transfer, cheque, cash…)', 'Bank transfer'); if (!m) return;
+      const r = prompt('Reference (transfer number, cheque number)'); if (!r) return;
+      fd.append('method', m); fd.append('reference', r);
+      const f = await pickFile(); if (f) fd.append('file', f);
+    }
+    if (to === 'rejected' || to === 'disputed') { const n = prompt('Why? They will see this.'); if (!n) return; fd.append('note', n); }
+    await api(`/supplier-payments/${b.dataset.pay}/move`, { method: 'POST', body: fd });
+    toast(PAY_L[to]); await refresh();
+  }));
+  root.querySelectorAll('[data-req]').forEach((b) => b.onclick = run(async () => {
+    const to = b.dataset.to; let note = null;
+    if (to !== 'approved') { note = prompt(to === 'needs_info' ? 'What do you need to know?' : 'Why? They will see this.'); if (!note) return; }
+    await api(`/supplier-requests/${b.dataset.req}/decide`, { method: 'POST', body: { status: to, note } });
+    toast(ST_L[to]); await refresh();
+  }));
+  root.querySelectorAll('[data-th]').forEach((b) => { if (!b.onclick) b.onclick = () => { const [type, id, es] = b.dataset.th.split(':'); openThread(type, id, es); }; });
+}
+function pickFile() {
+  return new Promise((resolve) => {
+    if (!confirm('Attach proof of payment? (optional)')) return resolve(null);
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf,image/*';
+    i.onchange = () => resolve(i.files[0] || null); i.click();
+  });
+}
+
+// ── threads ─────────────────────────────────────────────────
+async function openThread(type, id, esId) {
+  if (OPEN !== esId) await openVendor(esId);
+  const { messages } = await api(`/supplier-threads/${type}/${id}`);
+  const el = $('thread');
+  el.innerHTML = `<h4>Thread <button class="link" id="th-x">Close</button></h4>${messages.map((m) => `<div class="msg ${m.author_user ? 'org' : !m.author_person ? 'sys' : ''}">
+    ${m.author_user || m.author_person ? `<small>${esc(m.user_name || m.person_name || '')}${m.person_role ? ' · ' + ROLE_L[m.person_role] : ''}</small>` : ''}${m.body ? esc(m.body) : ''}
+    ${m.has_file ? `<div><a class="link" href="/dashboard/api/supplier-messages/${m.id}/file" target="_blank" rel="noopener">${esc(m.file_name || 'File')}</a></div>` : ''}<small>${esc(fmt(m.created_at))}</small></div>`).join('') || '<p class="empty">No messages yet.</p>'}
+    ${canEdit() ? `<textarea id="th-b" placeholder="Write to the vendor"></textarea><input type="file" id="th-f" accept="application/pdf,image/*" /><button class="btn btn-primary" id="th-go">Send</button>` : ''}`;
+  el.scrollIntoView({ behavior: 'smooth' });
+  $('th-x').onclick = () => { el.innerHTML = ''; };
+  if ($('th-go')) $('th-go').onclick = run(async () => {
+    const fd = new FormData(); fd.append('body', $('th-b').value); if ($('th-f').files[0]) fd.append('file', $('th-f').files[0]);
+    await api(`/supplier-threads/${type}/${id}`, { method: 'POST', body: fd }); await openThread(type, id, esId);
+  });
+}
+
+// ── requests, payments tabs ─────────────────────────────────
+function allOf(key) { return D.suppliers.flatMap((s) => s[key].map((x) => ({ ...x, supplier: s.name }))); }
+function renderRequests() {
+  const list = allOf('requests').sort((a, b) => (['open', 'needs_info'].includes(b.status) - ['open', 'needs_info'].includes(a.status)) || (new Date(b.created_at) - new Date(a.created_at)));
+  $('p-requests').innerHTML = `<div class="card"><h3>Requests and issues</h3><p class="sub">An approved change or extra cost adds to that vendor's contract value and the budget; an approved extension moves the task's due date.</p>${requestsTable(list, true)}</div>`;
+  wireOpen('p-requests'); wireMoney($('p-requests'));
+}
+function renderPayments() {
+  const list = allOf('payments').sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+  $('p-payments').innerHTML = `${canEdit() ? `<div class="card noprint"><h3>Approval limit</h3><p class="sub">Finance can approve a payment up to this amount (VAT included). Above it, an owner or admin approves. Leave empty for no limit.</p>
+    <div class="row"><div><input id="lim" type="number" min="0" step="0.01" value="${D.event.approval_limit ?? ''}" placeholder="No limit" /></div><div class="narrow"><button class="btn" id="lim-go">Save</button></div></div></div>` : ''}
+  <div class="card"><h3>Payments</h3><p class="sub">The system records what you pay vendors. It does not move the money.</p>${paymentsTable(list, true)}</div>`;
+  if ($('lim-go')) $('lim-go').onclick = run(async () => { await api(`/events/${eventId}/suppliers/settings`, { method: 'PATCH', body: { approval_limit: $('lim').value } }); toast('Saved'); await load(); });
+  wireOpen('p-payments'); wireMoney($('p-payments'));
+}
+
+// ── budget ──────────────────────────────────────────────────
+function renderBudget() {
+  const cur = D.event.currency, B = Object.fromEntries(D.budgets.map((b) => [b.category, Number(b.amount)]));
+  const cats = {};
+  for (const s of D.suppliers) {
+    if ((s.currency || cur) !== cur) continue;
+    const c = (cats[s.category || 'ad_hoc'] ||= { quoted: 0, committed: 0, changes: 0, invoiced: 0, paid: 0 });
+    c.quoted += Number(s.quoted || 0); c.committed += Number(s.contracted || 0); c.changes += Number(s.change_orders || 0);
+    c.invoiced += s.payments.filter((p) => p.status !== 'rejected').reduce((a, p) => a + vat(p), 0);
+    c.paid += s.payments.filter((p) => ['paid', 'confirmed'].includes(p.status)).reduce((a, p) => a + vat(p), 0);
+  }
+  const keys = [...Object.keys(D.group_labels), 'ad_hoc'];
+  const label = (k) => D.group_labels[k] || 'Ad hoc';
+  const rows = keys.filter((k) => cats[k] || B[k] != null);
+  const other = D.suppliers.filter((s) => s.currency && s.currency !== cur);
+  $('p-budget').innerHTML = `<div class="card"><h3>Budget against actual (${esc(cur)})</h3><p class="sub">Quoted, contracted, change orders, invoiced and paid are kept apart. Variance is budget minus contracted plus change orders.</p>
+  <div class="tscroll"><table class="t"><tr><th>Category</th><th class="num">Budget</th><th class="num">Quoted</th><th class="num">Contracted</th><th class="num">Change orders</th><th class="num">Invoiced</th><th class="num">Paid</th><th class="num">Variance</th></tr>
+  ${rows.map((k) => { const c = cats[k] || { quoted: 0, committed: 0, changes: 0, invoiced: 0, paid: 0 }, b = B[k]; const v = b == null ? null : b - c.committed - c.changes;
+    return `<tr><td>${esc(label(k))}</td><td class="num">${b == null ? '—' : money(b)}</td><td class="num">${money(c.quoted)}</td><td class="num">${money(c.committed)}</td><td class="num">${money(c.changes)}</td>
+      <td class="num">${money(c.invoiced)}</td><td class="num">${money(c.paid)}</td><td class="num" style="color:${v != null && v < 0 ? 'var(--er)' : 'inherit'}">${v == null ? '—' : money(v)}</td></tr>`; }).join('') || '<tr><td colspan="8" class="empty">No amounts yet.</td></tr>'}</table></div>
+  ${other.length ? `<p class="hint">Not in these totals, priced in another currency: ${other.map((s) => esc(`${s.name} (${s.currency})`)).join(', ')}.</p>` : ''}</div>
+  ${canMoney() ? `<div class="card noprint"><h3>Set budgets</h3><div class="row">${keys.map((k) => `<div><label class="f" for="bg-${k}">${esc(label(k))}</label><input id="bg-${k}" data-bg="${k}" type="number" min="0" step="0.01" value="${B[k] ?? ''}" /></div>`).join('')}</div>
+    <button class="btn btn-primary" id="bg-go">Save budgets</button></div>` : ''}`;
+  if ($('bg-go')) $('bg-go').onclick = run(async () => {
+    const budgets = Object.fromEntries([...document.querySelectorAll('[data-bg]')].map((i) => [i.dataset.bg, i.value === '' ? null : i.value]));
+    await api(`/events/${eventId}/supplier-budgets`, { method: 'PUT', body: { budgets } }); toast('Budgets saved'); await load();
+  });
+}
+
+// ── day of ──────────────────────────────────────────────────
+function renderDayOf() {
+  const now = Date.now();
+  $('p-dayof').innerHTML = D.suppliers.map((s) => {
+    const people = s.people.filter((p) => !p.revoked_at && ['supervisor', 'crew', 'admin'].includes(p.role));
+    const late = s.load_in_at && new Date(s.load_in_at) < now;
+    return `<div class="card"><h3><span class="rag ${s.readiness.color}"></span>${esc(s.name)}</h3>
+      <p class="sub">${s.load_in_at ? 'Load-in ' + esc(fmt(s.load_in_at)) : 'No load-in time set'}${s.onsite_contact ? ' · On site: ' + esc(s.onsite_contact) : ''}</p>
+      <table class="t">${people.map((p) => `<tr><td>${esc(p.name || p.email)}<div class="hint">${ROLE_L[p.role]}${p.phone ? ' · ' + esc(p.phone) : ''}</div></td>
+        <td>${p.checked_in_at ? `<span class="pill ok">In ${esc(fmt(p.checked_in_at))}</span>` : late ? '<span class="pill er">Not here</span>' : '<span class="pill">Expected</span>'}</td>
+        <td>${canDoor() ? `<button class="link" data-ci="${s.id}:${p.id}:${p.checked_in_at ? 0 : 1}">${p.checked_in_at ? 'Undo' : 'Check in'}</button>` : ''}</td></tr>`).join('') || '<tr><td class="empty">No people.</td></tr>'}</table>
+      ${s.checklist.length ? `<h4 style="margin-top:12px;font-size:12.5px">Checklist</h4>${s.checklist.map((c) => `<label style="display:flex;gap:8px;align-items:center;padding:3px 0;font-size:12.5px"><input type="checkbox" style="width:auto" data-ck="${s.id}:${esc(c.key)}"${s.checklist_done?.[c.key] ? ' checked' : ''}${canDoor() ? '' : ' disabled'} /> ${esc(c.label)}</label>`).join('')}` : ''}</div>`;
+  }).join('') || '<div class="card"><p class="empty">No vendors yet.</p></div>';
+  document.querySelectorAll('[data-ci]').forEach((b) => b.onclick = run(async () => {
+    const [es, pid, on] = b.dataset.ci.split(':');
+    await api(`/events/${eventId}/suppliers/${es}/people/${pid}/checkin`, { method: 'POST', body: { in: on === '1' } }); await load();
+  }));
+  document.querySelectorAll('[data-ck]').forEach((c) => c.onchange = run(async () => {
+    const [es, key] = c.dataset.ck.split(':');
+    await api(`/events/${eventId}/suppliers/${es}/checklist`, { method: 'POST', body: { key, done: c.checked } });
+  }));
+}
+
+// ── modules (the builder) ───────────────────────────────────
+let MOD = null;
+async function renderModules() {
+  CAT = await api('/suppliers/catalog');
+  $('p-modules').innerHTML = `<div class="card"><h3>Your modules</h3><p class="sub">A module is a reusable bundle: tasks with dates set as days from the event start, documents, details, deliverables, payment milestones, readiness rules, a day-of checklist and request types. Saving a module never changes events already running on it.</p>
+    ${CAT.custom.length ? `<table class="t">${CAT.custom.map((m) => `<tr><td><b>${esc(m.name)}</b>${m.private ? ' <span class="pill">Private</span>' : ''}</td><td>${esc(m.type_key ? typeLabel(m.type_key) : '')}</td><td class="hint">v${m.version}</td><td><button class="link" data-medit="${m.id}">Edit</button></td></tr>`).join('')}</table>` : '<p class="empty">None yet. Start blank or copy a default.</p>'}
+    ${canEdit() ? `<div class="row"><div><label class="f" for="nm-n">Name</label><input id="nm-n" placeholder="Rooftop catering" /></div>
+      <div><label class="f" for="nm-f">Start from</label><select id="nm-f"><option value="">Blank</option>${CAT.groups.map((g) => `<optgroup label="${esc(g.label)}">${g.types.map((t) => `<option value="builtin:${t.key}">${esc(t.label)} (default)</option>`).join('')}</optgroup>`).join('')}${CAT.custom.map((m) => `<option value="custom:${m.id}">${esc(m.name)}</option>`).join('')}</select></div>
+      <div class="narrow"><label class="f"><input type="checkbox" id="nm-p" style="width:auto" /> Private to me</label></div>
+      <div class="narrow"><button class="btn btn-primary" id="nm-go">Create</button></div></div>` : ''}</div>
+  <div class="card"><h3>Default modules</h3><p class="sub">${CAT.groups.reduce((n, g) => n + g.types.length, 0)} vendor types. Staffing, registration desk staff and volunteers are run in Workforce; speakers in the speaker portal; sponsors as exhibitors.</p>
+    ${CAT.groups.map((g) => `<p><b>${esc(g.label)}:</b> ${g.types.map((t) => `<button class="link" data-mview="${t.key}">${esc(t.label)}</button>`).join(' · ')}</p>`).join('')}</div>
+  <div id="mod-ed"></div>`;
+  document.querySelectorAll('[data-medit]').forEach((b) => b.onclick = run(() => editModule(b.dataset.medit)));
+  document.querySelectorAll('[data-mview]').forEach((b) => b.onclick = run(() => viewBuiltin(b.dataset.mview)));
+  if ($('nm-go')) $('nm-go').onclick = run(async () => {
+    const m = await api('/supplier-modules', { method: 'POST', body: { name: $('nm-n').value, from: $('nm-f').value || null, private: $('nm-p').checked,
+      type_key: $('nm-f').value.startsWith('builtin:') ? $('nm-f').value.slice(8) : null } });
+    await renderModules(); await editModule(m.id);
+  });
+}
+async function viewBuiltin(key) {
+  const { type, module: m } = await api('/suppliers/builtin/' + key);
+  const off = (n) => n == null ? '' : n === 0 ? 'T-0' : n < 0 ? `T${n}` : `T+${n}`;
+  $('mod-ed').innerHTML = `<div class="card"><h3>${esc(type.label)} (default)</h3>
+    <p><b>Details:</b> ${m.fields.map((f) => esc(f.label)).join('; ') || '—'}</p>
+    <p><b>Documents:</b> ${m.documents.map((d) => esc(d.label) + (d.expires ? ' (expires)' : '')).join('; ')}</p>
+    <table class="t"><tr><th>When</th><th>Task</th><th>Owner</th><th>Proof</th></tr>${m.tasks.map((t) => `<tr><td>${off(t.offset)}</td><td>${esc(t.title)}</td><td>${ROLE_L[t.owner]}</td><td>${t.proof}</td></tr>`).join('')}</table>
+    <p><b>Payments:</b> ${m.milestones.map((x) => `${x.pct}% ${esc(x.label)}`).join('; ')}</p>
+    <p><b>Readiness:</b> ${m.readiness.map((r) => esc(r.label)).join('; ')}</p>
+    <p><b>Day of:</b> ${m.checklist.map((c) => esc(c.label)).join('; ')}</p>
+    <p><b>Requests:</b> ${m.request_types.map((r) => esc(r.label)).join('; ')}</p></div>`;
+  $('mod-ed').scrollIntoView({ behavior: 'smooth' });
+}
+const LISTS = {
+  tasks: { label: 'Tasks', cols: [['title', 'Task', 'text'], ['offset', 'Days from event start', 'number'], ['owner', 'Owner', ['organizer', 'admin', 'finance', 'supervisor', 'crew']], ['proof', 'Proof', ['none', 'file', 'photo']], ['key', 'Key', 'text'], ['depends', 'Waits on (key)', 'text']] },
+  documents: { label: 'Required documents', cols: [['label', 'Document', 'text'], ['required', 'Required', 'bool'], ['expires', 'Has an expiry', 'bool']] },
+  deliverables: { label: 'Deliverables', cols: [['label', 'Deliverable', 'text'], ['proof', 'Proof', ['file', 'photo']], ['task', 'Task (key)', 'text']] },
+  milestones: { label: 'Payment milestones', cols: [['label', 'Milestone', 'text'], ['pct', '%', 'number'], ['after', 'Opens after task (key)', 'text'], ['key', 'Key', 'text']] },
+  readiness: { label: 'Readiness rules', cols: [['kind', 'Rule', ['docs_valid', 'task', 'paid', 'field', 'team']], ['key', 'Task / milestone / field key', 'text'], ['label', 'Shown as', 'text']] },
+  checklist: { label: 'Day-of checklist', cols: [['label', 'Item', 'text']] },
+  request_types: { label: 'Request and issue types', cols: [['label', 'Type', 'text'], ['kind', 'Kind', ['change', 'extra_cost', 'extension', 'information', 'issue']]] },
+};
+async function editModule(id) {
+  MOD = await api('/supplier-modules/' + id);
+  drawModule();
+}
+function drawModule() {
+  const E = canEdit();
+  const cell = (list, i, [k, , t], v) => Array.isArray(t) ? `<select data-l="${list}" data-i="${i}" data-k="${k}" ${E ? '' : 'disabled'}>${t.map((o) => `<option${o === v ? ' selected' : ''}>${o}</option>`).join('')}</select>`
+    : t === 'bool' ? `<input type="checkbox" style="width:auto" data-l="${list}" data-i="${i}" data-k="${k}"${v ? ' checked' : ''} ${E ? '' : 'disabled'} />`
+    : `<input type="${t}" data-l="${list}" data-i="${i}" data-k="${k}" value="${esc(v ?? '')}" ${E ? '' : 'disabled'} />`;
+  $('mod-ed').innerHTML = `<div class="card"><div class="row"><div><label class="f" for="me-n">Module name</label><input id="me-n" value="${esc(MOD.name)}" ${E ? '' : 'disabled'} /></div>
+      <div><label class="f" for="me-t">Vendor type</label><select id="me-t" ${E ? '' : 'disabled'}><option value="">Other</option>${typeOpts(MOD.type_key)}</select></div>
+      <div class="narrow"><label class="f"><input type="checkbox" id="me-p" style="width:auto"${MOD.private ? ' checked' : ''} ${E ? '' : 'disabled'} /> Private to me</label></div></div>
+    <p class="hint">Version ${MOD.version}. Details (custom fields): ${MOD.fields.map((f) => esc(f.label)).join(', ') || 'none'} · <a class="link" href="/form-editor?event=${eventId}&type=vendor&survey=m:${MOD.id}">Edit in the Form Builder</a></p>
+    ${Object.entries(LISTS).map(([list, cfg]) => `<h4 style="margin-top:16px">${cfg.label}</h4><div class="tscroll"><table class="t"><tr>${cfg.cols.map((c) => `<th>${c[1]}</th>`).join('')}<th></th></tr>
+      ${(MOD.def[list] || []).map((row, i) => `<tr class="edit-row">${cfg.cols.map((c) => `<td>${cell(list, i, c, row[c[0]])}</td>`).join('')}<td>${E ? `<button class="link danger" data-rm="${list}:${i}">Remove</button>` : ''}</td></tr>`).join('')}</table></div>
+      ${E ? `<button class="link" data-add="${list}">+ Add</button>` : ''}`).join('')}
+    ${E ? `<div class="row" style="margin-top:16px"><div class="narrow"><button class="btn btn-primary" id="me-save">Save module</button></div><div class="narrow"><button class="btn" id="me-del">Delete</button></div></div>` : ''}</div>`;
+  const grab = () => {
+    document.querySelectorAll('#mod-ed [data-l]').forEach((el) => {
+      const row = MOD.def[el.dataset.l][+el.dataset.i];
+      row[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? (el.value === '' ? null : Number(el.value)) : el.value;
+    });
+  };
+  document.querySelectorAll('#mod-ed [data-add]').forEach((b) => b.onclick = () => { grab(); (MOD.def[b.dataset.add] ||= []).push({}); drawModule(); });
+  document.querySelectorAll('#mod-ed [data-rm]').forEach((b) => b.onclick = () => { grab(); const [l, i] = b.dataset.rm.split(':'); MOD.def[l].splice(+i, 1); drawModule(); });
+  if ($('me-save')) $('me-save').onclick = run(async () => {
+    grab();
+    const m = await api('/supplier-modules/' + MOD.id, { method: 'PATCH', body: { name: $('me-n').value, type_key: $('me-t').value || null, private: $('me-p').checked, def: MOD.def } });
+    toast(`Saved as version ${m.version}`); await renderModules(); await editModule(m.id);
+  });
+  if ($('me-del')) $('me-del').onclick = run(async () => { if (!confirm('Delete this module? Events using it keep their copy.')) return; await api('/supplier-modules/' + MOD.id, { method: 'DELETE' }); $('mod-ed').innerHTML = ''; await renderModules(); });
+}
+
+// ── reports ─────────────────────────────────────────────────
+async function renderReports() {
+  const all = (await api('/suppliers').catch(() => ({ suppliers: [] }))).suppliers;
+  const rows = D.suppliers.map((s) => {
+    const vt = s.tasks.filter((t) => t.owner !== 'organizer');
+    const onTime = vt.filter((t) => t.done_at && (!t.due_at || new Date(t.done_at) <= new Date(t.due_at))).length;
+    return { s, vt: vt.length, onTime, issues: s.requests.filter((r) => r.kind === 'issue').length, disputes: s.payments.filter((p) => p.dispute_note).length };
+  });
+  $('p-reports').innerHTML = `<div class="card noprint"><h3>Exports</h3><p class="sub">The CSV opens in Excel: cost against budget by vendor and by category. For a PDF, print this tab.</p>
+    <a class="btn" href="/dashboard/api/events/${eventId}/supplier-report.csv">Download CSV</a> <button class="btn" onclick="window.print()">Print or save as PDF</button></div>
+  <div class="card"><h3>Scorecards: ${esc(D.event.title)}</h3><div class="tscroll"><table class="t"><tr><th>Vendor</th><th>Tasks on time</th><th>Issues</th><th>Payment disputes</th><th>Readiness</th><th>Rating</th></tr>
+    ${rows.map((r) => `<tr class="click" data-es="${r.s.id}"><td><b>${esc(r.s.name)}</b></td><td>${r.vt ? `${r.onTime} / ${r.vt}` : '—'}</td><td>${r.issues}</td><td>${r.disputes}</td><td>${r.s.readiness.score}%</td><td>${r.s.rating ? '★ ' + r.s.rating : '<span class="hint">Not rated</span>'}</td></tr>`).join('') || '<tr><td class="empty">No vendors.</td></tr>'}</table></div></div>
+  <div class="card"><h3>Performance history</h3><p class="sub">Every vendor in your workspace, across events.</p><table class="t"><tr><th>Vendor</th><th>Type</th><th>Events</th><th>Average rating</th><th></th></tr>
+    ${all.map((s) => `<tr><td>${esc(s.name)}</td><td>${esc(s.type_label)}</td><td>${s.events}</td><td>${s.rating ? '★ ' + s.rating : '—'}</td><td><button class="link" data-hist="${s.id}">History</button></td></tr>`).join('')}</table><div id="hist"></div></div>`;
+  wireOpen('p-reports');
+  document.querySelectorAll('[data-hist]').forEach((b) => b.onclick = run(async () => {
+    const h = await api(`/suppliers/${b.dataset.hist}/history`);
+    $('hist').innerHTML = `<h4 style="margin-top:14px">${esc(h.supplier.name)}</h4><table class="t"><tr><th>Event</th><th>Date</th><th>On time</th><th>Issues</th><th>Disputes</th><th>Rating</th><th>Notes</th></tr>
+      ${h.events.map((e) => `<tr><td>${esc(e.title)}</td><td>${esc(day(e.starts_at))}</td><td>${e.tasks ? `${e.on_time} / ${e.tasks}` : '—'}</td><td>${e.issues}</td><td>${e.disputes}</td><td>${e.rating ? '★ ' + e.rating : '—'}</td><td>${esc(e.rating_note || '')}</td></tr>`).join('')}</table>`;
+  }));
+}
+
+// ── search ──────────────────────────────────────────────────
+let qT;
+$('q').addEventListener('input', () => {
+  clearTimeout(qT);
+  qT = setTimeout(run(async () => {
+    const v = $('q').value.trim(), pane = $('p-search');
+    if (!v) { pane.classList.remove('on'); return; }
+    const { results } = await api(`/events/${eventId}/supplier-search?q=${encodeURIComponent(v)}`);
+    pane.classList.add('on');
+    pane.innerHTML = `<div class="card"><h3>Search: ${esc(v)}</h3>${results.length ? `<table class="t">${results.map((r) => `<tr class="click" data-thr="${r.subject_type}:${r.subject_id}:${r.event_supplier_id}">
+      <td><span class="pill">${esc(r.subject_type)}</span></td><td><b>${esc(r.supplier)}</b></td><td>${esc(r.text)}</td><td class="hint">${esc(fmt(r.created_at))}</td></tr>`).join('')}</table>` : '<p class="empty">Nothing found.</p>'}</div>`;
+    pane.querySelectorAll('[data-thr]').forEach((tr) => tr.onclick = run(() => { const [t, id, es] = tr.dataset.thr.split(':'); return openThread(t, id, es); }));
+  }), 300);
+});
+
+load().catch((e) => {
+  document.querySelector('.wrap').innerHTML = `<div class="card"><p class="empty">${esc(e.status === 403 ? e.message : 'Could not load vendors: ' + e.message)}</p></div>`;
+});
+</script>
+</body>
+</html>

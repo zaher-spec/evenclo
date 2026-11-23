@@ -107,6 +107,16 @@ node scripts/test-competitions.mjs   # competitions: THE attendee fence (no scor
 node scripts/test-competitions-flow.mjs  # competitions end to end on Postgres (DATABASE_URL):
                                      # live, judge, replay, close, publish, override, replace,
                                      # head to head, another tenant's 404
+node scripts/test-supplier-rules.mjs  # supplier-rules.js + supplier-modules.js, no DB: task moves
+                                     # (proof, dependencies, organizer-owned), payment moves per
+                                     # side, the approval limit, milestones, request effects,
+                                     # readiness colours and flags, the 38 default modules resolve
+node scripts/test-suppliers.mjs      # Vendors on Postgres: the tenant switch, roles, another
+                                     # tenant's 404, link and one-time-code sign-in, the session
+                                     # pinned to its event, each vendor role's slice, tasks and
+                                     # sign-off, requests moving contract and due dates, payments
+                                     # under the limit, preview read-only, seat cap, revoke, the
+                                     # Form Builder sets, module versions, CSV, alert sweep, audit
 node scripts/test-workforce-rules.mjs  # workforce-rules.js, no DB: breaks, labour limits on
                                      # the venue day, Ramadan caps, coverage, CSV rows and merge,
                                      # the stage gate, the onboarding checklist, Ajeer, training,

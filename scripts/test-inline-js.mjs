@@ -24,6 +24,7 @@ import { renderVenueMapHtml } from '../venue-map-renderer.js';
 import { renderVenueViewerHtml } from '../venue-viewer-renderer.js';
 import { renderFormHtml } from '../form-renderer.js';
 import { renderGroupHtml } from '../group-renderer.js';
+import { renderVendorHtml } from '../supplier-renderer.js';
 
 let pass = 0;
 const t = (n, f) => { try { f(); console.log('  ok  ' + n); pass++; }
@@ -55,6 +56,9 @@ const PAGES = {
   }),
   // No credential: the panel that must NOT say whether the code was real.
   'group (no link)':      renderGroupHtml({ event, members: [] }),
+  // The vendor portal: sign-in, three tabs, threads, all one inline script.
+  'vendor portal':        renderVendorHtml({ event }),
+  'vendor portal (ar)':   renderVendorHtml({ event, lang: 'ar' }),
   'meetings (exhibitor)': renderMeetingsHtml({ event }),
   'meetings (attendee)':  renderMeetingsHtml({ event, token: 'qr-code' }),
   'meetings (pick mode)': renderMeetingsHtml({ event, pick: true, embed: true }),

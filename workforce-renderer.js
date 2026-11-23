@@ -462,3 +462,6 @@ export function renderAgencyHtml({ event, token, lang: l = 'en' }) {
 })();`;
   return shell(event, L, T('Agency portal'), body, script, `<style>${APP_CSS}</style>`);
 }
+
+// Shared with supplier-renderer.js (the vendor portal): same page shell, same tab bar.
+export { shell, APP_CSS, esc, lang as pickLang };
