@@ -8,6 +8,7 @@ import { resolvePrice, isOnSale, computeOrder, emailMeetsProof, proofError, isWo
 import { sendTicketEmail, logEmail } from '../email-templates.js';
 import { normalizePhone } from '../whatsapp.js';
 import { applyLocalFields } from '../tz.js';
+import { EVENT_CURRENCIES, PRICE_CURRENCIES } from '../lib/currency.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
 import { resolveDiscount, recordRedemption, normalizeCode } from '../discounts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
@@ -34,7 +35,7 @@ const HOLD_MINUTES = 30;
 // What a ticket may be priced in. A ticket with no currency of its own takes
 // the event's; only payment methods whose adapter lists the currency are
 // offered for it (payments/*.js `currencies`).
-const CURRENCIES = ['EGP', 'USD', 'EUR', 'SAR', 'AED'];
+const CURRENCIES = PRICE_CURRENCIES;
 const groupRate = (b) => parseInt(b.group_min_qty, 10) >= 2
   && b.group_unit_price !== '' && b.group_unit_price != null && Number(b.group_unit_price) >= 0;
 
@@ -213,7 +214,7 @@ export function ticketsAdminRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const b = req.body || {};
-      const currency = ['EGP', 'USD'].includes(b.currency) ? b.currency : 'EGP';
+      const currency = EVENT_CURRENCIES.includes(b.currency) ? b.currency : 'EGP';
       await client.query('BEGIN');
       await client.query(
         `INSERT INTO event_payment_settings (event_id, currency, tax_enabled, tax_name, tax_rate, tax_inclusive, invoice_prefix, invoice_custom_html, ticket_step_position, updated_at)

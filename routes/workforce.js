@@ -22,6 +22,7 @@ import { auditLog } from '../audit.js';
 import { decryptJson } from '../crypto-util.js';
 import { parseCsv } from '../csv-util.js';
 import { applyLocalFields } from '../tz.js';
+import { eventCurrency } from '../lib/currency.js';
 import { eventOrigin } from '../lib/deployment.js';
 import { renderBadgeBatch } from '../badges.js';
 import { renderStaffApplyHtml } from '../workforce-renderer.js';
@@ -63,6 +64,7 @@ export function workforceRoutes(pool) {
          FROM events WHERE id = $1 AND tenant_id = $2`,
       [req.params.eventId, req.user.tenant_id]);
     if (!rows.length) { bad(res, 'Event not found', 404); return null; }
+    rows[0].workforce_currency ||= await eventCurrency(pool, rows[0].id);
     return rows[0];
   }
 
@@ -268,7 +270,7 @@ export function workforceRoutes(pool) {
       if ('contract' in req.body) c.workforce_contract = str(req.body.contract, 50000);
       if ('contract_ar' in req.body) c.workforce_contract_ar = str(req.body.contract_ar, 50000);
       if ('budget' in req.body) { c.workforce_budget = num(req.body.budget); if (Number.isNaN(c.workforce_budget) || c.workforce_budget < 0) return bad(res, 'Budget must be a number'); }
-      if ('currency' in req.body) { c.workforce_currency = String(req.body.currency || '').toUpperCase(); if (!/^[A-Z]{3}$/.test(c.workforce_currency)) return bad(res, 'Currency is a three-letter code'); }
+      if ('currency' in req.body) { c.workforce_currency = String(req.body.currency || '').toUpperCase() || null; if (c.workforce_currency && !/^[A-Z]{3}$/.test(c.workforce_currency)) return bad(res, 'Currency is a three-letter code'); }
       if (!Object.keys(c).length) return bad(res, 'Nothing to change');
       res.json(await update(pool, 'events', c, { id: ev.id, tenant_id: req.user.tenant_id },
         `workforce_apply_open AS apply_open, workforce_briefing AS briefing, workforce_briefing_ar AS briefing_ar, workforce_budget AS budget,

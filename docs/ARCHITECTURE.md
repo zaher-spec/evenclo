@@ -186,6 +186,12 @@ branding. `test-skin.mjs` covers both sheets.
 
 `payments/index.js` is a provider registry (`paymob`, deprecated `paymob_legacy`, `manual_transfer`, plus unimplemented stubs) behind a common adapter interface (`validateConfig`, `testConnection`, `createCheckout`, `verifyWebhook`, `refund`) so checkout/UI code never special-cases a provider. Gateway credentials are stored encrypted (`crypto-util.js`, AES-256-GCM keyed by `PAYMENT_ENC_KEY`) — never log or return plaintext credentials, use `maskSecret()` for display.
 
+**The event currency is `event_payment_settings.currency`** (`lib/currency.js`, 2026-11-23): picked on event
+setup from EGP, SAR, AED, USD in that order (EGP the default, SAR second), the settings row is
+created with the event, and a clone keeps the source's. Tickets, exhibit packages (blank = the
+event's) and workforce (`workforce_currency` NULL = the event's, migration 138) price in it unless
+they set their own; a ticket may also use EUR (`PRICE_CURRENCIES`).
+
 **The type picker says what will be refused before anyone types.** `/register` counts each
 capped attendee type with `routes/public.js#typeSeatsTaken`, the same `HOLDS_TYPE_SEAT` rule
 the free registration endpoint enforces (cancelled people no longer hold a seat): a full type

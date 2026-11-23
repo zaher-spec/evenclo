@@ -794,6 +794,7 @@ document.getElementById('open-create-event').addEventListener('click', () => {
         <div><label for="e-venue-name">Venue name</label><input id="e-venue-name" /></div>
         <div><label for="e-venue-city">City</label><input id="e-venue-city" /></div>
       </div>
+      <div><label for="e-currency">Currency</label><select id="e-currency"><option>EGP</option><option>SAR</option><option>AED</option><option>USD</option></select></div>
       <div id="create-event-error" class="error-msg hidden"></div>
       <div class="modal-actions">
         <button type="button" class="btn-secondary" id="cancel-create-event">Cancel</button>
@@ -812,6 +813,7 @@ document.getElementById('open-create-event').addEventListener('click', () => {
       status: modal.querySelector('#e-status').value,
       venue_name: modal.querySelector('#e-venue-name').value.trim() || null,
       venue_city: modal.querySelector('#e-venue-city').value.trim() || null,
+      currency: modal.querySelector('#e-currency').value,
     };
     try {
       await api(`/tenants/${activeTenant.id}/events`, { method: 'POST', body });

@@ -22,6 +22,7 @@ import { liveState, entriesSummary, payrollLines, mergeRules, venueDay, LIVE_STA
 import { zoneQr, recordEntry, markNoShow, offerStandby, notifyStaff, verdictFor } from '../workforce-live.js';
 import { insert, update } from './workforce.js';
 import { eventOrigin } from '../lib/deployment.js';
+import { eventCurrency } from '../lib/currency.js';
 
 const bad = (res, error, code = 400) => res.status(code).json({ error });
 const str = (v, max = 200) => { const s = String(v ?? '').trim(); return s ? s.slice(0, max) : null; };
@@ -45,6 +46,7 @@ export function workforceOpsRoutes(pool) {
   async function ownEvent(req, res) {
     const { rows } = await pool.query(`SELECT * FROM events WHERE id::text = $1 AND tenant_id = $2`, [String(req.params.eventId), req.user.tenant_id]);
     if (!rows.length) { bad(res, 'Event not found', 404); return null; }
+    rows[0].workforce_currency ||= await eventCurrency(pool, rows[0].id);
     return rows[0];
   }
   const PERSON = `es.id, es.stage, es.source, es.device_id, es.ajeer_expires_at, es.badge_ref, m.full_name, m.nationality, m.phone`;

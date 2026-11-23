@@ -396,7 +396,7 @@ document.getElementById('ep-add').addEventListener('click', () => {
     <select id="m-pkg">${avail.map(c => `<option value="${c.id}">${esc(c.name)} — ${esc(c.kind)}</option>`).join('')}</select>
     <div class="row">
       <div><label>Price</label><input id="m-price" type="number" min="0" step="0.01" value="0" /></div>
-      <div><label>Currency</label><select id="m-cur"><option value="EGP">EGP</option><option value="USD">USD</option></select></div>
+      <div><label>Currency</label><select id="m-cur"><option value="">Event currency</option><option value="EGP">EGP</option><option value="SAR">SAR</option><option value="AED">AED</option><option value="USD">USD</option></select></div>
     </div>
     <label>How do they pay?</label>
     <select id="m-mode">
@@ -435,7 +435,7 @@ document.getElementById('ep-list').addEventListener('click', async e => {
   openModal(`<h3>${esc(p.name)} at this event</h3>
     <div class="row">
       <div><label>Price</label><input id="m-price" type="number" min="0" step="0.01" value="${p.price}" /></div>
-      <div><label>Currency</label><select id="m-cur"><option value="EGP"${p.currency==='EGP'?' selected':''}>EGP</option><option value="USD"${p.currency==='USD'?' selected':''}>USD</option></select></div>
+      <div><label>Currency</label><select id="m-cur">${['EGP','SAR','AED','USD'].map(c=>`<option value="${c}"${p.currency===c?' selected':''}>${c}</option>`).join('')}</select></div>
     </div>
     <label>How do they pay?</label>
     <select id="m-mode">

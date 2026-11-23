@@ -111,6 +111,9 @@
     <label for="f-tz">Timezone</label>
     <select id="f-tz"></select>
     <div class="sub" style="margin-top:2px;">The venue's clock. Every time in the app — session times, meeting slots, check-in reports — is read in this zone, so an attendee abroad still sees the event's Tuesday morning.</div>
+    <label for="f-currency">Currency</label>
+    <select id="f-currency"><option value="EGP">EGP — Egyptian Pound</option><option value="SAR">SAR — Saudi Riyal</option><option value="AED">AED — UAE Dirham</option><option value="USD">USD — US Dollar</option></select>
+    <div class="sub" style="margin-top:2px;">Tickets, exhibitor packages and staff pay use this unless you set another on them. You can change it later under Tickets.</div>
     <div class="row">
       <div><label for="f-venue">Venue name</label><input id="f-venue" placeholder="The Grand Pavilion" /></div>
       <div><label for="f-city">City</label><input id="f-city" placeholder="Cairo" /></div>
@@ -378,6 +381,7 @@ async function createEvent(withInvites) {
   const body = {
     title: val('f-title'), slug: val('f-slug'), status: $('f-status').value,
     timezone: $('f-tz').value || 'UTC',
+    currency: $('f-currency').value,
     // Sent as typed, not through `new Date()`. The dates belong to the venue's
     // clock, and the browser's own zone has no business deciding what "09:00"
     // on the form meant — the server resolves both against the timezone above.

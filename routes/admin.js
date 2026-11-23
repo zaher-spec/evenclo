@@ -3,6 +3,7 @@ import { hashPassword, verifyPassword, issueToken, clearToken, requireEmployee }
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { auditLog } from '../audit.js';
+import { eventCurrencyOr } from '../lib/currency.js';
 
 export default function adminRoutes(pool) {
   const router = express.Router();
@@ -180,7 +181,7 @@ export default function adminRoutes(pool) {
 
   router.post('/tenants/:id/events', employeeGate, async (req, res, next) => {
     try {
-      const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city } = req.body;
+      const { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, currency } = req.body;
       if (!title || !slug) {
         return res.status(400).json({ error: 'title and slug are required' });
       }
@@ -193,6 +194,7 @@ export default function adminRoutes(pool) {
          ends_at || null, timezone || 'UTC', venue_name || null, venue_city || null]
       );
       await ensureDefaultAttendeeType(pool, rows[0].id);
+      await pool.query(`INSERT INTO event_payment_settings (event_id, currency) VALUES ($1, $2)`, [rows[0].id, eventCurrencyOr(currency)]);
       res.status(201).json(rows[0]);
     } catch (err) {
       if (err.code === '23505') {

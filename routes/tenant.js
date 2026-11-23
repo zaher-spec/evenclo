@@ -18,6 +18,7 @@ import { seedDefaultTemplate } from '../section-renderer.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY, isValidTemplateKey } from '../templates/site-templates.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { isValidTimezone, resolveLocalTimes } from '../tz.js';
+import { EVENT_CURRENCIES, eventCurrencyOr } from '../lib/currency.js';
 import { APP_MODULES, sanitizeModules } from '../app-modules.js';
 import { HOME_WIDGETS, TARGETS, DEFAULT_HOME, effectiveHome, effectiveDock, sanitizeHome } from '../app-home.js';
 import { loadBootstrap, loadSpeakers, loadExhibitorDirectory } from './attendee.js';
@@ -369,7 +370,10 @@ export default function tenantRoutes(pool) {
   });
 
   router.post('/events', requireTenantUser, async (req, res, next) => {
-    let { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template, meta_ads_enabled } = req.body;
+    let { title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city, venue_address, primary_color, accent_color, bg_color, surface_color, text_color, font_family, template, meta_ads_enabled, currency } = req.body;
+    if (currency && !EVENT_CURRENCIES.includes(currency)) {
+      return res.status(400).json({ error: `Currency must be one of ${EVENT_CURRENCIES.join(', ')}` });
+    }
     const { starts_at_local, ends_at_local } = req.body;
     if (!title || !slug) {
       return res.status(400).json({ error: 'title and slug are required' });
@@ -428,6 +432,7 @@ export default function tenantRoutes(pool) {
       // Registrations need a category and a badge to print from day one, even
       // if the tenant never opens Categories or the badge designer.
       await ensureDefaultAttendeeType(client, event.id);
+      await client.query(`INSERT INTO event_payment_settings (event_id, currency) VALUES ($1, $2)`, [event.id, eventCurrencyOr(currency)]);
 
       // meta_ads_enabled toggles the tenant-wide Meta ads capability (there's
       // one Meta ad account connection per tenant, not per event — see
@@ -913,6 +918,10 @@ export default function tenantRoutes(pool) {
         ]
       );
       const newEvent = newEvRows[0];
+      await client.query(
+        `INSERT INTO event_payment_settings (event_id, currency)
+         SELECT $1, COALESCE((SELECT currency FROM event_payment_settings WHERE event_id = $2), 'EGP')`,
+        [newEvent.id, src.id]);
 
       // Clone pages and sections
       const { rows: srcPages } = await client.query(

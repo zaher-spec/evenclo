@@ -15,6 +15,7 @@ import { STAND_TYPES } from '../booth-3d.js';
 import { buildArtworkTemplate } from '../packages/artwork-template.js';
 import { ensureExhibitorAttendeeType } from '../attendee-types.js';
 import { markEventPackageStale } from '../venue-build.js';
+import { eventCurrency } from '../lib/currency.js';
 
 export default function packagesRoutes(pool) {
   const router = express.Router();
@@ -377,14 +378,14 @@ export default function packagesRoutes(pool) {
     try {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
-      const { package_id, price = 0, currency = 'EGP', sales_mode = 'approval_first', quantity_limit } = req.body;
+      const { package_id, price = 0, sales_mode = 'approval_first', quantity_limit } = req.body;
       if (!await ownPackage(package_id, req.user.tenant_id)) return res.status(404).json({ error: 'Package not found' });
       if (!['instant', 'approval_first', 'bank_transfer'].includes(sales_mode)) return res.status(400).json({ error: 'Invalid sales mode' });
       if (Number(price) < 0) return res.status(400).json({ error: 'Price cannot be negative' });
       const { rows } = await pool.query(
         `INSERT INTO event_packages (event_id, package_id, price, currency, sales_mode, quantity_limit)
          VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [req.params.eventId, package_id, price, currency, sales_mode, quantity_limit ?? null]);
+        [req.params.eventId, package_id, price, req.body.currency || await eventCurrency(pool, ev.id), sales_mode, quantity_limit ?? null]);
       // First exhibit package on this event — make sure staff badges (routes/
       // exhibitor-portal.js) have an attendee type + template to print against.
       await ensureExhibitorAttendeeType(pool, req.params.eventId);
