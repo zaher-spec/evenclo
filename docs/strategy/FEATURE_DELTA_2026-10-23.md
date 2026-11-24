@@ -77,30 +77,7 @@ Proof: `dashboard-skin.css`, `portal-skin.css`, `shell.js`, `scripts/test-skin.m
 
 State of the working tree on branch `steering` at 2026-10-23. Do not describe any of these as available.
 
-### B1. Virtual venue (3D lobby with rooms)
-
-**Plain sentence.** Attendees walk a 3D lobby as a character, see each other, and enter exhibit halls, meeting rooms and webinar rooms; voice and camera when the operator wires a media server.
-
-Status: Uncommitted. Migration 097 (`virtual_venues`, `virtual_rooms`, `virtual_room_people`, `registrants.virtual_avatar`) is not applied on staging or production. Off per event until the organiser enables it (`enabled` default false). Not wired into either mobile app (web page only, works on phones).
-Proof: `virtual-venue.js`, `virtual-scene.js`, `virtual-client.js`, `virtual-renderer.js`, `virtual-realtime.js`, `virtual-config.js`, `routes/virtual.js`, `routes/virtual-admin.js`, `virtual-venue.html`, `scripts/test-virtual-venue.mjs`, `docs/VIRTUAL_VENUE.md`.
-
-What a buyer would get once released:
-- Fixed room types: one regular and one VIP exhibit hall, small meeting rooms (5 tables of 4), large (12 of 5), one webinar room per programme track.
-- Per-room access: everyone, or restricted by attendee type, exhibitor staff or a named list. Revoking access moves people out immediately.
-- Dropping a business card at a virtual stand creates an ordinary lead (`upsertInboundLead`).
-- Opt-out respected: people hidden from the directory walk in as "Guest".
-
-Limits:
-- **Single instance only.** Presence lives in memory. Until a shared bus (Redis pub/sub) exists, the gateway must run as one Cloud Run instance, ideally its own service with max-instances=1. Two people on different instances never see each other. This caps scale and availability.
-- Positions, presence and chat are not stored. Event chat is memory only (last 50 lines per event), with no moderation.
-- **Voice and camera are inert** until `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` are set. The hosting choice (LiveKit Cloud vs self-hosted vs peer-to-peer) is undecided. Voice has never been tested with real keys.
-- **No video streaming for webinars.** The webinar screen shows title, speakers and time, and embeds Q&A and polls. It is not a streaming product.
-- Frame rate on real phones and laptops is unmeasured (headless test was software-rendered).
-- Stand logos need CORS on their host or fall back to an initial.
-- One of 3 to 4 planned templates built; ad slots are organiser-uploaded only (no sponsor self-booking or metrics). One character (young woman) has only a front view.
-- `ws` added as a real dependency; `/virtual` route and `lib/public-files.js` allowlist changes are in the same uncommitted set. `test-public-files` fails until the new files are tracked (per `docs/STEERING_REPORTS.md`).
-
-### B2. Security hardening and race-condition fixes (uncommitted)
+### B1. Security hardening and race-condition fixes (uncommitted)
 
 Verified in the diff. Each is a fix, not a headline feature, but a security questionnaire may ask.
 
@@ -116,7 +93,7 @@ Verified in the diff. Each is a fix, not a headline feature, but a security ques
 
 Status: Uncommitted, not deployed. Until released, the profile's security section (rate limiting, "closed" July 2026 review) must not imply these are live. The profile's sentence "sign-in endpoints are rate-limited per IP and per account" is about tenant sign-in; the author/reviewer sign-in code fence is new here.
 
-### B3. Other uncommitted
+### B2. Other uncommitted
 
 `docs/MOBILE_APPS.md` (new doc, see mobile note below), `scripts/seed-demo-steering.mjs`, `scripts/cut-characters.py`, `docs/strategy/`. No buyer-facing capability.
 
@@ -150,16 +127,15 @@ Checked against code and CLAUDE.md. The profile lists these correctly at headlin
 
 ## D. Claims in the current profile that are now wrong or stale
 
-1. **Section 10, "No video streaming or virtual event hosting."** Still true of released code (no streaming; webinar rooms do not stream), but a virtual venue now exists uncommitted. The sentence "virtual event hosting" becomes false the day B1 ships. Rewrite as: no video streaming; a 3D virtual venue with proximity voice exists but is [released / not released] and depends on a media server the operator provides. Do not delete the no-streaming limit.
-2. **Source line "commit history through v3.18.0 (10 October 2026)".** Tags now run to v3.28.0 (2026-10-22). Update the date and tag range.
-3. **Section 3 table has no row for steering, the app home designer, or scientific submissions.** The "Engagement" row lists leaderboard, rewards store, trivia, photo wall and queues but not treasure hunts, bonuses or the steering feed. "Mobile apps" does not mention the organiser-designed home.
-4. **Roles inconsistency:** section 3 says "six-role team access", section 7 lists five. Code has six (A.C table).
-5. **Section 3 marks "two-factor sign-in and SSO" as plain ●.** SSO is available only where WorkOS is configured and an evenclo employee has created the tenant's connection. Mark it ◐ or word it "on request".
-6. **Section 7 "findings are closed" (July 2026 review).** Unverified here, and the uncommitted work shows a later hardening pass (trust-proxy fix, code-attempt limit, checkout race fixes, removed legacy registrant routes). Those are not released. Do not say the later items are fixed in production until they are tagged and deployed. Also reconsider "forged X-Forwarded-For" language: before the uncommitted fix, the per-IP rate limits could be bypassed by a forged header. The profile's "an attack spread across many addresses still cannot concentrate on one account" rests on per-account limits, which is still fair, but the per-IP limit wording should wait for the release.
-7. **Numbering:** the document has no section 8 although the checklist (items 2 and 7) refers to sections "6, 7, 8, 13" and the designer note to "1, 7, 8 and 9". Either a section was removed or the numbers need fixing.
-8. **Checklist item 5: "Platform availability of the apps is not raised at all (positioning decision, October 2026)."** Consistent with the owner's rule that public copy never says Android-only. Keep it. Note the internal conflict below.
-9. **"Roadmap: Parked, Facebook and Instagram advertising"** still accurate (Meta integration is mounted only with secrets; token health job has no cron). Add nothing here beyond that.
-10. **Section 4, "On-site is included" and "hall wifi will fail".** Still accurate; the new steering pushes depend on connectivity, and the virtual venue needs a live connection by design. Keep the offline claim scoped to check-in, lead capture and judging, not to every feature.
+1. **Source line "commit history through v3.18.0 (10 October 2026)".** Tags now run to v3.28.0 (2026-10-22). Update the date and tag range.
+2. **Section 3 table has no row for steering, the app home designer, or scientific submissions.** The "Engagement" row lists leaderboard, rewards store, trivia, photo wall and queues but not treasure hunts, bonuses or the steering feed. "Mobile apps" does not mention the organiser-designed home.
+3. **Roles inconsistency:** section 3 says "six-role team access", section 7 lists five. Code has six (A.C table).
+4. **Section 3 marks "two-factor sign-in and SSO" as plain ●.** SSO is available only where WorkOS is configured and an evenclo employee has created the tenant's connection. Mark it ◐ or word it "on request".
+5. **Section 7 "findings are closed" (July 2026 review).** Unverified here, and the uncommitted work shows a later hardening pass (trust-proxy fix, code-attempt limit, checkout race fixes, removed legacy registrant routes). Those are not released. Do not say the later items are fixed in production until they are tagged and deployed. Also reconsider "forged X-Forwarded-For" language: before the uncommitted fix, the per-IP rate limits could be bypassed by a forged header. The profile's "an attack spread across many addresses still cannot concentrate on one account" rests on per-account limits, which is still fair, but the per-IP limit wording should wait for the release.
+6. **Numbering:** the document has no section 8 although the checklist (items 2 and 7) refers to sections "6, 7, 8, 13" and the designer note to "1, 7, 8 and 9". Either a section was removed or the numbers need fixing.
+7. **Checklist item 5: "Platform availability of the apps is not raised at all (positioning decision, October 2026)."** Consistent with the owner's rule that public copy never says Android-only. Keep it. Note the internal conflict below.
+8. **"Roadmap: Parked, Facebook and Instagram advertising"** still accurate (Meta integration is mounted only with secrets; token health job has no cron). Add nothing here beyond that.
+9. **Section 4, "On-site is included" and "hall wifi will fail".** Still accurate; the new steering pushes depend on connectivity. Keep the offline claim scoped to check-in, lead capture and judging, not to every feature.
 
 Internal inconsistency to resolve before anyone quotes the apps: `docs/MOBILE_APPS.md` says both apps are "built from one codebase for iOS and Android". The owner's memory records that iOS is unbuildable (no Apple account) and that Android is APK-only. The doc's own text also describes Android App Links only. Public copy must follow the owner's rule (say neither "Android-only" nor list iOS as a limitation), and nothing may claim a store listing or an iOS build exists. That doc is uncommitted; fix the sentence before it is committed.
 

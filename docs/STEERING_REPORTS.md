@@ -58,7 +58,6 @@ Every number below comes from the simulated event (`scripts/simulate-steering-ev
   - Green: `test-gate-scope` (158), `test-skin` (13), `test-inline-js` (24), `test-registrants-columns`, `test-migrate`, `test-meeting-tables` (10), `test-session-recommendations`, `test-leaderboard`.
   - Failing before steering existed, unchanged by it:
     - `test-meetings`: 4 bulk-schedule and registration-pick cases.
-    - `test-public-files`: `virtual-venue.js` is untracked.
     - `test-shell-search`: "App tabs" on `app-settings.html`.
   - The new steering search entries pass.
 
@@ -189,7 +188,7 @@ How the revision was chosen. On one replay, prototype A (learned per-person walk
 ### Tests
 - `test-steering.mjs` **33** (added: `chooseSteered` invariants, Newcombe's published example, the tiny-arm case, a PI step change); `test-steering-sim.mjs` **14**; `test-steering-fence.mjs` **130 checks**, including that it catches each bad statement shape; `test-steering-routes.mjs` **35** (P2 adds goals, feed, holdout shadows, dismissals, fatigue, Your day, the report and CSV).
 - Existing suites green: `test-gate-scope` 159, `test-skin`, `test-inline-js` 24, `test-registrants-columns` (91 statements), `test-migrate`, `test-app-home-layout` 14, `test-session-recommendations`, `test-leaderboard`, `test-earn-swap`. App: `test-parses` (87 files) and `test-i18n` (672 Arabic entries).
-- Unchanged pre-existing failures: `test-meetings` (4), `test-public-files` (untracked `virtual-venue.js`), `test-shell-search` ("App tabs").
+- Unchanged pre-existing failures: `test-meetings` (4), `test-shell-search` ("App tabs").
 - **Bugs found by the tests and simulation, and fixed:**
 
 | Bug | Fix |

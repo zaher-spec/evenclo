@@ -339,7 +339,7 @@ sub-processor list]`
 A profile that only lists capabilities reads as marketing. These limits are stated on
 purpose.
 
-- **No video streaming and, in the current release, no virtual event hosting.** The
+- **No video streaming and no virtual event hosting.** The
   programme, polls and Q&A run in the room.
 - **We never hold an exhibitor's sales money.** A booth's checkout settles into the
   exhibitor's own payment gateway. Refunds are recorded with us and carried out in
@@ -350,11 +350,6 @@ purpose.
 ---
 
 ## 11 · Roadmap
-
-**In development, not released.** A 3D virtual venue: attendees walk a lobby as a
-character and enter exhibit halls, meeting rooms and webinar rooms. Voice will need a
-media server, and webinar rooms will not stream video. It is not available and should
-not be offered.
 
 **Parked.** Facebook and Instagram advertising integration.
 
@@ -420,7 +415,7 @@ Thirty minutes, screen shared, on your own event, in Arabic or English.
    on production.
 5. **Steering.** No result, percentage or simulated figure appears anywhere. It has
    not run at a live event.
-6. **Nothing unreleased has crept in.** No virtual venue outside section 11, and no
+6. **Nothing unreleased has crept in.** No
    security change that is not in a deployed release.
 7. **Nothing parked has crept in.** No Meta advertising and no named CRM connector,
    anywhere in the designed document.

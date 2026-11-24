@@ -682,7 +682,7 @@ and the human docs' Status reflects it.
   - **Fix:** `steering_enabled` / `steering_settings` are NOT in the `PATCH /events/:id` whitelist. Add both to the list in `routes/tenant.js` (~537, next to `gamification_enabled`).
   - **Fix:** `steering.html` does not go in `lib/public-files.js`: root `*.html` pages are allowed by pattern. Only a browser-loaded JS module needs listing.
   - **Fix:** `meetings_protected` needs adding to the session PATCH `map` in `routes/program.js` (~263), as `meetings_protected: 'meetings_protected'`.
-  - Baseline before any steering code (do not count these against steering): `test-meetings.mjs` has 4 failing bulk-schedule/registration cases; `test-public-files.mjs` fails `listed virtual-venue.js exists` because that file is still untracked. Everything else in §3 is green.
+  - Baseline before any steering code (do not count these against steering): `test-meetings.mjs` has 4 failing bulk-schedule/registration cases. Everything else in §3 is green.
   - The data stand-in's sources and parameters are in `docs/STEERING_DATA.md`. Field adoption is 0.014–0.087, below the 0.10 `adoptionPrior` mean, so simulate caps at the sweep values.
 
 - **2026-10-20 — P0 done (PROVISIONAL).** Built as planned, with these deviations:

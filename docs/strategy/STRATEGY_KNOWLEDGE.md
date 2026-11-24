@@ -41,7 +41,7 @@ Wu, "Foundations of entrepreneurial strategy" (Strategic Management Journal,
 2019): founders face several equally good options and cannot learn enough to
 rank them without committing to one, so choosing is the work. [study]
 → evenclo has built for trade shows, conferences, career fairs, real-estate
-launches, scientific congresses, virtual venues and attendee steering. Each is a
+launches, scientific congresses and attendee steering. Each is a
 plausible business. At pre-seed, most of them have to wait.
 
 **Most failures are premature scaling or no market.** Startup Genome (2011,

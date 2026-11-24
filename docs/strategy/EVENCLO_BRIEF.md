@@ -52,7 +52,7 @@ or managed by an evenclo project manager.
 - **Vertical modules:** career fairs (CVs, jobs, interview tables, hiring
   report); real-estate launches (3D property explorer, unit reservation);
   scientific congresses (abstract submission, blinded review, judging, abstract
-  book, e-posters); a 3D virtual venue with proximity voice.
+  book, e-posters).
 - **Attendee steering** (shipped v3.24 to v3.26, off by default per event): the
   organiser sets goals (fill a session, hold day two, send visitors to stands),
   and a capped share of each attendee's feed and up to two pushes a day serve

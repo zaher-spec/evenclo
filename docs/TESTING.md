@@ -171,9 +171,6 @@ node scripts/test-gate-scope.mjs     # a router's role gate judges only its own
 node scripts/test-public-files.mjs   # the root static handler serves only
                                      # lib/public-files.js's allowlist: everything
                                      # the browser loads is on it, the server is not
-node scripts/test-virtual-venue.mjs  # virtual venue: room limits, the access rule,
-                                     # every door/seat/stand reachable, the move
-                                     # fence, who you hear, ticket + LiveKit token
 node scripts/test-checkout-race.mjs  # the last seat and a single-use code under
                                      # six simultaneous checkouts: one wins
 node scripts/test-pricing.mjs        # price steps by date and count, group rate,
