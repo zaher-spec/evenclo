@@ -257,7 +257,9 @@ export default function adminRoutes(pool) {
       const { rows } = await pool.query(
         `SELECT v.*, d.id AS demo_request_id, d.name AS lead_name
            FROM site_visits v
-           LEFT JOIN demo_requests d ON d.visitor_id = v.visitor_id
+           LEFT JOIN LATERAL (SELECT id, name FROM demo_requests
+                               WHERE visitor_id = v.visitor_id
+                               ORDER BY created_at DESC LIMIT 1) d ON true
           ORDER BY v.created_at DESC
           LIMIT 1000`);
       res.json(rows);

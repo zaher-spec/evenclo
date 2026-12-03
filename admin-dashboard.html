@@ -250,6 +250,7 @@
     <nav class="nav">
       <button id="nav-tenants" aria-current="true">Tenants</button>
       <button id="nav-demo">Demo requests<span id="demo-open-count" class="count hidden"></span></button>
+      <button id="nav-visits">Site visits</button>
       <button id="nav-beacons">Beacon fleet</button>
     </nav>
     <span class="who">
@@ -319,6 +320,13 @@
         </div>
       </div>
       <div id="demo-table-wrap"></div>
+    </div>
+
+    <!-- ---- site visits view ---- -->
+    <div id="view-visits" class="hidden">
+      <div class="panel-header"><h2>Site visits</h2></div>
+      <p class="sub" style="margin:-8px 0 16px;">Page views on evenclo.com, newest first (latest 1,000). Visitors who send Global Privacy Control or Do Not Track are not recorded. Heatmaps and recordings are in Microsoft Clarity.</p>
+      <div id="visits-table-wrap"></div>
     </div>
 
     <!-- ---- beacon fleet view ---- -->
@@ -851,14 +859,54 @@ function showView(name) {
   document.getElementById('view-tenant-detail').classList.toggle('hidden', name !== 'detail');
   document.getElementById('view-demo-requests').classList.toggle('hidden', name !== 'demo');
   document.getElementById('view-beacons').classList.toggle('hidden', name !== 'beacons');
+  document.getElementById('view-visits').classList.toggle('hidden', name !== 'visits');
   document.getElementById('nav-tenants').setAttribute('aria-current', String(name === 'tenants' || name === 'detail'));
   document.getElementById('nav-demo').setAttribute('aria-current', String(name === 'demo'));
   document.getElementById('nav-beacons').setAttribute('aria-current', String(name === 'beacons'));
+  document.getElementById('nav-visits').setAttribute('aria-current', String(name === 'visits'));
 }
 
 document.getElementById('nav-tenants').addEventListener('click', () => loadTenants());
 document.getElementById('nav-demo').addEventListener('click', () => loadDemoRequests());
 document.getElementById('nav-beacons').addEventListener('click', () => loadBeacons());
+document.getElementById('nav-visits').addEventListener('click', () => loadSiteVisits());
+
+// ---------- site visits ----------
+
+async function loadSiteVisits() {
+  showView('visits');
+  const wrap = document.getElementById('visits-table-wrap');
+  wrap.innerHTML = '<div class="empty-state"><p>Loading site visits…</p></div>';
+  let visits;
+  try {
+    visits = await api('/site-visits');
+  } catch (err) {
+    wrap.innerHTML = `<div class="empty-state"><p>Couldn't load site visits: ${escapeHtml(err.message)}</p></div>`;
+    return;
+  }
+  if (!visits.length) {
+    wrap.innerHTML = '<div class="empty-state"><p>No visits recorded yet.</p></div>';
+    return;
+  }
+  const secs = ms => ms < 60000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60000)}m ${Math.round(ms % 60000 / 1000)}s`;
+  wrap.innerHTML = `
+    <table>
+      <thead><tr><th>When</th><th>Page</th><th>Time</th><th>Scrolled</th><th>From</th><th>Clicked</th><th>Visitor</th></tr></thead>
+      <tbody>
+        ${visits.map(v => `
+          <tr>
+            <td>${new Date(v.created_at).toLocaleString()}</td>
+            <td>${escapeHtml(v.path)}${v.query ? '<br><span class="sub">' + escapeHtml(v.query) + '</span>' : ''}</td>
+            <td>${secs(v.active_ms)}</td>
+            <td>${v.max_scroll}%</td>
+            <td>${escapeHtml(v.referrer || 'Direct')}</td>
+            <td>${(v.events || []).map(e => escapeHtml(e.text || e.href || e.el)).join(' → ') || '—'}</td>
+            <td>${v.lead_name ? '<strong>' + escapeHtml(v.lead_name) + '</strong>' : escapeHtml(v.visitor_id.slice(0, 8))}<br><span class="sub">${escapeHtml(v.tz || '')}</span></td>
+          </tr>
+        `).join('')}
+      </tbody>
+    </table>`;
+}
 
 // ---------- beacon fleet ----------
 
