@@ -30,6 +30,14 @@ graphify-out/
 ROADMAP.md
 evenclo-services.pdf
 PRODUCT.md
+# Internal docs: kept on disk, not on GitHub
+BROCHURE.md
+COMPANY-PROFILE.md
+CSS_CUSTOM_PROPERTIES.md
+ENTERPRISE-GAP-ANALYSIS.md
+SALES-DECK.md
+WHATS-DONE.md
+improvement.md
 # scripts/preview-template.mjs output
 preview-*.html
 meridian
