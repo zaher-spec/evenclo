@@ -1083,7 +1083,7 @@ function renderDemoTable() {
           <tr class="clickable" data-id="${escapeHtml(d.id)}">
             <td>${escapeHtml(d.name)}</td>
             <td>${escapeHtml(d.company || '—')}</td>
-            <td>${escapeHtml(d.email)}</td>
+            <td>${escapeHtml(d.email || d.phone || '—')}</td>
             <td>${d.lang === 'ar' ? 'العربية' : 'EN'}</td>
             <td><span class="pill pill-${escapeHtml(d.status)}">${escapeHtml(d.status)}</span></td>
             <td>${new Date(d.created_at).toLocaleDateString()}</td>
@@ -1112,7 +1112,7 @@ function openDemoDetail(id) {
   const modal = openModal(`
     <h3>${escapeHtml(d.name)}</h3>
     <p class="sub">
-      <a href="mailto:${escapeHtml(d.email)}">${escapeHtml(d.email)}</a>
+      ${d.email ? `<a href="mailto:${escapeHtml(d.email)}">${escapeHtml(d.email)}</a>` : '<strong>WhatsApp only, no email</strong>'}
       ${d.phone ? ' · ' + escapeHtml(d.phone) : ''}
       ${d.company ? ' · ' + escapeHtml(d.company) : ''}
     </p>

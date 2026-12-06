@@ -76,6 +76,17 @@ t('bad email is 400 with { error }', r3.status === 400 && (await r3.json()).erro
 const r3b = await post({ name: '   ', email: mail('noname') });
 t('blank name is 400', r3b.status === 400 && !(await row(mail('noname'))));
 
+// ---- 3b. a WhatsApp-only lead: a number, no address (or the old placeholder address) ----
+const r3c = await post({ name: 'Wa Only', phone: '+20 100 123 4567', message: 'wa', source: 'waonly-' + RUN });
+const waRow = (await pool.query('SELECT * FROM demo_requests WHERE source = $1', ['waonly-' + RUN])).rows[0];
+t('phone-only lead is stored with a null email', r3c.status === 200 && waRow && waRow.email === null && waRow.phone === '+20 100 123 4567');
+const r3d = await post({ name: 'Wa Old', email: '201001234567@whatsapp.invalid', phone: '+201001234567', source: 'waold-' + RUN });
+const waOld = (await pool.query('SELECT * FROM demo_requests WHERE source = $1', ['waold-' + RUN])).rows[0];
+t('the @whatsapp.invalid placeholder is stored as no email', r3d.status === 200 && waOld && waOld.email === null);
+const r3e = await post({ name: 'Nothing', phone: '12' });
+t('neither an email nor a real phone number is 400', r3e.status === 400);
+await pool.query("DELETE FROM demo_requests WHERE source LIKE 'wa%-' || $1", [RUN]);
+
 // ---- 4. rate limit: 5 an hour per IP ----
 const IP = `10.55.${(Date.now() >> 8) % 250}.${(Date.now() % 250)}`;
 await pool.query(`DELETE FROM rate_limit_counters WHERE bucket = $1`, [`demo-request:${IP}`]);

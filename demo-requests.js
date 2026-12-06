@@ -43,15 +43,20 @@ function notifyHtml({ name, email, company, phone, message, lang, source }) {
 // answer rather than blow up.
 export function normalizeLead(body) {
   const name = clamp(body?.name, 120);
-  const email = clamp(body?.email, 200);
+  const phone = clamp(body?.phone, 40);
+  // evenclo.com used to send a WhatsApp-only lead as <digits>@whatsapp.invalid because the
+  // API wanted an email; that placeholder still means "no email".
+  const rawEmail = clamp(body?.email, 200);
+  const email = rawEmail && !/@whatsapp\.invalid$/i.test(rawEmail) ? rawEmail : null;
+  const phoneDigits = (phone || '').replace(/\D/g, '').length;
   if (!name) return { error: 'Name is required' };
-  if (!isEmail(email)) return { error: 'A valid email is required' };
+  if (email ? !isEmail(email) : phoneDigits < 7) return { error: 'A valid email is required' };
   return {
     lead: {
       name,
-      email: email.toLowerCase(),
+      email: email ? email.toLowerCase() : null,
       company: clamp(body?.company, 160),
-      phone: clamp(body?.phone, 40),
+      phone,
       message: clamp(body?.message, 2000),
       lang: body?.lang === 'ar' ? 'ar' : 'en',
       source: clamp(body?.source, 40),
@@ -77,7 +82,7 @@ export async function createDemoRequest(pool, lead, ip) {
 
   // The tour's gate: the visitor gets their own link back. Not awaited, same
   // reason as the notification; sendRawEmail reports its own failures.
-  if (lead.source === 'tour') sendRawEmail({ toEmail: lead.email, toName: lead.name, ...welcomeEmail(lead) }).catch(() => {});
+  if (lead.source === 'tour' && lead.email) sendRawEmail({ toEmail: lead.email, toName: lead.name, ...welcomeEmail(lead) }).catch(() => {});
 
   return rows[0].id;
 }
