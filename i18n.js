@@ -718,7 +718,7 @@ const AR = {
   'every event, handled': 'كل فعالية، بين يديك',
   'every event, handled. Registration, ticketing, badging and check-in in one place.': 'كل فعالية، بين يديك. التسجيل والتذاكر والشارات وتسجيل الحضور في مكان واحد.',
   'evenclo is how teams run events on the ground — registration, ticketing, badging and check-in, floor plans and live analytics, in one place. These guides walk through every part of it, step by step.': 'evenclo هي الطريقة التي تدير بها الفرق فعالياتها على الأرض — التسجيل والتذاكر والشارات وتسجيل الحضور ومخططات القاعات والتحليلات الحية، في مكان واحد. هذه الأدلة تشرح كل جزء منها، خطوة بخطوة.',
-  'Step-by-step guides for running your event on evenclo — registration, tickets, attendees, badges, check-in, exhibitors and reports.': 'أدلة خطوة بخطوة لإدارة فعاليتك على evenclo — التسجيل والتذاكر والحضور والشارات وتسجيل الدخول والعارضون والتقارير.',
+  'Step-by-step guides for running your event on evenclo: registration and tickets, attendees, badges, check-in, exhibitors, reports and team permissions.': 'أدلة خطوة بخطوة لإدارة فعاليتك على evenclo: التسجيل والتذاكر، والزوار، والشارات، وتسجيل الحضور، والعارضون، والتقارير، وصلاحيات أعضاء فريقك.',
   'browse by category': 'تصفح حسب القسم',
   'For organizers': 'للمنظمين',
   'For your exhibitors': 'لعارضيك',

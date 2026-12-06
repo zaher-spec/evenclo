@@ -66,6 +66,58 @@ const CAT_BY_KEY = new Map(CATEGORIES.map(c => [c.key, c]));
 export const catLabel = (cat, lang) => (lang === 'ar' && cat.ar) || cat.en;
 const catBlurb = (cat, lang) => (cat.blurb && (cat.blurb[lang] || cat.blurb.en)) || '';
 
+// ── meta descriptions ──────────────────────────────────────────────────────
+// Search consoles flag descriptions under ~120 chars as too short, and a one-line
+// summary is usually 50-90. Fill to <=160 from the page's own content: the
+// summary first, then whole sentences of the body (articles) or the titles of the
+// guides inside (categories). Cut at a word boundary with an ellipsis only when a
+// sentence would overflow, so no description ever stops mid-word.
+export const META_MAX = 160;
+const META_MIN_FILL = 150;
+
+function fitDescription(parts) {
+  let out = '';
+  for (const part of parts) {
+    const next = out ? `${out} ${part}` : part;
+    if (next.length <= META_MAX) { out = next; continue; }
+    if (out.length >= META_MIN_FILL) break;
+    const room = META_MAX - (out ? out.length + 1 : 0) - 1;
+    const cut = next.slice(out ? out.length + 1 : 0, (out ? out.length + 1 : 0) + room + 1).replace(/\s+\S*$/, '').replace(/[\s,;:.،؛-]+$/, '');
+    out = (out ? `${out} ` : '') + cut + '…';
+    break;
+  }
+  return out;
+}
+
+const plainText = (md) => md
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+  .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/[*`]/g, '');
+
+// Sentences of the first prose paragraphs; headings, lists, callouts and images skipped.
+function bodySentences(body) {
+  const sentences = [];
+  for (const block of body.split(/\r?\n\s*\r?\n/)) {
+    const text = plainText(block.trim()).replace(/\s+/g, ' ');
+    if (!text || /^(#|>|-{3}|[-*]\s|\d+\.\s|!)/.test(block.trim())) continue;
+    sentences.push(...(text.match(/[^.!?؟]+[.!?؟]+(?=\s|$)|[^.!?؟]+$/g) || []).map(x => x.trim()));
+    if (sentences.length >= 6) break;
+  }
+  return sentences;
+}
+
+export function articleDescription(a) {
+  const summary = a.summary.trim();
+  return fitDescription([summary, ...bodySentences(a.body)]);
+}
+
+export function categoryDescription(g, lang) {
+  const titles = g.articles.filter(a => !a.untranslated).map(a => a.title);
+  const lead = lang === 'ar' ? 'تشمل الأدلة:' : 'Guides include:';
+  const list = titles.length ? `${lead} ${titles.join(lang === 'ar' ? '، ' : ', ')}.` : '';
+  return fitDescription([catBlurb(g.cat, lang), list, ...g.articles.map(x => x.summary)].filter(Boolean));
+}
+
 // ── frontmatter + loading ──────────────────────────────────────────────────
 // Deliberately not YAML: `key: value` lines between --- fences. Everything we
 // need is a string or a comma list, and a YAML dependency for that would be
@@ -814,7 +866,7 @@ export function renderKbHome(lang) {
 
   return shell(lang, {
     title: t(lang, 'evenclo help center'),
-    description: t(lang, 'Step-by-step guides for running your event on evenclo — registration, tickets, attendees, badges, check-in, exhibitors and reports.'),
+    description: t(lang, 'Step-by-step guides for running your event on evenclo: registration and tickets, attendees, badges, check-in, exhibitors, reports and team permissions.'),
     canonical: 'https://knowledge.evenclo.com/',
     body,
   });
@@ -845,7 +897,7 @@ export function renderKbArticle(lang, a) {
   const url = `${KB_ORIGIN}/a/${a.slug}`;
   return shell(lang, {
     title: `${a.title} — ${t(lang, 'evenclo help center')}`,
-    description: a.summary,
+    description: articleDescription(a),
     canonical: url,
     // 128 guides is the largest indexable surface either property has, and it
     // was carrying no structured data at all. TechArticle rather than Article:
@@ -859,7 +911,7 @@ export function renderKbArticle(lang, a) {
           '@type': 'TechArticle',
           '@id': `${url}#article`,
           headline: a.title,
-          description: a.summary,
+          description: articleDescription(a),
           inLanguage: lang,
           articleSection: catLabel(cat, lang),
           keywords: a.keywords || undefined,
@@ -899,7 +951,7 @@ export function renderKbCategory(lang, catKey) {
   const url = `${KB_ORIGIN}/c/${g.cat.key}`;
   return shell(lang, {
     title: `${catLabel(g.cat, lang)} — ${t(lang, 'evenclo help center')}`,
-    description: catBlurb(g.cat, lang),
+    description: categoryDescription(g, lang),
     canonical: url,
     jsonLd: {
       '@context': 'https://schema.org',
@@ -908,7 +960,7 @@ export function renderKbCategory(lang, catKey) {
           '@type': 'CollectionPage',
           '@id': `${url}#page`,
           name: catLabel(g.cat, lang),
-          description: catBlurb(g.cat, lang),
+          description: categoryDescription(g, lang),
           url,
           inLanguage: lang,
         },

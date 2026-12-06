@@ -16,7 +16,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CATEGORIES, mdToHtml, getArticle, allArticles, byCategory, searchIndex, captureList, loadErrors, renderKbHome, renderKbArticle, renderKbCategory, renderKbNotFound, renderSitemap,
+  CATEGORIES, mdToHtml, getArticle, allArticles, byCategory, searchIndex, captureList, loadErrors, renderKbHome, renderKbArticle, renderKbCategory, renderKbNotFound, renderSitemap, META_MAX,
 } from '../kb-renderer.js';
 import { dirFor } from '../i18n.js';
 
@@ -450,6 +450,27 @@ t('the sitemap lists both language URLs, each with the full xhtml:link pair', ()
   const urlCount = (xml.match(/<url>/g) || []).length;
   assert.equal((xml.match(/hreflang="ar"/g) || []).length, urlCount);
   assert.equal((xml.match(/hreflang="x-default"/g) || []).length, urlCount);
+});
+
+
+console.log('\nkb: meta descriptions');
+
+// Bing Webmaster flags descriptions under ~120 chars; 11 help pages shipped that
+// way because the description was the one-line summary / category blurb.
+t('every help page description is 120-160 characters, EN and AR', () => {
+  const descriptionOf = (html) => /<meta name="description" content="([^"]*)"/.exec(html)[1]
+    .replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+  const bad = [];
+  for (const lang of ['en', 'ar']) {
+    const pages = [['home', renderKbHome(lang)]];
+    for (const g of byCategory(lang)) pages.push([`/c/${g.cat.key}`, renderKbCategory(lang, g.cat.key)]);
+    for (const a of allArticles(lang)) pages.push([`/a/${a.slug}`, renderKbArticle(lang, a)]);
+    for (const [name, html] of pages) {
+      const n = descriptionOf(html).length;
+      if (n < 120 || n > META_MAX) bad.push(`${lang} ${name} (${n})`);
+    }
+  }
+  assert.deepEqual(bad, []);
 });
 
 console.log(`\n${pass} passed${process.exitCode ? ', with failures above' : ''}\n`);
