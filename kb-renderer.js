@@ -945,10 +945,17 @@ export function renderKbNotFound(lang) {
   return shell(lang, { title: t(lang, 'Guide not found'), body });
 }
 
+// Every URL is listed once per language, each entry carrying xhtml:link
+// alternates for the whole pair (itself included) to match the page's own
+// hreflang. Arabic is the same path with ?lang=ar, escaped for XML by esc().
 export function renderSitemap(base = 'https://knowledge.evenclo.com') {
-  const urls = ['/', ...byCategory('en').map(g => `/c/${g.cat.key}`), ...allArticles('en').map(a => `/a/${a.slug}`)];
+  const paths = ['/', ...byCategory('en').map(g => `/c/${g.cat.key}`), ...allArticles('en').map(a => `/a/${a.slug}`)];
+  const entry = (loc, p) => `  <url><loc>${esc(loc)}</loc>`
+    + `<xhtml:link rel="alternate" hreflang="en" href="${esc(base + p)}"/>`
+    + `<xhtml:link rel="alternate" hreflang="ar" href="${esc(`${base}${p}?lang=ar`)}"/>`
+    + `<xhtml:link rel="alternate" hreflang="x-default" href="${esc(base + p)}"/></url>`;
   return '<?xml version="1.0" encoding="UTF-8"?>\n'
-    + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-    + urls.map(u => `  <url><loc>${esc(base + u)}</loc></url>`).join('\n')
+    + '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+    + paths.flatMap(p => [entry(base + p, p), entry(`${base}${p}?lang=ar`, p)]).join('\n')
     + '\n</urlset>\n';
 }

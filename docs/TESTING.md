@@ -165,6 +165,8 @@ node scripts/test-demo-tour.mjs      # evenclo.com tour: step keys match landing
 node scripts/test-rate-keys.mjs      # attendee-facing limits key on the PERSON:
                                      # a hall's wifi is one IP; a forged ?t= on a
                                      # public route is still the IP's bucket
+node scripts/test-robots.mjs         # which hosts answer Disallow: / (dashboard, api,
+                                     # all of staging) and which never do
 node scripts/test-gate-scope.mjs     # a router's role gate judges only its own
                                      # routes (auth.js#ownRoutes): the real routers
                                      # in server.js order, per role, no database

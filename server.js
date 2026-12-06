@@ -13,7 +13,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import { resolveEvent, requireTenantUser, roleGate, readToken } from './auth.js';
-import { baseDomain } from './lib/deployment.js';
+import { baseDomain, isNoCrawlHost } from './lib/deployment.js';
 import { isPublicPath } from './lib/public-files.js';
 import { readdirSync } from 'fs';
 import adminRoutes from './routes/admin.js';
@@ -240,6 +240,14 @@ app.use((req, res, next) => {
     return res.redirect(301, `https://${baseDomain()}${req.originalUrl}`);
   }
   next();
+});
+
+// ---------- robots.txt for the app, API and staging hosts ----------
+// Above everything host-specific so no later mount can answer first. Event
+// subdomains and production's other hosts fall through (next) untouched.
+app.get('/robots.txt', (req, res, next) => {
+  if (!isNoCrawlHost(req.hostname)) return next();
+  res.type('text/plain').send('User-agent: *\nDisallow: /\n');
 });
 
 // ---------- dashboard subdomain root redirect ----------

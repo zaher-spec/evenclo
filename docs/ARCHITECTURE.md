@@ -3019,3 +3019,8 @@ hosts, not the apex. Do not rename it back, and point any new monitor here.
 
 `lib/meta/*` and `routes/meta*.js` (OAuth, token refresh/health job in `jobs/meta-token-health.js`, ad account connections, insights, creatives, targeting sync, a `mirror-db` cache) are mounted at `/dashboard/api/meta`, but only when the Meta secrets are configured (`lib/meta/config.js#assertMetaConfig`) — treat as work in progress, not a live feature, unless told otherwise. `jobs/meta-token-health.js#runMetaTokenHealth` is written but has no `/internal/cron/*` endpoint calling it, so token refresh does not actually run.
 
+
+## Help-centre SEO and robots.txt
+
+- The help centre (`kb-renderer.js`, `routes/knowledge.js`) has one URL per language: Arabic is the same path with `?lang=ar`. Each page canonicalises to **itself** and carries `hreflang` en / ar / x-default for the pair. The sitemap lists both URLs per page with `xhtml:link` alternates. `scripts/test-kb.mjs` holds all three.
+- `/robots.txt` answering `User-agent: *` / `Disallow: /` is decided by `lib/deployment.js#isNoCrawlHost`: `dashboard.<base>`, `api.<base>`, and every host when `BASE_DOMAIN` is not `evenclo.com` (staging). Event subdomains, the apex and `knowledge` are never matched (knowledge serves its own `Allow: /` file). The route is in `server.js` above the host-specific mounts; `scripts/test-robots.mjs` guards it. Dashboard `.html` pages stay `noindex` by header, since a Disallowed URL is never re-read by Google.

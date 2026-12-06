@@ -430,4 +430,26 @@ t('hreflang is absolute, reciprocal and self-referencing', () => {
   }
 });
 
+t('an Arabic article canonicalises to its own ?lang=ar URL, paired with en and x-default', () => {
+  const slug = allArticles('ar')[0].slug;
+  const page = renderKbArticle('ar', getArticle('ar', slug));
+  const u = `https://knowledge.evenclo.com/a/${slug}`;
+  assert.ok(page.includes(`rel="canonical" href="${u}?lang=ar"`));
+  assert.ok(page.includes(`hreflang="en" href="${u}"`));
+  assert.ok(page.includes(`hreflang="ar" href="${u}?lang=ar"`));
+  assert.ok(page.includes(`hreflang="x-default" href="${u}"`));
+  assert.ok(renderKbHome('ar').includes('rel="canonical" href="https://knowledge.evenclo.com/?lang=ar"'));
+});
+
+t('the sitemap lists both language URLs, each with the full xhtml:link pair', () => {
+  const xml = renderSitemap('https://knowledge.evenclo.com');
+  assert.match(xml, /xmlns:xhtml="http:\/\/www\.w3\.org\/1999\/xhtml"/);
+  const slug = allArticles('en')[0].slug;
+  const u = `https://knowledge.evenclo.com/a/${slug}`;
+  assert.ok(xml.includes(`<loc>${u}</loc>`) && xml.includes(`<loc>${u}?lang=ar</loc>`));
+  const urlCount = (xml.match(/<url>/g) || []).length;
+  assert.equal((xml.match(/hreflang="ar"/g) || []).length, urlCount);
+  assert.equal((xml.match(/hreflang="x-default"/g) || []).length, urlCount);
+});
+
 console.log(`\n${pass} passed${process.exitCode ? ', with failures above' : ''}\n`);
