@@ -31,6 +31,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { t, dirFor, LANGS } from './i18n.js';
 import { scriptJson } from './script-json.js';
+import { baseDomain } from './lib/deployment.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -65,6 +66,78 @@ export const CATEGORIES = [
 const CAT_BY_KEY = new Map(CATEGORIES.map(c => [c.key, c]));
 export const catLabel = (cat, lang) => (lang === 'ar' && cat.ar) || cat.en;
 const catBlurb = (cat, lang) => (cat.blurb && (cat.blurb[lang] || cat.blurb.en)) || '';
+
+// ── links to the marketing site ────────────────────────────────────────────
+// Each article links to the one evenclo.com page that sells what it explains.
+// Labels match that page's own nav label in evenclo-landing/content.
+const SITE_PAGES = {
+  'overview':               { en: 'What evenclo does', ar: 'ماذا يقدّم evenclo' },
+  'event-pages':            { en: 'Event pages', ar: 'صفحات الفعالية' },
+  'registration-forms':     { en: 'Registration forms', ar: 'نماذج التسجيل' },
+  'tickets-payments':       { en: 'Tickets & payments', ar: 'التذاكر والمدفوعات' },
+  'invitations':            { en: 'Invitations', ar: 'الدعوات' },
+  'exhibitor-applications': { en: 'Exhibitor applications', ar: 'طلبات العارضين' },
+  'floor-plan':             { en: 'Floor plan', ar: 'المخطط الأرضي' },
+  'share-cards':            { en: 'Share cards', ar: 'بطاقات المشاركة' },
+  'abstracts-submissions':  { en: 'Abstracts & reviews', ar: 'الملخصات والتحكيم' },
+  'group-registration':     { en: 'Group registration', ar: 'التسجيل الجماعي' },
+  'check-in':               { en: 'Check-in', ar: 'تسجيل الدخول' },
+  'badges-print-kiosk':     { en: 'Badges & print kiosk', ar: 'الشارات وكشك الطباعة' },
+  'lead-capture':           { en: 'Lead capture', ar: 'التقاط العملاء' },
+  'meetings':               { en: '1:1 meetings', ar: 'اجتماعات ثنائية' },
+  'whatsapp-campaigns':     { en: 'WhatsApp campaigns', ar: 'حملات واتساب' },
+  'seating':                { en: 'Seating', ar: 'الجلوس' },
+  'engagement':             { en: 'Engagement & points', ar: 'التفاعل والنقاط' },
+  'venue-maps':             { en: 'Venue maps', ar: 'خرائط المكان' },
+  'door-sales':             { en: 'Sale at the door', ar: 'البيع عند الباب' },
+  'networking':             { en: 'Networking & matchmaking', ar: 'التواصل والمطابقة' },
+  'programme-sessions':     { en: 'Programme & sessions', ar: 'البرنامج والجلسات' },
+  'surveys':                { en: 'Surveys', ar: 'الاستبيانات' },
+  'certificates':           { en: 'Certificates', ar: 'الشهادات' },
+  'reports':                { en: 'Reports', ar: 'التقارير' },
+  'data-export':            { en: 'Data export', ar: 'تصدير البيانات' },
+  'webhooks-api':           { en: 'Webhooks & API', ar: 'الويب هوك وواجهة البرمجة' },
+  'speaker-portal':         { en: 'Speaker portal', ar: 'بوابة المتحدثين' },
+  'security-access':        { en: 'Security & access', ar: 'الأمان والصلاحيات' },
+};
+
+const SITE_PAGE_BY_CATEGORY = {
+  'getting-started': 'overview', website: 'event-pages', registration: 'registration-forms',
+  attendees: 'registration-forms', invitations: 'invitations', onsite: 'check-in',
+  program: 'programme-sessions', submissions: 'abstracts-submissions', exhibitors: 'exhibitor-applications',
+  networking: 'networking', engagement: 'engagement', venue: 'venue-maps', app: 'engagement',
+  marketing: 'whatsapp-campaigns', reports: 'reports', 'exhibitor-guide': 'lead-capture', developers: 'webhooks-api',
+};
+
+// Where an article's slug says more than its category. First match wins.
+const SITE_PAGE_BY_SLUG = [
+  [/^(sign-in|single-sign-on|two-step-sign-in|roles-permissions|invite-team|attendees-(audit|gdpr))$/, 'security-access'],
+  [/^(tickets-|discounts-|refunds|reconciliation)/, 'tickets-payments'],
+  [/^(attendees|reports)-export$/, 'data-export'],
+  [/^attendees-checkin-/, 'check-in'],
+  [/^badges-/, 'badges-print-kiosk'],
+  [/^floorplan-/, 'floor-plan'],
+  [/^leads-/, 'lead-capture'],
+  [/^surveys-/, 'surveys'],
+  [/^analytics$/, 'reports'],
+  [/^email-/, 'invitations'],
+  [/^live-polls-qa$/, 'engagement'],
+  [/^share-card$/, 'share-cards'],
+  [/^(group-registration|door-sales|certificates|speaker-portal|seating|meetings)$/, null], // same slug there
+];
+
+export function sitePageFor(a) {
+  const hit = SITE_PAGE_BY_SLUG.find(([re]) => re.test(a.slug));
+  return hit ? hit[1] || a.slug : SITE_PAGE_BY_CATEGORY[a.category];
+}
+
+function siteLinks(lang, a) {
+  const page = sitePageFor(a);
+  const root = `https://${baseDomain()}${lang === 'ar' ? '/ar' : ''}`;
+  const path = page === 'overview' ? '/overview/' : `/solutions/${page}/`;
+  return `<p class="kb-site"><a class="kb-link" href="${esc(root + path)}">${esc(SITE_PAGES[page][lang] || SITE_PAGES[page].en)}</a>`
+    + `<a href="${esc(root)}/#talk">${lang === 'ar' ? 'تحدّث معنا عن فعاليتك' : 'Talk about your event'}</a></p>`;
+}
 
 // ── meta descriptions ──────────────────────────────────────────────────────
 // Search consoles flag descriptions under ~120 chars as too short, and a one-line
@@ -614,6 +687,7 @@ a { color: inherit; text-decoration: none; }
 .kb-list li a:hover { transform: translateY(-3px); box-shadow: var(--ev-shadow-md); border-color: var(--ev-purple-lift); }
 .kb-list strong { display: block; font-weight: var(--ev-w-medium); }
 .kb-list span { font-size: var(--ev-text-sm); color: var(--ev-text-secondary); }
+.kb-site { margin-top: var(--ev-space-8); display: flex; flex-wrap: wrap; gap: var(--ev-space-3) var(--ev-space-6); font-size: var(--ev-text-sm); }
 .kb-next { margin-top: var(--ev-space-16); padding-top: var(--ev-space-8); border-top: 1px solid var(--ev-border); }
 .kb-next h2 { font-size: var(--ev-text-xl); font-weight: var(--ev-w-thin);
   letter-spacing: var(--ev-track-display); text-transform: lowercase; margin-bottom: var(--ev-space-5); }
@@ -888,6 +962,7 @@ export function renderKbArticle(lang, a) {
   ${headings.length > 2 ? `<nav class="kb-toc"><span class="kb-eyebrow">${esc(t(lang, 'In this guide'))}</span>
     <ol>${headings.map(h => `<li><a href="#${esc(h.id)}">${h.text}</a></li>`).join('')}</ol></nav>` : ''}
   <div class="kb-body">${html}</div>
+  ${siteLinks(lang, a)}
   ${siblings.length ? `<section class="kb-next">
     <h2>${esc(t(lang, 'more in'))} ${esc(catLabel(cat, lang).toLowerCase())}</h2>
     <ul class="kb-list">${siblings.map(s => `<li><a href="/a/${esc(s.slug)}"><strong>${esc(s.title)}</strong><span>${esc(s.summary)}</span></a></li>`).join('')}</ul>

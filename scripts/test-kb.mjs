@@ -16,7 +16,7 @@ import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  CATEGORIES, mdToHtml, getArticle, allArticles, byCategory, searchIndex, captureList, loadErrors, renderKbHome, renderKbArticle, renderKbCategory, renderKbNotFound, renderSitemap, META_MAX,
+  CATEGORIES, mdToHtml, getArticle, allArticles, byCategory, searchIndex, captureList, loadErrors, renderKbHome, renderKbArticle, renderKbCategory, renderKbNotFound, renderSitemap, META_MAX, sitePageFor,
 } from '../kb-renderer.js';
 import { dirFor } from '../i18n.js';
 
@@ -452,6 +452,23 @@ t('the sitemap lists both language URLs, each with the full xhtml:link pair', ()
   assert.equal((xml.match(/hreflang="x-default"/g) || []).length, urlCount);
 });
 
+
+console.log('\nkb: links to the marketing site');
+
+t('every article links to one evenclo.com page and the talk form, EN and AR', () => {
+  for (const lang of ['en', 'ar']) for (const a of allArticles(lang)) {
+    const links = [.../class="kb-site">(.*?)<\/p>/.exec(renderKbArticle(lang, a))[1].matchAll(/href="([^"]+)"/g)].map(m => m[1]);
+    const root = `https://evenclo.com${lang === 'ar' ? '/ar' : ''}`;
+    const page = sitePageFor(a);
+    assert.deepEqual(links, [root + (page === 'overview' ? '/overview/' : `/solutions/${page}/`), `${root}/#talk`], a.slug);
+  }
+});
+
+t('a page built on staging links to staging', () => {
+  process.env.BASE_DOMAIN = 'dev.evenclo.com';
+  try { assert.ok(renderKbArticle('en', getArticle('en', 'meetings')).includes('https://dev.evenclo.com/solutions/meetings/')); }
+  finally { delete process.env.BASE_DOMAIN; }
+});
 
 console.log('\nkb: meta descriptions');
 
