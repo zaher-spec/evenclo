@@ -119,11 +119,16 @@ t('pick mode reports a stand to its parent and never sells one', () => {
   assert.match(client, /type: 'evc-booth-pick', id: b\.id, code: b\.code, pkg: b\.event_package_id/, 'the message exhibit-renderer.js listens for changed');
   assert.match(client, /act === 'choose' && st\.dest && canPick\(st\.dest\.b\)/, 'a stand that cannot be picked can be reported');
   assert.ok(!/fetch\([^)]*exhibit/.test(client), 'the viewer is calling the sales endpoints itself');
-  // The published venue package only when both its switches are on; else the halls alone.
+  // /floorplan always draws /api/floorplan/package (2026-11-22): the whole venue
+  // when one is pinned, else the halls alone, behind the floor plan's own switch.
+  // A vendor picking while floorplan_public is off gets a package built with the
+  // booths, never the stored one that dropped them.
   const server = fs.readFileSync('server.js', 'utf8');
-  assert.match(server, /req\.event\.venue_map_public && req\.event\.floorplan_public\s*\n\s*\? await pool\.query\('SELECT 1 FROM event_venues/,
-    'the venue package may only draw /floorplan when the published package can show booths');
-  assert.match(server, /pkgUrl: v2 \? '\/api\/venue\/package' : '\/api\/floorplan\/package'/, 'anything else draws the halls on their own');
+  assert.match(server, /pkgUrl: '\/api\/floorplan\/package' \+ \(pick \? '\?pick=1' : ''\)/, '/floorplan reads only its own package route');
+  const fp = fs.readFileSync('routes/floorplan.js', 'utf8');
+  assert.match(fp, /req\.query\.pick \? !req\.event\.floorplan_in_apply : !req\.event\.floorplan_public/, 'the floor plan\'s own switch gates it');
+  assert.match(fp, /ev\.package && req\.event\.floorplan_public \? ev\.package\s*\n\s*: await buildForEvent\(pool, \{ \.\.\.req\.event, floorplan_public: true \}\)/,
+    'picking with the floor plan unpublished must build a package that shows the booths');
 });
 
 t('sessions come from the agenda everyone shares, are optional, and stay out of pick mode', () => {

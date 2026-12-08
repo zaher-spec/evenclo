@@ -1,6 +1,6 @@
 import express from 'express';
 import { randomUUID } from 'crypto';
-import { normalizePhone } from '../whatsapp.js';
+import { normalizePhone, sendWhatsAppTicket } from '../whatsapp.js';
 import { issueShareGrant, shareLinkFor } from './share.js';
 import { sendTicketEmail, logEmail, sendRegistrationStatusEmail } from '../email-templates.js';
 import { linkInvitationOnRegister } from '../invitations.js';
@@ -80,6 +80,7 @@ export default function publicRoutes(pool) {
       shareLink: reg.status === 'confirmed' ? shareLinkFor(event, reg.qr_code) : null,
     });
     await logEmail(pool, event.id, reg.id, 'confirmation', `Your ticket for ${event.title}`, r);
+    await sendWhatsAppTicket(pool, event, reg);
   }
 
   router.get('/event', eventAccessGuard, async (req, res, next) => {

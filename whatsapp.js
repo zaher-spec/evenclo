@@ -165,6 +165,24 @@ export async function sendWhatsAppConfirmation(pool, ev, reg) {
   return r;
 }
 
+// Who gets the WhatsApp confirmation automatically (ROADMAP item 10): the
+// event has WhatsApp switched on, and the person either ticked the WhatsApp box
+// on the form or was invited on WhatsApp and accepted. Pure, so it is tested
+// without a database.
+export function whatsappTicketEligible(ev, reg, { invitedOnWhatsApp = false } = {}) {
+  return !!(ev && ev.whatsapp_enabled && reg && reg.phone && reg.status === 'confirmed'
+    && (reg.whatsapp_opt_in || invitedOnWhatsApp));
+}
+
+// The automatic confirmation, sent next to the ticket email. Never throws and
+// never blocks the email: with no connected number or no approved
+// 'confirmation' template it does nothing but report why.
+export async function sendWhatsAppTicket(pool, ev, reg, opts = {}) {
+  if (!whatsappTicketEligible(ev, reg, opts)) return { ok: false, skipped: true };
+  try { return await sendWhatsAppConfirmation(pool, ev, reg); }
+  catch (e) { return { ok: false, error: e.message }; }
+}
+
 // ═══════════════════════ Campaigns ═══════════════════════
 //
 // A campaign is one approved template sent to a filtered audience, now or

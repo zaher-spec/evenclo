@@ -116,6 +116,9 @@ label { display:block; font-size:10.5px; font-weight:600; color:var(--muted); ma
       <h4>Who can download it</h4>
       <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="p-published" style="width:auto;" /> Available to attendees at /certificate</label>
       <label style="display:flex;align-items:flex-start;gap:6px;margin-top:8px;"><input type="checkbox" id="p-req-checkin" style="width:auto;margin-top:2px;" /> <span>Only attendees who were checked in<br/><span class="hint">Certifying attendance for somebody who never arrived is the one way this can do real harm. Tick it for anything accredited.</span></span></label>
+      <label style="margin-top:10px;">Minimum minutes in sessions</label>
+      <input type="number" id="p-min-minutes" min="0" step="5" placeholder="No minimum" />
+      <p class="hint">Counts the time between a delegate's scan in and scan out of each session, within the session's own times. Scan people out as well as in, or they get no credit. Add {{hours_attended}} to print the measured hours.</p>
       <label style="margin-top:10px;">Require a survey first</label>
       <select id="p-req-survey"><option value="">No survey needed</option></select>
       <p class="hint">"Answer the survey to unlock your certificate" is the highest response rate a feedback form will ever get.</p>
@@ -175,7 +178,7 @@ let templates=[], cur=null, sel=null, types=[], fields=[], regs=[], PPMM=4; // p
 const BUILTIN_TAGS=['full_name','first_name','email','phone','ticket_type','seat','event_title','event_date','event_venue','qr_code'];
 // Only resolve on a certificate, where they are derived from the session
 // check-in scans. On a badge they render empty.
-const CERT_TAGS=['sessions_attended','sessions_count','hours','issued_on','event_dates','event_start','event_end','venue'];
+const CERT_TAGS=['sessions_attended','sessions_count','hours','hours_attended','issued_on','event_dates','event_start','event_end','venue'];
 
 function newId(){return 'e'+Math.random().toString(36).slice(2,8);}
 function design(){ if(typeof cur.design_json==='string') cur.design_json=JSON.parse(cur.design_json||'{"elements":[]}'); cur.design_json=cur.design_json||{elements:[]}; cur.design_json.elements=cur.design_json.elements||[]; return cur.design_json; }
@@ -225,6 +228,7 @@ function selectTemplate(id){
   $('p-published').checked=cur.published!==false;
   $('p-req-checkin').checked=!!cur.requires_checkin;
   $('p-req-survey').value=cur.requires_survey_id||'';
+  $('p-min-minutes').value=cur.min_attended_minutes||'';
   paintKind();
   renderTags();   // the certificate-only tags appear and disappear with the kind
   $('tb-mode').textContent = cur.mode==='html' ? 'Switch to visual mode' : 'Switch to HTML mode';
@@ -446,7 +450,8 @@ function collect(){ return { name:$('p-name').value.trim()||'Badge', media_type:
   width_mm:+$('p-w').value||86, height_mm:+$('p-h').value||54, bleed_mm:+$('p-bleed').value||0, safe_margin_mm:+$('p-safe').value||0,
   background:$('p-bg').value||'#ffffff', is_default:$('p-default').checked, mode:cur.mode, design_json:design(), html:cur.html||null,
   kind:$('p-kind').value, published:$('p-published').checked,
-  requires_checkin:$('p-req-checkin').checked, requires_survey_id:$('p-req-survey').value||null }; }
+  requires_checkin:$('p-req-checkin').checked, requires_survey_id:$('p-req-survey').value||null,
+  min_attended_minutes:+$('p-min-minutes').value||null }; }
 
 // A certificate has no "default template" role (badge printing resolves that
 // per attendee type) and gains the eligibility block instead.

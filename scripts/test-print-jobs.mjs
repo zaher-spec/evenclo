@@ -62,7 +62,7 @@ const api = async (m, p, body) => {
 const { rows: [reg] } = await pool.query(
   `INSERT INTO registrants (event_id, full_name, email, status, qr_code)
    VALUES ($1, 'Print Test', $2, 'confirmed', gen_random_uuid()::text) RETURNING id`,
-  [ev.id, email]);
+  [ev.id, 'reg-' + email]);   // its own email: an organizer's email holds no other role (migration 140)
 
 const cleanup = async () => {
   await pool.query(`DELETE FROM badge_print_jobs WHERE registrant_id = $1`, [reg.id]);

@@ -46,7 +46,7 @@ const DEFAULT_MODE = 'password';
 // people have exactly one; someone exhibiting at two events has two, with
 // separate passwords, so the caller decides which one the credentials match.
 // Ordered most-recently-used first.
-async function accountsByEmail(pool, email) {
+export async function accountsByEmail(pool, email) {
   const { rows } = await pool.query(
     `SELECT eu.id AS user_id, eu.email, eu.name, eu.password_hash,
             x.id AS exhibitor_id, x.event_id,

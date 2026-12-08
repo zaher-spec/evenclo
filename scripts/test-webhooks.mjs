@@ -8,7 +8,7 @@ import http from 'http';
 import { createHmac } from 'crypto';
 import {
   validateWebhookUrl, signPayload, newSecret, envelope, postWebhook,
-  fireWebhooks, registrantPayload, postLeadWebhook, TOPIC_KEYS, isPrivateIp,
+  fireWebhooks, registrantPayload, postLeadWebhook, TOPIC_KEYS, isPrivateIp, nextDelivery, RETRY_MINUTES,
 } from '../webhooks.js';
 
 // The receiver below is on 127.0.0.1, which the send-time check refuses.
@@ -166,6 +166,22 @@ await t('the outcome is recorded against the webhook', async () => {
   assert.ok(upd, 'nothing recorded');
   assert.equal(upd.params[1], 500);
   assert.ok(upd.params[2], 'a failure recorded no error text');
+});
+await t('each delivery is logged, and a failure is queued for a retry', async () => {
+  const pool = fakePool([{ id: 'w1', url: BASE + '/boom', secret: 's', topics: ['checkin.created'] }]);
+  await fireWebhooks(pool, 'ev1', 'checkin.created', {});
+  const ins = pool.calls.find(c => /INSERT INTO webhook_deliveries/.test(c.sql));
+  assert.ok(ins, 'nothing logged');
+  assert.equal(ins.params[3], 'retrying'); assert.equal(ins.params[4], 500); assert.equal(ins.params[6], 1);
+  const okPool = fakePool([{ id: 'w2', url: BASE + '/ok', secret: 's', topics: ['checkin.created'] }]);
+  await fireWebhooks(okPool, 'ev1', 'checkin.created', {});
+  const ok = okPool.calls.find(c => /INSERT INTO webhook_deliveries/.test(c.sql));
+  assert.equal(ok.params[3], 'sent'); assert.equal(ok.params[6], null);
+});
+await t('the retry schedule: five waits, then it gives up', () => {
+  assert.deepEqual(nextDelivery(true, 3), { status: 'sent', next: null });
+  RETRY_MINUTES.forEach((m, i) => assert.deepEqual(nextDelivery(false, i + 1), { status: 'retrying', next: m }));
+  assert.deepEqual(nextDelivery(false, RETRY_MINUTES.length + 1), { status: 'failed', next: null });
 });
 await t('a broken database cannot fail the thing that fired it', async () => {
   const pool = fakePool([], { failSelect: true });

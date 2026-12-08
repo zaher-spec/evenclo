@@ -27,7 +27,10 @@ node scripts/test-templates.mjs      # the six site templates
 node scripts/test-form-logic.mjs     # server evaluator == the copy inlined in the page
 node scripts/test-form-model.mjs     # field registry, layout, form tokens
 node scripts/test-fonts.mjs          # every requested font weight really is served (network)
-node scripts/test-webhooks.mjs       # URL fence, HMAC signature, topic routing
+node scripts/test-webhooks.mjs       # URL fence, HMAC signature, topic routing, delivery log, retry schedule
+node scripts/test-webhook-retries.mjs # (DB) a failed delivery is retried when due, same body, then marked sent
+node scripts/test-certificate-threshold.mjs # certificate minutes from session scans: clipped, no check-out no credit
+node scripts/test-whatsapp-ticket.mjs # who gets the automatic WhatsApp confirmation, and every hook calls it
 node scripts/test-email-args.mjs      # every email sender that needs `pool`
                                      # (exhibitor, submission, speaker, networking)
                                      # is GIVEN one — a missing destructured
@@ -39,7 +42,8 @@ node scripts/test-email-template-keys.mjs  # every editable email: in email-defa
 node scripts/test-assistant.mjs      # (DB, scripted model) assistant reads stay in the event;
                                      # proposals change nothing and their requests work on the real routes
 node scripts/test-group-registration-db.mjs # (DB) a free delegation really inserts (payment_status
-                                     # 'free'); a registered colleague is a named 409, party: true
+                                     # 'free'); a registered colleague is a named 409, party: true;
+                                     # a coordinator adds a person later; a member's first answers
 node scripts/test-checkout-retry.mjs # (DB) a declined/expired payment can be retried with the
                                      # same email; in-hold is 409; reminders resume after a failure
 node scripts/test-email-failures.mjs # (DB) a failed ticket email is logged, listed on the
@@ -107,6 +111,10 @@ node scripts/test-competitions.mjs   # competitions: THE attendee fence (no scor
 node scripts/test-competitions-flow.mjs  # competitions end to end on Postgres (DATABASE_URL):
                                      # live, judge, replay, close, publish, override, replace,
                                      # head to head, another tenant's 404
+node scripts/test-one-identity.mjs  # one sign-in on Postgres: organizer emails refused in every
+                                     # other role and the reverse, the method an email gets,
+                                     # one code / one password opening every role, organizers
+                                     # sent to the admin app, an old overlap no longer signs in
 node scripts/test-supplier-rules.mjs  # supplier-rules.js + supplier-modules.js, no DB: task moves
                                      # (proof, dependencies, organizer-owned), payment moves per
                                      # side, the approval limit, milestones, request effects,
@@ -117,6 +125,12 @@ node scripts/test-suppliers.mjs      # Vendors on Postgres: the tenant switch, r
                                      # sign-off, requests moving contract and due dates, payments
                                      # under the limit, preview read-only, seat cap, revoke, the
                                      # Form Builder sets, module versions, CSV, alert sweep, audit
+node scripts/test-outreach-rules.mjs  # outreach-rules.js + the mailer's headers, no DB: the 6-16
+                                     # week window, enrol blocks, Cairo send window, merge fields
+                                     # never leave a gap, opt-out replies, CSV import, header injection
+node scripts/test-outreach-flow.mjs   # the outreach cron on Postgres (DATABASE_URL), Gmail and
+                                     # Claude faked at fetch: enrol, one send per run, threading,
+                                     # 24h hold, reply/opt-out/bounce stop it, staging redirect
 node scripts/test-workforce-rules.mjs  # workforce-rules.js, no DB: breaks, labour limits on
                                      # the venue day, Ramadan caps, coverage, CSV rows and merge,
                                      # the stage gate, the onboarding checklist, Ajeer, training,
@@ -143,7 +157,8 @@ node scripts/test-segments.mjs       # DB: answer filters, sub-segments, hand ed
                                      # anonymous survey never picks anyone out
 node scripts/test-offers.mjs         # DB: add-ons and guest tickets on an existing
                                      # registration; settlement/refund never touch the
-                                     # buyer (or revive a cancelled delegate); session gate
+                                     # buyer (or revive a cancelled delegate); session gate;
+                                     # the add-on waitlist and its sweep
 node scripts/test-site-copy.mjs      # the copy desk: the markup allowlist, and
                                      # the public read never touching a draft
 node scripts/test-share-card.mjs     # "I'm attending" posts: the card, X's count,

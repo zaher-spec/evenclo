@@ -47,6 +47,8 @@ html, body { margin: 0; background: var(--of-bg); color: var(--of-text); font-fa
 .of-note { text-align: center; padding: 56px 20px; }
 .of-note h2 { font-size: 21px; font-weight: 800; margin: 0 0 8px; }
 .of-note p { color: var(--of-muted); font-size: 14.5px; margin: 0; }
+.of-wait { margin-top: 10px; background: var(--of-bg); color: var(--of-primary); border: 1px solid var(--of-primary); border-radius: 9px; padding: 9px 16px; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.of-wait[disabled] { opacity: .55; cursor: default; }
 `;
 
 export function renderOfferHtml({ event, offer, tickets = [], payment_methods = [], viewer = null, closed = null,
@@ -70,6 +72,8 @@ export function renderOfferHtml({ event, offer, tickets = [], payment_methods = 
       const unlocks = Array.isArray(x.unlocks) && x.unlocks.length
         ? `<p class="of-unlocks">${esc(T('Gives access to'))}: ${x.unlocks.map(esc).join(', ')}</p>` : '';
       const tag = x.owned ? `<span class="of-tag">${esc(T('You have this'))}</span>`
+        : x.waitlisted ? `<span class="of-tag">${esc(T('You are on the waitlist. We will email you if a place opens.'))}</span>`
+        : x.waitlist ? `<span class="of-tag">${esc(x.unavailable)}</span><br /><button type="button" class="of-wait" data-wait="${esc(x.id)}">${esc(T('Join the waitlist'))}</button>`
         : off ? `<span class="of-tag">${esc(x.unavailable)}</span>`
         : x.left != null && x.left <= 20 ? `<span class="of-tag">${esc(T('{n} left').replace('{n}', x.left))}</span>` : '';
       if (x.sold_as === 'addon') {
@@ -110,6 +114,20 @@ ${embed ? `<style>html, body { background: transparent !important; } .of-wrap { 
 </head>
 <body>
 <div class="of-wrap" id="of-wrap">${body}</div>
+${viewer && !closed && tickets.some(x => x.waitlist && !x.waitlisted) ? `<script>
+(function(){
+  var URL_ = ${scriptJson(`/api/offers/${offer.id}/waitlist`)}, TOKEN = ${scriptJson(token)};
+  var S = ${scriptJson({ on: T('You are on the waitlist. We will email you if a place opens.'), failed: T('Could not join the waitlist. Please try again.') })};
+  document.querySelectorAll('[data-wait]').forEach(function(b){
+    b.addEventListener('click', function(e){
+      e.preventDefault(); b.disabled = true;
+      fetch(URL_, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: TOKEN, ticket_id: b.dataset.wait }) })
+        .then(function(r){ if (!r.ok) throw 0; var s = document.createElement('span'); s.className = 'of-tag'; s.textContent = S.on; b.replaceWith(s); })
+        .catch(function(){ b.disabled = false; b.textContent = S.failed; });
+    });
+  });
+})();
+</script>` : ''}
 ${canBuy ? `<script>
 (function(){
   var TK = ${scriptJson(tickets.filter(x => x.available).map(x => ({ id: x.id, sold_as: x.sold_as, price: x.price, max: x.per_order_max })))};

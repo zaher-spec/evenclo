@@ -23,11 +23,11 @@ import formsRoutes from './routes/forms.js';
 import registrantsRoutes from './routes/registrants.js';
 import teamRoutes from './routes/team.js';
 import programRoutes from './routes/program.js';
-import { ticketsAdminRoutes, paymentsPublicRoutes, expireHolds, loadOffer } from './routes/tickets.js';
+import { ticketsAdminRoutes, paymentsPublicRoutes, expireHolds, loadOffer, runAddonWaitlist } from './routes/tickets.js';
 import { sendDueTourRecaps } from './demo-requests.js';
 import { personalizeAdminRoutes, personalizePublicRoutes } from './routes/personalize.js';
 import insightsAdminRoutes from './routes/insights.js';
-import { settingsOf, withConsentBanner, visitorContext, recordExposure, isCrawler, pruneVisitorEvents } from './personalize.js';
+import { settingsOf, withConsentBanner, withClarity, visitorContext, recordExposure, isCrawler, pruneVisitorEvents } from './personalize.js';
 import { draftForResume, runRecovery } from './recovery.js';
 import { verifyMandrill, recordMandrillEvents } from './mandrill-webhook.js';
 import packagesRoutes from './routes/packages.js';
@@ -65,7 +65,7 @@ import groupRoutes from './routes/group.js';
 import { attendeeViewer } from './attendee-auth.js';
 import { renderGroupHtml } from './group-renderer.js';
 import { loadParty } from './group-registration.js';
-import attendeeRoutes from './routes/attendee.js';
+import attendeeRoutes, { loadResponses } from './routes/attendee.js';
 import { renderAgendaHtml } from './agenda-renderer.js';
 import meetingsRoutes, { meetingsAdminRoutes } from './routes/meetings.js';
 import matchmakingAdminRoutes from './routes/matchmaking.js';
@@ -91,6 +91,7 @@ import storeAdminRoutes from './routes/store-admin.js';
 import photoHubAdminRoutes from './routes/photo-hub-admin.js';
 import sponsorsRoutes, { sponsorsAdminRoutes } from './routes/sponsors.js';
 import webhooksAdminRoutes from './routes/webhooks.js';
+import { retryWebhooks } from './webhooks.js';
 import { renderMeetingsHtml } from './meetings-renderer.js';
 import { meetingSettings } from './meetings.js';
 import liveRoutes, { loadLive } from './routes/live.js';
@@ -112,6 +113,7 @@ import { renderJobsHtml } from './jobs-renderer.js';
 import { LEVELS, JOB_TYPES, applicationsOpen } from './vacancies.js';
 import integrationRoutes from './routes/integrations.js';
 import attendeeMobileAuthRoutes from './routes/attendee-mobile.js';
+import unifiedAuthRoutes from './routes/auth-unified.js';
 import submissionsAdminRoutes from './routes/submissions-admin.js';
 import reviewAdminRoutes from './routes/review-admin.js';
 import submissionsProgramRoutes from './routes/submissions-program.js';
@@ -139,7 +141,7 @@ import { decryptJson } from './crypto-util.js';
 import { accountFor } from './payments/manual-transfer.js';
 import { processScheduledEmails, sendRawEmail } from './email-templates.js';
 import { sendDueRequirementReminders } from './exhibitor-emails.js';
-import { handleWebhook as waHandleWebhook, dispatchDueCampaigns } from './whatsapp.js';
+import { handleWebhook as waHandleWebhook, dispatchDueCampaigns, sendWhatsAppTicket } from './whatsapp.js';
 import { verifyWebhookSignature as waVerifyWebhookSignature } from './lib/whatsapp/onboarding.js';
 import { allowedOrigin, parseExtraOrigins } from './lib/cors-origin.js';
 import whatsappCampaignsRoutes from './routes/whatsapp-campaigns.js';
@@ -151,6 +153,8 @@ import reportsRoutes from './routes/reports.js';
 import whatsappConnectRoutes from './routes/whatsapp-connect.js';
 import knowledgeRoutes from './routes/knowledge.js';
 import { siteCopyPublicRoutes, siteCopyAdminRoutes } from './routes/site-copy.js';
+import { outreachAdminRoutes, outreachPublicRoutes } from './routes/outreach.js';
+import { runOutreach } from './outreach.js';
 import { createMetaRouter } from './routes/meta.js';
 import { createMetaReadRouter } from './routes/meta-read.js';
 import { createMetaWriteRouter } from './routes/meta-write.js';
@@ -292,6 +296,7 @@ app.use(shareRoutes(pool));
 app.use('/admin/api', auditTrail(pool));
 app.use('/admin/api', adminRoutes(pool));
 app.use('/admin/api', siteCopyAdminRoutes(pool));
+app.use('/admin/api', outreachAdminRoutes(pool));
 app.use('/admin/api', beaconFleetAdminRoutes(pool));
 
 // ---------- tenant dashboard (tenant-user-only) ----------
@@ -454,12 +459,15 @@ const CRON_JOBS = [
   { path: 'drafts-recover',                run: async () => { await pruneVisitorEvents(pool); return runRecovery(pool); } },
   { path: 'venue-retention',               run: () => runVenueRetention(pool) },
   { path: 'expire-holds',                  run: () => expireHolds(pool) },
+  { path: 'addon-waitlist',                run: () => runAddonWaitlist(pool) },
+  { path: 'webhook-retries',               run: () => retryWebhooks(pool) },
   { path: 'tour-recaps',                   run: async () => ({ sent: await sendDueTourRecaps(pool) }) },
   { path: 'workforce-retention',           run: () => runWorkforceRetention(pool) },
   { path: 'workforce-alerts',              run: () => runWorkforceAlerts(pool) },
   { path: 'workforce-documents',           run: () => runWorkforceDocAlerts(pool, sendRawEmail) },
   { path: 'supplier-alerts',               run: () => runSupplierAlerts(pool) },
   { path: 'supplier-digest',               run: () => runSupplierDigest(pool) },
+  { path: 'outreach',                      run: () => runOutreach(pool) },
 ];
 
 // When each job last ran, per job. One shared stamp let Scheduler calling two
@@ -501,10 +509,14 @@ app.use((req, res, next) => {
 app.use('/api/v1', integrationRoutes(pool));
 app.use('/api', exhibitorMobileAuthRoutes(pool));   // mobile exhibitor sign-in (Bearer)
 app.use('/api', attendeeMobileAuthRoutes(pool));    // mobile attendee sign-in (Bearer)
+app.use('/api', unifiedAuthRoutes(pool));           // one sign-in for every role, both apps (email first)
 app.use('/api', submissionsMobileAuthRoutes(pool)); // mobile reviewer/judge/author sign-in (Bearer)
 // The "get a demo" form on evenclo.com. Same reason: whoever fills it in has no
 // event and no tenant yet, and it posts to the bare domain.
 app.use('/api', marketingRoutes(pool));             // public demo requests
+// The opt-out link in evenclo's own sales emails (outreach.js); it answers on
+// the dashboard host, which no event resolves.
+app.use(outreachPublicRoutes(pool));
 // The sales assistant on the same site, filing leads through the same table.
 app.use('/api', chatRoutes(pool));                  // public site chatbot (SSE)
 // App Links / Universal Links: the two well-known files and the /o opener.
@@ -555,6 +567,17 @@ app.use((req, res, next) => {
       .catch(err => reportError(err, { req, kind: 'variant-exposure' }));
     return send(page ? withConsentBanner(req, req.event, body) : body);
   };
+  next();
+});
+
+// The organizer's own Microsoft Clarity project (Personalization screen), on
+// every public page including ?embed=1 frames, where registration happens.
+// Not on kiosks: a recording there is every passer-by at a shared screen.
+app.use((req, res, next) => {
+  if (!req.isEventSubdomain || req.method !== 'GET' || req.query.kiosk === '1'
+    || req.path.startsWith('/api/') || !settingsOf(req.event).clarity_id) return next();
+  const send = res.send.bind(res);
+  res.send = (body) => send(typeof body === 'string' && /^\s*<!DOCTYPE html/i.test(body) ? withClarity(req, req.event, body) : body);
   next();
 });
 
@@ -669,7 +692,11 @@ app.get('/invite/:token/accept', async (req, res, next) => {
   if (!req.isEventSubdomain) return next();
   try {
     const result = await acceptInvitation(pool, req.event, req.params.token, {
-      sendConfirmation: (reg) => sendInvitedConfirmation(pool, req.event, reg),
+      // The QR by email, and on WhatsApp too when the invitation went out there.
+      sendConfirmation: async (reg, invite) => {
+        await sendInvitedConfirmation(pool, req.event, reg);
+        await sendWhatsAppTicket(pool, req.event, reg, { invitedOnWhatsApp: !!invite && invite.channel === 'whatsapp' });
+      },
     });
     if (result.status === 'redirect') return res.redirect(result.url);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -991,9 +1018,15 @@ app.get('/group', async (req, res, next) => {
     // an error, the same call /agenda makes: a different message would confirm
     // which codes are real.
     const members = viewer ? await loadParty(pool, req.event, viewer.id) : [];
+    // The viewer's own questions and WhatsApp choice, never a colleague's.
+    const questions = viewer ? (await loadResponses(pool, req.event, viewer.id)).filter(q => q.editable) : [];
+    const me = viewer ? (await pool.query(`SELECT whatsapp_opt_in, group_leader_id, order_id FROM registrants WHERE id = $1`, [viewer.id])).rows[0] : null;
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.send(renderGroupHtml({
-      event: req.event, members, is_leader: members.length > 1,
+      event: req.event, members, is_leader: members.length > 1, questions,
+      whatsapp_opt_in: me ? !!me.whatsapp_opt_in : null,
+      // A free booking's coordinator can add a colleague; the server re-checks.
+      can_add: !!me && !me.group_leader_id && !me.order_id,
       token: viewer ? (req.query.t || null) : null, lang: req.lang,
     }));
   } catch (err) { next(err); }
@@ -1418,6 +1451,13 @@ const serveRoot = express.static('.', {
 app.use((req, res, next) => (isPublicPath(req.path) ? serveRoot(req, res, next) : next()));
 
 app.use((err, req, res, next) => {
+  // One identity per email (migration 140): the database refuses an organizer's
+  // email in any other role, and the reverse. Whatever route tried it, say why.
+  if (err && err.code === 'EVORG') {
+    return res.status(409).json({ error: err.message === 'organizer_has_role'
+      ? 'This email already has another role (exhibitor, speaker, reviewer, author, attendee or vendor). An organizer account needs its own email.'
+      : 'This email belongs to an event organizer account, which cannot hold another role. Use a different email.' });
+  }
   // body-parser errors (413 too large, 400 bad JSON) are the client's fault; say so.
   if (err.status >= 400 && err.status < 500 && err.expose) {
     return res.status(err.status).json({ error: err.message });

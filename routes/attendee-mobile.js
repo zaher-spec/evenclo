@@ -33,7 +33,7 @@ import { mergeInvite as merge } from '../invitations.js';
 import { t, tf, emailLang } from '../i18n.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
 
-const CODE_MINUTES = 10;
+export const CODE_MINUTES = 10;
 // Cancelled and rejected are excluded: those people are not attending, and
 // their agenda would be a screen full of things they cannot go to.
 const SIGNIN_STATUSES = ['confirmed', 'pending', 'waitlisted'];
@@ -43,7 +43,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 // Every registration this address holds, newest event first. One row per event:
 // re-registering for the same event (there is no unique constraint on email)
 // would otherwise put the same event in the picker twice.
-async function registrationsByEmail(pool, email) {
+export async function registrationsByEmail(pool, email) {
   const { rows } = await pool.query(
     `SELECT DISTINCT ON (r.event_id)
             r.id AS registrant_id, r.full_name, r.email, r.event_id, r.lang,
@@ -52,12 +52,13 @@ async function registrationsByEmail(pool, email) {
        FROM registrants r
        JOIN events e ON e.id = r.event_id
       WHERE lower(r.email) = $1 AND r.status = ANY($2::text[])
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(r.email) AND COALESCE(u.is_active, true))
       ORDER BY r.event_id, r.registered_at DESC NULLS LAST`,
     [email, SIGNIN_STATUSES]);
   return rows.sort((a, b) => new Date(b.starts_at || 0) - new Date(a.starts_at || 0));
 }
 
-function sessionsFor(req, rows) {
+export function sessionsFor(req, rows) {
   return rows.map(r => ({
     // No cookie here: one response can carry several events and a cookie can
     // only be one of them. The app stores the token it picked; the web never
@@ -84,7 +85,7 @@ export const DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE = {
   },
 };
 
-async function sendCode({ pool, event, to, code }) {
+export async function sendCode({ pool, event, to, code }) {
   const L = emailLang(event, to.lang);
   const tpl = await getEventTemplate(pool, event.id, 'attendee_signin_code', DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE, L);
   const vars = { code: esc(code), event_title: esc(event.title || '') };
@@ -231,7 +232,8 @@ export default function attendeeMobileAuthRoutes(pool) {
         `SELECT r.id AS registrant_id, r.full_name, r.event_id,
                 e.slug AS event_slug, e.title AS event_title, e.logo_url AS event_logo
            FROM registrants r JOIN events e ON e.id = r.event_id
-          WHERE r.qr_code = $1 AND r.status = ANY($2::text[]) LIMIT 1`,
+          WHERE r.qr_code = $1 AND r.status = ANY($2::text[])
+            AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(r.email) AND COALESCE(u.is_active, true)) LIMIT 1`,
         [qr, SIGNIN_STATUSES]);
       if (!rows.length) return res.status(401).json({ error: 'That link is not valid.' });
       res.json({ sessions: sessionsFor(req, rows) });

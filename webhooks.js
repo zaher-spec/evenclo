@@ -201,12 +201,61 @@ export async function postWebhook(url, { secret, topic, body }) {
   }
 }
 
+// Minutes to wait before each retry of a failed delivery (migration 145): six
+// attempts in all, the last about eight and a half hours after the first.
+export const RETRY_MINUTES = [1, 5, 30, 120, 360];
+
+// What a delivery becomes after one attempt. Pure, so the schedule is tested
+// without a database. `attempts` counts this attempt.
+export function nextDelivery(ok, attempts) {
+  if (ok) return { status: 'sent', next: null };
+  const wait = RETRY_MINUTES[attempts - 1];
+  return wait == null ? { status: 'failed', next: null } : { status: 'retrying', next: wait };
+}
+
+// One row in the delivery log, and the webhook's last_* columns. Never throws.
+async function recordDelivery(pool, w, topic, body, r) {
+  const n = nextDelivery(!r.error, 1);
+  await pool.query(
+    `INSERT INTO webhook_deliveries (webhook_id, topic, body, status, http_status, error, next_attempt_at)
+     VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $7::int IS NULL THEN NULL ELSE now() + make_interval(mins => $7::int) END)`,
+    [w.id, topic, body, n.status, r.status, r.error, n.next]).catch(() => {});
+  await pool.query(
+    `UPDATE webhooks SET last_status = $2, last_at = now(), last_error = $3 WHERE id = $1`,
+    [w.id, r.status, r.error]).catch(() => {});
+}
+
+// The 'webhook-retries' cron job: resends due failures with their original
+// body (a fresh timestamp and signature), and prunes the log after 30 days.
+// Claims rows with SKIP LOCKED so two runs never send one delivery twice.
+export async function retryWebhooks(pool) {
+  await pool.query(`DELETE FROM webhook_deliveries WHERE created_at < now() - interval '30 days'`);
+  const { rows } = await pool.query(
+    `UPDATE webhook_deliveries d SET next_attempt_at = now() + interval '10 minutes'
+      WHERE d.id IN (SELECT id FROM webhook_deliveries WHERE status = 'retrying' AND next_attempt_at <= now()
+                      ORDER BY next_attempt_at LIMIT 50 FOR UPDATE SKIP LOCKED)
+      RETURNING d.*`);
+  let sent = 0, failed = 0;
+  for (const d of rows) {
+    const w = (await pool.query(`SELECT id, url, secret, is_active FROM webhooks WHERE id = $1`, [d.webhook_id])).rows[0];
+    const r = w && w.is_active ? await postWebhook(w.url, { secret: w.secret, topic: d.topic, body: d.body })
+      : { status: null, error: 'The webhook was paused or removed.' };
+    const attempts = d.attempts + 1;
+    const n = w && w.is_active ? nextDelivery(!r.error, attempts) : { status: 'failed', next: null };
+    await pool.query(
+      `UPDATE webhook_deliveries SET status = $2, attempts = $3, http_status = $4, error = $5, last_attempt_at = now(),
+         next_attempt_at = CASE WHEN $6::int IS NULL THEN NULL ELSE now() + make_interval(mins => $6::int) END
+        WHERE id = $1`, [d.id, n.status, attempts, r.status, r.error, n.next]);
+    if (w) await pool.query(`UPDATE webhooks SET last_status = $2, last_at = now(), last_error = $3 WHERE id = $1`,
+      [w.id, r.status, r.error]);
+    if (n.status === 'sent') sent++; else if (n.status === 'failed') failed++;
+  }
+  return { retried: rows.length, sent, failed };
+}
+
 // The one call every event source makes. Not awaited by route handlers: it
-// resolves after the deliveries, but nothing depends on that.
-//
-// ponytail: no retries and no per-delivery log — last_status is what answers
-// "is it working". Add a deliveries table if customers start asking which
-// specific events landed.
+// resolves after the deliveries, but nothing depends on that. Each delivery is
+// logged, and a failed one is retried by retryWebhooks.
 export async function fireWebhooks(pool, eventId, topic, payload) {
   try {
     const { rows } = await pool.query(
@@ -217,9 +266,7 @@ export async function fireWebhooks(pool, eventId, topic, payload) {
     const body = envelope(topic, payload);
     await Promise.all(rows.map(async w => {
       const r = await postWebhook(w.url, { secret: w.secret, topic, body });
-      await pool.query(
-        `UPDATE webhooks SET last_status = $2, last_at = now(), last_error = $3 WHERE id = $1`,
-        [w.id, r.status, r.error]).catch(() => {});
+      await recordDelivery(pool, w, topic, body, r);
     }));
   } catch (e) {
     console.error('webhooks', topic, e.message);

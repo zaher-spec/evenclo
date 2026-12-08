@@ -137,6 +137,11 @@ export const SHOTS = {
   'workforce-1.png': { url: at('/workforce.html'), settle: 1500, clip: W() },
   'workforce-2.png': { url: at('/workforce.html'), do: tab('Live'), clip: W() },
   'workforce-3.png': { url: at('/workforce.html'), do: tab('Payroll'), clip: W() },
+  // Vendors: data from scripts/fixtures/seed-demo-vendors.mjs, with the event moved
+  // a few weeks ahead so due dates read as the run-up rather than all late.
+  'vendors-1.png': { url: at('/vendors.html'), settle: 1500, clip: W() },
+  'vendors-2.png': { url: at('/vendors.html'), do: async (page, h) => { await h.click('Nile Table Catering', 'tr, b'); await h.wait(1500); }, clip: W() },
+  'vendors-3.png': { url: at('/vendors.html'), do: tab('Payments'), clip: W() },
 
   'competitions-1.png': { url: at('/competitions.html'), do: (p, h) => h.click('Open'), clip: W() },
   'competitions-2.png': { url: at('/competitions.html'), do: (p, h) => h.click('Open'), clip: '.round[data-round] ~ .round[data-round]', maxH: 900 },

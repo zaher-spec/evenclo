@@ -105,3 +105,30 @@ Labels are explained in `README.md`.
   rule (bonus never announced before a check-in, randomised per card) fits this.
 - Reciprocity fades within hours (Gneezy & List). Ask for the follow-up meeting
   at the stand, not in an email a week later.
+
+## Added 2026-12-01: compliance and persuasion in cold outreach
+
+Checked on the web (abstracts or secondary summaries, not full papers).
+
+- **Carpenter (2013).** "A meta-analysis of the effectiveness of the 'but you are
+  free' compliance-gaining technique." *Communication Studies* 64. [contested]
+  Fillon et al. (2023, *Meta-Psychology*, pre-registered, 74 effects): g = 0.44
+  overall, no effect (g = 0.11) in low-risk-of-bias studies. Use autonomy
+  language for manners and lower reactance, not for lift.
+- **Brooks, Gino & Schweitzer (2015).** "Smart people ask for (my) advice."
+  *Management Science* 61(6). [study] Advice seekers judged more competent,
+  most on hard tasks asked of an expert personally.
+- **Huang et al. (2017).** "It doesn't hurt to ask: question-asking increases
+  liking." *JPSP* 113(3). [study] Live conversations; one analysis disputed
+  (Kluger & Malloy 2019), defended by the authors.
+- **Sahni, Wheeler & Chintagunta (2018).** "Personalization in email
+  marketing." *Marketing Science* 37(2). [field] Name in subject: opens ~+20%,
+  leads ~+31%, unsubscribes down.
+- **O'Keefe & Jensen (2006–2009); O'Keefe (2011).** Gain vs loss message
+  framing. [meta] Mean difference r ≈ .01–.02 across 165–219 studies. Loss
+  aversion for own stakes does not make loss-framed messages persuade more.
+- **Rains (2013).** Reactance meta-analysis, *Human Communication Research*
+  39(1). [meta] Freedom-threatening language raises anger and resistance.
+- **Burger (1999).** Foot-in-the-door multiple-process review, *PSPR* 3(4).
+  [study] Effect small and inconsistent; can reverse.
+→ Applied in `D:\dev\evenclo-leads\out\message-ideas\behavior.md`.

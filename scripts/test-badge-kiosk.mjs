@@ -94,6 +94,35 @@ await pool.query(`UPDATE registrants SET checked_in_at=NULL WHERE id=$1`,[reg.id
 await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id,template_id:tpl.id,method:'kiosk',check_in:true});
 t('an omitted lane still checks in', (await scanGates()).length===1);
 
+console.log('\noffline pack (the kiosk printing with no connection)');
+// the fixture template has no elements; give it the default card (name, type, QR)
+const { DEFAULT_DESIGN }=await import('../badges.js');
+Object.assign(tpl,(await pool.query(`UPDATE badge_templates SET design_json=$2 WHERE id=$1 RETURNING *`,[tpl.id,JSON.stringify(DEFAULT_DESIGN)])).rows[0]);
+await pool.query(`UPDATE registrants SET checked_in_at=NULL WHERE id=$1`,[reg.id]);
+r=await call(chkTok,'GET',`/events/${ev.id}/badge/offline-pack`);
+t('checkin role may fetch the offline pack', r.status===200);
+const pk=r.data, pa=pk.attendees.find(x=>x.id===reg.id), pc=pk.attendees.find(x=>x.id===cancelled.id);
+t('attendee carries its template, values and QR', pa && pa.tpl===tpl.id && pa.v.full_name==='Kiosk Tester' && !!pa.q['KIOSK-QR-1']);
+t('only the values its template prints (no email)', pa && !('email' in pa.v));
+t('cancelled attendee carries no badge data', pc && pc.status==='cancelled' && !pc.v && !pc.tpl);
+t('the template and the reprint policy ride along', !!pk.templates[tpl.id] && pk.settings.reprint_policy==='block');
+{
+  const R=await import('../badge-render.js'), B=await import('../badges.js'), QR=(await import('qrcode')).default;
+  const offline=await R.renderBadgeFromValues(pk.templates[tpl.id], pa.v, async q=>R.qrMatrixSvg(pa.q[q]));
+  const online=await B.renderBadge(tpl, reg, ev, {});
+  const noImg=h=>h.replace(/<img src="[^"]*"/g,'<img src=""');
+  t('offline badge is the server badge, QR image aside', noImg(offline)===noImg(online));
+  const m=QR.create('KIOSK-QR-1',{errorCorrectionLevel:'M'}).modules;
+  const svg=decodeURIComponent(R.qrMatrixSvg(pa.q['KIOSK-QR-1']).split(',')[1]);
+  t('offline QR has every dark module of the real code', (svg.match(/M/g)||[]).length===m.data.reduce((n,b)=>n+b,0) && svg.includes(`viewBox="0 0 ${m.size} ${m.size}"`));
+}
+const when=new Date(Date.now()-30*60e3).toISOString();
+r=await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id,template_id:tpl.id,method:'kiosk',check_in:true,printed_at:when});
+t('a replayed offline print keeps its time', r.status===201 && Math.abs(new Date(r.data.printed_at)-new Date(when))<1000);
+t('and checks in at that time', Math.abs((await pool.query(`SELECT checked_in_at FROM registrants WHERE id=$1`,[reg.id])).rows[0].checked_in_at-new Date(when))<1000);
+r=await call(chkTok,'POST',`/events/${ev.id}/badge-prints`,{registrant_id:reg.id,template_id:tpl.id,method:'kiosk',printed_at:new Date(Date.now()+3600e3).toISOString()});
+t('a time in the future is not trusted', Math.abs(new Date(r.data.printed_at)-Date.now())<60e3);
+
 await pool.query(`DELETE FROM checkin_scans WHERE event_id=$1`,[ev.id]);
 for(const q of ['badge_prints','badge_templates','badge_settings']) await pool.query(`DELETE FROM ${q} WHERE event_id=$1`,[ev.id]);
 await pool.query(`DELETE FROM registrants WHERE event_id=$1`,[ev.id]);

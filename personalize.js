@@ -29,8 +29,12 @@ export function settingsOf(event) {
     policy_version: Number.isInteger(s.policy_version) && s.policy_version > 0 ? s.policy_version : 1,
     holdout_pct: Number.isFinite(Number(s.holdout_pct)) ? Math.max(0, Math.min(20, Number(s.holdout_pct))) : 5,
     recovery: !!s.recovery,
+    // The organizer's own Microsoft Clarity project: they are its controller, not evenclo.
+    clarity_id: typeof s.clarity_id === 'string' && CLARITY_RE.test(s.clarity_id) ? s.clarity_id : '',
   };
 }
+
+export const CLARITY_RE = /^[a-z0-9]{6,20}$/;
 
 // What this visitor chose, as the cookies say. `asked` is false until they
 // answered the banner for the current policy version.
@@ -95,7 +99,9 @@ export function consentBannerHtml(event, lang, consent) {
   const s = settingsOf(event);
   if (!s.enabled) return '';
   const L = lang === 'ar' ? 'ar' : 'en';
-  const msg = t(L, 'Can we remember which parts of this site you look at? It is used only to suggest the sessions and stands that suit you at this event, and needs one cookie.');
+  const msg = s.clarity_id
+    ? t(L, 'Can we remember which parts of this site you look at? It is used to suggest the sessions and stands that suit you at this event, and to see how visitors use the site through Microsoft Clarity. It needs cookies.')
+    : t(L, 'Can we remember which parts of this site you look at? It is used only to suggest the sessions and stands that suit you at this event, and needs one cookie.');
   const privacy = s.privacy_url && /^https?:\/\//.test(s.privacy_url)
     ? ` <a href="${esc(s.privacy_url)}" target="_blank" rel="noopener">${esc(t(L, 'Privacy'))}</a>` : '';
   return `
@@ -152,6 +158,25 @@ export function withConsentBanner(req, event, html) {
   const banner = consentBannerHtml(event, req.lang, consentOf(req, event));
   const i = html.lastIndexOf('</body>');
   return i < 0 ? html + banner : html.slice(0, i) + banner + html.slice(i);
+}
+
+// The organizer's Clarity tag, put before </head>. With the consent banner on
+// it waits for a yes: at once if the cookie already says yes, else on the
+// click. With the banner off, consent is the organizer's to collect.
+export function withClarity(req, event, html) {
+  const s = settingsOf(event);
+  if (!s.clarity_id || isCrawler(req)) return html;
+  const wait = s.enabled && !consentOf(req, event).analytics;
+  const tag = `<script>(function(){
+  function go(){ if (window.clarity) return;
+    (function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script",${JSON.stringify(s.clarity_id)});
+  }
+  ${wait ? `document.addEventListener('click', function f(e){
+    if (e.target.closest && e.target.closest('[data-evc-consent="yes"]')) { document.removeEventListener('click', f); go(); }
+  });` : 'go();'}
+})();</script>`;
+  const i = html.indexOf('</head>');
+  return i < 0 ? html + tag : html.slice(0, i) + tag + html.slice(i);
 }
 
 // ── landing variants (landing-variants.js) ──────────────────────────────

@@ -5,8 +5,8 @@ import { issueShareGrant, shareLinkFor } from './share.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { getAdapter, isValidProvider, providerCatalog } from '../payments/index.js';
 import { resolvePrice, isOnSale, computeOrder, emailMeetsProof, proofError, isWorkEmail } from '../payments/pricing.js';
-import { sendTicketEmail, logEmail } from '../email-templates.js';
-import { normalizePhone } from '../whatsapp.js';
+import { sendTicketEmail, logEmail, sendRawEmail } from '../email-templates.js';
+import { normalizePhone, sendWhatsAppTicket } from '../whatsapp.js';
 import { applyLocalFields } from '../tz.js';
 import { EVENT_CURRENCIES, PRICE_CURRENCIES } from '../lib/currency.js';
 import { confirmExhibitorPackages, releaseExpiredExhibitorHolds, notifyExhibitorConfirmed } from '../packages/sales.js';
@@ -22,8 +22,8 @@ import { linkVisitor } from '../personalize.js';
 import { completeDraft } from '../recovery.js';
 import { HOLDS_TYPE_SEAT } from './public.js';
 import { attendeeViewer } from '../attendee-auth.js';
-import { addonsOf } from '../addons.js';
-import { localize, t as tr, tf } from '../i18n.js';
+import { addonsOf, offerLinkFor } from '../addons.js';
+import { localize, t as tr, tf, emailLang } from '../i18n.js';
 import {
   findExhibitorOrderForWebhook, verifyExhibitorCallback, settleExhibitorOrder, expireExhibitorHolds,
 } from '../exhibitor-orders.js';
@@ -1159,6 +1159,25 @@ export function paymentsPublicRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // Join the waitlist for a sold-out add-on on this offer (migration 144).
+  // Only the buyer the personal link names, only while the add-on is sold out.
+  router.post('/offers/:id/waitlist', checkoutLimiter, withEvent, async (req, res, next) => {
+    try {
+      const data = await loadOffer(pool, req.event, { id: req.params.id, req, lang: req.lang });
+      if (!data) return res.status(404).json({ error: tr(req.lang, 'Offer not found') });
+      if (!data.buyer) return res.status(401).json({ error: tr(req.lang, 'Open the personal link from your email to see this offer.') });
+      if (data.closed) return res.status(409).json({ error: data.closed });
+      const tk = data.tickets.find(x => x.id === String((req.body || {}).ticket_id || ''));
+      if (!tk || !tk.waitlist) return res.status(409).json({ error: tr(req.lang, 'This is not sold out.') });
+      await pool.query(
+        `INSERT INTO addon_waitlist (event_id, ticket_id, registrant_id, offer_id) VALUES ($1,$2,$3,$4)
+         ON CONFLICT (ticket_id, registrant_id) DO UPDATE SET status = 'waiting', offered_at = NULL, offer_id = EXCLUDED.offer_id
+           WHERE addon_waitlist.status = 'lapsed'`,
+        [req.event.id, tk.id, data.buyer.id, data.offer.id]);
+      res.json({ ok: true });
+    } catch (e) { next(e); }
+  });
+
   // Checkout on an EXISTING registration. Same pricing, same row locks, same
   // gateways as /checkout; what differs is who the order belongs to (the
   // buyer's registrant, orders.kind = 'addon') and that it creates nobody but
@@ -1339,6 +1358,9 @@ export async function loadOffer(pool, event, { id, req = null, lang = 'en' } = {
   const now = new Date();
   const taken = await takenByTicket(pool, tks.map(x => x.id));
   const held = buyer ? new Set((await addonsOf(pool, buyer.id)).map(a => a.id)) : new Set();
+  const waiting = buyer ? new Set((await pool.query(
+    `SELECT ticket_id FROM addon_waitlist WHERE registrant_id = $1 AND status IN ('waiting','offered')`,
+    [buyer.id])).rows.map(r => r.ticket_id)) : new Set();
   const tickets = tks.map(x => {
     const sold = taken.get(x.id) || 0;
     const p = resolvePrice(x, x.phases, { now, sold });
@@ -1353,6 +1375,9 @@ export async function loadOffer(pool, event, { id, req = null, lang = 'en' } = {
       id: x.id, name: xl.name, description: xl.description, sold_as: x.sold_as, currency: x.currency || null,
       price: p.unit, left, per_order_max: x.sold_as === 'addon' ? 1 : x.per_order_max,
       unlocks: x.unlocks, owned: held.has(x.id), available: !unavailable, unavailable,
+      // A sold-out add-on can be waited for (migration 144).
+      waitlist: x.sold_as === 'addon' && unavailable === T('Sold out.') && !!buyer,
+      waitlisted: waiting.has(x.id),
     };
   });
   const methods = (await pool.query(
@@ -1378,6 +1403,61 @@ async function markOfferDone(db, offerId, registrantId) {
 
 // Cron (server.js CRON_JOBS): expire stale unpaid holds so their inventory frees
 // up. A booth stays 'held' until this runs, so it must run.
+// The add-on waitlist (migration 144), run by the 'addon-waitlist' cron job.
+// Closes rows whose person now holds the add-on, lapses offers older than a day,
+// then emails the next people waiting, one per place that is free and not
+// already offered. The email is first come, first served: no place is held.
+export async function runAddonWaitlist(pool) {
+  await pool.query(
+    `UPDATE addon_waitlist w SET status = 'done'
+      WHERE w.status IN ('waiting','offered') AND EXISTS (
+        SELECT 1 FROM order_items oi JOIN orders o ON o.id = oi.order_id
+         WHERE o.registrant_id = w.registrant_id AND o.kind = 'addon' AND o.status = 'paid' AND oi.ticket_id = w.ticket_id)`);
+  await pool.query(
+    `UPDATE addon_waitlist SET status = 'lapsed' WHERE status = 'offered' AND offered_at < now() - interval '24 hours'`);
+
+  const { rows: tks } = await pool.query(
+    `SELECT t.*, (SELECT COUNT(*)::int FROM addon_waitlist w WHERE w.ticket_id = t.id AND w.status = 'offered') AS offered
+       FROM tickets t
+      WHERE t.sold_as = 'addon' AND NOT t.disabled AND t.quantity_limit IS NOT NULL
+        AND EXISTS (SELECT 1 FROM addon_waitlist w WHERE w.ticket_id = t.id AND w.status = 'waiting')`);
+  const taken = await takenByTicket(pool, tks.map(x => x.id));
+  let emailed = 0;
+  for (const tk of tks) {
+    const open = tk.quantity_limit - (taken.get(tk.id) || 0) - tk.offered;
+    if (open <= 0) continue;
+    // Claimed in one statement so two runs at once never email the same person.
+    const { rows: next } = await pool.query(
+      `UPDATE addon_waitlist SET status = 'offered', offered_at = now()
+        WHERE id IN (SELECT w.id FROM addon_waitlist w
+                       JOIN registrants r ON r.id = w.registrant_id AND r.status = 'confirmed'
+                       JOIN offers o ON o.id = w.offer_id AND o.status = 'open'
+                      WHERE w.ticket_id = $1 AND w.status = 'waiting'
+                      ORDER BY w.created_at LIMIT $2 FOR UPDATE OF w SKIP LOCKED)
+        RETURNING id, registrant_id, offer_id`, [tk.id, open]);
+    if (!next.length) continue;
+    const ev = (await pool.query(`SELECT * FROM events WHERE id = $1`, [tk.event_id])).rows[0];
+    for (const w of next) {
+      const reg = (await pool.query(`SELECT * FROM registrants WHERE id = $1`, [w.registrant_id])).rows[0];
+      if (!reg || !reg.email || !ev) continue;
+      const L = emailLang(ev, reg.lang);
+      const name = localize(tk, L, ['name']).name;
+      const link = offerLinkFor(ev, w.offer_id, reg.qr_code);
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      const dir = L === 'ar' ? 'rtl' : 'ltr';
+      const r = await sendRawEmail({
+        toEmail: reg.email, toName: reg.full_name || '', fromName: ev.title,
+        subject: tf(L, 'A place opened in “{name}”', { name }),
+        html: `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
+          <p>${esc(tf(L, 'A place has opened in “{name}” at {event}. It goes to whoever books first.', { name, event: ev.title }))}</p>
+          <p><a href="${esc(link)}" style="color:#624185;font-weight:600;">${esc(tr(L, 'Book it here'))}</a></p></body></html>`,
+      });
+      if (r && r.ok !== false) emailed++;
+    }
+  }
+  return { emailed };
+}
+
 export async function expireHolds(pool) {
   const { rowCount } = await pool.query(`UPDATE orders SET status = 'expired', updated_at = now() WHERE status = 'pending' AND hold_expires_at < now()`);
   // A FAILED order's people too: left 'pending' they held an attendee-type
@@ -1501,6 +1581,7 @@ export async function settlePaidOrder(pool, order, verified) {
         shareLink: shareLinkFor(ev, reg.qr_code),
       });
       await logEmail(pool, ev.id, reg.id, 'confirmation', `Your ticket for ${ev.title}`, sent);
+      await sendWhatsAppTicket(pool, ev, reg);
     }
   } catch (e) { console.error('paid-confirmation email failed', order.id, e.message); }
 }

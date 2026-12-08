@@ -205,14 +205,36 @@ async function load(){
       + (w.description ? ' · ' + esc(w.description) : '')
       + ' · secret <code>'+esc(w.secret)+'</code>'
     + '</div></div>'
+    + '<button class="link" data-log="'+esc(w.id)+'">Deliveries</button>'
     + '<button class="link" data-test="'+esc(w.id)+'">Test</button>'
     + '<button class="link" data-toggle="'+esc(w.id)+'" data-active="'+(w.is_active?'1':'')+'">'+(w.is_active?'Pause':'Resume')+'</button>'
     + '<button class="link" data-rotate="'+esc(w.id)+'">New secret</button>'
-    + '<button class="link link-danger" data-del="'+esc(w.id)+'">Remove</button></div>').join('');
+    + '<button class="link link-danger" data-del="'+esc(w.id)+'">Remove</button></div>'
+    + '<div class="meta" data-log-for="'+esc(w.id)+'" hidden></div>').join('');
+  $('list').querySelectorAll('[data-log]').forEach(b => b.addEventListener('click', () => deliveries(b.dataset.log)));
   $('list').querySelectorAll('[data-test]').forEach(b => b.addEventListener('click', () => test(b.dataset.test)));
   $('list').querySelectorAll('[data-toggle]').forEach(b => b.addEventListener('click', () => toggle(b.dataset.toggle, !b.dataset.active)));
   $('list').querySelectorAll('[data-rotate]').forEach(b => b.addEventListener('click', () => rotate(b.dataset.rotate)));
   $('list').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => remove(b.dataset.del)));
+}
+
+// The delivery log: what was sent, whether it landed, and when a failure will
+// be tried again. Toggles open under the webhook.
+async function deliveries(id){
+  const box = document.querySelector('[data-log-for="'+id+'"]');
+  if(!box.hidden){ box.hidden = true; return; }
+  try {
+    const d = await api('/webhooks/'+id+'/deliveries');
+    const fmt = (t) => t ? EvenTz.fmt(t, TZ, {dateStyle:'medium', timeStyle:'short'}) : '';
+    const label = (x) => x.status === 'sent' ? '<span class="pill ok">delivered' + (x.attempts > 1 ? ' on attempt ' + x.attempts : '') + '</span>'
+      : x.status === 'retrying' ? '<span class="pill bad">failed, retrying ' + esc(fmt(x.next_attempt_at)) + '</span>'
+      : '<span class="pill bad">gave up after ' + x.attempts + ' attempts</span>';
+    box.innerHTML = d.deliveries.length ? d.deliveries.map(x =>
+      '<div>' + esc(fmt(x.created_at)) + ' · ' + esc(x.topic) + ' · ' + label(x)
+      + (x.error && x.status !== 'sent' ? ' · ' + esc(x.error) : '') + '</div>').join('')
+      : 'Nothing sent yet.';
+    box.hidden = false;
+  } catch(e){ toast(e.message, true); }
 }
 
 async function add(){

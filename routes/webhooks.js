@@ -124,6 +124,18 @@ export default function webhooksAdminRoutes(pool) {
     } catch (e) { next(e); }
   });
 
+  // The delivery log (migration 145): the last 50, newest first. The body is
+  // left out of the list; it is the same envelope the receiver got.
+  router.get('/webhooks/:id/deliveries', requireTenantUser, async (req, res, next) => {
+    try {
+      const w = await ownWebhook(req, res); if (!w) return;
+      const { rows } = await pool.query(
+        `SELECT id, topic, status, attempts, http_status, error, next_attempt_at, created_at, last_attempt_at
+           FROM webhook_deliveries WHERE webhook_id = $1 ORDER BY created_at DESC LIMIT 50`, [w.id]);
+      res.json({ deliveries: rows });
+    } catch (e) { next(e); }
+  });
+
   router.delete('/webhooks/:id', requireTenantUser, async (req, res, next) => {
     try {
       const { rowCount } = await pool.query(

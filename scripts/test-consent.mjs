@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import pg from 'pg';
-import { consentOf, consentBannerHtml, withConsentBanner, settingsOf, VID_COOKIE } from '../personalize.js';
+import { consentOf, consentBannerHtml, withConsentBanner, withClarity, settingsOf, VID_COOKIE } from '../personalize.js';
 
 let ok = 0, fail = 0;
 const t = (n, c, extra = '') => { if (c) { console.log('  ok   ' + n); ok++; } else { console.log('  FAIL ' + n + ' ' + extra); fail++; } };
@@ -42,6 +42,21 @@ t('a no is asked but not granted', (() => { const c = consentOf(req({ evc_consen
 t('a forged visitor id is ignored', consentOf(req({ evc_consent: '2:yes', evc_vid: 'not-a-uuid' }), on).vid === null);
 t('a visitor id without a yes is ignored', consentOf(req({ evc_consent: '2:no', evc_vid: crypto.randomUUID() }), on).vid === null);
 t('the banner stays closed once answered', /id="evc-consent"[^>]*hidden/.test(consentBannerHtml(on, 'en', consentOf(req({ evc_consent: '2:no' }), on))));
+
+console.log('\nthe organizer\'s Clarity');
+const page = '<!DOCTYPE html><html><head><title>x</title></head><body>x</body></html>';
+const cl = (p) => ({ id: 'e', personalization: { ...p, clarity_id: 'abcd1234ef' } });
+t('no project id: the page is untouched', withClarity(req(), on, page) === page);
+t('a malformed id is dropped', settingsOf({ personalization: { clarity_id: 'x"};alert(1)//' } }).clarity_id === '');
+const bare = withClarity(req(), cl({ enabled: false }), page);
+t('banner off: the tag loads at once, before </head>', /clarity\.ms\/tag\/[\s\S]*"abcd1234ef"[\s\S]*go\(\);\s*\}\)\(\);<\/script><\/head>/.test(bare));
+const waiting = withClarity(req(), cl({ enabled: true, policy_version: 2 }), page);
+t('banner on, not answered: waits for the yes click', waiting.includes('data-evc-consent="yes"') && !/\n\s*go\(\);/.test(waiting));
+t('banner on, said no: still waits', withClarity(req({ evc_consent: '2:no' }), cl({ enabled: true, policy_version: 2 }), page).includes('removeEventListener'));
+t('banner on, said yes: loads at once', !withClarity(req({ evc_consent: '2:yes' }), cl({ enabled: true, policy_version: 2 }), page).includes('removeEventListener'));
+t('a crawler is not recorded', withClarity(req({}, 'Googlebot/2.1'), cl({}), page) === page);
+t('the banner names Clarity when it is on', consentBannerHtml(cl({ enabled: true }), 'en', consentOf(req(), cl({ enabled: true }))).includes('Microsoft Clarity'));
+t('and in Arabic', consentBannerHtml(cl({ enabled: true }), 'ar', consentOf(req(), cl({ enabled: true }))).includes('Microsoft Clarity'));
 
 console.log('\nonly recordConsent sets the visitor cookie');
 const offenders = [];

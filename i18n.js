@@ -176,6 +176,8 @@ const AR = {
   // The consent banner (personalize.js).
   'Can we remember which parts of this site you look at? It is used only to suggest the sessions and stands that suit you at this event, and needs one cookie.':
     'هل تسمح لنا بتذكّر أجزاء الموقع التي تطّلع عليها؟ نستخدم ذلك فقط لاقتراح الجلسات والأجنحة المناسبة لك في هذه الفعالية، ويتطلب ملف تعريف ارتباط واحدًا.',
+  'Can we remember which parts of this site you look at? It is used to suggest the sessions and stands that suit you at this event, and to see how visitors use the site through Microsoft Clarity. It needs cookies.':
+    'هل تسمح لنا بتذكّر أجزاء الموقع التي تطّلع عليها؟ نستخدم ذلك لاقتراح الجلسات والأجنحة المناسبة لك في هذه الفعالية، ولمعرفة كيفية استخدام الزوار للموقع عبر Microsoft Clarity، ويتطلب ذلك ملفات تعريف ارتباط.',
   'Allow': 'أسمح',
   "Don't allow": 'لا أسمح',
   'Privacy': 'الخصوصية',
@@ -886,6 +888,18 @@ const AR = {
   'Not on sale right now.': 'غير متاح للبيع حالياً.',
   'Sold out.': 'نفدت الكمية.',
   'You already have this.': 'لديك هذا بالفعل.',
+  'Join the waitlist': 'انضم إلى قائمة الانتظار',
+  'Your answers': 'إجاباتك',
+  'Add a person': 'أضف شخصًا',
+  'They get their own ticket at their own email address.': 'تصله تذكرته الخاصة على بريده الإلكتروني.',
+  'Questions from the organizer that you can still answer or change.': 'أسئلة من المنظم ما زال بإمكانك الإجابة عنها أو تعديلها.',
+  'Send my ticket and event updates on WhatsApp': 'أرسلوا تذكرتي وأخبار الفعالية عبر واتساب',
+  'You are on the waitlist. We will email you if a place opens.': 'أنت في قائمة الانتظار، وسنراسلك بالبريد إذا توفر مكان.',
+  'Could not join the waitlist. Please try again.': 'تعذر الانضمام إلى قائمة الانتظار. حاول مرة أخرى.',
+  'This is not sold out.': 'هذا لم ينفد بعد.',
+  'A place opened in “{name}”': 'توفر مكان في «{name}»',
+  'A place has opened in “{name}” at {event}. It goes to whoever books first.': 'توفر مكان في «{name}» ضمن {event}، ويحصل عليه أول من يحجز.',
+  'Book it here': 'احجزه من هنا',
   'Not available for your registration type.': 'غير متاح لفئة تسجيلك.',
   'Offer not found': 'العرض غير موجود',
   'Open the personal link from your email to buy from this offer.': 'افتح الرابط الشخصي المرسل إلى بريدك الإلكتروني للشراء من هذا العرض.',

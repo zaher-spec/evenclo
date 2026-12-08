@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, isEmail, ownRoutes } from '../auth.js';
 import { renderMergeTags, sendRawEmail, sendTicketEmail, logEmail, sendRegistrationStatusEmail, qrImagesFor, dirWrap, attachAnswers } from '../email-templates.js';
 import { SEAT_LABEL_SQL } from './seating-admin.js';
-import { normalizePhone, sendWhatsAppConfirmation, submitTemplateToMeta } from '../whatsapp.js';
+import { normalizePhone, sendWhatsAppConfirmation, sendWhatsAppTicket, submitTemplateToMeta } from '../whatsapp.js';
 import { resolveWhatsAppCreds, whatsappAvailability, getConnectionPublic } from '../lib/whatsapp/credentials.js';
 import { validateTemplate, previewBody, normalizeTemplateName, TEMPLATE_TAGS, CATEGORIES } from '../whatsapp-template.js';
 import { applyLocalFields, safeTz } from '../tz.js';
@@ -296,6 +296,7 @@ export default function registrantsRoutes(pool) {
         for (const reg of regs) {
           const r = await safeSendConfirmation(ev, reg);
           await logComm(ev.id, reg.id, 'confirmation', `You're approved — ${ev.title}`, r, req.user.id);
+          await sendWhatsAppTicket(pool, ev, reg);
         }
         result = { rowCount: regs.length };
       } else {
@@ -650,6 +651,7 @@ export default function registrantsRoutes(pool) {
     const reg = next[0];
     const r = await safeSendConfirmation(ev, reg);
     await logComm(ev.id, reg.id, 'confirmation', `You're off the waitlist — ${ev.title}`, r, userId);
+    await sendWhatsAppTicket(pool, ev, reg);
     return reg;
   }
   async function promoteAfterFreedSeats(ev, freed, userId) {

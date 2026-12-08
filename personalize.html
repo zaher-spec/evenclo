@@ -67,6 +67,19 @@ td.n { font-variant-numeric:tabular-nums; text-align:right; }
   </div>
 
   <div class="card">
+    <h3>Microsoft Clarity</h3>
+    <p class="sub">Heatmaps and session recordings of your event site, in your own Clarity account. Paste the project ID
+      from Settings &gt; Overview in Clarity. With personalization on, Clarity starts only for visitors who say yes, and the
+      banner names it. With personalization off, asking visitors for consent is up to you. Check-in kiosks are never recorded.
+      Leave empty to switch it off.</p>
+    <div class="row">
+      <div style="max-width:260px"><label for="c-id">Clarity project ID</label>
+        <input id="c-id" placeholder="e.g. abcd1234ef" autocomplete="off" spellcheck="false" /></div>
+    </div>
+    <div class="actions"><button class="btn btn-primary" id="c-save">Save</button></div>
+  </div>
+
+  <div class="card">
     <div class="switch-row">
       <input type="checkbox" id="r-on" />
       <label for="r-on" style="margin:0;color:var(--text);font-weight:400;">
@@ -115,6 +128,7 @@ function render(d){
   $('p-on').checked = s.enabled;
   $('p-privacy').value = s.privacy_url || '';
   $('p-holdout').value = String(s.holdout_pct);
+  $('c-id').value = s.clarity_id || '';
   const c = d.consent_30d || { yes:0, total:0 };
   // A rate of a handful is not a rate.
   $('tiles').innerHTML = s.enabled
@@ -134,6 +148,12 @@ async function saveRecovery(){
   try { await api('/events/' + eventId + '/personalization', { method:'PUT', body:{ recovery: $('r-on').checked } });
     toast($('r-on').checked ? 'Reminders are on' : 'Reminders are off'); await refresh(); }
   catch(err){ $('r-on').checked = !$('r-on').checked; toast(err.message, true); }
+}
+async function saveClarity(){
+  try { const id = $('c-id').value.trim();
+    await api('/events/' + eventId + '/personalization', { method:'PUT', body:{ clarity_id: id } });
+    toast(id ? 'Clarity is on' : 'Clarity is off'); await refresh(); }
+  catch(err){ toast(err.message, true); }
 }
 async function refresh(){
   try { render(await api('/events/' + eventId + '/personalization')); }
@@ -228,6 +248,7 @@ async function loadVariants(){
     if(ev) document.title = ev.title + ' — Personalization'; } catch(e){}
   $('p-save').addEventListener('click', save);
   $('r-on').addEventListener('change', saveRecovery);
+  $('c-save').addEventListener('click', saveClarity);
   await refresh();
   await loadVariants();
 })();

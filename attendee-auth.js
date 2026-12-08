@@ -128,7 +128,8 @@ export async function attendeeViewer(pool, event, req) {
     // so a missing iat is treated as revoked rather than trusted.
     const { rows } = await pool.query(
       `SELECT id, full_name, qr_code, sessions_revoked_at FROM registrants
-        WHERE id = $1 AND event_id = $2 AND status NOT IN ('cancelled','rejected') LIMIT 1`,
+        WHERE id = $1 AND event_id = $2 AND status NOT IN ('cancelled','rejected')
+          AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(registrants.email) AND COALESCE(u.is_active, true)) LIMIT 1`,
       [payload.sub, event.id]);
     const r = rows[0];
     if (!r) return null;
@@ -141,6 +142,7 @@ export async function attendeeViewer(pool, event, req) {
   if (!token) return null;
   const { rows } = await pool.query(
     `SELECT id, full_name, qr_code FROM registrants
-      WHERE qr_code = $1 AND event_id = $2 LIMIT 1`, [token, event.id]);
+      WHERE qr_code = $1 AND event_id = $2
+        AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(registrants.email) AND COALESCE(u.is_active, true)) LIMIT 1`, [token, event.id]);
   return rows[0] || null;
 }

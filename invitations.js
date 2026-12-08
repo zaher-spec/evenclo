@@ -312,7 +312,7 @@ export async function acceptInvitation(pool, event, token, { sendConfirmation } 
       [invite.id, reg.id]);
     await client.query('COMMIT');
     fireWebhooks(pool, event.id, 'registration.created', { registrant: registrantPayload(reg), source: 'invitation' });
-    if (sendConfirmation) Promise.resolve(sendConfirmation(reg)).catch(e => console.error('invite confirm email:', e && e.message));
+    if (sendConfirmation) Promise.resolve(sendConfirmation(reg, invite)).catch(e => console.error('invite confirm email:', e && e.message));
     return { status: 'confirmed', invite, reg };
   } catch (e) {
     await client.query('ROLLBACK');

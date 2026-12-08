@@ -16,7 +16,7 @@ import jwt from 'jsonwebtoken';
 process.env.JWT_SECRET = 'test-secret';
 process.env.PAYMENT_ENC_KEY = crypto.randomBytes(32).toString('hex');
 process.env.ALLOW_EVENT_ID_HEADER = '1';
-const { paymentsPublicRoutes, settlePaidOrderManually, refundOrder } = await import('../routes/tickets.js');
+const { paymentsPublicRoutes, settlePaidOrderManually, refundOrder, runAddonWaitlist } = await import('../routes/tickets.js');
 const { default: offersAdminRoutes } = await import('../routes/offers-admin.js');
 const { default: surveysRoutes } = await import('../routes/surveys.js');
 const { default: registrantsRoutes } = await import('../routes/registrants.js');
@@ -233,6 +233,31 @@ try {
   });
   await t('a draft offer cannot be sent', async () => {
     eq((await call('POST', `/dashboard/api/offers/${DRAFT}/send`, { admin: true, body: { in_app: true } })).status, 409);
+  });
+
+  console.log('\nthe add-on waitlist (migration 144)');
+  await t('a sold-out add-on can be waited for, and the next person is offered a freed place', async () => {
+    const LAB = await ticket('Lab', 0, 'addon', 1);
+    const W = await offer('Lab places', [LAB]);
+    eq((await call('POST', `/api/offers/${W}/checkout`, { who: A, body: { items: [{ ticket_id: LAB }] } })).status, 200);
+    let lab = (await call('GET', `/api/offers/${W}`, { who: B })).data.tickets.find(x => x.id === LAB);
+    eq(lab.available, false); eq(lab.waitlist, true, 'sold out, so it can be waited for');
+    eq((await call('POST', `/api/offers/${W}/waitlist`, { who: B, body: { ticket_id: LAB } })).status, 200);
+    lab = (await call('GET', `/api/offers/${W}`, { who: B })).data.tickets.find(x => x.id === LAB);
+    eq(lab.waitlisted, true);
+    eq((await call('POST', `/api/offers/${W}/waitlist`, { who: C, body: { ticket_id: LAB } })).status, 409, 'a pending registration cannot join');
+    eq((await call('POST', `/api/offers/${W}/waitlist`, { who: B, body: { ticket_id: crypto.randomUUID() } })).status, 409);
+    const row = async () => (await pool.query(`SELECT status FROM addon_waitlist WHERE ticket_id=$1 AND registrant_id=$2`, [LAB, B.id])).rows[0].status;
+    await runAddonWaitlist(pool);
+    eq(await row(), 'waiting', 'nothing is free yet');
+    await pool.query(`UPDATE orders SET status='refunded' WHERE registrant_id=$1 AND kind='addon' AND id IN (SELECT order_id FROM order_items WHERE ticket_id=$2)`, [A.id, LAB]);
+    await runAddonWaitlist(pool);
+    eq(await row(), 'offered', 'the freed place goes to the first person waiting');
+    await runAddonWaitlist(pool);
+    eq((await pool.query(`SELECT COUNT(*)::int n FROM addon_waitlist WHERE ticket_id=$1 AND status='offered'`, [LAB])).rows[0].n, 1, 'one place, one email');
+    eq((await call('POST', `/api/offers/${W}/checkout`, { who: B, body: { items: [{ ticket_id: LAB }] } })).status, 200);
+    await runAddonWaitlist(pool);
+    eq(await row(), 'done', 'booking closes the row');
   });
 } finally {
   srv.close();

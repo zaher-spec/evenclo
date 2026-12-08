@@ -37,6 +37,7 @@
 import { randomUUID } from 'node:crypto';
 import { isEmail } from './auth.js';
 import { normalizePhone } from './whatsapp.js';
+import { emailMeetsProof } from './payments/pricing.js';
 
 // A ceiling, not a policy. The organizer's real limit is the ticket's
 // per_order_max, which the checkout already enforces; this is the guard on the
@@ -136,6 +137,61 @@ export async function createParty(client, event, leader, members, { status, paym
     out.push(rows[0]);
   }
   return out;
+}
+
+// ── adding a person later (ROADMAP item 2) ──────────────────
+// The coordinator of a FREE booking adds a colleague after registering. A paid
+// booking is refused: a new place has to be paid for, and an offer selling a
+// guest ticket (routes/tickets.js /offers) already does that and puts the guest
+// in the buyer's party. Same rules as at registration: their own address, the
+// ticket's group limit, the attendee type's proof domains and capacity, and
+// approval when the type needs it. Returns { member } or { error, code }.
+export async function addMember(pool, event, leaderId, raw) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const fail = async (error, code) => { await client.query('ROLLBACK'); return { error, code }; };
+    const leader = (await client.query(
+      `SELECT * FROM registrants WHERE id = $1 AND event_id = $2 FOR UPDATE`, [leaderId, event.id])).rows[0];
+    if (!leader) return fail('Not found', 404);
+    if (leader.group_leader_id) return fail('Only the person who made the booking can add someone.', 403);
+    if (leader.order_id) return fail('This booking was paid for, so a new place has to be bought. Ask the organizer.', 409);
+    if (!['confirmed', 'pending'].includes(leader.status)) return fail('This booking is not active.', 409);
+
+    const n = normalizeParty([raw], { leaderEmail: leader.email });
+    if (n.error) return fail(n.error.replace(/^Person 1: /, ''), 400);
+    const size = Number((await client.query(
+      `SELECT COUNT(*) FROM registrants WHERE event_id = $1 AND (id = $2 OR group_leader_id = $2)`, [event.id, leader.id])).rows[0].count);
+    if (leader.ticket_id) {
+      const tk = (await client.query(`SELECT group_enabled, per_order_max FROM tickets WHERE id = $1`, [leader.ticket_id])).rows[0];
+      if (tk && !tk.group_enabled) return fail('This ticket is for one person.', 409);
+      if (tk && tk.per_order_max && size + 1 > tk.per_order_max) return fail(`A booking on this ticket holds at most ${tk.per_order_max} people.`, 409);
+    }
+    let status = 'confirmed';
+    if (leader.attendee_type_id) {
+      const type = (await client.query(
+        `SELECT * FROM event_attendee_types WHERE id = $1 AND event_id = $2 FOR UPDATE`, [leader.attendee_type_id, event.id])).rows[0];
+      if (type) {
+        if (!emailMeetsProof(n.members[0].email, type.proof_email_domains)) return fail('That address does not meet this ticket type’s email requirement.', 422);
+        if (type.capacity != null) {
+          const used = Number((await client.query(
+            `SELECT COUNT(*) FROM registrants WHERE event_id = $1 AND attendee_type_id = $2
+               AND status NOT IN ('rejected','waitlisted','cancelled')`, [event.id, type.id])).rows[0].count);
+          if (used + 1 > type.capacity) return fail('There are no places left of this type.', 409);
+        }
+        if (type.requires_approval) status = 'pending';
+      }
+    }
+    const taken = await partyTaken(client, event.id, n.members);
+    if (taken) return fail(`${taken.email} is already registered for this event.`, 409);
+    const [member] = await createParty(client, event, leader, n.members, { status, paymentStatus: 'free' });
+    await client.query('COMMIT');
+    return { member };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505') return { error: 'That email is already registered for this event.', code: 409 };
+    throw e;
+  } finally { client.release(); }
 }
 
 // ── the coordinator's screen ────────────────────────────────

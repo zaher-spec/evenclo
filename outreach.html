@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Outreach — evenclo</title>
+<style>
+/* Own fallback tokens, as copy-desk.html does; dashboard-skin.css (linked last)
+   redefines them against the real palette and its dark mode. */
+:root{
+  --purple:#624185; --accent:#E8862A; --bg:#F3F0F6; --surface:#fff; --surface2:#FAF8FC;
+  --border:#E3E0EA; --text:#1A1523; --muted:#5C5470; --danger:#B42318; --ok:#1F7A4D;
+  --sans:system-ui,'Segoe UI',Tahoma,sans-serif; --mono:ui-monospace,Consolas,monospace; --r:8px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--sans);padding:0 16px 64px}
+.wrap{max-width:1100px;margin:0 auto}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 0 0;border-bottom:1px solid var(--border)}
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:1.1rem;font-weight:600}
+h2{font-size:1rem;margin:22px 0 8px}
+.mailer{font:.78rem/1.3 var(--mono);color:var(--muted)}
+.mailer b{color:var(--ok);font-weight:500}.mailer b.off{color:var(--danger)}
+nav{display:flex;gap:4px;margin-top:10px}
+nav button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;color:var(--muted);font:inherit;cursor:pointer}
+nav button[aria-current=true]{color:var(--purple);border-bottom-color:var(--purple);font-weight:600}
+.hidden{display:none!important}
+button,input,select,textarea{font:inherit}
+.btn{color:#fff;background:var(--purple);border:0;border-radius:var(--r);padding:7px 12px;cursor:pointer;font-size:.85rem}
+.btn.ghost{color:var(--purple);background:transparent;border:1px solid var(--border)}
+.btn.danger{background:var(--danger)}
+.btn[disabled]{opacity:.45;cursor:default}
+input,select,textarea{color:var(--text);background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:7px 9px;width:100%}
+textarea{min-height:110px;resize:vertical;line-height:1.45}
+label{display:grid;gap:4px;font-size:.82rem;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px;margin-top:10px}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--border);border-radius:10px;overflow:hidden}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:.75rem;color:var(--muted);font-weight:500;background:var(--surface2)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}.small{font-size:.8rem}
+.pill{display:inline-block;font:.72rem/1 var(--mono);padding:3px 6px;border-radius:999px;background:var(--surface2);border:1px solid var(--border)}
+.pill.active{color:var(--purple)}.pill.replied{color:var(--ok)}.pill.opted_out,.pill.bounced{color:var(--danger)}
+.msg{white-space:pre-wrap;background:var(--surface2);border:1px solid var(--border);border-radius:var(--r);padding:10px;font-size:.85rem}
+.err{color:var(--danger);font-size:.82rem}
+.note{font-size:.85rem;color:var(--muted);max-width:75ch}
+.note code{font:.8rem var(--mono);color:var(--purple)}
+#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:var(--r);font-size:.85rem}
+dialog{border:1px solid var(--border);border-radius:12px;max-width:720px;width:calc(100% - 32px);background:var(--surface);color:var(--text)}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+@media (max-width:700px){.grid2{grid-template-columns:1fr}.hide-sm{display:none}}
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="top">
+      <h1>Outreach</h1>
+      <span class="mailer" id="mailer"></span>
+    </div>
+    <nav>
+      <button data-view="overview" aria-current="true">Overview</button>
+      <button data-view="queue">Queue</button>
+      <button data-view="leads">Leads</button>
+      <button data-view="campaigns">Campaigns</button>
+    </nav>
+  </header>
+
+  <div id="signin" class="card hidden">Signed out. <a href="/admin-dashboard.html">Sign in on the admin dashboard</a>, then come back.</div>
+
+  <section id="view-overview">
+    <h2>Campaigns</h2>
+    <div id="stats"></div>
+    <p class="note">Reply rate is replies ÷ leads that got the first email. Wait for about 30 sends before comparing two campaigns.
+      Leads below 6 only; a lead is emailed when its next event is 6 to 16 weeks away, Sun–Thu 10:00–14:00 Cairo, at most 20 a day.</p>
+    <h2>Leads by status</h2>
+    <div id="bystatus" class="row"></div>
+  </section>
+
+  <section id="view-queue" class="hidden">
+    <h2>First emails waiting</h2>
+    <p class="note">Claude-drafted first lines wait 24 hours in a <code>claude_hold</code> campaign. Edit the line, send it now, or stop the lead.</p>
+    <div id="holds"></div>
+    <h2>LinkedIn, by hand</h2>
+    <p class="note">Leads with a LinkedIn profile and no email. Copy the text, open the profile, send it yourself, then mark it sent. Send the message only after they accept the note.</p>
+    <div id="linkedin"></div>
+  </section>
+
+  <section id="view-leads" class="hidden">
+    <div class="row" style="margin-top:14px">
+      <select id="f-status" style="width:auto"><option value="">Every status</option></select>
+      <select id="f-campaign" style="width:auto"></select>
+      <span style="flex:1"></span>
+      <select id="bulk-campaign" style="width:auto"></select>
+      <button class="btn ghost" id="bulk-go">Assign selected</button>
+      <label class="btn ghost" style="display:inline-block">Import leads.csv<input type="file" id="import" accept=".csv,text/csv" class="hidden"></label>
+    </div>
+    <p class="note">The import adds organizers that are new here and leaves the rest alone; this list is the master. Only scores below 6 come in. A <code>hook</code> column, if the file has one, is the dossier fact Claude writes from.</p>
+    <div id="leads"></div>
+  </section>
+
+  <section id="view-campaigns" class="hidden">
+    <div class="row" style="margin-top:14px"><button class="btn" id="new-campaign">New campaign</button></div>
+    <div id="campaigns"></div>
+  </section>
+</div>
+
+<dialog id="lead-dlg"><form method="dialog" id="lead-form"></form></dialog>
+<dialog id="camp-dlg"><form method="dialog" id="camp-form"></form></dialog>
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+const STATUSES = ['new', 'active', 'replied', 'declined', 'opted_out', 'bounced', 'done', 'manual'];
+const FIELDS = '{{first_name}} {{name}} {{organizer}} {{event}} {{event_date}} {{first_line}} {{sender_name}}';
+let campaigns = [];
+let leads = [];
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const when = d => (d ? new Date(d).toLocaleString('en-GB', { timeZone: 'Africa/Cairo', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
+
+function toast(text) {
+  const t = $('#toast'); t.textContent = text; t.classList.remove('hidden');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 3000);
+}
+
+async function api(path, opts = {}) {
+  const res = await fetch('/admin/api/outreach' + path, {
+    credentials: 'include',
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  if (res.status === 401) { $('#signin').classList.remove('hidden'); throw new Error('Signed out'); }
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(j.error || `Error ${res.status}`);
+  return j;
+}
+const post = (path, body) => api(path, { method: 'POST', body: JSON.stringify(body || {}) });
+const put = (path, body) => api(path, { method: 'PUT', body: JSON.stringify(body || {}) });
+const run = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+
+// ── views ──
+function show(view) {
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-current', String(b.dataset.view === view));
+  for (const v of ['overview', 'queue', 'leads', 'campaigns']) $('#view-' + v).classList.toggle('hidden', v !== view);
+  ({ overview: loadOverview, queue: loadQueue, leads: loadLeads, campaigns: loadCampaigns })[view]();
+}
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => show(b.dataset.view));
+
+const loadOverview = run(async () => {
+  const s = await api('/summary');
+  campaigns = s.campaigns;
+  const m = s.mailer;
+  $('#mailer').innerHTML = m.ready
+    ? `Mailbox <b>${esc(m.from)}</b> · ${m.live ? 'live' : `test mode → ${esc(m.test_to)}`} · ${s.sent_today} sent today`
+    : '<b class="off">Mailbox not set up</b> · emails wait; LinkedIn queue works';
+  $('#stats').innerHTML = campaigns.length ? `<table><tr><th>Campaign</th><th class="hide-sm">Mode</th><th class="num">Leads</th><th class="num">Emailed</th>
+      <th class="num">Replied</th><th class="num">Rate</th><th class="num">No</th><th class="num">Opt-out</th><th class="num">Bounced</th><th class="num hide-sm">LinkedIn</th></tr>
+    ${campaigns.map(c => `<tr><td>${esc(c.name)} ${c.active ? '' : '<span class="pill">paused</span>'}<div class="small muted">${esc(c.segment || '')} · ${c.lang}</div></td>
+      <td class="hide-sm small">${c.first_line_mode}</td><td class="num">${c.leads}</td><td class="num">${c.reached}</td><td class="num">${c.replied}</td>
+      <td class="num">${c.reached ? Math.round(100 * c.replied / c.reached) + '%' : '–'}</td><td class="num">${c.declined}</td>
+      <td class="num">${c.opted_out}</td><td class="num">${c.bounced}</td><td class="num hide-sm">${c.linkedin_notes}</td></tr>`).join('')}</table>`
+    : '<p class="muted">No campaigns yet. Make one under Campaigns, then assign leads to it.</p>';
+  $('#bystatus').innerHTML = STATUSES.map(k => `<span class="pill ${k}">${k} ${s.by_status[k] || 0}</span>`).join(' ');
+});
+
+const loadQueue = run(async () => {
+  const q = await api('/queue');
+  $('#holds').innerHTML = q.holds.length ? q.holds.map(h => `<div class="card" data-step="${h.id}" data-lead="${h.lead_id}">
+      <div class="row"><b>${esc(h.organizer)}</b><span class="muted small">${esc(h.contact_name || '')} · ${esc(h.email)}</span><span style="flex:1"></span>
+        <span class="pill">${h.status === 'queued' ? (h.first_line == null ? 'drafting' : 'goes ' + when(h.due_at)) : h.status}</span></div>
+      ${h.error ? `<p class="err">${esc(h.error)}</p>` : ''}
+      ${h.step === 1 && h.status === 'queued' && h.first_line != null ? `<label style="margin-top:8px">First line<textarea rows="2" style="min-height:0">${esc(h.first_line)}</textarea></label>
+        <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="save">Save line</button><button class="btn ghost" data-act="release">Send at next slot</button>
+        <button class="btn ghost" data-act="stop">Stop this lead</button></div>` : ''}
+      ${['failed', 'sending'].includes(h.status) ? `<div class="row" style="margin-top:8px"><button class="btn ghost" data-act="retry">Retry</button>
+        ${h.status === 'sending' ? '<span class="small muted">Stuck mid-send: check the mailbox Sent folder before retrying.</span>' : ''}</div>` : ''}
+    </div>`).join('') : '<p class="muted">Nothing waiting.</p>';
+  $('#linkedin').innerHTML = q.linkedin.length ? q.linkedin.map(l => `<div class="card" data-lead="${l.id}">
+      <div class="row"><b>${esc(l.organizer)}</b><span class="muted small">${esc(l.contact_name || '')} · ${esc(l.next_event_name || '')} ${esc(l.next_event_date || '')}</span>
+        <span style="flex:1"></span><span class="pill">${l.stage === 'note' ? 'connection note' : 'message after accept'}</span></div>
+      ${l.error ? `<p class="err">${esc(l.error)} — fix the lead or the campaign text</p>` : `<div class="msg" style="margin-top:8px">${esc(l.text)}</div>`}
+      <div class="row" style="margin-top:8px">
+        <button class="btn ghost" data-act="copy" ${l.error ? 'disabled' : ''}>Copy</button>
+        <a class="btn ghost" href="${esc(l.linkedin_url)}" target="_blank" rel="noopener">Open profile</a>
+        <button class="btn" data-act="li-${l.stage}" ${l.error ? 'disabled' : ''}>Mark ${l.stage} sent</button>
+        <button class="btn ghost" data-act="replied">They replied</button></div>
+    </div>`).join('') : '<p class="muted">Nobody to write to on LinkedIn right now.</p>';
+});
+
+document.addEventListener('click', run(async e => {
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  const card = b.closest('[data-lead]'); const lead = card?.dataset.lead; const step = card?.dataset.step;
+  const act = b.dataset.act;
+  if (act === 'copy') { await navigator.clipboard.writeText(card.querySelector('.msg').textContent); return toast('Copied'); }
+  if (act === 'save') { await put(`/steps/${step}`, { first_line: card.querySelector('textarea').value }); toast('Saved'); }
+  else if (act === 'release') { await post(`/steps/${step}/release`); toast('Goes at the next send slot'); }
+  else if (act === 'retry') await post(`/steps/${step}/retry`);
+  else if (act === 'stop') await post(`/leads/${lead}/status`, { status: 'manual' });
+  else if (act === 'replied') await post(`/leads/${lead}/status`, { status: 'replied' });
+  else if (act === 'li-note') await post(`/leads/${lead}/linkedin`, { what: 'note' });
+  else if (act === 'li-message') await post(`/leads/${lead}/linkedin`, { what: 'message' });
+  else return;
+  loadQueue();
+}));
+
+// ── leads ──
+$('#f-status').innerHTML += STATUSES.map(s => `<option>${s}</option>`).join('');
+function campaignOptions(sel, first) {
+  sel.innerHTML = first + campaigns.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+}
+const loadLeads = run(async () => {
+  if (!campaigns.length) campaigns = (await api('/summary')).campaigns;
+  const keepC = $('#f-campaign').value;
+  campaignOptions($('#f-campaign'), '<option value="">Every campaign</option><option value="none">No campaign</option>');
+  $('#f-campaign').value = keepC;
+  campaignOptions($('#bulk-campaign'), '<option value="">No campaign</option>');
+  const qs = new URLSearchParams({ status: $('#f-status').value, campaign: $('#f-campaign').value });
+  leads = (await api('/leads?' + qs)).rows;
+  const cname = id => campaigns.find(c => c.id === id)?.name || '';
+  $('#leads').innerHTML = leads.length ? `<table><tr><th><input type="checkbox" id="all" style="width:auto"></th><th>Organizer</th><th class="hide-sm">Contact</th>
+      <th>Next event</th><th class="num">Score</th><th>Status</th><th class="hide-sm">Campaign</th></tr>
+    ${leads.map(l => {
+      const sent = (l.steps || []).filter(s => s.status === 'sent').length;
+      return `<tr><td><input type="checkbox" class="pick" value="${l.id}" style="width:auto"></td>
+        <td><a href="#" data-edit="${l.id}">${esc(l.organizer)}</a>${l.blocked_reason && l.campaign_id ? `<div class="small muted">${esc(l.blocked_reason)}</div>` : ''}</td>
+        <td class="hide-sm small">${esc(l.contact_name || '')}<div class="muted">${l.email ? 'email' : ''}${l.email && l.linkedin_url ? ' · ' : ''}${l.linkedin_url ? 'LinkedIn' : ''}</div></td>
+        <td class="small">${esc(l.next_event_name || '')}<div class="muted">${esc(l.next_event_date || 'no date')}</div></td>
+        <td class="num">${l.score ?? ''}</td>
+        <td><span class="pill ${l.status}">${l.status}</span>${sent ? `<div class="small muted">${sent}/3 sent</div>` : ''}</td>
+        <td class="hide-sm small">${esc(cname(l.campaign_id))}</td></tr>`;
+    }).join('')}</table>` : '<p class="muted">No leads here. Import leads.csv to start.</p>';
+  $('#all')?.addEventListener('change', e => { for (const c of document.querySelectorAll('.pick')) c.checked = e.target.checked; });
+});
+$('#f-status').addEventListener('change', loadLeads);
+$('#f-campaign').addEventListener('change', loadLeads);
+$('#bulk-go').addEventListener('click', run(async () => {
+  const ids = [...document.querySelectorAll('.pick:checked')].map(c => Number(c.value));
+  const r = await post('/leads/bulk-campaign', { ids, campaign_id: $('#bulk-campaign').value || null });
+  toast(`${r.updated} assigned`); loadLeads();
+}));
+$('#import').addEventListener('change', run(async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = await api('/import', { method: 'POST', headers: { 'Content-Type': 'text/csv' }, body: await f.text() });
+  e.target.value = '';
+  toast(`${r.added} added, ${r.existing} already here, ${r.skipped} skipped (score 6+)`); loadLeads();
+}));
+
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-edit]'); if (!a) return;
+  e.preventDefault(); editLead(leads.find(l => l.id === Number(a.dataset.edit)));
+});
+function editLead(l) {
+  const f = $('#lead-form');
+  const field = (k, label, type = 'text') => `<label>${label}<input name="${k}" type="${type}" value="${esc(l[k] || '')}"></label>`;
+  f.innerHTML = `<h2 style="margin-top:0">${esc(l.organizer)}</h2>
+    <div class="grid2">${field('contact_name', 'Contact')}${field('contact_title', 'Title')}${field('email', 'Email', 'email')}${field('linkedin_url', 'LinkedIn URL', 'url')}
+      ${field('next_event_name', 'Next event')}${field('next_event_date', 'Event date', 'date')}</div>
+    <label style="margin-top:10px">Campaign<select name="campaign_id"><option value="">None</option>${campaigns.map(c => `<option value="${c.id}" ${c.id === l.campaign_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+    <label style="margin-top:10px">Hook (one or two facts from the dossier; Claude writes the first line from this alone)<textarea name="hook" rows="3" style="min-height:0">${esc(l.hook || '')}</textarea></label>
+    <label style="margin-top:10px">Notes<textarea name="notes" rows="2" style="min-height:0">${esc(l.notes || '')}</textarea></label>
+    ${(l.steps || []).length ? `<div class="small muted" style="margin-top:10px">${l.steps.map(s => `Email ${s.step}: ${s.status}${s.sent_at ? ' ' + when(s.sent_at) : s.due_at && s.status === 'queued' ? ' due ' + when(s.due_at) : ''}${s.error ? ' — ' + esc(s.error) : ''}`).join('<br>')}</div>` : ''}
+    <p class="small muted">Status: <span class="pill ${l.status}">${l.status}</span> ${l.parked_until ? 'parked until ' + l.parked_until : ''}</p>
+    <div class="row" style="margin-top:12px"><button class="btn" value="save">Save</button><button class="btn ghost" value="cancel" formnovalidate>Close</button>
+      <span style="flex:1"></span>
+      <select name="status_to" style="width:auto"><option value="">Set status…</option><option value="replied">replied</option><option value="declined">declined (park 6 months)</option>
+        <option value="opted_out">opted out</option><option value="manual">manual (I handle it)</option><option value="new">back to new</option></select></div>`;
+  const dlg = $('#lead-dlg');
+  saveOnSubmit(f, dlg, async () => {
+    const d = Object.fromEntries(new FormData(f));
+    await put(`/leads/${l.id}`, d);
+    if (d.status_to) await post(`/leads/${l.id}/status`, { status: d.status_to });
+    loadLeads();
+  });
+  dlg.showModal();
+}
+
+// The dialog stays open until the save succeeds, so a rejected save keeps the text.
+function saveOnSubmit(form, dlg, save) {
+  form.onsubmit = async e => {
+    if (e.submitter?.value !== 'save') return;
+    e.preventDefault();
+    try { await save(); dlg.close(); toast('Saved'); } catch (err) { toast(err.message); }
+  };
+}
+
+// ── campaigns ──
+const loadCampaigns = run(async () => {
+  campaigns = (await api('/summary')).campaigns;
+  $('#campaigns').innerHTML = campaigns.map(c => `<div class="card"><div class="row"><b>${esc(c.name)}</b>
+      <span class="pill">${c.active ? 'active' : 'paused'}</span><span class="pill">${c.lang}</span><span class="pill">${c.first_line_mode}</span>
+      <span class="muted small">${esc(c.segment || '')}</span><span style="flex:1"></span><button class="btn ghost" data-camp="${c.id}">Edit</button></div></div>`).join('')
+    || '<p class="muted">No campaigns yet.</p>';
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-camp]'); if (!b) return;
+  editCampaign(campaigns.find(c => c.id === Number(b.dataset.camp)));
+});
+$('#new-campaign').addEventListener('click', () => editCampaign({
+  name: '', segment: '', lang: 'en', first_line_mode: 'template', active: false,
+  subject: '{{event}}, {{event_date}}',
+  body1: 'Hi {{first_name}},\n\n{{first_line}}\n\n…\n\n{{sender_name}}',
+  body2: 'Hi {{first_name}}, in case this got buried under {{event}} prep.\n\n{{sender_name}}',
+  body3: "Hi {{first_name}}, I'll stop here. If the timing is better after {{event}}, reply any time.\n\n{{sender_name}}",
+  linkedin_note: '', linkedin_message: '',
+}));
+function editCampaign(c) {
+  const f = $('#camp-form');
+  const ta = (k, label, rows = 6) => `<label style="margin-top:10px">${label}<textarea name="${k}" rows="${rows}" dir="auto">${esc(c[k] || '')}</textarea></label>`;
+  f.innerHTML = `<h2 style="margin-top:0">${c.id ? 'Edit campaign' : 'New campaign'}</h2>
+    <div class="grid2"><label>Name<input name="name" value="${esc(c.name)}" required></label><label>Segment (industry or batch)<input name="segment" value="${esc(c.segment || '')}"></label>
+      <label>Language<select name="lang"><option value="en">English</option><option value="ar" ${c.lang === 'ar' ? 'selected' : ''}>Arabic</option></select></label>
+      <label>First line<select name="first_line_mode">
+        <option value="template">Template only (merge fields)</option>
+        <option value="claude_hold" ${c.first_line_mode === 'claude_hold' ? 'selected' : ''}>Claude drafts, 24h hold</option>
+        <option value="claude_auto" ${c.first_line_mode === 'claude_auto' ? 'selected' : ''}>Claude drafts, sends</option></select></label></div>
+    <p class="small muted">Fields: <code>${FIELDS}</code>. A field a lead lacks stops that lead, never sends a gap. <code>{{first_line}}</code> on its own line vanishes in a template campaign. The opt-out line is added to every email.</p>
+    <label>Subject (emails 2 and 3 reply in the same thread)<input name="subject" value="${esc(c.subject)}" dir="auto"></label>
+    ${ta('body1', 'Email 1 (day 0)', 8)}${ta('body2', 'Email 2 (day 4)', 4)}${ta('body3', 'Email 3 (day 11)', 4)}
+    ${ta('linkedin_note', 'LinkedIn connection note (300 characters at most)', 3)}${ta('linkedin_message', 'LinkedIn message after they accept', 5)}
+    <label class="row" style="margin-top:10px;color:var(--text)"><input type="checkbox" name="active" style="width:auto" ${c.active ? 'checked' : ''}> Active: the cron may email this campaign's leads</label>
+    <div id="preview"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" value="save">Save</button><button class="btn ghost" value="cancel" formnovalidate>Close</button>
+      <span style="flex:1"></span>${c.id ? `<select id="pv-lead" style="width:auto"><option value="">Preview with a lead…</option></select>` : ''}</div>`;
+  if (c.id) run(async () => {
+    const mine = (await api('/leads?campaign=' + c.id)).rows;
+    $('#pv-lead').innerHTML += mine.map(l => `<option value="${l.id}">${esc(l.organizer)}</option>`).join('');
+    $('#pv-lead').onchange = run(async e => {
+      if (!e.target.value) return;
+      const p = await post(`/campaigns/${c.id}/preview`, { lead_id: Number(e.target.value) });
+      $('#preview').innerHTML = p.emails.map((m, i) => m.error ? `<p class="err">Email ${i + 1}: ${esc(m.error)}</p>`
+        : `<div class="msg" style="margin-top:8px" dir="auto"><b>${esc(m.subject)}</b>\n\n${esc(m.body)}</div>`).join('')
+        + [['LinkedIn note', p.linkedin_note], ['LinkedIn message', p.linkedin_message]].filter(([, r]) => r.text || r.error)
+          .map(([k, r]) => r.error ? `<p class="err">${k}: ${esc(r.error)}</p>` : `<div class="msg" style="margin-top:8px" dir="auto"><b>${k}</b>\n${esc(r.text)}</div>`).join('');
+    });
+  })();
+  const dlg = $('#camp-dlg');
+  saveOnSubmit(f, dlg, async () => {
+    const d = Object.fromEntries(new FormData(f));
+    d.active = f.querySelector('[name=active]').checked;
+    if (c.id) await put(`/campaigns/${c.id}`, d); else await post('/campaigns', d);
+    loadCampaigns();
+  });
+  dlg.showModal();
+}
+
+show('overview');
+</script>
+</body>
+</html>

@@ -4,7 +4,8 @@
 // batch PDF, and the print audit log with the check-in-on-print toggle honored.
 import express from 'express';
 import { requireTenantUser, roleGate, can, ownRoutes } from '../auth.js';
-import { renderBadge, renderBadgeBatch, htmlToPdf, loadResponsesByKey, DEFAULT_DESIGN } from '../badges.js';
+import { renderBadge, renderBadgeBatch, htmlToPdf, loadResponsesByKey, DEFAULT_DESIGN, qrMatrix } from '../badges.js';
+import { valueMap, valueKeysUsed, qrPayloads } from '../badge-render.js';
 import { qzSign, qzCertificate, qzConfigured } from '../qz-signing.js';
 // Feeds {{seat}} (badges.js#valueMap). Derived on read rather than stored, so a
 // renamed table can't print a stale seat.
@@ -23,6 +24,7 @@ export default function badgeRoutes(pool) {
     { m: 'GET',  re: /^\/badge\/qz-cert$/ },
     { m: 'GET',  re: /^\/events\/[^/]+\/registrants\/[^/]+\/badge\.html$/ },
     { m: 'GET',  re: /^\/events\/[^/]+\/badge-settings$/ },
+    { m: 'GET',  re: /^\/events\/[^/]+\/badge\/offline-pack$/ },
     // The print queue: staff on the door ask for a badge from the app, staff at
     // the desk drain it. Both ends are the check-in role's actual job.
     { m: 'POST', re: /^\/events\/[^/]+\/print-jobs$/ },
@@ -60,6 +62,10 @@ export default function badgeRoutes(pool) {
       requires_checkin: b.requires_checkin !== undefined ? !!b.requires_checkin : !!existing.requires_checkin,
       requires_survey_id: b.requires_survey_id !== undefined
         ? (b.requires_survey_id || null) : (existing.requires_survey_id || null),
+      // Blank or 0 switches the minimum off.
+      min_attended_minutes: b.min_attended_minutes !== undefined
+        ? (Math.floor(Number(b.min_attended_minutes)) > 0 ? Math.floor(Number(b.min_attended_minutes)) : null)
+        : (existing.min_attended_minutes || null),
       orientation: ['landscape', 'portrait'].includes(b.orientation) ? b.orientation : (existing.orientation || 'landscape'),
       bleed_mm: Math.max(0, Number(b.bleed_mm ?? existing.bleed_mm ?? 0) || 0),
       safe_margin_mm: Math.max(0, Number(b.safe_margin_mm ?? existing.safe_margin_mm ?? 3) || 0),
@@ -121,10 +127,10 @@ export default function badgeRoutes(pool) {
         await client.query('BEGIN');
         if (t.is_default) await client.query(`UPDATE badge_templates SET is_default = false WHERE event_id = $1`, [ev.id]);
         const { rows: [row] } = await client.query(
-          `INSERT INTO badge_templates (event_id, name, media_type, width_mm, height_mm, orientation, bleed_mm, safe_margin_mm, mode, design_json, html, background, is_default, kind, published, requires_checkin, requires_survey_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING *`,
+          `INSERT INTO badge_templates (event_id, name, media_type, width_mm, height_mm, orientation, bleed_mm, safe_margin_mm, mode, design_json, html, background, is_default, kind, published, requires_checkin, requires_survey_id, min_attended_minutes)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
           [ev.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default,
-           t.kind, t.published, t.requires_checkin, t.requires_survey_id]);
+           t.kind, t.published, t.requires_checkin, t.requires_survey_id, t.min_attended_minutes]);
         await client.query('COMMIT');
         res.status(201).json(row);
       } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
@@ -145,10 +151,10 @@ export default function badgeRoutes(pool) {
         const { rows: [row] } = await client.query(
           `UPDATE badge_templates SET name=$2, media_type=$3, width_mm=$4, height_mm=$5, orientation=$6, bleed_mm=$7,
              safe_margin_mm=$8, mode=$9, design_json=$10, html=$11, background=$12, is_default=$13,
-             kind=$14, published=$15, requires_checkin=$16, requires_survey_id=$17, updated_at=now()
+             kind=$14, published=$15, requires_checkin=$16, requires_survey_id=$17, min_attended_minutes=$18, updated_at=now()
            WHERE id=$1 RETURNING *`,
           [existing.id, t.name, t.media_type, t.width_mm, t.height_mm, t.orientation, t.bleed_mm, t.safe_margin_mm, t.mode, JSON.stringify(t.design_json), t.html, t.background, t.is_default,
-           t.kind, t.published, t.requires_checkin, t.requires_survey_id]);
+           t.kind, t.published, t.requires_checkin, t.requires_survey_id, t.min_attended_minutes]);
         await client.query('COMMIT');
         res.json(row);
       } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
@@ -400,6 +406,11 @@ export default function badgeRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       const { registrant_id, template_id, method, gate } = req.body;
+      // A print the kiosk made offline arrives later with the time it happened.
+      // Trusted only within the last 48 hours and not in the future.
+      const sent = Date.parse(req.body.printed_at);
+      const at = isFinite(sent) && sent <= Date.now() + 60e3 && sent >= Date.now() - 48 * 3600e3
+        ? new Date(sent) : new Date();
       const { rows: [reg] } = await pool.query(
         `SELECT * FROM registrants WHERE id = $1 AND event_id = $2`, [registrant_id, ev.id]);
       if (!reg) return res.status(404).json({ error: 'Attendee not found' });
@@ -411,19 +422,19 @@ export default function badgeRoutes(pool) {
       }
       let checkedInNow = false;
       if (checkIn && !reg.checked_in_at) {
-        await pool.query(`UPDATE registrants SET checked_in_at = now() WHERE id = $1 AND checked_in_at IS NULL`, [reg.id]);
+        await pool.query(`UPDATE registrants SET checked_in_at = $2 WHERE id = $1 AND checked_in_at IS NULL`, [reg.id, at]);
         checkedInNow = true;
         // Same ledger the check-in reports read — a print-triggered check-in is
         // still a check-in and must not be invisible there, and it carries the
         // kiosk's lane so it groups with the door's scans.
         await pool.query(
-          `INSERT INTO checkin_scans (event_id, registrant_id, action, method, scanned_by, gate) VALUES ($1,$2,'in','badge_print',$3,$4)`,
-          [ev.id, reg.id, req.user.id, (gate || '').trim() || null]).catch(() => {});
+          `INSERT INTO checkin_scans (event_id, registrant_id, action, method, scanned_by, gate, scanned_at) VALUES ($1,$2,'in','badge_print',$3,$4,$5)`,
+          [ev.id, reg.id, req.user.id, (gate || '').trim() || null, at]).catch(() => {});
       }
       const { rows: [row] } = await pool.query(
-        `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, checked_in_too, printed_by)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
-        [ev.id, reg.id, template_id || null, ['pdf', 'browser', 'kiosk'].includes(method) ? method : 'browser', checkedInNow, req.user.id]);
+        `INSERT INTO badge_prints (event_id, registrant_id, template_id, method, checked_in_too, printed_by, printed_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
+        [ev.id, reg.id, template_id || null, ['pdf', 'browser', 'kiosk'].includes(method) ? method : 'browser', checkedInNow, req.user.id, at]);
       res.status(201).json({ ...row, checked_in_now: checkedInNow });
     } catch (e) { next(e); }
   });
@@ -443,6 +454,72 @@ export default function badgeRoutes(pool) {
       if (e.code === 'NO_QZ') return res.status(501).json({ error: e.message });
       res.status(500).json({ error: 'Signing failed.' });
     }
+  });
+
+  // ── the kiosk's offline pack ──
+  // Everything badge-kiosk.html needs to resolve a scan and print the badge
+  // with no connection: settings, the templates in play, and per attendee only
+  // the values their own template prints (valueKeysUsed) plus the QR matrices
+  // it encodes, precomputed because the browser has no QR encoder. Template
+  // choice mirrors resolveTemplate: the type's template, else the event default.
+  router.get('/events/:eventId/badge/offline-pack', async (req, res, next) => {
+    try {
+      const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
+      if (!ev) return res.status(404).json({ error: 'Event not found' });
+      const [{ rows: [s] }, { rows: tpls }, { rows: types }, { rows: regs }, { rows: answers }, { rows: prints }] = await Promise.all([
+        pool.query(`SELECT * FROM badge_settings WHERE event_id = $1`, [ev.id]),
+        pool.query(`SELECT * FROM badge_templates WHERE event_id = $1 ORDER BY is_default DESC, created_at`, [ev.id]),
+        pool.query(`SELECT id, badge_template_id FROM event_attendee_types WHERE event_id = $1`, [ev.id]),
+        pool.query(
+          `SELECT r.*, ty.name AS attendee_type_name, x.company_name,${SEAT_LABEL_SQL} FROM registrants r
+           LEFT JOIN event_attendee_types ty ON ty.id = r.attendee_type_id
+           LEFT JOIN exhibitors x ON x.id = r.exhibitor_id
+           WHERE r.event_id = $1 AND r.qr_code IS NOT NULL`, [ev.id]),
+        pool.query(
+          `SELECT rr.registrant_id, f.field_key AS key, rr.value FROM registration_responses rr
+             JOIN event_registration_fields f ON f.id = rr.field_id
+             JOIN registrants r ON r.id = rr.registrant_id
+            WHERE r.event_id = $1 AND f.field_key IS NOT NULL`, [ev.id]),
+        pool.query(
+          `SELECT DISTINCT ON (registrant_id) registrant_id, printed_at FROM badge_prints
+            WHERE event_id = $1 ORDER BY registrant_id, printed_at DESC`, [ev.id]),
+      ]);
+      const settings = s || { check_in_on_print: false, reprint_policy: 'allow', dedupe_seconds: 10 };
+      const byId = new Map(tpls.map(t => [t.id, t]));
+      const fallback = tpls.find(t => t.kind === 'badge') || null;
+      const typeTpl = new Map(types.map(t => [t.id, byId.get(t.badge_template_id) || null]));
+      const respById = new Map();
+      for (const a of answers) {
+        if (!respById.has(a.registrant_id)) respById.set(a.registrant_id, {});
+        respById.get(a.registrant_id)[a.key] = a.value;
+      }
+      const lastPrint = new Map(prints.map(p => [p.registrant_id, p.printed_at]));
+      const used = new Map();
+      const keysFor = t => { if (!used.has(t.id)) used.set(t.id, valueKeysUsed(t)); return used.get(t.id); };
+      const attendees = regs.map(r => {
+        const a = { id: r.id, qr_code: r.qr_code, full_name: r.full_name, attendee_type_name: r.attendee_type_name || '',
+          status: r.status, printed_at: lastPrint.get(r.id) || null };
+        const tpl = (r.attendee_type_id && typeTpl.get(r.attendee_type_id)) || fallback;
+        if (!tpl || r.status === 'cancelled') return a;
+        const all = valueMap(r, ev, respById.get(r.id) || {});
+        a.tpl = tpl.id;
+        a.v = {}; for (const k of keysFor(tpl)) if (all[k] != null && all[k] !== '') a.v[k] = all[k];
+        a.q = {}; for (const p of qrPayloads(tpl, all)) a.q[p] = qrMatrix(p);
+        return a;
+      });
+      const inUse = new Set(attendees.map(a => a.tpl).filter(Boolean));
+      const templates = {};
+      for (const id of inUse) {
+        const t = byId.get(id);
+        templates[id] = { id: t.id, name: t.name, mode: t.mode, design_json: t.design_json, html: t.html,
+          background: t.background, width_mm: t.width_mm, height_mm: t.height_mm, bleed_mm: t.bleed_mm,
+          safe_margin_mm: t.safe_margin_mm };
+      }
+      res.set('Cache-Control', 'no-store');
+      res.json({ generated_at: new Date().toISOString(), event: { id: ev.id, title: ev.title },
+        settings: { check_in_on_print: !!settings.check_in_on_print, reprint_policy: settings.reprint_policy, dedupe_seconds: settings.dedupe_seconds },
+        templates, attendees });
+    } catch (e) { next(e); }
   });
 
   // ── kiosk scan resolution (phase 2) ──

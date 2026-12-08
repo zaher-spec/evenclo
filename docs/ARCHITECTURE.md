@@ -372,6 +372,16 @@ with one bad address had no way forward but a reload. `partyTaken()` names the f
 already registered before `createParty` inserts, which on the paid door was a 500. The step also
 checks each address as it is left (format, duplicates, the type's email domains).
 
+**Adding a person later** (`group-registration.js#addMember`, `POST /api/group`): only
+the coordinator of a **free** booking, under the same rules as registration (own
+address, the ticket's group limit, the type's proof domains, capacity and approval). A
+paid booking is refused: an offer selling a guest ticket already adds a paid place to
+the buyer's party. **A member's own answers**: a member never saw the form, so
+`routes/attendee.js#MEMBER_FIRST_ANSWER_SQL` lets them give a first answer to any
+question left blank for them, once; after that only `attendee_editable` fields stay
+open. The `/group` page shows the viewer's own questions and WhatsApp choice, never a
+colleague's. Still not built: mixed ticket types in one party.
+
 `createParty`'s `paymentStatus` defaults to `'free'`, the column's own default. It was `null`
 against a `NOT NULL` column, so every free group registration answered 500 and wrote nobody;
 `scripts/test-group-registration-db.mjs` now drives the real insert.
@@ -1680,6 +1690,13 @@ attendee list and the CSV. The attendee registers normally and gets the usual QR
 organizers, check-in staff and exhibitors). Each has its own `package.json` and
 its own git history; nothing here builds them.
 
+**A door holds a scan only when the server could not answer.** The staff app
+admits from its local copy of the list and queues the scan on no signal, a
+timeout, or a 5xx (`src/checkin.js#holdScanOnError`, used by the front door and
+session check-in). A 4xx is the server's answer (no such ticket, access removed)
+and reaches the operator. Before 2026-12-05 the front door admitted on any
+error, so a refused scan still let someone in.
+
 Two apps, two principals, no new auth stack for either. Sign-in is
 `routes/attendee-mobile.js` (email + 6-digit code, or redeeming a `?t=` /
 badge QR) and `routes/exhibitor-mobile.js` (password or OTP per the event's
@@ -1738,6 +1755,26 @@ by a deploy, so the agent is used only once someone has configured it on that
 machine, and any failure (including a 501 when the server has no Puppeteer)
 falls back to QZ rather than failing the scan. `printerReady()` is
 `agentReady || qzReady`, and QZ never steals the status chip from the agent.
+
+**The kiosk prints with no connection.** Neither printer path survives a lost
+connection: QZ asks the server to sign every print (`/badge/sign`) and the agent
+needs the server's PDF. So the rendering moved to `badge-render.js`, import-free
+and served to the browser, with `badges.js` a wrapper that adds the `qrcode`
+package; the kiosk draws the same badge from the same file. While online it
+keeps `GET badge/offline-pack` in IndexedDB (refreshed every 5 minutes): the
+settings, the templates in use, and per attendee only the values their template
+prints (`valueKeysUsed`, so no stray emails) plus each QR as a packed module
+matrix, because the browser has no QR encoder (`qrMatrixSvg` draws it). A
+fetch that fails is tagged `offline` by `srv()`; only then does a scan resolve
+locally (`localResolve`, kiosk-resolve's rules: cancelled, dedupe, reprint
+policy and override) and print through a hidden iframe's `print()`. Start Chrome
+with `--kiosk-printing` and there is no dialog. The print record queues in
+localStorage and replays with `printed_at`, which `badge-prints` trusts within
+48 hours and never in the future, so check-in time is when the badge printed.
+One drain at a time (`flushingRecs`), or the timer and the `online` event send a
+record twice. Limits: no service worker, so the page must be open before the
+connection drops; web fonts fall back to the local stack; images are only there
+if the browser cached them (`usePack` warms template images).
 
 Its gates are the interesting part, and `scripts/test-print-agent.mjs` is mostly
 about them: a localhost server that prints is reachable by any page the desk
@@ -2509,6 +2546,14 @@ without it every test ends with no winner. `sendRawEmail` now returns Mandrill's
 `communications_log.provider_message_id` keeps. Send-time optimization and WhatsApp template tests
 were not built: they need the open history this starts collecting.
 
+**Microsoft Clarity (the organizer's own).** `personalization.clarity_id` holds the organizer's
+Clarity project ID (Personalization screen). `personalize.js#withClarity` puts the tag before `</head>` of
+every public HTML page through one `res.send` wrapper in `server.js`, `?embed=1` frames included, never
+`?kiosk=1` and never for a crawler. With the banner on, the tag waits for a yes (cookie or click) and the
+banner text names Clarity; switching Clarity on bumps `policy_version`, so earlier answers are asked again.
+The organizer is the controller of those recordings. evenclo's own Clarity (evenclo.com, both apps) is a
+separate project per surface; the app IDs are `CLARITY_PROJECT_ID` in each app's `src/config.js`.
+
 ## No-show forecast and the Insights panel
 
 `noshow.js` (pure) scores each confirmed attendee's chance of coming from eight things they did
@@ -2588,6 +2633,13 @@ fields against until the event produces a real delivery. It is built by
 `envelope()` rather than hand-written to look like one, because hand-copying the
 key names is exactly how "a field mapped against the sample keeps working
 against the real thing" quietly stops being true.
+
+**Every delivery is logged and a failure is retried** (migration 145,
+`webhook_deliveries`). `fireWebhooks` writes one row per hook; the `webhook-retries`
+cron job (`retryWebhooks`) resends due failures with the **same body**, so the envelope
+id repeats and a receiver can drop duplicates by it, after 1, 5, 30, 120 and 360
+minutes, then gives up. A paused or removed hook ends its retries. Rows older than 30
+days are deleted. `webhooks.html` shows the last 50 under "Deliveries".
 
 **A topic nobody fires is worse than a missing topic** — an organizer builds the
 integration, tests it, and waits forever. `test-webhooks.mjs` walks the whole
@@ -2675,6 +2727,13 @@ needs approval; `registration_waitlisted` and `registration_rejected` when the
 organizer moves someone there (single edit or bulk). Approval and promotion off
 the waitlist send the confirmation, as before.
 
+**The WhatsApp confirmation goes out automatically** next to the ticket email
+(`whatsapp.js#sendWhatsAppTicket`): free registration, paid settlement, approval,
+promotion off the waitlist and an accepted invitation. It needs the event's WhatsApp on
+and an approved `confirmation` template, and the person either ticked the WhatsApp box
+or was invited on WhatsApp (`whatsappTicketEligible`, tested without a database). It
+never blocks or fails the email. An organizer's "resend confirmation" stays email only.
+
 ## After registration: segments, in-app prompts, offers
 
 Spec and decisions: `docs/FOLLOW_UPS.md`. The fences that matter:
@@ -2697,6 +2756,16 @@ Spec and decisions: `docs/FOLLOW_UPS.md`. The fences that matter:
   `sold_as = 'registration'` and `/api/checkout` refuses an add-on.
 - **Session gate**: `addons.js#sessionGate`, asked at every first session entry;
   offline sync records the scan and flags it.
+- **Waitlist for a sold-out add-on** (migration 144, `addon_waitlist`). The offer page
+  shows "Join the waitlist" on a sold-out add-on; `POST /api/offers/:id/waitlist` takes
+  only the buyer the link names. The `addon-waitlist` cron job
+  (`routes/tickets.js#runAddonWaitlist`) emails the next person per free place, marks
+  the row `offered`, `done` once they hold it and `lapsed` after 24 hours. **No place is
+  reserved**: the email says first come, first served, and anyone can still buy it.
+- **Certificates can require minutes in sessions** (migration 143,
+  `badge_templates.min_attended_minutes`). `routes/certificates.js#measuredMinutes`
+  sums scan-in to scan-out per session, clipped to the session's times; no check-out,
+  no credit. `{{hours}}` stays the scheduled length; `{{hours_attended}}` is measured.
 
 ## Workforce (staff management)
 
@@ -2862,6 +2931,41 @@ between two people (release plus standby offer instead), Mudad/Qiwa APIs
 
 Tests: `test-workforce-rules.mjs` (no DB), `test-workforce.mjs` (Postgres).
 
+## One sign-in, every role
+
+Built 2026-11-23. Migration 140, `routes/auth-unified.js`, both apps' sign-in.
+
+- **An organizer holds no other role.** A `users` row (any tenant role) and an
+  exhibitor contact, speaker, reviewer, author, registrant (attendee or judge) or
+  vendor contact never share an email. Triggers enforce it from both sides
+  (SQLSTATE `EVORG`; server.js answers 409 with a sentence). Migration 140
+  removed existing overlaps' access, organizer winning: exhibitor and vendor
+  contact rows deleted, reviewers and authors disabled, a speaker's email (and
+  portal link) cleared so the programme keeps them, registrations kept but an
+  organizer's email never signs in as an attendee (`attendee-auth.js`,
+  `routes/attendee-mobile.js`).
+- **Everyone else may hold several roles**, and one credential opens them all.
+  `POST /api/auth/start` says `password` (organizer, or an exhibitor on a
+  password event, or an email we do not know) or `code`. `/auth/password` and
+  `/auth/verify-code` answer `{ exhibitor, reviewer, attendee, submitter }`
+  sessions in each kind's existing shape. One code (`login_codes`) covers every
+  code role; a code never opens an exhibitor account on a password event. An
+  organizer's email: no code is sent, and `/auth/password` says "use the admin
+  app" only after the organizer password matches.
+- **Two apps.** The admin app opens exhibitor stands and review panels (judges
+  included); one role opens directly, several show a picker that returns when
+  the person signs out of one (`src/roles.js`). Organizers still go through
+  `/dashboard/api/login` and two-step. The attendee app opens attendee sessions
+  (speaker and judge features ride on them) and keeps author sessions for My
+  submissions. Each app names the other when the roles live there.
+- The per-role sign-ins (`/exhibitor/auth/*`, `/attendee/auth/*`, `/reviewer/auth/*`,
+  `/submitter/auth/*`) stay for the web portals and builds already on phones.
+
+Not covered: Workforce staff (link per event, by phone) and the web portals,
+which keep one sign-in each.
+
+Tests: `test-one-identity.mjs` (Postgres); apps: `scripts/test-signin.mjs`.
+
 ## Vendors (vendor management)
 
 Built 2026-11-23 from the Claude doc "Vendor Management Module: Plan" and the
@@ -2934,6 +3038,40 @@ entries), multi-currency budget totals (other currencies are listed apart), mone
 movement, a native app screen.
 
 Tests: `test-supplier-rules.mjs` (no DB), `test-suppliers.mjs` (Postgres).
+
+## Outreach (evenclo's own sales email)
+
+Not a tenant feature: evenclo writing to the organizers it sells to. Only leads
+scoring below 6 in the leads repo's `leads.csv`; stronger leads stay with the
+founder by hand. Decisions and the founder's setup steps: `docs/sales/OUTREACH_AUTOMATION.md`.
+
+- **Tables (migration 141)** are global like `demo_requests`: no `event_id`, read
+  from `/admin/api/outreach/*` only (`outreach.html`). The CSV is imported once;
+  after that `outreach_leads` is the master and a re-import only adds organizers.
+- **Rules live in `outreach-rules.js`** (pure, `test-outreach-rules`): enrol only
+  when the next event is 6-16 weeks out; three emails on days 0, 4 and 11, the
+  later two in the same Gmail thread; Sun-Thu 10:00-14:00 Cairo; 20 a day, one
+  per cron run, 4 minutes apart. A merge field the lead lacks blocks the lead
+  (`blocked_reason`), never sends a gap.
+- **Never Mandrill.** `outreach-mailer.js` sends from a Google Workspace mailbox
+  on a separate domain through the Gmail API, so a spam complaint costs that
+  domain, not the account that carries every registration email. The same
+  mailbox is read for replies and bounces. **Real leads are written to only with
+  `OUTREACH_SEND_LIVE=1`**; anywhere else every email goes to `OUTREACH_TEST_TO`
+  (staging and local copies hold real addresses).
+- **Any reply stops the sequence and goes to the founder; no reply opts out**,
+  whatever it says. Opting out is only the Unsubscribe link in the footer or
+  the mail app's own button (the one-click `List-Unsubscribe` POST); it writes
+  `outreach_suppressions`, which no status change can undo. A "no" is the
+  founder's call (declined parks 6 months). The link's GET shows a button
+  rather than acting, because mail scanners open links.
+- **First line per campaign:** `template`, `claude_hold` (Claude drafts from the
+  lead's `hook`, waits 24h for an edit) or `claude_auto`. Claude sees only the
+  hook and the event, and is told to use nothing else.
+- **LinkedIn is never automated** (account bans): leads with a profile and no
+  email get a copy-and-mark-sent queue in the tab.
+- A step left in `sending` means a run died mid-send; Gmail may have taken it,
+  so it is retried only by hand.
 
 ## Scheduled work
 

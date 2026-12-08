@@ -690,6 +690,21 @@ console.log('\ncertificates');
     assert.match(c.blocked, /checked in/i);
   });
 
+  await t('a minimum time in sessions blocks until the scans add up', async () => {
+    // regA was scanned into 'ZZ Survey Session' two hours ago and never out.
+    const timed = await mkCert();
+    await pool.query(`UPDATE badge_templates SET min_attended_minutes = 20 WHERE id = $1`, [timed]);
+    const before = await pub('GET', `/certificates?t=${qrA}`);
+    assert.match(before.data.certificates.find(x => x.id === timed).blocked, /20 minutes/,
+      'no check-out scan, no credit');
+    // Out 25 minutes after the scan in, inside the session's own times.
+    await pool.query(
+      `UPDATE session_check_ins SET checked_out_at = checked_in_at + interval '25 minutes'
+        WHERE registrant_id = $1 AND event_id = $2`, [regA, ev.id]);
+    const after = await pub('GET', `/certificates?t=${qrA}`);
+    eq(after.data.certificates.find(x => x.id === timed).blocked, null, '25 measured minutes clear a 20-minute minimum');
+  });
+
   await t('an unpublished certificate is invisible to attendees', async () => {
     const hidden = await mkCert({ published: false });
     const r = await pub('GET', `/certificates?t=${qrA}`);

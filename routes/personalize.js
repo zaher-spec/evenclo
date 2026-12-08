@@ -5,7 +5,7 @@ import express from 'express';
 import crypto from 'node:crypto';
 import { requireTenantUser, roleGate, ownRoutes, can, resolveEvent, isEmail } from '../auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
-import { settingsOf, recordConsent, recordSiteEvents, variantResults } from '../personalize.js';
+import { settingsOf, CLARITY_RE, recordConsent, recordSiteEvents, variantResults } from '../personalize.js';
 import { saveDraft, dropDraft, recoveryStats } from '../recovery.js';
 import { SECTIONS } from '../section-registry.js';
 import { editableFields, CHANNELS } from '../landing-variants.js';
@@ -39,11 +39,14 @@ export function personalizeAdminRoutes(pool) {
       const b = req.body || {};
       const privacy = String(b.privacy_url ?? prev.privacy_url).trim();
       if (privacy && !/^https:\/\/[^\s]+$/.test(privacy)) return res.status(400).json({ error: 'The privacy link must start with https://' });
+      const clarity = String(b.clarity_id ?? prev.clarity_id).trim().toLowerCase();
+      if (clarity && !CLARITY_RE.test(clarity)) return res.status(400).json({ error: 'That is not a Clarity project ID: copy it from Settings > Overview in Clarity' });
       const next_ = {
         enabled: b.enabled !== undefined ? !!b.enabled : prev.enabled,
         privacy_url: privacy,
-        // A new privacy link is a new policy: everyone is asked again.
-        policy_version: privacy !== prev.privacy_url ? prev.policy_version + 1 : prev.policy_version,
+        // A new privacy link, or Clarity switched on, is a new policy: everyone is asked again.
+        policy_version: privacy !== prev.privacy_url || (clarity && !prev.clarity_id) ? prev.policy_version + 1 : prev.policy_version,
+        clarity_id: clarity,
         holdout_pct: b.holdout_pct !== undefined ? Math.max(0, Math.min(20, Number(b.holdout_pct) || 0)) : prev.holdout_pct,
         recovery: b.recovery !== undefined ? !!b.recovery : prev.recovery,
       };

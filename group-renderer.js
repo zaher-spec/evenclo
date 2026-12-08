@@ -77,11 +77,17 @@ html, body { margin: 0; padding: 0; background: var(--gp-bg); color: var(--gp-te
 .gp-note .gp-mark { font-size: 34px; line-height: 1; margin-bottom: 12px; }
 .gp-note h2 { font-size: 18px; font-weight: 800; margin: 0 0 7px; }
 .gp-note p { color: var(--gp-muted); font-size: 13.5px; margin: 0; line-height: 1.55; }
+.gp-f textarea, .gp-f select { width: 100%; font-family: inherit; font-size: 15px; color: var(--gp-text);
+  background: var(--gp-bg); border: 1px solid var(--gp-line); border-radius: 10px; padding: 11px 12px; min-height: 44px; }
+.gp-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.45; }
+.gp-check input { width: 20px; height: 20px; margin: 1px 0 0; accent-color: var(--gp-primary); flex: none; }
+.gp-card h2 { font-size: 15.5px; font-weight: 800; margin: 0 0 4px; }
+.gp-card .gp-sub { color: var(--gp-muted); font-size: 13px; margin: 0 0 12px; line-height: 1.5; }
 .gp-tip { background: color-mix(in srgb, var(--gp-accent) 15%, transparent);
   border-radius: 12px; padding: 12px 14px; font-size: 13px; line-height: 1.5; margin-bottom: 14px; }
 `;
 
-export function renderGroupHtml({ event, members = [], is_leader = false, token = null, lang = 'en' }) {
+export function renderGroupHtml({ event, members = [], is_leader = false, token = null, lang = 'en', questions = [], whatsapp_opt_in = null, can_add = false }) {
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const T = (s) => t(L, s);
   const font = fontFor(L, event.font_family || 'Inter');
@@ -146,7 +152,83 @@ export function renderGroupHtml({ event, members = [], is_leader = false, token 
     ? `<div class="gp-tip">${esc(T('Everyone below is registered on your booking. Fix a name or hand a place to a different colleague — they get their own ticket at their own address.'))}</div>`
     : '';
 
-  return page(`${tip}<div id="gp-root"></div>`, `
+  // The viewer's own questions (and WhatsApp choice), answered here because a
+  // colleague who was booked by a coordinator never saw the form. Only the
+  // simple types; anything richer is left to the app or the organizer.
+  const SIMPLE = { text: 'text', email: 'email', phone: 'tel', url: 'url', number: 'number', date: 'date', textarea: 'textarea', select: 'select', radio: 'select' };
+  const qs = questions.filter(q => SIMPLE[q.field_type]);
+  const qInput = (q) => {
+    const id = 'q_' + q.field_id, kind = SIMPLE[q.field_type];
+    const req = q.required ? ' *' : '';
+    const label = `<label for="${escAttr(id)}">${esc(q.label)}${req}</label>`;
+    if (kind === 'textarea') return `<div class="gp-f">${label}<textarea id="${escAttr(id)}" data-q="${escAttr(q.field_id)}" rows="3">${esc(q.value || '')}</textarea></div>`;
+    if (kind === 'select') {
+      const opts = (Array.isArray(q.options) ? q.options : []).map(o => {
+        const v = typeof o === 'object' ? o.value : o, l = typeof o === 'object' ? o.label : o;
+        return `<option value="${escAttr(v)}"${String(q.value ?? '') === String(v) ? ' selected' : ''}>${esc(l)}</option>`;
+      }).join('');
+      return `<div class="gp-f">${label}<select id="${escAttr(id)}" data-q="${escAttr(q.field_id)}"><option value="">${esc(T('Select…'))}</option>${opts}</select></div>`;
+    }
+    return `<div class="gp-f">${label}<input id="${escAttr(id)}" type="${kind}" data-q="${escAttr(q.field_id)}" value="${escAttr(q.value || '')}" /></div>`;
+  };
+  const wa = event.whatsapp_enabled && whatsapp_opt_in !== null
+    ? `<label class="gp-check"><input type="checkbox" id="gp-wa"${whatsapp_opt_in ? ' checked' : ''} /> <span>${esc(T('Send my ticket and event updates on WhatsApp'))}</span></label>` : '';
+  const mine = qs.length || wa ? `<div class="gp-card" id="gp-mine">
+    <h2>${esc(T('Your answers'))}</h2>
+    <p class="gp-sub">${esc(T('Questions from the organizer that you can still answer or change.'))}</p>
+    <div class="gp-fields">${qs.map(qInput).join('')}${wa}</div>
+    <div class="gp-foot"><button type="button" class="gp-save" id="gp-mine-save" disabled>${esc(T('Save'))}</button><span class="gp-msg" id="gp-mine-msg"></span></div>
+  </div>` : '';
+  const mineScript = mine ? `<script>
+(function(){
+  var TOK = ${scriptJson(token)}, S = ${scriptJson({ save: T('Save'), saving: T('Saving…'), saved: T('Saved'), failed: T('That did not save.') })};
+  var box = document.getElementById('gp-mine'), btn = document.getElementById('gp-mine-save'), msg = document.getElementById('gp-mine-msg');
+  var q = TOK ? '?t=' + encodeURIComponent(TOK) : '';
+  box.addEventListener('input', function(){ btn.disabled = false; msg.textContent = ''; });
+  box.addEventListener('change', function(){ btn.disabled = false; msg.textContent = ''; });
+  function send(path, method, body){
+    return fetch('/api' + path + q, { method: method, headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
+      .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error || S.failed); return d; }); });
+  }
+  btn.addEventListener('click', function(){
+    var answers = {}, any = false;
+    box.querySelectorAll('[data-q]').forEach(function(el){ if (el.value !== '') { answers[el.dataset.q] = el.value; any = true; } });
+    var wa = document.getElementById('gp-wa');
+    btn.disabled = true; btn.textContent = S.saving; msg.textContent = '';
+    (any ? send('/me/responses', 'PATCH', { answers: answers }) : Promise.resolve())
+      .then(function(){ return wa ? send('/me', 'PATCH', { whatsapp_opt_in: wa.checked }) : null; })
+      .then(function(){ btn.textContent = S.save; msg.className = 'gp-msg ok'; msg.textContent = S.saved; })
+      .catch(function(e){ btn.disabled = false; btn.textContent = S.save; msg.className = 'gp-msg bad'; msg.textContent = e.message || S.failed; });
+  });
+})();
+</script>` : '';
+
+  const add = can_add ? `<div class="gp-card" id="gp-add">
+    <h2>${esc(T('Add a person'))}</h2>
+    <p class="gp-sub">${esc(T('They get their own ticket at their own email address.'))}</p>
+    <div class="gp-fields">
+      <div class="gp-f"><label for="ga-name">${esc(T('Name'))}</label><input id="ga-name" data-a="full_name" type="text" /></div>
+      <div class="gp-f"><label for="ga-email">${esc(T('Email'))}</label><input id="ga-email" data-a="email" type="email" /></div>
+      <div class="gp-f"><label for="ga-phone">${esc(T('Phone'))}</label><input id="ga-phone" data-a="phone" type="tel" /></div>
+    </div>
+    <div class="gp-foot"><button type="button" class="gp-save" id="gp-add-btn">${esc(T('Add'))}</button><span class="gp-msg" id="gp-add-msg"></span></div>
+  </div>` : '';
+  const addScript = add ? `<script>
+(function(){
+  var TOK = ${scriptJson(token)}, S = ${scriptJson({ add: T('Add'), saving: T('Saving…'), failed: T('That did not save.') })};
+  var box = document.getElementById('gp-add'), btn = document.getElementById('gp-add-btn'), msg = document.getElementById('gp-add-msg');
+  btn.addEventListener('click', function(){
+    var body = {}; box.querySelectorAll('[data-a]').forEach(function(i){ body[i.dataset.a] = i.value.trim(); });
+    btn.disabled = true; btn.textContent = S.saving; msg.textContent = '';
+    fetch('/api/group' + (TOK ? '?t=' + encodeURIComponent(TOK) : ''), { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body) })
+      .then(function(r){ return r.json().then(function(d){ if (!r.ok) throw new Error(d.error || S.failed); return d; }); })
+      .then(function(){ location.reload(); })
+      .catch(function(e){ btn.disabled = false; btn.textContent = S.add; msg.className = 'gp-msg bad'; msg.textContent = e.message || S.failed; });
+  });
+})();
+</script>` : '';
+
+  return page(`${tip}<div id="gp-root"></div>${add}${mine}`, addScript + mineScript + `
 <script>
 (function(){
   var MEMBERS = ${scriptJson(members)};

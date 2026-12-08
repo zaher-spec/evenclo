@@ -23,9 +23,26 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // The sessions this attendee actually sat in, and how long that adds up to.
 // This is what makes a certificate worth accrediting rather than a nice PDF:
 // it is derived from the check-in scans, not from what somebody registered for.
+// Minutes actually spent in sessions, from the scans: in to out, clipped to the
+// session's own start and end so arriving early or leaving late earns nothing.
+// No check-out scan means no credit, because nobody can say when they left. One
+// row per person per session, so re-entry keeps the first scan in and time spent
+// outside between two scans counts as inside.
+export function measuredMinutes(rows) {
+  let total = 0;
+  for (const r of rows) {
+    if (!r.checked_in_at || !r.checked_out_at) continue;
+    let a = new Date(r.checked_in_at).getTime(), b = new Date(r.checked_out_at).getTime();
+    if (r.starts_at) a = Math.max(a, new Date(r.starts_at).getTime());
+    if (r.ends_at) b = Math.min(b, new Date(r.ends_at).getTime());
+    if (b > a) total += (b - a) / 60000;
+  }
+  return Math.floor(total);
+}
+
 export async function attendanceFor(pool, registrantId) {
   const { rows } = await pool.query(
-    `SELECT s.title, s.starts_at, s.ends_at
+    `SELECT s.title, s.starts_at, s.ends_at, c.checked_in_at, c.checked_out_at
        FROM session_check_ins c JOIN sessions s ON s.id = c.session_id
       WHERE c.registrant_id = $1 AND c.checked_in_at IS NOT NULL
       ORDER BY s.starts_at NULLS LAST, s.sort_order`, [registrantId]);
@@ -34,8 +51,13 @@ export async function attendanceFor(pool, registrantId) {
     const m = (new Date(s.ends_at) - new Date(s.starts_at)) / 60000;
     return sum + (m > 0 ? m : 0);
   }, 0);
+  const attended = measuredMinutes(rows);
   return {
     sessions: rows,
+    attended_minutes: attended,
+    // Measured time, for an accrediting body that wants it on the certificate.
+    // {{hours}} stays the scheduled length, which needs no check-out scan.
+    hours_attended: attended ? (Math.round((attended / 60) * 10) / 10).toFixed(1) : '0',
     sessions_attended: rows.map(s => s.title).join(', '),
     sessions_count: String(rows.length),
     // One decimal, because a CEU claim of "4.5 hours" is a number somebody
@@ -82,7 +104,7 @@ export async function loadCertificates(pool, event, { req = null } = {}) {
   if (!reg) return null;
 
   const templates = (await pool.query(
-    `SELECT t.id, t.name, t.requires_checkin, t.requires_survey_id, sv.title AS survey_title, sv.status AS survey_status
+    `SELECT t.id, t.name, t.requires_checkin, t.requires_survey_id, t.min_attended_minutes, sv.title AS survey_title, sv.status AS survey_status
        FROM badge_templates t
        LEFT JOIN surveys sv ON sv.id = t.requires_survey_id
       WHERE t.event_id = $1 AND t.kind = 'certificate' AND t.published
@@ -94,12 +116,19 @@ export async function loadCertificates(pool, event, { req = null } = {}) {
       WHERE event_id = $1 AND (registrant_id = $2 OR respondent_key = $3)`,
     [event.id, reg.id, key])).rows.map(r => r.survey_id));
 
+  // Only read when a certificate asks for it.
+  const minutes = templates.some(t => t.min_attended_minutes)
+    ? (await attendanceFor(pool, reg.id)).attended_minutes : 0;
+
   const certificates = templates.map(t => {
     let blocked = null, blocked_survey = null;
     if (reg.status !== 'confirmed') {
       blocked = 'Your registration is not confirmed yet.';
     } else if (t.requires_checkin && !reg.checked_in_at) {
       blocked = 'This certificate is issued on attendance, and you were not checked in at the event.';
+    } else if (t.min_attended_minutes && minutes < t.min_attended_minutes) {
+      blocked = `This certificate needs at least ${t.min_attended_minutes} minutes in sessions, `
+        + `scanned in and out. We recorded ${minutes}.`;
     } else if (t.requires_survey_id && !answered.has(t.requires_survey_id)) {
       blocked = 'Answer the feedback survey to unlock this certificate.';
       blocked_survey = { id: t.requires_survey_id, title: t.survey_title };

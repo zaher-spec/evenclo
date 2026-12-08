@@ -21,7 +21,9 @@
 import express from 'express';
 import { attendeeViewer, hasCredential } from '../attendee-auth.js';
 import { resolveEvent } from '../auth.js';
-import { loadParty, updateMember } from '../group-registration.js';
+import { loadParty, updateMember, addMember } from '../group-registration.js';
+import { sendTicketEmail, logEmail, sendRegistrationStatusEmail } from '../email-templates.js';
+import { fireWebhooks, registrantPayload } from '../webhooks.js';
 import { eventOrigin } from '../lib/deployment.js';
 
 // Where a coordinator manages their party. Through eventOrigin() like every
@@ -77,6 +79,25 @@ export default function groupRoutes(pool) {
       if (r.error) return res.status(r.code || 400).json({ error: r.error });
       res.json(r.member);
     } catch (e) { next(e); }
+  });
+
+  // Add a colleague to a free booking (group-registration.js#addMember). They
+  // get their own ticket at their own address, as at registration.
+  router.post('/group', withEvent, async (req, res, next) => {
+    try {
+      const viewer = await viewerOr401(req, res); if (!viewer) return;
+      const r = await addMember(pool, req.event, viewer.id, req.body || {});
+      if (r.error) return res.status(r.code || 400).json({ error: r.error });
+      const m = r.member;
+      res.status(201).json({ id: m.id, full_name: m.full_name, email: m.email, phone: m.phone, status: m.status, qr_code: m.qr_code });
+      fireWebhooks(pool, req.event.id, 'registration.created', { registrant: registrantPayload(m), source: 'group' });
+      if (m.status === 'confirmed') {
+        const sent = await sendTicketEmail(pool, req.event, m);
+        await logEmail(pool, req.event.id, m.id, 'confirmation', `Your ticket for ${req.event.title}`, sent);
+      } else {
+        await sendRegistrationStatusEmail(pool, req.event, m, m.status);
+      }
+    } catch (e) { if (res.headersSent) console.error('group add email', e.message); else next(e); }
   });
 
   return router;

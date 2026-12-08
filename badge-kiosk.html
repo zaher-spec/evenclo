@@ -143,7 +143,10 @@ function saveLane(){
   } catch{}
 }
 
-async function api(p,o={}){const r=await fetch('/dashboard/api'+p,{...o,credentials:'include',headers:{'Content-Type':'application/json',...(o.headers||{})},body:o.body&&typeof o.body!=='string'?JSON.stringify(o.body):o.body});const ct=r.headers.get('content-type')||'';const d=ct.includes('json')?await r.json().catch(()=>({})):await r.text();if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;e.body=d;throw e;}return d;}
+// A failed fetch (no connection) is tagged `offline`, which is what sends the
+// kiosk to its offline copy. A server answer, even an error, is not offline.
+function srv(url,opts){ return fetch(url,opts).catch(()=>{ throw Object.assign(new Error('No connection to evenclo'),{offline:true}); }); }
+async function api(p,o={}){const r=await srv('/dashboard/api'+p,{...o,credentials:'include',headers:{'Content-Type':'application/json',...(o.headers||{})},body:o.body&&typeof o.body!=='string'?JSON.stringify(o.body):o.body});const ct=r.headers.get('content-type')||'';const d=ct.includes('json')?await r.json().catch(()=>({})):await r.text();if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;e.body=d;throw e;}return d;}
 
 function show(msg, sub, cls){ $('msg').textContent=msg; $('msg2').innerHTML=sub||''; const st=$('stage'); st.classList.remove('flash-ok','flash-err'); if(cls)st.classList.add(cls); }
 function flash(ok){ const st=$('stage'); st.classList.remove('flash-ok','flash-err'); st.classList.add(ok?'flash-ok':'flash-err'); setTimeout(()=>st.classList.remove('flash-ok','flash-err'),700); }
@@ -155,7 +158,99 @@ function beep(good){ try{ const a=new AudioContext(); const o=a.createOscillator
 // HTML is re-rendered at print time, so it stays small and never goes stale.
 function loadQ(){ try{ return JSON.parse(localStorage.getItem(QKEY)||'[]'); }catch{ return []; } }
 function saveQ(q){ try{ localStorage.setItem(QKEY,JSON.stringify(q)); }catch{} setQueue(); }
-function setQueue(){ const n=loadQ().length; $('queue').textContent = n ? n+' badge'+(n===1?'':'s')+' waiting to print' : ''; }
+function setQueue(){
+  const n=loadQ().length, r=loadRecs().length;
+  $('queue').textContent=[
+    n ? n+' badge'+(n===1?'':'s')+' waiting to print' : '',
+    r ? r+' offline print'+(r===1?'':'s')+' waiting to sync' : '',
+    pack ? 'Offline copy: '+pack.attendees.length+' attendees, '+new Date(pack.generated_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}) : 'No offline copy yet',
+  ].filter(Boolean).join(' · ');
+}
+
+// ── offline: the pack, local lookup, browser print, replayed records ────────
+// The server sends a pack (GET badge/offline-pack) with each attendee's badge
+// values and QR, kept in IndexedDB so a reload keeps it. With no connection a
+// scan is resolved from it under the same rules as kiosk-resolve, drawn by
+// badge-render.js (the server's own renderer) and printed by the browser:
+// start Chrome with --kiosk-printing to skip the print dialog. Prints and
+// check-ins made offline are replayed with their real time.
+// shortcut: no service worker, so the page must already be open when the
+// connection drops; a reload with no connection shows the browser's error.
+const RKEY='badge_rec_q_'+(eventId||'');
+let pack=null, packByQr=new Map(), render=null;
+function loadRecs(){ try{ return JSON.parse(localStorage.getItem(RKEY)||'[]'); }catch{ return []; } }
+function saveRecs(q){ try{ localStorage.setItem(RKEY,JSON.stringify(q)); }catch{} setQueue(); }
+function idb(){ return new Promise((res,rej)=>{ const r=indexedDB.open('evenclo-kiosk',1);
+  r.onupgradeneeded=()=>r.result.createObjectStore('packs'); r.onsuccess=()=>res(r.result); r.onerror=()=>rej(r.error); }); }
+async function idbGet(k){ const db=await idb(); return new Promise((res,rej)=>{ const q=db.transaction('packs').objectStore('packs').get(k); q.onsuccess=()=>res(q.result||null); q.onerror=()=>rej(q.error); }); }
+async function idbPut(k,v){ const db=await idb(); return new Promise((res,rej)=>{ const t=db.transaction('packs','readwrite'); t.objectStore('packs').put(v,k); t.oncomplete=()=>res(); t.onerror=()=>rej(t.error); }); }
+function usePack(p){
+  pack=p; packByQr=new Map((p&&p.attendees||[]).map(a=>[a.qr_code,a]));
+  // Warm the browser's cache with template images (logos, backgrounds) so an
+  // offline badge still has them.
+  for(const t of Object.values((p&&p.templates)||{})){
+    const d=typeof t.design_json==='string'?JSON.parse(t.design_json||'{}'):(t.design_json||{});
+    for(const el of d.elements||[]) if(el.type==='image'&&el.src) new Image().src=el.src;
+  }
+  setQueue();
+}
+async function refreshPack(){
+  try{ render=render||await import('/badge-render.js'); }catch(e){}
+  try{ const p=await api(`/events/${eventId}/badge/offline-pack`); usePack(p); idbPut(eventId,p).catch(()=>{}); }
+  catch(e){ if(!pack){ try{ const p=await idbGet(eventId); if(p) usePack(p); }catch(_){} } }
+}
+function lastPrinted(a){
+  let t=Date.parse(a.printed_at)||0;
+  for(const r of loadRecs()) if(r.registrant_id===a.id) t=Math.max(t,Date.parse(r.printed_at)||0);
+  return t;
+}
+// kiosk-resolve's rules, against the pack. Errors carry the same shape
+// (status 429 for a duplicate, body.can_override for a blocked reprint) so the
+// scan handler shows them the same way.
+function localResolve(code, override){
+  const fail=(msg,extra)=>Object.assign(new Error(msg),extra||{});
+  if(!pack) throw fail('No connection, and this desk has no offline copy of the list yet.');
+  const a=packByQr.get(code);
+  if(!a) throw fail('No attendee matches that code.');
+  if(a.status==='cancelled') throw fail(a.full_name+"'s registration is cancelled.");
+  const last=lastPrinted(a), s=pack.settings;
+  if(last && Date.now()-last < s.dedupe_seconds*1000) throw fail('Just printed — ignoring the duplicate scan.',{status:429});
+  if(last && s.reprint_policy==='block' && !override)
+    throw fail(a.full_name+' already has a badge. Reprint blocked by policy.',{body:{can_override:true}});
+  if(!a.tpl) throw fail('No badge template yet — create one in the designer first.');
+  return { registrant:{id:a.id, full_name:a.full_name, attendee_type_name:a.attendee_type_name}, template_id:a.tpl, already_printed:!!last, offline:true };
+}
+async function printOffline(regId){
+  const a=pack&&pack.attendees.find(x=>x.id===regId), t=a&&a.tpl&&pack.templates[a.tpl];
+  if(!t||!render) throw new Error('No connection, and this badge is not in the offline copy');
+  const html=await render.renderBadgeFromValues(t, a.v||{}, async p=>(a.q&&a.q[p]) ? render.qrMatrixSvg(a.q[p]) : '');
+  await new Promise(res=>{
+    const f=document.createElement('iframe');
+    f.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    f.onload=()=>setTimeout(()=>{ f.contentWindow.focus(); f.contentWindow.print(); setTimeout(()=>{ f.remove(); res(); },1000); },200);
+    f.srcdoc=html; document.body.appendChild(f);
+  });
+}
+// The print record (and check-in on print) for a badge printed offline. One
+// drain at a time: the timer and the 'online' event both call this, and two
+// drains would send the same record twice.
+let flushingRecs=false;
+async function flushRecs(){
+  if(flushingRecs) return;
+  const q=loadRecs(); if(!q.length) return;
+  flushingRecs=true;
+  try{ await sendRecs(q); } finally{ flushingRecs=false; }
+}
+async function sendRecs(q){
+  const left=[];
+  for(let i=0;i<q.length;i++){
+    try{ await api(`/events/${eventId}/badge-prints`,{method:'POST',body:q[i]}); }
+    catch(e){ if(e.offline){ left.push(...q.slice(i)); break; } }   // an answer, even a refusal, is final
+  }
+  saveRecs(left.concat(loadRecs().slice(q.length)));
+}
+setInterval(flushRecs, 8000);
+setInterval(refreshPack, 5*60*1000);
 
 // ── QZ Tray ──
 async function initQZ(){
@@ -214,7 +309,7 @@ async function initAgent(){
 // Fetched as an ArrayBuffer and re-encoded, because the agent's contract is
 // base64 — ZPL and PDF both contain bytes that do not survive JSON otherwise.
 async function badgePdfBase64(regId, templateId){
-  const r=await fetch(`/dashboard/api/events/${eventId}/registrants/${regId}/badge.pdf?template=${templateId}`,
+  const r=await srv(`/dashboard/api/events/${eventId}/registrants/${regId}/badge.pdf?template=${templateId}`,
                       {credentials:'include'});
   if(!r.ok){ const e=new Error('badge.pdf HTTP '+r.status); e.status=r.status; throw e; }
   const buf=new Uint8Array(await r.arrayBuffer());
@@ -223,8 +318,14 @@ async function badgePdfBase64(regId, templateId){
   return btoa(s);
 }
 // The one entry point every caller uses, so there is a single place that
-// decides which printer path a badge takes.
+// decides which printer path a badge takes. With no connection neither QZ (its
+// signature comes from the server) nor the agent (its PDF does) can print, so
+// the badge is drawn here from the offline copy and printed by the browser.
 async function printBadge(regId, templateId){
+  try{ await printOnline(regId, templateId); }
+  catch(e){ if(!e.offline) throw e; await printOffline(regId); }
+}
+async function printOnline(regId, templateId){
   if(agentReady){
     try{
       const data=await badgePdfBase64(regId, templateId);
@@ -237,6 +338,7 @@ async function printBadge(regId, templateId){
       if(!r.ok) throw new Error(d.error||('agent HTTP '+r.status));
       return;
     }catch(e){
+      if(e.offline) throw e;                          // the agent is fine; the server is gone
       // A 501 means the server has no Puppeteer; anything else means the agent
       // or the printer is unhappy. Either way QZ is still there, and a badge
       // desk would rather print by the old route than not print.
@@ -259,7 +361,9 @@ async function handleScan(code){
   busy=true; show('Looking up…','','');
   try{
     const override = $('reprint').dataset.for===code;
-    const res=await api(`/events/${eventId}/badge/kiosk-resolve`,{method:'POST',body:{qr_code:code, override}});
+    let res;
+    try{ res=await api(`/events/${eventId}/badge/kiosk-resolve`,{method:'POST',body:{qr_code:code, override}}); }
+    catch(e){ if(!e.offline) throw e; res=localResolve(code, override); }
     lastResolve=res; $('reprint').style.display='none'; delete $('reprint').dataset.for;
     const checkIn = $('ci-override').checked;
     // print (or queue if the printer's momentarily gone). printBadge picks the
@@ -269,14 +373,16 @@ async function handleScan(code){
     try{ await printBadge(res.registrant.id, res.template_id); }
     catch(e){ const q=loadQ(); q.push({reg:res.registrant.id, tpl:res.template_id, name:res.registrant.full_name}); saveQ(q); printed=false; }
     // record + optional check-in (server is source of truth for check-in)
-    let rec=null;
-    try{ rec=await api(`/events/${eventId}/badge-prints`,{method:'POST',body:{registrant_id:res.registrant.id,template_id:res.template_id,method:'kiosk',check_in:checkIn,gate:lane()}}); }catch(e){}
+    let rec=null, held=false;
+    const body={registrant_id:res.registrant.id,template_id:res.template_id,method:'kiosk',check_in:checkIn,gate:lane(),printed_at:new Date().toISOString()};
+    try{ rec=await api(`/events/${eventId}/badge-prints`,{method:'POST',body}); }
+    catch(e){ if(e.offline){ saveRecs(loadRecs().concat([body])); held=true; } }
     const ci = rec && rec.checked_in_now;
     flash(true); beep(true);
     $('msg').innerHTML=icon('check');
     $('msg2').innerHTML=`<div class="result-name">${escapeHtml(res.registrant.full_name)}</div>`
       + (res.registrant.attendee_type_name?`<div class="result-cat">${escapeHtml(res.registrant.attendee_type_name)}</div>`:'')
-      + `<div class="result-note">${printed?'Badge printing':'Held — printer offline, will print when it reconnects'}${ci?' · checked in':''}${res.already_printed?' · reprint':''}</div>`;
+      + `<div class="result-note">${printed?'Badge printing':'Held — printer offline, will print when it reconnects'}${ci?' · checked in':''}${held?' · offline, saved on this desk until the connection is back':''}${res.already_printed?' · reprint':''}</div>`;
     resetSoon();
   }catch(e){
     beep(false); flash(false);
@@ -434,8 +540,9 @@ function updateBanner(on){ const b=$('ci-banner'); b.textContent='Check-in on pr
     saveAgentCfg({url:url.trim(),token:token.trim(),target:target.trim()});
     if(!await initAgent()) alert('Could not reach the agent. Check it is running on this machine and the token matches. QZ Tray is still being used.');
   });
+  refreshPack();
   focusScan();
-  window.addEventListener('online', flushQueue);
+  window.addEventListener('online', ()=>{ flushQueue(); flushRecs(); refreshPack(); });
 })();
 </script>
 </body>

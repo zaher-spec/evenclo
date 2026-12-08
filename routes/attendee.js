@@ -67,10 +67,19 @@ const EDITABLE = {
 // check: PATCH /me/responses re-reads attendee_editable from the database for
 // every field_id it is handed, because a flag that arrived from the server is
 // still a flag the client can send back changed.
-async function loadResponses(pool, event, registrantId) {
+// A member of a group booking never saw the form: the coordinator typed their
+// name and address. So they may also give a FIRST answer to any question left
+// blank for them (ROADMAP item 2), once; after that only the fields the
+// organizer opened up stay editable. Not for uploads, IDs, or fields that are
+// not a question.
+export const MEMBER_FIRST_ANSWER_SQL = (r, f, rr) =>
+  `(${r}.group_leader_id IS NOT NULL AND ${rr}.value IS NULL
+    AND ${f}.field_type NOT IN ('file','national_id','heading','hidden','meetings','matrix','consent'))`;
+
+export async function loadResponses(pool, event, registrantId) {
   const { rows } = await pool.query(
     `SELECT f.id AS field_id, f.label, f.field_type, f.options, f.helper_text,
-            f.required, f.attendee_editable AS editable, rr.value
+            f.required, (f.attendee_editable OR ${MEMBER_FIRST_ANSWER_SQL('r', 'f', 'rr')}) AS editable, rr.value
        FROM event_registration_fields f
        JOIN registrants r ON r.id = $2 AND r.event_id = f.event_id
        LEFT JOIN registration_responses rr ON rr.field_id = f.id AND rr.registrant_id = r.id
@@ -623,13 +632,18 @@ export default function attendeeRoutes(pool) {
       }
 
       const { rows: allowed } = await pool.query(
-        `SELECT id, label, required FROM event_registration_fields
-          WHERE event_id = $1 AND id = ANY($2::uuid[])
-            AND attendee_editable = true AND field_key IS NULL
+        `SELECT f.id, f.label, f.required FROM event_registration_fields f
+           JOIN registrants r ON r.id = $3 AND r.event_id = f.event_id
+           LEFT JOIN registration_responses rr ON rr.field_id = f.id AND rr.registrant_id = r.id
+          WHERE f.event_id = $1 AND f.id = ANY($2::uuid[])
+            AND (f.attendee_editable = true OR ${MEMBER_FIRST_ANSWER_SQL('r', 'f', 'rr')})
+            AND f.field_key IS NULL
+            AND (f.attendee_type_ids IS NULL OR cardinality(f.attendee_type_ids) = 0
+                 OR r.attendee_type_id::text = ANY (f.attendee_type_ids::text[]))
             -- A file answer is an upload claimed at registration and an ID is
             -- who the person is; neither is a string to retype here.
-            AND field_type NOT IN ('file', 'national_id')`,
-        [req.event.id, ids]);
+            AND f.field_type NOT IN ('file', 'national_id')`,
+        [req.event.id, ids, viewer.id]);
       // One id that isn't open to the attendee fails the whole call. A partial
       // write here would leave the app showing a form it cannot explain.
       if (allowed.length !== ids.length) {
