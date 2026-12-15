@@ -223,11 +223,14 @@ await t('the corpus is real and is what the model is given', () => {
 });
 
 await t('the corpus states what evenclo cannot do', () => {
-  // A bot that only knows the good news promises an iPhone app.
+  // A bot that only knows the good news promises things that do not exist.
   assert.ok(/does NOT do/i.test(kb));
-  for (const claim of [/no ios app/i, /free trial/i, /price list/i]) {
+  for (const claim of [/free trial/i, /price list/i]) {
     assert.match(kb, claim, 'a known gap is missing from the corpus');
   }
+  // Founder decision 2026-10-05: an iOS build ships on demand, so public copy never
+  // calls the apps Android-only or lists iOS as a gap.
+  assert.doesNotMatch(kb, /no ios app|android only|android-only/i);
 });
 
 await t('thinking is never disabled — that is the silent-tool-call trap', () => {
