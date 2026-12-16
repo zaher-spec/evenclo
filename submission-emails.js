@@ -14,7 +14,7 @@
 // own text, so only its frame is translated.
 
 import { sendRawEmail, getEventTemplate } from './email-templates.js';
-import { emailShell, eventOrigin, withLang } from './exhibitor-emails.js';
+import { emailShell, emailPalette, eventOrigin, withLang } from './exhibitor-emails.js';
 import { mergeInvite as merge } from './invitations.js';
 import { t, tf, localeFor, emailLang } from './i18n.js';
 
@@ -33,7 +33,7 @@ export function reviewerPortalUrl(event, token, lang) {
 }
 
 const codeBlock = (event, code) =>
-  `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:6px;color:${event.primary_color || '#6c47ff'};">${esc(code)}</div>`;
+  `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:32px;font-weight:700;letter-spacing:6px;color:${emailPalette(event).themed ? emailPalette(event).link : (event.primary_color || '#6c47ff')};">${esc(code)}</div>`;
 
 // ── default templates ───────────────────────────────────────────────────────
 export const DEFAULT_AUTHOR_LINK_TEMPLATE = {

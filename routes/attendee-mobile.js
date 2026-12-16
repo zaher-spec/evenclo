@@ -28,7 +28,7 @@ import { issueSpeakerLink } from '../speaker-auth.js';
 import { sendSpeakerPortalLink } from '../speaker-emails.js';
 import { hashToken } from '../packages/sales.js';
 import { sendRawEmail, getEventTemplate } from '../email-templates.js';
-import { emailShell } from '../exhibitor-emails.js';
+import { emailShell, emailPalette } from '../exhibitor-emails.js';
 import { mergeInvite as merge } from '../invitations.js';
 import { t, tf, emailLang } from '../i18n.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
@@ -97,7 +97,7 @@ export async function sendCode({ pool, event, to, code }) {
       heading: t(L, 'Your sign-in code'),
       // Rendered outside the editable body on purpose — see sendExhibitorOtp.
       body: merge(tpl.body_html, vars) +
-            `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${esc(event.primary_color || '#624185')};">${esc(code)}</div>`,
+            `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${esc(emailPalette(event, L).themed ? emailPalette(event, L).link : (event.primary_color || '#624185'))};">${esc(code)}</div>`,
       footNote: tf(L, "The code expires in {n} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.", { n: CODE_MINUTES }),
     }),
   });

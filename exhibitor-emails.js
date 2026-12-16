@@ -299,7 +299,7 @@ export async function sendExhibitorOtp({ pool, event, to, code, minutes, lang })
       // organizer who deletes it from their copy would lock every exhibitor out
       // of the app, and a sign-in email with no code in it is worse than none.
       body: merge(tpl.body_html, vars) +
-            `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${event.primary_color || '#6c47ff'};">${esc(code)}</div>`,
+            `<div dir="ltr" style="margin:22px 0 6px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:${emailPalette(event, L).themed ? emailPalette(event, L).link : (event.primary_color || '#6c47ff')};">${esc(code)}</div>`,
       footNote: tf(L, "The code expires in {n} minutes and works once. Didn't ask for it? Ignore this email — nobody can sign in without it.", { n: Number(minutes) || 10 }),
     }),
   });
