@@ -13,6 +13,7 @@ import { localeFor, dirFor, emailLang } from './i18n.js';
 // Circular (invitations.js imports this file too); safe because both sides
 // only call each other's functions at send time, never while loading.
 import { typeHasOwnCopy, sendInvitedConfirmation } from './invitations.js';
+import { emailShell, emailPalette } from './exhibitor-emails.js';
 
 export function renderMergeTags(str, reg, ev) {
   const first = (reg.full_name || '').split(/\s+/)[0] || '';
@@ -188,6 +189,12 @@ export async function getEventTemplate(pool, eventId, key, fallback, lang = 'en'
 }
 
 // A bare tenant-authored body has no <html dir>, so Arabic needs it said here.
+// A status email in the event's email theme when it has one (exhibitor-emails.js
+// #emailShell, imported at call time: the import is circular on purpose).
+function statusShell(ev, html, lang) {
+  return emailPalette(ev, lang).themed ? emailShell({ event: ev, lang, heading: '', body: html }) : dirWrap(html, lang);
+}
+
 export function dirWrap(html, lang) {
   return lang === 'ar' ? `<div dir="${dirFor(lang)}" style="text-align:right;">${html}</div>` : html;
 }
@@ -246,7 +253,7 @@ export async function sendRegistrationStatusEmail(pool, ev, reg, status) {
   return sendRawEmail({
     toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
     subject: renderMergeTags(tpl.subject, reg, ev),
-    html: dirWrap(renderMergeTags(tpl.body_html, reg, ev), lang),
+    html: statusShell(ev, renderMergeTags(tpl.body_html, reg, ev), lang),
   });
 }
 

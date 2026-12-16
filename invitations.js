@@ -18,6 +18,7 @@ import { normalizePhone, sendTemplate } from './whatsapp.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 import { eventOrigin } from './lib/deployment.js';
 import { t, tf, dirFor, emailLang } from './i18n.js';
+import { emailShell, emailPalette } from './exhibitor-emails.js';
 
 // ── default templates ───────────────────────────────────────
 // Editable per event via email_templates (keys below); these are the fallback
@@ -83,6 +84,12 @@ export function renderInvitationEmailHtml(event, bodyHtml, urls, lang = 'en') {
   const text = '#1a1526', muted = '#6b6478', bg = '#f4f2f8';
   const body = String(bodyHtml ?? '');
   const ownButtons = body.includes(urls.accept) || body.includes(urls.decline);
+  const pal = emailPalette(event, lang);
+  // An event with its own email theme gets it here too; otherwise the shell below, unchanged.
+  if (pal.themed) return emailShell({ event, lang, heading: '', body: body + (ownButtons ? '' : `<div style="margin:28px 0 8px;">
+        <a href="${esc(urls.accept)}" style="display:inline-block;background:${pal.button};color:#fff;text-decoration:none;font-weight:700;padding:13px 26px;border-radius:99px;margin-inline-end:10px;">${t(lang, 'Accept')}</a>
+        <a href="${esc(urls.decline)}" style="display:inline-block;border:1px solid ${pal.line};color:${pal.muted};text-decoration:none;font-weight:700;padding:12px 24px;border-radius:99px;">${t(lang, 'Decline')}</a>
+      </div>`) });
   const dir = dirFor(lang);
   return `<!DOCTYPE html><html lang="${lang}" dir="${dir}"><body dir="${dir}" style="margin:0;background:${bg};font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:${text};">
   <div dir="${dir}" style="max-width:560px;margin:0 auto;padding:32px 20px;text-align:${lang === 'ar' ? 'right' : 'left'};">
@@ -239,14 +246,15 @@ export async function sendInvitedConfirmation(pool, event, reg, { groupLink = nu
   // it, and sendRawEmail attaches the image only when the html asks for cid:qrcode.
   const qr = reg.qr_code
     ? `<img src="cid:qrcode" alt="${esc(t(L, 'QR code'))}" width="220" height="220" style="display:block;margin:20px 0 0;border-radius:6px;" />` : '';
-  const link = (href, label) => `<a href="${esc(href)}" style="color:#624185;font-weight:600;">${esc(label)}</a>`;
+  const pal = emailPalette(event, L);
+  const link = (href, label) => `<a href="${esc(href)}" style="color:${pal.themed ? pal.link : '#624185'};font-weight:600;">${esc(label)}</a>`;
   const links = (groupLink ? `<p style="margin:18px 0 0;color:#6b6478;font-size:13px;line-height:1.7;">${esc(tf(L, 'You registered {n} people.', { n: groupSize }))} ${link(groupLink, t(L, 'Manage your group'))}</p>` : '')
     + (shareLink ? `<p style="margin:18px 0 0;font-size:13px;line-height:1.7;">${link(shareLink, t(L, 'Tell your network you are going'))}</p>` : '');
   // A body that places {{qr_image}} itself doesn't get a second QR below it.
   const ownQr = /\{\{\s*qr_image\s*\}\}/i.test(tpl.body_html);
   const inner = `<div style="font-size:15px;line-height:1.6;">${merge(tpl.body_html)}</div>${ownQr ? '' : qr}${links}`;
   const dir = dirFor(L);
-  const html = `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
+  const html = pal.themed ? emailShell({ event, lang: L, heading: '', body: inner }) : `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="margin:0;background:#f4f2f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
     <div dir="${dir}" style="max-width:560px;margin:0 auto;padding:32px 20px;text-align:${L === 'ar' ? 'right' : 'left'};"><div style="background:#fff;border-radius:16px;padding:32px;">
       <div style="font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:#6b6478;margin-bottom:6px;">${esc(event.title)}</div>
       ${inner}

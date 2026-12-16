@@ -190,31 +190,57 @@ export async function exhibitorLang(pool, event, email, lang) {
 // Email clients ignore most CSS and many drop `dir` on <html>, so direction is
 // set on the body and the card as well.
 export { shell as emailShell };
+
+// The shell's colours and header. An event that sets theme.email (its own
+// header art and palette) gets them in every email built on this shell; unset,
+// these defaults, so the output is unchanged. Exported so the shells that are
+// not this one (invitations, registration status) follow the same theme.
+const hex = (v) => (typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v) ? v : null);
+const httpsUrl = (v) => (typeof v === 'string' && /^https:\/\/[^\s"'<>]+$/.test(v) ? v : null);
+export function emailPalette(event, lang = 'en') {
+  const e = (event && event.theme && typeof event.theme === 'object' && event.theme.email) || null;
+  const o = e || {};
+  const primary = (event && event.primary_color) || '#6c47ff';
+  return {
+    themed: !!e,
+    primary, button: hex(o.button) || primary, link: hex(o.link) || hex(o.button) || primary,
+    bg: hex(o.bg) || '#f5f3f9', surface: hex(o.card) || '#ffffff', text: hex(o.text) || '#2a2140', muted: hex(o.muted) || '#6f6591',
+    faint: hex(o.faint) || '#9a90b8', line: hex(o.line) || '#e0d9ec', footBg: hex(o.foot_bg) || '#faf9fc',
+    header: (lang === 'ar' && httpsUrl(o.header_image_url_ar)) || httpsUrl(o.header_image_url) || null,
+  };
+}
+
 function shell({ event, heading, body, cta, ctaUrl, footNote, lang = 'en' }) {
-  const primary = event.primary_color || '#6c47ff';
-  const bg = '#f5f3f9', surface = '#ffffff', text = '#2a2140', muted = '#6f6591';
+  const p = emailPalette(event, lang);
+  const primary = p.primary, bg = p.bg, surface = p.surface, text = p.text, muted = p.muted;
   const dir = dirFor(lang), align = lang === 'ar' ? 'right' : 'left';
-  const font = lang === 'ar' ? "'Segoe UI',Tahoma,Arial,sans-serif" : "-apple-system,'Segoe UI',Roboto,Arial,sans-serif";
+  // A themed event gets the designed card: wider, rounder, pill button, a rule
+  // under the heading, its own font. Unthemed output stays byte-identical.
+  const th = p.themed, o = (event.theme && event.theme.email) || {};
+  const font = th && lang !== 'ar' && /^[\w ',-]+$/.test(o.font || '') ? `${o.font},Arial,sans-serif`
+    : lang === 'ar' ? "'Segoe UI',Tahoma,Arial,sans-serif" : "-apple-system,'Segoe UI',Roboto,Arial,sans-serif";
+  const W = th ? 600 : 540, pad = th ? '34px 36px' : '28px 26px', fpad = th ? '18px 36px' : '16px 26px';
   return `<!DOCTYPE html>
 <html lang="${lang}" dir="${dir}"><body dir="${dir}" style="margin:0;padding:0;background:${bg};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${bg};padding:28px 12px;">
 <tr><td align="center">
-  <table role="presentation" dir="${dir}" width="100%" cellpadding="0" cellspacing="0" style="max-width:540px;background:${surface};border-radius:14px;overflow:hidden;font-family:${font};text-align:${align};">
-    <tr><td style="background:${primary};padding:20px 26px;">
+  <table role="presentation" dir="${dir}" width="100%" cellpadding="0" cellspacing="0" style="max-width:${W}px;background:${surface};border-radius:${th ? 20 : 14}px;overflow:hidden;font-family:${font};text-align:${align};">
+    ${p.header ? `<tr><td style="padding:0;"><img src="${esc(p.header)}" width="${W}" alt="${esc(event.title || '')}" style="display:block;width:100%;height:auto;border:0;" /></td></tr>`
+    : `<tr><td style="background:${primary};padding:20px 26px;">
       ${event.logo_url ? `<img src="${esc(event.logo_url)}" alt="${esc(event.title || '')}" style="max-height:34px;display:block;" />`
                        : `<div style="color:#fff;font-size:17px;font-weight:800;">${esc(event.title || t(lang, 'Event'))}</div>`}
-    </td></tr>
-    <tr><td style="padding:28px 26px;">
-      <h1 style="margin:0 0 12px;font-size:21px;font-weight:800;color:${text};line-height:1.3;">${heading}</h1>
+    </td></tr>`}
+    <tr><td style="padding:${pad};">
+      ${heading ? `<h1 style="margin:0 0 12px;font-size:${th ? 26 : 21}px;font-weight:800;color:${text};line-height:1.3;">${heading}</h1>${th ? `<div style="width:44px;height:3px;background:${p.button};margin:0 0 18px;font-size:0;line-height:0;">&nbsp;</div>` : ''}` : ''}
       <div style="font-size:14.5px;color:${muted};line-height:1.65;">${body}</div>
       ${cta && ctaUrl ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0 4px;"><tr>
-        <td style="background:${primary};border-radius:9px;">
-          <a href="${esc(ctaUrl)}" style="display:inline-block;padding:13px 26px;color:#fff;font-size:14.5px;font-weight:700;text-decoration:none;">${esc(cta)}</a>
+        <td style="background:${p.button};border-radius:${th ? 99 : 9}px;">
+          <a href="${esc(ctaUrl)}" style="display:inline-block;padding:${th ? '13px 28px' : '13px 26px'};color:#fff;font-size:14.5px;font-weight:700;text-decoration:none;">${esc(cta)}</a>
         </td></tr></table>
-        <p style="margin:12px 0 0;font-size:11.5px;color:#9a90b8;line-height:1.5;word-break:break-all;">${t(lang, 'Or paste this into your browser:')}<br/><span dir="ltr">${esc(ctaUrl)}</span></p>` : ''}
-      ${footNote ? `<p style="margin:22px 0 0;font-size:12px;color:#9a90b8;line-height:1.6;border-top:1px solid #e0d9ec;padding-top:16px;">${footNote}</p>` : ''}
+        <p style="margin:12px 0 0;font-size:11.5px;color:${p.faint};line-height:1.5;word-break:break-all;">${t(lang, 'Or paste this into your browser:')}<br/><span dir="ltr">${esc(ctaUrl)}</span></p>` : ''}
+      ${footNote ? `<p style="margin:22px 0 0;font-size:12px;color:${p.faint};line-height:1.6;border-top:1px solid ${p.line};padding-top:16px;">${footNote}</p>` : ''}
     </td></tr>
-    <tr><td style="padding:16px 26px;background:#faf9fc;font-size:11px;color:#9a90b8;">
+    <tr><td style="padding:${fpad};background:${p.footBg};font-size:11px;color:${p.faint};${th ? `border-top:1px solid ${p.line};letter-spacing:.04em;` : ''}">
       ${esc(event.title || '')}${event.starts_at ? ` · ${new Date(event.starts_at).toLocaleDateString(localeFor(lang), { month: 'long', day: 'numeric', year: 'numeric' })}` : ''}
     </td></tr>
   </table>
@@ -226,7 +252,7 @@ const fmtDate = (d, lang, opts = { month: 'long', day: 'numeric', year: 'numeric
   d ? new Date(d).toLocaleDateString(localeFor(lang), opts) : null;
 const boothLine = (code, L) => code ? tf(L, ' — booth {code}', { code: `<strong>${esc(code)}</strong>` }) : '';
 const appAnchor = (event, url, label) =>
-  `<a href="${esc(url)}" style="color:${event.primary_color || '#6c47ff'};font-weight:700;text-decoration:none;">${label}</a>`;
+  `<a href="${esc(url)}" style="color:${emailPalette(event).link};font-weight:700;text-decoration:none;">${label}</a>`;
 
 // The app credentials block, appended to every email that hands someone their
 // app login: booth confirmation and staff badge.
@@ -239,18 +265,19 @@ const appAnchor = (event, url, label) =>
 // changes, the password doesn't.
 function appCredentials(event, email, password, L) {
   if (!password) return '';
+  const p = emailPalette(event, L);
   const otp = event.exhibitor_signin_mode === 'otp';
   const note = otp
     ? t(L, `This event signs you in with a code emailed at the time, so you don't need this password today — keep it in case the organizer switches the app to passwords.`)
     : t(L, `Sign in with these two — the app never asks for an event address. You can change the password from the app any time.`);
-  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:22px 0 0;background:#faf9fc;border:1px solid #e0d9ec;border-radius:10px;">
+  return `<table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="margin:22px 0 0;background:${p.footBg};border:1px solid ${p.line};border-radius:10px;">
     <tr><td style="padding:16px 18px;">
-      <div style="font-size:13px;font-weight:800;color:#2a2140;margin-bottom:8px;">${t(L, 'Your <strong>evenclo</strong> app sign-in')}</div>
-      <div style="font-size:13.5px;color:#6f6591;line-height:1.9;">
-        ${t(L, 'Email:')} <strong style="color:#2a2140;" dir="ltr">${esc(email)}</strong><br/>
-        ${t(L, 'Password:')} <strong style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;color:#2a2140;letter-spacing:.5px;" dir="ltr">${esc(password)}</strong>
+      <div style="font-size:13px;font-weight:800;color:${p.text};margin-bottom:8px;">${t(L, 'Your <strong>evenclo</strong> app sign-in')}</div>
+      <div style="font-size:13.5px;color:${p.muted};line-height:1.9;">
+        ${t(L, 'Email:')} <strong style="color:${p.text};" dir="ltr">${esc(email)}</strong><br/>
+        ${t(L, 'Password:')} <strong style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px;color:${p.text};letter-spacing:.5px;" dir="ltr">${esc(password)}</strong>
       </div>
-      <div style="font-size:12px;color:#9a90b8;margin-top:10px;line-height:1.6;">
+      <div style="font-size:12px;color:${p.faint};margin-top:10px;line-height:1.6;">
         ${note} ${t(L, "Keep this email — the password is not stored anywhere and we can't read it back to you.")}
       </div>
     </td></tr></table>`;

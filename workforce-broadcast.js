@@ -7,6 +7,7 @@
 // staff_link tag). Opening the inbox is the read receipt; the button there is
 // the acknowledgment.
 import { sendRawEmail } from './email-templates.js';
+import { emailShell } from './exhibitor-emails.js';
 import { sendTemplate, normalizePhone, buildVariables } from './whatsapp.js';
 import { resolveWhatsAppCreds } from './lib/whatsapp/credentials.js';
 import { eventOrigin } from './lib/deployment.js';
@@ -37,14 +38,10 @@ export async function audienceFor(db, eventId, kind, targetId) {
 
 function emailHtml(ev, b, link, lang) {
   const body = (lang === 'ar' && b.body_ar) || b.body;
-  const dir = lang === 'ar' ? 'rtl' : 'ltr';
-  return `<div dir="${dir}" style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#1f1a2b">
-  <p style="color:#6b6478;font-size:13px;margin:0 0 8px">${esc(ev.title)}</p>
-  <h2 style="margin:0 0 12px;font-size:20px">${esc(b.subject)}</h2>
-  <div style="white-space:pre-wrap;font-size:15px;line-height:1.5">${esc(body)}</div>
-  <p style="margin:24px 0"><a href="${esc(link)}" style="background:#624185;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">${
-    lang === 'ar' ? (b.require_ack ? 'افتح الرسالة وأكّد الاستلام' : 'افتح صندوق الرسائل') : (b.require_ack ? 'Open and acknowledge' : 'Open your inbox')}</a></p>
-</div>`;
+  // The event's own email shell, so staff mail looks like every other email of the event.
+  return emailShell({ event: ev, lang: lang === 'ar' ? 'ar' : 'en', heading: esc(b.subject),
+    body: `<div style="white-space:pre-wrap">${esc(body)}</div>`, ctaUrl: link,
+    cta: lang === 'ar' ? (b.require_ack ? 'افتح الرسالة وأكّد الاستلام' : 'افتح صندوق الرسائل') : (b.require_ack ? 'Open and acknowledge' : 'Open your inbox') });
 }
 
 // Sends one broadcast to its receipts' people and records each channel's

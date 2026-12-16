@@ -8,6 +8,7 @@
 import { readiness, dueFrom, DEFAULT_SEAT_CAP } from './supplier-rules.js';
 import { normalizeModule, TYPES } from './supplier-modules.js';
 import { sendRawEmail } from './email-templates.js';
+import { emailShell } from './exhibitor-emails.js';
 import { eventOrigin, dashboardOrigin } from './lib/deployment.js';
 import { eventCurrency } from './lib/currency.js';
 import { reportError } from './error-reporting.js';
@@ -148,13 +149,10 @@ export async function thread(db, esId, type, id) {
 // ── notifications ──────────────────────────────────────────
 // Email only. shortcut: WhatsApp needs an approved template per tenant; until
 // one is set up the organizer shares invites from their own WhatsApp (wa.me).
+// The event's own email shell, so vendor mail looks like every other email of the event.
 function mail(event, title, lines, cta) {
-  return `<div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;padding:24px;color:#1a1a1a">
-<p style="font-size:13px;color:#666;margin:0 0 6px">${esc(event.title)}</p>
-<h2 style="font-size:20px;margin:0 0 14px">${esc(title)}</h2>
-${lines.map((l) => `<p style="font-size:15px;line-height:1.55;margin:0 0 10px">${esc(l)}</p>`).join('')}
-${cta ? `<p style="margin:22px 0"><a href="${esc(cta.href)}" style="background:${esc(event.primary_color || '#624185')};color:#fff;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:8px;display:inline-block">${esc(cta.label)}</a></p>` : ''}
-</div>`;
+  return emailShell({ event, heading: esc(title), body: lines.map((l) => `<p style="margin:0 0 10px">${esc(l)}</p>`).join(''),
+    cta: cta && cta.label, ctaUrl: cta && cta.href });
 }
 
 export const portalUrl = (event, raw) => eventOrigin(event, '/vendor' + (raw ? '?t=' + encodeURIComponent(raw) : ''));

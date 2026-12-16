@@ -21,6 +21,7 @@ import { auditLog } from '../audit.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { applyLocalFields } from '../tz.js';
 import { sendRawEmail } from '../email-templates.js';
+import { emailShell, emailPalette } from '../exhibitor-emails.js';
 import { validatePrivateFile, uploadPrivateFile, streamPrivateFile, PRIVATE_MAX_BYTES } from '../private-upload.js';
 import { requireSupplier, redeemLink, issueOtp, otpMatches, claimOtp, issueSupplierSession, clearSupplierSession } from '../supplier-auth.js';
 import { vendorTaskMove, paymentMove, visibleTask, milestoneOpen, milestoneAmount, withVat, ROLE_SEES, REQUEST_KINDS, PERSON_ROLES } from '../supplier-rules.js';
@@ -77,8 +78,10 @@ export function supplierPublicRoutes(pool) {
       if (roles.length) {
         const code = await issueOtp(pool, roles.map((r) => r.id));
         await sendRawEmail({ toEmail: String(req.body.email).trim(), fromName: req.event.title, subject: `${req.event.title}: your sign-in code ${code}`,
-          html: `<div style="font-family:Arial,sans-serif;padding:24px"><p>Your sign-in code for the vendor page of ${req.event.title.replace(/[<>&]/g, '')}:</p>
-            <p style="font-size:30px;font-weight:700;letter-spacing:6px">${code}</p><p style="color:#666">It works for 10 minutes.</p></div>` });
+          html: emailShell({ event: req.event, heading: 'Your sign-in code',
+            body: `<p>Your sign-in code for the vendor page of ${req.event.title.replace(/[<>&]/g, '')}:</p>
+            <div dir="ltr" style="margin:18px 0 6px;font-family:ui-monospace,Menlo,monospace;font-size:32px;font-weight:800;letter-spacing:6px;color:${emailPalette(req.event).link};">${code}</div>`,
+            footNote: 'It works for 10 minutes.' }) });
       }
       res.json({ ok: true });
     } catch (e) { next(e); }
