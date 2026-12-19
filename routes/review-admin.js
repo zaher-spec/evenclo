@@ -84,6 +84,8 @@ export default function reviewAdminRoutes(pool) {
   const denied = (res) => res.status(403).json({ error: "Your role can't change this" });
 
   async function ownEvent(eventId, tenantId) {
+    // A non-UUID (a page opened without ?event= sends 'null') is not found, not a 500.
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(eventId))) return null;
     const { rows } = await pool.query(
       `SELECT id, title, slug, timezone FROM events WHERE id = $1 AND tenant_id = $2`, [eventId, tenantId]);
     return rows[0] || null;

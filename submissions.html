@@ -32,6 +32,8 @@ h3 { font-size:13px; margin-bottom:10px; font-weight:700; }
   font:inherit; font-size:13px; cursor:pointer; }
 .tab.on { background:var(--surface2); border-color:var(--brand); color:var(--brand); font-weight:600; }
 .view { display:none; }
+.event-pick { list-style:none; margin-top:10px; display:grid; gap:8px; }
+.event-pick a { font-weight:600; }
 .view.on { display:block; }
 label { display:block; font-size:12.5px; margin:12px 0 4px; color:var(--text-muted); }
 input[type=text], input[type=number], input[type=datetime-local], select, textarea {
@@ -1349,6 +1351,20 @@ async function openRunningOrder(blockId, current){
 $('back').onclick=function(e){ e.preventDefault(); window.location.href='/admin.html?event='+encodeURIComponent(eventId); };
 
 (async function(){
+  // Opened from a bookmark with no ?event=: offer the user's events, never a request for event "null".
+  if(!eventId){
+    document.querySelectorAll('.tabs, .view').forEach(el=>{ el.style.display='none'; });
+    const box=document.createElement('div'); box.className='card'; box.id='pick-event';
+    box.innerHTML='<h2>Choose an event</h2><p class="sub">Submissions belong to an event. Pick the one you want to work on.</p><p class="sub">Loading…</p>';
+    document.querySelector('.wrap').appendChild(box);
+    try{
+      const d=await api('/events'); const evs=d.events||d||[];
+      box.lastElementChild.outerHTML=evs.length
+        ? '<ul class="event-pick">'+evs.map(e=>'<li><a href="?event='+encodeURIComponent(e.id)+'">'+esc(e.title||e.slug)+'</a></li>').join('')+'</ul>'
+        : '<p class="sub">You have no events yet.</p>';
+    }catch(e){ box.lastElementChild.textContent=e.message; }
+    return;
+  }
   try{
     await window.EvenTz.load(eventId);
     const p=await api('/submission-presets');
