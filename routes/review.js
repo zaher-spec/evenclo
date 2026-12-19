@@ -89,6 +89,8 @@ export function blindedView(submission, files, blindMode) {
   };
 }
 
+const RECOMMENDATIONS = ['accept_oral', 'accept_poster', 'accept_pub', 'revise', 'reject'];
+
 export default function reviewRoutes(pool) {
   const router = express.Router();
   const gate = requireReviewer(pool);
@@ -235,7 +237,7 @@ export default function reviewRoutes(pool) {
   async function assignmentFor(id, reviewerId) {
     const { rows } = await pool.query(
       `SELECT ra.*, s.id AS submission_id, s.reference_code, s.title, s.is_late, s.submitted_at AS filed_at,
-              s.form_data, s.type_key AS submission_type,
+              s.form_data,
               c.blind_mode, c.form_schema, c.name AS call_name, c.type_key, c.rubric_id,
               t.name AS track_name
          FROM review_assignments ra
@@ -363,6 +365,11 @@ export default function reviewRoutes(pool) {
         }
       }
 
+      // Mirrors reviews_recommendation_chk (migration 067): a bad value is the
+      // caller's mistake, answered 400, not a constraint failure answered 500.
+      if (req.body.recommendation && !RECOMMENDATIONS.includes(req.body.recommendation)) {
+        return res.status(400).json({ error: 'Unknown recommendation' });
+      }
       const total = weightedTotal(criteria, scores);
       const { rows } = await pool.query(
         `INSERT INTO reviews (assignment_id, scores, weighted_total, recommendation,

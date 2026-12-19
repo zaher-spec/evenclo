@@ -75,12 +75,13 @@ async function isAttendeeViewer(pool, req) {
 async function loadPosters(pool, eventId, isAttendee, callId = null) {
   const { rows } = await pool.query(
     `SELECT f.id AS file_id, f.mime,
-            s.id AS submission_id, s.title, s.category,
-            c.id AS call_id, c.title AS call_title,
+            s.id AS submission_id, s.title,
+            (SELECT name FROM submission_tracks WHERE id = s.track_id) AS category,
+            c.id AS call_id, c.name AS call_title,
             ${AUTHORS_JSON}
      ${PUBLISHED}
        AND ($3::uuid IS NULL OR c.id = $3)
-     ORDER BY c.title, s.title
+     ORDER BY c.name, s.title
      LIMIT ${MAX_POSTERS}`,
     [eventId, isAttendee, callId || null]);
   return rows;

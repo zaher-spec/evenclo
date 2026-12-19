@@ -101,6 +101,13 @@ node scripts/test-submission-allocation.mjs # reviewer allocation and conflict d
 node scripts/test-review-fence.mjs          # THE blinding ratchet — walks routes/review.js
 node scripts/test-program-bridge.mjs        # presenter enforcement states, talk length
 node scripts/test-abstract-book.mjs         # the book: affiliations, by-line, print rules
+node scripts/test-submissions-flow.mjs      # submissions end to end on Postgres (DATABASE_URL):
+                                     # call, author link sign-in, registered-only gate, prose
+                                     # rule, filing, conflicts, allocation, blinded reviews,
+                                     # decide, a rejected letter stays pending, notify, program
+                                     # publish twice, book, poster hall, judging, other tenant 404,
+                                     # eligibility flag, saved letters (title escaped), manual
+                                     # revise → resubmit after close → round 2 only, reminders
 node scripts/test-match-tagger.mjs   # AI matchmaking: THE hallucination fence, profile text
 node scripts/test-match-ranker.mjs   # AI ranking: THE permutation fence — same set in, same
                                      # set out, whatever the model answers

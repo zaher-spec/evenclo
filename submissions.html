@@ -152,8 +152,8 @@ tbody tr:hover { background:var(--surface2); cursor:pointer; }
         <div class="right row"><button class="btn primary" id="add-reviewer">+ Add reviewers</button></div>
       </div>
       <div class="tscroll"><table>
-        <thead><tr><th>Name</th><th>Email</th><th>Expertise</th><th class="num">Load</th><th class="num">Done</th><th>Status</th><th></th></tr></thead>
-        <tbody id="reviewer-rows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+        <thead><tr><th>Name</th><th>Email</th><th>Expertise</th><th class="num">Load</th><th class="num">Done</th><th>Status</th><th>Judge</th><th></th></tr></thead>
+        <tbody id="reviewer-rows"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
       </table></div>
     </div>
     <div class="card">
@@ -176,6 +176,15 @@ tbody tr:hover { background:var(--surface2); cursor:pointer; }
       <div id="plan"></div>
     </div>
     <div class="card">
+      <h2>Conflicts of interest</h2>
+      <p class="sub">Found by <b>Detect conflicts</b> or declared by a reviewer. An enforced conflict is never assigned.
+        Clear one the committee has checked and decided does not matter.</p>
+      <div class="tscroll" style="margin-top:10px"><table>
+        <thead><tr><th>Reference</th><th>Reviewer</th><th>Why</th><th>Status</th><th></th></tr></thead>
+        <tbody id="conflict-rows"><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
       <div class="row" style="margin-bottom:12px;">
         <div><h2>Progress</h2><p class="sub">Who is holding up the round.</p></div>
         <div class="right row"><button class="btn" id="remind">Remind everyone outstanding</button></div>
@@ -190,13 +199,19 @@ tbody tr:hover { background:var(--surface2); cursor:pointer; }
   <div class="view" id="view-decisions">
     <div class="card">
       <h2>Decide</h2>
-      <p class="sub">Deciding writes what the committee concluded. Nothing reaches an author until you notify —
-        that is a separate button on purpose.</p>
+      <p class="sub">Choose an outcome for each submission, or fill the list from your scoring sheet's score bands and
+        change what you disagree with. Deciding writes what the committee concluded. Nothing reaches an author until
+        you notify — that is a separate button on purpose.</p>
       <div class="row" style="margin-top:12px">
-        <button class="btn" id="decide-preview">Preview from rubric thresholds</button>
-        <button class="btn primary" id="decide-apply" disabled>Apply decisions</button>
+        <button class="btn" id="decide-preview">Fill from score bands</button>
+        <button class="btn primary" id="decide-apply">Apply decisions</button>
+        <span class="ok-msg" id="decide-msg"></span>
       </div>
-      <div id="decide-plan"></div>
+      <div class="tscroll" style="margin-top:12px"><table>
+        <thead><tr><th>Reference</th><th>Title</th><th class="num">Mean</th><th class="num">Reviews</th>
+          <th>Now</th><th>Outcome</th><th>Format</th></tr></thead>
+        <tbody id="decide-rows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+      </table></div>
     </div>
     <div class="card">
       <h2>Notify authors</h2>
@@ -280,7 +295,7 @@ async function api(p,opt){
 function fail(e){ const el=$('err'); el.textContent=e&&e.message?e.message:String(e); el.style.display='block'; window.scrollTo(0,0); }
 function clearFail(){ $('err').style.display='none'; }
 
-let CALLS=[], PRESETS=[], activeCall=null, plan=null, decidePlan=null, sort='submitted';
+let CALLS=[], PRESETS=[], RUBRICS=[], REVIEWERS=[], activeCall=null, plan=null, sort='submitted';
 let sortableOrder=null, sortableFields=null;
 
 // Same lazy CDN load as form-editor.html and page-editor.html — one drag
@@ -305,6 +320,7 @@ document.querySelectorAll('.tab').forEach(function(b){
     if(b.dataset.tab==='list') loadList();
     if(b.dataset.tab==='panel') loadPanel();
     if(b.dataset.tab==='program') loadProgram();
+    if(b.dataset.tab==='decisions') loadDecide();
     if(b.dataset.tab==='competition') loadBlocks();
   };
 });
@@ -371,10 +387,41 @@ function editCall(id){
       '</select></div>'+
     '</div>'+
     '<p class="sub">The hall is at <code>/posters</code> on your event address. Only accepted submissions whose author has already been sent their letter appear there — publishing an acceptance before the author has read it is not something this will do.</p>'+
+    '<h3 style="margin-top:18px">Scoring</h3>'+
+    '<p class="sub">A scoring sheet is the criteria reviewers score, their weights and the score bands that suggest a decision. One sheet can serve several calls.</p>'+
+    '<div class="grid">'+
+      '<div><label>Review scoring sheet</label><select id="c-rubric">'+rubricOpts(c.rubric_id)+'</select></div>'+
+      '<div><label>Competition scoring sheet</label><select id="c-jrubric">'+rubricOpts(c.judging_rubric_id)+'</select></div>'+
+    '</div>'+
+    '<div class="row" style="margin-top:8px"><button class="btn" id="edit-rubrics">Edit scoring sheets</button></div>'+
+    '<h3 style="margin-top:18px">Tracks</h3>'+
+    '<p class="sub">Topics within the call. Authors pick one, and a reviewer can be limited to theirs. Changes here save at once.</p>'+
+    '<div id="tracks"><span class="muted">Loading…</span></div>'+
+    '<div class="row" style="margin-top:8px"><input type="text" id="new-track" placeholder="Track name, e.g. Interventional cardiology" style="max-width:360px" />'+
+      '<button class="btn" id="add-track">Add track</button></div>'+
     '<h3 style="margin-top:18px">Form</h3>'+
     '<p class="sub">The character caps here are what the author\'s counter shows and what the server enforces — one number, not two.</p>'+
     '<div id="fields">'+schema.map(fieldRow).join('')+'</div>'+
     '<button class="btn" id="add-field">+ Add field</button>'+
+    '<h3 style="margin-top:18px">Eligibility questions</h3>'+
+    '<p class="sub">For award streams: age, degree, where the work was done. Authors answer these on the form. A submission that does not meet a rule is <b>flagged</b> as ineligible for you to check. It is never rejected automatically.</p>'+
+    '<div id="elig">'+(Array.isArray(c.eligibility_schema)?c.eligibility_schema:[]).map(eligRow).join('')+'</div>'+
+    '<button class="btn" id="add-elig">+ Add question</button>'+
+    '<h3 style="margin-top:18px">File limits</h3>'+
+    '<p class="sub">The most files of each kind an author may upload. Blank means no limit.</p>'+
+    '<div class="grid">'+FILE_KINDS.map(function(k){
+      const v=((c.config||{}).media_caps||{})[k[0]];
+      return '<div><label>'+k[1]+'</label><input type="number" min="1" data-cap="'+k[0]+'" value="'+esc(v==null?'':v)+'" /></div>';
+    }).join('')+'</div>'+
+    '<h3 style="margin-top:18px">Decision letters</h3>'+
+    '<p class="sub">Leave a box blank to send the standard letter. Write plain text; a blank line starts a new paragraph. '+
+      'You can use {{title}}, {{reference_code}}, {{format}} and {{event}}. Each letter also carries the author\'s link to their submission page.</p>'+
+    LETTER_KINDS.map(function(k){
+      const L=((c.config||{}).letters||{})[k[0]]||{};
+      return '<div class="field"><div class="sub" style="margin-bottom:4px"><b>'+k[1]+'</b></div>'+
+        '<label>Subject</label><input type="text" data-letter="'+k[0]+'" data-part="subject" value="'+esc(L.subject||'')+'" />'+
+        '<label>Letter</label><textarea data-letter="'+k[0]+'" data-part="body" rows="4">'+esc(L.body||'')+'</textarea></div>';
+    }).join('')+
     '<div class="row" style="margin-top:16px"><button class="btn primary" id="save-call">Save call</button>'+
     '<span class="ok-msg" id="call-saved" style="display:none">Saved</span>'+
     '<span class="right"><button class="btn danger" id="del-call">Delete call</button></span></div></div>';
@@ -399,9 +446,194 @@ function editCall(id){
     $('fields').appendChild(el);
   };
   $('save-call').onclick=saveCall;
+  $('edit-rubrics').onclick=function(){ openRubrics(); };
+  $('add-elig').onclick=function(){
+    const d=document.createElement('div'); d.innerHTML=eligRow({});
+    const el=d.firstChild; $('elig').appendChild(el); wireElig(el);
+  };
+  document.querySelectorAll('#elig .field').forEach(wireElig);
+  loadTracks(c.id);
+  $('add-track').onclick=function(){
+    const name=$('new-track').value.trim(); if(!name) return;
+    api('/submission-calls/'+c.id+'/tracks',{method:'POST',body:{name}})
+      .then(function(){ $('new-track').value=''; return loadTracks(c.id); }).catch(fail);
+  };
   $('del-call').onclick=function(){
     if(!window.confirm('Delete this call? Only possible while nothing has been submitted to it.')) return;
     api('/submission-calls/'+c.id,{method:'DELETE'}).then(loadCalls).catch(fail);
+  };
+}
+
+const FILE_KINDS=[['figure','Figures'],['table','Tables'],['video','Videos'],['slide_deck','Slide decks'],['poster','Posters']];
+const LETTER_KINDS=[['accept','Accepted'],['revise','Revisions requested'],['reject','Not accepted']];
+const ELIG_OPS=[['lte','at most'],['gte','at least'],['eq','equals'],['neq','is not'],['in','is one of'],['is_true','is yes'],['is_false','is no']];
+
+function rubricOpts(sel){
+  return '<option value="">None</option>'+RUBRICS.map(r=>'<option value="'+esc(r.id)+'"'+(String(sel||'')===String(r.id)?' selected':'')+'>'+esc(r.name)+'</option>').join('');
+}
+
+// An eligibility question: what the author is asked, and the rule its answer
+// must meet. A select's options and an "is one of" rule are comma-separated.
+function eligRow(f){
+  const r=f.rule||{};
+  const val=Array.isArray(r.value)?r.value.join(', '):(r.value==null?'':r.value);
+  const opt=Array.isArray(f.options)?f.options.map(o=>o&&o.value!=null?o.value:o).join(', '):'';
+  return '<div class="field"><div class="grid">'+
+    '<div><label>Key</label><input type="text" data-e="key" value="'+esc(f.key||'')+'" placeholder="age" /></div>'+
+    '<div style="grid-column:span 2"><label>Question</label><input type="text" data-e="label" value="'+esc(f.label||'')+'" placeholder="Your age on the first day of the congress" /></div>'+
+    '<div><label>Answer type</label><select data-e="kind">'+[['number','Number'],['boolean','Yes / no'],['select','Choice'],['text','Text']]
+      .map(o=>'<option value="'+o[0]+'"'+((f.kind||'number')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+    '<div data-e-wrap="options"'+(f.kind==='select'?'':' style="display:none"')+'><label>Choices</label><input type="text" data-e="options" value="'+esc(opt)+'" placeholder="MSc, MD, PhD" /></div>'+
+    '<div><label>Rule: the answer</label><select data-e="op">'+ELIG_OPS.map(o=>'<option value="'+o[0]+'"'+((r.op||'lte')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select></div>'+
+    '<div data-e-wrap="value"><label>Value</label><input type="text" data-e="value" value="'+esc(val)+'" placeholder="35" /></div>'+
+  '</div><div class="row" style="margin-top:8px"><span class="right"><button class="btn danger" data-rmelig="1">Remove</button></span></div></div>';
+}
+function wireElig(el){
+  const kind=el.querySelector('[data-e="kind"]'), op=el.querySelector('[data-e="op"]');
+  const sync=function(){
+    el.querySelector('[data-e-wrap="options"]').style.display=kind.value==='select'?'':'none';
+    el.querySelector('[data-e-wrap="value"]').style.display=(op.value==='is_true'||op.value==='is_false')?'none':'';
+  };
+  kind.onchange=sync; op.onchange=sync; sync();
+  el.querySelector('[data-rmelig]').onclick=function(){ el.remove(); };
+}
+function collectElig(){
+  const out=[];
+  document.querySelectorAll('#elig .field').forEach(function(box){
+    const g=k=>box.querySelector('[data-e="'+k+'"]').value.trim();
+    const key=g('key').toLowerCase().replace(/[^a-z0-9_]+/g,'_');
+    if(!key) return;
+    const list=v=>v.split(',').map(x=>x.trim()).filter(Boolean);
+    const f={key,label:g('label')||key,kind:g('kind'),required:true,rule:{op:g('op')}};
+    if(f.kind==='select') f.options=list(g('options'));
+    if(f.rule.op==='in') f.rule.value=list(g('value'));
+    else if(f.rule.op!=='is_true'&&f.rule.op!=='is_false') f.rule.value=g('value');
+    out.push(f);
+  });
+  return out;
+}
+
+async function loadTracks(callId){
+  try{
+    const d=await api('/submission-calls/'+callId);
+    const tr=d.tracks||[];
+    $('tracks').innerHTML=tr.length
+      ? tr.map(t=>'<div class="ord-row"><span class="ord-title">'+esc(t.name)+'</span>'+
+          '<button class="btn" data-trename="'+esc(t.id)+'">Rename</button>'+
+          '<button class="btn danger" data-trdel="'+esc(t.id)+'">Remove</button></div>').join('')
+      : '<p class="muted">No tracks. Authors are not asked to choose one.</p>';
+    document.querySelectorAll('[data-trename]').forEach(function(b){
+      b.onclick=function(){
+        const t=tr.find(x=>String(x.id)===b.dataset.trename);
+        const name=window.prompt('Track name',t?t.name:'');
+        if(!name||!name.trim()) return;
+        api('/submission-tracks/'+b.dataset.trename,{method:'PATCH',body:{name:name.trim()}})
+          .then(function(){ return loadTracks(callId); }).catch(fail);
+      };
+    });
+    document.querySelectorAll('[data-trdel]').forEach(function(b){
+      b.onclick=function(){
+        if(!window.confirm('Remove this track? Its submissions stay, with no track.')) return;
+        api('/submission-tracks/'+b.dataset.trdel,{method:'DELETE'}).then(function(){ return loadTracks(callId); }).catch(fail);
+      };
+    });
+  }catch(e){ fail(e); }
+}
+
+async function loadRubrics(){
+  const d=await api('/rubrics');
+  RUBRICS=d.rubrics||[];
+}
+
+// The scoring sheets, in the drawer. Tenant-wide: a society reuses one sheet
+// every year and across its parallel calls.
+function openRubrics(){
+  const dr=$('drawer');
+  dr.innerHTML='<div class="row"><h2>Scoring sheets</h2><span class="right"><button class="btn" id="rb-close">Close</button></span></div>'+
+    '<p class="sub">Used by every call that picks them. Changing a criterion\'s weight changes the totals of reviews already given.</p>'+
+    '<div style="margin-top:12px">'+(RUBRICS.length?RUBRICS.map(r=>'<div class="ord-row"><span class="ord-title">'+esc(r.name)+
+      '</span><span class="sub">'+(r.criteria||[]).length+' criteria · '+r.scale_min+'–'+r.scale_max+'</span>'+
+      '<button class="btn" data-rb="'+esc(r.id)+'">Edit</button></div>').join(''):'<p class="muted">No scoring sheets yet.</p>')+'</div>'+
+    '<div class="row" style="margin-top:12px"><button class="btn primary" id="rb-new">+ New scoring sheet</button></div>';
+  dr.classList.add('on');
+  $('rb-close').onclick=function(){ dr.classList.remove('on'); };
+  $('rb-new').onclick=function(){ editRubric(null); };
+  document.querySelectorAll('[data-rb]').forEach(function(b){
+    b.onclick=function(){ editRubric(RUBRICS.find(r=>String(r.id)===b.dataset.rb)); };
+  });
+}
+
+function critRow(c){
+  return '<div class="field" data-crit="'+esc(c.id||'')+'"><div class="grid">'+
+    '<div style="grid-column:span 2"><label>Criterion</label><input type="text" data-c="label" value="'+esc(c.label||'')+'" placeholder="Originality" /></div>'+
+    '<div><label>Weight</label><input type="number" step="0.5" min="0" data-c="weight" value="'+esc(c.weight==null?1:c.weight)+'" /></div>'+
+  '</div><label>Guidance for reviewers</label><input type="text" data-c="description" value="'+esc(c.description||'')+'" />'+
+  '<div class="row" style="margin-top:8px"><label style="margin:0"><input type="checkbox" data-c="is_required"'+(c.is_required===false?'':' checked')+' /> Must be scored</label>'+
+  '<span class="right"><button class="btn danger" data-rmcrit="1">Remove</button></span></div></div>';
+}
+
+function editRubric(r){
+  const t=(r&&r.decision_thresholds)||{};
+  const num=v=>v==null?'':v;
+  const dr=$('drawer');
+  dr.innerHTML='<div class="row"><h2>'+(r?esc(r.name):'New scoring sheet')+'</h2><span class="right"><button class="btn" id="rb-back">Back</button></span></div>'+
+    '<div class="grid">'+
+      '<div style="grid-column:span 2"><label>Name</label><input type="text" id="rb-name" value="'+esc(r?r.name:'')+'" placeholder="Abstract review 2027" /></div>'+
+      '<div><label>Lowest score</label><input type="number" id="rb-min" value="'+esc(r?r.scale_min:1)+'" /></div>'+
+      '<div><label>Highest score</label><input type="number" id="rb-max" value="'+esc(r?r.scale_max:10)+'" /></div>'+
+    '</div>'+
+    '<div class="row" style="margin-top:10px"><label style="margin:0"><input type="checkbox" id="rb-half"'+(r&&r.allow_half_points?' checked':'')+' /> Allow half points</label>'+
+      '<label style="margin:0"><input type="checkbox" id="rb-norm"'+(r&&r.normalize_scores?' checked':'')+' /> Even out strict and generous reviewers</label></div>'+
+    '<h3 style="margin-top:16px">Criteria</h3>'+
+    '<div id="rb-crit">'+((r&&r.criteria)||[]).map(critRow).join('')+'</div>'+
+    '<button class="btn" id="rb-addcrit">+ Add criterion</button>'+
+    '<h3 style="margin-top:16px">Score bands</h3>'+
+    '<p class="sub">The average weighted score that suggests each outcome on the Decisions tab. Below the lowest band is a suggested rejection. Leave a band blank to skip it.</p>'+
+    '<div class="grid">'+
+      '<div><label>Oral from</label><input type="number" step="0.1" id="rb-oral" value="'+esc(num(t.accept_oral))+'" /></div>'+
+      '<div><label>Poster from</label><input type="number" step="0.1" id="rb-poster" value="'+esc(num(t.accept_poster))+'" /></div>'+
+      '<div><label>Publication only from</label><input type="number" step="0.1" id="rb-pub" value="'+esc(num(t.accept_pub))+'" /></div>'+
+    '</div>'+
+    '<div class="row" style="margin-top:16px"><button class="btn primary" id="rb-save">Save scoring sheet</button><span class="ok-msg" id="rb-msg"></span></div>';
+  const wire=function(el){ el.querySelector('[data-rmcrit]').onclick=function(){ el.remove(); }; };
+  document.querySelectorAll('#rb-crit .field').forEach(wire);
+  $('rb-addcrit').onclick=function(){
+    const d=document.createElement('div'); d.innerHTML=critRow({}); const el=d.firstChild;
+    $('rb-crit').appendChild(el); wire(el);
+  };
+  $('rb-back').onclick=openRubrics;
+  $('rb-save').onclick=async function(){
+    clearFail();
+    const band=id=>$(id).value===''?null:Number($(id).value);
+    const thresholds={accept_oral:band('rb-oral'),accept_poster:band('rb-poster'),accept_pub:band('rb-pub')};
+    Object.keys(thresholds).forEach(k=>{ if(thresholds[k]==null) delete thresholds[k]; });
+    const crit=[...document.querySelectorAll('#rb-crit .field')].map(function(box,i){
+      const g=k=>box.querySelector('[data-c="'+k+'"]');
+      return {id:box.dataset.crit||null,label:g('label').value.trim(),description:g('description').value.trim()||null,
+        weight:Number(g('weight').value)||1,is_required:g('is_required').checked,sort_order:i};
+    }).filter(c=>c.label);
+    const body={name:$('rb-name').value.trim()||'Scoring sheet',scale_min:Number($('rb-min').value),
+      scale_max:Number($('rb-max').value),allow_half_points:$('rb-half').checked,
+      normalize_scores:$('rb-norm').checked,decision_thresholds:thresholds};
+    if(!(body.scale_max>body.scale_min)){ fail(new Error('The highest score must be above the lowest.')); return; }
+    if(!crit.length){ fail(new Error('Add at least one criterion.')); return; }
+    try{
+      if(!r){
+        await api('/rubrics',{method:'POST',body:{...body,criteria:crit}});
+      }else{
+        await api('/rubrics/'+r.id,{method:'PATCH',body});
+        const keep=new Set(crit.filter(c=>c.id).map(c=>String(c.id)));
+        for(const old of (r.criteria||[])) if(!keep.has(String(old.id))) await api('/rubric-criteria/'+old.id,{method:'DELETE'});
+        for(const c of crit){
+          const {id,...rest}=c;
+          if(id) await api('/rubric-criteria/'+id,{method:'PATCH',body:rest});
+          else await api('/rubrics/'+r.id+'/criteria',{method:'POST',body:rest});
+        }
+      }
+      await loadRubrics();
+      if(activeCall){ ['c-rubric','c-jrubric'].forEach(function(id){ const el=$(id); if(el){ const v=el.value; el.innerHTML=rubricOpts(v); } }); }
+      openRubrics();
+    }catch(e){ fail(e); }
   };
 }
 
@@ -453,6 +685,18 @@ async function saveCall(){
       fee_currency:$('c-fee-cur').value.trim()||null,
       max_per_submitting_author:$('c-max').value===''?null:Number($('c-max').value),
       form_schema:collectSchema(),
+      eligibility_schema:collectElig(),
+      rubric_id:$('c-rubric').value||null,
+      judging_rubric_id:$('c-jrubric').value||null,
+      // config holds more than this screen edits, so it is merged, not replaced.
+      config:Object.assign({},activeCall.config||{},{
+        media_caps:Object.fromEntries([...document.querySelectorAll('[data-cap]')]
+          .filter(i=>i.value!=='').map(i=>[i.dataset.cap,Number(i.value)])),
+        letters:Object.fromEntries(LETTER_KINDS.map(function(k){
+          const g=part=>document.querySelector('[data-letter="'+k[0]+'"][data-part="'+part+'"]').value;
+          return [k[0],{subject:g('subject').trim(),body:g('body')}];
+        })),
+      }),
       // The venue's clock, resolved server-side — the browser sends what the
       // human typed and never an instant.
       opens_at_local:$('c-opens').value, closes_at_local:$('c-closes').value,
@@ -584,6 +828,26 @@ async function openDossier(id){
             (r.comments_to_chair?'<div class="ctx">'+esc(r.comments_to_chair)+'</div>':'')+'</div>';
         }).join('')+'</div>';
     }
+    // Reviewers, by hand. The allocator is the usual road; this is the chair's
+    // override for one submission, and it is refused for a reviewer on another event.
+    const round=currentRound();
+    const assigned=(d.reviews||[]).filter(r=>Number(r.round)===round);
+    if(!REVIEWERS.length){ try{ REVIEWERS=(await api('/events/'+eventId+'/reviewers')).reviewers||[]; }catch(e){} }
+    const taken=new Set(assigned.map(a=>String(a.reviewer_id)));
+    h+='<div class="sec"><h3>Reviewers, round '+round+'</h3>'+
+      (assigned.length?assigned.map(function(a){
+        return '<div class="find row"><span>'+esc(a.reviewer_name||'')+' <span class="ctx">'+esc(a.assignment_status)+
+          (a.submitted_at?' · scored '+(a.weighted_total==null?'—':a.weighted_total):'')+'</span></span>'+
+          (a.submitted_at?'':'<span class="right"><button class="btn" data-unassign="'+esc(a.assignment_id)+'">Remove</button></span>')+'</div>';
+      }).join(''):'<p class="muted">No reviewer assigned in this round.</p>')+
+      '<div class="row" style="margin-top:8px"><select id="as-rv" style="width:auto"><option value="">Add a reviewer…</option>'+
+        REVIEWERS.filter(r=>r.status!=='disabled'&&!taken.has(String(r.id)))
+          .map(r=>'<option value="'+esc(r.id)+'">'+esc(r.full_name||r.email)+'</option>').join('')+'</select>'+
+        '<button class="btn" id="as-add">Assign</button></div></div>';
+    if(d.tracks&&d.tracks.length){
+      h+='<div class="sec"><h3>Track</h3><select id="dz-track" style="width:auto"><option value="">No track</option>'+
+        d.tracks.map(t=>'<option value="'+esc(t.id)+'"'+(String(s.track_id||'')===String(t.id)?' selected':'')+'>'+esc(t.name)+'</option>').join('')+'</select></div>';
+    }
     h+='<div class="sec"><h3>Checks</h3><p class="sub">De-identification: '+esc(s.deident_status)+
       (s.eligibility_passed===false?' · eligibility failed':'')+
       (s.fee_status&&s.fee_status!=='not_required'?' · fee '+esc(s.fee_status):'')+'</p>'+
@@ -595,6 +859,19 @@ async function openDossier(id){
     const dr=$('drawer');
     dr.innerHTML=h; dr.classList.add('on');
     $('close-drawer').onclick=function(){ dr.classList.remove('on'); };
+    $('as-add').onclick=function(){
+      const rv=$('as-rv').value; if(!rv) return;
+      api('/review-assignments',{method:'POST',body:{submission_id:id,reviewer_id:rv,round}})
+        .then(function(){ return openDossier(id); }).catch(fail);
+    };
+    document.querySelectorAll('[data-unassign]').forEach(function(b){
+      b.onclick=function(){
+        api('/review-assignments/'+b.dataset.unassign,{method:'DELETE'}).then(function(){ return openDossier(id); }).catch(fail);
+      };
+    });
+    if($('dz-track')) $('dz-track').onchange=function(){
+      api('/submissions/'+id,{method:'PATCH',body:{track_id:this.value||null}}).then(loadList).catch(fail);
+    };
     $('clear-deident').onclick=function(){
       api('/submissions/'+id,{method:'PATCH',body:{deident_status:'overridden'}})
         .then(function(){ dr.classList.remove('on'); loadList(); }).catch(fail);
@@ -620,9 +897,30 @@ async function loadPanel(){
             '<td class="num">'+(r.assigned_count||0)+'/'+(r.max_load||0)+'</td>'+
             '<td class="num">'+(r.completed_count||0)+'</td>'+
             '<td><span class="pill '+(r.status==='active'?'decided':'draft')+'">'+esc(r.status)+'</span></td>'+
-            '<td><button class="btn" data-invite="'+esc(r.id)+'">'+(r.has_link?'Resend link':'Send link')+'</button></td></tr>';
+            '<td><input type="checkbox" data-judge="'+esc(r.id)+'"'+(r.is_judge?' checked':'')+' title="Scores live competition blocks" /></td>'+
+            '<td style="white-space:nowrap"><button class="btn" data-invite="'+esc(r.id)+'">'+(r.has_link?'Resend link':'Send link')+'</button> '+
+              '<button class="btn" data-rvstatus="'+esc(r.id)+'" data-to="'+(r.status==='disabled'?'active':'disabled')+'">'+(r.status==='disabled'?'Enable':'Disable')+'</button> '+
+              '<button class="btn danger" data-rvdel="'+esc(r.id)+'">Remove</button></td></tr>';
         }).join('')
-      : '<tr><td colspan="7" class="muted">No reviewers yet.</td></tr>';
+      : '<tr><td colspan="8" class="muted">No reviewers yet.</td></tr>';
+    REVIEWERS=d.reviewers||[];
+    document.querySelectorAll('[data-judge]').forEach(function(b){
+      b.onchange=function(){
+        api('/reviewers/'+b.dataset.judge,{method:'PATCH',body:{is_judge:b.checked}})
+          .catch(function(e){ b.checked=!b.checked; fail(e); });
+      };
+    });
+    document.querySelectorAll('[data-rvstatus]').forEach(function(b){
+      b.onclick=function(){
+        api('/reviewers/'+b.dataset.rvstatus,{method:'PATCH',body:{status:b.dataset.to}}).then(loadPanel).catch(fail);
+      };
+    });
+    document.querySelectorAll('[data-rvdel]').forEach(function(b){
+      b.onclick=function(){
+        if(!window.confirm('Remove this reviewer and their open assignments?')) return;
+        api('/reviewers/'+b.dataset.rvdel,{method:'DELETE'}).then(loadPanel).catch(fail);
+      };
+    });
     document.querySelectorAll('[data-invite]').forEach(function(b){
       b.onclick=function(){
         b.disabled=true;
@@ -641,8 +939,30 @@ async function loadPanel(){
               '<td>'+esc(r.last_seen_at?window.EvenTz.fmt(r.last_seen_at):'never signed in')+'</td></tr>';
           }).join('')
         : '<tr><td colspan="6" class="muted">Nothing assigned yet.</td></tr>';
+      await loadConflicts(id);
     }
   }catch(e){ fail(e); }
+}
+
+const CONFLICT_SOURCES={auto_coauthor:'Is an author',auto_affiliation:'Same institution',auto_domain:'Same email domain',declared:'Declared by the reviewer'};
+async function loadConflicts(id){
+  const d=await api('/submission-calls/'+id+'/conflicts');
+  $('conflict-rows').innerHTML=(d.conflicts||[]).length
+    ? d.conflicts.map(function(c){
+        const why=(c.detail&&c.detail.reason)||CONFLICT_SOURCES[c.source]||c.source;
+        return '<tr><td>'+esc(c.reference_code||'—')+'</td><td>'+esc(c.reviewer_name||c.reviewer_email)+'</td>'+
+          '<td>'+esc(why)+'</td>'+
+          '<td><span class="pill '+(c.status==='cleared'?'draft':'failed')+'">'+esc(c.status)+'</span></td>'+
+          '<td><button class="btn" data-conflict="'+esc(c.id)+'" data-to="'+(c.status==='cleared'?'enforced':'cleared')+'">'+
+            (c.status==='cleared'?'Enforce':'Clear')+'</button></td></tr>';
+      }).join('')
+    : '<tr><td colspan="5" class="muted">No conflicts recorded.</td></tr>';
+  document.querySelectorAll('[data-conflict]').forEach(function(b){
+    b.onclick=function(){
+      api('/conflicts/'+b.dataset.conflict,{method:'PATCH',body:{status:b.dataset.to}})
+        .then(function(){ return loadConflicts(id); }).catch(fail);
+    };
+  });
 }
 
 $('add-reviewer').onclick=async function(){
@@ -662,7 +982,7 @@ $('detect').onclick=function(){
   const id=currentCallId(); if(!id) return;
   clearFail();
   api('/submission-calls/'+id+'/conflicts/detect',{method:'POST'})
-    .then(function(r){ window.alert(r.created+' conflict(s) recorded. They are excluded from allocation.'); })
+    .then(function(r){ window.alert(r.created+' new conflict(s) recorded. They are excluded from allocation.'); return loadConflicts(id); })
     .catch(fail);
 };
 
@@ -704,30 +1024,75 @@ $('remind').onclick=function(){
 };
 
 // ---- decisions ------------------------------------------------------------
+// One row per submission. The chair picks the outcome; "Fill from score bands"
+// only pre-fills the selects from the scoring sheet, so every decision that is
+// applied is one a person saw on this screen.
+const OUTCOME_OPTS=[['','—'],['accept','Accept'],['revise','Revise'],['reject','Reject']];
+const FORMAT_OPTS=[['','—'],['oral','Oral'],['poster','Poster'],['eposter','E-poster'],['publication_only','Publication only']];
+const opts=(list,v)=>list.map(o=>'<option value="'+o[0]+'"'+(String(v||'')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('');
+let DECIDE_ROWS=[];
+
+async function loadDecide(){
+  const id=currentCallId();
+  if(!id){ $('decide-rows').innerHTML='<tr><td colspan="7" class="muted">No calls yet.</td></tr>'; return; }
+  try{
+    const d=await api('/submission-calls/'+id+'/submissions?sort=score&limit=500');
+    DECIDE_ROWS=(d.submissions||[]).filter(r=>r.status!=='withdrawn');
+    $('decide-msg').textContent='';
+    $('decide-rows').innerHTML=DECIDE_ROWS.length
+      ? DECIDE_ROWS.map(function(r){
+          return '<tr data-dsub="'+esc(r.id)+'"><td>'+esc(r.reference_code||'—')+'</td>'+
+            '<td style="white-space:normal;min-width:220px">'+esc(r.title||'')+'</td>'+
+            '<td class="num">'+(r.mean==null?'—':r.mean)+'</td>'+
+            '<td class="num">'+(r.completed_count||0)+'/'+(r.review_count||0)+'</td>'+
+            '<td>'+(r.decision?esc(r.decision)+(r.presentation_format?' ('+esc(r.presentation_format)+')':''):'—')+'</td>'+
+            '<td><select data-outcome style="width:auto">'+opts(OUTCOME_OPTS,'')+'</select></td>'+
+            '<td><select data-format style="width:auto">'+opts(FORMAT_OPTS,'')+'</select></td></tr>';
+        }).join('')
+      : '<tr><td colspan="7" class="muted">Nothing submitted yet.</td></tr>';
+    document.querySelectorAll('#decide-rows select').forEach(function(sel){ sel.onclick=function(e){ e.stopPropagation(); }; });
+  }catch(e){ fail(e); }
+}
+
 $('decide-preview').onclick=async function(){
   const id=currentCallId(); if(!id) return;
   clearFail();
   try{
-    decidePlan=await api('/submission-calls/'+id+'/decide',{method:'POST',
+    const r=await api('/submission-calls/'+id+'/decide',{method:'POST',
       body:{apply_thresholds:true,dry_run:true,round:currentRound()}});
-    $('decide-plan').innerHTML='<div class="sec"><h3>'+decidePlan.plan.length+' would be decided</h3>'+
-      decidePlan.plan.map(function(p){
-        return '<div class="find">'+esc(p.reference_code||'')+' — '+esc(p.outcome)+
-          (p.presentation_format?' ('+esc(p.presentation_format)+')':'')+
-          '<span class="ctx"> mean '+(p.mean==null?'—':p.mean)+'</span></div>';
-      }).join('')+'</div>';
-    $('decide-apply').disabled=false;
-  }catch(e){ fail(e); }
+    let n=0;
+    r.plan.forEach(function(p){
+      const tr=document.querySelector('[data-dsub="'+p.id+'"]');
+      if(!tr) return;
+      tr.querySelector('[data-outcome]').value=p.outcome||'';
+      tr.querySelector('[data-format]').value=p.presentation_format||'';
+      n++;
+    });
+    $('decide-msg').textContent=n+' filled from the score bands. Submissions with no finished review are left for you.';
+  }catch(e){
+    if(/Nothing to decide/.test(e.message)) fail(new Error('Nothing could be filled: either no review is finished yet, or this call has no scoring sheet with score bands. Choose outcomes by hand, or set the bands in Calls → Edit → Scoring.'));
+    else fail(e);
+  }
 };
 
 $('decide-apply').onclick=async function(){
   const id=currentCallId(); if(!id) return;
-  if(!window.confirm('Record these decisions? Authors are not told until you send the letters.')) return;
+  clearFail();
+  const decisions=[];
+  document.querySelectorAll('#decide-rows [data-dsub]').forEach(function(tr){
+    const outcome=tr.querySelector('[data-outcome]').value;
+    if(!outcome) return;
+    decisions.push({submission_id:tr.dataset.dsub,outcome,
+      presentation_format:outcome==='accept'?(tr.querySelector('[data-format]').value||null):null});
+  });
+  if(!decisions.length){ fail(new Error('Choose an outcome for at least one submission.')); return; }
+  if(decisions.some(d=>d.outcome==='accept'&&!d.presentation_format)
+     && !window.confirm('Some acceptances have no format. The letter will say "presentation". Continue?')) return;
+  if(!window.confirm('Record '+decisions.length+' decision(s)? Authors are not told until you send the letters.')) return;
   try{
-    const r=await api('/submission-calls/'+id+'/decide',{method:'POST',
-      body:{apply_thresholds:true,round:currentRound()}});
-    $('decide-plan').innerHTML='<p class="ok-msg" style="margin-top:12px">'+r.decided+' decisions recorded.</p>';
-    $('decide-apply').disabled=true;
+    const r=await api('/submission-calls/'+id+'/decide',{method:'POST',body:{decisions,round:currentRound()}});
+    await loadDecide();
+    $('decide-msg').textContent=r.decided+' decisions recorded.';
   }catch(e){ fail(e); }
 };
 
@@ -900,7 +1265,7 @@ async function openRunningOrder(blockId, current){
   try{
     const call=currentCallId();
     const [subs]=await Promise.all([
-      api('/submission-calls/'+call+'/submissions?status=decided&limit=500'),
+      api('/submission-calls/'+call+'/submissions?status=decided&decision=accept&limit=500'),
       loadSortable(),
     ]);
     const inOrder=(current||[]).slice().sort((a,b)=>a.slot_order-b.slot_order);
@@ -988,6 +1353,7 @@ $('back').onclick=function(e){ e.preventDefault(); window.location.href='/admin.
     await window.EvenTz.load(eventId);
     const p=await api('/submission-presets');
     PRESETS=p.presets||[];
+    await loadRubrics();
     $('preset').innerHTML=PRESETS.map(x=>'<option value="'+esc(x.key)+'">'+esc(x.label)+'</option>').join('');
     await loadCalls();
   }catch(e){ fail(e); }

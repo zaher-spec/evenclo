@@ -235,10 +235,14 @@ export default function submitRoutes(pool) {
     return row || null;
   }
 
+  // A mine() row carries the SUBMISSION's status in `status`; the call's is
+  // `call_status`, and that is the one the window is about.
+  const windowOf = (sub) => callWindowState({ ...sub, status: sub.call_status });
+
   // The call's window, unless this author has been asked for changes.
   function editBlock(sub) {
     if (sub.revision_requested) return null;
-    const win = callWindowState(sub);
+    const win = windowOf(sub);
     return win.reason ? windowMessage(win.reason) : null;
   }
 
@@ -310,7 +314,7 @@ export default function submitRoutes(pool) {
       res.json({
         submission: sub, authors: authors.rows, files: files.rows,
         decision: decision.rows[0] || null,
-        window: callWindowState(sub),
+        window: windowOf(sub),
         counts: check.counts, errors: check.errors,
       });
     } catch (err) { next(err); }
@@ -416,7 +420,7 @@ export default function submitRoutes(pool) {
   async function fileSubmission(client, { sub, submitter, event, acknowledged }) {
     if (sub.status === 'withdrawn') return { status: 409, body: { error: 'This submission has been withdrawn' } };
 
-    const win = callWindowState(sub);
+    const win = windowOf(sub);
     const blocked = editBlock(sub);
     if (blocked) return { status: 409, body: { error: blocked } };
 

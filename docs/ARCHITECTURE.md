@@ -2092,6 +2092,19 @@ figures; everybody else is emailed their link exactly as `request-link` does.
 Files are not part of the one-shot form for the same reason: there is no
 submission to attach them to until the POST returns.
 
+**The committee screen decides by hand; score bands only pre-fill it.**
+`submissions.html` → Decisions is one row per submission with an outcome and a
+format the chair picks; "Fill from score bands" runs `decide` as a dry run and
+fills the selects, so every decision applied is one a person saw. `decide`
+refuses an unknown outcome or format with a 400 and drops a format from
+anything that is not an acceptance. Scoring sheets (rubrics), tracks,
+eligibility questions, per-kind file limits, decision letters, judges,
+conflicts and one-off assignments all have screens there; letters are stored
+as plain text in `submission_calls.config.letters` and `letterTemplates()` in
+`routes/review-admin.js` escapes them into paragraphs, blank = the standard
+letter. Eligibility questions are asked on both author doors (portal and public
+form) under `data-elig`, so they never mix into `form_data`.
+
 **Round 2 is a re-review, and 'revise' is not a terminal state.** Marking it one
 is how an author is told to make changes and then given nothing to change, so a
 revise decision leaves the submission `under_review`, and `editBlock()` in
@@ -2101,6 +2114,13 @@ Resubmitting closes the decision, which is what puts it back in the queue and
 what stops the reopened window staying open forever. A reviewer in round 2 is
 shown their OWN first-round comments; what the other reviewers said stays the
 chair's business.
+
+Allocation and `decide` are per round: round 2+ offers only submissions whose
+round-1 decision was revise AND whose author resubmitted, a reviewer counts as
+already assigned only within the round (so the original reviewers can take it
+again), and a round's mean is computed from that round's reviews only. The book
+counts a submission only once an ACCEPT letter has gone out — a notified revise
+letter is not an acceptance.
 
 **The apps are not in this repo** (`../evenclo-mobile`, `../evenclo-attendee`),
 and submissions adds a principal to each. `routes/submissions-mobile.js` is

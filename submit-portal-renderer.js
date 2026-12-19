@@ -402,6 +402,14 @@ function renderEditor(errors, deident) {
   }).join('');
   h += '</div>';
 
+  // The committee's eligibility questions. Same field markup, its own data
+  // attribute, so collect() keeps them out of form_data.
+  var elig = Array.isArray(s.eligibility_schema) ? s.eligibility_schema : [];
+  if (elig.length) {
+    h += '<div class="card"><h2>' + esc(S['Eligibility']) + '</h2>' +
+      elig.map(function (f) { return eligHtml(f, (s.eligibility_data || {})[f.key]); }).join('') + '</div>';
+  }
+
   h += '<div class="card"><h2>' + esc(S['Authors']) + '</h2>' +
        '<div class="sub">' + esc(S['Mark which author will present.']) + '</div>' +
        '<div id="authors">' + current.authors.map(authorHtml).join('') + '</div>' +
@@ -458,6 +466,18 @@ function updateCounts() {
   });
 }
 
+function eligHtml(f, value) {
+  return fieldHtml(f, value, null)
+    .replace(/data-key=/g, 'data-elig=').replace(/"f_/g, '"g_').replace(/"c_/g, '"gc_');
+}
+function collectElig() {
+  var data = {};
+  document.querySelectorAll('[data-elig]').forEach(function (el) {
+    data[el.getAttribute('data-elig')] = el.type === 'checkbox' ? el.checked : el.value;
+  });
+  return data;
+}
+
 function collect() {
   var data = {};
   document.querySelectorAll('[data-key]').forEach(function (el) {
@@ -481,10 +501,12 @@ function collectAuthors() {
 
 function saveDraft(quiet) {
   var body = { form_data: collect(), title: document.getElementById('ti').value };
+  if (document.querySelector('[data-elig]')) body.eligibility_data = collectElig();
   return api('/submissions/' + current.submission.id, { method: 'PATCH', body: JSON.stringify(body) })
     .then(function (r) {
       current.submission.form_data = r.submission.form_data;
       current.submission.title = r.submission.title;
+      current.submission.eligibility_data = r.submission.eligibility_data;
       dirty = false;
       if (!quiet) {
         var m = document.getElementById('savedmsg');
@@ -500,8 +522,8 @@ function wireEditor() {
   var back = document.getElementById('back');
   if (back) back.onclick = function () { view = { name: 'list' }; load(); };
 
-  document.querySelectorAll('[data-key]').forEach(function (el) {
-    el.addEventListener('input', function () {
+  document.querySelectorAll('[data-key], [data-elig]').forEach(function (el) {
+    el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', function () {
       dirty = true;
       updateCounts();
       clearTimeout(saveTimer);

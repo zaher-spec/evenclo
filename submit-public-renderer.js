@@ -162,6 +162,10 @@ export function renderPublicSubmitHtml({ event, call, tracks = [], lang = 'en', 
         `<option value="${esc(tr.id)}">${esc(tr.name)}</option>`).join('')}</select></div>` : ''}
     <div id="fields"></div>
   </div>
+${Array.isArray(call.eligibility_schema) && call.eligibility_schema.length ? `<div class="card">
+    <h2>${esc(T('Eligibility'))}</h2>
+    <div id="elig"></div>
+  </div>` : ''}
 
   <div class="card">
     <h2>${esc(T('Authors'))}</h2>
@@ -194,6 +198,7 @@ ${MODEL_SRC}
 var S = ${scriptJson(S)};
 var CALL = ${scriptJson({
     slug: call.slug, form_schema: call.form_schema || [],
+    eligibility_schema: Array.isArray(call.eligibility_schema) ? call.eligibility_schema : [],
     requires_fee: !!call.requires_fee, deident_mode: call.deident_mode,
   })};
 var SCHEMA = Array.isArray(CALL.form_schema) ? CALL.form_schema : [];
@@ -291,6 +296,20 @@ function syncFirstAuthor() {
     });
 }
 
+// Eligibility questions: the same field markup under its own attribute.
+function eligHtml(f) {
+  return fieldHtml(f).replace(/data-key=/g, 'data-elig=').replace(/"f_/g, '"g_')
+    .replace(/"c_/g, '"gc_').replace(/"e_/g, '"ge_');
+}
+function collectElig() {
+  var data = {};
+  var nodes = document.querySelectorAll('[data-elig]');
+  for (var i = 0; i < nodes.length; i++) {
+    data[nodes[i].getAttribute('data-elig')] = nodes[i].type === 'checkbox' ? nodes[i].checked : nodes[i].value;
+  }
+  return data;
+}
+
 function collect() {
   var data = {};
   for (var i = 0; i < SCHEMA.length; i++) {
@@ -366,6 +385,7 @@ function send(acknowledged) {
     title: el('p_title').value.trim(),
     track_id: el('p_track') ? el('p_track').value || null : null,
     form_data: collect(), authors: readAuthors(),
+    eligibility_data: CALL.eligibility_schema.length ? collectElig() : null,
     deident_acknowledged: !!acknowledged,
     form_elapsed_ms: Date.now() - STARTED
   };
@@ -408,6 +428,7 @@ function askDeident(scan) {
 }
 
 el('fields').innerHTML = SCHEMA.map(fieldHtml).join('');
+if (el('elig')) el('elig').innerHTML = CALL.eligibility_schema.map(eligHtml).join('');
 drawAuthors();
 updateCounts();
 document.addEventListener('input', function (ev) {

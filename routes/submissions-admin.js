@@ -49,6 +49,8 @@ const CALL_FIELDS = [
   'access_mode',
 ];
 
+const JSON_FIELDS = new Set(['form_schema', 'eligibility_schema', 'config', 'i18n']);
+
 export default function submissionsAdminRoutes(pool) {
   const router = express.Router();
   router.use(ownRoutes(router, roleGate(pool, (req, role) =>
@@ -179,8 +181,9 @@ export default function submissionsAdminRoutes(pool) {
          req.body.max_per_submitting_author ?? null, req.body.max_per_presenting_author ?? null,
          req.body.blind_mode || 'double', !!req.body.requires_fee,
          req.body.fee_amount ?? null, req.body.fee_currency || null,
-         JSON.stringify(schema), req.body.eligibility_schema || null,
-         req.body.config || {}, req.body.deident_mode || 'advisory',
+         JSON.stringify(schema),
+         req.body.eligibility_schema ? JSON.stringify(req.body.eligibility_schema) : null,
+         JSON.stringify(req.body.config || {}), req.body.deident_mode || 'advisory',
          'draft',
          (req.body.reference_prefix || slug.slice(0, 6)).toUpperCase()]);
       res.status(201).json({ call: rows[0] });
@@ -241,7 +244,9 @@ export default function submissionsAdminRoutes(pool) {
       const sets = [], vals = [];
       for (const f of [...CALL_FIELDS, 'opens_at', 'closes_at', 'late_closes_at']) {
         if (req.body[f] === undefined) continue;
-        vals.push(f === 'form_schema' ? JSON.stringify(req.body[f]) : req.body[f]);
+        // JSON columns are stringified: pg sends a JS array as a Postgres array
+        // literal, which a jsonb column refuses.
+        vals.push(JSON_FIELDS.has(f) ? JSON.stringify(req.body[f]) : req.body[f]);
         sets.push(`${f} = $${vals.length}`);
       }
       if (!sets.length) return res.json({ call });
@@ -559,13 +564,13 @@ export default function submissionsAdminRoutes(pool) {
     try {
       const sub = await ownSubmission(req.params.id, req.user.tenant_id);
       if (!sub) return res.status(404).json({ error: 'Submission not found' });
-      const [authors, files, reviews, versions, decisions, criteria] = await Promise.all([
+      const [authors, files, reviews, versions, decisions, criteria, tracks] = await Promise.all([
         pool.query(`SELECT * FROM submission_authors WHERE submission_id = $1 ORDER BY order_index`, [sub.id]),
         pool.query(`SELECT id, kind, original_filename, display_filename, mime, bytes,
                            caption, sort_order, scan_status, deident_status, deident_report, created_at
                       FROM submission_files WHERE submission_id = $1 ORDER BY kind, sort_order`, [sub.id]),
         pool.query(
-          `SELECT r.*, ra.round, ra.status AS assignment_status, ra.due_at,
+          `SELECT r.*, ra.id AS assignment_id, ra.round, ra.status AS assignment_status, ra.due_at,
                   rv.id AS reviewer_id, rv.full_name AS reviewer_name, rv.affiliation AS reviewer_affiliation
              FROM review_assignments ra
              JOIN reviewers rv ON rv.id = ra.reviewer_id
@@ -578,6 +583,7 @@ export default function submissionsAdminRoutes(pool) {
         sub.rubric_id
           ? pool.query(`SELECT * FROM rubric_criteria WHERE rubric_id = $1 ORDER BY sort_order`, [sub.rubric_id])
           : Promise.resolve({ rows: [] }),
+        pool.query(`SELECT id, name FROM submission_tracks WHERE call_id = $1 ORDER BY sort_order, name`, [sub.call_id]),
       ]);
 
       // The aggregate is computed here rather than read off the row so a chair
@@ -597,6 +603,7 @@ export default function submissionsAdminRoutes(pool) {
         versions: versions.rows,
         decisions: decisions.rows,
         criteria: criteria.rows,
+        tracks: tracks.rows,
         aggregate,
         suggested_decision: suggestDecision(sub.decision_thresholds, aggregate.mean),
       });
@@ -660,7 +667,8 @@ export default function submissionsAdminRoutes(pool) {
       // one mistake nobody can take back.
       const where = `s.call_id = $1 AND s.status = 'decided' AND s.decision = 'accept'
                      AND EXISTS (SELECT 1 FROM decisions d
-                                  WHERE d.submission_id = s.id AND d.notified_at IS NOT NULL)`;
+                                  WHERE d.submission_id = s.id AND d.outcome = 'accept'
+                                    AND d.notified_at IS NOT NULL)`;
       const { rows: countRows } = await pool.query(
         `SELECT COUNT(*)::int AS n FROM submissions s WHERE ${where}`, [call.id]);
       const total = countRows[0].n;

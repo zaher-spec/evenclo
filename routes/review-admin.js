@@ -48,8 +48,32 @@ const FORMAT_WORDS = {
   eposter: 'e-poster', publication_only: 'publication only',
 };
 
-function fillTemplate(text, vars) {
-  return String(text || '').replace(/\{\{(\w+)\}\}/g, (_, k) => vars[k] ?? '');
+// An author's title goes into an HTML letter, so it is escaped there.
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export function fillTemplate(text, vars, html = false) {
+  return String(text || '').replace(/\{\{(\w+)\}\}/g, (_, k) => html ? escHtml(vars[k]) : String(vars[k] ?? ''));
+}
+
+// The decision outcomes and formats the decisions table accepts (migration 067).
+const OUTCOMES = ['accept', 'revise', 'reject'];
+const FORMATS = ['oral', 'poster', 'eposter', 'publication_only'];
+
+// The committee writes letters as plain text in the call editor (stored in
+// call.config.letters); a blank subject or body falls back to the standard one.
+// Plain text is escaped and split into paragraphs; {{placeholders}} survive.
+export function letterTemplates(saved, override) {
+  const out = {};
+  for (const k of Object.keys(DEFAULT_LETTERS)) {
+    const s = { ...(saved?.[k] || {}), ...(override?.[k] || {}) };
+    const body = String(s.body || '').trim();
+    out[k] = {
+      subject: String(s.subject || '').trim() || DEFAULT_LETTERS[k].subject,
+      body: body
+        ? body.split(/\n{2,}/).map(p => `<p>${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('')
+        : DEFAULT_LETTERS[k].body,
+    };
+  }
+  return out;
 }
 
 export default function reviewAdminRoutes(pool) {
@@ -201,11 +225,12 @@ export default function reviewAdminRoutes(pool) {
       const { rows } = await pool.query(
         `SELECT COUNT(*)::int AS n, MIN(due_at) AS due
            FROM review_assignments WHERE reviewer_id = $1 AND status <> 'declined'`, [rv.id]);
-      await sendReviewerInvite({
+      const out = await sendReviewerInvite({
         pool, event: ev, to: { email: rv.email, name: rv.full_name }, lang: rv.preferred_language,
         token: link.token, expiresAt: link.expires_at,
         assignedCount: rows[0].n, dueAt: rows[0].due,
       });
+      if (!out?.ok) return res.status(502).json({ error: 'The invitation email could not be sent. Try again.' });
       await pool.query(`UPDATE reviewers SET invited_at = now() WHERE id = $1`, [rv.id]);
       res.json({ ok: true, expires_at: link.expires_at });
     } catch (err) { next(err); }
@@ -215,9 +240,18 @@ export default function reviewAdminRoutes(pool) {
 
   // Everything the allocator needs, in two queries rather than one join that
   // multiplies submissions by authors by assignments.
-  async function allocationState(call, submissionIds) {
-    const filter = submissionIds?.length ? `AND s.id = ANY($2::uuid[])` : '';
-    const args = submissionIds?.length ? [call.id, submissionIds] : [call.id];
+  //
+  // Round 2+ is a re-review: only submissions the committee sent back for
+  // revision and the author resubmitted, and a reviewer counts as "already
+  // assigned" only within this round, so the original reviewers can take it again.
+  async function allocationState(call, submissionIds, round = 1) {
+    const args = [call.id, round];
+    let filter = '';
+    if (submissionIds?.length) { args.push(submissionIds); filter += ` AND s.id = ANY($3::uuid[])`; }
+    if (round > 1) {
+      filter += ` AND EXISTS (SELECT 1 FROM decisions d WHERE d.submission_id = s.id
+                    AND d.outcome = 'revise' AND d.round = $2 - 1 AND d.author_response = 'accepted')`;
+    }
     const submissions = (await pool.query(
       `SELECT s.id, s.reference_code, s.track_id, t.name AS track_name,
               COALESCE(array_agg(DISTINCT lower(a.email)) FILTER (WHERE a.email IS NOT NULL), '{}') AS author_emails,
@@ -226,7 +260,7 @@ export default function reviewAdminRoutes(pool) {
          FROM submissions s
          LEFT JOIN submission_tracks t ON t.id = s.track_id
          LEFT JOIN submission_authors a ON a.submission_id = s.id
-         LEFT JOIN review_assignments ra ON ra.submission_id = s.id
+         LEFT JOIN review_assignments ra ON ra.submission_id = s.id AND ra.round = $2
         WHERE s.call_id = $1 AND s.status IN ('submitted','under_review') ${filter}
         GROUP BY s.id, t.name`, args)).rows;
 
@@ -255,7 +289,7 @@ export default function reviewAdminRoutes(pool) {
     try {
       const call = await ownCall(req.params.id, req.user.tenant_id);
       if (!call) return res.status(404).json({ error: 'Call not found' });
-      const state = await allocationState(call, req.body.submission_ids);
+      const state = await allocationState(call, req.body.submission_ids, Number(req.body.round) || 1);
       const plan = allocate(state.submissions, state.reviewers, state.conflicts, {
         reviewers_per_submission: req.body.reviewers_per_submission || 3,
       });
@@ -292,8 +326,10 @@ export default function reviewAdminRoutes(pool) {
     try {
       const { rows: own } = await pool.query(
         `SELECT s.id FROM submissions s JOIN events e ON e.id = s.event_id
-          WHERE s.id = $1 AND e.tenant_id = $2`, [req.body.submission_id, req.user.tenant_id]);
-      if (!own.length) return res.status(404).json({ error: 'Submission not found' });
+           JOIN reviewers r ON r.id = $3 AND r.event_id = s.event_id
+          WHERE s.id = $1 AND e.tenant_id = $2`,
+        [req.body.submission_id, req.user.tenant_id, req.body.reviewer_id]);
+      if (!own.length) return res.status(404).json({ error: 'Submission or reviewer not found' });
       const { rows } = await pool.query(
         `INSERT INTO review_assignments (submission_id, reviewer_id, round, due_at)
          VALUES ($1,$2,$3,$4)
@@ -346,6 +382,22 @@ export default function reviewAdminRoutes(pool) {
         }
       }
       res.json({ ok: true, created: found });
+    } catch (err) { next(err); }
+  });
+
+  router.get('/submission-calls/:id/conflicts', async (req, res, next) => {
+    try {
+      const call = await ownCall(req.params.id, req.user.tenant_id);
+      if (!call) return res.status(404).json({ error: 'Call not found' });
+      const { rows } = await pool.query(
+        `SELECT c.id, c.source, c.detail, c.status, c.submission_id, c.reviewer_id,
+                s.reference_code, s.title, r.full_name AS reviewer_name, r.email AS reviewer_email
+           FROM conflicts c
+           JOIN submissions s ON s.id = c.submission_id
+           JOIN reviewers r ON r.id = c.reviewer_id
+          WHERE s.call_id = $1
+          ORDER BY c.status, s.reference_code NULLS LAST, r.full_name`, [call.id]);
+      res.json({ conflicts: rows });
     } catch (err) { next(err); }
   });
 
@@ -428,24 +480,30 @@ export default function reviewAdminRoutes(pool) {
             AND ($2::uuid[] IS NULL OR r.id = ANY($2::uuid[]))
           GROUP BY r.id HAVING COUNT(ra.id) > 0`, [call.id, only, Number(req.body.round) || 1]);
 
+      const round = Number(req.body.round) || 1;
       let sent = 0;
+      const sentIds = [];
       for (const r of rows) {
         if (!r.email) continue;
         // Every reminder carries a working link. A nag that lands on a sign-in
         // wall is a nag that produces an email back asking for the link.
         const link = await issueLink(pool, 'reviewer', r.id);
         try {
-          await sendReviewerReminder({
+          const out = await sendReviewerReminder({
             pool, event: ev, to: { email: r.email, name: r.full_name }, lang: r.preferred_language,
             token: link.token, pending: r.pending, dueAt: r.due_at,
           });
+          if (!out?.ok) throw new Error(out?.error || 'not sent');
           sent++;
+          sentIds.push(r.id);
         } catch (err) { console.error('reviewer reminder failed:', r.email, err.message); }
       }
       await pool.query(
-        `UPDATE review_assignments SET reminded_at = now(), reminder_count = reminder_count + 1
-          WHERE reviewer_id = ANY($1::uuid[]) AND status IN ('assigned','accepted')`,
-        [rows.map(r => r.id)]);
+        `UPDATE review_assignments ra SET reminded_at = now(), reminder_count = reminder_count + 1
+           FROM submissions s
+          WHERE s.id = ra.submission_id AND s.call_id = $2 AND ra.round = $3
+            AND ra.reviewer_id = ANY($1::uuid[]) AND ra.status IN ('assigned','accepted')`,
+        [sentIds, call.id, round]);
       res.json({ ok: true, reminded: sent, considered: rows.length });
     } catch (err) { next(err); }
   });
@@ -465,8 +523,17 @@ export default function reviewAdminRoutes(pool) {
       if (!call) return res.status(404).json({ error: 'Call not found' });
       const round = req.body.round || 1;
 
-      const scored = await scoredSubmissions(call);
+      const scored = await scoredSubmissions(call, round);
       const explicit = new Map((req.body.decisions || []).map(d => [String(d.submission_id), d]));
+
+      for (const d of (req.body.decisions || [])) {
+        if (!OUTCOMES.includes(d.outcome)) {
+          return res.status(400).json({ error: `Unknown outcome "${d.outcome}". Use accept, revise or reject.` });
+        }
+        if (d.presentation_format && !FORMATS.includes(d.presentation_format)) {
+          return res.status(400).json({ error: `Unknown format "${d.presentation_format}".` });
+        }
+      }
 
       const plan = [];
       for (const s of scored) {
@@ -475,7 +542,8 @@ export default function reviewAdminRoutes(pool) {
           plan.push({
             id: s.id, reference_code: s.reference_code, title: s.title, mean: s.mean,
             outcome: named.outcome,
-            presentation_format: named.presentation_format || null,
+            // A format only means something on an acceptance.
+            presentation_format: named.outcome === 'accept' ? (named.presentation_format || null) : null,
           });
         } else if (req.body.apply_thresholds) {
           const suggestion = suggestDecision(call.decision_thresholds, s.mean);
@@ -529,17 +597,17 @@ export default function reviewAdminRoutes(pool) {
     } finally { client.release(); }
   });
 
-  async function scoredSubmissions(call) {
+  async function scoredSubmissions(call, round = 1) {
     const { rows } = await pool.query(
       `SELECT s.id, s.reference_code, s.title,
               json_agg(json_build_object('id', rv.id, 'reviewer_id', ra.reviewer_id,
                        'weighted_total', rv.weighted_total, 'recommendation', rv.recommendation))
                 FILTER (WHERE rv.submitted_at IS NOT NULL) AS reviews
          FROM submissions s
-         LEFT JOIN review_assignments ra ON ra.submission_id = s.id
+         LEFT JOIN review_assignments ra ON ra.submission_id = s.id AND ra.round = $2
          LEFT JOIN reviews rv ON rv.assignment_id = ra.id
         WHERE s.call_id = $1 AND s.status IN ('submitted','under_review','decided')
-        GROUP BY s.id`, [call.id]);
+        GROUP BY s.id`, [call.id, round]);
     return rows.map(r => {
       const reviews = r.reviews || [];
       const normalized = normalizeByReviewer(reviews);
@@ -559,7 +627,7 @@ export default function reviewAdminRoutes(pool) {
       if (!call) return res.status(404).json({ error: 'Call not found' });
       const ev = await eventFor(call.event_id);
       const round = req.body.round || 1;
-      const templates = { ...DEFAULT_LETTERS, ...(req.body.letters || {}) };
+      const templates = letterTemplates(call.config?.letters, req.body.letters);
 
       const { rows } = await pool.query(
         `SELECT d.*, s.reference_code, s.title, s.final_score,
@@ -580,16 +648,18 @@ export default function reviewAdminRoutes(pool) {
           format: FORMAT_WORDS[d.presentation_format] || 'presentation',
           event: ev.title,
         };
-        const subject = fillTemplate(t.subject, vars);
-        const bodyHtml = fillTemplate(t.body, vars);
+        const subject = fillTemplate(t.subject, vars, false);
+        const bodyHtml = fillTemplate(t.body, vars, true);
         // Each author gets their own working link with the letter, so "accept
         // the format" is one tap from the email that offered it.
         const link = await issueLink(pool, 'submitter', d.submitter_id);
         try {
-          await sendDecisionLetter({
+          // sendRawEmail answers { ok:false } rather than throwing.
+          const out = await sendDecisionLetter({
             event: ev, to: { email: d.submitter_email, name: d.submitter_name }, lang: d.preferred_language,
             submission: d, subject, bodyHtml, token: link.token,
           });
+          if (!out?.ok) throw new Error(out?.error || 'not sent');
         } catch (err) {
           console.error('decision letter failed:', d.submitter_email, err.message);
           continue;   // leave notified_at NULL so a retry picks it up
