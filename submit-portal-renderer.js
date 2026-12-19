@@ -52,7 +52,7 @@ const STRINGS = [
   'The committee has decided', 'Accept', 'Decline', 'You accepted this offer.',
   'You declined this offer.', 'Eligibility', 'This call is closed.',
   'Prose only — no bullet points or numbered lists.',
-  'All times are the venue’s local time',
+  'All times are the venue’s local time', 'Track',
 ];
 
 function css() {
@@ -396,6 +396,12 @@ function renderEditor(errors, deident) {
   h += '<label for="ti">' + esc(S['Title']) + ' <span class="req">*</span></label>' +
        '<input type="text" id="ti" value="' + esc(s.title || '') + '" />';
   if (errors && errors._title) h += '<div class="fielderr">' + esc(errors._title) + '</div>';
+  if ((current.tracks || []).length) {
+    h += '<label for="tr">' + esc(S['Track']) + '</label><select id="tr"><option value=""></option>' +
+      current.tracks.map(function (t) {
+        return '<option value="' + esc(t.id) + '"' + (String(s.track_id || '') === String(t.id) ? ' selected' : '') + '>' + esc(t.name) + '</option>';
+      }).join('') + '</select>';
+  }
 
   h += schema.map(function (f) {
     return fieldHtml(f, (s.form_data || {})[f.key], errors && errors[f.key]);
@@ -502,11 +508,13 @@ function collectAuthors() {
 function saveDraft(quiet) {
   var body = { form_data: collect(), title: document.getElementById('ti').value };
   if (document.querySelector('[data-elig]')) body.eligibility_data = collectElig();
+  if (document.getElementById('tr')) body.track_id = document.getElementById('tr').value || null;
   return api('/submissions/' + current.submission.id, { method: 'PATCH', body: JSON.stringify(body) })
     .then(function (r) {
       current.submission.form_data = r.submission.form_data;
       current.submission.title = r.submission.title;
       current.submission.eligibility_data = r.submission.eligibility_data;
+      current.submission.track_id = r.submission.track_id;
       dirty = false;
       if (!quiet) {
         var m = document.getElementById('savedmsg');
@@ -522,7 +530,7 @@ function wireEditor() {
   var back = document.getElementById('back');
   if (back) back.onclick = function () { view = { name: 'list' }; load(); };
 
-  document.querySelectorAll('[data-key], [data-elig]').forEach(function (el) {
+  document.querySelectorAll('[data-key], [data-elig], #tr').forEach(function (el) {
     el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', function () {
       dirty = true;
       updateCounts();

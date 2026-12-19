@@ -239,6 +239,15 @@ export default function submitRoutes(pool) {
   // `call_status`, and that is the one the window is about.
   const windowOf = (sub) => callWindowState({ ...sub, status: sub.call_status });
 
+  // A track id from the request, or null — only ever a track of THIS call. The
+  // foreign key alone would accept another call's track, even another tenant's.
+  async function trackFor(callId, trackId) {
+    if (!trackId) return null;
+    const { rows } = await pool.query(
+      `SELECT id FROM submission_tracks WHERE id = $1 AND call_id = $2`, [trackId, callId]);
+    return rows[0] ? rows[0].id : undefined;
+  }
+
   // The call's window, unless this author has been asked for changes.
   function editBlock(sub) {
     if (sub.revision_requested) return null;
@@ -271,11 +280,13 @@ export default function submitRoutes(pool) {
       if (!call) return res.status(404).json({ error: 'No such call' });
       const win = callWindowState(call);
       if (win.reason) return res.status(409).json({ error: windowMessage(win.reason) });
+      const trackId = await trackFor(call.id, req.body.track_id);
+      if (trackId === undefined) return res.status(400).json({ error: 'That track is not in this call' });
 
       const { rows } = await pool.query(
         `INSERT INTO submissions (call_id, track_id, event_id, tenant_id, submitting_author_id, title, form_data)
          VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING *`,
-        [call.id, req.body.track_id || null, req.event.id, req.tenant.id, req.submitter.id,
+        [call.id, trackId, req.event.id, req.tenant.id, req.submitter.id,
          req.body.title || null, JSON.stringify(req.body.form_data || {})]);
 
       // The submitting author is on the by-line by default. They can reorder or
@@ -298,7 +309,7 @@ export default function submitRoutes(pool) {
     try {
       const sub = await mine(req.params.id, req.submitter.id);
       if (!sub) return res.status(404).json({ error: 'Submission not found' });
-      const [authors, files, decision] = await Promise.all([
+      const [authors, files, decision, tracks] = await Promise.all([
         pool.query(`SELECT * FROM submission_authors WHERE submission_id = $1 ORDER BY order_index`, [sub.id]),
         pool.query(`SELECT id, kind, display_filename, original_filename, mime, bytes, caption,
                            sort_order, deident_status, deident_report, created_at
@@ -309,10 +320,11 @@ export default function submitRoutes(pool) {
                            author_response, author_responded_at
                       FROM decisions WHERE submission_id = $1 AND notified_at IS NOT NULL
                       ORDER BY round DESC LIMIT 1`, [sub.id]),
+        pool.query(`SELECT id, name FROM submission_tracks WHERE call_id = $1 ORDER BY sort_order, name`, [sub.call_id]),
       ]);
       const check = validateSubmission(sub.form_schema, sub.form_data, { draft: true });
       res.json({
-        submission: sub, authors: authors.rows, files: files.rows,
+        submission: sub, authors: authors.rows, files: files.rows, tracks: tracks.rows,
         decision: decision.rows[0] || null,
         window: windowOf(sub),
         counts: check.counts, errors: check.errors,
@@ -342,15 +354,20 @@ export default function submitRoutes(pool) {
         return res.status(400).json({ error: 'Some answers are over the limit', field_errors: check.errors, counts: check.counts });
       }
       const title = req.body.title !== undefined ? req.body.title : sub.title;
+      let trackId = sub.track_id;
+      if (req.body.track_id !== undefined) {
+        trackId = await trackFor(sub.call_id, req.body.track_id);
+        if (trackId === undefined) return res.status(400).json({ error: 'That track is not in this call' });
+      }
       const { rows } = await pool.query(
         `UPDATE submissions
             SET form_data = $2, title = $3, title_normalized = $4,
-                track_id = COALESCE($5, track_id),
+                track_id = $5,
                 eligibility_data = COALESCE($6, eligibility_data),
                 updated_at = now()
           WHERE id = $1 RETURNING *`,
         [sub.id, JSON.stringify(nextData), title, title ? normalizeTitle(title) : null,
-         req.body.track_id || null,
+         trackId,
          req.body.eligibility_data ? JSON.stringify(req.body.eligibility_data) : null]);
       res.json({ submission: rows[0], counts: check.counts });
     } catch (err) { next(err); }
@@ -772,6 +789,9 @@ export default function submitRoutes(pool) {
         return res.status(400).json({ error: 'Mark which author will present' });
       }
 
+      const trackId = await trackFor(call.id, req.body.track_id);
+      if (trackId === undefined) return res.status(400).json({ error: 'That track is not in this call' });
+
       // The account. An unknown address gets one, the same as request-link:
       // an author's first visit and their fifth are the same request.
       let submitter = await findByEmail(pool, 'submitter', email, req.tenant.id);
@@ -795,7 +815,7 @@ export default function submitRoutes(pool) {
         `INSERT INTO submissions (call_id, track_id, event_id, tenant_id, submitting_author_id,
                                   title, title_normalized, form_data, eligibility_data)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-        [call.id, req.body.track_id || null, req.event.id, req.tenant.id, submitter.id,
+        [call.id, trackId, req.event.id, req.tenant.id, submitter.id,
          title, normalizeTitle(title), JSON.stringify(req.body.form_data || {}),
          req.body.eligibility_data ? JSON.stringify(req.body.eligibility_data) : null]);
       const submissionId = created[0].id;

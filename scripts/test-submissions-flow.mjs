@@ -152,6 +152,20 @@ try {
     assert.ok(r.status >= 400 && r.status < 500, `unregistered author refused (${r.status})`);
   });
 
+  await step('author: the portal offers the call\'s tracks, and refuses another call\'s', async () => {
+    const t = await authorTok();
+    const other = await ok(admin('POST', `/events/${ev.id}/submission-calls`, { name: 'Other call ' + tag, preset: 'freeform' }), 201);
+    const foreign = (await ok(admin('POST', `/submission-calls/${other.call.id}/tracks`, { name: 'Elsewhere' }), 201)).track.id;
+    try {
+      const g = await ok(call(t, 'GET', `/api/submit/submissions/${subId}`));
+      assert.deepEqual(g.tracks.map(x => x.id), [trackId]);
+      assert.equal((await call(t, 'PATCH', `/api/submit/submissions/${subId}`, { track_id: foreign })).status, 400, 'another call\'s track refused');
+      assert.equal((await call(t, 'POST', '/api/submit/submissions', { call_id: callId, title: 'x', track_id: foreign })).status, 400);
+      assert.equal((await ok(call(t, 'PATCH', `/api/submit/submissions/${subId}`, { track_id: trackId }))).submission.track_id, trackId);
+      assert.equal((await ok(call(t, 'PATCH', `/api/submit/submissions/${subId}`, { title: 'Late presentation of an anomalous coronary & ' + tag }))).submission.track_id, trackId, 'a save without track_id keeps it');
+    } finally { await pool.query(`DELETE FROM submission_calls WHERE id = $1`, [other.call.id]); }
+  });
+
   await step('author: bullet points refused (prose only), clean text files with a reference code', async () => {
     await pool.query(`INSERT INTO registrants (event_id, email, full_name, status, qr_code) VALUES ($1,$2,'Dina Farouk','confirmed',$3)`,
       [ev.id, authorEmail, crypto.randomUUID()]);
