@@ -154,6 +154,8 @@ import whatsappConnectRoutes from './routes/whatsapp-connect.js';
 import knowledgeRoutes from './routes/knowledge.js';
 import { siteCopyPublicRoutes, siteCopyAdminRoutes } from './routes/site-copy.js';
 import { outreachAdminRoutes, outreachPublicRoutes } from './routes/outreach.js';
+import { eventhubRoutes } from './routes/eventhub.js';
+import { hubAdminRoutes, runHubSweep } from './routes/hub-admin.js';
 import { runOutreach } from './outreach.js';
 import { createMetaRouter } from './routes/meta.js';
 import { createMetaReadRouter } from './routes/meta-read.js';
@@ -275,6 +277,12 @@ app.get('/', (req, res, next) => {
 // host-gates itself and next()s on every other host.
 app.use(knowledgeRoutes());
 
+// ---------- EventHub (eventhub.evenclo.com) ----------
+// evenclo's directory of event agencies and freelancers. Above resolveEvent and
+// the static handler for the knowledge base's reasons; host-gated, and it 404s
+// anything it does not answer on its own host.
+app.use(eventhubRoutes(pool));
+
 // ---------- evenclo.com's own copy ----------
 // The public half of the copy desk. Above resolveEvent for the same reason the
 // help centre is: evenclo.com is not an event subdomain, and the marketing site
@@ -297,6 +305,7 @@ app.use('/admin/api', auditTrail(pool));
 app.use('/admin/api', adminRoutes(pool));
 app.use('/admin/api', siteCopyAdminRoutes(pool));
 app.use('/admin/api', outreachAdminRoutes(pool));
+app.use('/admin/api', hubAdminRoutes(pool));          // EventHub: review, search, shortlists, requests, client waitlist
 app.use('/admin/api', beaconFleetAdminRoutes(pool));
 
 // ---------- tenant dashboard (tenant-user-only) ----------
@@ -468,6 +477,7 @@ const CRON_JOBS = [
   { path: 'supplier-alerts',               run: () => runSupplierAlerts(pool) },
   { path: 'supplier-digest',               run: () => runSupplierDigest(pool) },
   { path: 'outreach',                      run: () => runOutreach(pool) },
+  { path: 'eventhub',                      run: () => runHubSweep(pool) },
 ];
 
 // When each job last ran, per job. One shared stamp let Scheduler calling two

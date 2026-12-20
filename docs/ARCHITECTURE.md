@@ -3059,6 +3059,84 @@ movement, a native app screen.
 
 Tests: `test-supplier-rules.mjs` (no DB), `test-suppliers.mjs` (Postgres).
 
+## EventHub (agencies and freelancers)
+
+Built 2026-12-20 from the plan in `docs/eventhub/plan.html`. Migration 146. evenclo's
+own directory of event agencies and freelancers at `eventhub.<base domain>`: they
+register, list services, prices, cities and availability, and evenclo staff search
+them and send requests. Clients cannot browse yet; they join a waitlist on the
+home page.
+
+Files: rules in `hub-rules.js` (pure: the service list, role fields, cleaning,
+completeness, the licence rule); provider sign-in in `hub-auth.js`; the provider
+side in `routes/eventhub.js`; pages and email shell in `hub-renderer.js`; staff
+routes in `routes/hub-admin.js` (`/admin/api/hub/*`) and the page
+`eventhub-admin.html` (admin console → EventHub). Cron: `eventhub`.
+
+- **Global, not per tenant.** `hub_*` tables carry no `tenant_id` or `event_id`: a
+  provider belongs to evenclo. Only employees read across providers; a provider
+  reaches only rows behind their own `provider_id`, taken from the session.
+- **Its own host.** `eventhub` is in `RESERVED_SUBDOMAINS`; the router is mounted
+  above `resolveEvent` like the knowledge base, gates on `lib/deployment.js#hubHost()`
+  (`EVENTHUB_HOST` overrides it locally), and 404s anything else on that host, so
+  `/admin/api` and repo files never answer there. Email links use `hubOrigin()`.
+- **A separate principal.** `hub_people` rows, cookie `evenclo_hub` (host-only),
+  JWT audience `hub`, re-read every request. Sign-in is an emailed six-digit code
+  keyed by email (`hub_codes`; five wrong guesses kill it). Starting sign-in with an
+  unknown address mails a pointer to register, never a code, and answers the same
+  200. `requireHub` also refuses any request whose `Origin` is another host,
+  because the CORS allowlist trusts every `*.evenclo.com` origin and an event page
+  can run a tenant's script.
+- **Not part of "One sign-in, every role".** A hub person opens no session in
+  either app, so an organizer's email may also own a hub profile (open decision 2
+  in the plan; the trigger was not extended).
+- **Agencies sign up with a work email** (`payments/pricing.js#isWorkEmail`; the
+  free-mail list grew regional domains for this). One agency per email domain
+  (unique index): a second person from the domain joins as a member and can do
+  nothing until an owner approves them. `domain_verified` is the website sitting
+  on that domain.
+- **One service list** (`SERVICES`, 42 in 8 groups) serves agencies, freelancers,
+  search and the waitlist. Role fields (`DETAIL_FIELDS`: gender, height, uniform,
+  shifts, security years, rigging, Gulf work status …) are kept only for the
+  groups a freelancer picked; Gulf fields only when they live or work in Saudi
+  Arabia or the UAE. No national ID numbers: Workforce holds those, encrypted.
+- **Review.** `draft → pending → approved | changes_requested | rejected`, plus
+  `hidden` by staff. Sending for review needs `completeness().ready`: hosts, guards
+  and crew pass with a photo and two named past events instead of a portfolio.
+  An approved agency that changes its name, website or registration number goes
+  back to `pending`. Every decision but hide emails the provider with the note.
+- **The licence fence.** Security services (`licence: true`) need a licence file
+  with an expiry before review, and match a search only while a licence for that
+  service has `checked_at` (staff opened it) and has not expired. The rule is
+  `hub-rules.js#licenceValid` and, for search, `LICENSED` in `routes/hub-admin.js`.
+- **Files.** Logos, photos and portfolio images go to the public asset bucket under
+  `hub/<provider>/` (no SVG); CVs, licences, certificates and registration
+  documents go to the private bucket and come back only through the provider's
+  session or `GET /admin/api/hub/media/:id/file`, which writes `hub.file_view` to
+  `audit_log`. Migration 146 dropped `audit_log.tenant_id NOT NULL` (production's
+  table predated 082), so tenant-less staff actions are no longer lost.
+- **Availability** is a status plus booked date ranges; setting it or pressing
+  "Still available" stamps `availability_confirmed_at`, fresh for 14 days. Search
+  ranks fresh first; "free between" excludes `not_taking`, busy-until and overlaps.
+  The `eventhub` cron emails approved providers stale for 28 days (once a month,
+  claimed with `FOR UPDATE SKIP LOCKED`) and deletes drafts untouched for 180 days
+  with their private files.
+- **Requests.** Staff send one to a shortlist or picked providers; only approved
+  providers receive it. Each gets a `hub_request_recipients.token` link that
+  answers that one request without signing in; signed-in providers answer from
+  `/me`. Yes is not a booking. Closing a request stops answers.
+- **The client waitlist** (`hub_client_waitlist`, one row per email, upserted) is
+  the home page form: no honeypot (autofill filled the last one), a 1.5 s timing
+  check and a per-IP limit. Staff export it, mark people contacted and erase rows.
+- **CSV exports** start with a BOM (Excel reads Arabic) and pass every cell
+  through `csvSafe()`, so a typed `=formula` stays text.
+
+Not built, on purpose: client accounts and browsing (phase 2 in the plan),
+public profile pages, messaging, reviews, payments, WhatsApp sending (staff get a
+wa.me link), moving a provider into a tenant's Vendors or Workforce.
+
+Tests: `test-hub-rules.mjs` (no DB), `test-eventhub.mjs` (Postgres).
+
 ## Outreach (evenclo's own sales email)
 
 Not a tenant feature: evenclo writing to the organizers it sells to. Only leads

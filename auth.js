@@ -301,6 +301,7 @@ export function resolveEvent(pool, fallbackEventId) {
     'status',
     'mail',
     'blog',
+    'eventhub', // EventHub: evenclo's directory of agencies and freelancers (routes/eventhub.js)
     // Staging lives at *.dev.evenclo.com. Production's own wildcard DNS still
     // matches the bare `dev.evenclo.com`, so without this an event could claim
     // the slug "dev" and answer on staging's parent host.

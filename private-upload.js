@@ -77,5 +77,10 @@ export async function deletePrivateFile(objectName) {
   await bucket.file(objectName).delete({ ignoreNotFound: true });
 }
 
+// Every object under a prefix (a deleted EventHub draft's files).
+export async function deletePrivatePrefix(prefix) {
+  await bucket.deleteFiles({ prefix, force: true });
+}
+
 export const PRIVATE_MAX_BYTES = MAX_BYTES;
 export const PRIVATE_BUCKET_NAME = BUCKET_NAME;

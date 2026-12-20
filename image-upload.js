@@ -67,8 +67,13 @@ export function validateSplashPng(file) {
  * automatically publicly readable via its storage.googleapis.com URL.
  */
 export async function uploadEventImage(eventId, file) {
+  return uploadPublicImage(`events/${eventId}`, file);
+}
+
+// The same upload under any prefix (EventHub portfolios live under hub/<provider>).
+export async function uploadPublicImage(prefix, file) {
   const ext = path.extname(file.originalname) || guessExtension(file.mimetype);
-  const objectName = `events/${eventId}/${randomUUID()}${ext}`;
+  const objectName = `${prefix}/${randomUUID()}${ext}`;
   const blob = bucket().file(objectName);
 
   await blob.save(file.buffer, {

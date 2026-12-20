@@ -132,6 +132,15 @@ node scripts/test-suppliers.mjs      # Vendors on Postgres: the tenant switch, r
                                      # sign-off, requests moving contract and due dates, payments
                                      # under the limit, preview read-only, seat cap, revoke, the
                                      # Form Builder sets, module versions, CSV, alert sweep, audit
+node scripts/test-hub-rules.mjs     # hub-rules.js, no DB: the service list in both languages, the
+                                     # agency work-email rule, role fields per role and for the Gulf,
+                                     # services and prices, completeness (hosts without a portfolio),
+                                     # the licence rule, re-review on rename, the waitlist, CSV safety
+node scripts/test-eventhub.mjs       # EventHub on Postgres: host gate, code sign-up and sign-in, one
+                                     # agency per domain and member approval, cross-origin refusal,
+                                     # the licence fence in search, free dates, review decisions,
+                                     # shortlists, requests answered by link, the client waitlist,
+                                     # audited file views, the sweep, deleting a profile
 node scripts/test-outreach-rules.mjs  # outreach-rules.js + the mailer's headers, no DB: the 6-16
                                      # week window, enrol blocks, Cairo send window, merge fields
                                      # never leave a gap, opt-out replies, CSV import, header injection

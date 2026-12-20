@@ -113,7 +113,10 @@ export function proofError(lang, type, email) {
 // Personal mailbox providers. An address at one says nothing about an
 // employer, so the group-rate prompt is not shown for it.
 export const FREEMAIL_DOMAINS = ['gmail.com', 'googlemail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'live.com',
-  'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'msn.com', 'yandex.com', 'mail.com'];
+  'icloud.com', 'me.com', 'aol.com', 'proton.me', 'protonmail.com', 'msn.com', 'yandex.com', 'mail.com',
+  // regional and lesser-known personal mailboxes (EventHub's agency sign-up refuses these too)
+  'yahoo.com.eg', 'yahoo.co.uk', 'yahoo.fr', 'ymail.com', 'rocketmail.com', 'hotmail.co.uk', 'hotmail.fr',
+  'live.co.uk', 'outlook.sa', 'outlook.ae', 'gmx.com', 'gmx.de', 'zohomail.com', 'mail.ru', 'qq.com', '163.com'];
 export function isWorkEmail(email) {
   const dom = String(email || '').toLowerCase().trim().split('@')[1] || '';
   return !!dom && !FREEMAIL_DOMAINS.includes(dom);
