@@ -18,7 +18,9 @@ A **competition block** is a judged session: finalists present one after another
 4. Drag them into the order they will be presented and press **Save running order**.
    ![Competition tab with the button to add a new block](submissions-competition-01.png)
 
-Judges are reviewers marked as judges for the event — send evenclo support the list. They use the same link they already have; there is nothing else to send them.
+Judges are reviewers with **Judge** ticked on the **Review panel** tab. Add a judge there first if they are not on the panel. They use the same link they already have; there is nothing else to send them.
+
+Judges score against the call's **Competition scoring sheet**, chosen in the call editor. See [Open a call for abstracts or cases](submissions-calls).
 
 ## On the day
 
@@ -34,7 +36,7 @@ The block shows each case's **Score**, the **Spread** between judges and its **P
 
 ## Common problems
 
-**A judge sees no block.** They are not marked as a judge for this event. Contact evenclo support.
+**A judge sees no block.** **Judge** is not ticked for them on the **Review panel** tab.
 
 **A slot cannot be moved.** It has already started. Only cases that have not presented can be reordered.
 

@@ -213,10 +213,38 @@ one.
 
 ### Scientific submissions
 For medical and academic congresses: calls for abstracts, clinical cases and
-case competitions, several running at once, each with its own form and word
-limits. Reviewers score blind against a rubric, the organiser allocates the
-accepted work into the programme, and posters are handled too. Authors follow
-their own submissions.
+award streams, several running side by side on one event, each with its own
+form, deadline and rules. The organiser's scientific committee runs it from the
+dashboard; a Scientific team role opens Submissions and nothing else.
+
+- **The call.** Starting formats (clinical case, IMRaD abstract, free form),
+  word or character limits per section counted the way the author sees them,
+  Arabic included, and an option to ban bullet points. Optional tracks,
+  late-breaking submissions, limits on uploaded files, and eligibility
+  questions for award streams (a miss is flagged for the committee, never
+  rejected automatically).
+- **Authors** sign in with an emailed link, no password. They write in the
+  form, list co-authors and the presenter, upload figures, and get a reference
+  code. Submission can be limited to registered delegates, or open to anyone
+  through a form on the event website. Before filing, text is checked against
+  the rules and scanned for details that could identify a patient. A
+  submission fee falls due on filing and is paid online, or marked paid or
+  waived by the organiser.
+- **Review.** Double-blind by default: reviewers never see author names,
+  affiliations or original file names. Conflicts (an author, a shared
+  institution or email domain) are detected and never assigned. Allocation
+  balances load and expertise, and the committee can also assign by hand.
+  Scoring sheets with weighted criteria are the committee's own. Reviewers
+  work from a browser or the mobile app.
+- **Decisions.** Accept (oral, poster, e-poster or publication only), revise or
+  reject per submission, by hand or pre-filled from score bands. Letters go out
+  only when the committee sends them, with its own wording if it wants. A
+  revision request opens a second review round for that work alone.
+- **Publishing.** Accepted work becomes sessions and speakers in the programme,
+  and presenters are asked to register. A print-ready book of abstracts and an
+  optional e-poster hall on the event site. Award finalists can be judged live:
+  a running order, one clock on every judge's phone, and a leaderboard that
+  breaks ties.
 
 ### Career fairs
 Candidates upload a CV when they register, and the booths of hiring companies
