@@ -1,5 +1,5 @@
 import express from 'express';
-import { hashPassword, verifyPassword, issueToken, clearToken, requireEmployee } from '../auth.js';
+import { hashPassword, verifyPassword, issueToken, clearToken, requireEmployee, isReservedSlug, RESERVED_SLUG_ERROR } from '../auth.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { ensureDefaultAttendeeType } from '../attendee-types.js';
 import { auditLog } from '../audit.js';
@@ -196,6 +196,7 @@ export default function adminRoutes(pool) {
       if (!title || !slug) {
         return res.status(400).json({ error: 'title and slug are required' });
       }
+      if (isReservedSlug(slug)) return res.status(409).json({ error: RESERVED_SLUG_ERROR });
       const { rows } = await pool.query(
         `INSERT INTO events
            (tenant_id, title, slug, status, starts_at, ends_at, timezone, venue_name, venue_city)

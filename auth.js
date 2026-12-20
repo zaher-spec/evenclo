@@ -278,35 +278,42 @@ function attachEvent(req, row, isEventSubdomain) {
   req.isEventSubdomain = isEventSubdomain;
 }
 
+// Subdomains that are part of the platform itself, never event slugs.
+// Without this, a request to e.g. dashboard.evenclo.com would be treated
+// as slug="dashboard", fail to match any event, and 404 - exactly the
+// same class of bug as the earlier *.run.app issue, just for a different
+// hostname shape. Reserving these up front means adding e.g. a status
+// page or docs subdomain later won't silently collide with event slugs.
+export const RESERVED_SUBDOMAINS = new Set([
+  'www',
+  'dashboard',
+  'app',
+  'admin',
+  'api',
+  'docs',
+  'knowledge',
+  'status',
+  'mail',
+  'blog',
+  'eventhub', // EventHub: evenclo's directory of agencies and freelancers (routes/eventhub.js)
+  // Staging lives at *.dev.evenclo.com. Production's own wildcard DNS still
+  // matches the bare `dev.evenclo.com`, so without this an event could claim
+  // the slug "dev" and answer on staging's parent host.
+  'dev',
+]);
+
+// An event slug is its subdomain, so a reserved one would make the event
+// unreachable (the platform host answers first). Every route that creates an
+// event checks this; scripts/test-reserved-slugs.mjs holds that.
+export const isReservedSlug = (slug) => RESERVED_SUBDOMAINS.has(String(slug || '').trim().toLowerCase());
+export const RESERVED_SLUG_ERROR = 'That address is reserved for evenclo. Pick another slug.';
+
 export function resolveEvent(pool, fallbackEventId) {
   // dev.evenclo.com in staging, evenclo.com in production. Read once here
   // rather than per request: resolveEvent() is called from server.js's body,
   // which is after dotenv's config().
   const BASE_DOMAIN = baseDomain();
 
-  // Subdomains that are part of the platform itself, never event slugs.
-  // Without this, a request to e.g. dashboard.evenclo.com would be treated
-  // as slug="dashboard", fail to match any event, and 404 - exactly the
-  // same class of bug as the earlier *.run.app issue, just for a different
-  // hostname shape. Reserving these up front means adding e.g. a status
-  // page or docs subdomain later won't silently collide with event slugs.
-  const RESERVED_SUBDOMAINS = new Set([
-    'www',
-    'dashboard',
-    'app',
-    'admin',
-    'api',
-    'docs',
-    'knowledge',
-    'status',
-    'mail',
-    'blog',
-    'eventhub', // EventHub: evenclo's directory of agencies and freelancers (routes/eventhub.js)
-    // Staging lives at *.dev.evenclo.com. Production's own wildcard DNS still
-    // matches the bare `dev.evenclo.com`, so without this an event could claim
-    // the slug "dev" and answer on staging's parent host.
-    'dev',
-  ]);
 
   return async (req, res, next) => {
     try {

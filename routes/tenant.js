@@ -3,7 +3,7 @@ import multer from 'multer';
 import path from 'path';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
-import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, getJwtSecret, can, ownRoutes } from '../auth.js';
+import { verifyPassword, hashPassword, issueToken, clearToken, requireTenantUser, roleGate, getJwtSecret, can, ownRoutes, isReservedSlug, RESERVED_SLUG_ERROR } from '../auth.js';
 import { generateSecret, verify as verifyTotp, otpauthUri } from '../totp.js';
 import { encryptJson, decryptJson, isEncryptionConfigured } from '../crypto-util.js';
 import { auditLog } from '../audit.js';
@@ -378,6 +378,7 @@ export default function tenantRoutes(pool) {
     if (!title || !slug) {
       return res.status(400).json({ error: 'title and slug are required' });
     }
+    if (isReservedSlug(slug)) return res.status(409).json({ error: RESERVED_SLUG_ERROR });
     // A zone Postgres does not know breaks every AT TIME ZONE query the event
     // will ever run, so it is rejected at the door rather than stored.
     if (timezone && !isValidTimezone(timezone)) {
@@ -889,6 +890,7 @@ export default function tenantRoutes(pool) {
     try {
       const { title, slug } = req.body;
       if (!title || !slug) return res.status(400).json({ error: 'title and slug are required' });
+      if (isReservedSlug(slug)) return res.status(409).json({ error: RESERVED_SLUG_ERROR });
 
       // Load source event
       const { rows: srcRows } = await pool.query(
