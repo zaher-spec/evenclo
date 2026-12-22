@@ -150,6 +150,22 @@ r = await api('PUT', `/events/${ev.id}/invitations/templates/invited_confirmatio
 t('type confirmation saved', r.status === 200);
 r = await api('GET', `/events/${ev.id}/invitations/templates?type=${regT.id}`);
 t("a type with no copies reads the event's", r.data.invitation.subject !== 'VIP only {{event_title}}' && r.data.invited_confirmation.subject !== 'VIP confirmed');
+{ // An Arabic event edits and sends its Arabic copy (the editor used to write 'en', which an Arabic send never reads).
+  const { rows: [was] } = await pool.query(`SELECT locale, arabic_enabled FROM events WHERE id=$1`, [ev.id]);
+  await pool.query(`UPDATE events SET locale='ar', arabic_enabled=true WHERE id=$1`, [ev.id]);
+  r = await api('GET', `/events/${ev.id}/invitations/templates?type=${vip.id}`);
+  t('Arabic event: the editor opens the Arabic copy', r.data.lang === 'ar' && /[\u0600-\u06FF]/.test(r.data.invited_confirmation.subject));
+  r = await api('PUT', `/events/${ev.id}/invitations/templates/invitation?type=${vip.id}`, { subject: 'دعوة خاصة {{event_title}}', body_html: '<p>نص خاص</p>' });
+  const { rows: ar } = await pool.query(`SELECT lang FROM email_templates WHERE event_id=$1 AND key=$2`, [ev.id, `invitation:${vip.id}`]);
+  t('Arabic event: the edit is saved as the Arabic row', r.status === 200 && ar.some(x => x.lang === 'ar'));
+  globalThis.__sent = [];
+  const { rows: [evAr] } = await pool.query(`SELECT * FROM events WHERE id=$1`, [ev.id]);
+  const { sendInvitationEmail } = await import('../invitations.js');
+  await sendInvitationEmail(pool, evAr, tv('vip@x.com'));
+  t('Arabic event: the invitation goes out with the edit', globalThis.__sent[0] && globalThis.__sent[0].subject.startsWith('دعوة خاصة'));
+  await pool.query(`DELETE FROM email_templates WHERE event_id=$1 AND key=$2 AND lang='ar'`, [ev.id, `invitation:${vip.id}`]);
+  await pool.query(`UPDATE events SET locale=$2, arabic_enabled=$3 WHERE id=$1`, [ev.id, was.locale, was.arabic_enabled]);
+}
 const evD = { ...ev, invitation_mode: 'redirect_form' }; // event default says form; VIP type overrides
 globalThis.__sent = [];
 const av = await acceptInvitation(pool, evD, tv('vip@x.com').token, { sendConfirmation: reg => sendInvitedConfirmation(pool, evD, reg) });

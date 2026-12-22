@@ -6,6 +6,7 @@ import {
   createInvitations, sendInvitation, inviteTemplateFor, typeTemplateKey,
 } from '../invitations.js';
 import { parseCsv } from '../csv-util.js';
+import { emailLang } from '../i18n.js';
 import { whatsappAvailability } from '../lib/whatsapp/credentials.js';
 import { auditLog } from '../audit.js';
 
@@ -240,8 +241,11 @@ export default function invitationsRoutes(pool) {
       const tp = await typeParam(req, ev);
       if (!tp.ok) return res.status(404).json({ error: 'Attendee type not found' });
       res.json({
-        invitation: await inviteTemplateFor(pool, ev.id, 'invitation', tp.type && tp.type.id),
-        invited_confirmation: await inviteTemplateFor(pool, ev.id, 'invited_confirmation', tp.type && tp.type.id),
+        // The language the send path reads (invitations.js uses emailLang too),
+        // so an Arabic event edits its Arabic copy.
+        invitation: await inviteTemplateFor(pool, ev.id, 'invitation', tp.type && tp.type.id, emailLang(ev)),
+        invited_confirmation: await inviteTemplateFor(pool, ev.id, 'invited_confirmation', tp.type && tp.type.id, emailLang(ev)),
+        lang: emailLang(ev),
       });
     } catch (err) { next(err); }
   });
@@ -261,12 +265,12 @@ export default function invitationsRoutes(pool) {
       const { rows } = await pool.query(
         // Uniqueness is (event_id, key, lang) since migration 030 — the arbiter
         // must match the index or this INSERT errors instead of upserting.
-        // Invitation copy is edited in one language here; 'en' is the row the
-        // send path falls back to.
+        // Invitation copy is edited in the event's email language, the row
+        // the send path reads; there is no English fallback.
         `INSERT INTO email_templates (event_id, key, name, subject, body_html, lang)
-         VALUES ($1,$2,$3,$4,$5,'en')
+         VALUES ($1,$2,$3,$4,$5,$6)
          ON CONFLICT (event_id, key, lang) WHERE key IS NOT NULL DO UPDATE SET subject=$4, body_html=$5, updated_at=now()
-         RETURNING subject, body_html`, [ev.id, key, name, subject, body_html]);
+         RETURNING subject, body_html`, [ev.id, key, name, subject, body_html, emailLang(ev)]);
       res.json(rows[0]);
     } catch (err) { next(err); }
   });
