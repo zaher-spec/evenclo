@@ -117,6 +117,15 @@ console.log('\nrenderer');
     scriptOf(html);
     assert.match(html, /position: static/, 'a sticky bar inside an iframe sticks to nothing');
   });
+
+  await t('the Arabic page shows the tenant translation, the English page the original', () => {
+    const s = session({ title: 'Opening', i18n_ar: { title: 'الافتتاح', room: 'المسرح' }, track_name: 'Main', track_name_ar: 'الرئيسي' });
+    const ar = renderAgendaHtml({ event, sessions: [s], token: null, lang: 'ar' });
+    assert.match(ar, /الافتتاح/); assert.match(ar, /المسرح/); assert.match(ar, /الرئيسي/);
+    assert.doesNotMatch(ar, /i18n_ar/, 'the raw translation object stays on the server');
+    const en = renderAgendaHtml({ event, sessions: [s], token: null, lang: 'en' });
+    assert.match(en, /Opening/); assert.doesNotMatch(en, /الافتتاح/);
+  });
 }
 
 // ── the rules, against the real DB ─────────────────────────

@@ -67,6 +67,11 @@ export async function loadAgenda(pool, event, { req = null } = {}) {
             COALESCE((SELECT string_agg(spk.full_name, ', ' ORDER BY ss.sort_order)
                       FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
                       WHERE ss.session_id = s.id AND spk.hidden = false), '') AS speaker_names,
+            -- The tenant's Arabic (migration 047), for the page's ?lang=ar.
+            s.i18n->'ar' AS i18n_ar, t.i18n->'ar'->>'name' AS track_name_ar,
+            COALESCE((SELECT string_agg(COALESCE(spk.i18n->'ar'->>'full_name', spk.full_name), '، ' ORDER BY ss.sort_order)
+                      FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
+                      WHERE ss.session_id = s.id AND spk.hidden = false), '') AS speaker_names_ar,
             -- The app's fallback when the session has no image_url of its own.
             (SELECT spk.photo_url FROM session_speakers ss JOIN speakers spk ON spk.id = ss.speaker_id
               WHERE ss.session_id = s.id AND spk.hidden = false AND spk.photo_url IS NOT NULL

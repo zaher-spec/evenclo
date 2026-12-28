@@ -97,6 +97,15 @@ export function renderAgendaHtml({
   // be told the language explicitly — the host page appends &lang= to its src.
   const L = lang === 'ar' && event.arabic_enabled !== false ? 'ar' : 'en';
   const T = (s) => t(L, s);
+  // The tenant's translation where there is one, the original where not.
+  sessions = sessions.map(({ i18n_ar, track_name_ar, speaker_names_ar, ...s }) => L !== 'ar' ? s : {
+    ...s,
+    title: i18n_ar?.title || s.title,
+    description: i18n_ar?.description || s.description,
+    room: i18n_ar?.room || s.room,
+    track_name: track_name_ar || s.track_name,
+    speaker_names: speaker_names_ar || s.speaker_names,
+  });
   const font = fontFor(L, event.font_family || 'Inter');
   const gfUrl = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(font)}:wght@400;600;700;800&display=swap`;
 
