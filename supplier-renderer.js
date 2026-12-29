@@ -370,6 +370,10 @@ export function renderVendorHtml({ event, lang: l = 'en' }) {
 .w-item { display:flex; width:100%; justify-content:space-between; align-items:center; gap:10px; text-align:start; background:none; border:0; border-top:1px solid var(--w-line);
   color:var(--w-text); font:inherit; padding:12px 0; min-height:52px; cursor:pointer; }
 .w-item:first-of-type { border-top:0; } .w-item b, .w-kv b { font-size:14.5px; } .w-item small, .w-kv small { display:block; color:var(--w-muted); font-size:12px; font-weight:400; }
+/* Status pills are one size: the label beside them wraps, the pill never does. */
+.w-state { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; height:30px; min-width:168px; padding:0 10px; white-space:nowrap; flex-shrink:0; }
+.w-kv > .w-link { flex-shrink:0; }
+.w-kv > .w-link:has(> .w-state) { padding:0; }
 .w-state.warnc { background:#b4530a; color:#fff; }
 .w-link { background:none; border:0; color:var(--w-primary); font:inherit; font-weight:700; cursor:pointer; min-height:44px; padding:0 4px; }
 .w-wide { display:block; width:100%; margin-top:8px; }
