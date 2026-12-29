@@ -1,3 +1,4 @@
+import { requestOrigin } from '../lib/client-hosts.js';
 import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, resolveEvent, isEmail, ownRoutes, can } from '../auth.js';
@@ -1446,7 +1447,7 @@ export async function runAddonWaitlist(pool) {
       const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
       const dir = L === 'ar' ? 'rtl' : 'ltr';
       const r = await sendRawEmail({
-        toEmail: reg.email, toName: reg.full_name || '', fromName: ev.title,
+        toEmail: reg.email, toName: reg.full_name || '', fromName: ev.title, tenantId: ev.tenant_id,
         subject: tf(L, 'A place opened in “{name}”', { name }),
         html: `<!DOCTYPE html><html lang="${L}" dir="${dir}"><body dir="${dir}" style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1a1526;">
           <p>${esc(tf(L, 'A place has opened in “{name}” at {event}. It goes to whoever books first.', { name, event: ev.title }))}</p>
@@ -1476,8 +1477,7 @@ export async function expireHolds(pool) {
 // Cloud Run terminates TLS at the load balancer, so req.protocol is http unless
 // trust proxy is set. Gateways reject http callback URLs — force https.
 function publicOrigin(req) {
-  const host = req.get('x-forwarded-host') || req.get('host');
-  return host ? `https://${host}` : null;
+  return requestOrigin(req) || null;
 }
 
 function defaultSettings(eventId) {

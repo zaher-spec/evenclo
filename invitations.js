@@ -179,7 +179,7 @@ export async function sendInvitationEmail(pool, event, invite) {
   const urls = inviteUrls(event, invite.token, L);
   const vars = { full_name: invite.full_name || t(L, 'there'), event_title: event.title, accept_url: urls.accept, decline_url: urls.decline };
   const html = renderInvitationEmailHtml(event, mergeInvite(tpl.body_html, vars), urls, L);
-  const r = await sendRawEmail({ toEmail: invite.email, toName: invite.full_name || '', fromName: event.title,
+  const r = await sendRawEmail({ toEmail: invite.email, toName: invite.full_name || '', fromName: event.title, tenantId: event.tenant_id,
     subject: mergeInvite(tpl.subject, vars), html });
   return r && r.ok === false ? { ok: false, error: r.error } : { ok: true };
 }
@@ -260,7 +260,7 @@ export async function sendInvitedConfirmation(pool, event, reg, { groupLink = nu
       ${inner}
     </div></div></body></html>`;
   const subject = merge(tpl.subject);
-  const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name || '', fromName: event.title,
+  const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name || '', fromName: event.title, tenantId: event.tenant_id,
     subject, html, qrCodeValue: reg.qr_code });
   return r && r.ok === false ? { ok: false, error: r.error, subject } : { ok: true, subject, id: r && r.id };
 }

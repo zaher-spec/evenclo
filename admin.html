@@ -1119,6 +1119,8 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
   let eventSlug = null;
   let eventId   = null;
   let currentEvent = null; // full event object for page editor
+  // On a client's own dashboard host this page opens as /admin?event=<id>.
+  const eventParam = new URLSearchParams(location.search).get('event');
   if (isEventSubdomain) eventSlug = host.split('.')[0];
 
 
@@ -1242,12 +1244,12 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     document.getElementById('boot-splash').style.display = 'none';
     document.getElementById('login-screen').style.display = 'none';
     document.getElementById('app').style.display = 'flex';
-    if (isEventSubdomain && eventSlug) {
+    if (eventParam || (isEventSubdomain && eventSlug)) {
       try {
         let event = null;
         try {
           const listRes = await fetch(`${API}/dashboard/api/events`, { credentials: 'include' });
-          if (listRes.ok) event = ((await listRes.json()) || []).find(e => e.slug === eventSlug) || null;
+          if (listRes.ok) event = ((await listRes.json()) || []).find(e => (eventParam ? e.id === eventParam : e.slug === eventSlug)) || null;
         } catch (e) {}
         if (!event) {
           const eventRes = await fetch(`${API}/api/event`, { credentials: 'include' });
@@ -1433,7 +1435,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
 
   // The dashboard lives on dashboard.<base>; this page is on the event's own
   // subdomain. The bare base is the marketing site, not the dashboard.
-  const dashUrl = (p) => `${location.protocol}//dashboard.${BASE_DOMAIN}${location.port ? ':' + location.port : ''}${p}`;
+  const dashUrl = (p) => (eventParam ? p : `${location.protocol}//dashboard.${BASE_DOMAIN}${location.port ? ':' + location.port : ''}${p}`);
 
   // Emails whose latest attempt failed (routes/registrants.js#email-failures).
   // Hidden when there are none; a ticket that never arrived is the most common
@@ -1520,7 +1522,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
       { done: published, label: 'Publish your landing page', action: () => openPageEditorRouter(ev) },
       { done: types.length > 0, label: 'Set up your registration form and attendee types', action: () => fbOpen(ev.id) },
       ...(sellsPaid ? [{ done: canTakeMoney, label: 'Turn on a payment method, or no one can buy your paid tickets', action: () => { window.location.href = dashUrl(`/tickets?event=${ev.id}`); } }] : []),
-      { done: (stats && stats.total > 0), label: 'Register yourself as a test, and check the ticket email arrives', action: () => window.open(`https://${ev.slug}.${BASE_DOMAIN}/register`, '_blank') },
+      { done: (stats && stats.total > 0), label: 'Register yourself as a test, and check the ticket email arrives', action: () => window.open(`${ev.site}/register`, '_blank') },
       { done: team.length > 1, label: 'Invite your team (admins & check-in staff)', action: () => { window.location.href = dashUrl(`/team?event=${ev.id}`); } },
     ];
     const left = items.filter(i => !i.done).length;
@@ -1564,7 +1566,7 @@ const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.
     }
     const where = [ev.venue_name, ev.venue_city].filter(Boolean).join(', ');
     document.getElementById('ov-when').textContent = [ev.title, when, where].filter(Boolean).join('  ·  ');
-    document.getElementById('ov-site').href = `https://${ev.slug}.${BASE_DOMAIN}/`;
+    document.getElementById('ov-site').href = `${ev.site}/`;
     // Where the event stands in time, counted in the venue's days.
     let chip = '';
     if (ev.starts_at) {
@@ -2268,7 +2270,7 @@ async function openLandingPageEditor(ev) {
       <h3>Edit page — ${escapeHtml(ev.title)}</h3>
       <button type="button" class="btn-text" id="close-page-editor">Close</button>
     </div>
-    <p class="sub" style="margin-bottom:14px;">Changes here affect ${escapeHtml(ev.slug)}.${BASE_DOMAIN} directly. Preview updates as you type; nothing goes live until you save.</p>
+    <p class="sub" style="margin-bottom:14px;">Changes here affect ${escapeHtml(ev.site.replace('https://', ''))} directly. Preview updates as you type; nothing goes live until you save.</p>
     <div class="editor-tabs">
       <button type="button" class="editor-tab active" data-tab="html">HTML</button>
       <button type="button" class="editor-tab" data-tab="css">CSS</button>
@@ -2577,7 +2579,7 @@ document.getElementById('fb-close').addEventListener('click', () => document.get
   // Attendee types
   function fbRenderTypesPanel(){
     const grid=document.getElementById('fb-types-grid');
-    grid.innerHTML=`${fbTypes.map(t=>`<div class="fb-type-card" data-type-id="${escapeHtml(t.id)}"><div class="fb-type-header"><span class="fb-type-dot" style="background:${escapeHtml(t.color||'#6c47ff')};"></span><span class="fb-type-name">${escapeHtml(t.name)}</span><div class="fb-type-actions"><a class="fb-btn fb-btn-xs fb-btn-secondary" title="This type's own confirmation email (and invitation)" href="${escapeHtml(`${location.protocol}//dashboard.${BASE_DOMAIN}${location.port ? ':' + location.port : ''}/invitations?event=${eventId}#type=${t.id}`)}">Confirmation email</a><button class="fb-btn fb-btn-xs fb-btn-secondary fb-ts">Save</button><button class="fb-btn fb-btn-xs fb-btn-secondary fb-td">Delete</button></div></div><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" class="fb-tn" value="${escapeHtml(t.name)}"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" class="fb-tc" value="${escapeHtml(t.color||'#6c47ff')}"/></div><div class="fb-field-group"><label class="fb-field-label">Price (blank=free)</label><input type="number" class="fb-tp" value="${escapeHtml(String(t.price??''))}" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity (blank=∞)</label><input type="number" class="fb-tca" value="${escapeHtml(String(t.capacity??''))}" placeholder="∞" min="1"/></div><div class="fb-field-group" style="grid-column:1/-1;"><label class="fb-field-label">Description</label><input type="text" class="fb-td2" value="${escapeHtml(t.description||'')}" placeholder="Shown on form"/></div><div class="fb-field-group" style="grid-column:1/-1;"><div class="fb-toggle-row" style="padding:0;"><span class="fb-toggle-label">Requires approval</span><label class="fb-toggle"><input type="checkbox" class="fb-ta" ${t.requires_approval?'checked':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div></div></div></div>`).join('')}
+    grid.innerHTML=`${fbTypes.map(t=>`<div class="fb-type-card" data-type-id="${escapeHtml(t.id)}"><div class="fb-type-header"><span class="fb-type-dot" style="background:${escapeHtml(t.color||'#6c47ff')};"></span><span class="fb-type-name">${escapeHtml(t.name)}</span><div class="fb-type-actions"><a class="fb-btn fb-btn-xs fb-btn-secondary" title="This type's own confirmation email (and invitation)" href="${escapeHtml(dashUrl(`/invitations?event=${eventId}#type=${t.id}`))}">Confirmation email</a><button class="fb-btn fb-btn-xs fb-btn-secondary fb-ts">Save</button><button class="fb-btn fb-btn-xs fb-btn-secondary fb-td">Delete</button></div></div><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" class="fb-tn" value="${escapeHtml(t.name)}"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" class="fb-tc" value="${escapeHtml(t.color||'#6c47ff')}"/></div><div class="fb-field-group"><label class="fb-field-label">Price (blank=free)</label><input type="number" class="fb-tp" value="${escapeHtml(String(t.price??''))}" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity (blank=∞)</label><input type="number" class="fb-tca" value="${escapeHtml(String(t.capacity??''))}" placeholder="∞" min="1"/></div><div class="fb-field-group" style="grid-column:1/-1;"><label class="fb-field-label">Description</label><input type="text" class="fb-td2" value="${escapeHtml(t.description||'')}" placeholder="Shown on form"/></div><div class="fb-field-group" style="grid-column:1/-1;"><div class="fb-toggle-row" style="padding:0;"><span class="fb-toggle-label">Requires approval</span><label class="fb-toggle"><input type="checkbox" class="fb-ta" ${t.requires_approval?'checked':''}/><span class="fb-toggle-track"></span><span class="fb-toggle-thumb"></span></label></div></div></div></div>`).join('')}
     <div class="fb-type-add"><h4>+ New attendee type</h4><div class="fb-type-fields"><div class="fb-field-group"><label class="fb-field-label">Name</label><input type="text" id="fb-ntn" placeholder="General"/></div><div class="fb-field-group"><label class="fb-field-label">Color</label><input type="color" id="fb-ntc" value="#6c47ff"/></div><div class="fb-field-group"><label class="fb-field-label">Price</label><input type="number" id="fb-ntp" placeholder="Free" min="0" step="0.01"/></div><div class="fb-field-group"><label class="fb-field-label">Capacity</label><input type="number" id="fb-ntca" placeholder="∞" min="1"/></div></div><button class="fb-btn fb-btn-primary fb-btn-sm" id="fb-create-type" style="margin-top:8px;">Create type</button><p class="fb-error-msg" id="fb-nte"></p></div>`;
     grid.querySelectorAll('.fb-type-card[data-type-id]').forEach(card=>{
       const tid=card.dataset.typeId,type=fbTypes.find(t=>t.id===tid);

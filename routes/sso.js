@@ -23,7 +23,10 @@
 //     must not become the probe for it.
 import express from 'express';
 import jwt from 'jsonwebtoken';
+import crypto from 'crypto';
 import { issueToken, getJwtSecret } from '../auth.js';
+import { dashboardOrigin } from '../lib/deployment.js';
+import { clientDashboardOrigin } from '../lib/client-hosts.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { auditLog } from '../audit.js';
 
@@ -33,13 +36,21 @@ export function ssoConfigured() {
   return !!(process.env.WORKOS_API_KEY && process.env.WORKOS_CLIENT_ID);
 }
 
+// White label. WorkOS returns only to a pre-registered URL, so a sign-in begun
+// on a client's dashboard host comes back to evenclo's and is handed over with a
+// one-time code: stored hashed, a minute long, deleted on use. The nonce cookie
+// ties it to the browser that started, so nobody can finish a sign-in in someone
+// else's browser (the same login CSRF `state` guards).
+const NONCE = 'evenclo_sso_nonce';
+const sha = (v) => crypto.createHash('sha256').update(String(v)).digest('hex');
+
 export default function ssoRoutes(pool) {
   const router = express.Router();
 
   const startLimiter = rateLimitMiddleware(pool, { name: 'sso-start', limit: 20, windowSec: 600 });
 
-  const stateSign = (connectionId) =>
-    jwt.sign({ type: 'sso_state', c: connectionId }, getJwtSecret(), { expiresIn: '10m' });
+  const stateSign = (connectionId, nonceHash) =>
+    jwt.sign({ type: 'sso_state', c: connectionId, ...(nonceHash ? { n: nonceHash } : {}) }, getJwtSecret(), { expiresIn: '10m' });
   const stateRead = (t) => {
     try {
       const p = jwt.verify(String(t || ''), getJwtSecret());
@@ -48,6 +59,7 @@ export default function ssoRoutes(pool) {
   };
 
   const callbackUrl = (req) => {
+    if (req.clientHost) return dashboardOrigin() + '/dashboard/api/sso/callback';
     const host = req.get('x-forwarded-host') || req.get('host');
     return (process.env.DASHBOARD_ORIGIN || `https://${host}`) + '/dashboard/api/sso/callback';
   };
@@ -62,7 +74,7 @@ export default function ssoRoutes(pool) {
       const { rows } = domain ? await pool.query(
         `SELECT * FROM tenant_sso_connections WHERE lower(email_domain) = $1 LIMIT 1`, [domain])
         : { rows: [] };
-      if (!rows[0]) {
+      if (!rows[0] || (req.clientHost && req.clientHost.tenant_id !== rows[0].tenant_id)) {
         // Same shape and same destination as a wrong password: back to the
         // login page with a generic note. Never "no SSO configured for X".
         return res.redirect('/dashboard?sso=unknown');
@@ -77,7 +89,13 @@ export default function ssoRoutes(pool) {
       u.searchParams.set('client_id', process.env.WORKOS_CLIENT_ID);
       u.searchParams.set('redirect_uri', callbackUrl(req));
       u.searchParams.set('response_type', 'code');
-      u.searchParams.set('state', stateSign(woId));
+      let nonce = null;
+      if (req.clientHost) {
+        nonce = crypto.randomBytes(24).toString('hex');
+        res.cookie(NONCE, nonce, { path: '/dashboard/api/sso', httpOnly: true, sameSite: 'lax',
+          secure: process.env.NODE_ENV === 'production', maxAge: 10 * 60 * 1000 });
+      }
+      u.searchParams.set('state', stateSign(woId, nonce && sha(nonce)));
       res.redirect(u.toString());
     } catch (err) { next(err); }
   });
@@ -133,11 +151,41 @@ export default function ssoRoutes(pool) {
         return res.redirect('/dashboard?sso=noaccount');
       }
 
+      if (state.n) {
+        const back = clientDashboardOrigin(conn.tenant_id);
+        if (!back) return res.redirect('/dashboard?sso=failed');
+        const code = crypto.randomBytes(32).toString('hex');
+        await pool.query(`DELETE FROM sso_handoffs WHERE expires_at < now()`);
+        await pool.query(
+          `INSERT INTO sso_handoffs (code_hash, nonce_hash, user_id, expires_at) VALUES ($1,$2,$3, now() + interval '1 minute')`,
+          [sha(code), state.n, user.id]);
+        res.set('Referrer-Policy', 'no-referrer');
+        return res.redirect(`${back}/dashboard/api/sso/finish?code=${code}`);
+      }
+
       // SSO satisfies MFA: the IdP's own factors stand in for TOTP, which is
       // the entire point of an organization bringing its identity provider.
       issueToken(res, { type: 'tenant_user', id: user.id, tenant_id: user.tenant_id, role: user.role }, req);
       auditLog(pool, { id: user.id, tenant_id: user.tenant_id }, {
         action: 'auth.sso_login', targetType: 'user', targetId: user.id, meta: { email } });
+      res.redirect('/dashboard');
+    } catch (err) { next(err); }
+  });
+
+  router.get('/sso/finish', startLimiter, async (req, res, next) => {
+    try {
+      const nonce = req.cookies?.[NONCE];
+      if (!req.clientHost || !nonce || !req.query.code) return res.redirect('/dashboard?sso=failed');
+      const { rows: [user] } = await pool.query(
+        `WITH h AS (DELETE FROM sso_handoffs WHERE code_hash = $1 AND nonce_hash = $2 AND expires_at > now() RETURNING user_id)
+         SELECT u.* FROM h JOIN users u ON u.id = h.user_id
+          WHERE u.tenant_id = $3 AND COALESCE(u.is_active, TRUE)`,
+        [sha(req.query.code), sha(nonce), req.clientHost.tenant_id]);
+      if (!user) return res.redirect('/dashboard?sso=failed');
+      res.clearCookie(NONCE, { path: '/dashboard/api/sso' });
+      issueToken(res, { type: 'tenant_user', id: user.id, tenant_id: user.tenant_id, role: user.role }, req);
+      auditLog(pool, { id: user.id, tenant_id: user.tenant_id }, {
+        action: 'auth.sso_login', targetType: 'user', targetId: user.id, meta: { email: user.email } });
       res.redirect('/dashboard');
     } catch (err) { next(err); }
   });

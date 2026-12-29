@@ -13,6 +13,7 @@
 // organiser's own list excludes drafts too — an unfinished abstract is not the
 // committee's business until its author says so.
 
+import { requestOrigin } from '../lib/client-hosts.js';
 import express from 'express';
 import multer from 'multer';
 import {
@@ -721,14 +722,13 @@ export default function submitRoutes(pool) {
     }
   }
 
-  const originOf = (req) => `https://${req.get('x-forwarded-host') || req.get('host')}`;
 
   router.post('/submit/submissions/:id/pay', gate, async (req, res, next) => {
     try {
       const sub = await mine(req.params.id, req.submitter.id);
       if (!sub) return res.status(404).json({ error: 'Submission not found' });
       const out = await startFeeCheckout({
-        sub, submitter: req.submitter, event: req.event, origin: originOf(req) });
+        sub, submitter: req.submitter, event: req.event, origin: requestOrigin(req) });
       res.status(out.status).json(out.body);
     } catch (err) { next(err); }
   });
@@ -870,7 +870,7 @@ export default function submitRoutes(pool) {
       if (saved.fee_status === 'due') {
         const pay = await startFeeCheckout({
           sub: await mine(submissionId, submitter.id), submitter,
-          event: req.event, origin: originOf(req) });
+          event: req.event, origin: requestOrigin(req) });
         payment = pay.status === 200
           ? { redirect_url: pay.body.redirect_url, order_id: pay.body.order_id }
           : { error: pay.body.error };

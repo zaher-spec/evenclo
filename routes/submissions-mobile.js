@@ -21,6 +21,7 @@
 // The web portal's own sign-in (routes/review.js) stays as it is: a browser
 // arrives at a congress's own address, so the event is already known there.
 
+import { appScope, inScope } from '../lib/app-scope.js';
 import express from 'express';
 import crypto from 'crypto';
 import { issueLoginCode, verifyLoginCode, signSubmissionToken } from '../submission-auth.js';
@@ -168,6 +169,7 @@ export default function submissionsMobileRoutes(pool) {
         `SELECT id FROM submitters WHERE lower(email) = $1 AND status <> 'disabled'`, [email]);
       if (!rows.length) return bad();
 
+      const scope = await appScope(pool, req);
       const sessions = [];
       for (const r of rows) {
         const row = await verifyLoginCode(pool, 'submitter', r.id, code);
@@ -176,9 +178,10 @@ export default function submissionsMobileRoutes(pool) {
         // submissions yet gets none — there is nothing for the app to show, and
         // the web portal is where a submission is written.
         const evs = (await pool.query(
-          `SELECT DISTINCT e.id, e.slug, e.title, e.timezone, e.primary_color, e.logo_url
+          `SELECT DISTINCT e.id, e.tenant_id, e.slug, e.title, e.timezone, e.primary_color, e.logo_url
              FROM submissions s JOIN events e ON e.id = s.event_id
-            WHERE s.submitting_author_id = $1`, [row.id])).rows;
+            WHERE s.submitting_author_id = $1`, [row.id])).rows
+          .filter((e) => inScope(scope, e.tenant_id, e.id));
         const token = signSubmissionToken('submitter', { id: row.id, tenantId: row.tenant_id });
         for (const ev of evs) {
           sessions.push({

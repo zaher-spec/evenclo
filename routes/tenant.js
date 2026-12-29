@@ -1,3 +1,5 @@
+import { clientDashboardOrigin } from '../lib/client-hosts.js';
+import { invalidate } from '../lib/white-label.js';
 import express from 'express';
 import multer from 'multer';
 import path from 'path';
@@ -11,7 +13,7 @@ import { createResetToken, checkResetToken, consumeResetToken, resetEmailHtml } 
 import { sendRawEmail } from '../email-templates.js';
 import { rateLimitMiddleware } from '../bot-protection.js';
 import { defaultLandingPage } from '../landing-template.js';
-import { assetBucketName, assetUrl, assetUrlBase, dashboardOrigin, eventOrigin } from '../lib/deployment.js';
+import { assetBucketName, assetUrl, assetUrlBase, dashboardOrigin, eventLinks, eventOrigin } from '../lib/deployment.js';
 import crypto from 'node:crypto';
 import { uploadEventImage, validateImageFile, validateSplashPng } from '../image-upload.js';
 import { seedDefaultTemplate } from '../section-renderer.js';
@@ -123,7 +125,9 @@ export default function tenantRoutes(pool) {
         [email]
       );
       const user = rows[0];
-      const ok = user && await verifyPassword(password, user.password_hash);
+      // A client's own dashboard host signs in that client's people only.
+      const ok = user && (!req.clientHost || req.clientHost.tenant_id === user.tenant_id)
+        && await verifyPassword(password, user.password_hash);
       if (!ok) {
         // Failures are audit-worthy precisely because the middleware never
         // sees them -- it only records what SUCCEEDED. Email only, never the
@@ -286,12 +290,12 @@ export default function tenantRoutes(pool) {
       const email = String(req.body.email || '').trim().toLowerCase();
       if (email) {
         const { rows } = await pool.query(
-          `SELECT id, email, first_name FROM users WHERE lower(email) = $1 AND COALESCE(is_active, true) = true`, [email]);
+          `SELECT id, tenant_id, email, first_name FROM users WHERE lower(email) = $1 AND COALESCE(is_active, true) = true`, [email]);
         const user = rows[0];
         if (user) {
           const token = await createResetToken(pool, user.id);
-          const link = `${resetOrigin(req)}/reset-password.html?token=${token}`;
-          const r = await sendRawEmail({ toEmail: user.email, toName: user.first_name || '', fromName: 'evenclo.',
+          const link = `${clientDashboardOrigin(user.tenant_id) || resetOrigin(req)}/reset-password.html?token=${token}`;
+          const r = await sendRawEmail({ toEmail: user.email, toName: user.first_name || '', fromName: 'evenclo.', tenantId: user.tenant_id,
             subject: 'Reset your evenclo password', html: resetEmailHtml(link, user.first_name) });
           if (r && r.ok === false) console.error('reset email failed:', r.error);
         }
@@ -336,7 +340,7 @@ export default function tenantRoutes(pool) {
   const meHandler = async (req, res, next) => {
     try {
       const { rows } = await pool.query(
-        `SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.role, t.workforce_enabled, t.suppliers_enabled
+        `SELECT u.id, u.tenant_id, u.email, u.first_name, u.last_name, u.role, t.workforce_enabled, t.suppliers_enabled, t.white_label
            FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE u.id = $1`,
         [req.user.id]
       );
@@ -365,7 +369,9 @@ export default function tenantRoutes(pool) {
         `SELECT * FROM events WHERE tenant_id = $1 ORDER BY created_at DESC`,
         [req.user.tenant_id]
       );
-      res.json(rows);
+      // `site` and `admin_url` are the event's addresses, from the server: on a
+      // client's own domain the browser cannot work them out from its hostname.
+      res.json(rows.map(e => ({ ...e, ...eventLinks(req, e) })));
     } catch (err) { next(err); }
   });
 
@@ -444,7 +450,8 @@ export default function tenantRoutes(pool) {
       }
 
       await client.query('COMMIT');
-      res.status(201).json(event);
+      invalidate(); // a white-label tenant's new slug answers at once
+      res.status(201).json({ ...event, ...eventLinks(req, event) });
     } catch (err) {
       await client.query('ROLLBACK');
       if (err.code === '23505') {
@@ -717,7 +724,7 @@ export default function tenantRoutes(pool) {
         values
       );
       if (!rows.length) return res.status(404).json({ error: 'Event not found' });
-      res.json(rows[0]);
+      res.json({ ...rows[0], ...eventLinks(req, rows[0]) });
       // Venue Maps 2.0: any of the three publish switches changes what the
       // FENCED package may show (booths behind floorplan_public, seat groups
       // behind seating_public, the whole package behind venue_map_public) --

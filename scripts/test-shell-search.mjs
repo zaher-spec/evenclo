@@ -31,7 +31,7 @@ const code = [
   'return { SURFACES, SETTINGS, words, scoreEntry };',
 ].join('\n');
 const { SURFACES, SETTINGS, words, scoreEntry } =
-  new Function('eventOrigin', code)(ev => `https://${ev.slug}.example.test`);
+  new Function('adminUrl', code)(ev => `https://${ev.slug}.example.test/admin`);
 
 const ev = { id: 'EV', slug: 'demo', title: 'Demo', career_fair: true };
 const fileOf = (key) => {

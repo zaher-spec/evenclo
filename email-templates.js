@@ -2,6 +2,7 @@
 // resends, approvals, waitlist promotions, and campaigns.
 import { generateQrCodePng, sendConfirmationEmail } from './email.js';
 import { reportError } from './error-reporting.js';
+import { clientSender } from './lib/client-hosts.js';
 import { assignTest, pickWinner } from './subject-test.js';
 import { surveyLinkFor } from './survey-model.js';
 import { resolveAudience } from './segments.js';
@@ -251,7 +252,7 @@ export async function sendRegistrationStatusEmail(pool, ev, reg, status) {
   const tpl = await getEventTemplate(pool, ev.id, dflt.key, dflt, lang);
   reg = await withMergeData(pool, ev, reg, tpl.subject, tpl.body_html);
   return sendRawEmail({
-    toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+    toEmail: reg.email, toName: reg.full_name, fromName: ev.title, tenantId: ev.tenant_id,
     subject: renderMergeTags(tpl.subject, reg, ev),
     html: statusShell(ev, renderMergeTags(tpl.body_html, reg, ev), lang),
   });
@@ -266,7 +267,10 @@ export async function sendRegistrationStatusEmail(pool, ev, reg, status) {
 // what is new is that a failure can no longer be invisible. Reporting it HERE
 // rather than at each call site is the point: there are five senders today and
 // the next one will not have to remember.
-export async function sendRawEmail({ toEmail, toName, fromName, subject, html, qrCodeValue }) {
+// tenantId: the tenant the mail is sent for. With a verified white-label email
+// domain (lib/white-label.js) it goes out from the client's address; without
+// one, or with no tenantId, from evenclo's, so a broken domain never stops mail.
+export async function sendRawEmail({ toEmail, toName, fromName, subject, html, qrCodeValue, tenantId }) {
   const fail = (error) => {
     // Never let diagnostics break a send path. reportError does not throw by
     // contract, but this is called from inside catch blocks that must not gain
@@ -281,12 +285,14 @@ export async function sendRawEmail({ toEmail, toName, fromName, subject, html, q
   if (!apiKey) return fail('Email not configured');
   try {
     const images = await qrImagesFor(html, qrCodeValue);
+    const own = clientSender(tenantId);
     const message = {
-      from_email: process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
-      from_name: fromName || process.env.MANDRILL_FROM_NAME || 'evenclo.',
+      from_email: own?.from_email || process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com',
+      from_name: fromName || own?.from_name || process.env.MANDRILL_FROM_NAME || 'evenclo.',
       to: [{ email: toEmail, name: toName || toEmail }],
       subject, html, track_opens: true,
     };
+    if (own?.reply_to) message.headers = { 'Reply-To': own.reply_to };
     if (images.length) message.images = images;
     const resp = await fetch('https://mandrillapp.com/api/1.0/messages/send.json', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -321,7 +327,7 @@ export async function sendTicketEmail(pool, ev, reg, { groupLink = null, groupSi
       eventDate: ev.starts_at
         ? new Date(ev.starts_at).toLocaleDateString(localeFor(reg.lang), { month: 'long', day: 'numeric', year: 'numeric' })
         : null,
-      lang: reg.lang, groupLink, groupSize, shareLink,
+      lang: reg.lang, groupLink, groupSize, shareLink, tenantId: ev.tenant_id,
     });
   } catch (e) { return { ok: false, error: e.message }; }
 }
@@ -347,7 +353,7 @@ export async function sendConfirmationViaOverride(pool, ev, reg) {
   if (!tpl) return null;
   reg = await withMergeData(pool, ev, reg, tpl.subject, tpl.body_html);
   return sendRawEmail({
-    toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+    toEmail: reg.email, toName: reg.full_name, fromName: ev.title, tenantId: ev.tenant_id,
     subject: renderMergeTags(tpl.subject, reg, ev),
     html: dirWrap(renderMergeTags(tpl.body_html, reg, ev), lang),
     qrCodeValue: reg.qr_code,
@@ -433,7 +439,7 @@ export async function processScheduledEmails(pool, { maxJobs = 5 } = {}) {
             : pass === 'test' ? testOf.get(reg.id) : pass === 'rest' ? winner.variant : null;
           const v = ar || { subject: variant != null ? subjects[variant] : job.tpl_subject, body_html: job.tpl_body };
           const r = await sendRawEmail({
-            toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+            toEmail: reg.email, toName: reg.full_name, fromName: ev.title, tenantId: ev.tenant_id,
             subject: renderMergeTags(v.subject, reg, ev),
             html: dirWrap(renderMergeTags(v.body_html, reg, ev), ar ? 'ar' : 'en'),
             qrCodeValue: reg.qr_code,

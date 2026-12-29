@@ -89,10 +89,10 @@ await t('an unknown domain answers exactly like a wrong password -- no probe for
   const start = findRoute(ssoRoutes(pool), 'get', '/sso/start');
   const res = fakeRes();
   await start({ query: { email: 'x@not-a-customer.com' }, get: () => 'dashboard.evenclo.com', headers: {}, ip: '1.2.3.4' }, res);
-  assert.strictEqual(res.redirects[0], '/dashboard.html?sso=unknown');
+  assert.strictEqual(res.redirects[0], '/dashboard?sso=unknown');
   const res2 = fakeRes();
   await start({ query: { email: 'not-an-email' }, get: () => 'dashboard.evenclo.com', headers: {}, ip: '1.2.3.4' }, res2);
-  assert.strictEqual(res2.redirects[0], '/dashboard.html?sso=unknown', 'garbage in, same answer out');
+  assert.strictEqual(res2.redirects[0], '/dashboard?sso=unknown', 'garbage in, same answer out');
 });
 
 await t('an org_ id routes by organization and validates organization_id on return', async () => {
@@ -119,7 +119,7 @@ await t('an org_ id routes by organization and validates organization_id on retu
     const res2 = fakeRes();
     const state = jwt.sign({ type: 'sso_state', c: 'org_test_idp' }, 'test-secret');
     await cb({ query: { code: 'c', state }, get: () => 'h', hostname: 'dashboard.evenclo.com' }, res2);
-    assert.strictEqual(res2.redirects[0], '/dashboard.html');
+    assert.strictEqual(res2.redirects[0], '/dashboard');
   } finally { globalThis.fetch = origFetch; }
 });
 
@@ -134,7 +134,7 @@ await t('a forged or missing state is refused before any network call', async ()
     for (const state of [undefined, 'garbage', jwt.sign({ type: 'tenant_user', id: 'u1' }, 'test-secret')]) {
       const res = fakeRes();
       await cb({ query: { code: 'c', state }, get: () => 'h' }, res);
-      assert.strictEqual(res.redirects[0], '/dashboard.html?sso=failed');
+      assert.strictEqual(res.redirects[0], '/dashboard?sso=failed');
     }
     assert.ok(!fetched, 'the token exchange ran before the state was checked');
   } finally { globalThis.fetch = origFetch; }
@@ -148,7 +148,7 @@ await t('a profile from a DIFFERENT connection than the state started with is re
     const res = fakeRes();
     const state = jwt.sign({ type: 'sso_state', c: 'conn_1' }, 'test-secret');
     await cb({ query: { code: 'c', state }, get: () => 'h' }, res);
-    assert.strictEqual(res.redirects[0], '/dashboard.html?sso=failed');
+    assert.strictEqual(res.redirects[0], '/dashboard?sso=failed');
   } finally { globalThis.fetch = origFetch; }
 });
 
@@ -168,7 +168,7 @@ await t('no just-in-time provisioning: an IdP-vouched email with no user row is 
     const state = jwt.sign({ type: 'sso_state', c: 'conn_1' }, 'test-secret');
     await cb({ query: { code: 'c', state }, get: () => 'h' }, res);
     await new Promise(r => setTimeout(r, 0));
-    assert.strictEqual(res.redirects[0], '/dashboard.html?sso=noaccount');
+    assert.strictEqual(res.redirects[0], '/dashboard?sso=noaccount');
     assert.ok(inserts.some(p => p[3] === 'auth.sso_refused'), 'the refusal must be on the trail');
   } finally { globalThis.fetch = origFetch; }
 });
@@ -191,7 +191,7 @@ await t('a matched, active user is signed in and the login audited', async () =>
     const state = jwt.sign({ type: 'sso_state', c: 'conn_1' }, 'test-secret');
     await cb({ query: { code: 'c', state }, get: () => 'h', hostname: 'dashboard.evenclo.com' }, res);
     await new Promise(r => setTimeout(r, 0));
-    assert.strictEqual(res.redirects[0], '/dashboard.html');
+    assert.strictEqual(res.redirects[0], '/dashboard');
     assert.strictEqual(cookieSet.type, 'tenant_user');
     assert.strictEqual(cookieSet.id, 'u7');
     assert.ok(inserts.some(p => p[3] === 'auth.sso_login'));

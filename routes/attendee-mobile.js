@@ -31,6 +31,7 @@ import { sendRawEmail, getEventTemplate } from '../email-templates.js';
 import { emailShell, emailPalette } from '../exhibitor-emails.js';
 import { mergeInvite as merge } from '../invitations.js';
 import { t, tf, emailLang } from '../i18n.js';
+import { appScope, inScope } from '../lib/app-scope.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
 
 export const CODE_MINUTES = 10;
@@ -43,7 +44,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<':
 // Every registration this address holds, newest event first. One row per event:
 // re-registering for the same event (there is no unique constraint on email)
 // would otherwise put the same event in the picker twice.
-export async function registrationsByEmail(pool, email) {
+export async function registrationsByEmail(pool, email, scope = null) {
   const { rows } = await pool.query(
     `SELECT DISTINCT ON (r.event_id)
             r.id AS registrant_id, r.full_name, r.email, r.event_id, r.lang,
@@ -55,7 +56,7 @@ export async function registrationsByEmail(pool, email) {
         AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(r.email) AND COALESCE(u.is_active, true))
       ORDER BY r.event_id, r.registered_at DESC NULLS LAST`,
     [email, SIGNIN_STATUSES]);
-  return rows.sort((a, b) => new Date(b.starts_at || 0) - new Date(a.starts_at || 0));
+  return rows.filter((r) => inScope(scope, r.event.tenant_id, r.event_id)).sort((a, b) => new Date(b.starts_at || 0) - new Date(a.starts_at || 0));
 }
 
 export function sessionsFor(req, rows) {
@@ -90,7 +91,7 @@ export async function sendCode({ pool, event, to, code }) {
   const tpl = await getEventTemplate(pool, event.id, 'attendee_signin_code', DEFAULT_ATTENDEE_SIGNIN_CODE_TEMPLATE, L);
   const vars = { code: esc(code), event_title: esc(event.title || '') };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,
@@ -135,7 +136,7 @@ export default function attendeeMobileAuthRoutes(pool) {
       const email = String((req.body || {}).email || '').trim().toLowerCase();
       if (!email) return res.status(400).json({ error: 'Email is required' });
 
-      const regs = await registrationsByEmail(pool, email);
+      const regs = await registrationsByEmail(pool, email, await appScope(pool, req));
       if (regs.length) {
         const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
         // Issuing a new code kills the old one: unlike an emailed link, nobody
@@ -163,11 +164,13 @@ export default function attendeeMobileAuthRoutes(pool) {
         // One per event, each naming its own, the same shape the exhibitor OTP
         // uses: somebody speaking at two congresses must not have one of them
         // silently chosen for them. Capped, because this is unauthenticated.
+        const scope = await appScope(pool, req);
         const speaking = (await pool.query(
           `SELECT sp.id, sp.full_name, sp.email, to_jsonb(e.*) AS event
              FROM speakers sp JOIN events e ON e.id = sp.event_id
             WHERE lower(sp.email) = $1
-            ORDER BY e.starts_at DESC NULLS LAST LIMIT 3`, [email])).rows;
+            ORDER BY e.starts_at DESC NULLS LAST LIMIT 3`, [email])).rows
+          .filter((sp) => inScope(scope, sp.event.tenant_id, sp.event.id));
         for (const sp of speaking) {
           const { token, expires_at } = await issueSpeakerLink(pool, sp.id);
           const n = (await pool.query(
@@ -207,7 +210,7 @@ export default function attendeeMobileAuthRoutes(pool) {
         [email, hashToken(code)]);
       if (!rowCount && !isDemoPin(email, code)) return res.status(401).json({ error: 'That code is wrong or has expired. Ask for a new one.' });
 
-      const regs = await registrationsByEmail(pool, email);
+      const regs = await registrationsByEmail(pool, email, await appScope(pool, req));
       // Registration cancelled between requesting the code and typing it. Rare,
       // but "your code worked and you have nothing" beats signing them in to an
       // event they are no longer registered for.
@@ -229,13 +232,13 @@ export default function attendeeMobileAuthRoutes(pool) {
       const qr = String((req.body || {}).qr_code || '').trim();
       if (!qr) return res.status(400).json({ error: 'Missing code' });
       const { rows } = await pool.query(
-        `SELECT r.id AS registrant_id, r.full_name, r.event_id,
+        `SELECT r.id AS registrant_id, r.full_name, r.event_id, e.tenant_id,
                 e.slug AS event_slug, e.title AS event_title, e.logo_url AS event_logo
            FROM registrants r JOIN events e ON e.id = r.event_id
           WHERE r.qr_code = $1 AND r.status = ANY($2::text[])
             AND NOT EXISTS (SELECT 1 FROM users u WHERE lower(u.email) = lower(r.email) AND COALESCE(u.is_active, true)) LIMIT 1`,
         [qr, SIGNIN_STATUSES]);
-      if (!rows.length) return res.status(401).json({ error: 'That link is not valid.' });
+      if (!rows.length || !inScope(await appScope(pool, req), rows[0].tenant_id, rows[0].event_id)) return res.status(401).json({ error: 'That link is not valid.' });
       res.json({ sessions: sessionsFor(req, rows) });
     } catch (e) { next(e); }
   });

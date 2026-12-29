@@ -158,7 +158,7 @@ function mail(event, title, lines, cta) {
 export const portalUrl = (event, raw) => eventOrigin(event, '/vendor' + (raw ? '?t=' + encodeURIComponent(raw) : ''));
 
 export async function sendInvite(event, person, supplierName, raw) {
-  return sendRawEmail({ toEmail: person.email, toName: person.name || undefined, fromName: event.title,
+  return sendRawEmail({ toEmail: person.email, toName: person.name || undefined, fromName: event.title, tenantId: event.tenant_id,
     subject: `${event.title}: your vendor access for ${supplierName}`,
     html: mail(event, `You're set up as a vendor for ${event.title}`, [
       `${supplierName} — ${roleLabel(person.role)}.`,
@@ -177,7 +177,7 @@ export async function notifyVendor(db, event, esId, { roles = ['admin'], personI
         WHERE p.event_supplier_id = $1 AND p.revoked_at IS NULL AND (p.role = ANY($2) OR p.id = ANY($3::uuid[]))`,
       [esId, roles, personIds]);
     for (const p of rows.filter((x) => !x.digest)) {
-      await sendRawEmail({ toEmail: p.email, toName: p.name || undefined, fromName: event.title, subject: `${event.title}: ${subject}`,
+      await sendRawEmail({ toEmail: p.email, toName: p.name || undefined, fromName: event.title, tenantId: event.tenant_id, subject: `${event.title}: ${subject}`,
         html: mail(event, subject, lines, { href: portalUrl(event), label: 'Open my vendor page' }) });
     }
   } catch (e) { reportError(e, { kind: 'supplier-notify' }); }
@@ -188,7 +188,7 @@ export async function notifyOrganizer(db, event, { money = false, subject, lines
   try {
     const roles = money ? ['owner', 'admin', 'finance'] : ['owner', 'admin'];
     const { rows } = await db.query(`SELECT email, first_name FROM users WHERE tenant_id = $1 AND role = ANY($2) AND is_active`, [event.tenant_id, roles]);
-    const href = `${dashboardOrigin()}/vendors?event=${event.id}${path}`;
+    const href = `${dashboardOrigin(event.tenant_id)}/vendors?event=${event.id}${path}`;
     for (const u of rows) {
       await sendRawEmail({ toEmail: u.email, toName: u.first_name || undefined, fromName: 'evenclo', subject: `${event.title}: ${subject}`,
         html: mail(event, subject, lines, { href, label: 'Open Vendors' }) });
@@ -298,7 +298,7 @@ export async function runSupplierDigest(pool) {
     if (!tasks.length && !pays.length) continue;
     const lines = [...tasks.map((t) => `Task: ${t.title}${t.due_at ? ' · due ' + new Date(t.due_at).toISOString().slice(0, 10) : ''}`),
       ...pays.map((x) => `Payment: ${x.label} · ${x.status}`)];
-    const r = await sendRawEmail({ toEmail: p.email, toName: p.name || undefined, fromName: e.title, subject: `${e.title}: your vendor summary`,
+    const r = await sendRawEmail({ toEmail: p.email, toName: p.name || undefined, fromName: e.title, tenantId: e.tenant_id, subject: `${e.title}: your vendor summary`,
       html: mail(e, 'Your open items', lines, { href: portalUrl(e), label: 'Open my vendor page' }) });
     if (r?.ok) sent++;
   }

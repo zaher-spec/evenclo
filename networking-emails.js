@@ -44,7 +44,7 @@ export async function sendConnectionRequest({ pool, event, to, fromName, fromHea
     note_block: note ? `<blockquote style="margin:14px 0;padding:12px 16px;background:#faf9fc;border-inline-start:3px solid ${event.primary_color || '#6c47ff'};border-radius:8px;color:#2a2140;">${esc(note)}</blockquote>` : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email, fromName: event.title,
+    toEmail: to.email, toName: to.name || to.email, fromName: event.title, tenantId: event.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,

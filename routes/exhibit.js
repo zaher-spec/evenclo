@@ -5,6 +5,7 @@
 // tickets — this route builds the order, then hands off to the same adapters and
 // settles through the same webhook.
 
+import { requestOrigin } from '../lib/client-hosts.js';
 import express from 'express';
 import crypto from 'crypto';
 import { resolveEvent, isEmail } from '../auth.js';
@@ -92,8 +93,7 @@ export default function exhibitRoutes(pool) {
   const withEvent = resolveEvent(pool);
 
   function publicOrigin(req) {
-    const host = req.get('x-forwarded-host') || req.get('host');
-    return host ? `https://${host}` : '';
+    return requestOrigin(req);
   }
 
   // Short, human-quotable, unambiguous. No I/O/0/1 -- these get transcribed by

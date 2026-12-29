@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { t, tf, dirFor } from './i18n.js';
+import { clientSender, showsPoweredBy } from './lib/client-hosts.js';
 
 const MANDRILL_API_URL = 'https://mandrillapp.com/api/1.0/messages/send.json';
 
@@ -21,7 +22,7 @@ export async function generateQrCodePng(qrCodeValue) {
   });
 }
 
-function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en', groupLink = null, groupSize = 0, shareLink = null }) {
+function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, lang = 'en', groupLink = null, groupSize = 0, shareLink = null, poweredBy = true }) {
   // T() returns our own dictionary copy (or the English source), never user
   // input, so it is not escaped — escaping it would only turn apostrophes into
   // entities. Everything from the event or registrant still goes through
@@ -74,11 +75,11 @@ function buildConfirmationHtml({ fullName, eventTitle, eventVenue, eventDate, la
               </p>` : ''}
             </td>
           </tr>
-          <tr>
+          ${poweredBy ? `<tr>
             <td style="padding:16px 32px; border-top:1px solid #e3e0ea; text-align:center;">
               <span style="color:#999; font-size:11px;">Powered by evenclo.</span>
             </td>
-          </tr>
+          </tr>` : ''}
         </table>
       </td>
     </tr>
@@ -117,10 +118,13 @@ export async function sendConfirmationEmail({
   // "I'm attending" on LinkedIn / X (routes/share.js#shareLinkFor); null when
   // the event has sharing off or no platform is connected.
   shareLink = null,
+  // The event's tenant: its verified white-label address, if any (see sendRawEmail).
+  tenantId = null,
 }) {
   const apiKey = process.env.MANDRILL_API_KEY;
-  const fromEmail = process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com';
-  const fromName = process.env.MANDRILL_FROM_NAME || 'evenclo.';
+  const own = clientSender(tenantId);
+  const fromEmail = own?.from_email || process.env.MANDRILL_FROM_EMAIL || 'no-reply@evenclo.com';
+  const fromName = own?.from_name || process.env.MANDRILL_FROM_NAME || 'evenclo.';
 
   if (!apiKey) {
     console.error('sendConfirmationEmail: MANDRILL_API_KEY not set, skipping email send');
@@ -131,7 +135,7 @@ export async function sendConfirmationEmail({
     const qrPng = await generateQrCodePng(qrCodeValue);
     const qrBase64 = qrPng.toString('base64');
 
-    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang, groupLink, groupSize, shareLink });
+    const html = buildConfirmationHtml({ fullName: toName, eventTitle, eventVenue, eventDate, lang, groupLink, groupSize, shareLink, poweredBy: showsPoweredBy(tenantId) });
 
     const body = {
       key: apiKey,
@@ -140,6 +144,7 @@ export async function sendConfirmationEmail({
         subject: `${t(lang, "You're registered for")} ${eventTitle}`,
         from_email: fromEmail,
         from_name: fromName,
+        ...(own?.reply_to ? { headers: { 'Reply-To': own.reply_to } } : {}),
         to: [{ email: toEmail, name: toName, type: 'to' }],
         images: [
           {

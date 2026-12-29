@@ -7,7 +7,7 @@
 import { sendRawEmail, getEventTemplate } from './email-templates.js';
 import { emailShell, eventOrigin, withLang } from './exhibitor-emails.js';
 import { mergeInvite as merge } from './invitations.js';
-import { baseDomain } from './lib/deployment.js';
+import { dashboardOrigin } from './lib/deployment.js';
 import { t, tf, localeFor, emailLang } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,7 +42,7 @@ export async function sendSpeakerPortalLink({ pool, event, to, token, expiresAt,
     : sessionCount ? tf(L, 'your {n} sessions', { n: sessionCount }) : t(L, 'your sessions');
   const vars = { event_title: esc(event.title), sessions: esc(sessions) };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,
@@ -61,9 +61,9 @@ export async function sendSpeakerPortalLink({ pool, event, to, token, expiresAt,
 // It carries the note in full: the whole point is that the organizer can decide
 // from their phone whether it needs them now, without signing in.
 export async function sendChangeRequestFiled({ event, to, speakerName, sessionTitle, note }) {
-  const url = `https://dashboard.${baseDomain()}/program.html?event=${encodeURIComponent(event.id)}&tab=agenda`;
+  const url = `${dashboardOrigin(event.tenant_id)}/program.html?event=${encodeURIComponent(event.id)}&tab=agenda`;
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: `${speakerName} asked for a change — ${sessionTitle}`,
     html: emailShell({
       event,

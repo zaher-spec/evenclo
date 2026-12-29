@@ -1178,7 +1178,7 @@ export default function registrantsRoutes(pool) {
 
       if (test_to) {
         const fake = { full_name: 'Test Attendee', email: test_to, qr_code: 'TEST-QR', attendee_type_name: 'General', seat_label: 'A1' };
-        const r = await sendRawEmail({ toEmail: test_to, toName: 'Test', fromName: ev.title,
+        const r = await sendRawEmail({ toEmail: test_to, toName: 'Test', fromName: ev.title, tenantId: ev.tenant_id,
           subject: '[TEST] ' + renderMergeTags(tpl.subject, fake, ev),
           html: renderMergeTags(tpl.body_html, fake, ev), qrCodeValue: fake.qr_code });
         return res.json({ test: true, sent: r.ok !== false ? 1 : 0, failed: r.ok === false ? 1 : 0, error: r.error });
@@ -1206,7 +1206,7 @@ export default function registrantsRoutes(pool) {
       for (const reg of regs) {
         const lang = reg.lang === 'ar' && arTpl ? 'ar' : 'en';
         const v = lang === 'ar' ? arTpl : tpl;
-        const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name, fromName: ev.title,
+        const r = await sendRawEmail({ toEmail: reg.email, toName: reg.full_name, fromName: ev.title, tenantId: ev.tenant_id,
           subject: renderMergeTags(v.subject, reg, ev),
           html: dirWrap(renderMergeTags(v.body_html, reg, ev), lang), qrCodeValue: reg.qr_code });
         await logComm(ev.id, reg.id, 'campaign:' + tpl.name, renderMergeTags(v.subject, reg, ev), r, req.user.id);

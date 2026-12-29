@@ -90,11 +90,18 @@ export function readToken(req) {
   const auth = req.headers?.authorization;
   if (!token && auth && auth.startsWith('Bearer ')) token = auth.slice(7);
   if (!token) return null;
+  let payload;
   try {
-    return jwt.verify(token, getJwtSecret());
+    payload = jwt.verify(token, getJwtSecret());
   } catch {
     return null;
   }
+  // On a client's own domain (lib/white-label.js sets req.clientHost) only that
+  // tenant's people are signed in: another tenant's user or an evenclo employee
+  // reads as signed out there, whatever cookie or Bearer token they bring.
+  const ch = req.clientHost;
+  if (ch && (payload.type === 'employee' || (payload.type === 'tenant_user' && payload.tenant_id !== ch.tenant_id))) return null;
+  return payload;
 }
 
 // ---------- route guards ----------
@@ -295,6 +302,7 @@ export const RESERVED_SUBDOMAINS = new Set([
   'status',
   'mail',
   'blog',
+  'custom', // the CNAME target client domains point at (lib/white-label.js)
   'eventhub', // EventHub: evenclo's directory of agencies and freelancers (routes/eventhub.js)
   // Staging lives at *.dev.evenclo.com. Production's own wildcard DNS still
   // matches the bare `dev.evenclo.com`, so without this an event could claim
@@ -344,7 +352,22 @@ export function resolveEvent(pool, fallbackEventId) {
         // If header event not found, fall through to subdomain resolution
       }
 
-      // 2. Subdomain resolution (existing logic)
+      // 2. A client's own domain (white label). lib/white-label.js already
+      // matched the host to a tenant and, where there is one, an event of THAT
+      // tenant; the tenant_id in the query keeps it that way.
+      if (req.clientHost) {
+        const { event_id, tenant_id } = req.clientHost;
+        if (event_id) {
+          const { rows } = await pool.query(`${EVENT_SELECT} WHERE e.id = $1 AND e.tenant_id = $2`, [event_id, tenant_id]);
+          if (rows.length) { attachEvent(req, rows[0], true); return next(); }
+        }
+        // No event here (the dashboard host, an unknown label): static files
+        // still serve, and every page route already guards on isEventSubdomain.
+        if (!req.path.startsWith('/api')) return next();
+        return res.status(404).json({ error: 'Event not found' });
+      }
+
+      // 3. Subdomain resolution (existing logic)
       let slug = null;
       const host = (req.hostname || '').toLowerCase();
       // Only treat this as a tenant subdomain if it's literally

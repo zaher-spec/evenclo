@@ -11,6 +11,7 @@
 // envelope routes/reports.js returns, so reports.html's chart renderer draws
 // them unmodified.
 
+import { eventLinks } from '../lib/deployment.js';
 import express from 'express';
 import { roleGate, can, ownRoutes } from '../auth.js';
 import { csvRow } from '../lead-retrieval.js';
@@ -85,7 +86,7 @@ export default function surveysAdminRoutes(pool) {
           `SELECT id, title, starts_at FROM sessions WHERE event_id = $1
            ORDER BY starts_at NULLS LAST, sort_order`, [ev.id]),
       ]);
-      res.json({ event: ev, surveys: surveys.rows, sessions: sessions.rows });
+      res.json({ event: { ...ev, ...eventLinks(req, ev) }, surveys: surveys.rows, sessions: sessions.rows });
     } catch (e) { next(e); }
   });
 

@@ -637,7 +637,27 @@ function renderWorkforce() {
     </label>
     <p style="font-size:12.5px;color:#6f6591;margin:0;">
       Adds Vendors to every event's sidebar and opens the vendor portal at /vendor. Turning it off hides both; no data is deleted.
-    </p>`;
+    </p>
+    <label style="display:flex;align-items:center;gap:10px;cursor:pointer;padding:10px 0;">
+      <input type="checkbox" id="white-label-on" ${activeTenant.white_label ? 'checked' : ''} />
+      <span>Turn on white label for this tenant</span>
+    </label>
+    <p style="font-size:12.5px;color:#6f6591;margin:0;">
+      Adds Your domain to Settings: their own web and email addresses, and their own attendee app. Turning it off puts every link and email back on evenclo within a minute; no data is deleted.
+    </p>
+    <div id="white-label-info"></div>`;
+  document.getElementById('white-label-on').addEventListener('change', async (e) => {
+    const enabled = e.target.checked;
+    try {
+      const r = await api(`/tenants/${activeTenant.id}/white-label`, { method: 'PATCH', body: { enabled } });
+      activeTenant.white_label = r.white_label;
+      const t = tenants.find(x => x.id === activeTenant.id);
+      if (t) t.white_label = r.white_label;
+      showToast(enabled ? 'White label on' : 'White label off');
+      loadWhiteLabel();
+    } catch (err) { e.target.checked = !enabled; showToast(err.message); }
+  });
+  loadWhiteLabel();
   document.getElementById('suppliers-on').addEventListener('change', async (e) => {
     const enabled = e.target.checked;
     try {
@@ -657,6 +677,32 @@ function renderWorkforce() {
       if (t) t.workforce_enabled = r.workforce_enabled;
       showToast(enabled ? 'Workforce on' : 'Workforce off');
     } catch (err) { e.target.checked = !enabled; showToast(err.message); }
+  });
+}
+
+// Where a tenant's domains stand, and the identifiers of their app build.
+async function loadWhiteLabel() {
+  const box = document.getElementById('white-label-info'), id = activeTenant.id;
+  if (!activeTenant.white_label) { box.innerHTML = ''; return; }
+  let d;
+  try { d = await api(`/tenants/${id}/white-label`); } catch (err) { box.textContent = err.message; return; }
+  if (activeTenant.id !== id) return;
+  const line = (name, state, err) => `<li><b>${escapeHtml(name)}</b>: ${escapeHtml(state)}${err ? `. ${escapeHtml(err)}` : ''}</li>`;
+  const items = d.domains.map(x => line(x.hostname, `${x.status}${x.cert_state ? ', certificate ' + x.cert_state.toLowerCase() : ''}`, x.last_error));
+  if (d.email) items.push(line(d.email.from_email, d.email.verified ? 'verified' : 'pending', d.email.last_error));
+  const a = d.app, field = (k, label) => `<label>${label}</label><input type="text" name="${k}" value="${escapeHtml(a[k] || '')}" />`;
+  box.innerHTML = `<ul style="font-size:13px;margin:10px 0 0 18px;">${items.join('') || '<li>No domains added yet.</li>'}</ul>` + (a ? `
+    <form id="wl-app" style="margin-top:14px;">
+      <p style="font-size:13px;"><b>${escapeHtml(a.app_name)}</b>, ${a.mode === 'single' ? 'one event' : 'all their events'}. App key: <code>${escapeHtml(a.app_key)}</code></p>
+      ${field('scheme', 'Link scheme')}${field('android_package', 'Android package')}${field('android_cert_sha256', 'Android signing certificate SHA-256')}${field('ios_app_id', 'iOS app ID (TEAMID.bundle)')}
+      <label>Status</label><select name="store_status">${['requested', 'building', 'in_review', 'live'].map(s => `<option ${s === a.store_status ? 'selected' : ''}>${s}</option>`).join('')}</select>
+      <button class="btn-primary" type="submit" style="margin-top:10px;">Save app details</button>
+    </form>` : '');
+  const form = document.getElementById('wl-app');
+  if (form) form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api(`/tenants/${id}/white-label/app`, { method: 'PATCH', body: Object.fromEntries(new FormData(form)) }); showToast('App details saved'); }
+    catch (err) { showToast(err.message); }
   });
 }
 

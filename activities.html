@@ -277,7 +277,7 @@ async function load(){
       // the server's EVENT_ID fallback resolve it — building "myevent." there
       // printed a code nobody could load.
       const base = location.hostname.split('.').slice(1).join('.');
-      SLUG = ev.slug && base ? 'https://'+ev.slug+'.'+base : location.origin;
+      SLUG = ev.slug && base ? ev.site : location.origin;
     }
   } catch(e){}
   try {

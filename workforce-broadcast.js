@@ -62,7 +62,7 @@ export async function deliverBroadcast(pool, ev, b, people) {
     if (b.channels.includes('email')) {
       if (!p.email) out.email = 'skipped: no email';
       else {
-        const r = await sendRawEmail({ toEmail: p.email, toName: p.full_name, fromName: ev.title, subject: b.subject, html: emailHtml(ev, b, link, p.lang) });
+        const r = await sendRawEmail({ toEmail: p.email, toName: p.full_name, fromName: ev.title, tenantId: ev.tenant_id, subject: b.subject, html: emailHtml(ev, b, link, p.lang) });
         out.email = r.ok ? 'sent' : `failed: ${String(r.error).slice(0, 200)}`;
       }
     }

@@ -12,6 +12,11 @@
 import express from 'express';
 import { assetLinks, appleAppSiteAssociation, APP_SCHEME } from '../app-links.js';
 import { eventOrigin } from '../lib/deployment.js';
+import { brandedApp, clientEventBySlug } from '../lib/client-hosts.js';
+
+// On a client's own host: that client's app, or an empty row that vouches for
+// nothing. Null on evenclo's hosts, where the app is evenclo's.
+const hostApp = (req) => (req.clientHost ? brandedApp(req.clientHost.tenant_id) || {} : null);
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -25,7 +30,7 @@ function destination({ e, d, t }) {
   if (!/^[a-z0-9-]{1,63}$/.test(slug)) return null;
   let path = String(d || '/');
   if (!path.startsWith('/') || path.startsWith('//')) path = '/';
-  const url = eventOrigin({ slug }, path);
+  const url = eventOrigin(clientEventBySlug(slug) || { slug }, path);
   return t ? url + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(t) : url;
 }
 
@@ -35,11 +40,11 @@ export default function appLinksRoutes() {
   // Must be served as application/json, and must not redirect. Apple fetches
   // this path with no extension, so it cannot be a .json file on disk.
   router.get('/.well-known/apple-app-site-association', (req, res) => {
-    res.type('application/json').send(JSON.stringify(appleAppSiteAssociation()));
+    res.type('application/json').send(JSON.stringify(appleAppSiteAssociation(hostApp(req))));
   });
 
   router.get('/.well-known/assetlinks.json', (req, res) => {
-    res.type('application/json').send(JSON.stringify(assetLinks()));
+    res.type('application/json').send(JSON.stringify(assetLinks(hostApp(req))));
   });
 
   // The link that goes in emails and WhatsApp once APP_LINK_HOST is set.
@@ -56,10 +61,11 @@ export default function appLinksRoutes() {
     // hop — which is most attendees, and they must not pay for a feature that
     // cannot apply to them.
     const android = /Android/i.test(String(req.headers['user-agent'] || ''));
-    if (!android) return res.redirect(302, to);
+    const app = hostApp(req);
+    if (!android || (app && !app.scheme)) return res.redirect(302, to);
 
     const t = String(req.query.t || '');
-    const scheme = `${APP_SCHEME}://o?t=${encodeURIComponent(t)}`;
+    const scheme = `${app ? app.scheme : APP_SCHEME}://o?t=${encodeURIComponent(t)}`;
 
     // Try the custom scheme first: it needs no verification, so it works on a
     // sideloaded build whose fingerprint never matched or where the user turned
@@ -77,7 +83,7 @@ export default function appLinksRoutes() {
  a{color:#8b6bd0;font-weight:700;text-decoration:none}
  .b{background:#624185;color:#fff;padding:12px 22px;border-radius:10px}
 </style></head><body>
-<p>Opening the evenclo app…</p>
+<p>Opening the ${app ? esc(app.app_name) : 'evenclo'} app…</p>
 <a class="b" href="${esc(scheme)}">Open the app</a>
 <a href="${esc(to)}">Continue in the browser</a>
 <script>

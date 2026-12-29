@@ -21,6 +21,7 @@
 // that nobody scanned anything — captured_by stays NULL, which is exactly what
 // "they came to us" means.
 
+import { requestOrigin } from '../lib/client-hosts.js';
 import express from 'express';
 import multer from 'multer';
 import { resolveEvent } from '../auth.js';
@@ -448,7 +449,7 @@ export default function exhibitorProductsRoutes(pool) {
           amount: Number(order.total), merchantOrderId: order.id,
           buyer: { full_name: me.full_name, email: me.email, phone: me.phone },
           items: totals.items.map(li => ({ ticket_name: li.product_name, unit_price: li.unit_price, quantity: li.quantity })),
-          origin: `https://${req.get('x-forwarded-host') || req.get('host')}`,
+          origin: requestOrigin(req),
         });
         await pool.query(`UPDATE exhibitor_orders SET provider_ref = $2, updated_at = now() WHERE id = $1`,
           [order.id, checkout.provider_ref]);

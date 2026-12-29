@@ -771,7 +771,7 @@ async function notify(pool, event, m, kind) {
       // Attendees carry their personal link; exhibitors sign in to the portal.
       const url = appLink(event, `/meetings?m=${m.id}${L === 'ar' ? '&lang=ar' : ''}`, p.qr_code);
       sendRawEmail({
-        toEmail: p.email, toName: p.name, fromName: event.title,
+        toEmail: p.email, toName: p.name, fromName: event.title, tenantId: event.tenant_id,
         subject: merge(tpl.subject, vars),
         html: emailShell({ event, lang: L, heading: t(L, dflt.heading), body: merge(tpl.body_html, vars), cta: t(L, 'Open my meetings'), ctaUrl: url }),
       }).then(r => { if (!r.ok) console.error('meeting email', p.email, r.error); })
@@ -928,7 +928,7 @@ async function sendRegistrationSummary(pool, event, attendee, booked, missed) {
 
   const url = appLink(event, L === 'ar' ? '/meetings?lang=ar' : '/meetings', attendee.qr_code);
   const r = await sendRawEmail({
-    toEmail: attendee.email, toName: attendee.name, fromName: event.title,
+    toEmail: attendee.email, toName: attendee.name, fromName: event.title, tenantId: event.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L, heading: t(L, booked.length ? 'Your meetings are requested' : 'About your meeting picks'),

@@ -62,7 +62,6 @@ td.num { text-align:end; font-variant-numeric:tabular-nums; }
 
 <script>
 'use strict';
-const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 const DASH='/dashboard/api';
 const eventId=new URLSearchParams(location.search).get('event');
 const $=id=>document.getElementById(id);
@@ -88,7 +87,7 @@ let picker=null;
 async function detail(){
   const o=OFFERS.find(x=>x.id===current);
   if(!o){ $('detail').innerHTML=''; return; }
-  const url=`https://${EVENT.slug}.${BASE_DOMAIN}/offer/${o.id}`;
+  const url=`${EVENT.site}/offer/${o.id}`;
   const addons=TICKETS.filter(t=>t.sold_as==='addon'), regs=TICKETS.filter(t=>t.sold_as!=='addon');
   const tick=t=>`<label class="tk"><input type="checkbox" data-t="${esc(t.id)}"${o.ticket_ids.includes(t.id)?' checked':''}>
     <span style="flex:1;"><b>${esc(t.name)}</b> ${t.disabled?'<span class="tag">Off</span>':''}

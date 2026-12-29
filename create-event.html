@@ -425,8 +425,8 @@ async function createEvent(withInvites) {
   // success
   $('succ-name').textContent = event.title;
   $('succ-sub').innerHTML = `Nice — <b>${esc(event.title)}</b> is ready${logoWarn}.`;
-  $('succ-view').href = `https://${event.slug}.${BASE_DOMAIN}/`;
-  $('succ-admin').href = `https://${event.slug}.${BASE_DOMAIN}/admin.html`;
+  $('succ-view').href = event.site + '/';
+  $('succ-admin').href = event.admin_url;
   let sum = '';
   if (invites.length) {
     sum = `Invited ${sent} teammate${sent === 1 ? '' : 's'}${sent ? ' — they\'ll get an email to set a password.' : '.'}`;

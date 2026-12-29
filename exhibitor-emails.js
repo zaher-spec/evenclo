@@ -290,7 +290,7 @@ export async function sendExhibitorOtp({ pool, event, to, code, minutes, lang })
   const tpl = await getEventTemplate(pool, event.id, 'exhibitor_signin_code', DEFAULT_SIGNIN_CODE_TEMPLATE, L);
   const vars = { event_title: esc(event.title), code: esc(code) };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -312,7 +312,7 @@ export async function sendApplicationReceived({ pool, event, to, companyName, pa
   const tpl = await getEventTemplate(pool, event.id, 'exhibitor_application_pending', DEFAULT_APPLICATION_PENDING_TEMPLATE, L);
   const vars = { company_name: esc(companyName), package_name: esc(packageName), event_title: esc(event.title) };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -335,7 +335,7 @@ export async function sendApplicationApproved({ pool, event, to, companyName, pa
     booth_line: boothLine(boothCode, L),
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -354,7 +354,7 @@ export async function sendApplicationRejected({ pool, event, to, companyName, pa
     note_line: note ? ` ${esc(t(L, note))}` : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -391,7 +391,7 @@ export async function sendRebookInvite({ pool, event, to, companyName, lastEvent
     last_event: esc(lastEvent || t(L, 'a previous event')),
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -465,7 +465,7 @@ export async function sendDueRequirementReminders(pool, { withinDays = 14, every
     try {
       for (const c of contacts) {
         await sendRawEmail({
-          toEmail: c.email, toName: c.name || t0.company_name,
+          toEmail: c.email, toName: c.name || t0.company_name, tenantId: t0.event?.tenant_id,
           subject: merge(tpl.subject, vars),
           html: shell({ event: t0.event, lang: L, heading: t(L, overdue ? 'This one is late' : 'Coming up'), body: merge(tpl.body_html, vars) }),
         });
@@ -494,7 +494,7 @@ export async function sendSubmissionReviewed({ pool, event, to, companyName, lab
     note_line: note ? `<p><strong>${t(L, 'What needs changing:')}</strong> ${esc(note)}</p>` : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -517,7 +517,7 @@ export async function sendBoothConfirmed({ pool, event, to, companyName, package
     deadline_line: due ? `<p>${tf(L, 'Your first deadline is {when}.', { when: `<strong>${esc(due)}</strong>` })}</p>` : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -539,7 +539,7 @@ export async function sendTransferReceived({ pool, event, to, companyName, refer
     reference_line: reference ? tf(L, ' for reference {ref}', { ref: `<strong>${esc(reference)}</strong>` }) : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({ event, lang: L, heading: t(L, 'Receipt received'), body: merge(tpl.body_html, vars) }),
   });
@@ -555,7 +555,7 @@ export async function sendLeadCaptureLink({ pool, event, to, companyName, captur
   const tpl = await getEventTemplate(pool, event.id, 'exhibitor_lead_capture', DEFAULT_LEAD_CAPTURE_TEMPLATE, L);
   const vars = { company_name: esc(companyName), event_title: esc(event.title) };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -597,7 +597,7 @@ export async function sendStaffBadgeReady({ pool, event, to, companyName, qrCode
   const webUrl = portalUrlFor(event, token, L);
   const appUrl = appLinkFor(event, token, 'password');
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || companyName,
+    toEmail: to.email, toName: to.name || companyName, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     qrCodeValue: qrCode,
     html: shell({
@@ -631,7 +631,7 @@ export async function sendExhibitorLoginLink({ pool, event, to, token, expiresAt
   const tpl = await getEventTemplate(pool, event.id, 'exhibitor_login_link', DEFAULT_LOGIN_LINK_TEMPLATE, L);
   const vars = { event_title: esc(event.title), app_link: appAnchor(event, appUrl, t(L, 'Open in the app')) };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,
@@ -665,7 +665,7 @@ export async function sendExhibitorPasswordLink({ pool, event, to, token, expire
     app_link: appAnchor(event, appUrl, t(L, 'tap here to set it in the app')),
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: shell({
       event, lang: L,

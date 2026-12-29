@@ -2,6 +2,7 @@
 // Server-side renderer for the structured event landing page system.
 // Exports: renderPage, renderPageHtml, loadPage, hasSectionPages, seedDefaultTemplate
 
+import { showsPoweredBy } from './lib/client-hosts.js';
 import { getTemplate, DEFAULT_TEMPLATE_KEY } from './templates/site-templates.js';
 import { t, fontFor, localeFor, mergeI18n, localize } from './i18n.js';
 import { scriptJson } from './script-json.js';
@@ -1280,7 +1281,7 @@ function renderFooter(content, event) {
     <div class="evc-container evc-footer-bottom-inner">
       <span>&copy; ${new Date().getFullYear()} ${escapeHtml(T(event.title||'Event'))}. ${escapeHtml(T('All rights reserved.'))}</span>
       ${legal ? `<span class="evc-footer-legal">${legal}</span>` : ''}
-      <span class="evc-powered"><a href="https://evenclo.com" target="_blank" rel="noopener noreferrer">${escapeHtml(T('Powered by evenclo'))}</a></span>
+      ${showsPoweredBy(event.tenant_id) ? `<span class="evc-powered"><a href="https://evenclo.com" target="_blank" rel="noopener noreferrer">${escapeHtml(T('Powered by evenclo'))}</a></span>` : ''}
     </div>
   </div>
 </footer>`;

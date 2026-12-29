@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Your domain — evenclo.</title>
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+.wrap { max-width:900px; margin:0 auto; padding:20px 16px 60px; }
+.card { background:var(--cd); border:1px solid var(--bd); border-radius:12px; padding:20px; margin-bottom:16px; }
+.card h2 { font-size:16px; font-weight:600; margin-bottom:4px; }
+.sub { color:var(--tx2); font-size:13.5px; line-height:1.55; margin-bottom:14px; max-width:68ch; }
+label { display:block; font-size:12.5px; font-weight:600; color:var(--tx2); margin:0 0 5px; }
+.row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; margin-bottom:12px; }
+.row > div { flex:1; min-width:200px; }
+.row > .fit { flex:0 0 auto; min-width:0; }
+input:not([type=checkbox]), select { width:100%; min-height:40px; padding:9px 11px; font:inherit; font-size:13.5px; }
+.btn { min-height:38px; padding:8px 14px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; }
+.btn:disabled { opacity:.6; cursor:default; }
+.item { border-top:1px solid var(--bd); padding:16px 0; }
+.item-head { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+.item-head b { font-size:14.5px; overflow-wrap:anywhere; }
+.item-head .sp { flex:1; }
+.what { color:var(--tx2); font-size:13px; margin-top:4px; }
+.err { color:var(--wn); font-size:13px; line-height:1.5; margin-top:8px; }
+.recs { width:100%; border-collapse:collapse; margin-top:12px; font-size:12.5px; }
+.recs th { text-align:left; font-weight:600; color:var(--tx2); padding:6px 8px 6px 0; }
+.recs td { border-top:1px solid var(--bd); padding:8px 8px 8px 0; vertical-align:top; }
+.recs code { overflow-wrap:anywhere; font-size:12.5px; }
+.recs .note { color:var(--tx2); margin-top:4px; line-height:1.5; }
+[hidden] { display:none !important; }
+.scroll { overflow-x:auto; }
+.check { display:flex; gap:10px; align-items:center; font-weight:500; font-size:13.5px; color:var(--tx); cursor:pointer; margin:0; }
+.check input { width:auto; }
+#toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--tx); color:var(--cd); padding:10px 18px; border-radius:9px; font-size:13px; font-weight:600; opacity:0; pointer-events:none; transition:opacity .2s; z-index:100; }
+#toast.on { opacity:1; }
+</style>
+<link rel="stylesheet" href="/dashboard-skin.css" />
+</head>
+<body class="tx">
+<script src="/shell.js"></script>
+<div class="topbar"><div class="tx-head"><h1 class="tx-title">Your domain</h1><p class="tx-sub">Run your event sites, dashboard, email and app under your own name.</p></div></div>
+<div class="wrap" id="wrap"><div class="card"><p class="sub">Loading…</p></div></div>
+<div id="toast" role="status"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastT, D = null, EVENTS = [];
+function toast(m){ const el=$('toast'); el.textContent=m; el.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>el.classList.remove('on'),3600); }
+async function api(path, method='GET', body){
+  const r = await fetch('/dashboard/api'+path, { method, credentials:'include', headers:{'Content-Type':'application/json'}, body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 204) return null;
+  const d = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(d.error || 'Something went wrong. Try again.');
+  return d;
+}
+const KIND = {
+  root:      { label:'Main domain', eg:'yourcompany.com', what:d => 'Opens ' + (eventName(d.event_id) || 'no event yet') + ' at the main address, and every event at ' + d.hostname + '/event-address.' },
+  wildcard:  { label:'Address for every event', eg:'yourcompany.com', what:d => 'Every event at event-address.' + d.hostname.slice(2) + ', new ones included.' },
+  event:     { label:'One event', eg:'summit.yourcompany.com', what:d => 'Opens ' + (eventName(d.event_id) || 'no event') + '.' },
+  dashboard: { label:'Dashboard', eg:'dashboard.yourcompany.com', what:() => 'Your team signs in here. Accounts from other organizers cannot.' },
+};
+const eventName = id => (EVENTS.find(e => e.id === id) || {}).title;
+const eventOptions = (sel, none) => (none ? `<option value="">${none}</option>` : '') + EVENTS.map(e => `<option value="${esc(e.id)}" ${e.id===sel?'selected':''}>${esc(e.title)}</option>`).join('');
+const status = (ok, bad) => ok ? '<span class="tx-status ok">Live</span>' : bad ? '<span class="tx-status er">Not reachable</span>' : '<span class="tx-status wn">Waiting for DNS</span>';
+const records = rs => `<div class="scroll"><table class="recs"><thead><tr><th>Type</th><th>Name</th><th>Value</th></tr></thead><tbody>${rs.map(r =>
+  `<tr><td>${esc(r.type)}</td><td><code>${esc(r.name)}</code></td><td><code>${esc(r.value)}</code>${r.note ? `<div class="note">${esc(r.note)}</div>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
+
+function domainHtml(d){
+  const live = d.status === 'verified';
+  return `<div class="item">
+    <div class="item-head"><b>${esc(d.hostname)}</b>${status(live, d.status==='failed')}<span class="sp"></span>
+      <button class="btn" data-check="${d.id}">Check now</button><button class="btn" data-remove="${d.id}">Remove</button></div>
+    <p class="what">${esc(KIND[d.kind].what(d))}</p>
+    ${d.kind==='root' ? `<div class="row" style="margin-top:10px"><div><label for="home-${d.id}">Event at the main address</label><select id="home-${d.id}" data-home="${d.id}">${eventOptions(d.event_id,'None')}</select></div></div>` : ''}
+    ${d.last_error ? `<p class="err">${esc(d.last_error)}</p>` : ''}
+    ${live ? `<details class="what"><summary>DNS records</summary>${records(d.records)}</details>` : `<p class="what">Add these records where you manage ${esc(d.hostname.replace('*.',''))}, then check.</p>${records(d.records)}`}
+  </div>`;
+}
+
+function draw(){
+  const m = D.email, a = D.app;
+  $('wrap').innerHTML = `
+  <section class="card"><h2>Web addresses</h2>
+    <p class="sub">Links in emails, QR codes and messages move to your address once it is live. The evenclo addresses keep working and lead to yours.</p>
+    <form id="add" class="row">
+      <div><label for="kind">Use it for</label><select id="kind">${Object.entries(KIND).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join('')}</select></div>
+      <div><label for="host">Domain</label><input id="host" type="text" autocapitalize="none" spellcheck="false" required /></div>
+      <div id="ev-wrap"><label for="ev">Event</label><select id="ev"></select></div>
+      <div class="fit"><button class="btn btn-primary">Add domain</button></div>
+    </form>
+    ${D.domains.map(domainHtml).join('')}
+  </section>
+  <section class="card"><h2>Email address</h2>
+    <p class="sub">Tickets, invitations and reminders go out from this address once it is live. Until then, and if its records ever break, they go out from evenclo's so nobody misses a ticket.</p>
+    <form id="mail">
+      <div class="row"><div><label for="from">Send from</label><input id="from" type="email" placeholder="events@yourcompany.com" required value="${esc(m?.from_email)}" /></div>
+        <div><label for="fname">Sender name</label><input id="fname" type="text" value="${esc(m?.from_name)}" /></div>
+        <div><label for="reply">Replies go to (optional)</label><input id="reply" type="email" value="${esc(m?.reply_to)}" /></div></div>
+      <button class="btn btn-primary">Save</button>
+    </form>
+    ${m ? `<div class="item" style="margin-top:16px"><div class="item-head"><b>${esc(m.domain)}</b>${status(m.verified)}<span class="sp"></span>
+      <button class="btn" id="mail-check">Check now</button><button class="btn" id="mail-remove">Remove</button></div>
+      ${m.last_error ? `<p class="err">${esc(m.last_error)}</p>` : ''}
+      ${m.verified ? `<details class="what"><summary>DNS records</summary>${records(m.records)}</details>` : records(m.records)}</div>` : ''}
+  </section>
+  <section class="card"><h2>Attendee app</h2>
+    <p class="sub">An app with your name and icon, for one event or for all of yours. People see the events they are registered for. evenclo builds it and agrees with you whose store account it goes under.</p>
+    <form id="app"><div class="row">
+      <div><label for="aname">App name</label><input id="aname" type="text" maxlength="30" required value="${esc(a?.app_name)}" /></div>
+      <div><label for="amode">Shows</label><select id="amode"><option value="multi">All your events</option><option value="single" ${a?.mode==='single'?'selected':''}>One event</option></select></div>
+      <div id="aev-wrap"><label for="aev">Event</label><select id="aev">${eventOptions(a?.event_id)}</select></div></div>
+      <button class="btn btn-primary">${a ? 'Save' : 'Request the app'}</button>
+      ${a ? `<p class="what">Status: ${esc(({requested:'requested',building:'being built',in_review:'in store review',live:'live'})[a.store_status])}. A change to what it shows reaches phones at the next sign-in.</p>` : ''}
+    </form>
+  </section>
+  <section class="card"><h2>evenclo's name</h2>
+    <label class="check"><input type="checkbox" id="powered" ${D.hide_powered_by?'checked':''} /> Hide “Powered by evenclo” on event sites and ticket emails</label>
+  </section>`;
+  const kind = () => { const k=$('kind').value; $('host').placeholder=KIND[k].eg; $('ev-wrap').hidden=!(k==='event'||k==='root'); $('ev').innerHTML=eventOptions('', k==='root'?'None':''); };
+  $('kind').onchange = kind; kind();
+  const mode = () => { $('aev-wrap').hidden = $('amode').value !== 'single'; }; $('amode').onchange = mode; mode();
+}
+
+// One request at a time per button; the page redraws from what the server says.
+async function run(btn, fn, done){
+  if (btn) { btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = 'Working…'; }
+  try { const m = await fn(); D = await api('/white-label'); draw(); toast(m || done); }
+  catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t; } }
+}
+$('wrap').addEventListener('submit', e => {
+  e.preventDefault(); const b = e.target.querySelector('.btn-primary');
+  if (e.target.id==='add') run(b, () => api('/white-label/domains','POST',{ kind:$('kind').value, hostname:$('host').value, event_id:$('ev').value||null }).then(()=>{}), 'Domain added. Add its DNS records next.');
+  if (e.target.id==='mail') run(b, () => api('/white-label/email','PUT',{ from_email:$('from').value, from_name:$('fname').value, reply_to:$('reply').value }).then(()=>{}), 'Saved');
+  if (e.target.id==='app') run(b, () => api('/white-label/app','PUT',{ app_name:$('aname').value, mode:$('amode').value, event_id:$('aev').value||null }).then(()=>{}), 'Saved');
+});
+$('wrap').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.check) run(b, async () => (await api(`/white-label/domains/${b.dataset.check}/check`,'POST')).status==='verified' ? 'It is live' : 'Not ready yet');
+  if (b.id==='mail-check') run(b, async () => (await api('/white-label/email/check','POST')).verified ? 'It is live' : 'Not ready yet');
+  // Removing breaks links people already hold, so it takes a second press.
+  if (b.dataset.remove || b.id==='mail-remove') {
+    if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = 'Remove for good?'; return; }
+    run(b, () => api(b.dataset.remove ? `/white-label/domains/${b.dataset.remove}` : '/white-label/email','DELETE'), 'Removed');
+  }
+});
+$('wrap').addEventListener('change', e => {
+  if (e.target.dataset.home) run(null, () => api(`/white-label/domains/${e.target.dataset.home}`,'PATCH',{ event_id:e.target.value||null }).then(()=>{}), 'Saved');
+  if (e.target.id==='powered') run(null, () => api('/white-label','PATCH',{ hide_powered_by:e.target.checked }).then(()=>{}), 'Saved');
+});
+(async () => {
+  try { [D, EVENTS] = await Promise.all([api('/white-label'), api('/events')]); draw(); }
+  catch (e) { $('wrap').innerHTML = `<div class="card"><p class="sub">${esc(e.message)}</p></div>`; }
+})();
+</script>
+</body>
+</html>

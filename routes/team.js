@@ -3,6 +3,7 @@
 // deactivate/reactivate. Invites reuse the password-reset machinery: the new
 // user gets an emailed set-your-password link (their invite_token clears when
 // they set it, which the login flow already understands).
+import { clientDashboardOrigin } from '../lib/client-hosts.js';
 import express from 'express';
 import crypto from 'crypto';
 import { requireTenantUser, roleGate, can, TENANT_ROLES, hashPassword, isEmail, ownRoutes } from '../auth.js';
@@ -32,6 +33,8 @@ export default function teamRoutes(pool) {
   router.use(ownRoutes(router, roleGate(pool, (req, role) => (req.method === 'GET' ? can.admin(role) : can.manageTeam(role)))));
 
   function origin(req) {
+    const own = clientDashboardOrigin(req.user.tenant_id);
+    if (own) return own;
     const host = req.get('x-forwarded-host') || req.get('host');
     return process.env.DASHBOARD_ORIGIN || (host ? `https://${host}` : '');
   }
@@ -79,7 +82,7 @@ export default function teamRoutes(pool) {
       const token = await createResetToken(pool, user.id, 7 * 24 * 60); // 7 days
       const { rows: [inviter] } = await pool.query(`SELECT first_name, last_name FROM users WHERE id = $1`, [req.user.id]);
       const link = `${origin(req)}/reset-password.html?token=${token}`;
-      const r = await sendRawEmail({ toEmail: email, toName: first_name || '', fromName: 'evenclo.',
+      const r = await sendRawEmail({ toEmail: email, toName: first_name || '', fromName: 'evenclo.', tenantId: req.user.tenant_id,
         subject: "You've been invited to an evenclo team",
         html: inviteEmailHtml(link, first_name, [inviter?.first_name, inviter?.last_name].filter(Boolean).join(' '), role) });
       // The privilege-granting act. The middleware writes its floor row too;
@@ -100,7 +103,7 @@ export default function teamRoutes(pool) {
       if (!u) return res.status(404).json({ error: 'No pending invite for that member.' });
       const token = await createResetToken(pool, u.id, 7 * 24 * 60);
       const link = `${origin(req)}/reset-password.html?token=${token}`;
-      const r = await sendRawEmail({ toEmail: u.email, toName: u.first_name || '', fromName: 'evenclo.',
+      const r = await sendRawEmail({ toEmail: u.email, toName: u.first_name || '', fromName: 'evenclo.', tenantId: req.user.tenant_id,
         subject: "You've been invited to an evenclo team", html: inviteEmailHtml(link, u.first_name, '', u.role) });
       res.json(r && r.ok === false ? { ok: false, error: r.error } : { ok: true });
     } catch (e) { next(e); }

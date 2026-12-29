@@ -61,7 +61,7 @@ export const PAGES = {
 export function pageUrl(ev, key) {
   const p = PAGES[key];
   if (!p) return null;
-  return p.admin ? eventOrigin(ev, `/admin#${p.admin}`) : `${dashboardOrigin()}${p.path}?event=${ev.id}`;
+  return p.admin ? eventOrigin(ev, `/admin#${p.admin}`) : `${dashboardOrigin(ev.tenant_id)}${p.path}?event=${ev.id}`;
 }
 
 const str = (v, n = 200) => (typeof v === 'string' ? v.trim().slice(0, n) : '');

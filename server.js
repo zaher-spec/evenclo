@@ -14,6 +14,8 @@ import { fileURLToPath } from 'url';
 
 import { resolveEvent, requireTenantUser, roleGate, readToken } from './auth.js';
 import { baseDomain, isNoCrawlHost } from './lib/deployment.js';
+import { clientHostMiddleware, redirectToClientDomain, recheckWhiteLabel } from './lib/white-label.js';
+import { whiteLabelRoutes, whiteLabelAdminRoutes } from './routes/white-label.js';
 import { isPublicPath } from './lib/public-files.js';
 import { readdirSync } from 'fs';
 import adminRoutes from './routes/admin.js';
@@ -217,12 +219,15 @@ app.set('trust proxy', 2);
 // allowed here and is same-site with the dashboard. See SECURITY-NOTES.md —
 // closing that needs the public pages moved to a separate domain.
 const CORS_EXTRA = parseExtraOrigins(process.env.CORS_ALLOWED_ORIGINS);
-app.use(cors({
+app.use(cors((req, cb) => cb(null, {
   credentials: true,
   // Reject by omitting the header, not by erroring — an error here turns every
   // blocked cross-origin call into a 500 in our logs.
-  origin: (origin, cb) => cb(null, allowedOrigin(origin, CORS_EXTRA)),
-}));
+  origin: allowedOrigin(req.get('origin'), CORS_EXTRA, req.hostname),
+})));
+// A client's own domain (white label): sets req.clientHost, which auth.js reads
+// on every surface, so it comes before all of them.
+app.use(clientHostMiddleware(pool));
 // Dashboard saves carry whole pages and code overrides; the 100kb default 413s
 // them. Public endpoints keep the default. The first parser to run marks the body
 // as read, so the global one below skips these requests.
@@ -252,14 +257,14 @@ app.use((req, res, next) => {
 // Above everything host-specific so no later mount can answer first. Event
 // subdomains and production's other hosts fall through (next) untouched.
 app.get('/robots.txt', (req, res, next) => {
-  if (!isNoCrawlHost(req.hostname)) return next();
+  if (!isNoCrawlHost(req.hostname) && req.clientHost?.kind !== 'dashboard') return next();
   res.type('text/plain').send('User-agent: *\nDisallow: /\n');
 });
 
 // ---------- dashboard subdomain root redirect ----------
 app.get('/', (req, res, next) => {
   const host = (req.hostname || '').toLowerCase();
-  if (host === `dashboard.${baseDomain()}`) {
+  if (host === `dashboard.${baseDomain()}` || req.clientHost?.kind === 'dashboard') {
     return res.redirect('/dashboard');
   }
   // app.* exists only for App Links (/.well-known/*, /o). Its root used to serve
@@ -305,6 +310,7 @@ app.use('/admin/api', auditTrail(pool));
 app.use('/admin/api', adminRoutes(pool));
 app.use('/admin/api', siteCopyAdminRoutes(pool));
 app.use('/admin/api', outreachAdminRoutes(pool));
+app.use('/admin/api', whiteLabelAdminRoutes(pool));   // client domains, email and app, per tenant
 app.use('/admin/api', hubAdminRoutes(pool));          // EventHub: review, search, shortlists, requests, client waitlist
 app.use('/admin/api', beaconFleetAdminRoutes(pool));
 
@@ -320,6 +326,7 @@ app.use('/dashboard/api', pagesRoutes(pool));
 app.use('/dashboard/api', formsRoutes(pool));
 app.use('/dashboard/api', registrantsRoutes(pool));
 app.use('/dashboard/api', teamRoutes(pool));
+app.use('/dashboard/api', whiteLabelRoutes(pool));       // client domains, email and app (per tenant switch)
 app.use('/dashboard/api', programRoutes(pool));
 app.use('/dashboard/api', ticketsAdminRoutes(pool));
 app.use('/dashboard/api', personalizeAdminRoutes(pool));  // consent, landing variants, recovery
@@ -478,6 +485,7 @@ const CRON_JOBS = [
   { path: 'supplier-digest',               run: () => runSupplierDigest(pool) },
   { path: 'outreach',                      run: () => runOutreach(pool) },
   { path: 'eventhub',                      run: () => runHubSweep(pool) },
+  { path: 'white-label',                   run: () => recheckWhiteLabel(pool) },
 ];
 
 // When each job last ran, per job. One shared stamp let Scheduler calling two
@@ -536,6 +544,7 @@ app.use(appLinksRoutes());
 
 // ---------- everything below this line is subdomain-aware ----------
 app.use(resolveEvent(pool, FALLBACK_EVENT_ID));
+app.use(redirectToClientDomain);
 
 // Public-flow language. An explicit ?lang= wins and is remembered in a cookie —
 // that cookie is what carries the language through the registration POST, the
@@ -653,7 +662,7 @@ function trackView(req, pageSlug) {
     let ref = String(req.get('referer') || '').slice(0, 300);
     try { if (ref) ref = new URL(ref).hostname; } catch (e) {}
     // don't count the event's own internal navigation as a referrer
-    if (ref && ref.endsWith(baseDomain())) ref = '';
+    if (ref && (ref.endsWith(baseDomain()) || ref === req.hostname)) ref = '';
     pool.query(
       `INSERT INTO page_views (event_id, page_slug, referrer, utm_source, utm_medium, utm_campaign)
        VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -1392,11 +1401,14 @@ app.get('/register/complete', (req, res, next) => {
 const ROOT_HTML = new Set(readdirSync('.')
   .filter(f => /^[\w-]+\.html$/.test(f) && f !== 'index.html' && isPublicPath(f))
   .map(f => f.slice(0, -5)));
+const STAFF_PAGES = new Set(['admin-dashboard', 'copy-desk', 'eventhub-admin', 'outreach', 'STATUS']);
 app.use((req, res, next) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   const m = /^\/([\w-]+)(\.html)?$/.exec(req.path);
   if (!m || !ROOT_HTML.has(m[1])) return next();
   if (req.isEventSubdomain && m[1] !== 'admin') return next();
+  // evenclo's own staff screens are not part of a client's dashboard.
+  if (req.clientHost && STAFF_PAGES.has(m[1])) return res.status(404).end();
   const query = req.url.slice(req.path.length);
   if (m[2]) return res.redirect(302, '/' + m[1] + query);
   req.url = '/' + m[1] + '.html' + query;

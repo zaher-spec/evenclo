@@ -38,6 +38,7 @@ import { hashToken } from '../packages/sales.js';
 import { issueSpeakerLink } from '../speaker-auth.js';
 import { sendSpeakerPortalLink } from '../speaker-emails.js';
 import { rateLimitMiddleware, clientIp } from '../bot-protection.js';
+import { appScope, inScope } from '../lib/app-scope.js';
 import { accountsByEmail } from './exhibitor-mobile.js';
 import { registrationsByEmail, sessionsFor, sendCode, isDemoPin, CODE_MINUTES } from './attendee-mobile.js';
 
@@ -51,18 +52,25 @@ async function organizer(pool, email) {
   return (await pool.query(`SELECT id, password_hash FROM users WHERE lower(email) = $1 AND COALESCE(is_active, true) LIMIT 1`, [email])).rows[0] || null;
 }
 
-// Every non-organizer role row for an email.
-async function rolesOf(pool, email) {
+// Every non-organizer role row for an email, limited to what this app may show.
+async function rolesOf(pool, req, email) {
+  const scope = await appScope(pool, req);
   const [exhibitors, reviewers, registrants, submitters, speakers] = await Promise.all([
     accountsByEmail(pool, email),
-    pool.query(`SELECT r.*, e.title AS event_title, e.slug AS event_slug, e.timezone AS event_timezone, e.primary_color, e.logo_url
+    pool.query(`SELECT r.*, e.tenant_id, e.title AS event_title, e.slug AS event_slug, e.timezone AS event_timezone, e.primary_color, e.logo_url
                   FROM reviewers r JOIN events e ON e.id = r.event_id WHERE lower(r.email) = $1 AND r.status <> 'disabled'`, [email]).then((x) => x.rows),
     registrationsByEmail(pool, email),
     pool.query(`SELECT * FROM submitters WHERE lower(email) = $1 AND status <> 'disabled'`, [email]).then((x) => x.rows),
     pool.query(`SELECT sp.id, sp.full_name, sp.email, to_jsonb(e.*) AS event FROM speakers sp JOIN events e ON e.id = sp.event_id
                  WHERE lower(sp.email) = $1 ORDER BY e.starts_at DESC NULLS LAST LIMIT 3`, [email]).then((x) => x.rows),
   ]);
-  return { exhibitors, reviewers, registrants, submitters, speakers };
+  const ofEvent = (x) => inScope(scope, x.event.tenant_id, x.event.id);
+  return {
+    scope,
+    exhibitors: exhibitors.filter(ofEvent), registrants: registrants.filter(ofEvent), speakers: speakers.filter(ofEvent),
+    reviewers: reviewers.filter((r) => inScope(scope, r.tenant_id, r.event_id)),
+    submitters: submitters.filter((s) => !scope || s.tenant_id === scope.tenant_id),
+  };
 }
 
 export function methodFor(isOrganizer, roles) {
@@ -98,10 +106,10 @@ async function sessionsOf(pool, req, roles, exhibitorAccounts) {
   }
   out.attendee = sessionsFor(req, roles.registrants);
   for (const s of roles.submitters) {
-    const evs = (await pool.query(`SELECT DISTINCT e.id, e.slug, e.title, e.timezone, e.primary_color, e.logo_url
+    const evs = (await pool.query(`SELECT DISTINCT e.id, e.tenant_id, e.slug, e.title, e.timezone, e.primary_color, e.logo_url
        FROM submissions x JOIN events e ON e.id = x.event_id WHERE x.submitting_author_id = $1`, [s.id])).rows;
     const token = signSubmissionToken('submitter', { id: s.id, tenantId: s.tenant_id });
-    for (const ev of evs) {
+    for (const ev of evs.filter((e) => inScope(roles.scope, e.tenant_id, e.id))) {
       out.submitter.push({ token, submitter_id: s.id, full_name: s.full_name, event_id: ev.id, event_slug: ev.slug,
         event_title: ev.title, event_timezone: ev.timezone, primary_color: ev.primary_color, logo_url: ev.logo_url });
     }
@@ -120,7 +128,7 @@ export default function unifiedAuthRoutes(pool) {
       const email = normEmail(req.body?.email);
       if (!isEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
       const org = await organizer(pool, email);
-      res.json({ method: methodFor(!!org, org ? { exhibitors: [], reviewers: [], registrants: [], submitters: [], speakers: [] } : await rolesOf(pool, email)) });
+      res.json({ method: methodFor(!!org, org ? { exhibitors: [], reviewers: [], registrants: [], submitters: [], speakers: [] } : await rolesOf(pool, req, email)) });
     } catch (e) { next(e); }
   });
 
@@ -136,7 +144,7 @@ export default function unifiedAuthRoutes(pool) {
         }
         return res.status(401).json({ error: WRONG_PASSWORD });
       }
-      const roles = await rolesOf(pool, email);
+      const roles = await rolesOf(pool, req, email);
       const opened = [];
       for (const a of roles.exhibitors) {
         if (a.mode === 'otp') continue;   // an event on codes has retired its passwords
@@ -152,7 +160,7 @@ export default function unifiedAuthRoutes(pool) {
       const email = normEmail(req.body?.email);
       const ok = { ok: true, expires_in_minutes: CODE_MINUTES };
       if (!isEmail(email) || await organizer(pool, email)) return res.json(ok);
-      const roles = await rolesOf(pool, email);
+      const roles = await rolesOf(pool, req, email);
       const codeRole = roles.exhibitors.some((a) => a.mode === 'otp') || roles.reviewers.length || roles.registrants.length || roles.submitters.length;
       if (codeRole) {
         const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
@@ -189,7 +197,7 @@ export default function unifiedAuthRoutes(pool) {
         `UPDATE login_codes SET used_at = now() WHERE lower(email) = $1 AND code_hash = $2 AND used_at IS NULL AND expires_at > now()`,
         [email, hashToken(code)]);
       if (!rowCount && !isDemoPin(email, code)) return res.status(401).json({ error: WRONG_CODE });
-      const roles = await rolesOf(pool, email);
+      const roles = await rolesOf(pool, req, email);
       const sessions = await sessionsOf(pool, req, roles, roles.exhibitors.filter((a) => a.mode === 'otp'));
       if (!count(sessions)) return res.status(404).json({ error: 'That code worked, but this email has nothing to open in the app yet.' });
       res.json({ sessions });

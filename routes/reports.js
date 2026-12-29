@@ -9,6 +9,7 @@
 //
 // Read-only surface: admins and the read-only roles (finance, viewer) both get it.
 
+import { eventLinks } from '../lib/deployment.js';
 import express from 'express';
 import { roleGate, can, ownRoutes } from '../auth.js';
 import { csvRow } from '../lead-retrieval.js';
@@ -671,7 +672,7 @@ export default function reportsRoutes(pool) {
       const ev = await ownEvent(req.params.eventId, req.user.tenant_id);
       if (!ev) return res.status(404).json({ error: 'Event not found' });
       res.json({
-        event: { id: ev.id, title: ev.title, slug: ev.slug },
+        event: { id: ev.id, title: ev.title, slug: ev.slug, ...eventLinks(req, ev) },
         reports: Object.entries(REPORTS).map(([key, d]) => ({
           key, label: d.label, group: d.group, hint: d.hint, filterable: !!d.date_col,
         })),

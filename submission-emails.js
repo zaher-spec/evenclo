@@ -108,7 +108,7 @@ export async function sendAuthorLink({ pool, event, to, token, expiresAt, lang }
   const vars = { event_title: esc(event.title) };
   const when = fmtDate(expiresAt, L);
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,
@@ -131,7 +131,7 @@ export async function sendLoginCode({ pool, event, to, code, minutes, audience, 
     role: t(L, audience === 'reviewer' ? 'reviewer' : 'author'),
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,
@@ -157,7 +157,7 @@ export async function sendSubmissionReceipt({ pool, event, to, submission, call,
     edit_line: deadline ? tf(L, 'You can still edit it until {when}.', { when: esc(deadline) }) : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,
@@ -175,7 +175,7 @@ export async function sendSubmissionReceipt({ pool, event, to, submission, call,
 export async function sendDecisionLetter({ event, to, submission, subject, bodyHtml, token, lang }) {
   const L = emailLang(event, lang);
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: subject || tf(L, 'Decision — {ref}', { ref: submission.reference_code }),
     html: emailShell({
       event, lang: L,
@@ -202,7 +202,7 @@ export async function sendReviewerInvite({ pool, event, to, token, expiresAt, as
     due_line: due ? ' ' + tf(L, 'Reviews are due by {when}.', { when: `<strong>${esc(due)}</strong>` }) : '',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,
@@ -233,7 +233,7 @@ export async function sendReviewerReminder({ pool, event, to, token, pending, du
       + (due ? tf(L, ', due {when}', { when: esc(due) }) : '') + '.',
   };
   return sendRawEmail({
-    toEmail: to.email, toName: to.name || to.email,
+    toEmail: to.email, toName: to.name || to.email, tenantId: event?.tenant_id,
     subject: merge(tpl.subject, vars),
     html: emailShell({
       event, lang: L,

@@ -13,6 +13,7 @@
 //
 // This replaced an Autodesk Platform Services upload/translate flow that was
 // never exercised against real credentials. Models are now just URLs.
+import { eventLinks } from '../lib/deployment.js';
 import express from 'express';
 import { requireTenantUser, roleGate, ownRoutes } from '../auth.js';
 import { signGlbUpload, confirmGlbUpload } from '../glb-upload.js';
@@ -107,11 +108,11 @@ export default function realEstateAdminRoutes(pool) {
         pool.query(`SELECT * FROM real_estate_scenes WHERE project_id=$1 ORDER BY sort_order, name`, [project.id]),
         pool.query(`SELECT * FROM real_estate_units WHERE project_id=$1 ORDER BY building NULLS FIRST, unit_code`, [project.id]),
         pool.query(
-          `SELECT erp.id, erp.event_id, erp.visible, e.title, e.slug
+          `SELECT erp.id, erp.event_id, erp.visible, e.title, e.slug, e.tenant_id
            FROM event_real_estate_projects erp JOIN events e ON e.id=erp.event_id
            WHERE erp.project_id=$1 AND e.tenant_id=$2 ORDER BY e.title`, [project.id, req.user.tenant_id]),
       ]);
-      res.json({ ...project, scenes: scenes.rows, units: units.rows, events: events.rows });
+      res.json({ ...project, scenes: scenes.rows, units: units.rows, events: events.rows.map(e => ({ ...e, ...eventLinks(req, { ...e, id: e.event_id }) })) });
     } catch (e) { next(e); }
   });
 

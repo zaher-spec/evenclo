@@ -165,10 +165,6 @@ import { buildGraph, route, audit, metres, eta, routeSvg, ROUTE_CSS } from '/way
 
 document.head.insertAdjacentHTML('beforeend', `<style>${DECOR_CSS}${PIN_CSS}${ROUTE_CSS}</style>`);
 
-// Staging runs the same image on dev.evenclo.com, so every link to an event
-// must be built from the host we are actually on — a literal evenclo.com here
-// is a staging screen sending someone into production.
-const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
 const EVENT_ID = new URLSearchParams(location.search).get('event');
 
 const state = {
@@ -824,7 +820,7 @@ function renderPublish() {
   document.getElementById('vm-public').checked = !!ev.venue_map_public;
   const link = document.getElementById('public-link');
   if (ev.venue_map_public && ev.slug) {
-    link.href = `${location.protocol}//${ev.slug}.${BASE_DOMAIN}/venue`;
+    link.href = `${ev.site}/venue`;
     link.style.display = '';
   } else link.style.display = 'none';
 }

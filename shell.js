@@ -31,11 +31,14 @@
   // organizer back to production mid-session. Falls back to the current host
   // on localhost, where there is no label to strip.
   const BASE_DOMAIN = location.hostname.split('.').slice(1).join('.') || location.host;
-  const eventOrigin = (ev) => `${location.protocol}//${ev.slug}.${BASE_DOMAIN}`;
+  // The event's admin page. The server sends the address with the event
+  // (GET /events), because on a client's own domain it is not <slug>.<this host>.
+  const adminUrl = (ev) => ev.admin_url || `${location.protocol}//${ev.slug}.${BASE_DOMAIN}/admin`;
   // The dashboard pages live on dashboard.<base>. Admin is on the event's own
   // site, where /program or /venue may be the organizer's public page, so from
   // there every relative dashboard link goes to the dashboard host instead.
-  const ON_EVENT_SITE = location.hostname.includes('.') && !/^dashboard\./.test(location.hostname);
+  const ON_EVENT_SITE = location.hostname.includes('.') && !/^dashboard\./.test(location.hostname)
+    && /^\/admin(\.html)?$/.test(location.pathname) && !new URLSearchParams(location.search).get('event');
   const dash = (h) => (ON_EVENT_SITE && h.startsWith('/') ? `${location.protocol}//dashboard.${BASE_DOMAIN}${location.port ? ':' + location.port : ''}${h}` : h);
   const params = new URLSearchParams(location.search);
   let eventId = params.get('event');
@@ -43,7 +46,7 @@
   let me = null;
 
   const SURFACES = [
-    { key: 'overview',  label: 'Overview',     href: ev => eventOrigin(ev) + '/admin#overview',  roles: ['owner','admin'] },
+    { key: 'overview',  label: 'Overview',     href: ev => adminUrl(ev) + '#overview',  roles: ['owner','admin'] },
     { key: 'insights',  label: 'Insights',     href: ev => `/insights?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer'] },
     { key: 'page',      label: 'Page editor',  href: ev => `/page-editor?event=${ev.id}`,                    roles: ['owner','admin'] },
     { key: 'form',      label: 'Form builder', href: ev => `/form-editor?event=${ev.id}`,                    roles: ['owner','admin'], group: 'Registration' },
@@ -89,7 +92,7 @@
     { key: 'vendors',      label: 'Vendors',     href: ev => `/vendors?event=${ev.id}`,                       roles: ['owner','admin','finance','viewer','checkin'], group: 'On site', when: (ev, me) => !!(me && me.suppliers_enabled) },
     // Per tenant (tenants.workforce_enabled, read off /me), not per event.
     { key: 'workforce',    label: 'Workforce',   href: ev => `/workforce?event=${ev.id}`,                     roles: ['owner','admin','staff_manager','supervisor','viewer'], group: 'On site', when: (ev, me) => !!(me && me.workforce_enabled) },
-    { key: 'email',     label: 'Email editor', href: ev => eventOrigin(ev) + '/admin#email',     roles: ['owner','admin'], group: 'Messages' },
+    { key: 'email',     label: 'Email editor', href: ev => adminUrl(ev) + '#email',     roles: ['owner','admin'], group: 'Messages' },
     { key: 'whatsapp',  label: 'WhatsApp',     href: ev => `/whatsapp?event=${ev.id}`,                        roles: ['owner','admin'], group: 'Messages' },
     { key: 'announcements', label: 'App alerts', href: ev => `/announcements?event=${ev.id}`,                 roles: ['owner','admin'], group: 'Messages' },
     { key: 'app',       label: 'Mobile app',   href: ev => `/app-settings?event=${ev.id}`,                    roles: ['owner','admin'] },
@@ -98,6 +101,7 @@
     // hiring outcomes to report (migration 094).
     { key: 'career',    label: 'Career report', href: ev => `/career-report?event=${ev.id}`,                 roles: ['owner','admin','finance','viewer'], when: ev => !!ev.career_fair },
     { key: 'team',      label: 'Team',         href: ev => `/team?event=${ev.id}`,                           roles: ['owner','admin'], group: 'Settings' },
+    { key: 'white-label', label: 'Your domain', href: ev => `/white-label?event=${ev.id}`,                  roles: ['owner','admin'], group: 'Settings', when: (ev, me) => !!(me && me.white_label) },
     { key: 'webhooks',  label: 'Webhooks',     href: ev => `/webhooks?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Settings' },
     { key: 'meta-ads',  label: 'Meta Ads',     href: ev => `/meta-ads?event=${ev.id}`,                       roles: ['owner','admin'], group: 'Settings' },
     { key: 'real-estate', label: 'Real Estate', href: ev => `/real-estate?event=${ev.id}`,                   roles: ['owner','admin'], group: 'Settings' },
@@ -158,6 +162,7 @@
     if (/career-report\.html/.test(p)) return 'career';
     if (/team\.html/.test(p)) return 'team';
     if (/webhooks\.html/.test(p)) return 'webhooks';
+    if (/white-label\.html/.test(p)) return 'white-label';
     if (/meta-ads\.html/.test(p)) return 'meta-ads';
     if (/real-estate\.html/.test(p)) return 'real-estate';
     if (/(dashboard|create-event)\.html/.test(p)) return 'events';
@@ -553,7 +558,7 @@
     document.body.appendChild(pal);
     document.getElementById('es-home').addEventListener('click', (e) => {
       e.preventDefault();
-      if (eventObj) location.href = eventOrigin(eventObj) + '/admin';
+      if (eventObj) location.href = adminUrl(eventObj);
       else location.href = dash('/dashboard');
     });
     document.getElementById('es-logout').addEventListener('click', async () => {
@@ -668,7 +673,7 @@
           if (r.ok) {
             const all = await r.json();
             eventObj = (all || []).find(e => e.id === eventId) || null;
-            if (eventObj) sessionStorage.setItem('es-ev-' + eventId, JSON.stringify({ id: eventObj.id, title: eventObj.title, slug: eventObj.slug, career_fair: !!eventObj.career_fair }));
+            if (eventObj) sessionStorage.setItem('es-ev-' + eventId, JSON.stringify({ id: eventObj.id, title: eventObj.title, slug: eventObj.slug, career_fair: !!eventObj.career_fair, admin_url: eventObj.admin_url }));
           }
         }
       } catch (e) {}
@@ -693,7 +698,7 @@
     refresh() { boot(); },
     setEvent(ev) {
       if (!ev) return;
-      eventObj = { id: ev.id, title: ev.title, slug: ev.slug, career_fair: !!ev.career_fair };
+      eventObj = { id: ev.id, title: ev.title, slug: ev.slug, career_fair: !!ev.career_fair, admin_url: ev.admin_url };
       eventId = ev.id;
       sessionStorage.setItem('es-ev-' + ev.id, JSON.stringify(eventObj));
       // Called right after a successful in-page login (admin.html) — the

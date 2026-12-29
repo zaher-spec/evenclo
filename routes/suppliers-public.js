@@ -77,7 +77,7 @@ export function supplierPublicRoutes(pool) {
       const roles = await rolesFor(req.event, req.body?.email);
       if (roles.length) {
         const code = await issueOtp(pool, roles.map((r) => r.id));
-        await sendRawEmail({ toEmail: String(req.body.email).trim(), fromName: req.event.title, subject: `${req.event.title}: your sign-in code ${code}`,
+        await sendRawEmail({ toEmail: String(req.body.email).trim(), fromName: req.event.title, tenantId: req.event.tenant_id, subject: `${req.event.title}: your sign-in code ${code}`,
           html: emailShell({ event: req.event, heading: 'Your sign-in code',
             body: `<p>Your sign-in code for the vendor page of ${req.event.title.replace(/[<>&]/g, '')}:</p>
             <div dir="ltr" style="margin:18px 0 6px;font-family:ui-monospace,Menlo,monospace;font-size:32px;font-weight:800;letter-spacing:6px;color:${emailPalette(req.event).link};">${code}</div>`,

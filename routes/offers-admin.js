@@ -8,6 +8,7 @@
 // recipient; the app is outreach rows plus a push; WhatsApp is a campaign with
 // offer_id, built on the WhatsApp page where the approved templates live.
 
+import { eventLinks } from '../lib/deployment.js';
 import express from 'express';
 import { roleGate, can, ownRoutes } from '../auth.js';
 import { applyLocalFields } from '../tz.js';
@@ -75,7 +76,7 @@ export default function offersAdminRoutes(pool) {
            (SELECT count(*) FROM orders d WHERE d.offer_id = o.id AND d.status = 'paid')::int AS orders_paid,
            (SELECT COALESCE(sum(d.total - d.refunded_amount), 0) FROM orders d WHERE d.offer_id = o.id AND d.status = 'paid')::numeric AS revenue
          FROM offers o WHERE o.event_id = $1 ORDER BY o.created_at DESC`, [ev.id]);
-      res.json({ event: { id: ev.id, title: ev.title, slug: ev.slug, timezone: ev.timezone }, offers: rows });
+      res.json({ event: { id: ev.id, title: ev.title, slug: ev.slug, timezone: ev.timezone, ...eventLinks(req, ev) }, offers: rows });
     } catch (e) { next(e); }
   });
 

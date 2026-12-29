@@ -1,3 +1,4 @@
+import { showsPoweredBy } from './lib/client-hosts.js';
 // Enhanced landing page template for conferences and B2B events
 // Features: modern design, animations, photo/video support, seamless transitions, responsive layout
 
@@ -1429,7 +1430,7 @@ export function renderLandingPage(landingPage, event) {
         <footer class="footer">
             <div class="container">
                 <div class="footer-content">
-                    <div class="footer-logo">Powered by evenclo.</div>
+                    ${showsPoweredBy(event.tenant_id) ? '<div class="footer-logo">Powered by evenclo.</div>' : ''}
                     <div class="footer-links">
                         <a href="#">Privacy Policy</a>
                         <a href="#">Terms of Service</a>
