@@ -6,6 +6,7 @@ import { eventOrigin, eventLinks, dashboardOrigin } from '../lib/deployment.js';
 import { allowedOrigin } from '../lib/cors-origin.js';
 import { appLink, assetLinks } from '../app-links.js';
 import { inScope } from '../lib/app-scope.js';
+import { cleanHostname } from '../lib/white-label.js';
 
 let pass = 0;
 const t = (name, fn) => { try { fn(); pass++; console.log('ok    ' + name); } catch (e) { process.exitCode = 1; console.log('FAIL  ' + name + '\n      ' + e.message); } };
@@ -90,5 +91,17 @@ t('a branded app sees its tenant, or its one event', () => {
   assert.ok(inScope(multi, A, 'e2') && !inScope(multi, B, 'e3'));
   assert.ok(inScope(single, A, 'e1') && !inScope(single, A, 'e2'));
   assert.ok(!inScope({ ...single, event_id: null }, A, 'e2'), 'the event was deleted: show nothing, not everything');
+});
+t('no client claims an evenclo address; staging has one test name', () => {
+  const was = process.env.BASE_DOMAIN;
+  try {
+    process.env.BASE_DOMAIN = 'evenclo.com';
+    for (const h of ['evenclo.com', 'x.evenclo.com', 'wltest.evenclo.com', 'a.wltest.evenclo.com']) assert.equal(cleanHostname(h), null, h);
+    process.env.BASE_DOMAIN = 'dev.evenclo.com';
+    for (const h of ['evenclo.com', 'x.evenclo.com', 'x.dev.evenclo.com', 'notwltest.evenclo.com']) assert.equal(cleanHostname(h), null, h);
+    assert.equal(cleanHostname('wltest.evenclo.com'), 'wltest.evenclo.com');
+    assert.equal(cleanHostname('dashboard.wltest.evenclo.com'), 'dashboard.wltest.evenclo.com');
+    assert.equal(cleanHostname('client-a.test'), 'client-a.test');
+  } finally { if (was === undefined) delete process.env.BASE_DOMAIN; else process.env.BASE_DOMAIN = was; }
 });
 console.log(`\n${pass} passed`);
