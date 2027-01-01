@@ -1,0 +1,45 @@
+# Island with ring banner: round, 10.4 m across. Open on all sides; a screen totem
+# under a hanging ring, four tables with two stools each.
+# Metres, Z up, centred on the footprint. Logo panels are material "logo".
+
+def white(p) = p | mat("white", color=(0.97, 0.97, 0.97), roughness=0.35)
+def alu(p) = p | mat("alu", color=(0.788, 0.776, 0.812), metallic=0.6, roughness=0.3)
+def slot(p) = p | unwrap() | mat("logo", color=(1, 1, 1), alpha=0, double_sided=true)
+
+platform = cyl(5.2, 0.2, segs=96, z0=0) | white()
+carpet = cyl(5.0, 0.03, segs=96, z0=0.2) | mat("carpet", color=(0.91, 0.447, 0.173), roughness=0.8)
+edge_light = pipe(5.21, 5.15, 0.03, segs=96, z0=0.08)
+  | mat("glow", color=(1, 1, 1), emissive=(1, 0.85, 0.7), roughness=0.2)
+
+# --- hanging ring banner on three cables ------------------------------------------
+ring = pipe(4.2, 4.17, 1.3, segs=128, z0=5.4) | mat("banner", color=(0.91, 0.447, 0.173), roughness=0.45)
+ring_inner = pipe(4.17, 4.15, 1.3, segs=128, z0=5.4) | mat("banner_in", color=(0.784, 0.353, 0.11), roughness=0.5)
+ring_rims = pipe(4.22, 4.13, 0.04, segs=128, at=[(0, 0, 5.4), (0, 0, 6.7)]) | alu()
+cables = cyl(0.01, 3, segs=6, at=[(cos(0.4 + i*2.1)*4.18, sin(0.4 + i*2.1)*4.18, 8.2) for i in range(3)]) | alu()
+
+# --- central totem: a logo on each face, a screen under each logo ------------------------
+totem = box(1.6, 1.6, 3.6, z0=0.2) | bevel("vertical", 0.05, segs=2)
+  | mat("totem", color=(0.11, 0.086, 0.149), roughness=0.3)
+totem_cap = box(1.66, 1.66, 0.08, z0=3.8) | mat("glow", color=(1, 1, 1), emissive=(1, 0.85, 0.7), roughness=0.2)
+screens = box(1.2, 0.02, 0.7, at=(0, -0.81, 1.35)) | add(box(1.2, 0.02, 0.7, at=(0, 0.81, 1.35)))
+  | add(box(0.02, 1.2, 0.7, at=(-0.81, 0, 1.35))) | add(box(0.02, 1.2, 0.7, at=(0.81, 0, 1.35)))
+  | mat("screen", color=(0.05, 0.05, 0.08), roughness=0.1)
+logo_s = box(1.3, 0.004, 1.3, at=(0, -0.812, 2.6)) | slot()
+logo_n = box(1.3, 0.004, 1.3, at=(0, 0.812, 2.6)) | slot()
+logo_w = box(0.004, 1.3, 1.3, at=(-0.812, 0, 2.6)) | slot()
+logo_e = box(0.004, 1.3, 1.3, at=(0.812, 0, 2.6)) | slot()
+
+# --- four tables on the diagonals, two stools each ------------------------------------
+def tx(k) = cos(0.785398 + k*1.570796)*3
+def ty(k) = sin(0.785398 + k*1.570796)*3
+def sx(k, d) = tx(k) + cos(0.785398 + k*1.570796 + 1.570796)*d
+def sy(k, d) = ty(k) + sin(0.785398 + k*1.570796 + 1.570796)*d
+
+table_tops = cyl(0.5, 0.04, at=[(tx(k), ty(k), 0.92) for k in range(4)]) | white()
+table_legs = cyl(0.06, 0.68, at=[(tx(k), ty(k), 0.56) for k in range(4)])
+  | add(cyl(0.3, 0.03, at=[(tx(k), ty(k), 0.245) for k in range(4)])) | alu()
+stool_seats = cyl(0.22, 0.08, at=[(sx(k, 0.9), sy(k, 0.9), 0.69) for k in range(4)]
+                  + [(sx(k, -0.9), sy(k, -0.9), 0.69) for k in range(4)])
+  | bevel("top_rim", 0.03, segs=3) | mat("seat", color=(0.384, 0.255, 0.522), roughness=0.6)
+stool_legs = cyl(0.025, 0.42, at=[(sx(k, 0.9), sy(k, 0.9), 0.44) for k in range(4)]
+                 + [(sx(k, -0.9), sy(k, -0.9), 0.44) for k in range(4)]) | alu()

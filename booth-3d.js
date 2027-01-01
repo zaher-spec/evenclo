@@ -49,8 +49,8 @@ export const STAND_TYPES = {
              wall: 0, fascia: 0, carpet: false },
   modern:  { label: 'Modern island', blurb: 'Furnished open-plan build. Suits large island booths.',
              wall: 0, fascia: 0, carpet: true,
-             model: '/booths/modern-stand.glb', logoMaterial: 'logo_3', footprint: [14.3, 12.2] },
-  // Built by scripts/build-booth-designs.mjs from booth-designs.html.
+             model: '/booths/modern-stand.glb', logoMaterial: 'logo', footprint: [12, 12] },
+  // All four built by scripts/build-booth-designs.mjs from scripts/booth-designs/*.sculta.
   corner:  { label: 'Corner with totem', blurb: 'Two walls, a light totem, a counter and lounge tables.',
              wall: 0, fascia: 0, carpet: true,
              model: '/booths/corner-stand.glb', logoMaterial: 'logo', footprint: [8, 6] },

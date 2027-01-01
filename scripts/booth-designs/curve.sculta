@@ -1,0 +1,48 @@
+# Peninsula with curved wall: 9 x 7 m. A curved graphic wall behind three product
+# plinths, a reception desk at the aisle.
+# Metres, Z up; y = depth (+y is the back), centred on the footprint.
+# Logo panels are material "logo" (transparent until an exhibitor owns the stand).
+
+def white(p) = p | mat("white", color=(0.97, 0.97, 0.97), roughness=0.25)
+def alu(p) = p | mat("alu", color=(0.788, 0.776, 0.812), metallic=0.6, roughness=0.3)
+def slot(p) = p | unwrap() | mat("logo", color=(1, 1, 1), alpha=0, double_sided=true)
+
+# The wall is an arc of a 4.2 m circle centred at (0, -1.2), from 72 to 171 degrees.
+def ax(r, t) = cos(1.2566 + t*0.0431)*r
+def ay(r, t) = -1.2 + sin(1.2566 + t*0.0431)*r
+
+platform = box(9, 7, 0.12, z0=0) | mat("floor", color=(0.863, 0.894, 0.969), roughness=0.8)
+
+wall = extrude2d([(ax(4.3, t), ay(4.3, t)) for t in range(41)]
+                 + [(ax(4.1, 40 - t), ay(4.1, 40 - t)) for t in range(41)], d0=0.12, d1=3.52)
+  | vcolor(ramp=[(-4.3, (0.055, 0.455, 0.565)), (1.4, (0.114, 0.306, 0.847))], axis=x)
+  | mat("graphic", color=(1, 1, 1), roughness=0.5)
+wall_cap = extrude2d([(ax(4.32, t), ay(4.32, t)) for t in range(41)]
+                     + [(ax(4.08, 40 - t), ay(4.08, 40 - t)) for t in range(41)], d0=3.52, d1=3.58) | alu()
+wall_light = extrude2d([(ax(4.1, t), ay(4.1, t)) for t in range(41)]
+                       + [(ax(4.06, 40 - t), ay(4.06, 40 - t)) for t in range(41)], d0=0.12, d1=0.18)
+  | mat("glow", color=(1, 1, 1), emissive=(0.8, 0.9, 1), roughness=0.2)
+# header logo floating just off the wall at the middle of the arc, facing the centre
+logo_wall = box(2.2, 0.004, 1.0) | rot(0, 0, 31.4) | move(ax(3.9, 20), ay(3.9, 20), 2.7) | slot()
+
+# --- three product plinths --------------------------------------------------------
+plinths = box(0.8, 0.8, 1.1, at=(-2, -0.5, 0.67)) | add(box(0.8, 0.8, 1.3, at=(0, 0.2, 0.77)))
+  | add(box(0.8, 0.8, 1.0, at=(2, -0.5, 0.62))) | bevel("vertical", 0.04, segs=2) | white()
+products = box(0.5, 0.5, 0.35, at=(-2, -0.5, 1.395)) | add(box(0.5, 0.5, 0.35, at=(0, 0.2, 1.595)))
+  | add(box(0.5, 0.5, 0.35, at=(2, -0.5, 1.295))) | bevel("all", 0.03, segs=2)
+  | mat("product", color=(0.114, 0.306, 0.847), metallic=0.4, roughness=0.3)
+plinth_lights = box(0.82, 0.82, 0.03, at=[(-2, -0.5, 1.2), (0, 0.2, 1.4), (2, -0.5, 1.1)])
+  | mat("glow", color=(1, 1, 1), emissive=(0.8, 0.9, 1), roughness=0.2)
+
+# --- reception desk at the aisle ---------------------------------------------------------
+desk = box(2.8, 0.7, 1.0, at=(0, -2.6, 0.62)) | bevel("vertical", 0.2, segs=6) | white()
+desk_top = box(2.9, 0.8, 0.05, at=(0, -2.6, 1.145)) | bevel("vertical", 0.24, segs=6)
+  | mat("product", color=(0.114, 0.306, 0.847), metallic=0.4, roughness=0.3)
+logo_desk = box(1.6, 0.004, 0.8, at=(0, -2.96, 0.62)) | slot()
+stools = cyl(0.17, 0.05, at=[(-0.6, -1.85, 0.79), (0.6, -1.85, 0.79)])
+  | add(cyl(0.025, 0.62, at=[(-0.6, -1.85, 0.45), (0.6, -1.85, 0.45)]))
+  | add(cyl(0.2, 0.02, at=[(-0.6, -1.85, 0.13), (0.6, -1.85, 0.13)])) | alu()
+
+# --- spotlights on the wall top, aimed at the plinths ---------------------------------------
+spots = cyl(0.05, 0.14, at=[(ax(4.0, 5 + i*10), ay(4.0, 5 + i*10), 3.5) for i in range(4)])
+  | mat("dark", color=(0.15, 0.15, 0.17), roughness=0.4)

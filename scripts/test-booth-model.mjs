@@ -3,15 +3,15 @@
 // the repo can tell you what is inside one, and the two things that would go
 // wrong are both silent.
 //
-//   1. BRANDING. The sources are real companies' stands. If a mark survives the
-//      build, evenclo ships another company's trademark to every event on the
-//      platform and nobody notices until they do.
+//   1. BRANDING. The stands were first drawn from real companies' stands. If a
+//      mark survives into a model, evenclo ships another company's trademark to
+//      every event on the platform and nobody notices until they do.
 //   2. THE ORIGIN. floorplan-renderer.js drops a model at the booth's centre and
 //      scales it to the booth. A model authored off to one side hangs out in
 //      the aisle, and it reads as a placement bug rather than an asset bug.
 //
 // No dependencies — a GLB is a header plus a JSON chunk, and that is all this
-// needs. (The BUILD pipeline does need packages; see build-booth-model.mjs.)
+// needs. (The BUILD runs Sculta; see build-booth-designs.mjs.)
 //
 //   node scripts/test-booth-model.mjs
 
@@ -128,6 +128,15 @@ for (const [key, type] of models) {
   // where a logo would be.
   assert.strictEqual(slot.alphaMode, 'BLEND', `${type.model}: the empty logo slot must blend out`);
   assert.strictEqual((pbr.baseColorFactor || [1, 1, 1, 1])[3], 0, `${type.model}: the empty logo slot must be transparent`);
+  // A logo needs UVs spanning the panel. Sculta's own atlas unwrap fills only a
+  // corner of 0..1 per face; build-booth-designs.mjs flattens it to the full range.
+  const slotIdx = g.materials.indexOf(slot);
+  for (const m of g.meshes || []) for (const p of m.primitives) {
+    if (p.material !== slotIdx) continue;
+    const uv = g.accessors[p.attributes.TEXCOORD_0];
+    assert.ok(uv, `${type.model}: a logo panel has no UVs, so a logo cannot show on it`);
+    assert.deepStrictEqual([uv.min, uv.max], [[0, 0], [1, 1]], `${type.model}: logo panel UVs do not span the panel (rebuild with build-booth-designs.mjs)`);
+  }
 
   const b = bounds(g);
   const size = [0, 1, 2].map(i => b.max[i] - b.min[i]);

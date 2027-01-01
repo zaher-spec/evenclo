@@ -1,0 +1,63 @@
+# Corner with totem: 8 x 6 m. Two walls, a light totem, a counter, two lounge tables.
+# Metres, Z up; x = width, y = depth (+y is the back wall), centred on the footprint.
+# Logo panels are material "logo" (transparent until an exhibitor owns the stand).
+
+def white(p) = p | mat("white", color=(0.97, 0.97, 0.97), roughness=0.3)
+def slot(p) = p | unwrap() | mat("logo", color=(1, 1, 1), alpha=0, double_sided=true)
+
+platform = box(8, 6, 0.15, z0=0) | bevel("vertical", 0.05, segs=2)
+  | mat("carpet", color=(0.165, 0.106, 0.239), roughness=0.8)
+
+# --- walls ---------------------------------------------------------------------
+backwall = box(8, 0.25, 3.2, at=(0, 2.875, 1.75)) | white()
+sidewall = box(0.25, 5.75, 3.2, at=(-3.875, -0.125, 1.75))
+  | mat("brand", color=(0.384, 0.255, 0.522), roughness=0.45)
+# aluminium cap along both wall tops
+cap = box(8, 0.27, 0.04, at=(0, 2.875, 3.37)) | add(box(0.27, 5.75, 0.04, at=(-3.875, -0.125, 3.37)))
+  | mat("alu", color=(0.788, 0.776, 0.812), metallic=0.6, roughness=0.3)
+logo_wall = box(3.2, 0.004, 1.6, at=(0.4, 2.74, 2.0)) | slot()
+
+# screen and three shelves on the side wall
+screen = box(0.05, 1.3, 0.75, at=(-3.725, 0.9, 1.9)) | mat("screen", color=(0.07, 0.07, 0.1), roughness=0.15)
+shelves = box(0.3, 1.2, 0.03, at=[(-3.6, -1.6, 1.0), (-3.6, -1.6, 1.4), (-3.6, -1.6, 1.8)]) | white()
+goods = box(0.18, 0.12, 0.2, at=[(-3.6, -2.05 + (i % 4)*0.3, 1.115 + floor(i/4)*0.4) for i in range(12)])
+  | mat("accent", color=(0.91, 0.447, 0.173), roughness=0.35)
+
+# --- counter ---------------------------------------------------------------------
+counter = box(2.4, 0.8, 0.98, at=(2.2, -1.6, 0.74)) | bevel("vertical", 0.12, segs=4) | white()
+counter_top = box(2.5, 0.9, 0.05, at=(2.2, -1.6, 1.255)) | bevel("vertical", 0.15, segs=4)
+  | mat("brand", color=(0.384, 0.255, 0.522), roughness=0.45)
+kick = box(2.3, 0.7, 0.08, at=(2.2, -1.55, 0.19)) | mat("carpet", color=(0.165, 0.106, 0.239), roughness=0.8)
+logo_counter = box(0.8, 0.004, 0.8, at=(2.2, -2.01, 0.85)) | slot()
+stools = cyl(0.17, 0.05, at=[(1.6, -0.75, 0.82), (2.8, -0.75, 0.82)])
+  | add(cyl(0.025, 0.65, at=[(1.6, -0.75, 0.475), (2.8, -0.75, 0.475)]))
+  | add(cyl(0.2, 0.02, at=[(1.6, -0.75, 0.16), (2.8, -0.75, 0.16)]))
+  | mat("alu", color=(0.788, 0.776, 0.812), metallic=0.6, roughness=0.3)
+
+# --- light totem with a logo on each face --------------------------------------------
+totem = box(0.9, 0.9, 4.6, at=(3.4, 1.6, 2.45)) | bevel("vertical", 0.06, segs=2)
+  | mat("brand", color=(0.384, 0.255, 0.522), roughness=0.35)
+glow = box(0.92, 0.92, 0.06, at=[(3.4, 1.6, 0.45), (3.4, 1.6, 3.3), (3.4, 1.6, 4.5)])
+  | mat("glow", color=(1, 1, 1), emissive=(1, 0.95, 0.9), roughness=0.2)
+logo_totem_f = box(0.8, 0.004, 0.8, at=(3.4, 1.14, 3.9)) | slot()
+logo_totem_b = box(0.8, 0.004, 0.8, at=(3.4, 2.06, 3.9)) | slot()
+logo_totem_l = box(0.004, 0.8, 0.8, at=(2.94, 1.6, 3.9)) | slot()
+logo_totem_r = box(0.004, 0.8, 0.8, at=(3.86, 1.6, 3.9)) | slot()
+
+# --- two lounge tables, three poufs each ----------------------------------------------
+tables = cyl(0.45, 0.04, at=[(-1.5, -0.8, 0.72), (0, -1.2, 0.72)])
+  | add(cyl(0.06, 0.55, at=[(-1.5, -0.8, 0.425), (0, -1.2, 0.425)]))
+  | add(cyl(0.28, 0.03, at=[(-1.5, -0.8, 0.165), (0, -1.2, 0.165)]))
+  | white()
+poufs = cyl(0.2, 0.45, at=[(-1.5 + cos(i*2.1)*0.85, -0.8 - sin(i*2.1)*0.85, 0.375) for i in range(3)]
+        + [(cos(i*2.1)*0.85, -1.2 - sin(i*2.1)*0.85, 0.375) for i in range(3)])
+  | bevel("top_rim", 0.04, segs=3)
+  | mat("accent", color=(0.91, 0.447, 0.173), roughness=0.6)
+
+# --- plant in the corner, spotlights on the back wall ----------------------------------------
+pot = cyl(0.22, 0.5, at=(-3.4, 2.4, 0.4)) | white()
+plant = icosphere(0.45, subdiv=2, at=(-3.4, 2.4, 1.05)) | mat("leaf", color=(0.25, 0.5, 0.3), roughness=0.8)
+spot_arm = box(0.04, 0.5, 0.04, at=[(-3 + i*1.2, 2.55, 3.41) for i in range(6)])
+  | mat("alu", color=(0.788, 0.776, 0.812), metallic=0.6, roughness=0.3)
+spot_head = cyl(0.05, 0.12, at=[(-3 + i*1.2, 2.3, 3.41) for i in range(6)])
+  | mat("dark", color=(0.15, 0.15, 0.17), roughness=0.4)

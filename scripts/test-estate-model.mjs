@@ -326,11 +326,10 @@ test('escapeHtml covers the attribute cases too', () => {
  *
  * This is the gate that decides whether an employee's afternoon is spent
  * optimizing a model or emailing the client back, so it is worth more than a
- * shape check. The repo already contains both halves of a real before/after
- * pair — booths/stand.glb is the 239 MB Blender source (gitignored) and
- * booths/modern-stand.glb is what scripts/build-booth-model.mjs makes of it —
- * so the verdict is checked against real files rather than a fixture that
- * agrees with it by construction.
+ * shape check. The repo holds a real file for each verdict — booths/stand.glb
+ * is a 239 MB Blender source (gitignored) and booths/modern-stand.glb a model
+ * we ship — so the verdict is checked against real files rather than a fixture
+ * that agrees with it by construction.
  * ------------------------------------------------------------------ */
 
 const readGlb = (p) => {
