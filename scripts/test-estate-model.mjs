@@ -21,6 +21,7 @@ import {
   BLOCK_TYPES, renderPanelBody, blockAppliesTo,
 } from '../estate-model.js';
 import { inspectGlb, LIMITS } from '../estate-optimize.js';
+import { STAND_TYPES } from '../booth-3d.js';
 
 let ran = 0;
 const test = (name, fn) => { fn(); ran++; process.stdout.write(`  ok  ${name}\n`); };
@@ -327,7 +328,7 @@ test('escapeHtml covers the attribute cases too', () => {
  * This is the gate that decides whether an employee's afternoon is spent
  * optimizing a model or emailing the client back, so it is worth more than a
  * shape check. The repo holds a real file for each verdict — booths/stand.glb
- * is a 239 MB Blender source (gitignored) and booths/modern-stand.glb a model
+ * is a 239 MB Blender source (gitignored) and the modern stand in booths/ a model
  * we ship — so the verdict is checked against real files rather than a fixture
  * that agrees with it by construction.
  * ------------------------------------------------------------------ */
@@ -354,8 +355,8 @@ test('a rejected model says what is wrong and what to do about it', () => {
 });
 
 test('the optimized counterpart passes clean', () => {
-  const good = readGlb('booths/modern-stand.glb');
-  if (!good) return process.stdout.write('      (skipped: booths/modern-stand.glb not present)\n');
+  const good = readGlb(STAND_TYPES.modern.model.slice(1));
+  if (!good) return process.stdout.write(`      (skipped: ${STAND_TYPES.modern.model} not present)\n`);
 
   const v = inspectGlb(good);
   assert.equal(v.ok, true, `a shipped model must pass its own gate: ${v.reasons.join('; ')}`);

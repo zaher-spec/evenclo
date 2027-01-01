@@ -49,17 +49,17 @@ export const STAND_TYPES = {
              wall: 0, fascia: 0, carpet: false },
   modern:  { label: 'Modern island', blurb: 'Furnished open-plan build. Suits large island booths.',
              wall: 0, fascia: 0, carpet: true,
-             model: '/booths/modern-stand.glb', logoMaterial: 'logo', footprint: [12, 12] },
+             model: '/booths/modern-stand-95f66e2e.glb', logoMaterial: 'logo', footprint: [12, 12] },
   // All four built by scripts/build-booth-designs.mjs from scripts/booth-designs/*.sculta.
   corner:  { label: 'Corner with totem', blurb: 'Two walls, a light totem, a counter and lounge tables.',
              wall: 0, fascia: 0, carpet: true,
-             model: '/booths/corner-stand.glb', logoMaterial: 'logo', footprint: [8, 6] },
+             model: '/booths/corner-stand-88cf267f.glb', logoMaterial: 'logo', footprint: [8, 6] },
   island:  { label: 'Island with ring banner', blurb: 'Open on all sides, a screen totem under a hanging ring.',
              wall: 0, fascia: 0, carpet: true,
-             model: '/booths/island-stand.glb', logoMaterial: 'logo', footprint: [10.4, 10.4] },
+             model: '/booths/island-stand-fe590193.glb', logoMaterial: 'logo', footprint: [10.4, 10.4] },
   curve:   { label: 'Peninsula with curved wall', blurb: 'A curved graphic wall behind three product plinths.',
              wall: 0, fascia: 0, carpet: true,
-             model: '/booths/curve-stand.glb', logoMaterial: 'logo', footprint: [9, 7] },
+             model: '/booths/curve-stand-a578c4cf.glb', logoMaterial: 'logo', footprint: [9, 7] },
 };
 const DEFAULT_TYPE = 'shell';
 

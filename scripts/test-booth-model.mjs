@@ -138,6 +138,15 @@ for (const [key, type] of models) {
     assert.deepStrictEqual([uv.min, uv.max], [[0, 0], [1, 1]], `${type.model}: logo panel UVs do not span the panel (rebuild with build-booth-designs.mjs)`);
   }
 
+  // A texture on a part with no UVs renders as one flat colour, silently.
+  (g.materials || []).forEach((m, i) => {
+    if (!m.pbrMetallicRoughness?.baseColorTexture && !m.normalTexture) return;
+    for (const mesh of g.meshes || []) for (const p of mesh.primitives) {
+      if (p.material === i) assert.ok(p.attributes.TEXCOORD_0 != null, `${type.model}: "${m.name}" is textured but a part using it has no UVs`);
+    }
+  });
+  for (const im of g.images || []) assert.ok(im.bufferView != null, `${type.model}: image "${im.name}" is not embedded`);
+
   const b = bounds(g);
   const size = [0, 1, 2].map(i => b.max[i] - b.min[i]);
   // Origin at the centre of the footprint, sitting on y=0 — the contract in
